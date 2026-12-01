@@ -57,6 +57,7 @@ use puddle_types::{
 };
 use tokio::sync::Mutex;
 
+mod access_log;
 pub mod cli;
 pub mod control;
 mod repos;
@@ -202,6 +203,8 @@ pub struct FixtureOptions {
     pub connection_file: Option<PathBuf>,
     /// What to start with.
     pub scenario: Scenario,
+    /// A folder to write the access log of the app's files into (`access_log`), or none.
+    pub access_log_dir: Option<PathBuf>,
 }
 
 /// What the API runs on. Replaced as a whole by [`Fixture::reset`].
@@ -246,6 +249,7 @@ pub struct Fixture {
     /// The requested port, then the bound one, so a restart comes back on the same port.
     port: AtomicU16,
     connection_file: Option<PathBuf>,
+    access_log: Option<access_log::AccessLog>,
 }
 
 impl Fixture {
@@ -258,12 +262,18 @@ impl Fixture {
     pub async fn start(options: FixtureOptions) -> Result<Arc<Self>, String> {
         let token = ApiToken::generate().map_err(|err| err.to_string())?;
         let state = Self::build_state(&options.scenario)?;
+        let access_log = options
+            .access_log_dir
+            .as_deref()
+            .map(access_log::AccessLog::open)
+            .transpose()?;
         let fixture = Arc::new(Self {
             state: Mutex::new(state),
             scenario: Mutex::new(options.scenario),
             token,
             port: AtomicU16::new(options.port),
             connection_file: options.connection_file,
+            access_log,
         });
         fixture.bind().await?;
         Ok(fixture)
@@ -357,6 +367,9 @@ impl Fixture {
             .with_terminals(Arc::new(FakeTerminals::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());
             let mut config = ApiConfig::with_port(self.port.load(Ordering::SeqCst));
+            if let Some(log) = &self.access_log {
+                config.ui = config.ui.take().map(|assets| log.wrap(assets));
+            }
             let mut services = services;
             if let Some(secrets) = &state.account_secrets {
                 // Sign-in and the admin screen exist only on a public name: the desktop window's
@@ -378,6 +391,9 @@ impl Fixture {
                             .connection_info()
                             .write(file)
                             .map_err(|err| err.to_string())?;
+                    }
+                    if let Some(log) = &self.access_log {
+                        log.note(&format!("api bound {}", server.local_addr()));
                     }
                     state.api = Some(server.spawn());
                     return Ok(());

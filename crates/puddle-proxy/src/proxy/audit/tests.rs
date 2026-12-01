@@ -160,3 +160,17 @@ async fn a_finished_connection_ignores_the_cut_fill() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].decision, ConnectionDecision::Allow);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guard_that_starts_at_a_mark_records_only_the_bytes_after_it() {
+    let (proxy, log) = proxy();
+    let counts = counts().await;
+    let finished = AuditGuard::new(&proxy, &counts).since((2, 1));
+    finished.finish(event(ConnectionDecision::Allow)).await;
+    let cut = AuditGuard::new(&proxy, &counts).since((4, 0));
+    cut.snapshot(&event(ConnectionDecision::Blocked));
+    drop(cut);
+    let events = recorded(&log, 2).await;
+    let bytes: Vec<_> = events.iter().map(|e| (e.bytes_up, e.bytes_down)).collect();
+    assert_eq!(bytes, [(3, 2), (1, 3)]);
+}

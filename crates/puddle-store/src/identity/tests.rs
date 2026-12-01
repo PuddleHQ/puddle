@@ -180,6 +180,23 @@ fn bindings_are_checked() {
 }
 
 #[test]
+fn an_author_read_from_json_is_checked_like_one_made_with_new() {
+    let ok: Author = serde_json::from_str(r#"{"name":"Me","email":"me@example.com"}"#).unwrap();
+    assert_eq!((ok.name(), ok.email()), ("Me", "me@example.com"));
+    assert_eq!(
+        serde_json::to_string(&ok).unwrap(),
+        r#"{"name":"Me","email":"me@example.com"}"#
+    );
+    for bad in [
+        r#"{"name":"two\nlines","email":"me@example.com"}"#,
+        r#"{"name":"Me","email":""}"#,
+        r#"{"name":"Me","email":"nobody"}"#,
+    ] {
+        assert!(serde_json::from_str::<Author>(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn author_and_label_are_checked() {
     assert!(Author::new("Me", "me@example.com").is_ok());
     assert!(Author::new(&"n".repeat(101), "me@example.com").is_err());

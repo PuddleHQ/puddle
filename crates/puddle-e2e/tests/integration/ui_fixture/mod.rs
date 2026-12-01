@@ -36,6 +36,7 @@ async fn start_scenario(scenario: Scenario) -> Running {
         port: 0,
         connection_file: None,
         scenario,
+        access_log_dir: None,
     })
     .await
     .unwrap();

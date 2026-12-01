@@ -2189,7 +2189,9 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
         }
         let folders = puddle_test_kit::eventually_async(
             &format!("{id} is in the editor's extensions folder"),
-            Duration::from_secs(180),
+            // Per extension, under the 100 s a wait may take: a longer ask panics at once in
+            // `check_bound`, before the download is even tried.
+            Duration::from_secs(90),
             || async {
                 let out = editor.guest(EXTENSION_FOLDERS).await;
                 if out.lines().any(|l| l.to_lowercase().starts_with(folder)) {

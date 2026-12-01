@@ -242,3 +242,176 @@ async fn a_restore_that_skips_a_part_of_the_backup_is_seen_as_a_difference() {
         }
     }
 }
+
+/// A restore on a second install (`docs/backup.md`, "Restore"), where only some workspaces'
+/// disks came along: the one whose disk is missing is listed so and refuses to start, and the
+/// one whose disk is present runs. Playbook 15, S12c.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_lists_a_workspace_with_no_disk_as_missing_and_starts_the_one_with_its_disk() {
+    let old_machine = Rig::named_ids();
+    let host = old_machine.start().await;
+    let api_old = api(&host);
+    let mut events = api_old.events().await;
+    create(&api_old, &mut events, "present").await;
+    create(&api_old, &mut events, "absent").await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+
+    let new_machine = Rig::named_ids();
+    restore_by_hand(&back_up(&old_machine), &new_machine, None);
+    // Only `present`'s disk is copied to the new machine.
+    new_machine
+        .runtime
+        .create_volume(puddle_compute::VolumeSpec {
+            name: WorkspaceId::new("present").unwrap().volume_name(),
+            size: puddle_compute::DiskSize::mib(1024),
+        })
+        .await
+        .unwrap();
+    let host = new_machine.start().await;
+    let api = api(&host);
+    let status = |name: &'static str| {
+        let api = &api;
+        async move { api.get(&format!("/api/workspaces/{name}")).await.json()["status"].clone() }
+    };
+    assert_eq!(status("absent").await, "volume_missing");
+    assert_ne!(status("present").await, "volume_missing");
+
+    // The one without a disk is not started, and nothing is made in its place.
+    let mut events = api.events().await;
+    api.post("/api/workspaces/absent/start", "").await;
+    let end = events.until(ended("absent"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "failed", "{end}");
+    assert!(
+        end["detail"].as_str().unwrap().contains("has no volume"),
+        "{end}"
+    );
+    assert_eq!(
+        volume_names(&new_machine).await,
+        vec![
+            WorkspaceId::new("present")
+                .unwrap()
+                .volume_name()
+                .to_string()
+        ]
+    );
+    assert_eq!(status("absent").await, "volume_missing");
+    // Its way on is the recreate flow: delete it, then make it again.
+    let check = api.get("/api/workspaces/absent/delete-check").await.json();
+    assert_eq!(check["volume_missing"], true, "{check}");
+
+    // The one with its disk starts.
+    api.post("/api/workspaces/present/start", "").await;
+    let end = events
+        .until(ended("present"), Duration::from_secs(20))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(status("present").await, "running");
+    host.shutdown().await;
+}
+
+/// How long `puddle backup` may take on the install of S8e, and how big its database may be: the
+/// stated bounds of playbook 15.
+const BACKUP_UNDER_LOAD_LIMIT: Duration = Duration::from_secs(30);
+const BACKUP_UNDER_LOAD_BYTES: u64 = 64 * 1024 * 1024;
+/// The longest a busy workspace's answer may stall while the backup runs.
+const BUSY_STALL_LIMIT: Duration = Duration::from_secs(5);
+
+/// A backup of a running install with eight workspaces and a 100 000 record audit, taken while
+/// four of the workspaces are busy, is made within the stated time and size, holds every record,
+/// and no busy workspace's answers stall. Playbook 15, S8e.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bounded_and_unnoticed() {
+    const NAMES: [&str; 8] = ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"];
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api0 = api(&host);
+    let mut events = api0.events().await;
+    for name in NAMES {
+        create(&api0, &mut events, name).await;
+    }
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+    damage_database(
+        &rig,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) \
+         INSERT INTO audit (ts, type, workspace_id, line, host, outcome, search, workspace_name, \
+                            user_id) \
+         SELECT strftime('%s', 'now') * 1000 - i, 'connection', 'w1', \
+                '{\"host\":\"api.example.org\",\"outcome\":\"allowed\"}', 'api.example.org', \
+                'allowed', 'api.example.org', 'w1', 1 FROM n",
+    );
+    let host = rig.start().await;
+    let api0 = api(&host);
+    let mut events = api0.events().await;
+    for name in NAMES {
+        api0.post(&format!("/api/workspaces/{name}/start"), "")
+            .await;
+        let end = events.until(ended(name), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "{end}");
+    }
+
+    // Four workspaces are busy: each is asked about as fast as its answers come.
+    let stop = Arc::new(AtomicBool::new(false));
+    let busy: Vec<_> = NAMES[..4]
+        .iter()
+        .map(|name| {
+            let (api, stop) = (api(&host), Arc::clone(&stop));
+            tokio::spawn(async move {
+                let mut slowest = Duration::ZERO;
+                let mut asked = 0_u32;
+                while !stop.load(Ordering::Relaxed) {
+                    let began = std::time::Instant::now();
+                    let reply = api.get(&format!("/api/workspaces/{name}")).await;
+                    assert_eq!(reply.status, 200, "{}", reply.body);
+                    slowest = slowest.max(began.elapsed());
+                    asked += 1;
+                }
+                (slowest, asked)
+            })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let backup_dir = rig.dir.path().join("backup");
+    let paths = HostPaths::new(rig.dir.path().join("data"));
+    let began = std::time::Instant::now();
+    let dest = backup_dir.clone();
+    tokio::task::spawn_blocking(move || puddle_host::backup(&paths, &dest).unwrap())
+        .await
+        .unwrap();
+    let took = began.elapsed();
+
+    stop.store(true, Ordering::Relaxed);
+    for job in busy {
+        let (slowest, asked) = job.await.unwrap();
+        assert!(asked > 0);
+        assert!(
+            slowest < BUSY_STALL_LIMIT,
+            "a busy workspace's answer stalled for {slowest:?} during a backup of {took:?}"
+        );
+    }
+    assert!(took < BACKUP_UNDER_LOAD_LIMIT, "the backup took {took:?}");
+    let size = std::fs::metadata(backup_dir.join("puddle.db"))
+        .unwrap()
+        .len();
+    assert!(
+        size < BACKUP_UNDER_LOAD_BYTES,
+        "the database is {size} bytes"
+    );
+
+    // Every record is in it, and every workspace is still listed and not stopped by it.
+    let copy = rusqlite::Connection::open(backup_dir.join("puddle.db")).unwrap();
+    let records: i64 = copy
+        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .unwrap();
+    assert!(records >= 100_000, "{records} records");
+    let api = api(&host);
+    for name in NAMES {
+        let shown = api.get(&format!("/api/workspaces/{name}")).await.json();
+        assert_eq!(shown["status"], "running", "{name}: {shown}");
+    }
+    host.shutdown().await;
+}

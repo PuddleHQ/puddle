@@ -52,8 +52,8 @@ impl AccessLog {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis());
         let line = format!("{ms} {what}\n");
+        // flake-ok: the mutex is held only for one write of this log's own file, never across a wait.
         if let Ok(mut file) = self.file.lock() {
-            // flake-ok: not a wait; a log line that can't be written is skipped on purpose.
             let _ = file.write_all(line.as_bytes());
         }
     }

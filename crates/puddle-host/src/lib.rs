@@ -55,6 +55,7 @@ mod proxy_passwords;
 mod proxy_sign_ins;
 mod quit_trims;
 mod restore;
+mod runtime;
 mod setting_changes;
 mod settings_read;
 mod shell_init;
@@ -105,6 +106,7 @@ pub use restore::{
     MAX_UNPACKED_BYTES, Refusal, RestoreError, Staged, discard, stage_archive, stage_folder,
     staging_dir,
 };
+pub use runtime::{MAX_BLOCKING_THREADS, build_runtime};
 pub use space_watch::Space;
 pub use ssh_config::{SshSettings, ssh_host};
 pub use state_files::FileSettings;

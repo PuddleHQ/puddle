@@ -127,9 +127,10 @@ fn a_panic_on_the_calling_thread_comes_back_as_a_message_naming_the_crash_file()
     let data = tempfile::tempdir().unwrap();
     crash::install(data.path().join(crash::FOLDER));
     let message = crash::catch_panic(|| -> u8 { panic::panic_any("main thread went down") })
-        .expect_err("the panic is caught");
+        .expect_err("the panic is caught")
+        .to_string();
     let file = crash::last_crash_file().expect("a crash file was written");
     assert!(file.starts_with(data.path()), "{}", file.display());
     assert!(message.contains(&file.display().to_string()), "{message}");
-    assert_eq!(crash::catch_panic(|| 7_u8), Ok(7));
+    assert_eq!(crash::catch_panic(|| 7_u8).ok(), Some(7));
 }

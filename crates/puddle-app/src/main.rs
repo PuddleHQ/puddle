@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     let message = match puddle_app::crash::catch_panic(|| puddle_app::run(&options)) {
         Ok(Ok(())) => return ExitCode::SUCCESS,
         Ok(Err(err)) => puddle_app::report_startup_failure(&options, &err),
-        Err(message) => message,
+        Err(panicked) => panicked.to_string(),
     };
     eprintln!("puddle-app: {message}");
     show_failure(&message);

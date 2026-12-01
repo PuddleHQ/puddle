@@ -234,16 +234,21 @@ pub fn panic_message(file: Option<&Path>) -> String {
     }
 }
 
+/// A panic on the calling thread, as the message to show the user.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Panicked(String);
+
 /// Runs `body`; if it panics on this thread, returns [`panic_message`] for the crash file the
 /// panic hook wrote (see [`install`]). A release build on Windows has no console, so without this
 /// a panic on the main thread shows the user nothing.
 ///
 /// # Errors
 ///
-/// The message to show, when `body` panicked.
-pub fn catch_panic<T>(body: impl FnOnce() -> T) -> Result<T, String> {
+/// [`Panicked`], whose text is the message to show, when `body` panicked.
+pub fn catch_panic<T>(body: impl FnOnce() -> T) -> Result<T, Panicked> {
     std::panic::catch_unwind(AssertUnwindSafe(body))
-        .map_err(|_| panic_message(last_crash_file().as_deref()))
+        .map_err(|_| Panicked(panic_message(last_crash_file().as_deref())))
 }
 
 /// Makes every panic write a crash file into `dir`, then run the hook that was there before (the

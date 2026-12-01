@@ -48,30 +48,37 @@ fn assert_refusal_survived(events: &[ConnectionEvent], id: i64) {
 }
 
 #[tokio::test]
-async fn an_http_1_connection_cut_after_a_refusal_keeps_the_refusal_and_the_connect_result() {
+async fn an_http_1_connection_cut_after_an_injected_request_keeps_the_binding_and_the_connect_result()
+ {
     let pki = Pki::new();
     let server = FakeServer::tls(
-        pki.server_config("api.test", Flaw::None),
+        pki.server_config("bound.test", Flaw::None),
         Arc::new(|_| Reply::ok("served")),
     )
     .await;
     let rig = RigBuilder::new(&pki)
-        .name("api.test", server.addr)
-        .allow(vec!["api.test"])
-        .request_rules(refuse_posts(7))
+        .name("bound.test", server.addr)
         .build();
     let mut guest = rig.guest();
-    let mut client: Client = guest.tls("api.test:443", None).await.unwrap();
+    let mut client: Client = guest.tls("bound.test:443", None).await.unwrap();
     client
-        .send(b"POST /gists HTTP/1.1\r\nHost: api.test\r\nContent-Length: 0\r\n\r\n")
+        .send(b"GET /org/repo HTTP/1.1\r\nHost: bound.test\r\nConnection: keep-alive\r\n\r\n")
         .await;
-    assert_eq!(client.response("POST").await.status, 403);
-    assert!(rig.log.events().is_empty(), "the connection is still open");
+    assert_eq!(client.response("GET").await.status, 200);
 
-    // The session ends with the connection open: no TLS close, the client is still held.
+    // The session ends with the connection open and idle: no TLS close, the client is still held.
     drop(guest);
     let events = rig.events_exactly(1).await;
-    assert_refusal_survived(&events, 7);
+    let event = events.first().unwrap();
+    assert!(event.injected, "{event:?}");
+    assert_eq!(event.binding_id.as_deref(), Some("binding-1"), "{event:?}");
+    assert_eq!(
+        event.outcome,
+        Some(ConnectionOutcome::Connected),
+        "{event:?}"
+    );
+    assert!(event.resolved_ip.is_some(), "{event:?}");
+    assert_eq!(event.http.as_ref().unwrap().path(), "/org/repo");
     drop(client);
 }
 
@@ -92,7 +99,8 @@ async fn an_http_2_connection_cut_after_a_refused_stream_keeps_the_refusal_and_t
         .request("POST", "api.test", "/gists", &[], full(bytes::Bytes::new()))
         .await;
     assert_eq!(got.status, 403);
-    assert!(rig.log.events().is_empty(), "the connection is still open");
+    let early = rig.log.events();
+    assert!(early.is_empty(), "the connection is still open: {early:?}");
 
     drop(guest);
     let events = rig.events_exactly(1).await;

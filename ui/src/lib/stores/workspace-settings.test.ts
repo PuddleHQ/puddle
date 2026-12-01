@@ -202,3 +202,16 @@ describe("the tool switches", () => {
     expect((await settings.changeTools({ mise: false })).ok).toBe(false);
   });
 });
+
+describe("the port switches", () => {
+  it("saves the automatic forward switch and keeps the tools through a later save", async () => {
+    await settings.load("demo");
+    expect(await settings.changePorts({ auto_forward: false })).toEqual({
+      ok: true,
+    });
+    expect(api.ports["demo"]).toEqual({ auto_forward: false });
+    expect(settings.ports.auto_forward).toBe(false);
+    await settings.changeTools({ mise: false });
+    expect(api.ports["demo"]).toEqual({ auto_forward: false });
+  });
+});

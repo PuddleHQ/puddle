@@ -295,7 +295,9 @@ pub enum Event {
         workspace: WorkspaceId,
         /// The port in the workspace.
         guest_port: u16,
-        /// The port on this computer, when it was forwarded.
+        /// The port on this computer, when it was forwarded; `null` otherwise.
+        #[serde(default)]
+        #[cfg_attr(feature = "openapi", schema(required = true))]
         host_port: Option<u16>,
     },
     /// A tool in a workspace that decrypts every host refused Puddle's certificate for `host`, so

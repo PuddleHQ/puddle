@@ -4490,9 +4490,9 @@ export interface components {
             guest_port: number;
             /**
              * Format: int32
-             * @description The port on this computer, when it was forwarded.
+             * @description The port on this computer, when it was forwarded; `null` otherwise.
              */
-            host_port?: number | null;
+            host_port: number | null;
             /** @enum {string} */
             type: "workspace_port_listening";
             /** @description The workspace. */

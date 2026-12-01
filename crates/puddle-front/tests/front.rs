@@ -635,13 +635,36 @@ async fn every_answer_carries_the_frame_headers_next_to_the_servers_own_policy()
     rig.running.start("a", Some(a.addr), Flavour::CodeServer);
     let h = host(&rig, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/csp", "")).await;
-    assert_eq!(
-        answer.header("content-security-policy"),
-        vec!["default-src 'self'", "frame-ancestors 'self'"]
-    );
+    let policy = answer.header("content-security-policy");
+    assert_eq!(policy.len(), 3, "{policy:?}");
+    assert_eq!(policy[0], "default-src 'self'");
+    assert_eq!(policy[1], "frame-ancestors 'self'");
     assert_eq!(answer.header("x-frame-options"), vec!["SAMEORIGIN"]);
     // code-server gets no cookie of the front's, and keeps its own.
     assert_eq!(answer.header("set-cookie"), vec!["server=1"]);
+}
+
+#[tokio::test]
+async fn an_editor_page_may_only_load_and_connect_to_its_own_workspace_origin() {
+    let rig = rig();
+    let a = Server::start("alpha").await;
+    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
+    let h = host(&rig, "a");
+    let answer = ask(&rig.front, &get(&rig, &h, "/csp", "")).await;
+    let policy = answer.header("content-security-policy");
+    let egress = policy.last().expect("a policy").clone();
+    // The sources a hostile page could send data to are named; none is another host.
+    assert!(
+        egress.contains(&format!("connect-src 'self' ws://{h}")),
+        "{egress}"
+    );
+    assert!(egress.contains("img-src 'self' data: blob:"), "{egress}");
+    assert!(
+        egress.contains(&format!("frame-src 'self' http://*.{h}")),
+        "{egress}"
+    );
+    assert!(egress.contains("object-src 'none'"), "{egress}");
+    assert!(!egress.contains("https:") && !egress.contains(" *"), "{egress}");
 }
 
 #[tokio::test]

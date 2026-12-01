@@ -9,7 +9,7 @@
 #    and for an uneven split.
 #  - playwright: --repeat-each 3 on chromium (CDP CPU throttle, ui/e2e/cpu-throttle.ts) and on webkit, each in
 #    two shards (ci/stress.sh, STRESS_SHARD). The suite grew from 2202 runs (2026-11-24, 2.0 h on chromium) to
-#    2850 (2026-11-28): at the measured 3.1 s a run chromium needs 148 minutes after 5 of setup, so the
+#    2850 (2026-11-28): at the measured 3.1 s a run chromium needs 149 minutes after 5 of setup, so the
 #    150-minute job timeout cancelled it every night (run 46457759485 was cut at run 2787 of 2850). A half is
 #    about 75 minutes on chromium and 65 on webkit, which leaves room for the suite to grow by four fifths.
 #    The ask was 10 repeats; raise STRESS_COUNT in ci/stress.sh once the yield says it pays, and add shards

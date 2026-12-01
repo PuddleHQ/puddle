@@ -181,6 +181,7 @@ impl Buttons {
                 false
             }
             CloseAction::HideToTray => {
+                // a window that cannot hide stays visible, which the close button then simply did not do
                 let _ = window.hide();
                 tracing::info!("the close button hid the window in the tray");
                 if first_time(self.marker.as_deref(), &self.told) {

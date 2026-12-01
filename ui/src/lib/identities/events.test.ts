@@ -48,6 +48,7 @@ describe("identity events", () => {
       host: "github.com",
       owner: "acme",
       repo: "billing",
+      shown: "Billing",
       access: "push",
     };
     expect(asCredentialEvent(ok)).toEqual(ok);

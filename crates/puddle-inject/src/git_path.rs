@@ -42,6 +42,8 @@ pub(crate) struct GitPath {
     pub(crate) owner: String,
     /// `repo`, or `project/repo` on Azure DevOps, lower-case, without `.git`.
     pub(crate) repo: String,
+    /// `repo` in the case the request spelled it, for messages and notices only: the lists key on `repo`.
+    pub(crate) shown: String,
     /// What the request asks of the repository.
     pub(crate) access: Access,
 }
@@ -53,9 +55,9 @@ impl GitPath {
         RepoRef::new(&self.host, &self.owner, &self.repo).ok()
     }
 
-    /// `host/owner/repo`, for messages.
+    /// `host/owner/repo`, for messages (the repository in the case the request spelled it).
     pub(crate) fn describe(&self) -> String {
-        format!("{}/{}/{}", self.host, self.owner, self.repo)
+        format!("{}/{}/{}", self.host, self.owner, self.shown)
     }
 }
 
@@ -109,7 +111,8 @@ pub(crate) fn classify(host: &str, method: &str, path: &str, query: Option<&str>
         host: host.to_owned(),
         credential_host: found.credential_host,
         owner: found.owner,
-        repo: found.repo,
+        repo: found.repo.key,
+        shown: found.repo.shown,
         access,
     })
 }
@@ -228,8 +231,46 @@ fn looks_like_git(path: &str) -> bool {
 struct Located {
     credential_host: String,
     owner: String,
-    repo: String,
+    repo: Name,
     rest: Vec<String>,
+}
+
+/// A name of a repository, as the lists key it (lower-case) and as the request spelled it.
+#[derive(Clone)]
+struct Name {
+    key: String,
+    shown: String,
+}
+
+impl Name {
+    /// A repository segment, without `.git`.
+    fn repo(segment: &str) -> Self {
+        let at = segment.len().saturating_sub(".git".len());
+        let shown = match segment.get(at..) {
+            Some(end) if end.eq_ignore_ascii_case(".git") => &segment[..at],
+            _ => segment,
+        };
+        Self {
+            key: repo_name(segment),
+            shown: shown.to_owned(),
+        }
+    }
+
+    /// A group or project segment, kept whole.
+    fn plain(segment: &str) -> Self {
+        Self {
+            key: segment.to_ascii_lowercase(),
+            shown: segment.to_owned(),
+        }
+    }
+
+    /// `self` inside `parent`.
+    fn under(self, parent: &Self) -> Self {
+        Self {
+            key: format!("{}/{}", parent.key, self.key),
+            shown: format!("{}/{}", parent.shown, self.shown),
+        }
+    }
 }
 
 fn is_git_segment(segment: &str) -> bool {
@@ -252,12 +293,12 @@ fn tail(segments: &[String], from: usize) -> Vec<String> {
 /// The repository after the `_git` at `git_at`, and where its endpoint starts. Azure DevOps
 /// serves a repository also as `_git/_full/{repo}` (every ref) and `_git/_optimized/{repo}`
 /// (limited refs): the segment is skipped, so every spelling is one repository.
-fn azure_repo(segments: &[String], git_at: usize) -> (Option<String>, usize) {
+fn azure_repo(segments: &[String], git_at: usize) -> (Option<Name>, usize) {
     let filter = segments
         .get(git_at + 1)
         .is_some_and(|s| s.eq_ignore_ascii_case("_full") || s.eq_ignore_ascii_case("_optimized"));
     let at = git_at + 1 + usize::from(filter);
-    (segments.get(at).map(|s| repo_name(s)), at + 1)
+    (segments.get(at).map(|s| Name::repo(s)), at + 1)
 }
 
 /// Finds the owner and the repository in `segments` by what `host` is. `has_service` says the
@@ -272,10 +313,11 @@ fn locate(
 ) -> Result<Option<Located>, &'static str> {
     let segment = |i: usize| segments.get(i).map(String::as_str);
     let lower = |i: usize| segments.get(i).map(|s| s.to_ascii_lowercase());
+    let plain = |i: usize| segments.get(i).map(|s| Name::plain(s));
     if host == "dev.azure.com" {
         let (project, repo, rest_from) = if segment(2).is_some_and(is_git_segment) {
             let (repo, rest_from) = azure_repo(segments, 2);
-            (lower(1), repo, rest_from)
+            (plain(1), repo, rest_from)
         } else if segment(1).is_some_and(is_git_segment) {
             let (repo, rest_from) = azure_repo(segments, 1);
             (repo.clone(), repo, rest_from)
@@ -288,19 +330,19 @@ fn locate(
         return Ok(Some(Located {
             credential_host: host.to_owned(),
             owner,
-            repo: format!("{project}/{repo}"),
+            repo: repo.under(&project),
             rest: tail(segments, rest_from),
         }));
     }
     if let Some(org) = host.strip_suffix(".visualstudio.com") {
         let (project, repo, rest_from) = if segment(1).is_some_and(is_git_segment) {
             let (repo, rest_from) = azure_repo(segments, 1);
-            (lower(0), repo, rest_from)
+            (plain(0), repo, rest_from)
         } else if segment(0).is_some_and(|s| s.eq_ignore_ascii_case("DefaultCollection"))
             && segment(2).is_some_and(is_git_segment)
         {
             let (repo, rest_from) = azure_repo(segments, 2);
-            (lower(1), repo, rest_from)
+            (plain(1), repo, rest_from)
         } else {
             return Ok(None);
         };
@@ -310,7 +352,7 @@ fn locate(
         return Ok(Some(Located {
             credential_host: "dev.azure.com".to_owned(),
             owner: org.to_ascii_lowercase(),
-            repo: format!("{project}/{repo}"),
+            repo: repo.under(&project),
             rest: tail(segments, rest_from),
         }));
     }
@@ -321,7 +363,7 @@ fn locate(
         Some(Located {
             credential_host: host.to_owned(),
             owner: owner.clone(),
-            repo: repo_name(segment(1)?),
+            repo: Name::repo(segment(1)?),
             rest: tail(segments, rest_from),
         })
     };
@@ -368,17 +410,24 @@ fn nested(
     if names.len() > RepoRef::max_segments(host) {
         return Some(Err("a repository path deeper than any Git host has"));
     }
-    let last = repo_name(names.last()?);
-    let mut repo: Vec<String> = names
+    let last = Name::repo(names.last()?);
+    let (mut keys, mut shown): (Vec<String>, Vec<String>) = names
         .iter()
         .take(names.len() - 1)
-        .map(|name| name.to_ascii_lowercase())
-        .collect();
-    repo.push(last);
+        .map(|name| {
+            let name = Name::plain(name);
+            (name.key, name.shown)
+        })
+        .unzip();
+    keys.push(last.key);
+    shown.push(last.shown);
     Some(Ok(Some(Located {
         credential_host: host.to_owned(),
         owner: owner.to_owned(),
-        repo: repo.join("/"),
+        repo: Name {
+            key: keys.join("/"),
+            shown: shown.join("/"),
+        },
         rest: tail(segments, at),
     })))
 }

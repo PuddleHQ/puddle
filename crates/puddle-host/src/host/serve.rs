@@ -17,9 +17,31 @@ pub(super) struct ServedApi {
     pub(super) info: puddle_api::ConnectionInfo,
     pub(super) url: Url,
     pub(super) remote_listener: Option<RemoteListener>,
-    pub(super) api: RunningApi,
-    /// The file the address and token were written to, if any.
-    pub(super) connection_file: Option<PathBuf>,
+    pub(super) api: ServedHandle,
+}
+
+/// The running API and the file its address and token were written to.
+pub(super) struct ServedHandle {
+    api: RunningApi,
+    connection_file: Option<PathBuf>,
+}
+
+impl ServedHandle {
+    /// Stops the API, then deletes the connection file: a token left behind is dead, and a
+    /// secret file that nothing needs should not exist.
+    pub(super) async fn shutdown(self) {
+        self.api.shutdown().await;
+        let Some(file) = self.connection_file else {
+            return;
+        };
+        match std::fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!(file = %file.display(), "cannot delete the connection file: {e}");
+            }
+        }
+    }
 }
 
 /// The network listener of remote serving, as the operator needs it to set up the proxy.
@@ -81,8 +103,10 @@ pub(super) async fn serve_api(
         info,
         url,
         remote_listener,
-        api,
-        connection_file: config.api.connection_file.clone(),
+        api: ServedHandle {
+            api,
+            connection_file: config.api.connection_file.clone(),
+        },
     })
 }
 

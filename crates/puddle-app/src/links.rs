@@ -61,7 +61,7 @@ pub fn launches_held_back() -> Problem {
 
 /// How many browser launches a window's pages may make in a period: the rest are dropped. A page
 /// can start the user's own browser with no gesture, and each launch leaves from the host past the
-/// proxy (T-2506, D-366, APPW-4).
+/// proxy.
 #[derive(Debug)]
 pub struct Throttle {
     max: usize,

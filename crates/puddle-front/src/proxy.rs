@@ -258,7 +258,7 @@ fn add_frame_headers(headers: &mut HeaderMap) {
 /// What a page the editor serves may load or connect to: its own origin (and its own forwarded
 /// ports as frames), nothing else. The webview is a host process, so a request it makes leaves
 /// from the host past the proxy's rules; a hostile page would otherwise send data to any address
-/// with an image, a `fetch` or a socket (T-2506, D-366, APPW-3). Scripts and styles are the
+/// with an image, a `fetch` or a socket. Scripts and styles are the
 /// editor's own business and stay unrestricted here.
 fn egress_policy(host: &str) -> String {
     format!(

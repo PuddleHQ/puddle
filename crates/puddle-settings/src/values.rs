@@ -160,7 +160,7 @@ impl From<DiskWarningPercent> for u8 {
 /// What happens when a page in a workspace window reads the clipboard programmatically.
 ///
 /// The default asks (the webview's own prompt): a page in the window is the guest's, so it must not
-/// read what the user copied on the host unasked (threat model ID-3, D-366). A workspace can still
+/// read what the user copied on the host unasked (threat model ID-3). A workspace can still
 /// allow or refuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

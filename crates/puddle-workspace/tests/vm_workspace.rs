@@ -1233,7 +1233,7 @@ async fn vm_zero_filled_head_and_index_are_repaired_at_boot() {
     rt.remove_volume(&id.volume_name()).await.unwrap();
 }
 
-/// What a developer reads before closing the laptop: status, stashes and the last commits of
+/// What a developer reads at the end of the day: status, stashes and the last commits of
 /// one checkout.
 async fn work_state<S: Sandbox>(sb: &S, mount: &str, dir: &str) -> String {
     sh_ok(

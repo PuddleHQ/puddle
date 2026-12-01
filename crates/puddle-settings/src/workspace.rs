@@ -38,8 +38,39 @@ pub struct WorkspaceSettings {
     /// ([`crate::Tools::mise`]) wins over them ([`crate::mise_mode`]).
     #[serde(default, skip_serializing_if = "WorkspaceTools::is_empty")]
     pub tools: WorkspaceTools,
+    /// This workspace's port switches; they exist only per workspace.
+    #[serde(default, skip_serializing_if = "WorkspacePorts::is_empty")]
+    pub ports: WorkspacePorts,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
+}
+
+/// The per-workspace port switches; unset means Puddle's default.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WorkspacePorts {
+    /// Open a forward on this computer for each port that starts listening in the workspace
+    /// (same number, never below 1024, at most 32 at once); default on. Off leaves the ports to
+    /// the user and raises a notice with a Forward button instead. The host ignores it when
+    /// remote serving is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_forward: Option<bool>,
+    #[serde(flatten)]
+    pub(crate) extra: BTreeMap<String, Value>,
+}
+
+impl WorkspacePorts {
+    /// Puddle's default for [`WorkspacePorts::auto_forward`].
+    pub const DEFAULT_AUTO_FORWARD: bool = true;
+
+    /// Whether new ports are forwarded on their own, before the host's own limits are asked.
+    #[must_use]
+    pub fn auto_forward(&self) -> bool {
+        self.auto_forward.unwrap_or(Self::DEFAULT_AUTO_FORWARD)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The per-workspace tool switches; unset means Puddle's default (on).
@@ -154,6 +185,7 @@ impl Document for WorkspaceSettings {
         document::push_unknown("", &self.extra, out);
         self.overrides.collect_unknown("overrides.", out);
         document::push_unknown("tools.", &self.tools.extra, out);
+        document::push_unknown("ports.", &self.ports.extra, out);
     }
 }
 

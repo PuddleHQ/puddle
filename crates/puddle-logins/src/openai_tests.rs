@@ -88,7 +88,7 @@ fn the_refresh_token_and_the_identity_token_are_swapped_in_the_request() {
     assert!(
         rig.logins
             .begin(&host("auth.openai.com"), "GET", "/oauth/token")
-            .is_none()
+            .is_some()
     );
     assert!(
         rig.logins

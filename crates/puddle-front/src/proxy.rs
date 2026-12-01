@@ -255,6 +255,24 @@ fn add_frame_headers(headers: &mut HeaderMap) {
     );
 }
 
+/// What a page the editor serves may load or connect to: its own origin (and its own forwarded
+/// ports as frames), nothing else. The webview is a host process, so a request it makes leaves
+/// from the host past the proxy's rules; a hostile page would otherwise send data to any address
+/// with an image, a `fetch` or a socket. Scripts and styles are the
+/// editor's own business and stay unrestricted here.
+fn egress_policy(host: &str) -> String {
+    format!(
+        "connect-src 'self' ws://{host}; img-src 'self' data: blob:; font-src 'self' data:; \
+         media-src 'self' data: blob:; frame-src 'self' http://*.{host}; object-src 'none'"
+    )
+}
+
+fn add_egress_policy(headers: &mut HeaderMap, host: &str) {
+    if let Ok(value) = HeaderValue::from_str(&egress_policy(host)) {
+        headers.append(CONTENT_SECURITY_POLICY, value);
+    }
+}
+
 fn is_upgrade(headers: &HeaderMap) -> bool {
     let wants = |name: &HeaderName, word: &str| {
         headers
@@ -373,6 +391,12 @@ async fn forward(
 ) -> Response<Body> {
     let upgrade = is_upgrade(request.headers());
     let page = wants_page(&request);
+    let own_host = request
+        .headers()
+        .get(HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     let trouble =
         |trouble, why: &str| editor_unreachable(page, workspace, guest_port, trouble, why);
     let socket = if upgrade {
@@ -453,6 +477,7 @@ async fn forward(
     remove_hop_by_hop(headers, false);
     if editor {
         add_frame_headers(headers);
+        add_egress_policy(headers, &own_host);
     }
     if microsoft {
         let client = match client_half {

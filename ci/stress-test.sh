@@ -136,6 +136,12 @@ grep -q '^PLAYWRIGHT_JSON_OUTPUT_NAME=.*/stress/playwright/report.json$' "$tmp/n
 grep -q '^PUDDLE_E2E_PROJECTS=webkit$' "$tmp/npx.env" || fail "playwright warm-up must be narrowed to the project: $(grep PUDDLE_E2E "$tmp/npx.env")"
 grep -q '^PUDDLE_E2E_CPU_THROTTLE=4$' "$tmp/npx.env" || fail "playwright throttle"
 grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "playwright must run pinned to STRESS_CPUS: $(cat "$tmp/npx.affinity")"
+! grep -q -- '--shard' "$tmp/npx.args" || fail "no shard was asked for: $(cat "$tmp/npx.args")"
+grep -q '^ARGS=.* shard=all$' "$tmp/repo/target/stress/playwright/result.env" || fail "result.env must say the run was not sharded"
+# A shard reaches Playwright and the night's row.
+(cd "$tmp/repo" && STRESS_CPUS=$cpu STRESS_BUSY=1 STRESS_PROJECTS=webkit STRESS_SHARD=2/3 ci/stress.sh playwright)
+grep -q -- '--shard 2/3' "$tmp/npx.args" || fail "shard not passed: $(cat "$tmp/npx.args")"
+grep -q '^ARGS=.* shard=2/3$' "$tmp/repo/target/stress/playwright/result.env" || fail "result.env lacks the shard"
 (cd "$tmp/repo" && STRESS_CPUS=$cpu STRESS_BUSY=1 ci/stress.sh vitest)
 for want in '--sequence.shuffle' '--repeats 5' '--outputFile.junit=.*/stress/vitest/report.xml'; do grep -q -- "$want" "$tmp/npx.args" || fail "vitest args lack $want: $(cat "$tmp/npx.args")"; done
 grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "vitest must run pinned"

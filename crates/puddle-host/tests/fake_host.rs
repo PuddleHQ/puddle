@@ -1222,6 +1222,12 @@ impl Rig {
 
     fn new() -> Self {
         let runtime = FakeRuntime::new();
+        // The boot hook of the real guest adds the session user, which the fake guest never runs;
+        // the fake runtime refuses an exec as a user its image lacks.
+        runtime.add_guest_user(
+            &ImageRef::new(puddle_services::workspaces::DEFAULT_IMAGE).unwrap(),
+            "agent",
+        );
         let guest = Arc::new(Guest::default());
         guest.install(&runtime);
         let rig = Self {

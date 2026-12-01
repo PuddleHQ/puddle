@@ -162,7 +162,10 @@ pub(super) fn build_outbound(
         Arc::new(StorePins::new(store.clone())),
         events.clone(),
     )
-    .with_auto_forward();
+    .with_auto_forward(Arc::new(crate::ports::AutoForwardSettings::new(
+        settings.clone(),
+        config.api.remote.is_some(),
+    )));
     // Who `ssh -T` greets: read from the store, named once the repository reader exists.
     let ssh_accounts = Arc::new(crate::ssh_accounts::SshAccounts::new(store.clone()));
     let mut egress_parts = EgressParts::new(

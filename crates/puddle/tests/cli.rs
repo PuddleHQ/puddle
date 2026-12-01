@@ -59,10 +59,35 @@ fn serve_without_a_bundled_runtime_exits_1_and_says_why() {
     assert!(stderr.contains("bundled runtime is missing"), "{stderr}");
 }
 
+#[cfg(feature = "serve")] // without it `serve` is an unknown command, which also exits 2
 #[test]
 fn serve_rejects_a_bad_port_with_exit_2() {
     let out = puddle(&["serve", "--port", "nope"]);
     assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("--port"), "{stderr}");
+}
+
+#[cfg(not(feature = "serve"))]
+#[test]
+fn serve_is_an_unknown_command_in_the_shipped_build() {
+    let out = puddle(&["serve", "--port", "0"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("unknown argument: serve"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_unicode_argument_exits_2_not_101() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = Command::new(env!("CARGO_BIN_EXE_puddle"))
+        .arg(std::ffi::OsStr::from_bytes(b"d\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("not valid Unicode"), "{stderr}");
 }
 
 #[test]

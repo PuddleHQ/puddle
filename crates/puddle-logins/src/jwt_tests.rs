@@ -5,7 +5,7 @@
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 
-use crate::profile::{Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, StandInKind};
+use crate::profile::{Audience, Endpoint, Field, Keep, Profile, Role, Scope, StandInKind};
 use crate::test_rig::{Rig, answered, claims_of, jwt_signed, rig_for, rig_with};
 use crate::vault::Vault;
 
@@ -14,7 +14,6 @@ static JWT_PROFILE: [Profile; 1] = [Profile {
     name: "Jwt",
     endpoints: &[Endpoint {
         host: "login.jwt.test",
-        method: Method::Post,
         path: "/token",
         request_fields: &["refresh_token"],
         fields: &[

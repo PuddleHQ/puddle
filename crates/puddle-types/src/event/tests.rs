@@ -244,6 +244,19 @@ fn a_pick_for_a_new_request_has_a_fixed_shape_and_names_the_workspace() {
 }
 
 #[test]
+fn port_listening_event_has_a_fixed_shape() {
+    let event = Event::WorkspacePortListening {
+        workspace: WorkspaceId::new("box").unwrap(),
+        guest_port: 3000,
+        host_port: None,
+    };
+    let json = r#"{"type":"workspace_port_listening","workspace":"box","guest_port":3000,"host_port":null}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+    assert_eq!(event.workspace(), Some(&WorkspaceId::new("box").unwrap()));
+}
+
+#[test]
 fn pending_rule_and_audit_events_have_fixed_shapes() {
     let request = PendingSummary {
         id: 7,
@@ -666,6 +679,7 @@ fn openapi_schema_is_the_tagged_union() {
             "workspace_repositories_changed",
             "workspace_ports_changed",
             "workspace_port_forward_failed",
+            "workspace_port_listening",
             "pass_through_learned",
             "credential_sign_in_needed",
             "git_access_denied",

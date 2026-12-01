@@ -59,6 +59,11 @@ pub struct ContractEnv<R: Runtime> {
     pub prefix: String,
     /// A host directory for files the cases mount into guests (created if missing).
     pub host_dir: PathBuf,
+    /// Whether the hostile-guest network cases first prove that the host itself reaches the public
+    /// addresses they probe. They show a guest reaches nothing, which an offline host also shows,
+    /// so a runtime run for real (a VM lane) sets this and an offline host fails the case.
+    /// [`ContractEnv::new`] leaves it off: the fake has no network to reach.
+    pub require_host_reach: bool,
 }
 
 impl<R: Runtime> ContractEnv<R> {
@@ -77,6 +82,7 @@ impl<R: Runtime> ContractEnv<R> {
             image,
             prefix,
             host_dir,
+            require_host_reach: false,
         }
     }
 }
@@ -198,9 +204,15 @@ impl<R: Runtime> Case<'_, R> {
                 let Some(name) = info.sandbox_name() else {
                     continue;
                 };
-                if let Ok(handle) = rt.get(&name).await {
+                // `get` only opens a running sandbox: a Starting or Paused one, or one whose
+                // stop failed, is ended by name, or the remove below refuses it and it leaks.
+                let stopped = match rt.get(&name).await {
+                    Ok(handle) => handle.stop().await.is_ok(),
+                    Err(_) => false,
+                };
+                if !stopped {
                     // Ignored: cleanup is best effort and the remove below reports nothing.
-                    let _ = handle.stop().await;
+                    let _ = rt.kill(&name).await;
                 }
                 let _ = rt.remove(&name).await;
             }
@@ -544,9 +556,11 @@ macro_rules! contract_tests {
             exec_as_an_unknown_user_is_refused,
             signal_killed_exec_is_a_failure,
             exec_timeout_is_enforced,
+            exec_output_is_capped,
             exec_needs_a_running_sandbox,
             create_env_reaches_exec,
             stdin_reaches_exec,
+            restarting_a_sandbox_with_a_checkout_is_refused,
             file_mount_is_read_only,
             dir_mount_is_read_only,
             root_disk_survives_restart_not_remove,

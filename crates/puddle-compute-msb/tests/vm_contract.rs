@@ -18,6 +18,8 @@ async fn env() -> ContractEnv<MsbRuntime> {
     // The run prefix, so the harness's cleanup also catches what a crashed case left.
     settings.prefix.as_str().clone_into(&mut env.prefix);
     env.host_dir = host_dir;
+    // An offline host passes the "reaches nothing" probes, so the case proves the host reaches first.
+    env.require_host_reach = true;
     env
 }
 

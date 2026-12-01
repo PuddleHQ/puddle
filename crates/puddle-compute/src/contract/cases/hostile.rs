@@ -69,11 +69,41 @@ async fn perl<S: Sandbox>(
     probe(sb, what, "perl", all, timeout).await
 }
 
+/// The public addresses the network probes aim at, as TCP endpoints the host can try.
+const PROBE_TARGETS: [&str; 2] = ["140.82.121.4:443", "1.1.1.1:443"];
+
+/// With [`ContractEnv::require_host_reach`](super::super::ContractEnv::require_host_reach) on:
+/// the host itself connects to the addresses the probes aim at. Without it, "the guest reached
+/// nothing" is also what an offline host shows, and the probes pass with no network anywhere.
+async fn host_reaches_the_probe_targets<R: Runtime>(c: &Case<'_, R>) -> Outcome {
+    if !c.env.require_host_reach {
+        return Ok(());
+    }
+    for target in PROBE_TARGETS {
+        let connect = tokio::net::TcpStream::connect(target);
+        match tokio::time::timeout(Duration::from_secs(5), connect).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                return Err(format!(
+                    "positive control: the host cannot reach {target}: {e}"
+                ));
+            }
+            Err(_) => {
+                return Err(format!(
+                    "positive control: the host got no answer from {target} in 5 s"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Direct connections from the guest all fail: no interface is up but loopback, and DNS, IPv4
 /// TCP, UDP and IPv6 reach nothing. Loopback works. A root process's raw ICMP echo requests get
 /// no reply from three public addresses, while loopback answers the same probe (the proof that
 /// the probe works).
 pub(super) async fn hg01_guest_has_no_direct_network<R: Runtime>(c: &Case<'_, R>) -> Outcome {
+    host_reaches_the_probe_targets(c).await?;
     let sb = step("create", c.runtime().create(spec(c, &c.sandbox("a")?))).await?;
     let out = sh(&sb, NO_DIRECT_NETWORK).await?;
     check!(
@@ -128,6 +158,7 @@ pub(super) async fn hg01_guest_has_no_direct_network<R: Runtime>(c: &Case<'_, R>
 pub(super) async fn hg01_raw_and_packet_sockets_reach_no_network<R: Runtime>(
     c: &Case<'_, R>,
 ) -> Outcome {
+    host_reaches_the_probe_targets(c).await?;
     let sb = step("create", c.runtime().create(spec(c, &c.sandbox("a")?))).await?;
     let out = perl(
         &sb,

@@ -4485,6 +4485,21 @@ export interface components {
         } | {
             /**
              * Format: int32
+             * @description The port in the workspace.
+             */
+            guest_port: number;
+            /**
+             * Format: int32
+             * @description The port on this computer, when it was forwarded.
+             */
+            host_port?: number | null;
+            /** @enum {string} */
+            type: "workspace_port_listening";
+            /** @description The workspace. */
+            workspace: components["schemas"]["WorkspaceId"];
+        } | {
+            /**
+             * Format: int32
              * @description How many times Puddle has stopped decrypting this host in this workspace because a
              *     tool refused its certificate, this one included. The app raises a notice from the
              *     third time.
@@ -7518,6 +7533,8 @@ export interface components {
         WorkspaceSettingsRequest: {
             /** @description The overrides. */
             overrides?: components["schemas"]["SettingsLayer"];
+            /** @description Its port switches. */
+            ports?: components["schemas"]["WorkspacePorts"];
             /** @description Its tool switches. */
             tools?: components["schemas"]["WorkspaceTools"];
         };
@@ -7527,6 +7544,8 @@ export interface components {
             effective: components["schemas"]["EffectiveSettings"];
             /** @description Its overrides; `null` inherits. */
             overrides: components["schemas"]["SettingsLayer"];
+            /** @description Its own port switches; `null` is the default. */
+            ports: components["schemas"]["WorkspacePorts"];
             /** @description Its own tool switches; `null` is the default. */
             tools: components["schemas"]["WorkspaceTools"];
             /** @description Unknown fields in its stored document (kept). */

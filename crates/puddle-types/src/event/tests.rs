@@ -335,6 +335,15 @@ fn pending_rule_and_audit_events_have_fixed_shapes() {
             r#"{"type":"proxy_sign_in_failed","proxy":"proxy.corp:8080","scheme":null}"#,
             None,
         ),
+        (
+            Event::WorkspacePortListening {
+                workspace: WorkspaceId::new("box").unwrap(),
+                guest_port: 3000,
+                host_port: None,
+            },
+            r#"{"type":"workspace_port_listening","workspace":"box","guest_port":3000,"host_port":null}"#,
+            Some(WorkspaceId::new("box").unwrap()),
+        ),
     ] {
         assert_eq!(serde_json::to_string(&event).unwrap(), json);
         assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
@@ -666,6 +675,7 @@ fn openapi_schema_is_the_tagged_union() {
             "workspace_repositories_changed",
             "workspace_ports_changed",
             "workspace_port_forward_failed",
+            "workspace_port_listening",
             "pass_through_learned",
             "credential_sign_in_needed",
             "git_access_denied",

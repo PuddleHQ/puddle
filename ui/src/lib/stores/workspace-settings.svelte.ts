@@ -10,6 +10,7 @@ import type { Layer } from "#lib/workspaces/settings.ts";
 
 type Effective = components["schemas"]["EffectiveSettings"];
 export type Tools = components["schemas"]["WorkspaceTools"];
+export type PortSwitches = components["schemas"]["WorkspacePorts"];
 type StoreApi = Pick<ApiClient, "GET" | "PUT">;
 
 export type Status = "loading" | "ready" | "failed";
@@ -21,6 +22,8 @@ export class WorkspaceSettings {
   effective = $state.raw<Effective | null>(null);
   /** This workspace's own tool switches; `null` is Puddle's default (on). */
   tools = $state.raw<Tools>({ mise: null, repo_code: null });
+  /** This workspace's own port switches; `null` is Puddle's default (forward new ports on its own). */
+  ports = $state.raw<PortSwitches>({ auto_forward: null });
   /** The global mise switch: while it is off the workspace's switches are hidden and do nothing. */
   globalMise = $state(true);
   /** The most CPUs a workspace may have on this computer (the global maximum); 1 until loaded. */
@@ -61,6 +64,7 @@ export class WorkspaceSettings {
       if (mine.data && global.data) {
         this.overrides = mine.data.overrides;
         this.tools = mine.data.tools;
+        this.ports = mine.data.ports;
         this.globalMise =
           global.data.mise_available && (global.data.tools.mise ?? true);
         this.maxCpus = global.data.effective_limits.max_cpus;
@@ -86,22 +90,28 @@ export class WorkspaceSettings {
 
   /** Saves one override (or several); `null` makes a setting inherit again. */
   change(patch: Partial<Layer>): Promise<SaveResult> {
-    return this.#put((overrides) => ({ ...overrides, ...patch }), {});
+    return this.#put((overrides) => ({ ...overrides, ...patch }), {}, {});
   }
 
   /** Saves the tool switches; `null` is Puddle's default again. */
   changeTools(patch: Partial<Tools>): Promise<SaveResult> {
-    return this.#put((overrides) => overrides, patch);
+    return this.#put((overrides) => overrides, patch, {});
+  }
+
+  /** Saves the port switches; `null` is Puddle's default again. */
+  changePorts(patch: Partial<PortSwitches>): Promise<SaveResult> {
+    return this.#put((overrides) => overrides, {}, patch);
   }
 
   /** The API replaces the whole document, so each save sends both parts as stored with the change laid over. */
   #put(
     layer: (overrides: Layer) => Layer,
     tools: Partial<Tools>,
+    ports: Partial<PortSwitches>,
   ): Promise<SaveResult> {
     // One save at a time: each body is built from the answer to the one before, so a quick
     // second change cannot overwrite the first.
-    const run = this.#saving.then(() => this.#send(layer, tools));
+    const run = this.#saving.then(() => this.#send(layer, tools, ports));
     // `#send` answers every failure as a result, so the chain never breaks.
     this.#saving = run.then(() => undefined);
     return run;
@@ -110,6 +120,7 @@ export class WorkspaceSettings {
   async #send(
     layer: (overrides: Layer) => Layer,
     tools: Partial<Tools>,
+    ports: Partial<PortSwitches>,
   ): Promise<SaveResult> {
     if (!this.overrides)
       return { ok: false, message: "Settings aren't loaded." };
@@ -122,6 +133,7 @@ export class WorkspaceSettings {
           body: {
             overrides: layer(this.overrides),
             tools: { ...this.tools, ...tools },
+            ports: { ...this.ports, ...ports },
           },
         },
       );
@@ -134,6 +146,7 @@ export class WorkspaceSettings {
       if (ticket === this.#ticket) {
         this.overrides = data.overrides;
         this.tools = data.tools;
+        this.ports = data.ports;
         this.effective = data.effective;
       }
       return { ok: true };

@@ -383,6 +383,27 @@ impl From<&settings::WorkspaceTools> for WorkspaceTools {
     }
 }
 
+/// One workspace's port switches. `null` means Puddle's default.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacePorts {
+    /// Forward each port that starts listening in the workspace to the same number on the
+    /// computer Puddle runs on, on its own (default on; never below port 1024, at most 32 at
+    /// once). Off raises a notice with a Forward button instead. With remote serving on, Puddle
+    /// forwards nothing on its own whatever this says.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub auto_forward: Option<bool>,
+}
+
+impl From<&settings::WorkspacePorts> for WorkspacePorts {
+    fn from(p: &settings::WorkspacePorts) -> Self {
+        Self {
+            auto_forward: p.auto_forward,
+        }
+    }
+}
+
 /// Which VS Code server browser VS Code runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -1278,6 +1299,8 @@ pub struct WorkspaceSettingsView {
     pub overrides: SettingsLayer,
     /// Its own tool switches; `null` is the default.
     pub tools: WorkspaceTools,
+    /// Its own port switches; `null` is the default.
+    pub ports: WorkspacePorts,
     /// What it gets.
     pub effective: EffectiveSettings,
     /// Unknown fields in its stored document (kept).
@@ -1294,4 +1317,7 @@ pub struct WorkspaceSettingsRequest {
     /// Its tool switches.
     #[serde(default)]
     pub tools: WorkspaceTools,
+    /// Its port switches.
+    #[serde(default)]
+    pub ports: WorkspacePorts,
 }

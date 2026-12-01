@@ -172,6 +172,7 @@ export class FakeWorkspaces {
   overrides: Record<string, Layer> = {};
   /** Each workspace's tool switches (absent: both unset). */
   tools: Record<string, components["schemas"]["WorkspaceTools"]> = {};
+  ports: Record<string, components["schemas"]["WorkspacePorts"]> = {};
   /** The global mise switch, answered on `/api/settings`. */
   globalMise: boolean | null = null;
   /** Whether this build has the mise layer at all (false is the v0.1 build). */
@@ -435,6 +436,7 @@ export class FakeWorkspaces {
           workspace: key,
           overrides: this.overrides[key] ?? noLayer(),
           tools: this.tools[key] ?? { mise: null, repo_code: null },
+          ports: this.ports[key] ?? { auto_forward: null },
           effective: this.effective(key),
           unknown_fields: this.unknown[key] ?? [],
         });
@@ -681,6 +683,7 @@ export class FakeWorkspaces {
       body: {
         overrides: Layer;
         tools?: components["schemas"]["WorkspaceTools"];
+        ports?: components["schemas"]["WorkspacePorts"];
       };
     },
   ) => {
@@ -743,6 +746,7 @@ export class FakeWorkspaces {
     const key = init.params.path.workspace;
     this.overrides[key] = init.body.overrides;
     this.tools[key] = init.body.tools ?? { mise: null, repo_code: null };
+    this.ports[key] = init.body.ports ?? { auto_forward: null };
     this.list = this.list.map((w) =>
       w.id === key
         ? { ...w, direct_ssh: init.body.overrides.direct_ssh === true }
@@ -752,6 +756,7 @@ export class FakeWorkspaces {
       workspace: key,
       overrides: this.overrides[key],
       tools: this.tools[key],
+      ports: this.ports[key],
       effective: this.effective(key),
       unknown_fields: [],
     });

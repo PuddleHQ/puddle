@@ -41,7 +41,7 @@ use crate::terminate::{self, TerminationSource};
 use crate::upstream::{Admitted, Upstream};
 
 mod admit;
-mod audit;
+pub(crate) mod audit;
 mod config;
 mod forward;
 mod plan;

@@ -243,7 +243,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             tracing::warn!(workspace = %name, %failure, "the image's entrypoint exited at once");
             self.inner
                 .problems
-                .raise(entrypoint_problem(name, &self.label(name), failure));
+                .raise(entrypoint_problem(name, &self.label(name), &failure));
         }
     }
 

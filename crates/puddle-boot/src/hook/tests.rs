@@ -13,7 +13,7 @@ fn the_report_lists_the_files_the_hook_put_back() {
     assert_eq!(report.replaced_files(), ["/etc/a b", "/etc/c"]);
     assert_eq!(
         BootReport::default().replaced_files(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -27,7 +27,7 @@ fn the_report_names_an_entrypoint_that_failed_at_once() {
     assert_eq!(
             said("puddle-boot: entrypoint chained: x\npuddle-boot: entrypoint exited with status 127: x: not found\n")
                 .entrypoint_failure(),
-            Some("127: x: not found")
+            Some("127: x: not found".to_owned())
         );
     assert_eq!(
         said("puddle-boot: entrypoint chained: x\n").entrypoint_failure(),
@@ -80,11 +80,11 @@ fn the_report_names_the_kubernetes_tools_the_hook_found() {
     );
     assert_eq!(
         said("puddle-boot: ready\n").kubernetes_tools(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         BootReport::default().kubernetes_tools(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -226,4 +226,20 @@ fn the_boot_hook_request_caps_its_output() {
         plan.exec_request(Duration::from_secs(1)).max_output,
         Some(BootPlan::HOOK_MAX_OUTPUT)
     );
+}
+
+#[test]
+fn hostile_replaced_and_entrypoint_lines_are_cut_and_clean() {
+    let long = "x".repeat(MAX_LEFT_REASON_CHARS + 50);
+    let report = BootReport {
+        stdout: format!(
+            "puddle-boot: replaced /etc/a\x1b[2Jb\npuddle-boot: entrypoint exited with status 1: \x07{long}\n"
+        ),
+        ..Default::default()
+    };
+    assert_eq!(report.replaced_files(), ["/etc/a?[2Jb"]);
+    let failure = report.entrypoint_failure().unwrap();
+    assert!(failure.starts_with("1: ?x"));
+    assert_eq!(failure.chars().count(), MAX_LEFT_REASON_CHARS);
+    assert!(!failure.chars().any(char::is_control));
 }

@@ -46,6 +46,15 @@ pub enum BootFailure {
 /// it, so the rest is dropped.
 pub(crate) const MAX_LEFT_REASON_CHARS: usize = 300;
 
+/// A line the guest printed, cut to [`MAX_LEFT_REASON_CHARS`] characters with every control
+/// character replaced by `?`: the guest's root can print anything, and the text reaches a UI.
+fn clean_guest_line(text: &str) -> String {
+    text.chars()
+        .take(MAX_LEFT_REASON_CHARS)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// A successful hook run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BootReport {
@@ -64,10 +73,11 @@ impl BootReport {
     /// neither is one on an image with no `cmp` (there the hook cannot tell). The text a file
     /// had before is not kept.
     #[must_use]
-    pub fn replaced_files(&self) -> Vec<&str> {
+    pub fn replaced_files(&self) -> Vec<String> {
         self.stdout
             .lines()
             .filter_map(|line| line.strip_prefix("puddle-boot: replaced "))
+            .map(clean_guest_line)
             .collect()
     }
 
@@ -75,10 +85,11 @@ impl BootReport {
     /// exit status and the end of its output (`<status>: <output>`). One that is still running,
     /// exited with 0, or died later is not reported: the hook has left by then.
     #[must_use]
-    pub fn entrypoint_failure(&self) -> Option<&str> {
+    pub fn entrypoint_failure(&self) -> Option<String> {
         self.stdout
             .lines()
             .find_map(|line| line.strip_prefix("puddle-boot: entrypoint exited with status "))
+            .map(clean_guest_line)
     }
 
     /// The hook made a session user that is not root, and the image has no `sudo`, so the user
@@ -135,12 +146,7 @@ impl BootReport {
             .filter_map(|line| line.split_once(" left as it is: "));
         for (path, why) in said {
             if self.merged.iter().any(|m| m == path) && !left.iter().any(|(p, _)| *p == path) {
-                let why = why
-                    .chars()
-                    .take(MAX_LEFT_REASON_CHARS)
-                    .map(|c| if c.is_control() { '?' } else { c })
-                    .collect();
-                left.push((path, why));
+                left.push((path, clean_guest_line(why)));
             }
         }
         left

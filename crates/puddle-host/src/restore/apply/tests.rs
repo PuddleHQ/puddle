@@ -701,3 +701,130 @@ fn an_unreadable_marker_does_not_block_restores_when_its_parking_name_is_taken()
         .count();
     assert_eq!(parked, 1);
 }
+
+/// What a person sees of the data folder: the rules, the workspace list and the global settings.
+fn snapshot(paths: &HostPaths) -> (Vec<String>, Vec<u8>, Vec<u8>) {
+    (
+        rules(paths),
+        fs::read(paths.workspace_book()).unwrap(),
+        fs::read(paths.settings().join("global.json")).unwrap(),
+    )
+}
+
+/// How a swap of one part ends in the matrix below.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// The process dies: nothing is rolled back.
+    Crash,
+    /// The step fails: the code under test rolls back.
+    Fail,
+}
+
+/// [`swap_part`] with every rename counted; the `cut_at`-th rename (from 0) does not happen and
+/// ends the swap as `cut` says. `renames` counts the renames done when it ends.
+fn swap_cut_at(
+    cut_at: usize,
+    cut: Cut,
+    renames: &std::cell::Cell<usize>,
+) -> impl Fn(&HostPaths, &Path, &Path, &str) -> Result<(), RestoreError> + '_ {
+    move |paths, new, old, part| {
+        let step = |from: &Path, to: &Path| -> Result<(), RestoreError> {
+            if renames.get() == cut_at {
+                return match cut {
+                    Cut::Crash => std::panic::resume_unwind(Box::new("crash")),
+                    Cut::Fail => Err(RestoreError::SafetyCopy("the disk went away".into())),
+                };
+            }
+            renames.set(renames.get() + 1);
+            fs::rename(from, to).map_err(io_error("cannot move", from))
+        };
+        if !new.join(part).exists() {
+            return Ok(());
+        }
+        for name in files_of(part) {
+            let (from, aside) = (live(paths, &name), old.join(&name));
+            if from.exists() && !aside.exists() {
+                step(&from, &aside)?;
+            }
+        }
+        step(&new.join(part), &live(paths, part))
+    }
+}
+
+/// Kills the restore at every rename of the swap (and fails it there too), starts again, and
+/// checks that the folder is the old state or the restored one, never a mix (BK-13).
+fn assert_every_cut_is_finished_or_undone(mode: ApplyMode) {
+    let restored = {
+        let s = setup();
+        request(&s.here, &s.staging_id, mode, "").unwrap();
+        assert!(apply_pending(&s.here).unwrap().applied);
+        snapshot(&s.here)
+    };
+    let mut cut_at = 0;
+    loop {
+        for cut in [Cut::Crash, Cut::Fail] {
+            let s = setup();
+            let before = snapshot(&s.here);
+            assert_ne!(before, restored, "the restore must change something");
+            request(&s.here, &s.staging_id, mode, "").unwrap();
+            let pending = s.here.restore_pending();
+            let marker: Marker =
+                serde_json::from_slice(&fs::read(pending.join("marker.json")).unwrap()).unwrap();
+            let renames = std::cell::Cell::new(0);
+            let swap = swap_cut_at(cut_at, cut, &renames);
+            let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_with(&s.here, &pending, marker, swap, roll_back_part)
+            }));
+            let label = format!("cut {cut_at}, crash: {}", matches!(cut, Cut::Crash));
+            if renames.get() < cut_at
+                || (renames.get() == cut_at && ended.as_ref().is_ok_and(Result::is_ok))
+            {
+                // Fewer renames than `cut_at`: the swap ran to its end and the matrix is done.
+                assert!(matches!(ended, Ok(Ok(()))), "{label}");
+                return;
+            }
+            match cut {
+                Cut::Crash => assert!(ended.is_err(), "{label}"),
+                Cut::Fail => {
+                    // `apply_pending` reports this and deletes the marker (the tests above), so
+                    // there is no restart to run: the state itself must be the old one.
+                    assert!(matches!(ended, Ok(Err(_))), "{label}");
+                    assert_eq!(
+                        snapshot(&s.here),
+                        before,
+                        "{label}: a failed swap is undone"
+                    );
+                    continue;
+                }
+            }
+            let outcome = apply_pending(&s.here).unwrap();
+            // The marker stays after a crash, so the next start finishes the restore.
+            assert!(outcome.applied, "{label}: {}", outcome.message);
+            assert_eq!(snapshot(&s.here), restored, "{label}");
+            assert!(
+                !pending.exists(),
+                "{label}: the marker and leftovers are gone"
+            );
+            assert!(
+                s.here.safety_copies().join(&outcome.safety_copy).is_dir(),
+                "{label}: the safety copy stays"
+            );
+            assert_eq!(
+                read(s.here.restore_result())["safety_copy"],
+                outcome.safety_copy.as_str(),
+                "{label}"
+            );
+        }
+        cut_at += 1;
+    }
+}
+
+#[test]
+fn a_replace_killed_at_any_rename_of_its_swap_is_finished_or_undone_never_mixed() {
+    assert_every_cut_is_finished_or_undone(ApplyMode::Replace);
+}
+
+#[test]
+fn an_add_killed_at_any_rename_of_its_swap_is_finished_or_undone_never_mixed() {
+    assert_every_cut_is_finished_or_undone(ApplyMode::Add);
+}

@@ -79,6 +79,7 @@ const OUTSIDE_THE_SETS: &[(&str, &[&str])] = &[
             "registry-1.docker.io",
             "auth.docker.io",
             "production.cloudfront.docker.com",
+            "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
         ],
     ),
 ];

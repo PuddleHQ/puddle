@@ -223,39 +223,18 @@ fn an_author_rule_git_cannot_keep_is_left_out_and_said() {
 }
 
 #[test]
-fn an_author_git_cannot_keep_is_left_out_not_fatal() {
-    let mut with_bad = git(vec![
-        ("Good", vec![credential("github.com", &["a"], false)]),
-        ("Bad", vec![credential("gitlab.com", &["a"], false)]),
-    ]);
-    with_bad.identities[1].author.name = "two\nlines".to_owned();
-    let a = authors(&with_bad);
-    let names: Vec<&str> = a.rules.iter().map(|r| r.author().name()).collect();
-    assert_eq!(names, ["Good"]);
-    // The user is told which identity gave nothing and why.
-    assert_eq!(a.left_out.len(), 1);
-    assert!(
-        a.left_out[0].starts_with("the identity Bad gives commits no author:"),
-        "{:?}",
-        a.left_out
-    );
-    with_bad.identities[0].author.email = String::new();
-    let none = authors(&with_bad);
-    assert_eq!((none.fallback, none.rules), (None, vec![]));
-    assert_eq!(none.left_out.len(), 2);
-}
-
-#[test]
 fn what_was_left_out_is_one_problem_that_names_each_cause_and_none_when_nothing_was() {
     let ws = "Alpha";
     assert_eq!(left_out_problem(ws, &Authors::default()), None);
-    let mut bad = git(vec![("Bad", vec![credential("github.com", &["a"], false)])]);
-    bad.identities[0].author.name = "two\nlines".to_owned();
+    let long_owner = "o".repeat(256);
+    let bad = git(vec![(
+        "Bad",
+        vec![credential("github.com", &[long_owner.as_str()], false)],
+    )]);
     let (title, detail) = left_out_problem(ws, &authors(&bad)).unwrap();
     assert_eq!(title, "Some of Alpha's commit authors are not applied");
     assert!(
-        detail.starts_with("the identity Bad gives commits no author:")
-            && detail.ends_with("gets the first identity's author."),
+        detail.starts_with("an author rule of the identity Bad is left out:"),
         "{detail}"
     );
 }

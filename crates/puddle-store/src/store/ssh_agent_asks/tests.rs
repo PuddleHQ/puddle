@@ -547,3 +547,28 @@ fn a_question_of_a_workspace_with_no_user_is_answered_by_nobody() {
         SshAgentAskState::Requested
     );
 }
+
+/// The owner of the question's workspace cannot be read: that is the database's error, never
+/// "no such question", and the question stays open.
+#[test]
+fn an_answer_whose_workspace_owner_cannot_be_read_is_a_database_error_and_decides_nothing() {
+    let (_, store, _) = store();
+    let id = open(&store, "a", "h.example.com");
+    crate::testing::break_database(&store, "ALTER TABLE workspace_owners RENAME TO owners_gone");
+
+    let answered = store.as_user(UserId::OWNER).answer_ssh_agent_ask(
+        &ws("a"),
+        id,
+        SshAgentAnswer::Once,
+        Actor::Ui,
+    );
+
+    assert_eq!(
+        answered.unwrap_err().to_string(),
+        "database error: no such table: workspace_owners"
+    );
+    assert_eq!(
+        store.ssh_agent_ask(&ws("a"), id).unwrap().unwrap().state,
+        SshAgentAskState::Requested
+    );
+}

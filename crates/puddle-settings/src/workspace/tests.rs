@@ -81,3 +81,20 @@ fn mise_mode_answers() {
     global.tools.mise = Some(false);
     assert_eq!(mise_mode(&global, Some(&ws)), MiseMode::Off);
 }
+
+#[test]
+fn automatic_port_forwarding_is_on_unless_the_workspace_says_off() {
+    let none = WorkspaceSettings::default();
+    assert!(none.ports.auto_forward());
+    assert_eq!(none.to_document().unwrap().get("ports"), None);
+    let loaded = WorkspaceSettings::from_document(json!({
+        "ports": { "auto_forward": false, "later": 1 }
+    }))
+    .unwrap();
+    assert_eq!(loaded.unknown_fields, ["ports.later"]);
+    assert!(!loaded.settings.ports.auto_forward());
+    assert_eq!(
+        loaded.settings.to_document().unwrap()["ports"]["auto_forward"],
+        false
+    );
+}

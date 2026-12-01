@@ -5,11 +5,44 @@
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use puddle_ports::{Pin, Pins, PinsError, PortRow, Ports, PortsError};
+use puddle_api::SettingsRepo;
+use puddle_ports::{
+    AutoForward, AutoForwardPolicy, Pin, Pins, PinsError, PortRow, Ports, PortsError,
+};
 use puddle_services::wire::{PortEntry, WorkspacePorts};
 use puddle_services::{owned::OwnedWorkspace, ports::PortsService, ports::PortsServiceError};
 use puddle_store::{PinnedPort, Store};
 use puddle_types::WorkspaceId;
+
+/// What a new port gets in each workspace: the workspace's own setting (default on), and nothing
+/// at all while remote serving is on, because the forward would bind on the server's loopback,
+/// shared by every user and every local account, instead of the browser's computer.
+pub(crate) struct AutoForwardSettings {
+    repo: Arc<dyn SettingsRepo>,
+    remote: bool,
+}
+
+impl AutoForwardSettings {
+    pub(crate) fn new(repo: Arc<dyn SettingsRepo>, remote: bool) -> Self {
+        Self { repo, remote }
+    }
+}
+
+impl AutoForwardPolicy for AutoForwardSettings {
+    fn mode(&self, workspace: &WorkspaceId) -> AutoForward {
+        if self.remote {
+            return AutoForward::Never;
+        }
+        // Unreadable settings are the default, as everywhere else the host reads them.
+        let own =
+            crate::settings_read::workspace(self.repo.as_ref(), workspace).unwrap_or_default();
+        if own.ports.auto_forward() {
+            AutoForward::Open
+        } else {
+            AutoForward::Offer
+        }
+    }
+}
 
 /// Pinned forwards in the database.
 pub(crate) struct StorePins {

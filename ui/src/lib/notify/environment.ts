@@ -4,7 +4,7 @@
 // that could not be opened again at a start. Each says why and links to the tab that fixes it.
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { asEnvFailed } from "#lib/environment/events.ts";
-import { asPortForwardFailed } from "#lib/workspaces/ports.ts";
+import { asPortForwardFailed, asPortListening } from "#lib/workspaces/ports.ts";
 import { tabHref } from "#lib/workspaces/tabs.ts";
 import type { Notifier } from "./notifier.ts";
 
@@ -41,6 +41,26 @@ export class EnvironmentNotices {
         link: {
           href: tabHref(port.workspace, "ports"),
           label: "Open the ports",
+        },
+      });
+      return true;
+    }
+    const listening = asPortListening(raw);
+    if (listening) {
+      const name = workspaces.labelOf(listening.workspace);
+      const forwarded = listening.host_port !== null;
+      this.#notifier.notify({
+        key: `listening:${listening.workspace}:${listening.guest_port}`,
+        tone: "info",
+        title: forwarded
+          ? `Port ${listening.guest_port} of ${name} is open on this computer at 127.0.0.1:${listening.host_port}.`
+          : `Port ${listening.guest_port} of ${name} started listening.`,
+        detail: forwarded
+          ? "Puddle forwarded it on its own. Stop the forward or turn this off in the workspace's settings."
+          : "It is not forwarded. Forward it from the Ports tab to open it on this computer.",
+        link: {
+          href: tabHref(listening.workspace, "ports"),
+          label: forwarded ? "Open the ports" : "Forward it",
         },
       });
       return true;

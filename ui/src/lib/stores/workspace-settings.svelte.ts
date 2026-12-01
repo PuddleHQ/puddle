@@ -10,7 +10,7 @@ import type { Layer } from "#lib/workspaces/settings.ts";
 
 type Effective = components["schemas"]["EffectiveSettings"];
 export type Tools = components["schemas"]["WorkspaceTools"];
-export type PortSwitches = components["schemas"]["WorkspacePorts"];
+export type PortSwitches = components["schemas"]["WorkspacePortSwitches"];
 type StoreApi = Pick<ApiClient, "GET" | "PUT">;
 
 export type Status = "loading" | "ready" | "failed";

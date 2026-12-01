@@ -172,7 +172,7 @@ export class FakeWorkspaces {
   overrides: Record<string, Layer> = {};
   /** Each workspace's tool switches (absent: both unset). */
   tools: Record<string, components["schemas"]["WorkspaceTools"]> = {};
-  ports: Record<string, components["schemas"]["WorkspacePorts"]> = {};
+  ports: Record<string, components["schemas"]["WorkspacePortSwitches"]> = {};
   /** The global mise switch, answered on `/api/settings`. */
   globalMise: boolean | null = null;
   /** Whether this build has the mise layer at all (false is the v0.1 build). */
@@ -683,7 +683,7 @@ export class FakeWorkspaces {
       body: {
         overrides: Layer;
         tools?: components["schemas"]["WorkspaceTools"];
-        ports?: components["schemas"]["WorkspacePorts"];
+        ports?: components["schemas"]["WorkspacePortSwitches"];
       };
     },
   ) => {

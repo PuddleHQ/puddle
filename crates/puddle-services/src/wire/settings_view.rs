@@ -386,7 +386,7 @@ impl From<&settings::WorkspaceTools> for WorkspaceTools {
 /// One workspace's port switches. `null` means Puddle's default.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkspacePorts {
+pub struct WorkspacePortSwitches {
     /// Forward each port that starts listening in the workspace to the same number on the
     /// computer Puddle runs on, on its own (default on; never below port 1024, at most 32 at
     /// once). Off raises a notice with a Forward button instead. With remote serving on, Puddle
@@ -396,7 +396,7 @@ pub struct WorkspacePorts {
     pub auto_forward: Option<bool>,
 }
 
-impl From<&settings::WorkspacePorts> for WorkspacePorts {
+impl From<&settings::WorkspacePorts> for WorkspacePortSwitches {
     fn from(p: &settings::WorkspacePorts) -> Self {
         Self {
             auto_forward: p.auto_forward,
@@ -1300,7 +1300,7 @@ pub struct WorkspaceSettingsView {
     /// Its own tool switches; `null` is the default.
     pub tools: WorkspaceTools,
     /// Its own port switches; `null` is the default.
-    pub ports: WorkspacePorts,
+    pub ports: WorkspacePortSwitches,
     /// What it gets.
     pub effective: EffectiveSettings,
     /// Unknown fields in its stored document (kept).
@@ -1319,5 +1319,5 @@ pub struct WorkspaceSettingsRequest {
     pub tools: WorkspaceTools,
     /// Its port switches.
     #[serde(default)]
-    pub ports: WorkspacePorts,
+    pub ports: WorkspacePortSwitches,
 }

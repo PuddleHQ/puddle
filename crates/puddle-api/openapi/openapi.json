@@ -25357,6 +25357,23 @@
           "deleting"
         ]
       },
+      "WorkspacePortSwitches": {
+        "type": "object",
+        "description": "One workspace's port switches. `null` means Puddle's default.",
+        "required": [
+          "auto_forward"
+        ],
+        "properties": {
+          "auto_forward": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Forward each port that starts listening in the workspace to the same number on the\ncomputer Puddle runs on, on its own (default on; never below port 1024, at most 32 at\nonce). Off raises a notice with a Forward button instead. With remote serving on, Puddle\nforwards nothing on its own whatever this says."
+          }
+        },
+        "additionalProperties": false
+      },
       "WorkspacePorts": {
         "type": "object",
         "description": "What a workspace's Ports tab lists.",
@@ -25419,7 +25436,7 @@
             "description": "The overrides."
           },
           "ports": {
-            "$ref": "#/components/schemas/WorkspacePorts",
+            "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its port switches."
           },
           "tools": {
@@ -25450,7 +25467,7 @@
             "description": "Its overrides; `null` inherits."
           },
           "ports": {
-            "$ref": "#/components/schemas/WorkspacePorts",
+            "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its own port switches; `null` is the default."
           },
           "tools": {

@@ -7495,6 +7495,16 @@ export interface components {
          * @enum {string}
          */
         WorkspaceOperation: "creating" | "starting" | "stopping" | "reclaiming" | "resetting_root_disk" | "growing_root_disk" | "cloning" | "deleting";
+        /** @description One workspace's port switches. `null` means Puddle's default. */
+        WorkspacePortSwitches: {
+            /**
+             * @description Forward each port that starts listening in the workspace to the same number on the
+             *     computer Puddle runs on, on its own (default on; never below port 1024, at most 32 at
+             *     once). Off raises a notice with a Forward button instead. With remote serving on, Puddle
+             *     forwards nothing on its own whatever this says.
+             */
+            auto_forward: boolean | null;
+        };
         /** @description What a workspace's Ports tab lists. */
         WorkspacePorts: {
             /** @description The ports, by number: the ones that listen, the ones forwarded, the ones pinned. */
@@ -7534,7 +7544,7 @@ export interface components {
             /** @description The overrides. */
             overrides?: components["schemas"]["SettingsLayer"];
             /** @description Its port switches. */
-            ports?: components["schemas"]["WorkspacePorts"];
+            ports?: components["schemas"]["WorkspacePortSwitches"];
             /** @description Its tool switches. */
             tools?: components["schemas"]["WorkspaceTools"];
         };
@@ -7545,7 +7555,7 @@ export interface components {
             /** @description Its overrides; `null` inherits. */
             overrides: components["schemas"]["SettingsLayer"];
             /** @description Its own port switches; `null` is the default. */
-            ports: components["schemas"]["WorkspacePorts"];
+            ports: components["schemas"]["WorkspacePortSwitches"];
             /** @description Its own tool switches; `null` is the default. */
             tools: components["schemas"]["WorkspaceTools"];
             /** @description Unknown fields in its stored document (kept). */

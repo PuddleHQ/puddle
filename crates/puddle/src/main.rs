@@ -12,7 +12,7 @@ use puddle::cli::{self, Command, USAGE};
     reason = "a CLI's user-facing output goes to stdout/stderr, not to tracing"
 )]
 fn main() -> ExitCode {
-    match cli::parse(std::env::args().skip(1)) {
+    match cli::parse_os(std::env::args_os().skip(1)) {
         Ok(Command::Version) => {
             println!("{}", puddle_types::version_line("puddle"));
             ExitCode::SUCCESS

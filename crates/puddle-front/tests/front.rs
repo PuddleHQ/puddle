@@ -652,7 +652,7 @@ async fn an_editor_page_may_only_load_and_connect_to_its_own_workspace_origin() 
     let h = host(&rig, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/csp", "")).await;
     let policy = answer.header("content-security-policy");
-    let egress = policy.last().expect("a policy").clone();
+    let egress = *policy.last().expect("a policy");
     // The sources a hostile page could send data to are named; none is another host.
     assert!(
         egress.contains(&format!("connect-src 'self' ws://{h}")),

@@ -290,6 +290,7 @@ async fn a_scenario_with_a_bad_workspace_fails_to_start() {
             port: 0,
             connection_file: None,
             scenario,
+            access_log_dir: None,
         })
         .await
         .err()

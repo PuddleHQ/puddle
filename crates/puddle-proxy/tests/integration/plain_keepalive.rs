@@ -1138,6 +1138,7 @@ async fn a_plain_request_cut_with_its_agent_session_is_still_recorded() {
     let hung = get("web.test", web, "/silent");
     reader.get_mut().write_all(hung.as_bytes()).await.unwrap();
     rig.events(1).await;
+    // absence window: nothing may be written while the second request is still open
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         rig.log.events().len(),

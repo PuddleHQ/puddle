@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A guest chooses when a request arrives, and Allow is one unconfirmed click: nothing that
-// arrives while the page is open may move a row the user has already been shown.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+// A guest chooses when a request arrives, and Allow is one unconfirmed click: an arrival is drawn at
+// once and the click guard (settled.ts, UI-137) keeps the move from taking a click.
+import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -53,7 +53,7 @@ function aboveFirstRow(): Element[] {
 }
 
 describe("what arrives while the page is open", () => {
-  it("holds a new request behind a line, and draws it once the user asks", async () => {
+  it("draws a new request at once, at the top, with no line to click", async () => {
     seed();
     await ready();
     const before = drawnHosts();
@@ -63,37 +63,8 @@ describe("what arrives while the page is open", () => {
       registrable_domain: "example.com",
     });
     await tick();
-    expect(drawnHosts()).toEqual(before);
-    const line = screen.getByRole("button", { name: "1 new request" });
-    await fireEvent.click(line);
-    await tick();
     expect(drawnHosts()).toEqual(["evil.example.com", ...before]);
     expect(screen.queryByRole("button", { name: /new request/ })).toBeNull();
-  });
-
-  it("counts several arrivals, including one the service lists on its next read", async () => {
-    seed();
-    await ready();
-    inbox.add(
-      request(8, { host: "one.new.test", first_seen: 8_000 }),
-      "new.test",
-    );
-    source.emit({
-      type: "pending_opened",
-      request: request(8, { host: "one.new.test", first_seen: 8_000 }),
-      registrable_domain: "new.test",
-    });
-    inbox.add(
-      request(9, { host: "two.new.test", first_seen: 9_000 }),
-      "new.test",
-    );
-    source.emit({ type: "pending_opened", request: request(9) });
-    await vi.waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "2 new requests" }),
-      ).toBeTruthy(),
-    );
-    expect(drawnHosts()).not.toContain("two.new.test");
   });
 
   it("draws the first request at once when nothing is drawn yet", async () => {

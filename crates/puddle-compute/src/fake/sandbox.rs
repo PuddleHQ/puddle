@@ -126,7 +126,7 @@ impl Sandbox for FakeSandbox {
     }
 
     async fn status(&self) -> Result<WorkspaceStatus, ComputeError> {
-        self.runtime.turn().await;
+        self.runtime.turn(Op::Status).await;
         let mut state = self.runtime.lock();
         state.enter(Op::Status, Some(self.name.as_str()), None)?;
         state
@@ -139,7 +139,7 @@ impl Sandbox for FakeSandbox {
     }
 
     async fn stop(&self) -> Result<(), ComputeError> {
-        self.runtime.turn().await;
+        self.runtime.turn(Op::Stop).await;
         let mut state = self.runtime.lock();
         state.enter(Op::Stop, Some(self.name.as_str()), None)?;
         let r =
@@ -164,7 +164,7 @@ impl Sandbox for FakeSandbox {
     }
 
     async fn exec(&self, request: ExecRequest) -> Result<ExecOutput, ComputeError> {
-        self.runtime.turn().await;
+        self.runtime.turn(Op::Exec).await;
         let (output, delay) = {
             let mut state = self.runtime.lock();
             let detail = std::iter::once(request.program.as_str())
@@ -182,7 +182,7 @@ impl Sandbox for FakeSandbox {
     }
 
     async fn serve_ssh<S: SshStream>(&self, mut stream: S) -> Result<(), ComputeError> {
-        self.runtime.turn().await;
+        self.runtime.turn(Op::ServeSsh).await;
         {
             let mut state = self.runtime.lock();
             state.enter(Op::ServeSsh, Some(self.name.as_str()), None)?;

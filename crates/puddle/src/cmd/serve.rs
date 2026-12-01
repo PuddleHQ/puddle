@@ -211,10 +211,7 @@ pub fn run(args: &ServeArgs) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
+    let runtime = match puddle_host::build_runtime() {
         Ok(runtime) => runtime,
         Err(e) => {
             eprintln!("puddle: cannot start the async runtime: {e}");

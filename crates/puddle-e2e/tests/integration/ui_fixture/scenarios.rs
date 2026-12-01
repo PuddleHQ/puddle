@@ -142,6 +142,7 @@ async fn a_scenario_with_a_typo_or_a_bad_value_fails_to_start() {
         port: 0,
         connection_file: None,
         scenario: bad_host,
+        access_log_dir: None,
     })
     .await
     .err()
@@ -155,7 +156,8 @@ async fn a_scenario_with_a_typo_or_a_bad_value_fails_to_start() {
         Fixture::start(FixtureOptions {
             port: 0,
             connection_file: None,
-            scenario: bad_reason
+            scenario: bad_reason,
+            access_log_dir: None,
         })
         .await
         .err()
@@ -174,6 +176,7 @@ async fn the_connection_file_is_written_for_the_dev_proxy_and_playwright() {
         port: 0,
         connection_file: Some(file.clone()),
         scenario: load_scenario("empty").unwrap(),
+        access_log_dir: None,
     })
     .await
     .unwrap();

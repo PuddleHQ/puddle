@@ -9,27 +9,39 @@
 //! so a build difference cannot show up as a cost; the switch is one relaxed load per call.
 //!
 //! It also counts the bytes that are live, for the tests that bound what a connection keeps
-//! ([`live_bytes`]); that is one relaxed add per call, on both sides of the comparison.
+//! ([`live_bytes`]); that is one thread-local add per call, on both sides of the comparison.
 //!
 //! The wipe is `zeroize`'s volatile one: a plain `write_bytes` before a free is a dead store the
 //! optimiser may drop, and then the A side would measure nothing.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use zeroize::Zeroize;
 
 static ZERO_ON_FREE: AtomicBool = AtomicBool::new(false);
-static LIVE: AtomicIsize = AtomicIsize::new(0);
 
-/// The heap bytes live in this process now, every test in the binary included.
+thread_local! {
+    // Const-initialised and without a destructor, so the allocator may touch it at any point of a
+    // thread's life, including its first allocation and its last free.
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+}
+
+/// The heap bytes allocated and not yet freed by the calling thread. A `#[tokio::test]` runs its
+/// whole body on its own thread, so the difference of two reads is what that test kept; the tests
+/// that run beside it in the same process, on other threads, do not move it (a process-wide count
+/// did, and failed the test under plain `cargo test`). A block freed on a thread other than the
+/// one that allocated it moves both threads' counts, so a measurement must not span work handed to
+/// another thread.
 pub(crate) fn live_bytes() -> isize {
-    LIVE.load(Ordering::Relaxed)
+    LIVE.with(Cell::get)
 }
 
 fn count(bytes: usize, up: bool) {
     let bytes = isize::try_from(bytes).unwrap_or(isize::MAX);
-    LIVE.fetch_add(if up { bytes } else { -bytes }, Ordering::Relaxed);
+    // `try_with`: a thread that is being torn down has no counter left, and that is not an error.
+    let _ = LIVE.try_with(|live| live.set(live.get() + if up { bytes } else { -bytes }));
 }
 
 /// Reads `PUDDLE_PERF_ZERO_ON_FREE` (any value but `0` or empty turns the wipe on) and says which

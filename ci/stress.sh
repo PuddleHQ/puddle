@@ -14,6 +14,7 @@
 # passed); playwright and vitest: 2 CPUs and 2 loops.
 # The build comes first and runs unpinned. Output goes to $STRESS_OUT/<kind>/ (default target/stress):
 #   report.*        the tool's own machine-readable report (junit.xml, playwright.json)
+#   fixture-access-log/   playwright only: the app files the fixture servers served (access_log.rs in crates/puddle-e2e)
 #   result.env      KIND, EXIT, WALL_S, REPORT, ARGS: what the tool did, for stress-yield.py
 # The script exits with the tool's status, so a failure found is a red run (and so an issue, through
 # nightly-signal.yml). Overrides, for the proof run and for local use:
@@ -103,6 +104,9 @@ playwright)
     cd "$root/ui"
     project_args=()
     for p in $projects; do project_args+=(--project "$p"); done
+    # The fixture servers log every app file they serve into this folder (one file a server process), which the job
+    # uploads on failure: a page load that stalls with no response head then says whether the request reached the API.
+    access_log="$out/fixture-access-log"
     # STRESS_SHARD=1/2 runs half of the tests (a job per half, each on its own runner; see stress.yml for the
     # timing arithmetic).
     [ -z "${STRESS_SHARD:-}" ] || project_args+=(--shard "$STRESS_SHARD")
@@ -112,6 +116,7 @@ playwright)
     # globalSetup's warm-up, which starts every browser in the config: PUDDLE_E2E_PROJECTS narrows that too (a job
     # that installed one browser would otherwise die in the warm-up of the other, run 40987999249).
     starved env CI=1 PUDDLE_E2E_PROJECTS="${projects// /,}" PUDDLE_E2E_CPU_THROTTLE="${STRESS_THROTTLE:-4}" PUDDLE_E2E_WORKERS="${STRESS_WORKERS:-2}" \
+        PUDDLE_FIXTURE_ACCESS_LOG_DIR="$access_log" \
         PLAYWRIGHT_JSON_OUTPUT_NAME="$out/report.json" \
         npx playwright test "${project_args[@]}" --repeat-each "$count" --reporter=list,json \
         ${extra[@]+"${extra[@]}"}

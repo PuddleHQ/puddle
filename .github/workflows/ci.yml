@@ -331,9 +331,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # guest/boot.sh as root (ci/boot-sh-root.sh). Light CI mode skips this job on pull requests; it runs on the push to develop and by hand.
+      # The limit covers a cold build of the test binary (3 min 5 s measured; no other step builds it); the script bounds the root run itself.
       - name: boot.sh as root
         if: ${{ !cancelled() }}
-        timeout-minutes: 3
+        timeout-minutes: 10
         env:
           PUDDLE_REQUIRE_ROOT: "1"
         run: ci/boot-sh-root.sh

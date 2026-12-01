@@ -355,10 +355,11 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
 
     // Four workspaces are busy: each is asked about as fast as its answers come.
     let stop = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(AtomicUsize::new(0));
     let busy: Vec<_> = NAMES[..4]
         .iter()
         .map(|name| {
-            let (api, stop) = (api(&host), Arc::clone(&stop));
+            let (api, stop, total) = (api(&host), Arc::clone(&stop), Arc::clone(&asked));
             tokio::spawn(async move {
                 let mut slowest = Duration::ZERO;
                 let mut asked = 0_u32;
@@ -368,12 +369,18 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
                     assert_eq!(reply.status, 200, "{}", reply.body);
                     slowest = slowest.max(began.elapsed());
                     asked += 1;
+                    total.fetch_add(1, Ordering::SeqCst);
                 }
                 (slowest, asked)
             })
         })
         .collect();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually(
+        "every busy workspace has been asked",
+        Duration::from_secs(10),
+        || asked.load(Ordering::SeqCst) >= 4 * 5,
+    )
+    .await;
 
     let backup_dir = rig.dir.path().join("backup");
     let paths = HostPaths::new(rig.dir.path().join("data"));

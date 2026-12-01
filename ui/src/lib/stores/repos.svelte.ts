@@ -149,6 +149,7 @@ export class RepoLists {
       if (ticket === this.#ticket) this.#stopWaiting();
       this.refreshing = false;
     }
+    if (ticket !== this.#ticket) return;
     await this.load(this.#query, true);
   }
 

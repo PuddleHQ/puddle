@@ -69,11 +69,29 @@ fn a_target_the_list_does_not_cover_expects_nothing() {
 }
 
 #[test]
-fn a_tag_without_lines_expects_nothing() {
-    assert_eq!(
-        expected(&pins(), "9.9.9-puddle.1", "windows", "x86_64").unwrap(),
-        Expected::default()
-    );
+fn a_covered_target_with_a_missing_pin_fails_the_build() {
+    // A tag with no lines at all, and a tag that lacks one of the lines its target reads: either
+    // would otherwise build a Puddle whose start-up byte check is off.
+    for (tag, os, missing) in [
+        ("9.9.9-puddle.1", "windows", "msb-windows-x86_64.exe"),
+        ("9.9.9-puddle.1", "linux", "msb-linux-x86_64"),
+        ("1.2.3-puddle.6", "windows", "libkrunfw-windows-x86_64.dll"),
+        ("1.2.3-puddle.6", "linux", "libkrunfw-linux-x86_64.so"),
+        ("1.2.3-puddle.7", "linux", "libkrunfw-linux-version"),
+    ] {
+        let pins = format!(
+            "v1.2.3-puddle.6 msb-windows-x86_64.exe {MSB}\n\
+             v1.2.3-puddle.6 msb-linux-x86_64 {LINUX_MSB}\n\
+             v1.2.3-puddle.6 libkrunfw-linux-version 5.6.1\n\
+             v1.2.3-puddle.7 msb-linux-x86_64 {LINUX_MSB}\n\
+             v1.2.3-puddle.7 libkrunfw-linux-x86_64.so {SO}\n"
+        );
+        let err = expected(&pins, tag, os, "x86_64").unwrap_err();
+        assert!(
+            err.contains(missing) && err.contains(tag),
+            "{tag} {os}: {err}"
+        );
+    }
 }
 
 #[test]
@@ -88,7 +106,8 @@ fn a_value_that_is_not_a_sha256_fails_the_build() {
 #[test]
 fn hashes_are_embedded_in_lower_case() {
     let pins = format!(
-        "v1.2.3-puddle.4 msb-windows-x86_64.exe {}\n",
+        "v1.2.3-puddle.4 msb-windows-x86_64.exe {}\n\
+         v1.2.3-puddle.4 libkrunfw-windows-x86_64.dll {DLL}\n",
         MSB.replace('1', "A")
     );
     let got = expected(&pins, "1.2.3-puddle.4", "windows", "x86_64").unwrap();
@@ -97,7 +116,11 @@ fn hashes_are_embedded_in_lower_case() {
 
 #[test]
 fn a_firmware_version_that_is_not_a_dotted_number_fails_the_build() {
-    let pins = "v1.2.3-puddle.4 libkrunfw-linux-version 5.6/../1\n";
-    let err = expected(pins, "1.2.3-puddle.4", "linux", "x86_64").unwrap_err();
+    let pins = format!(
+        "v1.2.3-puddle.4 msb-linux-x86_64 {LINUX_MSB}\n\
+         v1.2.3-puddle.4 libkrunfw-linux-x86_64.so {SO}\n\
+         v1.2.3-puddle.4 libkrunfw-linux-version 5.6/../1\n"
+    );
+    let err = expected(&pins, "1.2.3-puddle.4", "linux", "x86_64").unwrap_err();
     assert!(err.contains("not a dotted number"), "{err}");
 }

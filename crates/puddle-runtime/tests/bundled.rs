@@ -8,7 +8,7 @@
 mod support;
 
 use puddle_runtime::{
-    BUILT_FOR, BundledRuntime, DevOverride, DigestStatus, RuntimeDigests, RuntimeError,
+    BUILT_FOR, BundledRuntime, DevOverride, DigestStatus, HostOs, RuntimeDigests, RuntimeError,
     RuntimeLayout, RuntimeVersion, VersionStatus, sha256_file,
 };
 use support::{TempDir, fake_msb};
@@ -230,6 +230,19 @@ fn the_dev_override_bypasses_the_hash_check_when_compiled_in() {
 }
 
 #[test]
+fn open_refuses_a_runtime_whose_pinned_firmware_is_absent() {
+    let dir = TempDir::new("no-firmware");
+    let layout = layout_with(&dir, Some(&fake_msb(Some(BUILT_FOR))));
+    std::fs::remove_file(layout.libkrunfw_path()).unwrap();
+    let got = BundledRuntime::open(layout, &RuntimeVersion::built_for(), DevOverride::none());
+    if cfg!(any(windows, target_os = "linux")) && cfg!(target_arch = "x86_64") {
+        assert!(matches!(got, Err(RuntimeError::Missing { .. })), "{got:?}");
+    } else {
+        assert_eq!(got.unwrap().digest_status(), &DigestStatus::Unpinned);
+    }
+}
+
+#[test]
 fn a_runtime_with_no_expected_hashes_opens_unchecked() {
     let dir = TempDir::new("unpinned");
     let layout = layout_with(&dir, Some(&fake_msb(Some(BUILT_FOR))));
@@ -249,6 +262,10 @@ fn open_checks_against_the_built_in_hashes() {
     // built-in check must refuse them, and elsewhere there is nothing to check.
     let dir = TempDir::new("built-in");
     let layout = layout_with(&dir, Some(&fake_msb(Some(BUILT_FOR))));
+    // An absent pinned firmware is refused as missing, so give msb's own name the wrong bytes too.
+    if let Some(name) = HostOs::current().libkrunfw_versioned(env!("PUDDLE_FIRMWARE_VERSION")) {
+        std::fs::write(layout.runtime_dir().join(name), b"firmware").unwrap();
+    }
     let got = BundledRuntime::open(layout, &RuntimeVersion::built_for(), DevOverride::none());
     if cfg!(any(windows, target_os = "linux")) && cfg!(target_arch = "x86_64") {
         assert!(matches!(got, Err(RuntimeError::Digest { .. })), "{got:?}");

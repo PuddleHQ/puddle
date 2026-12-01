@@ -25,10 +25,10 @@ pub enum RuntimeError {
         /// Why ([`puddle_fs::DataDirError`]).
         reason: String,
     },
-    /// The `msb` binary isn't where the install put it.
+    /// A file the runtime needs (the `msb` binary, the firmware library) isn't where the install put it.
     #[error("bundled runtime is missing: {path} does not exist; reinstall Puddle")]
     Missing {
-        /// Where the binary should be.
+        /// Where the file should be.
         path: PathBuf,
     },
     /// The binary exists but its version can't be read (not an executable, unreadable, malformed

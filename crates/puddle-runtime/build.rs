@@ -6,8 +6,9 @@
 //! when the SDK's crates resolve to more than one source (a half-done bump).
 //!
 //! It also reads `ci/msb-runtime.sha256` and embeds the SHA-256 of the msb binary and the firmware
-//! library of that version for the target (empty where the list has none), which the runtime
-//! check compares the installed files against at start-up.
+//! library of that version for the target (empty only for a target the list doesn't cover; the
+//! build fails when a covered target lacks a pin), which the runtime check compares the
+//! installed files against at start-up.
 
 #![forbid(unsafe_code)]
 

@@ -39,6 +39,36 @@ pub(crate) const NAME: &str = "bound.test";
 pub(crate) const WORK: &str = "CANARY-WORK-token-4f81a9";
 pub(crate) const PERSONAL: &str = "CANARY-PERSONAL-token-77c0d2";
 
+/// The `Authorization` value a hosted service takes for `token`, as the proxy sends it.
+pub(crate) fn basic_authorization(token: &str) -> String {
+    format!("Basic {}", bare_basic(token))
+}
+
+fn bare_basic(token: &str) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"))
+}
+
+/// Fails when any injected token shows up in `outputs` (name, text) in any spelling the proxy
+/// could have put on the wire: raw, the `Basic` header value, or the bare base64.
+pub(crate) fn assert_no_credential(outputs: &[(&str, &str)]) {
+    for token in [WORK, PERSONAL] {
+        let forms = [
+            token.to_owned(),
+            basic_authorization(token),
+            bare_basic(token),
+        ];
+        for (name, text) in outputs {
+            for form in &forms {
+                assert!(
+                    !text.contains(form.as_str()),
+                    "{form} is in {name}:\n{text}"
+                );
+            }
+        }
+    }
+}
+
 /// Resolves the host's name to the fake host's address, any port.
 #[derive(Debug)]
 struct Fixed(SocketAddr);
@@ -90,6 +120,13 @@ pub(crate) struct Ran {
     pub(crate) ok: bool,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
+}
+
+impl Ran {
+    /// What the command printed, named for [`assert_no_credential`].
+    pub(crate) fn texts(&self) -> [(&str, &str); 2] {
+        [("git stdout", &self.stdout), ("git stderr", &self.stderr)]
+    }
 }
 
 impl GitRig {
@@ -326,6 +363,14 @@ impl GitRig {
             },
         )
         .await
+    }
+
+    /// [`assert_no_credential`] over `outputs` and the audit log.
+    pub(crate) fn assert_no_credential_in(&self, outputs: &[(&str, &str)]) {
+        let audit = self.audit_text();
+        let mut all = outputs.to_vec();
+        all.push(("the audit log", &audit));
+        assert_no_credential(&all);
     }
 
     /// Everything the audit log holds, as text: for "the token is nowhere" checks.

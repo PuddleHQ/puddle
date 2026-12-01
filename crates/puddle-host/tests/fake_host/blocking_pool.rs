@@ -24,7 +24,7 @@ fn the_health_probe_answers_while_the_blocking_pool_is_full() {
 
         // Holds every pool thread until `release` is dropped, as a flood of slow callers would.
         let (release, held) = std::sync::mpsc::channel::<()>();
-        let held = Arc::new(std::sync::Mutex::new(held));
+        let held = Arc::new(Mutex::new(held));
         let started = Arc::new(AtomicU32::new(0));
         for _ in 0..POOL {
             let (held, started) = (Arc::clone(&held), Arc::clone(&started));

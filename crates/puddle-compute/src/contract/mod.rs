@@ -59,14 +59,18 @@ pub struct ContractEnv<R: Runtime> {
     pub prefix: String,
     /// A host directory for files the cases mount into guests (created if missing).
     pub host_dir: PathBuf,
-    /// Whether the hostile-guest network cases first prove that the host itself reaches the public
-    /// addresses they probe. They show a guest reaches nothing, which an offline host also shows,
-    /// so a runtime run for real (a VM lane) sets this and an offline host fails the case.
-    /// [`ContractEnv::new`] leaves it off: the fake has no network to reach.
-    pub require_host_reach: bool,
+    /// TCP endpoints (`host:port`) the host must connect to before the hostile-guest network
+    /// cases run. They show a guest reaches nothing, which an offline host also shows, so a
+    /// runtime run for real (a VM lane) lists the public addresses the probes aim at
+    /// ([`ContractEnv::PROBE_TARGETS`]) and an offline host fails the case. Empty (what
+    /// [`ContractEnv::new`] gives) checks nothing: the fake has no network to reach.
+    pub host_reach_targets: Vec<String>,
 }
 
 impl<R: Runtime> ContractEnv<R> {
+    /// The public addresses the network probes aim at, as TCP endpoints the host can try.
+    pub const PROBE_TARGETS: [&'static str; 2] = ["140.82.121.4:443", "1.1.1.1:443"];
+
     /// An environment with a fresh [`unique_prefix`] and a host directory under the system temp
     /// dir.
     #[must_use]
@@ -82,7 +86,7 @@ impl<R: Runtime> ContractEnv<R> {
             image,
             prefix,
             host_dir,
-            require_host_reach: false,
+            host_reach_targets: Vec::new(),
         }
     }
 }
@@ -243,6 +247,19 @@ impl<R: Runtime> Case<'_, R> {
             }
         }
     }
+}
+
+/// Connects to each of `targets` over TCP from the host, waiting 5 s for each.
+async fn host_reaches<T: AsRef<str>>(targets: &[T]) -> Result<(), String> {
+    for target in targets {
+        let target = target.as_ref();
+        let connect = tokio::net::TcpStream::connect(target);
+        tokio::time::timeout(Duration::from_secs(5), connect)
+            .await
+            .map_err(|_| format!("positive control: no answer from {target} in 5 s"))?
+            .map_err(|e| format!("positive control: the host cannot reach {target}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// A failed case.

@@ -69,33 +69,11 @@ async fn perl<S: Sandbox>(
     probe(sb, what, "perl", all, timeout).await
 }
 
-/// The public addresses the network probes aim at, as TCP endpoints the host can try.
-const PROBE_TARGETS: [&str; 2] = ["140.82.121.4:443", "1.1.1.1:443"];
-
-/// With [`ContractEnv::require_host_reach`](super::super::ContractEnv::require_host_reach) on:
-/// the host itself connects to the addresses the probes aim at. Without it, "the guest reached
-/// nothing" is also what an offline host shows, and the probes pass with no network anywhere.
+/// The host connects to each of [`ContractEnv::host_reach_targets`](super::super::ContractEnv::host_reach_targets)
+/// first. Without it, "the guest reached nothing" is also what an offline host shows, and the
+/// probes pass with no network anywhere.
 async fn host_reaches_the_probe_targets<R: Runtime>(c: &Case<'_, R>) -> Outcome {
-    if !c.env.require_host_reach {
-        return Ok(());
-    }
-    for target in PROBE_TARGETS {
-        let connect = tokio::net::TcpStream::connect(target);
-        match tokio::time::timeout(Duration::from_secs(5), connect).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => {
-                return Err(format!(
-                    "positive control: the host cannot reach {target}: {e}"
-                ));
-            }
-            Err(_) => {
-                return Err(format!(
-                    "positive control: the host got no answer from {target} in 5 s"
-                ));
-            }
-        }
-    }
-    Ok(())
+    super::super::host_reaches(&c.env.host_reach_targets).await
 }
 
 /// Direct connections from the guest all fail: no interface is up but loopback, and DNS, IPv4

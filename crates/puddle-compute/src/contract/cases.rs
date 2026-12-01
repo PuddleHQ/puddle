@@ -547,10 +547,7 @@ async fn exec_output_is_capped<R: Runtime>(c: &Case<'_, R>) -> Outcome {
     .await?;
     check!(
         whole.stdout.len() == LEN + 1 && !whole.stdout_truncated,
-        "stdout is {} bytes, truncated {}; want {} bytes, whole",
-        whole.stdout.len(),
-        whole.stdout_truncated,
-        LEN + 1
+        "stdout within the cap came back cut or short"
     );
     Ok(())
 }

@@ -56,3 +56,16 @@ fn failure_display_names_the_case() {
     r.failed.push(f);
     assert!(!r.all_passed());
 }
+
+#[tokio::test]
+async fn the_host_control_passes_for_a_listener_and_names_a_closed_port() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let open = listener.local_addr().unwrap().to_string();
+    host_reaches(&[open.as_str()]).await.unwrap();
+    drop(listener);
+    let err = host_reaches(&[open.as_str()]).await.unwrap_err();
+    assert!(
+        err.contains("positive control") && err.contains(&open),
+        "{err}"
+    );
+}

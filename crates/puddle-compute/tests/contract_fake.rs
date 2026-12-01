@@ -7,7 +7,8 @@
 
 use puddle_compute::contract::{self, ContractEnv};
 use puddle_compute::fake::FakeRuntime;
-use puddle_types::ImageRef;
+use puddle_compute::{Runtime, SandboxSpec};
+use puddle_types::{ImageRef, SandboxName};
 
 async fn env() -> ContractEnv<FakeRuntime> {
     ContractEnv::new(
@@ -292,4 +293,46 @@ async fn a_runtime_that_cannot_run_a_probe_fails_its_case() {
         .await
         .unwrap_err();
     assert!(err.message.contains("agent gone"), "{err}");
+}
+
+#[tokio::test]
+async fn cleanup_stops_a_running_sandbox_a_case_left() {
+    let rt = FakeRuntime::new();
+    let env = ContractEnv::new(rt.clone(), ImageRef::new(FakeRuntime::DEBIAN).unwrap());
+    // `probe_reports_runtime_version` is case 0: its scope is `<prefix>-0`.
+    let name = SandboxName::new(&format!("{}-0-left", env.prefix)).unwrap();
+    let sb = rt
+        .create(SandboxSpec::new(name.clone(), env.image.clone()))
+        .await
+        .unwrap();
+    contract::run_case("probe_reports_runtime_version", &env)
+        .await
+        .unwrap();
+    assert!(
+        rt.list()
+            .await
+            .unwrap()
+            .iter()
+            .all(|i| i.name != name.as_str())
+    );
+    drop(sb);
+}
+
+#[tokio::test]
+async fn the_network_cases_need_the_host_to_reach_its_targets_first() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let open = listener.local_addr().unwrap().to_string();
+    let mut env = ContractEnv::new(
+        FakeRuntime::new(),
+        ImageRef::new(FakeRuntime::DEBIAN).unwrap(),
+    );
+    env.host_reach_targets = vec![open.clone()];
+    contract::run_case("hg01_guest_has_no_direct_network", &env)
+        .await
+        .unwrap();
+    drop(listener);
+    let failure = contract::run_case("hg01_guest_has_no_direct_network", &env)
+        .await
+        .unwrap_err();
+    assert!(failure.message.contains(&open), "{failure}");
 }

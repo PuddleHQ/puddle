@@ -62,10 +62,10 @@ async fn the_host_control_passes_for_a_listener_and_names_a_closed_port() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let open = listener.local_addr().unwrap().to_string();
     host_reaches(&[open.as_str()]).await.unwrap();
-    drop(listener);
-    let err = host_reaches(&[open.as_str()]).await.unwrap_err();
+    // Port 0 is never open: connecting to it is refused.
+    let err = host_reaches(&["127.0.0.1:0"]).await.unwrap_err();
     assert!(
-        err.contains("positive control") && err.contains(&open),
+        err.contains("positive control") && err.contains("127.0.0.1:0"),
         "{err}"
     );
 }

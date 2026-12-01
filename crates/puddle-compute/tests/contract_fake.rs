@@ -330,9 +330,11 @@ async fn the_network_cases_need_the_host_to_reach_its_targets_first() {
     contract::run_case("hg01_guest_has_no_direct_network", &env)
         .await
         .unwrap();
-    drop(listener);
+    // Port 0 is never open: connecting to it is refused.
+    env.host_reach_targets = vec!["127.0.0.1:0".to_owned()];
     let failure = contract::run_case("hg01_guest_has_no_direct_network", &env)
         .await
         .unwrap_err();
-    assert!(failure.message.contains(&open), "{failure}");
+    assert!(failure.message.contains("127.0.0.1:0"), "{failure}");
+    drop(listener);
 }

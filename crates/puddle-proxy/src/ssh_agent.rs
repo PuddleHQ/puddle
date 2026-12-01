@@ -351,13 +351,13 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         let answered = agents
             .lane
             .run(move || {
-            let (answer, outcome) = filter.answer(&message, &cx);
-            cx.agents
-                .gate
-                .record(&cx.workspace, filter.host(), &outcome);
-            drop(slot);
-            (filter, answer, outcome)
-        })
+                let (answer, outcome) = filter.answer(&message, &cx);
+                cx.agents
+                    .gate
+                    .record(&cx.workspace, filter.host(), &outcome);
+                drop(slot);
+                (filter, answer, outcome)
+            })
             .await;
         let Ok((back, answer, outcome)) = answered else {
             tracing::warn!(workspace = %workspace, "ssh agent filter panicked; stream closed");

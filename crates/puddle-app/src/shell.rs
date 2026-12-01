@@ -762,7 +762,9 @@ pub fn run(options: &Options) -> Result<(), ShellError> {
     let kept = Arc::clone(&setup_failure);
     // Tauri's default runtime has an unbounded blocking pool. It is leaked because the default one
     // lives in a static and is never dropped either (a drop would wait for blocking work).
-    let runtime = Box::leak(Box::new(puddle_host::build_runtime().map_err(ShellError::Runtime)?));
+    let runtime = Box::leak(Box::new(
+        puddle_host::build_runtime().map_err(ShellError::Runtime)?,
+    ));
     tauri::async_runtime::set(runtime.handle().clone());
     // Single-instance first: a second launch hands over to the running app and ends here, before
     // the error of its unlocked data folder could show.

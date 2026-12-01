@@ -38,12 +38,10 @@ fn the_health_probe_answers_while_the_blocking_pool_is_full() {
         })
         .await;
 
-        let began = std::time::Instant::now();
         let reply = tokio::time::timeout(BAR, api.get("/api/health")).await;
         drop(release);
         let reply = reply.unwrap_or_else(|_| panic!("no answer within {BAR:?} of a full pool"));
         assert_eq!(reply.status, 200, "{}", reply.body);
-        assert!(began.elapsed() < BAR, "answered after {:?}", began.elapsed());
         host.shutdown().await;
     });
 }

@@ -12,8 +12,8 @@
 //! - Root disk and owned disks survive stop/start and die with `remove`; named volumes survive
 //!   `remove` and reattach with a plain `named()` mount.
 //! - A second attach of a volume held by a sandbox that is not down (starting, running, draining
-//!   or paused) is refused naming the holder, and
-//!   leaves the refused sandbox behind as a `Stopped` record.
+//!   or paused) is refused naming the holder, and leaves no record behind.
+//! - A sandbox that mounts a checkout is never started again: `start` is refused (`InvalidSpec`).
 //! - A create that fails leaves no stale directory ([`FakeRuntime::add_stale_dir`] plants one, as
 //!   a crash would).
 //! - The guest has no network, and only the sandbox's routed vsock ports on the host accept (the
@@ -541,22 +541,8 @@ impl Runtime for FakeRuntime {
                 return Err(e);
             }
         }
-        if let Err(e) = state.check_holders(&spec) {
-            // msb records the sandbox before the VMM refuses the disk.
-            state.sandboxes.insert(
-                name.to_string(),
-                SandboxRecord {
-                    spec,
-                    status: WorkspaceStatus::Stopped,
-                    boot: 0,
-                    files: Files::new(),
-                    root_disk: None,
-                    pending_root: None,
-                    booted_env: GuestEnv::new(),
-                },
-            );
-            return Err(e);
-        }
+        // msb refuses the attach before it records the sandbox: nothing is left behind.
+        state.check_holders(&spec)?;
         for m in &spec.volumes {
             if let Some(size) = m.ensure_size {
                 state
@@ -599,6 +585,19 @@ impl Runtime for FakeRuntime {
                 sandbox: name.to_string(),
                 op: "start",
                 status: record.status,
+            });
+        }
+        if let Some(m) = record
+            .spec
+            .file_mounts
+            .iter()
+            .find(|m| m.kind == MountKind::Checkout)
+        {
+            return Err(ComputeError::InvalidSpec {
+                reason: format!(
+                    "sandbox `{name}` mounts the checkout {}; a sandbox that mounts a checkout is only for its create and is never started again; remove it",
+                    m.host.display()
+                ),
             });
         }
         if let Some(m) = record

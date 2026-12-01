@@ -2,12 +2,16 @@
 //! The build script's choice of expected hashes (`build/digests.rs`): which pin lines a target
 //! reads, and what makes the build fail.
 
+#[expect(
+    dead_code,
+    reason = "`Lines::Optional` is for the release-pin check in xtask, which shares this file"
+)]
 #[path = "../build/digests.rs"]
 mod digests;
 #[path = "../build/pin_list.rs"]
 mod pin_list;
 
-use digests::{Expected, expected};
+use digests::{Expected, Lines, expected};
 
 const MSB: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const DLL: &str = "2222222222222222222222222222222222222222222222222222222222222222";
@@ -32,7 +36,14 @@ fn pins() -> String {
 
 #[test]
 fn windows_reads_the_tag_s_msb_and_dll() {
-    let got = expected(&pins(), "1.2.3-puddle.4", "windows", "x86_64").unwrap();
+    let got = expected(
+        &pins(),
+        "1.2.3-puddle.4",
+        "windows",
+        "x86_64",
+        Lines::Required,
+    )
+    .unwrap();
     assert_eq!(
         got,
         Expected {
@@ -45,11 +56,25 @@ fn windows_reads_the_tag_s_msb_and_dll() {
 
 #[test]
 fn linux_reads_the_firmware_of_the_tag_unless_it_pins_a_fork_release() {
-    let own = expected(&pins(), "1.2.3-puddle.4", "linux", "x86_64").unwrap();
+    let own = expected(
+        &pins(),
+        "1.2.3-puddle.4",
+        "linux",
+        "x86_64",
+        Lines::Required,
+    )
+    .unwrap();
     assert_eq!(own.msb.as_deref(), Some(LINUX_MSB));
     assert_eq!(own.firmware.as_deref(), Some(SO));
     assert_eq!(own.firmware_version.as_deref(), Some("5.6.1"));
-    let fork = expected(&pins(), "1.2.3-puddle.5", "linux", "x86_64").unwrap();
+    let fork = expected(
+        &pins(),
+        "1.2.3-puddle.5",
+        "linux",
+        "x86_64",
+        Lines::Required,
+    )
+    .unwrap();
     assert_eq!(fork.firmware.as_deref(), Some(FORK_SO));
 }
 
@@ -61,7 +86,7 @@ fn a_target_the_list_does_not_cover_expects_nothing() {
         ("windows", "x86"),
     ] {
         assert_eq!(
-            expected(&pins(), "1.2.3-puddle.4", os, arch).unwrap(),
+            expected(&pins(), "1.2.3-puddle.4", os, arch, Lines::Required).unwrap(),
             Expected::default(),
             "{os} {arch}"
         );
@@ -86,7 +111,7 @@ fn a_covered_target_with_a_missing_pin_fails_the_build() {
              v1.2.3-puddle.7 msb-linux-x86_64 {LINUX_MSB}\n\
              v1.2.3-puddle.7 libkrunfw-linux-x86_64.so {SO}\n"
         );
-        let err = expected(&pins, tag, os, "x86_64").unwrap_err();
+        let err = expected(&pins, tag, os, "x86_64", Lines::Required).unwrap_err();
         assert!(
             err.contains(missing) && err.contains(tag),
             "{tag} {os}: {err}"
@@ -98,7 +123,14 @@ fn a_covered_target_with_a_missing_pin_fails_the_build() {
 fn a_value_that_is_not_a_sha256_fails_the_build() {
     for bad in ["abc", &MSB.replace('1', "g"), &format!("{MSB}00")] {
         let pins = format!("v1.2.3-puddle.4 msb-windows-x86_64.exe {bad}\n");
-        let err = expected(&pins, "1.2.3-puddle.4", "windows", "x86_64").unwrap_err();
+        let err = expected(
+            &pins,
+            "1.2.3-puddle.4",
+            "windows",
+            "x86_64",
+            Lines::Required,
+        )
+        .unwrap_err();
         assert!(err.contains("not a SHA-256") && err.contains(bad), "{err}");
     }
 }
@@ -110,7 +142,14 @@ fn hashes_are_embedded_in_lower_case() {
          v1.2.3-puddle.4 libkrunfw-windows-x86_64.dll {DLL}\n",
         MSB.replace('1', "A")
     );
-    let got = expected(&pins, "1.2.3-puddle.4", "windows", "x86_64").unwrap();
+    let got = expected(
+        &pins,
+        "1.2.3-puddle.4",
+        "windows",
+        "x86_64",
+        Lines::Required,
+    )
+    .unwrap();
     assert_eq!(got.msb, Some(MSB.replace('1', "a")));
 }
 
@@ -121,6 +160,6 @@ fn a_firmware_version_that_is_not_a_dotted_number_fails_the_build() {
          v1.2.3-puddle.4 libkrunfw-linux-x86_64.so {SO}\n\
          v1.2.3-puddle.4 libkrunfw-linux-version 5.6/../1\n"
     );
-    let err = expected(&pins, "1.2.3-puddle.4", "linux", "x86_64").unwrap_err();
+    let err = expected(&pins, "1.2.3-puddle.4", "linux", "x86_64", Lines::Required).unwrap_err();
     assert!(err.contains("not a dotted number"), "{err}");
 }

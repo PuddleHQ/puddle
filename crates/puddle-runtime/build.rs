@@ -17,6 +17,10 @@ use std::process::ExitCode;
 
 #[path = "build/built_for.rs"]
 mod built_for;
+#[expect(
+    dead_code,
+    reason = "`Lines::Optional` is for the release-pin check in xtask, which shares this file"
+)]
 #[path = "build/digests.rs"]
 mod digests;
 #[path = "build/pin_list.rs"]
@@ -73,6 +77,7 @@ fn embed_digests(manifest_dir: &str, version: &str) -> Result<(), Box<dyn std::e
         version,
         &target("CARGO_CFG_TARGET_OS"),
         &target("CARGO_CFG_TARGET_ARCH"),
+        digests::Lines::Required,
     )?;
     for (name, value) in [
         ("PUDDLE_MSB_SHA256", expected.msb),

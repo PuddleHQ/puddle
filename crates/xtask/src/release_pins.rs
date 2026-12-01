@@ -8,7 +8,7 @@
 //! check for each OS it ships. It asks the build script's own reader (`build/digests.rs` in `puddle-runtime`), so
 //! "no hash here" means the same in both places.
 
-use crate::digests::{Expected, expected};
+use crate::digests::{Expected, Lines, expected};
 use crate::error::{Result, XtaskError};
 use crate::pin::PIN_FILE;
 
@@ -22,8 +22,8 @@ use crate::pin::PIN_FILE;
 pub fn check(pins: &str, built_for: &str, oses: &[&str]) -> Result<String> {
     let mut missing = Vec::new();
     for os in oses {
-        let found =
-            expected(pins, built_for, os, "x86_64").map_err(|e| XtaskError::parse(PIN_FILE, e))?;
+        let found = expected(pins, built_for, os, "x86_64", Lines::Optional)
+            .map_err(|e| XtaskError::parse(PIN_FILE, e))?;
         missing.extend(
             gaps(&found, os).map(|what| format!("{PIN_FILE}: v{built_for} has no {what} for {os}")),
         );

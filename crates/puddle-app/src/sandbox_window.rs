@@ -128,6 +128,11 @@ pub fn delete_data_folder(webview_root: &Path, workspace: &WorkspaceId) -> std::
     gone(&forward).and(editor)
 }
 
+/// How many windows of one workspace (the editor's and its forwarded ports') a page may have open
+/// by asking for them. A page that calls `window.open` in a loop would otherwise build windows,
+/// and a browser process each, until memory ran out (APPW-7).
+pub const MAX_WINDOWS_PER_WORKSPACE: usize = 8;
+
 /// What the workspace's settings say about its windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowSettings {
@@ -214,7 +219,7 @@ fn classify(policy: &OriginPolicy, target: &Url, proxy_links: bool) -> NewWindow
 
 /// The answer to a permission request of the page. The editor's font picker (`LocalFonts`) is
 /// always allowed: it only lists the fonts installed on the user's own computer, and the webview
-/// would otherwise ask after a short while. A script's clipboard read follows the settings (allow
+/// would otherwise ask after a short while. A script's clipboard read follows the settings (ask
 /// by default; "ask" leaves it to the webview's own prompt, which keeps the answer in the
 /// workspace's own data folder). Everything else stays at the webview's default.
 #[must_use]
@@ -551,6 +556,9 @@ impl SandboxWindows {
         let settings = target.settings;
         let mut builder = WebviewWindowBuilder::new(app, label, start)
             .title(window_title(&target.display_name))
+            // The app's Quit menu would be inherited otherwise, and Ctrl+Q in the editor would end
+            // every workspace (APPW-5). An empty menu has no entry to fire.
+            .menu(tauri::menu::Menu::new(app)?)
             .inner_size(1400.0, 900.0)
             .zoom_hotkeys_enabled(settings.zoom_hotkeys)
             .devtools(false)
@@ -656,7 +664,19 @@ impl SandboxWindows {
     ) -> NewWindowResponse<R> {
         let hooks = &self.inner.hooks;
         let policy = OriginPolicy::new(&target.origin, None);
-        match classify(&policy, url, !is_forward(target)) {
+        let kind = classify(&policy, url, !is_forward(target));
+        let builds = matches!(kind, NewWindow::Create | NewWindow::Forward(_));
+        if builds
+            && self.open_count(&target.workspace) + self.forward_open_count(&target.workspace)
+                >= MAX_WINDOWS_PER_WORKSPACE
+        {
+            (hooks.new_window)(
+                &target.workspace,
+                Err("too many windows of this workspace are open; close one first"),
+            );
+            return NewWindowResponse::Deny;
+        }
+        match kind {
             NewWindow::Create => {
                 let n = self.inner.popups.fetch_add(1, Ordering::Relaxed);
                 let start = WebviewUrl::External(blank(&target.origin));

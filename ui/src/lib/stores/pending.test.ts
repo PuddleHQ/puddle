@@ -185,26 +185,6 @@ describe("refresh", () => {
 });
 
 describe("events", () => {
-  it("draws one held request when it is asked for by name, and leaves the others held", async () => {
-    const { inbox, source, store } = setup();
-    inbox.add(request(1), "example.com");
-    store.start();
-    await vi.waitFor(() => expect(store.status).toBe("ready"));
-    for (const id of [2, 3]) {
-      source.emit({
-        type: "pending_opened",
-        request: request(id, { host: `h${id}.other.org` }),
-        registrable_domain: "other.org",
-      });
-    }
-    expect(store.held).toBe(2);
-    store.show(3);
-    expect(store.held).toBe(1);
-    expect(store.visible.map((r) => r.request.id).sort()).toEqual([1, 3]);
-    store.show(99);
-    expect(store.held).toBe(1);
-  });
-
   it("opens, updates and closes rows in place without a refetch", async () => {
     const { inbox, source, store, counts } = setup();
     inbox.add(request(1), "example.com");
@@ -217,15 +197,11 @@ describe("events", () => {
       request: request(2, { host: "x.other.org" }),
       registrable_domain: "other.org",
     });
-    // The arrival is held: the drawn groups stay as the user saw them until asked.
-    expect(store.groups.map((g) => g.domain)).toEqual(["example.com"]);
-    expect(store.held).toBe(1);
-    store.showHeld();
+    // An arrival is drawn at once; the click guard, not a hold, keeps it from taking a click.
     expect(store.groups.map((g) => g.domain).sort()).toEqual([
       "example.com",
       "other.org",
     ]);
-    expect(store.held).toBe(0);
     source.emit({ type: "pending_updated", id: 2, attempts: 5, last_seen: 77 });
     expect(rowOf(store, 2).request).toMatchObject({
       attempts: 5,
@@ -716,7 +692,7 @@ describe("undo", () => {
     expect(store.groups[0]?.domain).toBe("example.com");
   });
 
-  it("draws an undone request even when the stream's event reached the page first and held it", async () => {
+  it("draws an undone request even when the stream's event reached the page first", async () => {
     const { store, inbox } = setup();
     inbox.add(request(1));
     inbox.add(request(2));
@@ -742,10 +718,7 @@ describe("undo", () => {
       return reply;
     }) as never);
     expect(await store.undo(decided.decided)).toEqual({ ok: true });
-    expect(store.held).toBe(0);
-    expect(store.visible.map((r) => r.request.host)).toContain(
-      "h1.example.com",
-    );
+    expect(store.rows.map((r) => r.request.host)).toContain("h1.example.com");
   });
 
   it("keeps the entry and says so when the service refuses or is down", async () => {

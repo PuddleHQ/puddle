@@ -289,7 +289,7 @@ async fn handle(
     let chosen = state.options.responder.as_ref().and_then(|ask| ask(&seen));
     let endpoint = seen.headers_named("host").first().and_then(|host| {
         let host = host.split(':').next().unwrap_or_default();
-        token_endpoint_of(host, &seen.method, &seen.target).map(|_| host.to_owned())
+        token_endpoint_of(host, &seen.target).map(|_| host.to_owned())
     });
     let chosen = match (chosen, &endpoint) {
         (None, Some(_)) => Some(WebAnswer {

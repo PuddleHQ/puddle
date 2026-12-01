@@ -118,6 +118,11 @@ export function backendFromFile(connectionFile: string): Backend {
           token: t,
         };
       }, token);
+      // The click guard waits 0.5 s on every row; only the guard's own specs want that wait.
+      await page.addInitScript(() => {
+        (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ =
+          0;
+      });
     },
     async installClock(page, behindMs = 0) {
       await page.clock.install({

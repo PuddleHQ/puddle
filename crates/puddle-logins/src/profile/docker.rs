@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The profile of Docker Hub.
 
-use super::{Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, StandInKind};
+use super::{Audience, Endpoint, Field, Keep, Profile, Role, Scope, StandInKind};
 
 /// The token fields of Docker's login host (Auth0): the device flow's poll and a refresh answer with
 /// the same three. The access token is a JWT whose claims `docker` reads (`username` under
@@ -131,7 +131,6 @@ pub const DOCKER: Profile = Profile {
     endpoints: &[
         Endpoint {
             host: "login.docker.com",
-            method: Method::Post,
             path: "/oauth/token",
             request_fields: &["refresh_token"],
             fields: DOCKER_TOKEN_FIELDS,
@@ -140,14 +139,12 @@ pub const DOCKER: Profile = Profile {
         // token's stand-in is swapped in the `token` field.
         Endpoint {
             host: "login.docker.com",
-            method: Method::Post,
             path: "/oauth/revoke",
             request_fields: &["token"],
             fields: &[],
         },
         Endpoint {
             host: "hub.docker.com",
-            method: Method::Post,
             path: "/v2/access-tokens/desktop-generate",
             request_fields: &[],
             fields: &[Field {
@@ -165,14 +162,12 @@ pub const DOCKER: Profile = Profile {
         },
         Endpoint {
             host: "hub.docker.com",
-            method: Method::Post,
             path: "/v2/access-tokens",
             request_fields: &[],
             fields: DOCKER_CREATED_PAT,
         },
         Endpoint {
             host: "hub.docker.com",
-            method: Method::Post,
             path: "/v2/orgs/*/access-tokens",
             request_fields: &[],
             fields: DOCKER_CREATED_OAT,
@@ -181,7 +176,6 @@ pub const DOCKER: Profile = Profile {
         // header, which is swapped as any header is.
         Endpoint {
             host: "auth.docker.io",
-            method: Method::Any,
             path: "/token",
             request_fields: &[],
             fields: DOCKER_REGISTRY_FIELDS,

@@ -6,7 +6,7 @@
 //! [`builtin`], not new code: the token
 //! endpoints and the hosts that take the tokens, and for each token field what it looks like.
 //!
-//! The model covers more than the two shipped services need: an endpoint has a method and a path
+//! The model covers more than the two shipped services need: an endpoint has a path
 //! pattern with one wildcard segment, a token field has a (nested) path into the answer, and a slot
 //! is a role plus an optional resource, so a service that issues several access tokens at once
 //! (one per resource) gets one stand-in each.
@@ -125,33 +125,6 @@ impl From<Role> for Slot {
     }
 }
 
-/// The method a token request is sent with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Method {
-    /// `POST`: every OAuth token endpoint.
-    Post,
-    /// `PUT`: a registry's login (`npm login`).
-    Put,
-    /// `GET`: an exchange that is a read (a session token, a web login's `doneUrl`).
-    Get,
-    /// Any method.
-    Any,
-}
-
-impl Method {
-    /// Whether a request sent with `method` (as the client wrote it) is one this method covers.
-    #[must_use]
-    pub fn accepts(self, method: &str) -> bool {
-        match self {
-            Self::Post => method == "POST",
-            Self::Put => method == "PUT",
-            Self::Get => method == "GET",
-            Self::Any => true,
-        }
-    }
-}
-
 /// Which hosts a stand-in is swapped toward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -225,14 +198,12 @@ impl Field {
     }
 }
 
-/// A request to one path of one host whose answer holds tokens and whose request may hold the
+/// A request, with any method, to one path of one host whose answer holds tokens and whose request may hold the
 /// refresh token the tool sends back.
 #[derive(Debug, Clone, Copy)]
 pub struct Endpoint {
     /// The host, exactly.
     pub host: &'static str,
-    /// The method the request is sent with.
-    pub method: Method,
     /// The path: exact, or with one wildcard segment. A segment `*` stands for any one segment
     /// (`/{tenant}/oauth2/v2.0/token` is `/*/oauth2/v2.0/token`); a segment that ends in `*`
     /// stands for any segment that starts with the text before it (`org.couchdb.user:*`). The

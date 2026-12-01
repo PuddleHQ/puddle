@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The profile of GitHub.
 
-use super::{Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, StandInKind};
+use super::{Audience, Endpoint, Field, Keep, Profile, Role, Scope, StandInKind};
 
 /// GitHub (`gh auth login`, `copilot login`): the OAuth device flow and the web flow end at
 /// `github.com/login/oauth/access_token`, answered as a form or as JSON by the request's `Accept`.
@@ -14,7 +14,6 @@ pub const GITHUB: Profile = Profile {
     endpoints: &[
         Endpoint {
             host: "github.com",
-            method: Method::Post,
             path: "/login/oauth/access_token",
             request_fields: &["refresh_token"],
             fields: &[
@@ -48,7 +47,6 @@ pub const GITHUB: Profile = Profile {
         // host) for a session token. The extension's request names no method, so it is a `GET`.
         Endpoint {
             host: "api.github.com",
-            method: Method::Any,
             path: "/copilot_internal/v2/token",
             request_fields: &[],
             fields: &[Field {

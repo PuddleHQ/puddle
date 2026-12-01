@@ -86,7 +86,7 @@ pub fn run(args: &BackupArgs) -> ExitCode {
                 },
             );
             println!(
-                "not included: stored logins and secrets (they stay in the operating system's credential store), account passwords and open invites (people get a new invite after a restore), workspace volumes, the sandbox runtime"
+                "not included: stored logins and secrets (they stay in the store that holds them: the operating system's credential store or the vault file), account passwords and open invites (people get a new invite after a restore), workspace volumes, the sandbox runtime"
             );
             ExitCode::SUCCESS
         }

@@ -1139,7 +1139,11 @@ async fn a_plain_request_cut_with_its_agent_session_is_still_recorded() {
     reader.get_mut().write_all(hung.as_bytes()).await.unwrap();
     rig.events(1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(rig.log.events().len(), 1, "the second request is still open");
+    assert_eq!(
+        rig.log.events().len(),
+        1,
+        "the second request is still open"
+    );
 
     // The session dies with the request open: no shutdown, no close.
     drop(reader);

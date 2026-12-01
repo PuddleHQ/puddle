@@ -82,7 +82,6 @@ test.describe("a workspace with a full list of waiting requests", () => {
       workspace: "flood",
       host: `n${LIMIT}.${DOMAIN}`,
     });
-    // The new request waits behind the "new requests" line until it is clicked.
     await showArrived(page, rows(page).filter({ hasText: `n${LIMIT}.` }));
     await expect(rows(page)).toHaveCount(LIMIT);
     await expect(rows(page).filter({ hasText: `n${LIMIT}.` })).toHaveCount(1);

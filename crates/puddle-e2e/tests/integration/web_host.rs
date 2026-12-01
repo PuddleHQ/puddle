@@ -285,12 +285,7 @@ async fn every_login_profiles_token_endpoint_is_answered_with_a_type_capture_rea
     let proxy = NameProxy::start(&[]).await;
     web.register(&proxy, &hosts);
     for (id, endpoint) in endpoints {
-        let method = if endpoint.method.accepts("POST") {
-            "POST"
-        } else {
-            "GET"
-        };
-        let text = ask(&proxy, method, endpoint.host, &path_for(endpoint.path)).await;
+        let text = ask(&proxy, "POST", endpoint.host, &path_for(endpoint.path)).await;
         assert!(
             text.starts_with("HTTP/1.1 200"),
             "{id} {}: {text}",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The profile of Claude Code.
 
-use super::{Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, StandInKind};
+use super::{Audience, Endpoint, Field, Keep, Profile, Role, Scope, StandInKind};
 
 /// The token fields Claude Code's token endpoints answer with, the same on every host that serves
 /// the exchange.
@@ -41,21 +41,18 @@ pub const CLAUDE: Profile = Profile {
     endpoints: &[
         Endpoint {
             host: "platform.claude.com",
-            method: Method::Post,
             path: "/v1/oauth/token",
             request_fields: &["refresh_token"],
             fields: CLAUDE_TOKEN_FIELDS,
         },
         Endpoint {
             host: "console.anthropic.com",
-            method: Method::Post,
             path: "/v1/oauth/token",
             request_fields: &["refresh_token"],
             fields: CLAUDE_TOKEN_FIELDS,
         },
         Endpoint {
             host: "api.anthropic.com",
-            method: Method::Post,
             path: "/api/oauth/claude_cli/create_api_key",
             request_fields: &[],
             fields: &[Field {

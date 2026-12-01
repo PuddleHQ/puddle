@@ -137,8 +137,6 @@ async fn the_token_endpoint_asks_for_the_refresh_swap_and_other_requests_are_not
     assert_eq!(key.swap_fields().len(), 0);
 
     for (name, method, path) in [
-        ("platform.claude.com", "GET", "/v1/oauth/token"),
-        ("console.anthropic.com", "GET", "/v1/oauth/token"),
         ("console.anthropic.com", "POST", "/v1/oauth/authorize"),
         ("platform.claude.com", "POST", "/v1/oauth/authorize"),
         ("platform.claude.com", "POST", "/v1/oauth/token/extra"),
@@ -432,25 +430,40 @@ async fn when_the_credential_store_is_not_there_the_login_passes_and_nothing_is_
     assert_eq!(rig.logins.kept().len(), 0);
 }
 
+#[tokio::test]
+async fn a_token_route_is_read_for_every_method_so_the_real_token_never_reaches_the_tool() {
+    let rig = rig();
+    for method in ["POST", "GET", "PUT", "PATCH", "DELETE"] {
+        let given = answer_json(
+            &rig,
+            "platform.claude.com",
+            method,
+            "/v1/oauth/token",
+            &serde_json::json!({"access_token": REAL_ACCESS, "refresh_token": REAL_REFRESH}),
+        )
+        .await
+        .unwrap_or_else(|| panic!("{method}: the answer was not read"));
+        assert!(!given.to_string().contains("CANARY"), "{method}");
+    }
+}
+
 #[test]
 fn a_request_is_matched_to_its_token_endpoint_in_any_spelling() {
     use crate::token_endpoint_of;
     let (profile, endpoint) =
-        token_endpoint_of("Platform.Claude.com", "POST", "//V1/oauth/./token?x=1").unwrap();
+        token_endpoint_of("Platform.Claude.com", "//V1/oauth/./token?x=1").unwrap();
     assert_eq!(
         (profile.id, endpoint.host),
         ("claude", "platform.claude.com")
     );
     let (profile, _) =
-        token_endpoint_of("login.microsoftonline.com", "POST", "/t1/oauth2/v2.0/token").unwrap();
+        token_endpoint_of("login.microsoftonline.com", "/t1/oauth2/v2.0/token").unwrap();
     assert_eq!(profile.id, "entra");
-    // Another method, another host on the same path, another path: none of them.
-    assert!(token_endpoint_of("platform.claude.com", "GET", "/v1/oauth/token").is_none());
-    assert!(token_endpoint_of("api.anthropic.com", "POST", "/v1/oauth/token").is_none());
-    assert!(token_endpoint_of("platform.claude.com", "POST", "/v1/oauth").is_none());
+    // Another host on the same path, another path: none of them.
+    assert!(token_endpoint_of("api.anthropic.com", "/v1/oauth/token").is_none());
+    assert!(token_endpoint_of("platform.claude.com", "/v1/oauth").is_none());
     // A server that drops `;parameters` from each segment reads this as the token endpoint.
-    let (profile, _) =
-        token_endpoint_of("platform.claude.com", "POST", "/v1;x=1/oauth/token").unwrap();
+    let (profile, _) = token_endpoint_of("platform.claude.com", "/v1;x=1/oauth/token").unwrap();
     assert_eq!(profile.id, "claude");
 }
 

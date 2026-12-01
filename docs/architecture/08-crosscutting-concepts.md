@@ -332,7 +332,7 @@ Settings, "App errors", lists them.
 (version, platform, reason, and the line "nothing was sent anywhere"), prints to stderr, exits 1, and
 on a Windows release build also shows a message box (`crates/puddle-app/src/main.rs`,
 `crates/puddle-app/src/crash.rs`). The command line maps errors to a message and an exit code at the
-top (`crates/puddle/src/main.rs`; usage errors exit 2, `doctor` exits 1 when a check fails).
+top (`crates/puddle/src/main.rs`; usage errors exit 2, `doctor` exits 1 when a check fails and 3 when it could not run).
 Section 6.9 walks through these paths.
 
 _Owned by:_ `puddle-services` (`error.rs`), `puddle-types` (`error.rs`, `problems.rs`), `puddle-api`

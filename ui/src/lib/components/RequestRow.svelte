@@ -9,6 +9,8 @@
     type LocalCategory,
   } from "#lib/decision/local-labels.ts";
   import type { Choice } from "#lib/decision/model.ts";
+  import { guarded, settled } from "#lib/decision/settled.ts";
+  import RefusedClick from "./RefusedClick.svelte";
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
   import type { Row } from "#lib/stores/pending.svelte.ts";
   import "#lib/theme/controls.css";
@@ -37,6 +39,13 @@
   } = $props();
 
   const request = $derived(row.request);
+  let element = $state<HTMLElement>();
+  let refused = $state(0);
+  // A click counts only on a row that has stood still for half a second; the A and D
+  // keys ask the same module for the same row, so a refusal of either shows the line.
+  const decide = (choice: Choice) => {
+    if (settled(element)) onDecide(row, choice);
+  };
   // The first time is worth a word only when it says something the last one does not.
   const firstDiffers = $derived(
     request.attempts > 1 &&
@@ -53,6 +62,8 @@
   aria-current={current ? "true" : undefined}
   tabindex="-1"
   onfocusin={() => onFocusRow(row)}
+  bind:this={element}
+  use:guarded={{ onRefuse: () => (refused += 1) }}
 >
   <p class="dest">
     <HostName
@@ -94,9 +105,10 @@
     workspace={request.workspace}
     {optionsOpen}
     denyOnly={blockedBy !== null}
-    onDecide={(choice) => onDecide(row, choice)}
+    onDecide={decide}
     onMore={(anchor) => onMore(row, anchor)}
   />
+  <RefusedClick count={refused} />
   {#if blockedBy === "company_network"}
     <p class="blocked">
       This is <b>on your company network</b>{#if why}: {why}{/if}. Company

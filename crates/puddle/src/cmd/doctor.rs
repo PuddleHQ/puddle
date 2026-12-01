@@ -58,6 +58,9 @@ where
     Ok(Command::Doctor(parsed))
 }
 
+/// Exit code when the doctor itself could not run; 1 means a check failed, 2 a usage error.
+const COULD_NOT_RUN: u8 = 3;
+
 /// Runs the checks on this machine against the runtime next to this program and prints the
 /// report.
 #[must_use]
@@ -71,7 +74,7 @@ pub fn run(args: &DoctorArgs) -> ExitCode {
         Ok(configured) => configured,
         Err(e) => {
             eprintln!("puddle: {e}");
-            return ExitCode::FAILURE;
+            return ExitCode::from(COULD_NOT_RUN);
         }
     };
     let data = data_folder(configured.map_or_else(puddle_fs::data_dir, Ok));
@@ -84,7 +87,7 @@ pub fn run(args: &DoctorArgs) -> ExitCode {
         Ok(probe) => probe,
         Err(e) => {
             eprintln!("puddle: can't find Puddle's own folder: {e}");
-            return ExitCode::FAILURE;
+            return ExitCode::from(COULD_NOT_RUN);
         }
     };
     let (output, code) = report(&probe, args, free_space_lines(data.as_deref()));

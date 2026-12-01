@@ -3,8 +3,8 @@
 //! guest command of each long operation, and the next start must report, show and keep what a
 //! user can rely on: a workspace whose create never finished is gone with its sandbox and volume;
 //! every other workspace keeps its volume and starts again. The stop is in
-//! `restart_and_crash.rs`; a kill at a runtime call that runs no guest command (a stopped grow,
-//! a reset of the root disk) needs a hold in the fake runtime and is not here.
+//! `restart_and_crash.rs`. A kill at a runtime call that runs no guest command (a stopped grow,
+//! a reset of the root disk) is held in the fake runtime itself (`hold_next_call`).
 
 use super::*;
 
@@ -286,6 +286,116 @@ async fn puddle_killed_during_the_restart_of_a_grow_keeps_the_volume_and_a_start
             Some(puddle_compute::DiskSize::mib(20_480)),
             "{why}: the grow the runtime accepted before the kill is kept"
         );
+        again.shutdown().await;
+    }
+}
+
+/// What the host shows after a kill at a runtime call of a stopped workspace: it is stopped (or
+/// crashed) and keeps its volume.
+async fn assert_stopped_with_volume(rig: &Rig, api: &Api, why: &str) {
+    let shown = status_of(&api.get("/api/workspaces/acme").await);
+    assert!(
+        shown == "stopped" || shown == "crashed",
+        "{why}: the workspace shows {shown}"
+    );
+    assert!(
+        rig.runtime
+            .volume(&volume_of("acme"))
+            .await
+            .unwrap()
+            .is_some(),
+        "{why}: the volume is gone"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn puddle_killed_as_a_reset_of_the_root_disk_removes_the_sandbox_keeps_the_volume_and_a_reset_and_start_work()
+ {
+    for vm in [Vm::Died, Vm::LeftRunning] {
+        let why = format!("reset killed at the sandbox's removal, {vm:?}");
+        let rig = Rig::named_ids();
+        let host = rig.start().await;
+        let api1 = api(&host);
+        let mut events = api1.events().await;
+        create(&api1, &mut events, "acme").await;
+        stop_and_wait(&api1, &mut events, "acme").await;
+
+        let mut held = rig.runtime.hold_next_call(Op::Remove);
+        let reply = api1.post("/api/workspaces/acme/reset-root-disk", "").await;
+        assert_eq!(reply.status, 202, "{why}: {}", reply.body);
+        held.wait_reached().await;
+        drop(events);
+        drop(host);
+        held.kill();
+        rig.await_dead_host().await;
+        leave_vms(&rig, vm).await;
+        assert_eq!(
+            rig.runtime.list().await.unwrap().len(),
+            1,
+            "{why}: the kill came after the removal"
+        );
+
+        let again = rig.start().await;
+        let api2 = api(&again);
+        assert!(again.reconcile_report().failures.is_empty(), "{why}");
+        assert_stopped_with_volume(&rig, &api2, &why).await;
+        let mut events = api2.events().await;
+        let reset = api2.post("/api/workspaces/acme/reset-root-disk", "").await;
+        assert_eq!(reset.status, 202, "{why}: {}", reset.body);
+        let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "{why}: {end}");
+        let sandboxes = rig.runtime.list().await.unwrap();
+        assert!(sandboxes.is_empty(), "{why}: the reset left {sandboxes:?}");
+        start_ends_done(&api2, &mut events, "acme", &why).await;
+        again.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn puddle_killed_as_a_stopped_workspace_grows_keeps_the_volume_and_the_grow_can_be_asked_again()
+ {
+    for vm in [Vm::Died, Vm::LeftRunning] {
+        let why = format!("stopped grow killed at the runtime's grow, {vm:?}");
+        let rig = Rig::named_ids();
+        let host = rig.start().await;
+        let api1 = api(&host);
+        let mut events = api1.events().await;
+        create(&api1, &mut events, "acme").await;
+        stop_and_wait(&api1, &mut events, "acme").await;
+        let sandbox = SandboxName::new("acme").unwrap();
+        let before = rig.runtime.root_disk_size(&sandbox);
+
+        let mut held = rig.runtime.hold_next_call(Op::GrowRootDisk);
+        let grow = r#"{"size_mib": 20480}"#;
+        let reply = api1.post("/api/workspaces/acme/grow-root-disk", grow).await;
+        assert_eq!(reply.status, 202, "{why}: {}", reply.body);
+        held.wait_reached().await;
+        drop(events);
+        drop(host);
+        held.kill();
+        rig.await_dead_host().await;
+        leave_vms(&rig, vm).await;
+
+        let again = rig.start().await;
+        let api2 = api(&again);
+        assert!(again.reconcile_report().failures.is_empty(), "{why}");
+        assert_stopped_with_volume(&rig, &api2, &why).await;
+        assert_eq!(
+            rig.runtime.root_disk_size(&sandbox),
+            before,
+            "{why}: the killed call changed the disk"
+        );
+        let mut events = api2.events().await;
+        let reply = api2.post("/api/workspaces/acme/grow-root-disk", grow).await;
+        assert_eq!(reply.status, 202, "{why}: {}", reply.body);
+        let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "{why}: {end}");
+        assert_eq!(
+            rig.runtime.root_disk_size(&sandbox),
+            Some(puddle_compute::DiskSize::mib(20_480)),
+            "{why}: the asked grow did not take"
+        );
+        start_ends_done(&api2, &mut events, "acme", &why).await;
         again.shutdown().await;
     }
 }

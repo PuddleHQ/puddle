@@ -135,6 +135,7 @@ for want in '--repeat-each 3' '--project webkit'; do grep -q -- "$want" "$tmp/np
 grep -q '^PLAYWRIGHT_JSON_OUTPUT_NAME=.*/stress/playwright/report.json$' "$tmp/npx.env" || fail "playwright json report path"
 grep -q '^PUDDLE_E2E_PROJECTS=webkit$' "$tmp/npx.env" || fail "playwright warm-up must be narrowed to the project: $(grep PUDDLE_E2E "$tmp/npx.env")"
 grep -q '^PUDDLE_E2E_CPU_THROTTLE=4$' "$tmp/npx.env" || fail "playwright throttle"
+grep -q '^PUDDLE_FIXTURE_ACCESS_LOG_DIR=.*/stress/playwright/fixture-access-log$' "$tmp/npx.env" || fail "the fixture access log must go under the folder the job uploads: $(grep PUDDLE_FIXTURE "$tmp/npx.env")"
 grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "playwright must run pinned to STRESS_CPUS: $(cat "$tmp/npx.affinity")"
 ! grep -q -- '--shard' "$tmp/npx.args" || fail "no shard was asked for: $(cat "$tmp/npx.args")"
 grep -q '^ARGS=.* shard=all$' "$tmp/repo/target/stress/playwright/result.env" || fail "result.env must say the run was not sharded"

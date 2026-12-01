@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The profile of Microsoft Entra.
 
-use super::{Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, StandInKind};
+use super::{Audience, Endpoint, Field, Keep, Profile, Role, Scope, StandInKind};
 
 /// The token fields Microsoft Entra answers with, the same at the v1 and v2 endpoints.
 const ENTRA_TOKEN_FIELDS: &[Field] = &[
@@ -123,56 +123,48 @@ const ENTRA_TOKEN_FIELDS: &[Field] = &[
 const ENTRA_ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         host: "login.microsoftonline.com",
-        method: Method::Post,
         path: "/*/oauth2/v2.0/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "login.microsoftonline.com",
-        method: Method::Post,
         path: "/*/oauth2/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "login.windows.net",
-        method: Method::Post,
         path: "/*/oauth2/v2.0/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "login.windows.net",
-        method: Method::Post,
         path: "/*/oauth2/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "login.microsoft.com",
-        method: Method::Post,
         path: "/*/oauth2/v2.0/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "login.microsoft.com",
-        method: Method::Post,
         path: "/*/oauth2/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "sts.windows.net",
-        method: Method::Post,
         path: "/*/oauth2/v2.0/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,
     },
     Endpoint {
         host: "sts.windows.net",
-        method: Method::Post,
         path: "/*/oauth2/token",
         request_fields: &["refresh_token"],
         fields: ENTRA_TOKEN_FIELDS,

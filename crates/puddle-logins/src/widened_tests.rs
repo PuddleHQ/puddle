@@ -10,7 +10,7 @@ use puddle_types::WorkspaceId;
 use serde_json::json;
 
 use crate::profile::{
-    Audience, Endpoint, Field, Keep, Method, Profile, Role, Scope, Slot, StandInKind, path_matches,
+    Audience, Endpoint, Field, Keep, Profile, Role, Scope, Slot, StandInKind, path_matches,
 };
 use crate::test_rig::{Notices, Rig, answered, host, rig_for};
 use crate::vault::{Vault, slot_id};
@@ -41,7 +41,6 @@ static WIDE: [Profile; 1] = [Profile {
     endpoints: &[
         Endpoint {
             host: "login.wide.test",
-            method: Method::Post,
             path: "/*/oauth2/token",
             request_fields: &["refresh_token"],
             fields: &[
@@ -51,7 +50,6 @@ static WIDE: [Profile; 1] = [Profile {
         },
         Endpoint {
             host: "registry.wide.test",
-            method: Method::Any,
             path: "/-/user/org.couchdb.user:*",
             request_fields: &[],
             fields: &[field("data.deep.token", Role::ApiKey, None)],
@@ -86,21 +84,13 @@ fn a_wildcard_segment_matches_one_non_empty_segment_and_nothing_else() {
     assert!(!path_matches("/v1/token", "/v1/token/x"));
 }
 
-#[test]
-fn a_method_covers_what_it_says() {
-    assert!(Method::Post.accepts("POST") && !Method::Post.accepts("GET"));
-    assert!(Method::Get.accepts("GET") && !Method::Get.accepts("POST"));
-    assert!(Method::Put.accepts("PUT") && !Method::Put.accepts("POST"));
-    assert!(Method::Any.accepts("PATCH"));
-}
-
 #[tokio::test]
-async fn an_endpoint_is_an_exchange_only_for_its_method_and_a_wildcard_path() {
+async fn an_endpoint_is_an_exchange_for_any_method_and_a_wildcard_path() {
     let rig = rig();
     let token = |m, p| rig.logins.begin(&host("login.wide.test"), m, p).is_some();
     assert!(token("POST", "/contoso/oauth2/token"));
     assert!(token("POST", "/Contoso/OAuth2/Token"));
-    assert!(!token("GET", "/contoso/oauth2/token"));
+    assert!(token("GET", "/contoso/oauth2/token"));
     assert!(!token("POST", "/oauth2/token"));
     let any = |m| {
         rig.logins
@@ -257,7 +247,7 @@ fn builtin_rig() -> Logins {
 fn the_shipped_profiles_read_exactly_the_requests_they_read_before_the_model_widened() {
     let logins = builtin_rig();
     let is_exchange = |h: &str, m: &str, p: &str| logins.begin(&host(h), m, p).is_some();
-    // Every token endpoint takes a POST to its exact path and nothing else.
+    // Every token endpoint is read for any method on its exact path and nothing else.
     for (h, p) in [
         ("platform.claude.com", "/v1/oauth/token"),
         ("console.anthropic.com", "/v1/oauth/token"),
@@ -266,7 +256,7 @@ fn the_shipped_profiles_read_exactly_the_requests_they_read_before_the_model_wid
     ] {
         assert!(is_exchange(h, "POST", p), "{h}{p}");
         for method in ["GET", "PUT", "PATCH", "DELETE", "HEAD", "post"] {
-            assert!(!is_exchange(h, method, p), "{method} {h}{p}");
+            assert!(is_exchange(h, method, p), "{method} {h}{p}");
         }
         assert!(
             !is_exchange(h, "POST", &format!("{p}/extra")),

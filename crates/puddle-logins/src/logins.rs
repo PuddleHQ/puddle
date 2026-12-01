@@ -29,7 +29,7 @@ use puddle_secrets::SecretStore;
 use puddle_types::{Host, WorkspaceId};
 
 use crate::marker::Marker;
-use crate::profile::{Endpoint, Method, Profile, Role, Slot, path_matches};
+use crate::profile::{Endpoint, Profile, Role, Slot, path_matches};
 use crate::vault::{STORE_TIMEOUT, Vault};
 
 /// What went wrong with a login, for the notice the user sees. Names only: no value is in any of
@@ -101,7 +101,6 @@ struct Route {
     host: Host,
     /// The endpoint's path as [`canonical_path`] spells it.
     path: String,
-    method: Method,
     profile: &'static Profile,
     endpoint: &'static Endpoint,
 }
@@ -189,24 +188,18 @@ pub(crate) fn canonical_path(path: &str) -> String {
     format!("/{}", segments.join("/"))
 }
 
-/// The built-in token endpoint a request to `host` with `method` and `path` is for, as the
+/// The built-in token endpoint a request to `host` and `path` is for, whatever its method,, as the
 /// proxy reads it (the path in any spelling `canonical_path` collapses). A test that stands in
 /// for a service uses it to know which of its answers capture will read.
 #[must_use]
-pub fn token_endpoint_of(
-    host: &str,
-    method: &str,
-    path: &str,
-) -> Option<(&'static Profile, &'static Endpoint)> {
+pub fn token_endpoint_of(host: &str, path: &str) -> Option<(&'static Profile, &'static Endpoint)> {
     let path = canonical_path(path);
     crate::profile::builtin().iter().find_map(|profile| {
         profile
             .endpoints
             .iter()
             .find(|e| {
-                e.host.eq_ignore_ascii_case(host)
-                    && e.method.accepts(method)
-                    && path_matches(&canonical_path(e.path), &path)
+                e.host.eq_ignore_ascii_case(host) && path_matches(&canonical_path(e.path), &path)
             })
             .map(|endpoint| (profile, endpoint))
     })
@@ -239,7 +232,6 @@ impl Logins {
                     Some(Route {
                         host,
                         path: canonical_path(endpoint.path),
-                        method: endpoint.method,
                         profile,
                         endpoint,
                     })
@@ -348,7 +340,7 @@ impl ExchangeRewriter for Logins {
         self.inner.enabled && self.inner.routes.iter().any(|route| route.host == *host)
     }
 
-    fn begin(&self, host: &Host, method: &str, path: &str) -> Option<Exchange> {
+    fn begin(&self, host: &Host, _method: &str, path: &str) -> Option<Exchange> {
         if !self.inner.enabled {
             return None;
         }
@@ -362,8 +354,7 @@ impl ExchangeRewriter for Logins {
             .peekable();
         on_host.peek()?;
         let path = canonical_path(path);
-        let route = on_host
-            .find(|route| route.method.accepts(method) && path_matches(&route.path, &path))?;
+        let route = on_host.find(|route| path_matches(&route.path, &path))?;
         let mut exchange = Exchange::new();
         if self.unread().remove(route.profile.id) {
             let logins = self.clone();

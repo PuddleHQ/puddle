@@ -420,6 +420,7 @@ async fn a_profile_seed_names_a_source_or_a_token_not_both_and_not_neither() {
             port: 0,
             connection_file: None,
             scenario,
+            access_log_dir: None,
         })
         .await
         .err()
@@ -438,6 +439,7 @@ async fn a_profile_for_a_credential_that_cannot_be_named_fails_to_start() {
         port: 0,
         connection_file: None,
         scenario,
+        access_log_dir: None,
     })
     .await
     .err()
@@ -492,6 +494,7 @@ async fn a_scenario_whose_workspace_names_an_identity_that_is_not_there_fails_to
         port: 0,
         connection_file: None,
         scenario: bad,
+        access_log_dir: None,
     })
     .await
     .err()
@@ -603,6 +606,7 @@ async fn a_list_for_an_identity_that_is_not_there_fails_to_start() {
         port: 0,
         connection_file: None,
         scenario,
+        access_log_dir: None,
     })
     .await
     .err()

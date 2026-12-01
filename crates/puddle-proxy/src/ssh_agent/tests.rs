@@ -516,7 +516,9 @@ async fn a_silent_stream_is_closed_after_the_idle_limit() {
     closed(&mut guest, served).await;
 }
 
-#[tokio::test(start_paused = true)]
+// Real time: the filter runs on a lane thread, and paused time would jump past the stream's
+// limit while that thread still works.
+#[tokio::test]
 async fn a_guest_that_never_reads_its_answer_has_its_stream_closed_after_the_idle_limit() {
     let w = world();
     // A buffer smaller than the key list's answer: the write parks until the guest reads.
@@ -526,13 +528,13 @@ async fn a_guest_that_never_reads_its_answer_has_its_stream_closed_after_the_idl
         Some(w.terminations.clone()),
         workspace("box"),
         host_end,
-        Duration::from_secs(1),
+        Duration::from_millis(200),
     ));
     guest
         .write_all(&puddle_ssh_agent::wire::request_identities())
         .await
         .unwrap();
-    // Paused time runs ahead while every task waits: the write limit (1 s) ends the stream.
+    // The answer's write parks, and the idle limit (200 ms) ends the stream.
     tokio::time::timeout(WAIT, served).await.unwrap().unwrap();
 }
 

@@ -20,6 +20,8 @@ mod attach_places;
 mod backup_restore;
 #[path = "fake_host/backup_round_trip.rs"]
 mod backup_round_trip;
+#[path = "fake_host/blocking_pool.rs"]
+mod blocking_pool;
 #[cfg(target_os = "linux")]
 #[path = "fake_host/churn.rs"]
 mod churn;

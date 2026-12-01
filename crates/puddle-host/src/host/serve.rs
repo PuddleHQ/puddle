@@ -18,6 +18,8 @@ pub(super) struct ServedApi {
     pub(super) url: Url,
     pub(super) remote_listener: Option<RemoteListener>,
     pub(super) api: RunningApi,
+    /// The file the address and token were written to, if any.
+    pub(super) connection_file: Option<PathBuf>,
 }
 
 /// The network listener of remote serving, as the operator needs it to set up the proxy.
@@ -80,6 +82,7 @@ pub(super) async fn serve_api(
         url,
         remote_listener,
         api,
+        connection_file: config.api.connection_file.clone(),
     })
 }
 

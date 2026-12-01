@@ -13,6 +13,7 @@
 //! sequence that ran.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use puddle_api::{EventHub, RunningApi, SettingsRepo};
@@ -83,6 +84,8 @@ pub struct Host<R: Runtime + Clone> {
     lifecycle: Arc<Lifecycle<R>>,
     grace: std::time::Duration,
     api: AsyncMutex<Option<RunningApi>>,
+    /// Where the start wrote the API address and token; shutdown deletes it.
+    connection_file: Option<PathBuf>,
     background: AsyncMutex<Option<Background>>,
     steps: Mutex<Vec<Step>>,
     reconcile: puddle_lifecycle::ReconcileReport,
@@ -238,6 +241,7 @@ impl<R: Runtime + Clone> Host<R> {
             lifecycle,
             grace: config.operations_grace,
             api: AsyncMutex::new(Some(served.api)),
+            connection_file: served.connection_file,
             background: AsyncMutex::new(Some(Background::new(
                 serving,
                 watchers,
@@ -416,6 +420,9 @@ impl<R: Runtime + Clone> Host<R> {
                 if let Some(api) = api {
                     api.shutdown().await;
                 }
+                if let Some(file) = &self.connection_file {
+                    remove_connection_file(file);
+                }
                 self.step(Step::ApiStopped);
                 let background = self.background.lock().await.take();
                 if let Some(mut background) = background {
@@ -458,6 +465,16 @@ impl<R: Runtime + Clone> Host<R> {
             })
             .await
             .clone()
+    }
+}
+
+/// Deletes the connection file once the API that its token opened has stopped: a token left
+/// behind is dead, and a secret file that nothing needs should not exist.
+fn remove_connection_file(file: &Path) {
+    match std::fs::remove_file(file) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(file = %file.display(), "cannot delete the connection file: {e}"),
     }
 }
 

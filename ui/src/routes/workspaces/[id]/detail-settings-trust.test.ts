@@ -525,7 +525,7 @@ describe("the settings tab, logins and certificates", () => {
       "Pages reading the clipboard",
     ) as HTMLSelectElement;
     await fireEvent.change(clipboard, { target: { value: "deny" } });
-    await vi.waitFor(() => expect(clipboard.value).toBe("allow"));
+    await vi.waitFor(() => expect(clipboard.value).toBe("ask"));
   });
 
   it("says when the settings can't be read, and while they load", async () => {

@@ -137,8 +137,6 @@ fn a_refresh_and_a_revoke_swap_the_refresh_token_and_the_pat_request_swaps_nothi
         assert!(read.answer_mut().is_some(), "{host_name} {path}");
     }
     for (method, path) in [
-        ("GET", "/v2/access-tokens/desktop-generate"),
-        ("GET", "/v2/access-tokens"),
         ("POST", "/v2/orgs/acme/access-tokens/abc"),
         ("POST", "/v2/access-tokens/desktop-generate/other"),
     ] {

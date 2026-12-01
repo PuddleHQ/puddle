@@ -127,19 +127,7 @@ export class PendingStore {
   /** Why the last read of the inbox failed; `null` once a read works. */
   loadError = $state<string | null>(null);
 
-  /**
-   * The ids the page may draw. A request that arrives while the page is open is held back until
-   * the user asks for it (`showHeld`): the guest picks the moment it arrives, so a row must never
-   * move under a pointer that is about to click Allow.
-   */
-  #shown = $state.raw<ReadonlySet<number>>(new Set());
-  /** The rows the user has been shown: the ones the page draws. */
-  readonly visible = $derived(
-    this.rows.filter((r) => this.#shown.has(r.request.id)),
-  );
-  /** How many open requests arrived since and wait behind the "new requests" line. */
-  readonly held = $derived(this.rows.length - this.visible.length);
-  readonly groups = $derived(groupRows(this.visible));
+  readonly groups = $derived(groupRows(this.rows));
   readonly count = $derived(this.rows.length);
   /** The workspaces whose list is full: a new host they ask about is not listed until some are answered. */
   readonly full = $derived.by(() => {
@@ -165,10 +153,6 @@ export class PendingStore {
   #again = false;
   /** Requests decided here since the running read began; the read may predate the decision. */
   #decidedMeanwhile: number[] = [];
-  /** Requests an undo here listed again since the running read began; the read may predate the undo. */
-  #reopenedMeanwhile: Row[] = [];
-  /** Requests the user took back with undo. They are drawn whenever they are listed, never held as new. */
-  readonly #askedBack = new Set<number>();
   #refetchTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: PendingDeps = {}) {
@@ -178,17 +162,6 @@ export class PendingStore {
     this.#pollMs = deps.pollMs ?? 5000;
     this.#slowPollMs = deps.slowPollMs ?? 60_000;
     this.#onCount = deps.onCount;
-  }
-
-  /** Draws the requests held back since the user last looked. */
-  showHeld(): void {
-    this.#setRows(this.rows, "all");
-  }
-
-  /** Draws one request the user asked for by name (a notification's address), held or not. */
-  show(id: number): void {
-    if (this.rows.some((r) => r.request.id === id))
-      this.#setRows(this.rows, [id]);
   }
 
   /** The workspaces that have an open request. */
@@ -209,7 +182,6 @@ export class PendingStore {
     }
     this.#buffer = [];
     this.#decidedMeanwhile = [];
-    this.#reopenedMeanwhile = [];
     this.#refreshing = this.#load().finally(() => {
       const buffered = this.#buffer ?? [];
       this.#buffer = null;
@@ -234,20 +206,14 @@ export class PendingStore {
       this.loadError = null;
       this.openLimit = data.open_limit;
       this.allowedToday = data.allowed_today;
-      const listed: Row[] = data.groups.flatMap((g) =>
+      const rows: Row[] = data.groups.flatMap((g) =>
         g.requests
           .filter((request) => !this.#decidedMeanwhile.includes(request.id))
           .map((request) => ({ request, domain: g.registrable_domain })),
       );
-      const rows = [
-        ...this.#reopenedMeanwhile.filter(
-          (r) => !listed.some((l) => l.request.id === r.request.id),
-        ),
-        ...listed,
-      ];
       const first = this.status !== "ready";
       if (first) markOnce("puddle:inbox-data");
-      this.#setRows(rows, first ? "all" : []);
+      this.#setRows(rows);
       this.status = "ready";
     } catch {
       this.loadError = SERVICE_DOWN;
@@ -255,20 +221,8 @@ export class PendingStore {
     }
   }
 
-  /**
-   * Replaces the rows. Rows the user has not been shown stay held unless named in `reveal` (or
-   * `"all"`) or taken back with undo; with nothing drawn there is nothing to move, so everything
-   * is drawn.
-   */
-  #setRows(rows: Row[], reveal: readonly number[] | "all" = []): void {
-    const drawn = rows.filter(
-      (r) => this.#shown.has(r.request.id) || this.#askedBack.has(r.request.id),
-    );
-    const ids =
-      reveal === "all" || drawn.length === 0
-        ? rows
-        : [...drawn, ...rows.filter((r) => reveal.includes(r.request.id))];
-    this.#shown = new Set(ids.map((r) => r.request.id));
+  /** Replaces the rows; the click guard keeps a row that moved from taking a click. */
+  #setRows(rows: Row[]): void {
     this.rows = rows;
     this.#onCount?.(rows.length);
   }
@@ -364,12 +318,7 @@ export class PendingStore {
         };
       }
       const closed = new Set<number>([data.request.id, ...data.also_closed]);
-      // The stream's close event can beat this answer and take the row off the list first, so the
-      // decided row comes from the caller: undo needs its group to list it again.
-      const closedRequests = [
-        row,
-        ...this.rows.filter((r) => r.request.id !== row.request.id),
-      ]
+      const closedRequests = this.rows
         .filter((r) => closed.has(r.request.id))
         .map(({ request, domain }) => ({
           workspace: request.workspace,
@@ -378,9 +327,6 @@ export class PendingStore {
           domain,
         }));
       this.#decidedMeanwhile.push(...closed);
-      this.#reopenedMeanwhile = this.#reopenedMeanwhile.filter(
-        (r) => !closed.has(r.request.id),
-      );
       this.#setRows(this.rows.filter((r) => !closed.has(r.request.id)));
       const rule = data.rule;
       const decided: Decided = {
@@ -434,11 +380,9 @@ export class PendingStore {
       closed.map((c) => [`${c.workspace}\0${c.host}\0${c.port}`, c.domain]),
     );
     const back: Row[] = [];
+    // The stream's event can beat this answer: the row is already there.
     let unknown = false;
     for (const request of reopened) {
-      // The user asked for it back, so it is drawn wherever it comes from: this answer, the
-      // stream's event (which can beat this answer and hold the row) or the next read.
-      this.#askedBack.add(request.id);
       if (this.rows.some((r) => r.request.id === request.id)) continue;
       const domain = domains.get(
         `${request.workspace}\0${request.host}\0${request.port}`,
@@ -446,8 +390,7 @@ export class PendingStore {
       if (domain === undefined) unknown = true;
       else back.push({ request, domain });
     }
-    if (this.#refreshing) this.#reopenedMeanwhile.push(...back);
-    this.#setRows([...back, ...this.rows]);
+    if (back.length > 0) this.#setRows([...back, ...this.rows]);
     // The service names the group; ask it when a request came back that this page did not decide.
     if (unknown) void this.refresh();
   }

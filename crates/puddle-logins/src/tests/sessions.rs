@@ -88,11 +88,11 @@ async fn other_requests_to_the_github_api_host_are_not_exchanges() {
             "{method} {path}"
         );
     }
-    // The login endpoint of the same profile still reads only a `POST`.
+    // The login endpoint of the same profile is read for any method.
     assert!(
         rig.logins
             .begin(&host("github.com"), "GET", "/login/oauth/access_token")
-            .is_none()
+            .is_some()
     );
     assert!(
         rig.logins

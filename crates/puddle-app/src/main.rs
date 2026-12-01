@@ -12,15 +12,16 @@ use std::process::ExitCode;
 )]
 fn main() -> ExitCode {
     let options = puddle_app::Options::from_env();
-    match puddle_app::run(&options) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            let message = puddle_app::report_startup_failure(&options, &err);
-            eprintln!("puddle-app: {message}");
-            show_failure(&message);
-            ExitCode::FAILURE
-        }
-    }
+    // A panic on this thread would end the process with nothing on screen in a release build on
+    // Windows; the hook has written the crash file, so say where it is.
+    let message = match puddle_app::crash::catch_panic(|| puddle_app::run(&options)) {
+        Ok(Ok(())) => return ExitCode::SUCCESS,
+        Ok(Err(err)) => puddle_app::report_startup_failure(&options, &err),
+        Err(message) => message,
+    };
+    eprintln!("puddle-app: {message}");
+    show_failure(&message);
+    ExitCode::FAILURE
 }
 
 /// A release build on Windows has no console, so the reason goes in a message box.

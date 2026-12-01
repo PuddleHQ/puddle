@@ -99,3 +99,37 @@ fn a_crash_file_that_cannot_be_written_does_not_hide_the_panic() {
     assert!(thread.join().is_err(), "the panic still unwinds the thread");
     assert_eq!(std::fs::read_to_string(&folder).unwrap(), "in the way");
 }
+
+#[test]
+fn a_panic_with_no_data_folder_still_writes_a_crash_file_in_a_private_fallback() {
+    let _hook = Hook::take();
+    crash::install_fallback_only();
+    let _ = std::thread::spawn(|| panic::panic_any("no data folder")).join();
+    let file = crash::last_crash_file().expect("a crash file was written");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("message:  no data folder"), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(file.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
+    }
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn a_panic_on_the_calling_thread_comes_back_as_a_message_naming_the_crash_file() {
+    let _hook = Hook::take();
+    let data = tempfile::tempdir().unwrap();
+    crash::install(data.path().join(crash::FOLDER));
+    let message = crash::catch_panic(|| -> u8 { panic::panic_any("main thread went down") })
+        .expect_err("the panic is caught");
+    let file = crash::last_crash_file().expect("a crash file was written");
+    assert!(file.starts_with(data.path()), "{}", file.display());
+    assert!(message.contains(&file.display().to_string()), "{message}");
+    assert_eq!(crash::catch_panic(|| 7_u8), Ok(7));
+}

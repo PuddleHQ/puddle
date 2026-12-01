@@ -311,8 +311,8 @@ impl Store {
                          ?5, ?6, ?6)",
                 params![
                     draft.label,
-                    draft.author.name,
-                    draft.author.email,
+                    draft.author.name(),
+                    draft.author.email(),
                     credentials_json(&draft.credentials)?,
                     first,
                     sql_ts(now),
@@ -357,8 +357,8 @@ impl Store {
                 params![
                     id.0,
                     draft.label,
-                    draft.author.name,
-                    draft.author.email,
+                    draft.author.name(),
+                    draft.author.email(),
                     credentials_json(&draft.credentials)?,
                     sql_ts(now),
                 ],

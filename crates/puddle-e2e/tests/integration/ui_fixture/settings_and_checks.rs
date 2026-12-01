@@ -120,6 +120,7 @@ async fn a_scenario_whose_global_settings_are_not_an_object_fails_to_start() {
         port: 0,
         connection_file: None,
         scenario,
+        access_log_dir: None,
     })
     .await
     .err()
@@ -273,6 +274,7 @@ async fn a_scenario_whose_variable_is_refused_fails_to_start_and_names_it() {
             port: 0,
             connection_file: None,
             scenario,
+            access_log_dir: None,
         })
         .await
         .err()
@@ -287,6 +289,7 @@ async fn a_scenario_whose_variable_is_refused_fails_to_start_and_names_it() {
         port: 0,
         connection_file: None,
         scenario: shell,
+        access_log_dir: None,
     })
     .await
     .err()

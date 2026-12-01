@@ -56,6 +56,7 @@ async fn a_scenario_with_a_bad_rule_on_method_and_path_fails_to_start_and_names_
             port: 0,
             connection_file: None,
             scenario,
+            access_log_dir: None,
         })
         .await
         .err()

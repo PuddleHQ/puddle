@@ -15,6 +15,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::backup::utf8_path;
 use crate::error::StoreError;
 use crate::schema::{self, SCHEMA_VERSION};
+use crate::users::UserId;
 
 /// Why a staged database was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -421,9 +422,9 @@ pub struct RestoredDatabase {
     /// For each user of the backup, the id it has in the new database: the backup's owner is this
     /// machine's owner, a plain user of the same name is that user (one named like the owner is added as `<name> (restored)`), and any other becomes a new user
     /// without a password. Rows of the backup that name a user follow this map.
-    pub user_map: Vec<(i64, i64)>,
+    pub user_map: Vec<(UserId, UserId)>,
     /// This machine's owner, who owns whatever the backup's owner owned.
-    pub owner_id: i64,
+    pub owner_id: UserId,
     /// Rows of the backup that the restore skipped because they broke a constraint of this
     /// machine's database (a user or parent row they name is missing, a unique key is taken).
     pub dropped_rows: u64,
@@ -795,10 +796,18 @@ fn merge_into(
     }
     let user_map = {
         let mut stmt = tx.prepare("SELECT b_id, p_id FROM temp.umap ORDER BY b_id")?;
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<Vec<(i64, i64)>, _>>()?
+        stmt.query_map([], |r| {
+            Ok((
+                UserId::from_stored(r.get(0)?),
+                UserId::from_stored(r.get(1)?),
+            ))
+        })?
+        .collect::<Result<Vec<(UserId, UserId)>, _>>()?
     };
-    let owner_id: i64 = scalar(&tx, "SELECT id FROM main.users WHERE role = 'owner'")?;
+    let owner_id = UserId::from_stored(scalar(
+        &tx,
+        "SELECT id FROM main.users WHERE role = 'owner'",
+    )?);
     tx.commit()?;
     conn.execute("DETACH DATABASE backup", [])?;
     let check: String = scalar(&conn, "PRAGMA integrity_check")?;

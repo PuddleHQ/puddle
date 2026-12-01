@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The proxy's own threads for store calls (decisions, connection records).
+//! The proxy's own threads for calls that may block (store calls, DNS lookups, agent signing).
 //!
 //! The app's runtime has one blocking pool that every crate draws from (vault, backups, restore,
 //! API calls). A decision that waited in that queue would stall a guest's connection behind work
 //! that has nothing to do with it, and a flood of decisions would take the threads the API needs.
-//! A [`Lane`] owns a fixed number of threads instead: store calls queue only behind each other,
+//! A [`Lane`] owns a fixed number of threads instead: its calls queue only behind each other,
 //! and the ambient pool's size is nobody's concern here.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -29,13 +29,19 @@ pub(crate) struct Lane {
 pub(crate) struct Panicked;
 
 impl Lane {
+    /// A lane for store calls, with the default number of threads.
     pub(crate) fn new() -> Self {
+        Self::with_threads("proxy-store", THREADS)
+    }
+
+    /// A lane of `threads` threads named `<name>-<n>`.
+    pub(crate) fn with_threads(name: &str, threads: usize) -> Self {
         let (jobs, queue) = channel::<Job>();
         let queue = Arc::new(Mutex::new(queue));
-        for n in 0..THREADS {
+        for n in 0..threads {
             let queue = Arc::clone(&queue);
             let spawned = std::thread::Builder::new()
-                .name(format!("proxy-store-{n}"))
+                .name(format!("{name}-{n}"))
                 .spawn(move || work(&queue));
             if let Err(err) = spawned {
                 tracing::warn!(%err, "a store thread of the proxy did not start");

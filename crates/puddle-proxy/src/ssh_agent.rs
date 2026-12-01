@@ -37,6 +37,9 @@ pub const IDLE_LIMIT: Duration = Duration::from_secs(600);
 /// workspace, so further requests wait on the async side, holding no thread.
 pub(crate) const MAX_BLOCKED_PER_WORKSPACE: usize = 4;
 
+/// Threads of the agent lane: a few workspaces at their cap each.
+const LANE_THREADS: usize = 16;
+
 /// The user's own SSH agent on this machine, as the filter uses it.
 pub trait HostAgent: Send + Sync {
     /// The keys it holds.
@@ -146,6 +149,9 @@ pub struct SshAgents {
     seen: Mutex<Vec<Seen>>,
     next_id: AtomicU64,
     blocked: Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>,
+    /// The threads of every filter call (the host agent may wait on the user), so they never
+    /// take the app-wide blocking pool.
+    lane: crate::lane::Lane,
 }
 
 impl std::fmt::Debug for SshAgents {
@@ -164,6 +170,7 @@ impl SshAgents {
             seen: Mutex::new(Vec::new()),
             next_id: AtomicU64::new(0),
             blocked: Mutex::new(HashMap::new()),
+            lane: crate::lane::Lane::with_threads("proxy-ssh-agent", LANE_THREADS),
         }
     }
 
@@ -341,7 +348,9 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         let Ok(slot) = agents.blocked_slots(&workspace).acquire_owned().await else {
             return;
         };
-        let answered = tokio::task::spawn_blocking(move || {
+        let answered = agents
+            .lane
+            .run(move || {
             let (answer, outcome) = filter.answer(&message, &cx);
             cx.agents
                 .gate
@@ -349,7 +358,7 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             drop(slot);
             (filter, answer, outcome)
         })
-        .await;
+            .await;
         let Ok((back, answer, outcome)) = answered else {
             tracing::warn!(workspace = %workspace, "ssh agent filter panicked; stream closed");
             return;

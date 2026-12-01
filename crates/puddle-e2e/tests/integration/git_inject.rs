@@ -58,7 +58,8 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
         .run_env(&dir, &["clone", "-q", &url, "web"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
-    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
+    printed.push_str(&ran.stdout);
+    printed.push_str(&ran.stderr);
     assert!(
         traced_headers(&ran.stderr, "authorization").is_empty(),
         "git must send no Authorization of its own:\n{}",
@@ -71,7 +72,8 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
         .run_env(&clone, &["fetch", "-q", "origin"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
-    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
+    printed.push_str(&ran.stdout);
+    printed.push_str(&ran.stderr);
     assert_eq!(
         traced_headers(&ran.stderr, "authorization"),
         Vec::<String>::new()
@@ -79,7 +81,8 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
 
     let ran = rig.run_env(&dir, &["ls-remote", &url], &TRACE).await;
     assert!(ran.ok, "{}", ran.stderr);
-    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
+    printed.push_str(&ran.stdout);
+    printed.push_str(&ran.stderr);
     assert!(ran.stdout.contains("refs/heads/main"), "{}", ran.stdout);
 
     commit(&rig, &clone, "pushed.txt").await;
@@ -87,7 +90,8 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
         .run_env(&clone, &["push", "-q", "origin", "main"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
-    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
+    printed.push_str(&ran.stdout);
+    printed.push_str(&ran.stderr);
     assert_eq!(
         traced_headers(&ran.stderr, "authorization"),
         Vec::<String>::new()

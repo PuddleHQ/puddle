@@ -270,11 +270,20 @@ pub fn focus_main<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// How many links the windows' pages may open in the default browser in [`LAUNCH_PERIOD`].
+const LAUNCHES: usize = 3;
+const LAUNCH_PERIOD: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Hands an address to the default browser through the opener plugin; a failure is raised as a
 /// problem the page shows.
 fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExternal {
     let (app, problems) = (app.clone(), problems.clone());
+    let budget = links::Throttle::new(LAUNCHES, LAUNCH_PERIOD);
     Arc::new(move |url: &Url| {
+        if !budget.allow(std::time::Instant::now()) {
+            links::report_held_back(&problems);
+            return;
+        }
         links::open_and_report(&problems, url, |address| {
             app.opener().open_url(address, None::<&str>)
         });

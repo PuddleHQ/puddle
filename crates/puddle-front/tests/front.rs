@@ -664,7 +664,10 @@ async fn an_editor_page_may_only_load_and_connect_to_its_own_workspace_origin() 
         "{egress}"
     );
     assert!(egress.contains("object-src 'none'"), "{egress}");
-    assert!(!egress.contains("https:") && !egress.contains(" *"), "{egress}");
+    assert!(
+        !egress.contains("https:") && !egress.contains(" *"),
+        "{egress}"
+    );
 }
 
 #[tokio::test]

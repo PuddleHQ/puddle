@@ -188,7 +188,7 @@ pub(crate) fn canonical_path(path: &str) -> String {
     format!("/{}", segments.join("/"))
 }
 
-/// The built-in token endpoint a request to `host` and `path` is for, whatever its method,, as the
+/// The built-in token endpoint a request to `host` and `path` is for, whatever its method, as the
 /// proxy reads it (the path in any spelling `canonical_path` collapses). A test that stands in
 /// for a service uses it to know which of its answers capture will read.
 #[must_use]

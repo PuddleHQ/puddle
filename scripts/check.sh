@@ -394,7 +394,14 @@ run_gate() {
     deny) "$cargo" deny --locked check bans licenses sources ;;
     # ci/deny-fresh.sh fetches the advisory database and registry index first, so a crate yanked since the last
     # fetch fails here as it does in the scheduled job (and says so when the database was over a day old).
-    advisories) DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories ;;
+    # fuzz/ is its own workspace with its own lock file, so the root run never sees it. Both runs happen, so one
+    # report shows every failing lock; the second reuses the database the first one fetched.
+    advisories)
+        rc=0
+        DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories || rc=1
+        DENY="$cargo deny" DENY_FETCH=0 ci/deny-fresh.sh --manifest-path fuzz/Cargo.toml --locked check advisories || rc=1
+        exit $rc
+        ;;
     notices)
         # Every shipped dependency has a licence entry in the third-party notices (cargo-about).
         # The verdict is a function of the dependency manifests and lock, the cargo-about config, the

@@ -307,3 +307,123 @@ fn a_changed_added_and_dropped_variable_each_show_in_the_patch() {
         ]
     );
 }
+
+#[test]
+fn log_tails_escape_control_characters_a_guest_wrote() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("agent.log"),
+        b"ok\n\x1b[2Jscreen\rback\ttab\x00nul\n",
+    )
+    .unwrap();
+    let tail = log_tail(tmp.path(), 4096);
+    assert_eq!(
+        tail,
+        "--- agent.log\nok\n\\u{1b}[2Jscreen\\rback\ttab\\u{0}nul\n\n"
+    );
+}
+
+#[test]
+fn a_log_tail_of_a_large_file_is_its_last_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut big = vec![b'x'; 3 << 20];
+    big.extend_from_slice(b"the end");
+    std::fs::write(tmp.path().join("big.log"), &big).unwrap();
+    assert_eq!(log_tail(tmp.path(), 7), "--- big.log\nthe end\n");
+    assert_eq!(log_tail(tmp.path(), 0), "--- big.log\n\n");
+}
+
+async fn private_runtime() -> (MsbRuntime, tempfile::TempDir) {
+    let tmp = puddle_test_kit::private_tempdir();
+    let base = tmp.path().to_path_buf();
+    // flake-ok: paths that must not exist; no test here boots a VM
+    let config = MsbConfig::new(
+        base.join("home"),
+        "/no/msb",
+        "/no/libkrunfw",
+        base.join("s"),
+    );
+    (MsbRuntime::open(config).await.unwrap(), tmp)
+}
+
+async fn waits<T>(future: impl Future<Output = T>) -> bool {
+    tokio::time::timeout(Duration::from_millis(200), future)
+        .await
+        .is_err()
+}
+
+#[tokio::test]
+async fn removing_a_sandbox_waits_for_a_create_or_start_of_the_same_name() {
+    let (rt, _tmp) = private_runtime().await;
+    let name = SandboxName::new("busy").unwrap();
+    let held = rt.inner.locks.lock([sandbox_key("busy")]).await;
+    assert!(waits(rt.remove(&name)).await);
+    assert!(waits(rt.remove_stale_dir(&name)).await);
+    // another name is not held up
+    let other = SandboxName::new("other").unwrap();
+    assert!(matches!(
+        rt.remove(&other).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+    drop(held);
+    assert!(matches!(
+        rt.remove(&name).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+}
+
+#[tokio::test]
+async fn create_holds_its_name_and_its_volumes_from_the_holder_check_to_the_boot() {
+    use puddle_compute::VolumeMount;
+    use puddle_types::GuestPath;
+
+    let (rt, _tmp) = private_runtime().await;
+    let spec = SandboxSpec::new(
+        SandboxName::new("fresh").unwrap(),
+        ImageRef::new("debian:12").unwrap(),
+    )
+    .with_volume(VolumeMount::named(
+        VolumeName::new("data").unwrap(),
+        GuestPath::new("/data").unwrap(),
+    ));
+    let held = rt.inner.locks.lock([volume_key("data")]).await;
+    assert!(waits(rt.create(spec.clone())).await);
+    drop(held);
+    let held = rt.inner.locks.lock([sandbox_key("fresh")]).await;
+    assert!(waits(rt.create(spec)).await);
+    drop(held);
+}
+
+#[tokio::test]
+async fn removing_a_volume_waits_for_a_boot_that_takes_it() {
+    let (rt, _tmp) = private_runtime().await;
+    let name = VolumeName::new("data").unwrap();
+    let held = rt.inner.locks.lock([volume_key("data")]).await;
+    assert!(waits(rt.remove_volume(&name)).await);
+    drop(held);
+    assert!(matches!(
+        rt.remove_volume(&name).await,
+        Err(ComputeError::VolumeNotFound { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_boot_that_cannot_be_handed_out_is_stopped_and_a_created_one_removed() {
+    let calls = std::sync::Mutex::new(Vec::new());
+    let step = |what: &'static str, ok: bool| {
+        let calls = &calls;
+        async move {
+            calls.lock().unwrap().push(what);
+            if ok {
+                Ok(())
+            } else {
+                Err(runtime("test", &what))
+            }
+        }
+    };
+    unwind_boot("a", step("stop", true), Some(step("remove", true))).await;
+    unwind_boot("b", step("stop", true), None::<std::future::Ready<_>>).await;
+    // a stop that failed leaves the record for the reconcile: removal would be refused anyway
+    unwind_boot("c", step("stop", false), Some(step("remove", true))).await;
+    assert_eq!(*calls.lock().unwrap(), ["stop", "remove", "stop", "stop"]);
+}

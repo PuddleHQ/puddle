@@ -66,6 +66,7 @@ fn trimmed_bytes(stdout: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
+/// The last [`STDERR_TAIL`] characters of guest output, cleaned by [`crate::guest_text::clean`].
 pub(crate) fn tail(text: &str) -> String {
     let text = text.trim();
     let start = text
@@ -73,7 +74,7 @@ pub(crate) fn tail(text: &str) -> String {
         .rev()
         .nth(STDERR_TAIL - 1)
         .map_or(0, |(i, _)| i);
-    text.get(start..).unwrap_or(text).to_owned()
+    crate::guest_text::clean(text.get(start..).unwrap_or(text), STDERR_TAIL)
 }
 
 #[cfg(test)]

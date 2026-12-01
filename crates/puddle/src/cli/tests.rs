@@ -13,6 +13,15 @@ fn help_flags() {
     assert_eq!(parse(["-h"]), Ok(Command::Help));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_non_unicode_argument_is_a_usage_error_not_a_panic() {
+    use std::os::unix::ffi::OsStringExt;
+    let bad = std::ffi::OsString::from_vec(vec![b'd', 0xff]);
+    assert!(matches!(parse_os([bad]), Err(UsageError::NotUnicode(_))));
+    assert_eq!(parse_os(["--version".into()]), Ok(Command::Version));
+}
+
 #[test]
 fn no_arguments_is_an_error() {
     assert_eq!(parse(Vec::<String>::new()), Err(UsageError::Missing));

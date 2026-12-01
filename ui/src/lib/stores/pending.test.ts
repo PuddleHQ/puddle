@@ -748,6 +748,152 @@ describe("undo", () => {
     );
   });
 
+  it("draws an undone request whose close event reached the page before the decision's answer", async () => {
+    const { store, inbox } = setup();
+    inbox.add(request(1));
+    inbox.add(request(2));
+    await store.refresh();
+    const real = inbox.POST.bind(inbox);
+    vi.spyOn(inbox, "POST").mockImplementationOnce((async (
+      ...args: Parameters<typeof real>
+    ) => {
+      const reply = await real(...args);
+      store.handleEvent({
+        type: "pending_closed",
+        id: 1,
+        state: "allowed",
+        rule_id: 1,
+      });
+      return reply;
+    }) as never);
+    const decided = await store.decide(
+      rowOf(store, 1),
+      narrowest("allow"),
+      false,
+    );
+    if (!decided.ok) throw new Error("decide failed");
+    expect(decided.decided.closed).toEqual([
+      {
+        workspace: "demo",
+        host: "h1.example.com",
+        port: 443,
+        domain: "example.com",
+      },
+    ]);
+    expect(await store.undo(decided.decided)).toEqual({ ok: true });
+    expect(store.visible.map((r) => r.request.host)).toEqual([
+      "h1.example.com",
+      "h2.example.com",
+    ]);
+    expect(store.held).toBe(0);
+  });
+
+  it("draws an undone request it has to ask the service the group of, next to rows already drawn", async () => {
+    const { store, inbox } = setup();
+    inbox.add(request(1));
+    inbox.add(request(2));
+    await store.refresh();
+    const decided = await store.decide(
+      rowOf(store, 1),
+      narrowest("allow"),
+      false,
+    );
+    if (!decided.ok) throw new Error("decide failed");
+    expect(await store.undo({ ...decided.decided, closed: [] })).toEqual({
+      ok: true,
+    });
+    await vi.waitFor(() =>
+      expect(store.visible.map((r) => r.request.host).sort()).toEqual([
+        "h1.example.com",
+        "h2.example.com",
+      ]),
+    );
+    expect(store.held).toBe(0);
+  });
+
+  /**
+   * A store whose next read of the inbox takes its answer from the service at once and delivers it
+   * only on `release`: the read a poll had under way when the user pressed Undo.
+   */
+  async function withAReadUnderWay() {
+    const { store, inbox } = setup();
+    inbox.add(request(1));
+    inbox.add(request(2));
+    await store.refresh();
+    const decided = await store.decide(
+      rowOf(store, 1),
+      narrowest("allow"),
+      false,
+    );
+    if (!decided.ok) throw new Error("decide failed");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    let answered = false;
+    const real = inbox.GET.bind(inbox);
+    vi.spyOn(inbox, "GET").mockImplementationOnce((async (
+      ...args: Parameters<typeof real>
+    ) => {
+      const answer = await real(...args);
+      answered = true;
+      await gate;
+      return answer;
+    }) as never);
+    const reading = store.refresh();
+    await vi.waitFor(() => expect(answered).toBe(true));
+    return { store, inbox, decided: decided.decided, reading, release };
+  }
+
+  it("keeps an undone request drawn when a read from before the undo lands after it", async () => {
+    const { store, decided, reading, release } = await withAReadUnderWay();
+    expect(await store.undo(decided)).toEqual({ ok: true });
+    release();
+    await reading;
+    expect(store.visible.map((r) => r.request.host)).toEqual([
+      "h1.example.com",
+      "h2.example.com",
+    ]);
+    expect(store.held).toBe(0);
+  });
+
+  it("keeps it drawn when the stream's event for it arrived during that read", async () => {
+    const { store, inbox, decided, reading, release } =
+      await withAReadUnderWay();
+    const real = inbox.POST.bind(inbox);
+    vi.spyOn(inbox, "POST").mockImplementationOnce((async (
+      ...args: Parameters<typeof real>
+    ) => {
+      const reply = await real(...args);
+      const [reopened] = (reply.data as { reopened: Row["request"][] })
+        .reopened;
+      store.handleEvent({
+        type: "pending_opened",
+        request: reopened,
+        registrable_domain: "example.com",
+      });
+      return reply;
+    }) as never);
+    expect(await store.undo(decided)).toEqual({ ok: true });
+    release();
+    await reading;
+    expect(store.visible.map((r) => r.request.host)).toEqual([
+      "h1.example.com",
+      "h2.example.com",
+    ]);
+    expect(store.held).toBe(0);
+  });
+
+  it("does not bring an undone request back once it is decided again during the same read", async () => {
+    const { store, decided, reading, release } = await withAReadUnderWay();
+    expect(await store.undo(decided)).toEqual({ ok: true });
+    const back = store.rows.find((r) => r.request.host === "h1.example.com");
+    if (!back) throw new Error("the undone request is not listed");
+    const again = await store.decide(back, narrowest("allow"), false);
+    expect(again.ok).toBe(true);
+    release();
+    await reading;
+    expect(store.rows.map((r) => r.request.host)).toEqual(["h2.example.com"]);
+  });
+
   it("keeps the entry and says so when the service refuses or is down", async () => {
     const { store, inbox } = setup();
     inbox.add(request(1));

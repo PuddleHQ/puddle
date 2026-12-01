@@ -315,6 +315,31 @@ test.describe("deciding", () => {
     ).toHaveCount(0);
   });
 
+  test("undo lists the request again when the stream's close event reached the page before the decision's answer", async ({
+    page,
+    backend,
+  }) => {
+    await ask(backend, "shop", "early.example.com");
+    await openInbox(page, backend);
+    // The answer waits until the stream's event has taken the row off the list: the order a
+    // loaded machine produces by itself now and then.
+    await page.route("**/api/pending/*/approve", async (route) => {
+      const response = await route.fetch();
+      await expect(rowFor(page, "early.example.com")).toHaveCount(0);
+      await route.fulfill({ response });
+    });
+    await rowFor(page, "early.example.com")
+      .getByRole("button", { name: /^Allow/ })
+      .click();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Undone");
+    // Drawn, not held behind the "new requests" line: the user asked for it back.
+    await expect(rowFor(page, "early.example.com")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /new request/ })).toHaveCount(
+      0,
+    );
+  });
+
   test("undo from Decided just now, after the toast has gone", async ({
     page,
     request,

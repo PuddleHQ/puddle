@@ -165,6 +165,10 @@ export class PendingStore {
   #again = false;
   /** Requests decided here since the running read began; the read may predate the decision. */
   #decidedMeanwhile: number[] = [];
+  /** Requests an undo here listed again since the running read began; the read may predate the undo. */
+  #reopenedMeanwhile: Row[] = [];
+  /** Requests the user took back with undo. They are drawn whenever they are listed, never held as new. */
+  readonly #askedBack = new Set<number>();
   #refetchTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: PendingDeps = {}) {
@@ -205,6 +209,7 @@ export class PendingStore {
     }
     this.#buffer = [];
     this.#decidedMeanwhile = [];
+    this.#reopenedMeanwhile = [];
     this.#refreshing = this.#load().finally(() => {
       const buffered = this.#buffer ?? [];
       this.#buffer = null;
@@ -229,11 +234,17 @@ export class PendingStore {
       this.loadError = null;
       this.openLimit = data.open_limit;
       this.allowedToday = data.allowed_today;
-      const rows: Row[] = data.groups.flatMap((g) =>
+      const listed: Row[] = data.groups.flatMap((g) =>
         g.requests
           .filter((request) => !this.#decidedMeanwhile.includes(request.id))
           .map((request) => ({ request, domain: g.registrable_domain })),
       );
+      const rows = [
+        ...this.#reopenedMeanwhile.filter(
+          (r) => !listed.some((l) => l.request.id === r.request.id),
+        ),
+        ...listed,
+      ];
       const first = this.status !== "ready";
       if (first) markOnce("puddle:inbox-data");
       this.#setRows(rows, first ? "all" : []);
@@ -246,10 +257,13 @@ export class PendingStore {
 
   /**
    * Replaces the rows. Rows the user has not been shown stay held unless named in `reveal` (or
-   * `"all"`); with nothing drawn there is nothing to move, so everything is drawn.
+   * `"all"`) or taken back with undo; with nothing drawn there is nothing to move, so everything
+   * is drawn.
    */
   #setRows(rows: Row[], reveal: readonly number[] | "all" = []): void {
-    const drawn = rows.filter((r) => this.#shown.has(r.request.id));
+    const drawn = rows.filter(
+      (r) => this.#shown.has(r.request.id) || this.#askedBack.has(r.request.id),
+    );
     const ids =
       reveal === "all" || drawn.length === 0
         ? rows
@@ -350,7 +364,12 @@ export class PendingStore {
         };
       }
       const closed = new Set<number>([data.request.id, ...data.also_closed]);
-      const closedRequests = this.rows
+      // The stream's close event can beat this answer and take the row off the list first, so the
+      // decided row comes from the caller: undo needs its group to list it again.
+      const closedRequests = [
+        row,
+        ...this.rows.filter((r) => r.request.id !== row.request.id),
+      ]
         .filter((r) => closed.has(r.request.id))
         .map(({ request, domain }) => ({
           workspace: request.workspace,
@@ -359,6 +378,9 @@ export class PendingStore {
           domain,
         }));
       this.#decidedMeanwhile.push(...closed);
+      this.#reopenedMeanwhile = this.#reopenedMeanwhile.filter(
+        (r) => !closed.has(r.request.id),
+      );
       this.#setRows(this.rows.filter((r) => !closed.has(r.request.id)));
       const rule = data.rule;
       const decided: Decided = {
@@ -412,26 +434,20 @@ export class PendingStore {
       closed.map((c) => [`${c.workspace}\0${c.host}\0${c.port}`, c.domain]),
     );
     const back: Row[] = [];
-    // The stream's event can beat this answer: the row is there, held; the user asked for it back.
-    const already: number[] = [];
     let unknown = false;
     for (const request of reopened) {
-      if (this.rows.some((r) => r.request.id === request.id)) {
-        already.push(request.id);
-        continue;
-      }
+      // The user asked for it back, so it is drawn wherever it comes from: this answer, the
+      // stream's event (which can beat this answer and hold the row) or the next read.
+      this.#askedBack.add(request.id);
+      if (this.rows.some((r) => r.request.id === request.id)) continue;
       const domain = domains.get(
         `${request.workspace}\0${request.host}\0${request.port}`,
       );
       if (domain === undefined) unknown = true;
       else back.push({ request, domain });
     }
-    if (back.length > 0 || already.length > 0) {
-      this.#setRows(
-        [...back, ...this.rows],
-        [...already, ...back.map((r) => r.request.id)],
-      );
-    }
+    if (this.#refreshing) this.#reopenedMeanwhile.push(...back);
+    this.#setRows([...back, ...this.rows]);
     // The service names the group; ask it when a request came back that this page did not decide.
     if (unknown) void this.refresh();
   }

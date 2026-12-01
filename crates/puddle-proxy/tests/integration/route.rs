@@ -43,8 +43,8 @@ fn workspace(name: &str) -> WorkspaceId {
 /// A proxy serving one route, its policy and IPC root.
 pub(crate) struct Rig {
     pub(crate) policy: Arc<StaticPolicy>,
-    log: Arc<CollectingConnectionLog>,
-    proxy: Arc<Proxy>,
+    pub(crate) log: Arc<CollectingConnectionLog>,
+    pub(crate) proxy: Arc<Proxy>,
     root: IpcRoot,
     route: Route,
 }

@@ -77,6 +77,11 @@ pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(120);
 /// How often a waiting login looks for the answer.
 const ANSWER_POLL: Duration = Duration::from_millis(250);
 
+/// Most logins of one workspace that wait for an answer at once. Each waiter holds a blocking
+/// thread of the host for up to `ANSWER_WAIT`, and a guest chooses how many streams it opens, so
+/// the rest are refused as unanswered at once (the one question stays open for the user).
+pub(crate) const MAX_WAITERS_PER_WORKSPACE: usize = 4;
+
 /// The same refusal of one workspace is written to the audit log once a minute: a guest that
 /// retries a refused request cannot fill it.
 const REFUSAL_RECORD_EVERY: Duration = Duration::from_secs(60);
@@ -98,6 +103,26 @@ pub(crate) struct StoreGate {
     poll: Duration,
     refusal_every: Duration,
     refused: Mutex<HashMap<RefusalKey, Instant>>,
+    /// Logins now waiting for an answer, per workspace (see `MAX_WAITERS_PER_WORKSPACE`).
+    waiting: Mutex<HashMap<WorkspaceId, usize>>,
+}
+
+/// A place among a workspace's waiting logins, given back on drop.
+struct WaitPlace<'a> {
+    gate: &'a StoreGate,
+    workspace: &'a WorkspaceId,
+}
+
+impl Drop for WaitPlace<'_> {
+    fn drop(&mut self) {
+        let mut waiting = self.gate.waiting_table();
+        if let Some(count) = waiting.get_mut(self.workspace) {
+            *count -= 1;
+            if *count == 0 {
+                waiting.remove(self.workspace);
+            }
+        }
+    }
 }
 
 impl StoreGate {
@@ -122,7 +147,31 @@ impl StoreGate {
             poll,
             refusal_every,
             refused: Mutex::new(HashMap::new()),
+            waiting: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn waiting_table(&self) -> std::sync::MutexGuard<'_, HashMap<WorkspaceId, usize>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A place to wait in, or `None` when the workspace already has the most.
+    fn take_place<'a>(&'a self, workspace: &'a WorkspaceId) -> Option<WaitPlace<'a>> {
+        let mut waiting = self.waiting_table();
+        let count = waiting.entry(workspace.clone()).or_insert(0);
+        if *count >= MAX_WAITERS_PER_WORKSPACE {
+            return None;
+        }
+        *count += 1;
+        Some(WaitPlace {
+            gate: self,
+            workspace,
+        })
+    }
+
+    #[cfg(test)]
+    fn waiting_in(&self, workspace: &WorkspaceId) -> usize {
+        self.waiting_table().get(workspace).copied().unwrap_or(0)
     }
 
     fn note(&self, workspace: &WorkspaceId, op: WorkspaceOpKind, ok: bool, detail: String) {
@@ -201,6 +250,10 @@ impl AgentGate for StoreGate {
                 tracing::warn!(workspace = %workspace, host, %error, "the SSH agent question could not be put");
                 return Err(Disapproval::Unavailable);
             }
+        };
+        let Some(_place) = self.take_place(workspace) else {
+            tracing::warn!(workspace = %workspace, host, "too many SSH agent logins wait for an answer; this one is refused");
+            return Err(Disapproval::Unanswered);
         };
         let deadline = Instant::now() + self.wait;
         loop {

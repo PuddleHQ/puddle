@@ -278,6 +278,40 @@ mod gate {
     }
 
     #[test]
+    fn a_workspace_holds_a_few_waiting_logins_and_the_rest_are_refused_at_once() {
+        let store = store();
+        let gate = gate(&store, Duration::from_secs(30), Duration::ZERO);
+        let key = TestKey::ed25519(2).blob();
+        let waiters: Vec<_> = (0..MAX_WAITERS_PER_WORKSPACE)
+            .map(|_| {
+                let (gate, key) = (Arc::clone(&gate), key.clone());
+                std::thread::spawn(move || gate.approve(&ws("a"), "h.example.com", &key))
+            })
+            .collect();
+        // flake-ok: waits for the spawned logins to take their places.
+        while gate.waiting_in(&ws("a")) < MAX_WAITERS_PER_WORKSPACE {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let started = Instant::now();
+        assert_eq!(
+            gate.approve(&ws("a"), "h.example.com", &key),
+            Err(Disapproval::Unanswered)
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an over-cap login waited"
+        );
+        assert_eq!(gate.waiting_in(&ws("a")), MAX_WAITERS_PER_WORKSPACE);
+        assert_eq!(gate.waiting_in(&ws("b")), 0, "the cap is per workspace");
+        let user = answer_when_asked(&store, SshAgentAnswer::Deny);
+        user.join().unwrap();
+        for waiter in waiters {
+            assert_eq!(waiter.join().unwrap(), Err(Disapproval::Denied));
+        }
+        assert_eq!(gate.waiting_in(&ws("a")), 0, "the places are given back");
+    }
+
+    #[test]
     fn no_answer_in_time_leaves_the_question_open_for_a_later_try() {
         let store = store();
         let gate = gate(&store, Duration::from_millis(30), Duration::ZERO);

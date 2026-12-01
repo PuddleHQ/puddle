@@ -14,7 +14,7 @@ mod window;
 pub use connection::ConnectionRecord;
 pub(crate) use window::ConnectionWindow;
 
-use puddle_types::{ConnectionDecision, ConnectionOrigin, request_path};
+use puddle_types::{ConnectionDecision, ConnectionOrigin, UserSetId, request_path};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -152,10 +152,10 @@ fn default_precedence() -> u8 {
 impl From<&Rule> for RuleWire {
     fn from(rule: &Rule) -> Self {
         Self {
-            id: rule.id.0,
+            id: rule.id.get(),
             scope: RuleWireScope::from(&rule.scope),
             workspace_id: rule.scope.workspace().map(ToString::to_string),
-            set_id: rule.scope.set(),
+            set_id: rule.scope.set().map(UserSetId::get),
             pattern_kind: match rule.pattern {
                 Pattern::Exact(_) => RuleWirePatternKind::Exact,
                 Pattern::Suffix(_) => RuleWirePatternKind::Suffix,
@@ -219,7 +219,7 @@ impl From<&PendingRow> for PendingWire {
             state: row.state,
             decided_at: row.decided_at,
             decided_by: row.decided_by.map(ActorWire::from),
-            rule_id: row.rule_id.map(|id| id.0),
+            rule_id: row.rule_id.map(|id| id.get()),
             rule_set: row.rule_set.clone(),
             program: row.program.as_ref().map(ToString::to_string),
         }

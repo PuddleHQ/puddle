@@ -148,7 +148,7 @@ impl Store {
                 .collect::<Result<Vec<_>, _>>()?;
             drop(stmt);
             for rule in &rules {
-                tx.execute("DELETE FROM rules WHERE id = ?1", [rule.id.0])?;
+                tx.execute("DELETE FROM rules WHERE id = ?1", [rule.id.get()])?;
                 append_for(
                     tx,
                     &AuditRecord::RuleExpired {

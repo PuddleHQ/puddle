@@ -27,9 +27,9 @@ fn a_command_that_could_not_run_says_why() {
 
 #[test]
 fn only_a_deny_is_named_as_the_blocker() {
-    let pattern = |id: RuleId| (id == RuleId(7)).then(|| "mise.jdx.dev".to_owned());
+    let pattern = |id: RuleId| (id == RuleId::from_stored(7)).then(|| "mise.jdx.dev".to_owned());
     let deny = |id| Decision::Deny {
-        rule_id: RuleId(id),
+        rule_id: RuleId::from_stored(id),
         pattern: PatternKind::Exact,
     };
     assert_eq!(
@@ -39,7 +39,7 @@ fn only_a_deny_is_named_as_the_blocker() {
     // A rule that vanished between the decision and the lookup names nothing.
     assert_eq!(blocker_words(deny(8), pattern), None);
     let set = Decision::SetDeny {
-        set: RuleSetId::User(3),
+        set: RuleSetId::User(puddle_types::UserSetId::from_stored(3)),
         rule_id: None,
         pattern: PatternKind::Suffix,
     };
@@ -49,7 +49,7 @@ fn only_a_deny_is_named_as_the_blocker() {
             .starts_with("A rule set you switched on blocks mise.jdx.dev")
     );
     let allow = Decision::Allow {
-        rule_id: RuleId(7),
+        rule_id: RuleId::from_stored(7),
         pattern: PatternKind::Exact,
     };
     assert_eq!(blocker_words(allow, pattern), None);

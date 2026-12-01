@@ -71,7 +71,7 @@ impl StaticPolicy {
     fn add(&self, host: &Host, allow: bool, pattern: PatternKind) -> RuleId {
         let mut state = self.state();
         state.next_id += 1;
-        let id = RuleId(state.next_id);
+        let id = RuleId::from_stored(state.next_id);
         state.rules.insert(host.clone(), (id, allow, pattern));
         for item in &mut state.pending {
             if item.host == *host {

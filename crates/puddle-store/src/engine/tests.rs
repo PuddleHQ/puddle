@@ -2,11 +2,11 @@
 use super::*;
 use crate::rule::{Actor, Precedence};
 use proptest::prelude::*;
-use puddle_types::PatternKind;
+use puddle_types::{PatternKind, UserSetId};
 
 pub(crate) fn rule(id: i64, scope: Option<&str>, pattern: &str, effect: Effect) -> Rule {
     Rule {
-        id: RuleId(id),
+        id: RuleId::from_stored(id),
         user: UserId::OWNER,
         scope: scope.map_or(Scope::Global, |s| {
             Scope::Workspace(WorkspaceId::new(s).unwrap())
@@ -52,7 +52,7 @@ fn index(rules: Vec<Rule>) -> RuleIndex {
 fn winner(set: &RuleIndex, workspace: &str, h: &str) -> Option<i64> {
     set.decide(&sb(workspace), &host(h), 1_000, SuffixAllows::Count)
         .and_then(Hit::rule_id)
-        .map(|id| id.0)
+        .map(|id| id.get())
 }
 
 #[test]
@@ -154,12 +154,15 @@ fn r06_deny_beats_allow_at_equal_scope() {
 fn scope_rank_leaves_room_below_global() {
     assert_eq!(Scope::Global.rank(), 1);
     assert!(Scope::Workspace(sb("a")).rank() > Scope::Global.rank());
-    assert_eq!(Scope::Set(1).rank(), Scope::Global.rank());
+    assert_eq!(
+        Scope::Set(UserSetId::from_stored(1)).rank(),
+        Scope::Global.rank()
+    );
 }
 
 fn in_set(id: i64, set: i64, pattern: &str, effect: Effect) -> Rule {
     let mut r = rule(id, None, pattern, effect);
-    r.scope = Scope::Set(set);
+    r.scope = Scope::Set(UserSetId::from_stored(set));
     r
 }
 
@@ -184,8 +187,8 @@ fn of_two_set_denies_that_override_an_own_rule_the_lower_set_wins_whatever_the_o
         assert_eq!(
             got,
             Some(Decision::SetDeny {
-                set: RuleSetId::User(1),
-                rule_id: Some(RuleId(2)),
+                set: RuleSetId::User(UserSetId::from_stored(1)),
+                rule_id: Some(RuleId::from_stored(2)),
                 pattern: PatternKind::Exact,
             })
         );
@@ -226,7 +229,7 @@ fn decision(index: &RuleIndex, workspace: &str, h: &str) -> Option<Decision> {
 
 fn own_allow(id: i64, pattern: PatternKind) -> Decision {
     Decision::Allow {
-        rule_id: RuleId(id),
+        rule_id: RuleId::from_stored(id),
         pattern,
     }
 }
@@ -242,7 +245,7 @@ fn r39_example_one_a_set_allow_never_opens_what_your_rule_closes() {
     assert_eq!(
         decision(&index, "a", "update.code.visualstudio.com"),
         Some(Decision::Deny {
-            rule_id: RuleId(1),
+            rule_id: RuleId::from_stored(1),
             pattern: PatternKind::Suffix
         })
     );
@@ -276,8 +279,8 @@ fn r39_example_two_a_set_block_competes_at_its_level_of_detail() {
     assert_eq!(
         decision(&blocked, "a", "ads.example.com"),
         Some(Decision::SetDeny {
-            set: RuleSetId::User(7),
-            rule_id: Some(RuleId(2)),
+            set: RuleSetId::User(UserSetId::from_stored(7)),
+            rule_id: Some(RuleId::from_stored(2)),
             pattern: PatternKind::Exact
         })
     );
@@ -305,8 +308,8 @@ fn r39_example_two_a_set_block_competes_at_its_level_of_detail() {
     assert_eq!(
         decision(&equal, "a", "x.example.com"),
         Some(Decision::SetDeny {
-            set: RuleSetId::User(7),
-            rule_id: Some(RuleId(2)),
+            set: RuleSetId::User(UserSetId::from_stored(7)),
+            rule_id: Some(RuleId::from_stored(2)),
             pattern: PatternKind::Suffix
         })
     );
@@ -403,7 +406,12 @@ fn r60_a_rule_in_a_group_ranks_by_its_own_precedence() {
     let mut entry = in_set(2, 7, "x.example", Effect::Deny);
     entry.precedence = prec(8);
     let mut switches = Switches::default();
-    switches.insert(UserId::OWNER, RuleSetId::User(7), None, true);
+    switches.insert(
+        UserId::OWNER,
+        RuleSetId::User(UserSetId::from_stored(7)),
+        None,
+        true,
+    );
     let set = new_index(
         vec![rule(1, None, "x.example", Effect::Allow), entry],
         Vec::new(),
@@ -440,8 +448,8 @@ fn the_plain_precedence_lets_a_more_specific_set_block_beat_your_rule() {
     );
     let (name, h) = (sb("a"), host("ads.example.com"));
     let expected = Some(Decision::SetDeny {
-        set: RuleSetId::User(7),
-        rule_id: Some(RuleId(2)),
+        set: RuleSetId::User(UserSetId::from_stored(7)),
+        rule_id: Some(RuleId::from_stored(2)),
         pattern: PatternKind::Exact,
     });
     assert_among_top_ties(
@@ -472,9 +480,15 @@ fn r60_between_groups_most_specific_then_deny_wins_at_equal_precedence() {
         },
     );
     let set_of = |h| decision(&index, "a", h).and_then(|d| d.rule_set());
-    assert_eq!(set_of("x.example.com"), Some(RuleSetId::User(2)));
+    assert_eq!(
+        set_of("x.example.com"),
+        Some(RuleSetId::User(UserSetId::from_stored(2)))
+    );
     // The built-in entry is the most specific here, but sits at 0 below both groups' entries.
-    assert_eq!(set_of("y.example.com"), Some(RuleSetId::User(1)));
+    assert_eq!(
+        set_of("y.example.com"),
+        Some(RuleSetId::User(UserSetId::from_stored(1)))
+    );
     assert!(matches!(
         decision(&index, "a", "z.example.com"),
         Some(Decision::SetDeny { .. })
@@ -555,15 +569,27 @@ fn r37_switches_decide_where_a_set_applies() {
         Some(sb("b")),
         false,
     );
-    switches.insert(UserId::OWNER, RuleSetId::User(5), None, false);
-    switches.insert(UserId::OWNER, RuleSetId::User(5), Some(sb("b")), true);
+    switches.insert(
+        UserId::OWNER,
+        RuleSetId::User(UserSetId::from_stored(5)),
+        None,
+        false,
+    );
+    switches.insert(
+        UserId::OWNER,
+        RuleSetId::User(UserSetId::from_stored(5)),
+        Some(sb("b")),
+        true,
+    );
     let index = new_index(rules, entries, switches);
     assert!(decision(&index, "a", "github.com").is_some());
     assert_eq!(decision(&index, "b", "github.com"), None);
     assert_eq!(decision(&index, "a", "example.com"), None);
     assert!(decision(&index, "b", "example.com").is_some());
     assert_eq!(
-        index.switches().global(UserId::OWNER, RuleSetId::User(5)),
+        index
+            .switches()
+            .global(UserId::OWNER, RuleSetId::User(UserSetId::from_stored(5))),
         Some(false)
     );
     assert_eq!(
@@ -571,7 +597,9 @@ fn r37_switches_decide_where_a_set_applies() {
         vec![(sb("b"), false)]
     );
     assert_eq!(index.entries().len(), 1);
-    assert!(default_on(RuleSetId::User(9)) && default_on(RuleSetId::System));
+    assert!(
+        default_on(RuleSetId::User(UserSetId::from_stored(9))) && default_on(RuleSetId::System)
+    );
     assert!(!default_on(RuleSetId::BuiltIn("github")) && !default_on(RuleSetId::BuiltIn("gone")));
 }
 
@@ -721,7 +749,7 @@ fn r14_ignore_mode_drops_suffix_allows_but_keeps_suffix_denies() {
     ]);
     let ignore = |h: &str| {
         set.decide(&sb("a"), &host(h), 0, SuffixAllows::Ignore)
-            .map(|hit| (hit.rule_id().unwrap().0, hit.pattern().kind()))
+            .map(|hit| (hit.rule_id().unwrap().get(), hit.pattern().kind()))
     };
     assert_eq!(ignore("x.example.com"), Some((2, PatternKind::Suffix)));
     assert_eq!(ignore("web.corp.example"), None);
@@ -871,11 +899,11 @@ fn assert_among_top_ties(got: Option<Decision>, ties: &[Decision]) {
 fn at_equal_precedence_a_more_specific_set_deny_beats_a_less_specific_rule_of_the_user() {
     let own = rule(1, None, "example.com", Effect::Allow);
     let mut deny = rule(2, None, "x.y.example.com", Effect::Deny);
-    deny.scope = Scope::Set(1);
+    deny.scope = Scope::Set(UserSetId::from_stored(1));
     let index = new_index(vec![own, deny], Vec::new(), Switches::default());
     let expected = Decision::SetDeny {
-        set: RuleSetId::User(1),
-        rule_id: Some(RuleId(2)),
+        set: RuleSetId::User(UserSetId::from_stored(1)),
+        rule_id: Some(RuleId::from_stored(2)),
         pattern: PatternKind::Exact,
     };
     let args = (&sb("a"), &host("x.y.example.com"), 0, SuffixAllows::Count);
@@ -895,8 +923,8 @@ fn arb_scope() -> impl Strategy<Value = Scope> {
         Just(Scope::Global),
         Just(Scope::Workspace(sb("a"))),
         Just(Scope::Workspace(sb("b"))),
-        Just(Scope::Set(1)),
-        Just(Scope::Set(2)),
+        Just(Scope::Set(UserSetId::from_stored(1))),
+        Just(Scope::Set(UserSetId::from_stored(2))),
     ]
 }
 
@@ -934,8 +962,8 @@ fn arb_index() -> impl Strategy<Value = RuleIndex> {
     let switches = proptest::collection::vec(
         (
             prop_oneof![
-                Just(RuleSetId::User(1)),
-                Just(RuleSetId::User(2)),
+                Just(RuleSetId::User(UserSetId::from_stored(1))),
+                Just(RuleSetId::User(UserSetId::from_stored(2))),
                 Just(RuleSetId::BuiltIn("github"))
             ],
             prop_oneof![Just(None), Just(Some("a")), Just(Some("b"))],
@@ -1124,7 +1152,12 @@ fn a_set_entry_of_a_rule_that_is_off_does_not_count() {
     let mut entry = in_set(1, 7, "set.example", Effect::Allow);
     entry.enabled = false;
     let mut switches = Switches::default();
-    switches.insert(UserId::OWNER, RuleSetId::User(7), None, true);
+    switches.insert(
+        UserId::OWNER,
+        RuleSetId::User(UserSetId::from_stored(7)),
+        None,
+        true,
+    );
     let set = new_index(vec![entry], Vec::new(), switches);
     assert_eq!(winner(&set, "a", "set.example"), None);
 }

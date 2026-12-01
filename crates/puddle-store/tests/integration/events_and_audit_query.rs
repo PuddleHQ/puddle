@@ -210,7 +210,7 @@ fn approving_closes_the_row_and_reports_the_rule_and_every_other_row_it_decides(
             _ => None,
         })
         .collect();
-    let rule = Some(decided.rule.id.0);
+    let rule = Some(decided.rule.id.get());
     assert_eq!(
         closed,
         [
@@ -272,7 +272,7 @@ fn rule_changes_emit_rules_changed_and_a_rule_that_decides_open_rows_closes_them
         workspace: sb("a"),
         id: id.0,
         state: PendingEnd::Denied,
-        rule_id: Some(rule.id.0),
+        rule_id: Some(rule.id.get()),
     }));
     assert_eq!(kinds(&events).last(), Some(&"audit_appended"));
     assert!(events.contains(&Event::RulesChanged {}));
@@ -313,7 +313,7 @@ fn a_change_that_fails_emits_nothing() {
         .resolve_pending(id, &Resolution::allow(), Actor::Cli)
         .unwrap_err();
     store
-        .delete_rule(puddle_types::RuleId(999), Actor::Cli)
+        .delete_rule(puddle_types::RuleId::from_stored(999), Actor::Cli)
         .unwrap_err();
     assert_eq!(sink.take(), []);
 }

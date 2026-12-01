@@ -260,12 +260,12 @@ fn the_migrated_database_serves_every_old_row_through_the_store() {
 
     // Rules: ids, scope, effect, expiry, author and origin all as stored.
     let rules = store.rules(owner);
-    let ids: Vec<i64> = rules.iter().map(|r| r.id.0).collect();
+    let ids: Vec<i64> = rules.iter().map(|r| r.id.get()).collect();
     assert!(
         ids.contains(&1) && ids.contains(&2) && ids.contains(&3),
         "{ids:?}"
     );
-    let rule = |id: i64| rules.iter().find(|r| r.id.0 == id).unwrap();
+    let rule = |id: i64| rules.iter().find(|r| r.id.get() == id).unwrap();
     assert_eq!(rule(1).pattern.to_string(), "api.example.com");
     assert_eq!(rule(1).effect, Effect::Allow);
     assert_eq!(rule(1).created_at, 1_700_002_000);
@@ -280,7 +280,7 @@ fn the_migrated_database_serves_every_old_row_through_the_store() {
     let anns = store.rules(ann);
     assert!(
         anns.iter()
-            .any(|r| r.id.0 == 5 && r.created_by == Actor::WorkspaceCreate)
+            .any(|r| r.id.get() == 5 && r.created_by == Actor::WorkspaceCreate)
     );
 
     // Pending requests, one of each state, with who decided them.
@@ -295,7 +295,7 @@ fn the_migrated_database_serves_every_old_row_through_the_store() {
     let allowed = store.pending(PendingId(2)).unwrap();
     assert_eq!(allowed.decided_at, Some(1_700_006_210));
     assert_eq!(allowed.decided_by, Some(Actor::Cli));
-    assert_eq!(allowed.rule_id.map(|r| r.0), Some(3));
+    assert_eq!(allowed.rule_id.map(|r| r.get()), Some(3));
     assert_eq!(allowed.attempts, 2);
     let denied = store.pending(PendingId(3)).unwrap();
     assert_eq!(denied.attempts, 7);

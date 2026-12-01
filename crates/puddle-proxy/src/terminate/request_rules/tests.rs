@@ -7,7 +7,7 @@ fn host(text: &str) -> Host {
 
 fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
     RequestRule::new(
-        RuleId(id),
+        RequestRuleId::from_stored(id),
         host,
         Methods::parse(methods.iter().copied()).unwrap(),
         PathPattern::parse(path).unwrap(),
@@ -17,7 +17,7 @@ fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
 
 fn refusing(rules: &RequestRules, host_name: &str, method: &str, target: &str) -> Option<i64> {
     let view = RequestView::new(method, target, &[]);
-    rules.refusing(&host(host_name), &view).map(|id| id.0)
+    rules.refusing(&host(host_name), &view).map(|id| id.get())
 }
 
 #[test]
@@ -38,7 +38,10 @@ fn a_rule_covers_its_host_and_a_wildcard_its_subdomains_only() {
     assert_eq!(refusing(&rules, "10.0.0.1", "GET", "/admin"), None);
     assert!(rules.covers(&host("a.example.org")));
     assert!(!rules.covers(&host("example.org")));
-    assert_eq!(rules.covering(&host("a.example.org")), Some(RuleId(2)));
+    assert_eq!(
+        rules.covering(&host("a.example.org")),
+        Some(RequestRuleId::from_stored(2))
+    );
     assert_eq!(rules.covering(&host("example.org")), None);
     let hosts = rules.hosts();
     assert!(hosts.contains(&host("api.example.com")) && hosts.contains(&host("x.example.org")));
@@ -50,7 +53,10 @@ fn rules_that_cannot_be_made_are_refused() {
     let any = || (Methods::any(), PathPattern::any());
     for bad in ["*.com", "10.0.0.1", "", "a b", "*"] {
         let (m, p) = any();
-        assert!(RequestRule::new(RuleId(1), bad, m, p).is_err(), "{bad:?}");
+        assert!(
+            RequestRule::new(RequestRuleId::from_stored(1), bad, m, p).is_err(),
+            "{bad:?}"
+        );
     }
 }
 
@@ -96,7 +102,11 @@ fn a_method_named_by_a_header_or_the_query_is_also_judged() {
         headers("X-Method-Override:  DELETE "),
     ] {
         let view = RequestView::new("POST", "/x", &lines);
-        assert_eq!(rules.refusing(&host, &view), Some(RuleId(1)), "{lines:?}");
+        assert_eq!(
+            rules.refusing(&host, &view),
+            Some(RequestRuleId::from_stored(1)),
+            "{lines:?}"
+        );
     }
     for target in [
         "/x?_method=DELETE",
@@ -104,7 +114,11 @@ fn a_method_named_by_a_header_or_the_query_is_also_judged() {
         "/x?_method=%2544ELETE",
     ] {
         let view = RequestView::new("POST", target, &[]);
-        assert_eq!(rules.refusing(&host, &view), Some(RuleId(1)), "{target}");
+        assert_eq!(
+            rules.refusing(&host, &view),
+            Some(RequestRuleId::from_stored(1)),
+            "{target}"
+        );
     }
     for target in [
         "/x?method=DELETE",
@@ -126,7 +140,11 @@ fn a_plus_in_a_method_named_by_the_query_is_read_as_written_and_as_a_space() {
     let host = host("a.example.com");
     for target in ["/x?_method=FOO+BAR", "/x?_method=foo%2Bbar"] {
         let view = RequestView::new("POST", target, &[]);
-        assert_eq!(rules.refusing(&host, &view), Some(RuleId(1)), "{target}");
+        assert_eq!(
+            rules.refusing(&host, &view),
+            Some(RequestRuleId::from_stored(1)),
+            "{target}"
+        );
     }
     let view = RequestView::new("POST", "/x?_method=FOO+BAZ", &[]);
     assert_eq!(rules.refusing(&host, &view), None);
@@ -160,7 +178,11 @@ fn a_hash_is_judged_both_as_a_fragment_and_as_part_of_the_path() {
 
 #[test]
 fn the_answer_names_the_rule_and_the_method_but_never_the_path() {
-    let refusal = refusal(RuleId(4), "DELETE", &host("a.example.com"));
+    let refusal = refusal(
+        RequestRuleId::from_stored(4),
+        "DELETE",
+        &host("a.example.com"),
+    );
     assert_eq!(refusal.status, "403 Forbidden");
     assert!(refusal.message.contains("DELETE") && refusal.message.contains("rule 4"));
     let sneaky = refusal_for_method("DE\r\nX: y");
@@ -168,7 +190,11 @@ fn the_answer_names_the_rule_and_the_method_but_never_the_path() {
 }
 
 fn refusal_for_method(method: &str) -> Refusal {
-    refusal(RuleId(1), method, &host("a.example.com"))
+    refusal(
+        RequestRuleId::from_stored(1),
+        method,
+        &host("a.example.com"),
+    )
 }
 
 #[test]
@@ -195,7 +221,7 @@ fn a_rule_for_a_checked_pattern_is_the_rule_for_its_text() {
     for text in ["api.example.com", "*.example.org"] {
         let pattern = HostPattern::parse_normalised(text).unwrap();
         let built = RequestRule::for_pattern(
-            RuleId(4),
+            RequestRuleId::from_stored(4),
             &pattern,
             Methods::parse(["DELETE"]).unwrap(),
             PathPattern::parse("/x").unwrap(),

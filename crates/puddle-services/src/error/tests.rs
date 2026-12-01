@@ -41,7 +41,10 @@ fn store_errors_map_to_client_statuses() {
             StoreError::UnknownPending(PendingId(1)),
             StatusCode::NOT_FOUND,
         ),
-        (StoreError::UnknownRule(RuleId(1)), StatusCode::NOT_FOUND),
+        (
+            StoreError::UnknownRule(RuleId::from_stored(1)),
+            StatusCode::NOT_FOUND,
+        ),
         (StoreError::UnknownRequestRule(1), StatusCode::NOT_FOUND),
         (
             StoreError::RequestRuleInvalid("x".into()),

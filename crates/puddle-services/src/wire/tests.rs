@@ -375,7 +375,7 @@ fn a_decision_into_a_rule_set_needs_the_default_scope() {
     let parsed: DecisionRequest = serde_json::from_str(r#"{"rule_set":4}"#).unwrap();
     assert_eq!(
         parsed.into_resolution(Effect::Allow).unwrap().scope,
-        store::ScopeChoice::Set(4)
+        store::ScopeChoice::Set(puddle_types::UserSetId::from_stored(4))
     );
     let both: DecisionRequest = serde_json::from_str(r#"{"rule_set":4,"scope":"global"}"#).unwrap();
     assert!(both.into_resolution(Effect::Allow).is_err());
@@ -383,20 +383,24 @@ fn a_decision_into_a_rule_set_needs_the_default_scope() {
 
 #[test]
 fn set_scopes_map_both_ways() {
-    let wire = RuleScope::from_store(store::Scope::Set(3)).unwrap();
+    let wire =
+        RuleScope::from_store(store::Scope::Set(puddle_types::UserSetId::from_stored(3))).unwrap();
     assert_eq!(wire, RuleScope::Set { set: 3 });
     assert_eq!(
         serde_json::to_value(&wire).unwrap(),
         serde_json::json!({"type": "set", "set": 3})
     );
-    assert_eq!(store::Scope::from(wire), store::Scope::Set(3));
+    assert_eq!(
+        store::Scope::from(wire),
+        store::Scope::Set(puddle_types::UserSetId::from_stored(3))
+    );
 }
 
 #[test]
 fn rules_map_with_their_scope_and_pattern_kind() {
     let workspace = WorkspaceId::new("box").unwrap();
     let rule = store::Rule {
-        id: RuleId(3),
+        id: RuleId::from_stored(3),
         user: store::UserId::OWNER,
         scope: store::Scope::Workspace(workspace),
         pattern: store::Pattern::parse("*.example.com").unwrap(),

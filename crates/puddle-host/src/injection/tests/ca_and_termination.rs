@@ -97,8 +97,8 @@ async fn the_rules_on_method_and_path_follow_the_store_and_their_hosts_are_decry
     injection.begin(&ws, false).await.unwrap();
     assert!(delete_refused(&terminations, "global.example", "/a").is_some());
     assert_eq!(
-        delete_refused(&terminations, "own.example", "/b/c").map(|id| id.0),
-        Some(own.id)
+        delete_refused(&terminations, "own.example", "/b/c").map(|id| id.get()),
+        Some(own.id.get())
     );
     assert!(
         delete_refused(&terminations, "beta.example", "/a").is_none(),

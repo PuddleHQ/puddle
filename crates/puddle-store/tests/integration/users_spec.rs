@@ -307,7 +307,7 @@ fn rules_on_method_and_path_apply_to_their_users_workspaces_only() {
         .add_request_rule(&new(None))
         .unwrap();
     let anns = store.as_user(ann).add_request_rule(&new(None)).unwrap();
-    let ids = |workspace: &str| -> Vec<i64> {
+    let ids = |workspace: &str| -> Vec<puddle_types::RequestRuleId> {
         store
             .request_rules_for(&ws(workspace))
             .unwrap()
@@ -568,7 +568,7 @@ fn every_list_read_keeps_to_one_user_and_a_workspace_with_no_user_to_nobody() {
         .as_user(ann)
         .add_request_rule(&new(Some("anns")))
         .unwrap();
-    let ids = |rules: Vec<puddle_store::RequestRule>| -> Vec<i64> {
+    let ids = |rules: Vec<puddle_store::RequestRule>| -> Vec<puddle_types::RequestRuleId> {
         rules.iter().map(|r| r.id).collect()
     };
     assert_eq!(
@@ -581,11 +581,11 @@ fn every_list_read_keeps_to_one_user_and_a_workspace_with_no_user_to_nobody() {
     );
     assert_eq!(
         ids(store.request_rules(ann, Some(&ws("mine"))).unwrap()),
-        Vec::<i64>::new()
+        Vec::<puddle_types::RequestRuleId>::new()
     );
     assert_eq!(
         ids(store.request_rules(ann, Some(&ws("stray"))).unwrap()),
-        Vec::<i64>::new()
+        Vec::<puddle_types::RequestRuleId>::new()
     );
     assert_eq!(
         ids(store.request_rules(UserId::OWNER, None).unwrap()),
@@ -600,7 +600,12 @@ fn every_list_read_keeps_to_one_user_and_a_workspace_with_no_user_to_nobody() {
         store.request_rule_owner(owners_rule.id).unwrap(),
         Some(UserId::OWNER)
     );
-    assert_eq!(store.request_rule_owner(999_999).unwrap(), None);
+    assert_eq!(
+        store
+            .request_rule_owner(puddle_types::RequestRuleId::from_stored(999_999))
+            .unwrap(),
+        None
+    );
 
     // Host rules: Ann's alone, and whose a rule is by its id.
     let rule = |workspace: &str, pattern: &str| NewRule {
@@ -629,7 +634,10 @@ fn every_list_read_keeps_to_one_user_and_a_workspace_with_no_user_to_nobody() {
     );
     assert_eq!(store.rule_owner(anns_host.id), Some(ann));
     assert_eq!(store.rule_owner(owners_host.id), Some(UserId::OWNER));
-    assert_eq!(store.rule_owner(puddle_types::RuleId(999_999)), None);
+    assert_eq!(
+        store.rule_owner(puddle_types::RuleId::from_stored(999_999)),
+        None
+    );
 
     // System managed hosts: the ones for every workspace, and the user's own workspaces'.
     let plan = SystemPlan {
@@ -1050,11 +1058,11 @@ fn a_user_cannot_switch_or_delete_the_request_rule_of_another_user() {
     let owner = store.as_user(UserId::OWNER);
     assert!(matches!(
         owner.set_request_rule_enabled(anns.id, false, Actor::Api),
-        Err(StoreError::UnknownRequestRule(id)) if id == anns.id
+        Err(StoreError::UnknownRequestRule(id)) if id == anns.id.get()
     ));
     assert!(matches!(
         owner.delete_request_rule(anns.id, Actor::Api),
-        Err(StoreError::UnknownRequestRule(id)) if id == anns.id
+        Err(StoreError::UnknownRequestRule(id)) if id == anns.id.get()
     ));
     assert_eq!(store.request_rules(ann, None).unwrap(), vec![anns.clone()]);
 

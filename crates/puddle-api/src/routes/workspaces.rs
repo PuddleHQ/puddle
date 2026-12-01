@@ -418,7 +418,7 @@ impl GitSetup for StoreGitSetup {
                             .into_iter()
                             .map(|rule| AllowedHost {
                                 host: rule.pattern.to_string(),
-                                rule_id: rule.id.0,
+                                rule_id: rule.id.get(),
                             })
                             .collect();
                     }

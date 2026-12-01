@@ -338,8 +338,8 @@ fn a_users_resources_are_theirs_alone_and_the_owner_has_no_way_in() {
         for resource in [
             ResourceRef::Workspace(ws("nobodys")),
             ResourceRef::Pending(PendingId(9_999)),
-            ResourceRef::Rule(RuleId(9_999)),
-            ResourceRef::RequestRule(9_999),
+            ResourceRef::Rule(RuleId::from_stored(9_999)),
+            ResourceRef::RequestRule(RequestRuleId::from_stored(9_999)),
         ] {
             assert!(
                 matches!(check(principal, resource.clone()), Err(Denial::NotFound(_))),

@@ -119,6 +119,7 @@ pub async fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         port: args.port,
         connection_file: args.connection_file.clone(),
         scenario,
+        access_log_dir: std::env::var_os(super::access_log::ACCESS_LOG_DIR_ENV).map(PathBuf::from),
     })
     .await?;
     if args.seed > 0 {

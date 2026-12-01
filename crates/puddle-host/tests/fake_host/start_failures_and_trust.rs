@@ -37,7 +37,7 @@ fn code_server_whose_copy_fails(rig: &Rig) -> HostConfig {
     std::fs::create_dir_all(release.join("bin")).unwrap();
     std::fs::write(release.join("bin/code-server"), "#!/bin/sh\n").unwrap();
     std::fs::write(release.join("code-server.json"), r#"{"version": "4.1.0"}"#).unwrap();
-    let share = puddle_host::HostPaths::new(rig.dir.path().join("data"))
+    let share = HostPaths::new(rig.dir.path().join("data"))
         .guest_share()
         .join("puddle");
     std::fs::create_dir_all(&share).unwrap();

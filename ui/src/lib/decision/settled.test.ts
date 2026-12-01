@@ -80,6 +80,14 @@ describe("settled", () => {
     expect(settled(row)).toBe(true);
   });
 
+  it("tells the newest onRefuse when the row's options change", () => {
+    const action = guarded(row, { onRefuse: () => (refusals += 100) });
+    action.update({ onRefuse: () => (refusals += 10) });
+    expect(settled(row)).toBe(false);
+    expect(refusals).toBe(10);
+    action.destroy();
+  });
+
   it("lets an element that was never guarded through", () => {
     expect(settled(document.createElement("div"))).toBe(true);
     expect(settled(null)).toBe(true);

@@ -4,6 +4,7 @@
 // list under a pointer that stays where it is. The pointer is raw `page.mouse`, because Playwright's
 // own `click` waits for the row to be stable and would hide the bug; the clock is Playwright's, so
 // the 0.5 s is advanced by the test and not waited for.
+import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { hostName } from "./support";
@@ -70,8 +71,11 @@ test.describe("the click guard", () => {
     const first = page.locator(`li.req[data-request-id="${top}"]`);
     const at = await centre(allowIn(first));
     const before = (await patterns(request, backend)).length;
-    await page.mouse.dblclick(at.x, at.y);
+    // A person's second click comes a beat after the first, once the list has already moved; a
+    // single `dblclick` would put both inside one frame, before the answer redraws the list.
+    await page.mouse.click(at.x, at.y);
     await expect(first).toHaveCount(0);
+    await page.mouse.click(at.x, at.y);
     await expect(page.getByText("The list just moved")).toBeVisible();
     expect((await patterns(request, backend)).length).toBe(before + 1);
   });
@@ -105,6 +109,11 @@ test.describe("the click guard", () => {
     request,
     backend,
   }) => {
+    // The default scenario has a request for "demo" but no such workspace, so its page is empty;
+    // this one is the default plus the workspace.
+    await backend.control.reset(
+      fileURLToPath(new URL("./fixtures/rule-sets.json", import.meta.url)),
+    );
     await open(page, backend, "/workspaces/demo");
     const at = await centre(allowIn(page.locator("li.req").first()));
     const before = await patterns(request, backend);

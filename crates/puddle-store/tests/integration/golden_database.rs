@@ -295,7 +295,7 @@ fn the_migrated_database_serves_every_old_row_through_the_store() {
     let allowed = store.pending(PendingId(2)).unwrap();
     assert_eq!(allowed.decided_at, Some(1_700_006_210));
     assert_eq!(allowed.decided_by, Some(Actor::Cli));
-    assert_eq!(allowed.rule_id.map(|r| r.get()), Some(3));
+    assert_eq!(allowed.rule_id.map(puddle_types::RuleId::get), Some(3));
     assert_eq!(allowed.attempts, 2);
     let denied = store.pending(PendingId(3)).unwrap();
     assert_eq!(denied.attempts, 7);

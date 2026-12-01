@@ -17,7 +17,9 @@ fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
 
 fn refusing(rules: &RequestRules, host_name: &str, method: &str, target: &str) -> Option<i64> {
     let view = RequestView::new(method, target, &[]);
-    rules.refusing(&host(host_name), &view).map(|id| id.get())
+    rules
+        .refusing(&host(host_name), &view)
+        .map(RequestRuleId::get)
 }
 
 #[test]

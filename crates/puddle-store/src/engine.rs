@@ -310,7 +310,7 @@ fn key(hit: Hit<'_>) -> Key {
         hit.effect() == Effect::Deny,
         Reverse((
             hit.rule_set().unwrap_or(RuleSetId::System),
-            hit.rule_id().map_or(-1, |id| id.get()),
+            hit.rule_id().map_or(-1, RuleId::get),
         )),
     )
 }

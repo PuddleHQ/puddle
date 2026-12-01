@@ -52,7 +52,7 @@ fn index(rules: Vec<Rule>) -> RuleIndex {
 fn winner(set: &RuleIndex, workspace: &str, h: &str) -> Option<i64> {
     set.decide(&sb(workspace), &host(h), 1_000, SuffixAllows::Count)
         .and_then(Hit::rule_id)
-        .map(|id| id.get())
+        .map(RuleId::get)
 }
 
 #[test]

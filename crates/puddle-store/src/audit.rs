@@ -219,7 +219,7 @@ impl From<&PendingRow> for PendingWire {
             state: row.state,
             decided_at: row.decided_at,
             decided_by: row.decided_by.map(ActorWire::from),
-            rule_id: row.rule_id.map(|id| id.get()),
+            rule_id: row.rule_id.map(puddle_types::RuleId::get),
             rule_set: row.rule_set.clone(),
             program: row.program.as_ref().map(ToString::to_string),
         }

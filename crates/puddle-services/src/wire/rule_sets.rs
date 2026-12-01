@@ -229,7 +229,7 @@ impl RuleSetEntry {
             effect: effect.into(),
             note,
             enabled,
-            rule_id: rule_id.map(|id| id.get()),
+            rule_id: rule_id.map(puddle_types::RuleId::get),
             expires_at,
             precedence,
         }

@@ -108,7 +108,7 @@ pub(super) fn decide_row_by(
             PendingState::decided_by(effect).as_str(),
             sql_ts(now),
             actor.as_str(),
-            hit.rule_id().map(|id| id.get()),
+            hit.rule_id().map(RuleId::get),
             row.id.0,
             hit.rule_set().map(|set| set.to_string()),
         ],
@@ -127,7 +127,7 @@ pub(super) fn decide_row_by(
             Effect::Allow => PendingEnd::Allowed,
             Effect::Deny => PendingEnd::Denied,
         },
-        rule_id: hit.rule_id().map(|id| id.get()),
+        rule_id: hit.rule_id().map(RuleId::get),
     });
     Ok(())
 }

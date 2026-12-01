@@ -193,7 +193,7 @@ impl PendingRequest {
             state: state.into(),
             decided_at,
             decided_by: decided_by.map(Actor::from_store).transpose()?,
-            rule_id: rule_id.map(|r| r.get()),
+            rule_id: rule_id.map(puddle_types::RuleId::get),
             rule_set,
             program: program.map(|p| p.to_string()),
             blocked_by: None,

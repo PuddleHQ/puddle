@@ -647,3 +647,29 @@ async fn a_workspace_holds_at_most_its_cap_of_blocking_threads_however_many_stre
         assert_eq!(gate.peak.lock().unwrap()[&workspace(ws)], cap);
     }
 }
+
+#[test]
+fn a_workspace_nobody_holds_loses_its_slots_when_another_workspace_asks_and_a_held_one_keeps_them()
+{
+    let agents = SshAgents::new(
+        Arc::new(FakeAgent::default()),
+        Arc::new(HoldingGate::default()),
+    );
+    let held = agents.blocked_slots(&workspace("held"));
+    drop(agents.blocked_slots(&workspace("idle")));
+    assert_eq!(agents.blocked.lock().unwrap().len(), 2);
+
+    drop(agents.blocked_slots(&workspace("new")));
+
+    let map = agents.blocked.lock().unwrap();
+    assert!(
+        !map.contains_key(&workspace("idle")),
+        "the idle entry is dropped"
+    );
+    assert!(
+        map.get(&workspace("held"))
+            .is_some_and(|s| Arc::ptr_eq(s, &held)),
+        "the held entry stays the same semaphore"
+    );
+    assert!(map.contains_key(&workspace("new")));
+}

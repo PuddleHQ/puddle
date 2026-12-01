@@ -13,15 +13,9 @@ use crate::rig;
 use std::path::Path;
 
 use puddle_e2e::lab::{GitHost, GitHostOptions, Versions, clean_git, git_available};
-use rig::{GitRig, NAME, PERSONAL, WORK, traced_headers};
-
-fn basic(token: &str) -> String {
-    use base64::Engine as _;
-    format!(
-        "Basic {}",
-        base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"))
-    )
-}
+use rig::{
+    GitRig, NAME, PERSONAL, WORK, assert_no_credential, basic_authorization, traced_headers,
+};
 
 /// The commit a branch of one of the fake host's repositories points at.
 fn head_of(host: &GitHost, repo: &str, branch: &str) -> String {
@@ -57,12 +51,14 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
     }
     let rig = GitRig::new(Versions::Http1).await;
     let dir = rig.work("w");
+    let mut printed = String::new();
     let url = format!("https://{NAME}/acme/web.git");
 
     let ran = rig
         .run_env(&dir, &["clone", "-q", &url, "web"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
+    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
     assert!(
         traced_headers(&ran.stderr, "authorization").is_empty(),
         "git must send no Authorization of its own:\n{}",
@@ -75,6 +71,7 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
         .run_env(&clone, &["fetch", "-q", "origin"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
+    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
     assert_eq!(
         traced_headers(&ran.stderr, "authorization"),
         Vec::<String>::new()
@@ -82,6 +79,7 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
 
     let ran = rig.run_env(&dir, &["ls-remote", &url], &TRACE).await;
     assert!(ran.ok, "{}", ran.stderr);
+    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
     assert!(ran.stdout.contains("refs/heads/main"), "{}", ran.stdout);
 
     commit(&rig, &clone, "pushed.txt").await;
@@ -89,6 +87,7 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
         .run_env(&clone, &["push", "-q", "origin", "main"], &TRACE)
         .await;
     assert!(ran.ok, "{}", ran.stderr);
+    printed.push_str(&format!("{}{}", ran.stdout, ran.stderr));
     assert_eq!(
         traced_headers(&ran.stderr, "authorization"),
         Vec::<String>::new()
@@ -107,7 +106,7 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
     for request in &seen {
         assert_eq!(
             request.headers_named("authorization"),
-            [basic(WORK)],
+            [basic_authorization(WORK)],
             "{} {}",
             request.method,
             request.target
@@ -124,11 +123,8 @@ async fn clone_fetch_push_and_ls_remote_work_and_git_never_sends_an_authorizatio
     // The audit log records the connections as injected and holds no secret.
     let records = rig.records(1).await;
     assert!(records.iter().any(|r| r["injected"] == true), "{records:?}");
-    let audit = rig.audit_text();
-    assert!(
-        !audit.contains(WORK) && !audit.contains(PERSONAL),
-        "a token reached the audit log"
-    );
+    // The token is nowhere: not in what git printed (traces included), not in the audit log.
+    rig.assert_no_credential_in(&[("git's output", &printed)]);
 }
 
 #[tokio::test]
@@ -153,11 +149,12 @@ async fn each_owner_gets_its_own_identity_and_the_rest_of_the_host_gets_the_othe
         for request in seen.iter().skip(before) {
             assert_eq!(
                 request.headers_named("authorization"),
-                [basic(token)],
+                [basic_authorization(token)],
                 "{repo}"
             );
         }
     }
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -223,6 +220,7 @@ async fn a_push_to_a_repository_that_is_not_listed_says_how_to_allow_it_and_noth
             .all(|r| r["decision"] == "blocked" && r["injected"] == false),
         "{refused:?}"
     );
+    rig.assert_no_credential_in(&ran.texts());
 }
 
 #[tokio::test]
@@ -245,6 +243,7 @@ async fn a_repository_listed_for_pulls_only_clones_and_refuses_a_push() {
         "{}",
         ran.stderr
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -266,6 +265,7 @@ async fn a_revoked_token_is_a_403_that_says_so_and_not_a_login_prompt() {
     let seen = rig.host.seen();
     assert_eq!(seen.len(), 1, "one request, one answer: {seen:#?}");
     assert_eq!(seen[0].status, 401);
+    rig.assert_no_credential_in(&ran.texts());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -339,7 +339,7 @@ async fn an_lfs_upload_to_a_push_listed_repository_carries_the_credential_and_on
     for request in rig.host.seen() {
         assert_eq!(
             request.headers_named("authorization"),
-            [basic(WORK)],
+            [basic_authorization(WORK)],
             "{}",
             request.target
         );
@@ -386,6 +386,7 @@ async fn an_lfs_upload_to_a_push_listed_repository_carries_the_credential_and_on
         rig.host.lfs_object(OID).as_deref() == Some(&b"hello"[..]),
         "the refused PUT stored nothing"
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -461,6 +462,7 @@ async fn hg15_a_request_for_another_host_or_a_wrong_sni_never_reaches_the_host_w
         seen[0].headers_named("authorization").is_empty(),
         "{seen:#?}"
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -497,6 +499,7 @@ async fn hg16_ambiguous_framing_is_refused_before_anything_goes_upstream() {
         assert_eq!(r.status, 400, "{what}: {}", r.body);
     }
     assert!(rig.host.seen().is_empty(), "{:#?}", rig.host.seen());
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -538,6 +541,7 @@ async fn hg17_the_workspaces_own_authorization_goes_out_as_sent_and_nothing_is_a
             .headers_named("proxy-authorization"),
         Vec::<&str>::new()
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -577,6 +581,7 @@ async fn hg18_a_push_to_an_unlisted_repository_by_a_path_trick_is_refused_and_ne
         "nothing reached the host: {:#?}",
         rig.host.seen()
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -599,6 +604,7 @@ async fn hg19_a_host_whose_certificate_names_another_host_is_a_502_and_no_creden
         "the host never got a request: {:#?}",
         rig.host.seen()
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -621,6 +627,108 @@ async fn hg20_a_redirect_to_another_host_is_passed_on_and_never_followed() {
         Some("https://evil.test/acme/web.git/info/refs")
     );
     assert_eq!(rig.host.seen().len(), 1, "the proxy did not follow it");
+    rig.assert_no_credential_in(&[]);
+}
+
+#[tokio::test]
+async fn git_over_plain_http_to_the_bound_host_never_carries_a_credential() {
+    if !git_available() {
+        return;
+    }
+    let rig = GitRig::new(Versions::Http1).await;
+    let dir = rig.work("w");
+    // The proxy decrypts and injects only on https; a plain-HTTP request to the same name is
+    // not a place for a token, whatever the host answers.
+    let ran = rig
+        .run_env(
+            &dir,
+            &["ls-remote", &format!("http://{NAME}/acme/web.git")],
+            &TRACE,
+        )
+        .await;
+    assert!(
+        !ran.ok,
+        "the private repository is not readable without a credential: {}",
+        ran.stdout
+    );
+    for request in rig.host.seen() {
+        assert!(
+            request.headers_named("authorization").is_empty(),
+            "plain HTTP got an Authorization: {request:#?}"
+        );
+    }
+    let records = rig.records_where(|_| true).await;
+    assert!(
+        records.iter().all(|r| r["injected"] != true),
+        "a plain-HTTP connection was marked injected: {records:?}"
+    );
+    rig.assert_no_credential_in(&ran.texts());
+}
+
+#[tokio::test]
+async fn a_redirect_that_git_follows_to_another_host_carries_no_credential() {
+    if !git_available() {
+        return;
+    }
+    let rig = GitRig::new(Versions::Http1).await;
+    let dir = rig.work("w");
+    let ran = rig
+        .run_env(
+            &dir,
+            &[
+                "-c",
+                "http.followRedirects=true",
+                "ls-remote",
+                &format!("https://{NAME}/acme/moved.git"),
+            ],
+            &TRACE,
+        )
+        .await;
+    assert!(
+        !ran.ok,
+        "evil.test is no host of the workspace: {}",
+        ran.stdout
+    );
+    let seen = rig.host.seen();
+    assert_eq!(
+        seen.len(),
+        1,
+        "only the first request reached the host: {seen:#?}"
+    );
+    assert_eq!(seen[0].status, 302, "{seen:#?}");
+    let records = rig.records_where(|_| true).await;
+    assert!(
+        records
+            .iter()
+            .all(|r| !(r["injected"] == true && r.to_string().contains("evil.test"))),
+        "the redirect target got an injected connection: {records:?}"
+    );
+    rig.assert_no_credential_in(&ran.texts());
+}
+
+// The absence helper must see each spelling of a token, or every test above it is vacuous.
+#[test]
+#[should_panic(expected = "is in the sink")]
+fn control_the_absence_helper_sees_the_raw_token() {
+    assert_no_credential(&[("the sink", &format!("log: {WORK} sent"))]);
+}
+
+#[test]
+#[should_panic(expected = "is in the sink")]
+fn control_the_absence_helper_sees_the_basic_header_value() {
+    assert_no_credential(&[(
+        "the sink",
+        &format!("authorization: {}", basic_authorization(PERSONAL)),
+    )]);
+}
+
+#[test]
+#[should_panic(expected = "is in the sink")]
+fn control_the_absence_helper_sees_the_bare_base64() {
+    assert_no_credential(&[(
+        "the sink",
+        basic_authorization(WORK).trim_start_matches("Basic "),
+    )]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -667,8 +775,12 @@ async fn git_over_http2_on_a_decrypted_host_gets_the_credential_on_every_request
         seen.iter().map(|r| r.version).collect::<Vec<_>>()
     );
     for request in &seen {
-        assert_eq!(request.headers_named("authorization"), [basic(WORK)]);
+        assert_eq!(
+            request.headers_named("authorization"),
+            [basic_authorization(WORK)]
+        );
     }
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -703,6 +815,7 @@ async fn control_the_trace_check_sees_an_authorization_git_does_send() {
             .all(|r| r.headers_named("authorization") == ["Bearer mine"]),
         "{seen:#?}"
     );
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -737,6 +850,7 @@ async fn what_is_no_repository_or_has_no_object_is_the_hosts_own_404_and_an_odd_
         )
         .await;
     assert_eq!(r.status, 405, "{}", r.body);
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -766,6 +880,7 @@ async fn a_gzipped_request_body_reaches_git_unpacked_and_a_broken_one_is_a_400()
         )
         .await;
     assert_eq!(r.status, 400, "{}", r.body);
+    rig.assert_no_credential_in(&[]);
 }
 
 #[tokio::test]
@@ -870,15 +985,14 @@ async fn an_exported_activity_file_after_a_day_of_injected_and_refused_git_holds
     assert!(file.contains("push_denied"), "{file}");
     assert!(file.lines().count() >= 4, "{file}");
 
+    // The exported file spells no token: raw, `Basic` value or bare base64 (the first eight
+    // characters, a prefix that would still identify the token, are checked too).
+    assert_no_credential(&[("the exported file", &file)]);
     for token in [WORK, PERSONAL] {
-        let forms = [
-            token.to_owned(),
-            token[..8].to_owned(),
-            basic(token),
-            basic(token).trim_start_matches("Basic ").to_owned(),
-        ];
-        for form in forms {
-            assert!(!file.contains(&form), "{form} is in the exported file");
-        }
+        assert!(
+            !file.contains(&token[..8]),
+            "{} is in the exported file",
+            &token[..8]
+        );
     }
 }

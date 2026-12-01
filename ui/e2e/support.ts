@@ -59,7 +59,7 @@ export async function signIn(page: Page): Promise<void> {
       token: t,
     };
   }, token);
-  // The click guard waits 0.5 s on every row; only the guard's own specs want that wait (UI-137).
+  // The click guard waits 0.5 s on every row; only the guard's own specs want that wait.
   await page.addInitScript(() => {
     (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ = 0;
   });
@@ -178,7 +178,7 @@ export const CONVERGE_WAIT_MS = 20_000;
 
 /**
  * Waits until a request that arrived while the page was open is on screen. It is drawn at once; the
- * click guard (UI-137), not a hold, keeps its arrival from taking a click.
+ * click guard, not a hold, keeps its arrival from taking a click.
  */
 export async function showArrived(
   page: Page,

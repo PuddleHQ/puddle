@@ -197,7 +197,7 @@ describe("events", () => {
       request: request(2, { host: "x.other.org" }),
       registrable_domain: "other.org",
     });
-    // An arrival is drawn at once; the click guard (UI-137), not a hold, keeps it from taking a click.
+    // An arrival is drawn at once; the click guard, not a hold, keeps it from taking a click.
     expect(store.groups.map((g) => g.domain).sort()).toEqual([
       "example.com",
       "other.org",

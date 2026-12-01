@@ -142,7 +142,7 @@
       );
       return;
     }
-    // The key obeys the click guard of the row it acts on (UI-137).
+    // The key obeys the click guard of the row it acts on.
     if (!settled(rowElement(row.request.id))) return;
     flow?.decide(row, narrowest(effect));
   }
@@ -174,7 +174,7 @@
       case "a":
       case "A":
         event.preventDefault();
-        // A held key repeats: one press decides one row (UI-137).
+        // A held key repeats: one press decides one row.
         if (!event.repeat) quick("allow");
         return;
       case "d":

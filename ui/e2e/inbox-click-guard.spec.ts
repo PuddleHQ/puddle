@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The click guard (UI-137): Allow, Deny and the A and D keys count only on a row that has been drawn
+// The click guard: Allow, Deny and the A and D keys count only on a row that has been drawn
 // and has stayed in place for 0.5 s. A guest chooses when a request arrives, so each case moves the
 // list under a pointer that stays where it is. The pointer is raw `page.mouse`, because Playwright's
 // own `click` waits for the row to be stable and would hide the bug; the clock is Playwright's, so

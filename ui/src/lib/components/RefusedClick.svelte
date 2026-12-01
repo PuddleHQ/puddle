@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  // The one line under a row whose click the click guard turned away (UI-137). `count` goes up on
+  // The one line under a row whose click the click guard turned away. `count` goes up on
   // every refusal; the line stays for a few seconds after the last one.
   let { count }: { count: number } = $props();
 

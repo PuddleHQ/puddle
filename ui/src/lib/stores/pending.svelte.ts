@@ -221,7 +221,7 @@ export class PendingStore {
     }
   }
 
-  /** Replaces the rows; the click guard (UI-137) keeps a row that moved from taking a click. */
+  /** Replaces the rows; the click guard keeps a row that moved from taking a click. */
   #setRows(rows: Row[]): void {
     this.rows = rows;
     this.#onCount?.(rows.length);

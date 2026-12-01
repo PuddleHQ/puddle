@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A guest chooses when a request arrives, and Allow is one unconfirmed click: an arrival is drawn at
-// once and the click guard (settled.ts, UI-137) keeps the move from taking a click.
+// once and the click guard (settled.ts,) keeps the move from taking a click.
 import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";

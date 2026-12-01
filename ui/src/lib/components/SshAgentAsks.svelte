@@ -21,7 +21,7 @@
     onAnswer: (ask: SshAgentAsk, answer: SshAgentAnswer) => void;
   } = $props();
 
-  // Each question counts a click only after it has stood still for half a second (UI-137).
+  // Each question counts a click only after it has stood still for half a second.
   const refused = $state<Record<number, number>>({});
   const answer = (event: MouseEvent, ask: SshAgentAsk, a: SshAgentAnswer) => {
     const item = (event.currentTarget as HTMLElement).closest<HTMLElement>(

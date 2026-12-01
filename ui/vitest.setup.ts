@@ -22,7 +22,7 @@ afterAll(stopLagProbe);
 // in vite.config.ts).
 configure({ asyncUtilTimeout: 30_000 });
 
-// The click guard (UI-137) refuses a click on a row drawn less than 0.5 s ago; component tests click
+// The click guard refuses a click on a row drawn less than 0.5 s ago; component tests click
 // at once, so it waits 0 here. settled.test.ts sets the real wait for its own cases.
 (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ = 0;
 

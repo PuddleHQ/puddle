@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The click guard (UI-137): a decision on a row counts only when the row has been drawn, and has stayed
+// The click guard: a decision on a row counts only when the row has been drawn, and has stayed
 // at the same place on the page, for the last SETTLE_MS. A guest chooses when a request arrives, so
 // the list can move at the moment a person clicks; a click that lands on a row the person never read
 // must not decide it. Scrolling moves a row on screen but not on the page, so it does not count.

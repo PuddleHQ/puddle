@@ -41,7 +41,7 @@
   const request = $derived(row.request);
   let element = $state<HTMLElement>();
   let refused = $state(0);
-  // A click counts only on a row that has stood still for half a second (UI-137); the A and D
+  // A click counts only on a row that has stood still for half a second; the A and D
   // keys ask the same module for the same row, so a refusal of either shows the line.
   const decide = (choice: Choice) => {
     if (settled(element)) onDecide(row, choice);

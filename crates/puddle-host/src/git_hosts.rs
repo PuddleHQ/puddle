@@ -197,7 +197,7 @@ struct AuthorRefused {
 /// The author an identity gives its commits, or why the store's text is not something git can
 /// keep.
 fn author_of(identity: &Identity) -> Result<GitIdentity, AuthorRefused> {
-    GitIdentity::new(&identity.author.name, &identity.author.email).map_err(|source| {
+    GitIdentity::new(identity.author.name(), identity.author.email()).map_err(|source| {
         AuthorRefused {
             label: identity.label.clone(),
             source,

@@ -1119,3 +1119,54 @@ async fn hostile_a_kept_connection_to_an_address_now_refused_is_not_reused() {
     assert_eq!(events[0].resolved_ip, Some(LOCAL));
     assert_eq!(events[1].outcome, Some(ConnectionOutcome::ConnectFailed));
 }
+
+/// The agent session ends while a request waits on a server that never answers: the proxy aborts
+/// the connection's task mid-request, and the request still leaves its one record, with the
+/// decision made and only the bytes of that request (not the first request's).
+#[tokio::test]
+async fn a_plain_request_cut_with_its_agent_session_is_still_recorded() {
+    let (web, _) = keep_alive_server().await;
+    let rig = rig(&ProxyConfig::default());
+    let mut guest = rig.guest().await;
+    let mut reader = BufReader::new(guest.stream().await);
+    reader
+        .get_mut()
+        .write_all(get("web.test", web, "/1").as_bytes())
+        .await
+        .unwrap();
+    answer(&mut reader, "GET").await;
+    let hung = get("web.test", web, "/silent");
+    reader.get_mut().write_all(hung.as_bytes()).await.unwrap();
+    rig.events(1).await;
+    // absence window: nothing may be written while the second request is still open
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        rig.log.events().len(),
+        1,
+        "the second request is still open"
+    );
+
+    // The session dies with the request open: no shutdown, no close.
+    drop(reader);
+    drop(guest);
+
+    let events = rig.events(2).await;
+    puddle_test_kit::eventually(
+        "the cut connection is closed",
+        Duration::from_secs(10),
+        || rig.proxy.open_guest_streams() == 0,
+    )
+    .await;
+    assert_eq!(rig.log.events().len(), 2, "one record per request");
+    let cut = &events[1];
+    assert_eq!(cut.http.as_ref().unwrap().path(), "/silent");
+    assert_eq!(
+        (cut.decision, cut.outcome, cut.resolved_ip),
+        (
+            ConnectionDecision::Allow,
+            Some(ConnectionOutcome::Connected),
+            Some(LOCAL)
+        )
+    );
+    assert_eq!(cut.bytes_up, hung.len() as u64, "{cut:?}");
+}

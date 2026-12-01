@@ -55,13 +55,27 @@ fn plain(text: &str, max: usize, what: &str) -> Result<String, StoreError> {
 }
 
 /// The name and email git writes into a commit.
+///
+/// Only [`Author::new`] and a checked read make one, so every `Author` passed the same checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
+#[serde(try_from = "AuthorRaw")]
 pub struct Author {
-    /// `user.name`.
-    pub name: String,
-    /// `user.email`.
-    pub email: String,
+    name: String,
+    email: String,
+}
+
+/// The text of an author before it is checked.
+#[derive(Deserialize)]
+struct AuthorRaw {
+    name: String,
+    email: String,
+}
+
+impl TryFrom<AuthorRaw> for Author {
+    type Error = StoreError;
+    fn try_from(raw: AuthorRaw) -> Result<Self, StoreError> {
+        Self::new(&raw.name, &raw.email)
+    }
 }
 
 impl Author {
@@ -80,6 +94,18 @@ impl Author {
             return Err(invalid("the author email must look like name@example.com"));
         }
         Ok(Self { name, email })
+    }
+
+    /// `user.name`.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// `user.email`.
+    #[must_use]
+    pub fn email(&self) -> &str {
+        &self.email
     }
 }
 

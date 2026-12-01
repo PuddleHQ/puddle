@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::{
-    Arc, Call, DiskSize, ExecHandler, FakeRuntime, Fault, Files, GuestPath, ImageConfig, ImageRef,
-    Op, PullProgress, RootDiskUse, SandboxName, VolumeName, VolumeRecord, WaitOnce,
-    WorkspaceStatus,
+    Arc, Call, CallHold, DiskSize, ExecHandler, FakeRuntime, Fault, Files, GuestPath, HOLD_CAP,
+    HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse, SandboxName, VolumeName,
+    VolumeRecord, WaitOnce, WorkspaceStatus,
 };
 
 impl FakeRuntime {
@@ -50,12 +50,47 @@ impl FakeRuntime {
         self.lock().waits = on;
     }
 
-    /// The wait [`FakeRuntime::wait_in_every_call`] turns on.
-    pub(super) async fn turn(&self) {
-        let waits = self.lock().waits;
+    /// The wait [`FakeRuntime::wait_in_every_call`] turns on, and the hold
+    /// [`FakeRuntime::hold_next_call`] sets: both come before the call does anything.
+    pub(super) async fn turn(&self, op: Op) {
+        let (waits, held) = {
+            let mut state = self.lock();
+            let held = match state.call_hold {
+                Some((held_op, _)) if held_op == op => state.call_hold.take().map(|(_, h)| h),
+                _ => None,
+            };
+            (state.waits, held)
+        };
         if waits {
             WaitOnce(false).await;
         }
+        let Some(held) = held else { return };
+        // The test may have dropped its side already; then nothing waits for the call.
+        let _ignored = held.reached.send(());
+        // flake-ok: a fake call that waits for the test's word, not a test waiting for a
+        // condition; the cap is below nextest's kill.
+        let died = tokio::time::timeout(HOLD_CAP, held.died).await;
+        if matches!(died, Ok(Ok(()))) {
+            // Unwinds the host task that made the call only; the test's own task goes on.
+            std::panic::resume_unwind(Box::new("the host process died at this runtime call"));
+        }
+    }
+
+    /// Holds the next call of `op` before it does anything, until the test kills the host there
+    /// ([`CallHold::kill`]) or [`HOLD_CAP`] passes and the call goes on. For a kill at a runtime
+    /// call that runs no guest command (a guest command can be held from its handler).
+    #[must_use = "the hold is released when this is dropped"]
+    pub fn hold_next_call(&self, op: Op) -> CallHold {
+        let (reached_tx, reached) = tokio::sync::oneshot::channel();
+        let (died, died_rx) = tokio::sync::oneshot::channel();
+        self.lock().call_hold = Some((
+            op,
+            HeldCall {
+                reached: reached_tx,
+                died: died_rx,
+            },
+        ));
+        CallHold { reached, died }
     }
 
     /// Makes every sandbox's `serve_ssh` an SSH server with a pseudo-terminal stand-in (see

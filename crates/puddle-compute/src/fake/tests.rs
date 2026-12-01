@@ -937,3 +937,21 @@ async fn exec_as_a_user_the_image_lacks_is_refused() {
             .success()
     );
 }
+
+#[tokio::test]
+async fn a_held_call_waits_for_the_test_and_a_kill_ends_the_task_that_made_it() {
+    let rt = FakeRuntime::new();
+    let mut held = rt.hold_next_call(Op::Probe);
+    let caller = rt.clone();
+    let call = tokio::spawn(async move { caller.probe().await });
+    held.wait_reached().await;
+    assert!(rt.calls().is_empty(), "the call had not begun");
+    held.kill();
+    assert!(call.await.unwrap_err().is_panic(), "the call went on");
+
+    // The hold was for one call: the next goes through.
+    rt.probe().await.unwrap();
+    // A hold dropped unused lets the call go on.
+    drop(rt.hold_next_call(Op::Probe));
+    rt.probe().await.unwrap();
+}

@@ -128,3 +128,17 @@ async fn finish_without_a_snapshot_still_records() {
     guard.finish(event(ConnectionDecision::Allow)).await;
     assert_eq!(log.events().len(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guard_that_starts_at_a_mark_records_only_the_bytes_after_it() {
+    let (proxy, log) = proxy();
+    let counts = counts().await;
+    let finished = AuditGuard::new(&proxy, &counts).since((2, 1));
+    finished.finish(event(ConnectionDecision::Allow)).await;
+    let cut = AuditGuard::new(&proxy, &counts).since((4, 0));
+    cut.snapshot(&event(ConnectionDecision::Blocked));
+    drop(cut);
+    let events = recorded(&log, 2).await;
+    let bytes: Vec<_> = events.iter().map(|e| (e.bytes_up, e.bytes_down)).collect();
+    assert_eq!(bytes, [(3, 2), (1, 3)]);
+}

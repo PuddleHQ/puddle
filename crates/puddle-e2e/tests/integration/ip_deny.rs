@@ -297,7 +297,7 @@ async fn r27_an_ip_deny_wins_over_exact_wildcard_and_approved_name_allows() {
             ),
             (
                 &Value::from("rule"),
-                &Value::from(deny.id.0),
+                &Value::from(deny.id.get()),
                 &Value::from("127.0.0.2")
             ),
             "{record}"

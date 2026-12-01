@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use puddle_store::{Actor, parse_rule_set};
-use puddle_types::RuleSetId;
+use puddle_types::{RuleSetId, UserSetId};
 
 use crate::authz::Principal;
 use crate::extract::{Path, Query};
@@ -24,7 +24,7 @@ fn set_id(text: &str) -> Result<RuleSetId, ApiError> {
 }
 
 /// The number of a set you made, or 404 for anything else (built-in sets are read-only).
-fn user_set(text: &str) -> Result<i64, ApiError> {
+fn user_set(text: &str) -> Result<UserSetId, ApiError> {
     match set_id(text)? {
         RuleSetId::User(id) => Ok(id),
         _ => Err(ApiError::invalid(format!(

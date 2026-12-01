@@ -53,7 +53,7 @@ fn a_failed_puddle_request_reason_carries_its_code() {
 }
 
 use super::*;
-use crate::{LocalCategory, PatternKind, PendingOutcome};
+use crate::{LocalCategory, PatternKind, PendingOutcome, UserSetId};
 
 const CANARY: &str = "CANARY-types-41c2";
 
@@ -137,7 +137,7 @@ fn every_engine_decision_maps_to_its_record() {
     let allow = ConnectionEvent::decided(
         &r,
         &Decision::Allow {
-            rule_id: RuleId(3),
+            rule_id: RuleId::from_stored(3),
             pattern: PatternKind::Suffix,
         },
     );
@@ -151,20 +151,20 @@ fn every_engine_decision_maps_to_its_record() {
         (
             ConnectionDecision::Allow,
             ConnectionReason::Rule,
-            Some(RuleId(3)),
+            Some(RuleId::from_stored(3)),
             None
         )
     );
     let deny = ConnectionEvent::decided(
         &r,
         &Decision::Deny {
-            rule_id: RuleId(4),
+            rule_id: RuleId::from_stored(4),
             pattern: PatternKind::Exact,
         },
     );
     assert_eq!(
         (deny.decision, deny.rule_id),
-        (ConnectionDecision::Deny, Some(RuleId(4)))
+        (ConnectionDecision::Deny, Some(RuleId::from_stored(4)))
     );
     assert_eq!(deny.rule_set, None);
     let by_system = ConnectionEvent::decided(
@@ -182,8 +182,8 @@ fn every_engine_decision_maps_to_its_record() {
     let by_user_set = ConnectionEvent::decided(
         &r,
         &Decision::SetDeny {
-            set: RuleSetId::User(2),
-            rule_id: Some(RuleId(8)),
+            set: RuleSetId::User(UserSetId::from_stored(2)),
+            rule_id: Some(RuleId::from_stored(8)),
             pattern: PatternKind::Suffix,
         },
     );
@@ -197,8 +197,8 @@ fn every_engine_decision_maps_to_its_record() {
         (
             ConnectionDecision::Deny,
             ConnectionReason::Rule,
-            Some(RuleId(8)),
-            Some(RuleSetId::User(2))
+            Some(RuleId::from_stored(8)),
+            Some(RuleSetId::User(UserSetId::from_stored(2)))
         )
     );
     let unlisted = ConnectionEvent::decided(&r, &Decision::Pending(PendingOutcome::Unlisted));

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
-use puddle_types::{RuleSetId, WorkspaceId};
+use puddle_types::{RuleSetId, UserSetId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::audit::AuditRecord;
@@ -22,7 +22,7 @@ use crate::users::UserId;
 /// ```
 /// use puddle_store::parse_rule_set;
 /// use puddle_types::RuleSetId;
-/// assert_eq!(parse_rule_set("user:3"), Some(RuleSetId::User(3)));
+/// assert_eq!(parse_rule_set("user:3"), Some(RuleSetId::User(UserSetId::from_stored(3))));
 /// assert_eq!(parse_rule_set("builtin:github"), Some(RuleSetId::BuiltIn("github")));
 /// assert_eq!(parse_rule_set("system"), Some(RuleSetId::System));
 /// assert_eq!(parse_rule_set("builtin:nope"), None);
@@ -40,7 +40,9 @@ pub fn parse_rule_set(text: &str) -> Option<RuleSetId> {
     if id.starts_with('+') {
         return None;
     }
-    id.parse().ok().map(RuleSetId::User)
+    id.parse()
+        .ok()
+        .map(|id| RuleSetId::User(UserSetId::from_stored(id)))
 }
 
 /// Every built-in set's entries, indexed once for the life of the process and shared by every

@@ -22,7 +22,7 @@ use puddle_test_kit::eventually;
 use puddle_types::{
     BlockReason, ConnectionDecision, ConnectionEvent, ConnectionLog, ConnectionOrigin,
     ConnectionReason, Decision, EgressRequest, Host, HttpRequestLine, PatternKind, PendingId,
-    PendingOutcome, Policy, RuleId, SuffixAllows, WorkspaceId,
+    PendingOutcome, Policy, RuleId, SuffixAllows, UserSetId, WorkspaceId,
 };
 use serde_json::{Value, json};
 
@@ -926,7 +926,7 @@ fn r16_approving_a_row_that_needs_an_exact_allow_with_a_suffix_or_a_set_is_refus
         Err(StoreError::ExactAllowOnly(refused)) if refused == id
     ));
     let into_set = Resolution {
-        scope: ScopeChoice::Set(1),
+        scope: ScopeChoice::Set(UserSetId::from_stored(1)),
         ..Resolution::allow()
     };
     assert!(matches!(
@@ -1143,7 +1143,7 @@ fn r15_invalid_choices_are_refused() {
         Err(StoreError::SystemActor)
     ));
     assert!(matches!(
-        store.set_rule_expiry(RuleId(1), None, Actor::System),
+        store.set_rule_expiry(RuleId::from_stored(1), None, Actor::System),
         Err(StoreError::SystemActor)
     ));
     assert_eq!(
@@ -1246,8 +1246,8 @@ fn r65_switching_is_recorded_once_per_change_and_refuses_the_system_actor() {
         Err(StoreError::SystemActor)
     ));
     assert!(matches!(
-        store.set_rule_enabled(RuleId(999), false, Actor::Ui),
-        Err(StoreError::UnknownRule(RuleId(999)))
+        store.set_rule_enabled(RuleId::from_stored(999), false, Actor::Ui),
+        Err(StoreError::UnknownRule(id)) if id == RuleId::from_stored(999)
     ));
     store.set_rule_enabled(id, false, Actor::Ui).unwrap();
     store.set_rule_enabled(id, false, Actor::Ui).unwrap();
@@ -1259,7 +1259,7 @@ fn r65_switching_is_recorded_once_per_change_and_refuses_the_system_actor() {
         "a switch to the state it has writes nothing"
     );
     assert_eq!(switched[0]["kind"], "rule");
-    assert_eq!(switched[0]["id"], id.0);
+    assert_eq!(switched[0]["id"], id.get());
     assert_eq!(switched[0]["pattern"], "example.com");
     assert_eq!(switched[0]["workspace_id"], "a");
     assert_eq!(switched[0]["enabled"], false);
@@ -1317,8 +1317,8 @@ fn r17_stale_ids_are_refused_and_nothing_changes() {
         before
     );
     assert!(matches!(
-        store.delete_rule(RuleId(999), Actor::Cli),
-        Err(StoreError::UnknownRule(RuleId(999)))
+        store.delete_rule(RuleId::from_stored(999), Actor::Cli),
+        Err(StoreError::UnknownRule(id)) if id == RuleId::from_stored(999)
     ));
 }
 
@@ -1400,7 +1400,7 @@ fn r19_sweeper_deletes_expired_rules_and_records_them_whole() {
     let records = audit_of(&store, "rule_expired");
     assert_eq!(records.len(), 1);
     let r = &records[0]["rule"];
-    assert_eq!(r["id"], id.0);
+    assert_eq!(r["id"], id.get());
     assert_eq!(r["pattern"], ".example.com");
     assert_eq!(r["workspace_id"], "a");
     assert_eq!(r["expires_at"], T0 + 10);
@@ -1580,7 +1580,7 @@ fn connection(workspace: &str) -> ConnectionEvent {
     let mut event =
         ConnectionEvent::new(&request, ConnectionDecision::Allow, ConnectionReason::Rule);
     event.resolved_ip = Some("93.184.216.34".parse().unwrap());
-    event.rule_id = Some(RuleId(1));
+    event.rule_id = Some(RuleId::from_stored(1));
     event.binding_id = Some("gh".into());
     event.injected = true;
     event.http = Some(HttpRequestLine::new("GET", "/repos"));
@@ -1659,7 +1659,7 @@ fn r26_a_flood_of_waiting_requests_cannot_push_real_history_out_of_the_audit() {
     assert!(
         audit_of(&store, "rule_created")
             .iter()
-            .any(|r| r["rule"]["id"] == rule.0)
+            .any(|r| r["rule"]["id"] == rule.get())
     );
     assert_eq!(audit_of(&store, "pending_decided").len(), 1);
     assert!(
@@ -2197,7 +2197,7 @@ fn an_edit_writes_one_rule_updated_record_with_before_and_after_and_none_when_no
     assert_eq!(records[0]["actor"], "ui");
     assert_eq!(records[0]["before"]["effect"], "allow");
     assert_eq!(records[0]["rule"]["effect"], "deny");
-    assert_eq!(records[0]["rule"]["id"], id.0);
+    assert_eq!(records[0]["rule"]["id"], id.get());
 }
 
 #[test]
@@ -2262,7 +2262,7 @@ fn an_edit_that_names_something_that_is_not_there_or_not_allowed_changes_nothing
         Err(StoreError::UnknownWorkspace(_))
     ));
     let mut no_set = base.clone();
-    no_set.scope = Scope::Set(404);
+    no_set.scope = Scope::Set(UserSetId::from_stored(404));
     assert!(matches!(
         refused(&no_set, Actor::Ui),
         Err(StoreError::UnknownRuleSet(_))
@@ -2272,8 +2272,8 @@ fn an_edit_that_names_something_that_is_not_there_or_not_allowed_changes_nothing
         Err(StoreError::SystemActor)
     ));
     assert!(matches!(
-        store.update_rule(RuleId(999), &base, Actor::Ui),
-        Err(StoreError::UnknownRule(RuleId(999)))
+        store.update_rule(RuleId::from_stored(999), &base, Actor::Ui),
+        Err(StoreError::UnknownRule(id)) if id == RuleId::from_stored(999)
     ));
     assert_eq!(stored(&store, id), before);
     assert_eq!(audit_of(&store, "rule_updated").len(), 0);

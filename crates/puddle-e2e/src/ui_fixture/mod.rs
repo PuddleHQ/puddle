@@ -52,7 +52,7 @@ use puddle_store::{
 use puddle_types::{
     BlockReason, CompanySignal, ConnectionDecision, ConnectionEvent, ConnectionReason,
     EgressRequest, Event, EventSink, Host, HttpRequestLine, ImageRef, LocalCategory, MemoryMib,
-    Methods, PathPattern, Problem, Problems, Program, RuleId, SuffixAllows, WorkspaceId,
+    Methods, PathPattern, Problem, Problems, Program, RequestRuleId, SuffixAllows, WorkspaceId,
     WorkspaceStatus,
 };
 use tokio::sync::Mutex;
@@ -1400,7 +1400,7 @@ impl State {
             .transpose()?;
         if let Some(line) = &seed.request_line {
             event.http = Some(HttpRequestLine::new(line.method.as_str(), &line.path));
-            event.request_rule = line.rule.map(RuleId);
+            event.request_rule = line.rule.map(RequestRuleId::from_stored);
         }
         self.at(now, seed.ago_ms, || self.store.record_connection(&event))
             .map_err(|err| err.to_string())

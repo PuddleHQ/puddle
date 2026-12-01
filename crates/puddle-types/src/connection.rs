@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BlockReason, CompanySignal, Decision, EgressRequest, FailedRequestCode, Host, LimitCode,
-    PassThroughCode, PendingId, ReasonCode, RuleId, RuleSetId, WorkspaceId,
+    PassThroughCode, PendingId, ReasonCode, RequestRuleId, RuleId, RuleSetId, WorkspaceId,
 };
 
 /// How the proxy handled a connection (R-24).
@@ -421,7 +421,7 @@ pub struct ConnectionEvent {
     /// The rule on method and path that refused a request of the connection, or for a tunnel
     /// refused because its host has such rules the lowest-numbered of them (R-24, R-49, R-54).
     /// Its own numbering, apart from [`Self::rule_id`].
-    pub request_rule: Option<RuleId>,
+    pub request_rule: Option<RequestRuleId>,
     /// The pending row, when pending.
     pub pending_id: Option<PendingId>,
     /// The credential binding used, by id only. Never the credential.

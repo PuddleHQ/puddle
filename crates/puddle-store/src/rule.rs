@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Rules: who they apply to, what they match, what they do, until when (`docs/spec/rules.md` §1).
 
-use puddle_types::{RuleId, WorkspaceId};
+use puddle_types::{RuleId, UserSetId, WorkspaceId};
 
 use crate::error::StoreError;
 use crate::pattern::Pattern;
@@ -17,7 +17,7 @@ pub enum Scope {
     Workspace(WorkspaceId),
     /// An entry of a rule set the user made, by the set's id: it applies wherever the set is
     /// switched on, and ranks as a global rule (R-60).
-    Set(i64),
+    Set(UserSetId),
 }
 
 impl Scope {
@@ -42,7 +42,7 @@ impl Scope {
 
     /// The set, for a rule set's entry.
     #[must_use]
-    pub fn set(&self) -> Option<i64> {
+    pub fn set(&self) -> Option<UserSetId> {
         match self {
             Self::Set(id) => Some(*id),
             Self::Global | Self::Workspace(_) => None,

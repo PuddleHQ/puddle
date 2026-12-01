@@ -15,7 +15,7 @@ use puddle_store::{
 };
 use puddle_types::{
     CollectingSink, ConnectionDecision, ConnectionEvent, ConnectionLog, ConnectionReason,
-    EgressRequest, Event, Host, HostPattern, HttpRequestLine, Methods, PathPattern, RuleId,
+    EgressRequest, Event, Host, HostPattern, HttpRequestLine, Methods, PathPattern, RequestRuleId,
     WorkspaceId,
 };
 use serde_json::{Value, json};
@@ -84,7 +84,10 @@ fn a_rule_is_kept_with_its_own_numbering_and_listed_by_scope() {
         .as_user(puddle_store::UserId::OWNER)
         .add_request_rule(&new_rule(Some("other"), "x.example.net", &[], "/"))
         .unwrap();
-    assert_eq!((global.id, own.id), (1, 2));
+    assert_eq!(
+        (global.id, own.id),
+        (RequestRuleId::from_stored(1), RequestRuleId::from_stored(2))
+    );
     assert_eq!(global.methods.names(), ["DELETE"]);
     assert_eq!(global.created_by, Actor::Api);
     assert_eq!(changed(&sink), 3, "each change tells running workspaces");
@@ -97,7 +100,7 @@ fn a_rule_is_kept_with_its_own_numbering_and_listed_by_scope() {
         .request_rules_for(&sb("shop"))
         .unwrap()
         .iter()
-        .map(|rule| rule.id)
+        .map(|rule| rule.id.get())
         .collect();
     assert_eq!(for_shop, [1, 2], "the global rules and its own, by id");
 }
@@ -162,7 +165,7 @@ fn deleting_a_rule_is_recorded_with_who_did_it() {
     assert!(matches!(
         store
             .as_user(puddle_store::UserId::OWNER)
-            .delete_request_rule(99, Actor::Cli),
+            .delete_request_rule(RequestRuleId::from_stored(99), Actor::Cli),
         Err(StoreError::UnknownRequestRule(99))
     ));
     assert_eq!(changed(&sink), 0);
@@ -240,7 +243,7 @@ fn a_refused_request_is_the_connections_record_with_its_rule_method_and_path() {
         ConnectionDecision::Deny,
         ConnectionReason::RequestRule,
     );
-    event.request_rule = Some(RuleId(7));
+    event.request_rule = Some(RequestRuleId::from_stored(7));
     event.http = Some(HttpRequestLine::new("DELETE", "/repos/a/b"));
     store.record(&event);
     let log = records(&store);
@@ -373,7 +376,7 @@ fn a_rule_on_method_and_path_that_is_off_is_kept_listed_and_checks_nothing() {
     assert!(matches!(
         store
             .as_user(puddle_store::UserId::OWNER)
-            .set_request_rule_enabled(99, false, Actor::Ui),
+            .set_request_rule_enabled(RequestRuleId::from_stored(99), false, Actor::Ui),
         Err(StoreError::UnknownRequestRule(99))
     ));
     assert_eq!(changed(&sink), 0);
@@ -408,7 +411,7 @@ fn a_rule_on_method_and_path_that_is_off_is_kept_listed_and_checks_nothing() {
         .collect();
     assert_eq!(switched.len(), 2);
     assert_eq!(switched[0]["kind"], "request_rule");
-    assert_eq!(switched[0]["id"], rule.id);
+    assert_eq!(switched[0]["id"], rule.id.get());
     assert_eq!(switched[0]["pattern"], "api.example.com");
     assert_eq!(switched[0]["workspace_id"], "shop");
     assert_eq!(switched[0]["enabled"], false);

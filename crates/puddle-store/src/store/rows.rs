@@ -2,7 +2,8 @@
 //! Rule and pending rows: their SQL and the decoding of what the database stores.
 
 use puddle_types::{
-    Event, Host, PendingEnd, PendingId, PendingSummary, Program, RuleId, SuffixAllows, WorkspaceId,
+    Event, Host, PendingEnd, PendingId, PendingSummary, Program, RuleId, SuffixAllows, UserSetId,
+    WorkspaceId,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
@@ -60,12 +61,12 @@ pub(super) fn insert_rule(
             sql_ts(now),
             new.created_by.as_str(),
             source.map(|id| id.0),
-            new.scope.set(),
+            new.scope.set().map(UserSetId::get),
             user.get(),
             precedence.or(group_default).unwrap_or_default().get(),
         ],
     )?;
-    let rule = load_rule(tx, RuleId(tx.last_insert_rowid()))?;
+    let rule = load_rule(tx, RuleId::from_stored(tx.last_insert_rowid()))?;
     append_for(
         tx,
         &AuditRecord::RuleCreated {
@@ -107,7 +108,7 @@ pub(super) fn decide_row_by(
             PendingState::decided_by(effect).as_str(),
             sql_ts(now),
             actor.as_str(),
-            hit.rule_id().map(|id| id.0),
+            hit.rule_id().map(RuleId::get),
             row.id.0,
             hit.rule_set().map(|set| set.to_string()),
         ],
@@ -126,7 +127,7 @@ pub(super) fn decide_row_by(
             Effect::Allow => PendingEnd::Allowed,
             Effect::Deny => PendingEnd::Denied,
         },
-        rule_id: hit.rule_id().map(|id| id.0),
+        rule_id: hit.rule_id().map(RuleId::get),
     });
     Ok(())
 }
@@ -168,7 +169,7 @@ pub(super) fn delete_rule_row(
     actor: Actor,
 ) -> Result<Rule, StoreError> {
     let rule = load_rule(tx, id)?;
-    tx.execute("DELETE FROM rules WHERE id = ?1", [id.0])?;
+    tx.execute("DELETE FROM rules WHERE id = ?1", [id.get()])?;
     let record = AuditRecord::RuleDeleted {
         ts: now,
         rule: RuleWire::from(&rule),
@@ -188,7 +189,7 @@ pub(super) fn closed_by_rule(
         "SELECT {PENDING_COLUMNS} FROM pending
          WHERE rule_id = ?1 AND state IN ('allowed', 'denied') ORDER BY id"
     ))?;
-    stmt.query_map([rule.0], raw_pending)?
+    stmt.query_map([rule.get()], raw_pending)?
         .map(|found| pending_from_raw(&found?))
         .collect()
 }
@@ -384,7 +385,7 @@ pub(super) fn rule_from_raw(raw: &RawRule) -> Result<Rule, StoreError> {
         ("workspace", Some(id), None) => {
             Scope::Workspace(WorkspaceId::new(id).map_err(|e| bad(&e.to_string()))?)
         }
-        ("set", None, Some(set)) => Scope::Set(set),
+        ("set", None, Some(set)) => Scope::Set(UserSetId::from_stored(set)),
         _ => return Err(bad("scope")),
     };
     let host = |text: &str| Host::parse_normalised(text).map_err(|e| bad(&e.to_string()));
@@ -404,7 +405,7 @@ pub(super) fn rule_from_raw(raw: &RawRule) -> Result<Rule, StoreError> {
         _ => return Err(bad("effect")),
     };
     Ok(Rule {
-        id: RuleId(raw.id),
+        id: RuleId::from_stored(raw.id),
         user: UserId::from_stored(raw.user_id),
         scope,
         pattern,
@@ -431,7 +432,7 @@ pub(super) fn load_rule(conn: &Connection, id: RuleId) -> Result<Rule, StoreErro
     let raw = conn
         .query_row(
             &format!("SELECT {RULE_COLUMNS} FROM rules WHERE id = ?1"),
-            [id.0],
+            [id.get()],
             raw_rule,
         )
         .optional()?
@@ -497,7 +498,7 @@ pub(super) fn pending_from_raw(raw: &RawPending) -> Result<PendingRow, StoreErro
             .as_deref()
             .map(|a| Actor::parse(a).ok_or_else(|| bad("decided_by")))
             .transpose()?,
-        rule_id: raw.rule_id.map(RuleId),
+        rule_id: raw.rule_id.map(RuleId::from_stored),
         rule_set: raw.rule_set.clone(),
         program: raw
             .program

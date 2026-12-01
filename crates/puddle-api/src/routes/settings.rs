@@ -129,6 +129,7 @@ fn workspace_view(
         workspace,
         overrides: SettingsLayer::from(&loaded.settings.overrides),
         tools: (&loaded.settings.tools).into(),
+        ports: (&loaded.settings.ports).into(),
         effective: resolve_on_host(global, Some(&loaded.settings), host_cpu_count()).into(),
         unknown_fields: loaded.unknown_fields.clone(),
     }
@@ -278,6 +279,7 @@ pub(crate) async fn put_workspace_settings(
         )?;
         loaded.settings.tools.mise = body.tools.mise;
         loaded.settings.tools.repo_code = body.tools.repo_code;
+        loaded.settings.ports.auto_forward = body.ports.auto_forward;
         repo.save_workspace(&workspace, loaded.settings.to_document()?)?;
         tracing::info!(%workspace, "workspace settings changed");
         Ok(workspace_view(workspace, &global.settings, &loaded))

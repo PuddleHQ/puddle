@@ -340,8 +340,12 @@ describe("refresh", () => {
     api.hold();
     const refreshing = lists.refresh();
     lists.stop();
+    const reads = api.queries.length;
     api.release();
     await refreshing;
     expect(lists.refreshing).toBe(false);
+    expect(api.queries).toHaveLength(reads);
+    expect(events.listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -21,6 +21,8 @@ use puddle_netpolicy::{NetPolicy, Target};
 use puddle_types::{BlockReason, CompanySignal, DomainName, Host, WorkspaceId};
 use tokio::sync::Semaphore;
 
+use crate::lane::{Lane, Panicked};
+
 /// Decides per destination and per resolved address (R-14). [`NetPolicy`] is the product
 /// implementation; tests use doubles.
 pub trait AddressCheck: Send + Sync {
@@ -127,7 +129,11 @@ const MAX_LOOKUPS: usize = 32;
 
 static LOOKUP_SLOTS: LazyLock<BlockingSlots> = LazyLock::new(|| BlockingSlots::new(MAX_LOOKUPS));
 
-/// Runs blocking jobs on tokio's blocking pool, at most a fixed number at a time. A job waits for
+/// The lookups' own threads: one per slot, so a slot's job never queues behind another.
+static LOOKUP_LANE: LazyLock<Lane> =
+    LazyLock::new(|| Lane::with_threads("proxy-lookup", MAX_LOOKUPS));
+
+/// Runs blocking jobs on [`LOOKUP_LANE`], at most a fixed number at a time. A job waits for
 /// a slot on the async side (holding no thread), and its slot is held by the blocking thread
 /// itself, so a caller that gives up early does not free the slot of a job still running.
 struct BlockingSlots(Arc<Semaphore>);
@@ -145,13 +151,14 @@ impl BlockingSlots {
             .acquire_owned()
             .await
             .map_err(io::Error::other)?;
-        tokio::task::spawn_blocking(move || {
-            let answer = job();
-            drop(slot);
-            answer
-        })
-        .await
-        .map_err(io::Error::other)
+        LOOKUP_LANE
+            .run(move || {
+                let answer = job();
+                drop(slot);
+                answer
+            })
+            .await
+            .map_err(|Panicked| io::Error::other("lookup panicked"))
     }
 }
 

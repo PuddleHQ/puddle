@@ -151,4 +151,27 @@ grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "vitest must run pin
 [ "$(wc -l <"$tmp/busy.pids")" = 6 ] || fail "the rust default is 6 busy loops: $(cat "$tmp/busy.pids")"
 grep -q -- '--partition count:2/3' "$tmp/cargo.args" || fail "partition not passed: $(cat "$tmp/cargo.args")"
 (cd "$tmp/repo" && ci/stress.sh nonsense 2>/dev/null) && fail "an unknown kind must fail"
+# stress-record.sh warns at 80 % of the job's limit and not below; the limit in the workflow matches timeout-minutes.
+rec=$tmp/rec
+mkdir -p "$rec"
+run_record() { # <minutes used> <limit minutes>
+    : >"$rec/summary"
+    (cd "$tmp" && STRESS_OUT="$rec/out" GITHUB_STEP_SUMMARY="$rec/summary" GITHUB_SHA=abc GITHUB_RUN_ID=7 \
+        STRESS_TIME_LIMIT_MIN=$2 STRESS_JOB_START=$(($(date +%s) - $1 * 60)) "$here/stress-record.sh" vitest)
+}
+run_record 47 60 >"$tmp/rec.out" 2>&1 || fail "stress-record: $(cat "$tmp/rec.out")"
+grep -q 'near its time limit' "$tmp/rec.out" && fail "stress-record: 47 of 60 minutes is under 80 %"
+grep -q Warning "$rec/summary" && fail "stress-record: no warning in the summary under 80 %"
+run_record 49 60 >"$tmp/rec.out" 2>&1 || fail "stress-record: $(cat "$tmp/rec.out")"
+grep -q '^::warning title=stress job near its time limit::stress (vitest) took 49 of its 60 minute limit' "$tmp/rec.out" || fail "stress-record: 49 of 60 minutes warns: $(cat "$tmp/rec.out")"
+grep -q 'Warning:.*49 of its 60 minute limit' "$rec/summary" || fail "stress-record: the summary carries the warning"
+python3 - "$here/../.github/workflows/stress.yml" <<'PY' || fail "stress.yml: STRESS_TIME_LIMIT_MIN must equal timeout-minutes in every job"
+import re, sys
+jobs = re.split(r"\n  (?=\w+:\n    name:)", open(sys.argv[1]).read())[1:]
+assert jobs
+for j in jobs:
+    t = re.search(r"\n    timeout-minutes: (\d+)", j)
+    e = re.search(r"\n      STRESS_TIME_LIMIT_MIN: (\d+)", j)
+    assert t and e and t[1] == e[1], j[:60]
+PY
 echo "stress-test: ok"

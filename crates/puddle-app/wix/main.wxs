@@ -198,8 +198,10 @@
 
         <!-- The "Open Puddle when setup ends" box lives on PuddleCustomDlg only: the CheckBox table is keyed by
              Property, so a second control on the same property (the last page) fails to link (LGHT0091). The
-             last page's Finish button reads the property. -->
-        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+             property is Puddle's own, not WIXUI_EXITDIALOGOPTIONALCHECKBOX: WixUI's stock ExitDialog (linked in
+             by WixUI_InstallDir) already holds a CheckBox on that one, and the same collision follows. The last
+             page's Finish button reads the property. -->
+        <Property Id="PUDDLE_LAUNCH_ON_EXIT" Value="1"/>
         <CustomAction Id="RemoveStartAtSignIn" Directory="TARGETDIR" ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete &quot;HKCU\Software\Microsoft\Windows\CurrentVersion\Run&quot; /v &quot;{{product_name}}&quot; /f" Impersonate="yes" Return="ignore" />
         <CustomAction Id="LaunchApplication" Impersonate="yes" FileKey="Path" ExeCommand="" Return="asyncNoWait" />
         <CustomAction Id="OpenSetupLog" Directory="TARGETDIR" Impersonate="yes" Return="asyncNoWait"
@@ -315,7 +317,7 @@
                     <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
                     <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
                 </Control>
-                <Control Id="LaunchBox" Type="CheckBox" X="20" Y="146" Width="320" Height="18" Property="WIXUI_EXITDIALOGOPTIONALCHECKBOX" CheckBoxValue="1" Text="&amp;Open Puddle when setup ends" />
+                <Control Id="LaunchBox" Type="CheckBox" X="20" Y="146" Width="320" Height="18" Property="PUDDLE_LAUNCH_ON_EXIT" CheckBoxValue="1" Text="&amp;Open Puddle when setup ends" />
                 <Control Id="Back" Type="PushButton" X="150" Y="243" Width="56" Height="17" Text="&amp;Back">
                     <Publish Event="NewDialog" Value="PuddleSetupDlg">1</Publish>
                 </Control>
@@ -355,7 +357,7 @@
                     <Publish Event="DoAction" Value="OpenSetupLog">1</Publish>
                 </Control>
                 <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="&amp;Finish">
-                    <Publish Event="DoAction" Value="LaunchApplication" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+                    <Publish Event="DoAction" Value="LaunchApplication" Order="1">PUDDLE_LAUNCH_ON_EXIT = 1 and NOT Installed</Publish>
                     <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
                 </Control>
             </Dialog>

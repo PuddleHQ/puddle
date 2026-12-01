@@ -292,15 +292,13 @@ mod gate {
         while gate.waiting_in(&ws("a")) < MAX_WAITERS_PER_WORKSPACE {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let started = Instant::now();
         assert_eq!(
             gate.approve(&ws("a"), "h.example.com", &key),
             Err(Disapproval::Unanswered)
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "an over-cap login waited"
-        );
+        // Refused at once: the logins that took the places are still waiting. Without the cap this
+        // one would wait out the same deadline and they would be finished (and refused) too.
+        assert!(waiters.iter().all(|waiter| !waiter.is_finished()));
         assert_eq!(gate.waiting_in(&ws("a")), MAX_WAITERS_PER_WORKSPACE);
         assert_eq!(gate.waiting_in(&ws("b")), 0, "the cap is per workspace");
         let user = answer_when_asked(&store, SshAgentAnswer::Deny);

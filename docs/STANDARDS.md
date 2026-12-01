@@ -852,6 +852,7 @@ workspace. `scripts/check-spdx.sh` enforces it. Details and third-party files:
   `ci.yml`, `ci/advisories-issue.sh rust`) opens or rewrites one issue titled "Dependency advisories: cargo deny check
   advisories fails" with the advisory IDs, crates and a link to the run, closes it on the first clean run, and fails visibly.
   `pre-push` skips `advisories`; `scripts/check.sh advisories` runs it by hand.
+  The gate checks `fuzz/Cargo.lock` too (fuzz/ is its own workspace, so the root run never sees it); both runs happen and either fails the gate. The tracking issue lists the root run only, so a fuzz failure shows as a red job.
   The gate runs through `ci/deny-fresh.sh`, which runs `cargo deny fetch all` first: cargo-deny judges against the advisory
   database and registry index on disk, so an old copy lets a crate yanked since pass locally and fail in the nightly. The script
   prints the database's age when it is over a day (or missing), and a fetch that fails (offline) warns and judges on the old copy.

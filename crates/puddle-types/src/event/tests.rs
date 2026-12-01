@@ -420,6 +420,7 @@ fn port_events_have_fixed_shapes() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of event shapes")]
 fn credential_and_git_access_events_have_fixed_shapes() {
     for (event, json, workspace) in [
         (
@@ -471,9 +472,10 @@ fn credential_and_git_access_events_have_fixed_shapes() {
                 host: "github.com".into(),
                 owner: "acme".into(),
                 repo: "web-shop".into(),
+                shown: "Web-Shop".into(),
                 access: GitAccess::Pull,
             },
-            r#"{"type":"git_access_denied","workspace":"box","host":"github.com","owner":"acme","repo":"web-shop","access":"pull"}"#,
+            r#"{"type":"git_access_denied","workspace":"box","host":"github.com","owner":"acme","repo":"web-shop","shown":"Web-Shop","access":"pull"}"#,
             Some(name()),
         ),
         (
@@ -482,9 +484,10 @@ fn credential_and_git_access_events_have_fixed_shapes() {
                 host: "dev.azure.com".into(),
                 owner: "acme".into(),
                 repo: "proj/web".into(),
+                shown: "Proj/Web".into(),
                 access: GitAccess::Push,
             },
-            r#"{"type":"git_access_denied","workspace":"box","host":"dev.azure.com","owner":"acme","repo":"proj/web","access":"push"}"#,
+            r#"{"type":"git_access_denied","workspace":"box","host":"dev.azure.com","owner":"acme","repo":"proj/web","shown":"Proj/Web","access":"push"}"#,
             Some(name()),
         ),
         (

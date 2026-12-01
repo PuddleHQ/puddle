@@ -334,6 +334,9 @@ pub enum Event {
         owner: String,
         /// `repo`, or `project/repo` on Azure DevOps.
         repo: String,
+        /// `repo` in the case the request spelled it, for the notice's text (`repo` is the
+        /// table's lower-case key).
+        shown: String,
         /// What was refused.
         access: GitAccess,
     },

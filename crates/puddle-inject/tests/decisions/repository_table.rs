@@ -23,6 +23,40 @@ async fn a_push_to_a_listed_repository_goes_out_with_the_credential() {
 }
 
 #[tokio::test]
+async fn a_refused_push_names_the_repository_in_the_case_the_request_spelled() {
+    let w = world();
+    let decision = w
+        .decide(
+            "github.com",
+            "GET",
+            "/Acme/Hello-World.git/info/refs?service=git-receive-pack",
+            &[],
+        )
+        .await;
+    let (_, _, message) = refusal(&decision);
+    assert!(
+        message.contains("github.com/acme/Hello-World is not in"),
+        "{message}"
+    );
+    assert!(
+        message.contains("\"Allow push for Hello-World\""),
+        "{message}"
+    );
+    // The table keeps its lower-case key: that is what the notice's button lists.
+    assert_eq!(
+        w.events.take(),
+        [Event::GitAccessDenied {
+            workspace: w.workspace.clone(),
+            host: "github.com".into(),
+            owner: "acme".into(),
+            repo: "hello-world".into(),
+            shown: "Hello-World".into(),
+            access: GitAccess::Push,
+        }]
+    );
+}
+
+#[tokio::test]
 async fn a_push_to_a_repository_that_is_not_listed_is_refused_and_says_how_to_add_it() {
     let w = world();
     let decision = w
@@ -46,6 +80,7 @@ async fn a_push_to_a_repository_that_is_not_listed_is_refused_and_says_how_to_ad
             host: "github.com".into(),
             owner: "acme".into(),
             repo: "other".into(),
+            shown: "other".into(),
             access: GitAccess::Push,
         }]
     );
@@ -126,11 +161,11 @@ async fn an_azure_devops_project_with_a_space_can_be_listed_and_is_refused_with_
     let (status, code, message) = refusal(&refused);
     assert_eq!((status, code), (403, "push_denied"));
     assert!(
-        message.contains("dev.azure.com/org/my project/the repo"),
+        message.contains("dev.azure.com/org/My Project/The Repo"),
         "{message}"
     );
     assert!(
-        message.contains("Allow push for my project/the repo"),
+        message.contains("Allow push for My Project/The Repo"),
         "{message}"
     );
     assert_eq!(
@@ -140,6 +175,7 @@ async fn an_azure_devops_project_with_a_space_can_be_listed_and_is_refused_with_
             host: "dev.azure.com".into(),
             owner: "org".into(),
             repo: "my project/the repo".into(),
+            shown: "My Project/The Repo".into(),
             access: GitAccess::Push,
         }]
     );
@@ -177,7 +213,7 @@ async fn a_repository_in_nested_groups_is_listed_and_credentialed_by_its_top_gro
     let (status, code, message) = refusal(&refused);
     assert_eq!((status, code), (403, "push_denied"));
     assert!(
-        message.contains("gitlab.example/group/sub/proj"),
+        message.contains("gitlab.example/group/Sub/Proj"),
         "{message}"
     );
     assert_eq!(
@@ -187,6 +223,7 @@ async fn a_repository_in_nested_groups_is_listed_and_credentialed_by_its_top_gro
             host: "gitlab.example".into(),
             owner: "group".into(),
             repo: "sub/proj".into(),
+            shown: "Sub/Proj".into(),
             access: GitAccess::Push,
         }]
     );

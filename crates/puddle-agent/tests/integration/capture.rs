@@ -511,6 +511,8 @@ async fn dns_to_any_resolver_is_answered_by_the_stub_with_a_stand_in() {
 
 #[tokio::test]
 async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
+    // flake-ok: the rule under test is about port 53, and the namespace is private to this test
+    const DNS_PORT: &str = "53";
     if !enter("dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub").await {
         // skip-ok: the outer run re-ran this test in a namespace and asserted that it passed
         return;
@@ -519,8 +521,6 @@ async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
 
     // A DNS server inside the guest (dnsmasq or CoreDNS in a container, on the bridge) answers
     // its own queries: a one-record UDP server stands in for it.
-    // flake-ok: the rule under test is about port 53, and the namespace is private to this test
-    const DNS_PORT: &str = "53";
     let server = r#"
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

@@ -256,7 +256,9 @@ pub(super) async fn open_credentials(
     .await?;
     let vault: Arc<dyn SecretStore> = chosen.vault.clone();
     chosen.check_in_background(problems.clone());
-    let store_retry = Arc::new(chosen.retry_check(problems.clone()));
+    let proxy_passwords =
+        ProxyPasswords::with_known_file(vault.clone(), config.paths.proxy_sign_in_names());
+    let store_retry = Arc::new(chosen.retry_check(problems.clone(), proxy_passwords.clone()));
     let vault_sweep = if chosen.usable {
         crate::vault::sweep_in_background(vault.clone(), store.clone(), listed, problems.clone())
     } else {
@@ -264,8 +266,6 @@ pub(super) async fn open_credentials(
     };
     let marks = config.paths.login_markers();
     let injecting = Injecting::build(options, &vault, store, events, roots, marks, settings)?;
-    let proxy_passwords =
-        ProxyPasswords::with_known_file(vault.clone(), config.paths.proxy_sign_in_names());
     load_proxy_passwords(proxy_passwords.clone(), problems.clone());
     Ok(Credentials {
         vault,

@@ -47,8 +47,11 @@ pub(super) type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
 #[derive(Default)]
 struct Cache {
-    /// Name to (when the answer expires, whether the script says `DIRECT`).
-    answers: HashMap<String, (Instant, bool)>,
+    /// Name to (when the answer expires, whether the script says `DIRECT`, the order it was
+    /// written in).
+    answers: HashMap<String, (Instant, bool, u64)>,
+    /// Counts answers written, so the table can drop the oldest.
+    written: u64,
     /// Names being evaluated.
     pending: HashSet<String>,
     /// When the answer to "does the script name proxies" expires, and the answer.
@@ -98,11 +101,13 @@ impl PacReader {
             return false;
         }
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(&(expires, direct)) = cache.answers.get(&name)
-            && Instant::now() < expires
-        {
-            return direct;
-        }
+        // An answer past its lifetime is still served while it is read again, as the network
+        // reading does: "no" for one request would drop an internal name out of the category.
+        let stale = match cache.answers.get(&name) {
+            Some(&(expires, direct, _)) if Instant::now() < expires => return direct,
+            Some(&(_, direct, _)) => direct,
+            None => false,
+        };
         if cache.pending.len() < MAX_PENDING && cache.pending.insert(name.clone()) {
             let job = Job {
                 name,
@@ -113,7 +118,7 @@ impl PacReader {
             drop(cache);
             (self.spawn)(Box::new(move || job.run()));
         }
-        false
+        stale
     }
 }
 
@@ -132,12 +137,21 @@ impl Job {
             None => (false, self.timing.failure_ttl),
         };
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if cache.answers.len() >= MAX_NAMES {
-            cache.answers.clear();
+        if cache.answers.len() >= MAX_NAMES && !cache.answers.contains_key(&self.name) {
+            let oldest = cache
+                .answers
+                .iter()
+                .min_by_key(|&(_, &(_, _, order))| order)
+                .map(|(name, _)| name.clone());
+            if let Some(oldest) = oldest {
+                cache.answers.remove(&oldest);
+            }
         }
+        cache.written += 1;
+        let order = cache.written;
         cache
             .answers
-            .insert(self.name.clone(), (Instant::now() + ttl, direct));
+            .insert(self.name.clone(), (Instant::now() + ttl, direct, order));
     }
 
     /// `Some(answer)` when the script was asked and answered, `None` when there is no script or

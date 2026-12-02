@@ -227,6 +227,7 @@ impl<R: Runtime + Clone> Host<R> {
         let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
         let served = serve_api(&config, services, &mut steps).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
+        let background = Background::new(serving, watchers, credentials.vault_sweep);
 
         Ok(Self {
             info: served.info,
@@ -246,11 +247,7 @@ impl<R: Runtime + Clone> Host<R> {
             lifecycle,
             grace: config.operations_grace,
             api: AsyncMutex::new(Some(served.api)),
-            background: AsyncMutex::new(Some(Background::new(
-                serving,
-                watchers,
-                credentials.vault_sweep,
-            ))),
+            background: AsyncMutex::new(Some(background)),
             steps: Mutex::new(steps),
             reconcile: reconciled.report,
             stopped: OnceCell::new(),
@@ -373,14 +370,15 @@ impl<R: Runtime + Clone> Host<R> {
             .clone()
     }
 
-    /// Records `step` unless it is recorded: a shutdown that is called again after its first
-    /// call was given up on goes through the steps it had reached once more.
+    /// What a shutdown given up on had finished.
     fn progress(&self) -> std::sync::MutexGuard<'_, ShutdownProgress> {
         self.shutdown_progress
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Records `step` unless it is recorded: a shutdown called again after its first call was
+    /// given up on goes through the steps it had reached once more.
     fn step(&self, step: Step) {
         let mut steps = self.steps.lock().unwrap_or_else(PoisonError::into_inner);
         if !steps.contains(&step) {

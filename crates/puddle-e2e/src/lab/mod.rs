@@ -48,7 +48,7 @@ mod web_host;
 use std::fs::{File, TryLockError};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -467,6 +467,7 @@ fn track(child: Child) -> Child {
 pub(super) fn kill_started_processes() {
     let ids = std::mem::take(&mut *started_processes());
     for id in ids {
+        use std::process::{Command, Stdio};
         let _ = Command::new("kill")
             .args(["-KILL", &id.to_string()])
             .stdout(Stdio::null())

@@ -163,7 +163,7 @@ fn a_fixture_that_dies_while_another_process_answers_on_its_port_is_not_ready() 
     let port = neighbour.local_addr().unwrap().port();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .arg("--list")
-        .stdout(Stdio::null())
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
     child.wait().unwrap();
@@ -240,7 +240,7 @@ fn a_fixture_that_exits_is_reported_at_once() {
     let (_held, port) = unlistening();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .arg("--list")
-        .stdout(Stdio::null())
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
     wait_ready(port, Some(&mut child), Duration::from_secs(30), String::new);
@@ -253,7 +253,7 @@ fn a_busy_process_reports_more_cpu_time_than_an_idle_one() {
     let quiet = |program: &str, args: &[&str]| {
         Command::new(program)
             .args(args)
-            .stdout(Stdio::null())
+            .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap()
     };

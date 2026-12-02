@@ -56,8 +56,10 @@ use puddle_services::restore::{NoRestore, RestoreService};
 use puddle_services::terminals::{NoTerminals, Registry, TerminalService};
 use puddle_services::workspaces::{NoWorkspaces, WorkspaceService};
 
-/// Largest request body (the biggest real one, a settings document, is well under 4 KiB).
-const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Largest request body: a settings document may carry key bindings and editor settings of
+/// `Keybindings::MAX_BYTES` and `CustomEditorSettings::MAX_BYTES` each, and JSON escaping can
+/// grow a text six-fold (`\u00XX`), so 2 x 64 KiB x 6 plus room for the rest, rounded up.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// How long the routes of [`slow_router`] may take: the system check's test boot (up to about 30
 /// s) and a few checks queued behind each other, the trust route's wait for the user, which

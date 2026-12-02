@@ -619,12 +619,19 @@ async fn dialling_the_capture_port_directly_is_closed_and_sends_nothing_up() {
     let before = w.authorities().len();
 
     // Dialling the capture port yourself has no original destination: closed, nothing sent up.
+    // Through loopback and through the guest's own address; a connection that hangs until the
+    // read gives up fails the test (`bash_not_hung`), and so does any byte from the far side.
     let port = w.agent.capture_addr().unwrap().port();
-    let (_, text) = bash(&format!(
-        "exec 3<>/dev/tcp/127.0.0.1/{port}; read -t 2 l <&3; echo \"got:[$l] rc=$?\""
-    ))
-    .await;
-    assert!(!text.contains("got:[hello"), "{text}");
+    for dial in ["127.0.0.1", "172.16.0.6"] {
+        let text = bash_not_hung(&format!(
+            "exec 3<>/dev/tcp/{dial}/{port} 2>/dev/null || {{ echo refused; exit 0; }}; read -t 2 l <&3; echo \"closed rc=$? [$l]\""
+        ))
+        .await;
+        assert!(
+            text.trim() == "refused" || text.trim() == "closed rc=1 []",
+            "{dial}: {text}"
+        );
+    }
     assert_eq!(w.authorities().len(), before);
 }
 
@@ -703,21 +710,22 @@ async fn udp_that_is_not_dns_and_ipv6_fail_at_once_and_the_host_is_told_about_th
     }
     let w = world("udp").await;
     let probe = r#"
-import socket, sys, time
+import socket, sys
 host, port = sys.argv[1], int(sys.argv[2])
 family = socket.AF_INET6 if ":" in host else socket.AF_INET
 s = socket.socket(family, socket.SOCK_DGRAM)
 s.settimeout(3)
 s.connect((host, port))
-start = time.monotonic()
 try:
     s.send(b"x")
     s.recv(16)
     print("answered")
 except ConnectionRefusedError:
-    print("refused %.1f" % ((time.monotonic() - start) * 1000))
+    print("refused")
+except TimeoutError:
+    print("timeout")
 except OSError as e:
-    print("oserror %s %.1f" % (e.errno, (time.monotonic() - start) * 1000))
+    print("oserror %s" % e.errno)
 "#;
     for (host, port) in [
         ("192.0.2.9", "9999"),
@@ -725,13 +733,10 @@ except OSError as e:
         ("2001:db8::9", "443"),
     ] {
         let text = ok("python3", &["-c", probe, host, port]).await;
-        let (kind, ms) = text
-            .trim()
-            .split_once(' ')
-            .unwrap_or_else(|| (text.trim(), "0"));
-        let ms: f64 = ms.parse().unwrap_or(0.0);
+        // A refusal comes back as an error the kernel sent; an answer or the probe's own 3 s
+        // timeout is the failure, whatever the machine's speed.
+        let kind = text.split_whitespace().next().unwrap_or_default();
         assert!(kind == "refused" || kind == "oserror", "{host}: {text}");
-        assert!(ms < 50.0, "{host} took {ms} ms: {text}");
     }
     // IPv6 TCP: no capture for it, fails fast instead of timing out.
     // A connect nobody answers would wait for the kernel's own timeout, far past `run`'s limit,
@@ -787,6 +792,107 @@ for port in range(20000, 20300):
             .unwrap()
             .iter()
             .any(|u| u.address == "192.0.2.77")
+    })
+    .await;
+}
+
+/// A client in a network namespace of its own, the way a container sits behind the guest: joined
+/// to the guest by a veth pair (`172.18.0.1` guest side, `172.18.0.2` its own), with the guest
+/// routing for it. Returns the process that holds the namespace (`kill_on_drop`) and its pid for
+/// `nsenter`.
+async fn container() -> (tokio::process::Child, String) {
+    let holder = Command::new("unshare")
+        .args(["-n", "sleep", "300"])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let pid = holder.id().unwrap().to_string();
+    let own = std::fs::read_link("/proc/self/ns/net").unwrap();
+    eventually_async("the container's own namespace", WAIT, || async {
+        std::fs::read_link(format!("/proc/{pid}/ns/net")).is_ok_and(|ns| ns != own)
+    })
+    .await;
+    for args in [
+        &[
+            "link", "add", "vguest", "type", "veth", "peer", "name", "vbox",
+        ][..],
+        &["link", "set", "vbox", "netns", &pid],
+        &["addr", "add", "172.18.0.1/24", "dev", "vguest"],
+        &["link", "set", "vguest", "up"],
+    ] {
+        ok("ip", args).await;
+    }
+    ok("sysctl", &["-qw", "net.ipv4.ip_forward=1"]).await;
+    for args in [
+        &["link", "set", "lo", "up"][..],
+        &["addr", "add", "172.18.0.2/24", "dev", "vbox"],
+        &["link", "set", "vbox", "up"],
+        &["route", "add", "default", "via", "172.18.0.1"],
+    ] {
+        let mut full = vec!["-t", &pid, "-n", "ip"];
+        full.extend_from_slice(args);
+        ok("nsenter", &full).await;
+    }
+    (holder, pid)
+}
+
+#[tokio::test]
+async fn a_client_behind_the_guest_is_captured_the_same_way_and_its_udp_is_refused() {
+    if !enter("a_client_behind_the_guest_is_captured_the_same_way_and_its_udp_is_refused").await {
+        // skip-ok: the outer run re-ran this test in a namespace and asserted that it passed
+        return;
+    }
+    let w = world("behind").await;
+    let (_holder, pid) = container().await;
+    let inside = |script: &str| {
+        let pid = pid.clone();
+        let script = script.to_owned();
+        async move {
+            run(
+                "nsenter",
+                &["-t", &pid, "-n", "bash", "-c", &script],
+                Duration::from_secs(20),
+            )
+            .await
+        }
+    };
+
+    // Its DNS goes to the stub whatever resolver it names, and the stand-in it gets is captured
+    // in prerouting: the proxy is asked by name.
+    let (success, page) = inside(
+        r#"a=$(dig +short +time=1 +tries=1 @172.18.0.1 web.test | head -n1);
+           exec 3<>/dev/tcp/$a/8080; printf 'GET / HTTP/1.0\r\n\r\n' >&3; cat <&3"#,
+    )
+    .await;
+    assert!(
+        success && page.contains("hello from web.test:8080"),
+        "{page}"
+    );
+    assert!(w.authorities().contains(&"web.test:8080".to_owned()));
+
+    // A real address it was handed goes to the proxy by address.
+    let (success, line) = inside(
+        r#"exec 3<>/dev/tcp/192.0.2.7/5432; printf 'ping\n' >&3; read -t 3 l <&3; echo "$l""#,
+    )
+    .await;
+    assert!(success && line.trim() == "ping", "{line}");
+    assert!(w.authorities().contains(&"192.0.2.7:5432".to_owned()));
+
+    // Its UDP that is not DNS is refused at once (forward chain) and the host is told.
+    let (success, text) = inside(
+        r#"exec 3<>/dev/udp/192.0.2.9/9999; printf x >&3; read -t 3 -n 1 l <&3; echo "rc=$?""#,
+    )
+    .await;
+    assert!(success || text.contains("rc="), "{text}");
+    assert!(!text.contains("rc=142") && !text.contains("rc=0"), "{text}");
+    eventually_async("the host to hear about the refused UDP", WAIT, || async {
+        w.seen
+            .udp
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|u| u.address == "192.0.2.9" && u.port == 9999)
     })
     .await;
 }

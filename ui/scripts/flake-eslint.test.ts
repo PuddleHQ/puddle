@@ -37,6 +37,34 @@ async function lint(source: string) {
 
 await lint("");
 
+describe("the e2e rule against a read held in a variable and a poll for an absence", () => {
+  const found = async (source: string) =>
+    (await lint(source)).filter((m) => m.ruleId === "e2e/awaited-read");
+
+  it("flags expect(x) of a value read with const x = await, but not a web-first matcher on a locator", async () => {
+    const hits = await found(
+      `const text = await read(page);\nexpect(text).toBe("a");\nexpect(text).not.toContain("b");\nconst row = await open(page);\nawait expect(row).toHaveCount(1);\nconst fixed = 3;\nexpect(fixed).toBe(3);`,
+    );
+    expect(hits.map((m) => m.line)).toEqual([3, 4]);
+    expect(hits[0]?.message).toContain("staysEqual");
+  });
+
+  it("flags a poll that ends in toBe(false) or toEqual([]), and names the helper", async () => {
+    const hits = await found(
+      `await expect.poll(() => written(page)).toBe(false);\nawait expect.poll(() => listed(page)).toEqual([]);\nawait expect.poll(() => listed(page)).toEqual([1]);\nawait expect.poll(() => written(page)).toBe(true);`,
+    );
+    expect(hits.map((m) => m.line)).toEqual([2, 3]);
+    expect(hits[0]?.message).toContain("staysFalse");
+  });
+
+  it("passes the stays helpers and a poll waiting for a removal that says so", async () => {
+    const hits = await found(
+      `await staysFalse(page, () => written(page));\n// eslint-disable-next-line e2e/awaited-read -- waits for the removal\nawait expect.poll(() => written(page)).toBe(false);`,
+    );
+    expect(hits).toEqual([]);
+  });
+});
+
 describe("the e2e rule against a read asserted once", () => {
   it("flags both awaited reads of the original code and names the fix", async () => {
     const found = (await lint(original)).filter(

@@ -512,7 +512,11 @@ impl SandboxWindows {
                 // The editor's own login page shows instead; the user can sign in there.
                 tracing::warn!(%err, "the editor's session could not be set; its login page shows");
             }
-            window.navigate(editor)?;
+            if let Err(err) = window.navigate(editor) {
+                // A blank window would stay counted, and every later open would only focus it.
+                let _ = window.destroy();
+                return Err(err);
+            }
         }
         Ok(window)
     }

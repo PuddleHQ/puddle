@@ -9,6 +9,8 @@ struct Recorded {
     asked: Mutex<Vec<(WorkspaceId, usize)>>,
     agent_fails: bool,
     switches: bool,
+    /// Never answers the first workspace's ask.
+    first_hangs: bool,
 }
 
 impl Builds for Arc<Recorded> {
@@ -21,18 +23,22 @@ impl Builds for Arc<Recorded> {
         workspace: &WorkspaceId,
         connected_windows: usize,
     ) -> impl Future<Output = Result<bool, SwitchEditorBuildError>> + Send {
+        use futures_util::future::Either;
         self.asked
             .lock()
             .unwrap()
             .push((workspace.clone(), connected_windows));
-        if self.switches {
-            return std::future::ready(Ok(true));
+        if self.first_hangs && self.asked.lock().unwrap().len() == 1 {
+            return Either::Left(std::future::pending());
         }
-        std::future::ready(Err(if self.agent_fails {
+        if self.switches {
+            return Either::Right(std::future::ready(Ok(true)));
+        }
+        Either::Right(std::future::ready(Err(if self.agent_fails {
             SwitchEditorBuildError::Agent(puddle_agent_proto::forward::OpenError::Disconnected)
         } else {
             SwitchEditorBuildError::NotRunning
-        }))
+        })))
     }
 }
 
@@ -46,6 +52,7 @@ fn recorded(names: &[&str]) -> Arc<Recorded> {
         asked: Mutex::default(),
         agent_fails: false,
         switches: false,
+        first_hangs: false,
     })
 }
 
@@ -108,4 +115,12 @@ async fn the_task_asks_every_period_and_not_at_once() {
     tokio::time::sleep(ASK_PERIOD).await;
     assert_eq!(builds.asked.lock().unwrap().len(), 2);
     task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_that_never_answers_does_not_hold_up_the_other_workspaces() {
+    let mut builds = recorded(&["a", "b"]);
+    Arc::get_mut(&mut builds).unwrap().first_hangs = true;
+    assert_eq!(ask_once(&builds, &Windows::default()).await, 2);
+    assert_eq!(builds.asked.lock().unwrap().len(), 2);
 }

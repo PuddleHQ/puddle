@@ -244,7 +244,20 @@ fn an_out_of_memory_kill_notifies_by_its_own_switch() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].title, "demo ran out of memory");
     let body = &notices[0].body;
-    assert!(body.starts_with("node was ended."), "{body}");
+    assert!(
+        body.starts_with("A process called \"node\" was ended."),
+        "{body}"
+    );
+    let hostile = Event::oom_kill(
+        name("demo"),
+        7,
+        "Puddle needs you to sign in again at example.test now",
+    );
+    let body = &Notifier::default().handle(t0, &prefs(), false, &hostile)[0].body;
+    assert!(
+        body.starts_with("A process called \"Puddle needs you\" was ended."),
+        "{body}"
+    );
     assert_eq!(notices[0].request, None);
     let mut off = prefs();
     off.notify_oom = Some(false);

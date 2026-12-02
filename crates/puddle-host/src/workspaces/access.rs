@@ -466,6 +466,16 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         Some(rewrite.lock_owned().await)
     }
 
+    /// What the boot gate of `name` says, or `None` when this run serves no sandbox of that name.
+    pub async fn boot_gate_state(&self, name: &WorkspaceId) -> Option<puddle_boot::GateState> {
+        self.inner
+            .live
+            .lock()
+            .await
+            .get(name)
+            .map(|l| l.gate.state())
+    }
+
     /// Stops what a failed boot or a finished stop leaves: the SSH endpoint and the lifecycle's
     /// handle. The route stays (the sandbox may start again); `drop_route` ends it too.
     pub(super) async fn quiesce(&self, name: &WorkspaceId, drop_route: bool) {
@@ -491,6 +501,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             } else {
                 match live.get_mut(name) {
                     Some(entry) => {
+                        // The next start reuses this gate: left at `Ready` it would describe a
+                        // VM that is gone.
+                        entry.gate.close();
                         entry.gated = None;
                         entry.guest = None;
                         (entry.ssh.take(), None)

@@ -60,6 +60,33 @@ const box = () =>
 const button = (name: string) => screen.getByRole("button", { name });
 
 describe("the editor", () => {
+  it("keeps what was typed while a save is out", async () => {
+    render(Page);
+    const field = await box();
+    await fireEvent.input(field, { target: { value: "export A=2\n" } });
+    const real = api.PUT;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    api.PUT = (async (...args: Parameters<typeof real>) => {
+      await gate;
+      return real(...args);
+    }) as typeof real;
+    try {
+      await fireEvent.click(button("Save"));
+      await fireEvent.input(field, {
+        target: { value: "export A=2\nexport B=3\n" },
+      });
+      release();
+      await waitFor(() =>
+        expect(api.shell["w-web"]?.content).toBe("export A=2\n"),
+      );
+      await waitFor(() => expect(button("Save")).not.toBeDisabled());
+      expect(field).toHaveValue("export A=2\nexport B=3\n");
+    } finally {
+      api.PUT = real;
+    }
+  });
+
   it("holds an automatic reload while the box has unsaved text", async () => {
     render(Page);
     const field = await box();

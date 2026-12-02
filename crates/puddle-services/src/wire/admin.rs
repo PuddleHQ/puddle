@@ -8,6 +8,8 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::UserRole;
+
 /// Where an account stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -28,8 +30,8 @@ pub struct AdminUser {
     pub id: i64,
     /// The name.
     pub name: String,
-    /// `owner` or `user`.
-    pub role: String,
+    /// What the account is.
+    pub role: UserRole,
     /// Invited, active or being deleted.
     pub state: AdminUserState,
     /// When the account was made, epoch ms.
@@ -76,6 +78,7 @@ pub struct AdminStats {
 #[serde(deny_unknown_fields)]
 pub struct CreateUserRequest {
     /// The new user's name: 1 to 64 characters, unique ignoring case.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
 }
 

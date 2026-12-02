@@ -10,6 +10,7 @@
 use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -116,6 +117,8 @@ impl ProgramLookup for Named {
 struct Route {
     ports: Ports,
     workspace: WorkspaceId,
+    /// How many hellos the route has handled, for a test that waits for one.
+    hellos: Arc<AtomicUsize>,
 }
 
 impl StreamHandler for Route {
@@ -123,6 +126,7 @@ impl StreamHandler for Route {
 
     async fn guest_link(&self, link: GuestLink) {
         self.ports.link(&self.workspace, link);
+        self.hellos.fetch_add(1, Ordering::SeqCst);
     }
 
     async fn guest_ports(&self, ports: Vec<u16>) {
@@ -183,6 +187,7 @@ struct Rig {
     workspace: WorkspaceId,
     socket: PathBuf,
     tables: PathBuf,
+    hellos: Arc<AtomicUsize>,
     _root: IpcRoot,
     agent: Option<Agent>,
     _dir: tempfile::TempDir,
@@ -219,9 +224,11 @@ fn rig_without_agent(tag: &str, tweak: impl FnOnce(Ports) -> Ports) -> Rig {
     let root = IpcRoot::new().unwrap();
     let mut listener = root.listen().unwrap();
     let socket = listener.endpoint().path().to_path_buf();
+    let hellos = Arc::new(AtomicUsize::new(0));
     let route = Route {
         ports: ports.clone(),
         workspace: workspace.clone(),
+        hellos: hellos.clone(),
     };
     tokio::spawn(async move {
         loop {
@@ -249,6 +256,7 @@ fn rig_without_agent(tag: &str, tweak: impl FnOnce(Ports) -> Ports) -> Rig {
         workspace,
         socket,
         tables,
+        hellos,
         _root: root,
         agent: None,
         _dir: dir,
@@ -268,6 +276,16 @@ impl Rig {
             ..Config::default()
         };
         self.agent = Some(Agent::start(config).await.unwrap());
+    }
+
+    /// Waits until the route has handled `count` hellos in all.
+    async fn hellos(&self, count: usize) {
+        puddle_test_kit::eventually(
+            "the agent's hello reached the route",
+            Duration::from_secs(5),
+            || (self.hellos.load(Ordering::SeqCst) >= count).then_some(()),
+        )
+        .await;
     }
 
     /// The guest's socket table with a wildcard listener on each of `ports`.
@@ -721,9 +739,15 @@ async fn a_restarted_agent_gives_a_new_link_and_forwards_carry_on_through_it() {
     assert_eq!(through(host, b"one").await.unwrap(), b"one");
     // The agent goes away, as when the guest restarts in place; connections fail until it is back.
     rig.agent = None;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let down = through(host, b"lost").await;
-    assert!(down.is_err() || down.unwrap().is_empty());
+    puddle_test_kit::eventually_async(
+        "a connection through the stopped agent fails",
+        Duration::from_secs(5),
+        || async {
+            let down = through(host, b"lost").await;
+            (down.is_err() || down.is_ok_and(|d| d.is_empty())).then_some(())
+        },
+    )
+    .await;
     rig.start_agent().await;
     let back = puddle_test_kit::eventually_async(
         "a connection through the restarted agent answers",
@@ -951,289 +975,7 @@ async fn a_port_that_stays_taken_gives_up_after_five_tries_with_the_refusal() {
     assert!(matches!(forwarded, Err(PortsError::Taken { .. })));
 }
 
-#[tokio::test]
-async fn a_link_asked_for_before_the_agents_hello_arrives_with_the_hello_and_not_with_a_timer() {
-    let mut rig = rig_without_agent("late-hello", |ports| ports);
-    rig.started().await;
-    let ports = rig.ports.clone();
-    let workspace = rig.workspace.clone();
-    // A bound far above the test's own time: only the hello can end the wait early.
-    let asked = tokio::spawn(async move {
-        ports
-            .guest_link_within(&workspace, Duration::from_secs(60))
-            .await
-            .map(|_| ())
-    });
-    // An absence window: nothing signals that the wait has not ended on its own.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!asked.is_finished(), "nothing said hello yet");
-    rig.start_agent().await;
-    assert_eq!(asked.await.unwrap(), Ok(()));
-}
-
-#[tokio::test]
-async fn a_link_asked_for_of_a_running_workspace_that_never_hears_from_its_agent_says_so() {
-    let rig = rig_without_agent("no-hello", |ports| ports);
-    rig.started().await;
-    let got = rig
-        .ports
-        .guest_link_within(&rig.workspace, Duration::from_millis(50))
-        .await;
-    assert_eq!(got.err(), Some(NoLink::NotConnected));
-}
-
-#[tokio::test]
-async fn a_link_asked_for_of_a_workspace_that_stops_meanwhile_is_not_running() {
-    let rig = rig_without_agent("stops", |ports| ports);
-    assert_eq!(
-        rig.ports
-            .guest_link_within(&rig.workspace, Duration::from_secs(60))
-            .await
-            .err(),
-        Some(NoLink::NotRunning),
-        "never started"
-    );
-    rig.started().await;
-    let ports = rig.ports.clone();
-    let workspace = rig.workspace.clone();
-    let asked = tokio::spawn(async move {
-        ports
-            .guest_link_within(&workspace, Duration::from_secs(60))
-            .await
-            .err()
-    });
-    // An absence window: nothing signals that the wait has not ended on its own.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    rig.ports.stopped(&rig.workspace).await;
-    assert_eq!(asked.await.unwrap(), Some(NoLink::NotRunning));
-}
-
-#[tokio::test]
-async fn a_late_agent_report_does_not_bring_a_stopped_workspace_back() {
-    let mut rig = rig_without_agent("late-report", |ports| ports);
-    rig.started().await;
-    rig.ports.stopped(&rig.workspace).await;
-    // The agent's session outlived the stop and reports once more: its hello gives a link,
-    // then a listening report.
-    rig.start_agent().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    GuestWatcher::ports(&rig.ports, &rig.workspace, vec![3000]);
-    let view = rig.ports.view(&rig.workspace).unwrap();
-    assert!(!view.running);
-    assert!(view.ports.is_empty(), "{:?}", view.ports);
-    assert!(rig.ports.guest_link(&rig.workspace).is_none());
-    assert_eq!(
-        rig.ports
-            .guest_link_within(&rig.workspace, Duration::from_millis(50))
-            .await
-            .err(),
-        Some(NoLink::NotRunning)
-    );
-    // A new start takes reports again.
-    rig.started().await;
-    GuestWatcher::ports(&rig.ports, &rig.workspace, vec![3000]);
-    assert_eq!(rig.ports.view(&rig.workspace).unwrap().ports.len(), 1);
-}
-
-#[tokio::test]
-async fn an_agent_that_says_hello_during_the_boot_of_a_restart_is_linked() {
-    let mut rig = rig_without_agent("hello-during-boot", |ports| ports);
-    rig.started().await;
-    rig.ports.stopped(&rig.workspace).await;
-    // The next start: the agent's hello comes while the sandbox boots, before `started`.
-    rig.ports.booting(&rig.workspace);
-    rig.start_agent().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    rig.started().await;
-    let linked = rig
-        .ports
-        .guest_link_within(&rig.workspace, Duration::from_secs(5))
-        .await;
-    assert!(linked.is_ok(), "{:?}", linked.err());
-}
-
-#[tokio::test]
-async fn a_port_that_starts_listening_is_forwarded_on_its_own_and_closes_with_the_listener() {
-    let rig = rig_with("auto", opens_on_its_own).await;
-    rig.started().await;
-    // What listens at the first report was there already: it is listed, not forwarded.
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    assert!(!accepts(local(before)));
-    // A port that starts later is forwarded to the same number on this computer.
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port]);
-    let row = rig.row(port, |r| r.forwarded).await;
-    assert_eq!(row.host_port, Some(port));
-    assert!(!row.pinned);
-    assert!(accepts(local(port)));
-    // It closes with the listener.
-    rig.guest_listens(&[before]);
-    puddle_test_kit::eventually("the forward closes", Duration::from_secs(5), || {
-        if accepts(local(port)) {
-            Err("still open")
-        } else {
-            Ok(())
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_forward_the_user_stopped_is_not_opened_again_while_the_port_keeps_listening() {
-    let rig = rig_with("declined", opens_on_its_own).await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port]);
-    rig.row(port, |r| r.forwarded).await;
-    rig.ports.release(&rig.workspace, port).await.unwrap();
-    // Another report with the port still listening changes nothing.
-    let later = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port, later]);
-    rig.row(later, |r| r.listening).await;
-    // An absence window: nothing signals a forward that must not open, so wait past a few polls (20 ms).
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!accepts(local(port)));
-}
-
-fn opens_on_its_own(ports: Ports) -> Ports {
-    ports.with_auto_forward(Arc::new(AutoForward::Open))
-}
-
-/// The events that say a port began to listen, as guest port and the port of this computer it was
-/// forwarded to, if any.
-fn listening_notices(events: &[Event]) -> Vec<(u16, Option<u16>)> {
-    events
-        .iter()
-        .filter_map(|e| match e {
-            Event::WorkspacePortListening {
-                guest_port,
-                host_port,
-                ..
-            } => Some((*guest_port, *host_port)),
-            _ => None,
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn an_automatic_forward_tells_the_user_which_port_it_opened() {
-    let rig = rig_with("auto-notice", opens_on_its_own).await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    rig.events();
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port]);
-    rig.row(port, |r| r.forwarded).await;
-    assert_eq!(listening_notices(&rig.events()), [(port, Some(port))]);
-}
-
-#[tokio::test]
-async fn with_the_setting_off_a_new_port_gets_a_notice_and_no_forward() {
-    let rig = rig_with("offer", |p| {
-        p.with_auto_forward(Arc::new(AutoForward::Offer))
-    })
-    .await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    rig.events();
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port]);
-    rig.row(port, |r| r.listening).await;
-    let seen = Mutex::new(Vec::new());
-    puddle_test_kit::eventually("the notice", Duration::from_secs(5), || {
-        let mut seen = seen.lock().unwrap();
-        seen.extend(listening_notices(&rig.events()));
-        if *seen == [(port, None)] {
-            Ok(())
-        } else {
-            Err(format!("{seen:?}"))
-        }
-    })
-    .await;
-    assert!(!accepts(local(port)));
-    let view = rig.ports.view(&rig.workspace).unwrap();
-    assert!(!view.ports.iter().any(|r| r.forwarded));
-}
-
-#[tokio::test]
-async fn when_automatic_forwards_are_never_allowed_a_new_port_is_only_listed() {
-    let rig = rig_with("never", |p| {
-        p.with_auto_forward(Arc::new(AutoForward::Never))
-    })
-    .await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    rig.events();
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, port]);
-    rig.row(port, |r| r.listening).await;
-    // An absence window: nothing signals a forward or a notice that must not come.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!accepts(local(port)));
-    assert_eq!(listening_notices(&rig.events()), []);
-}
-
-#[tokio::test]
-async fn a_port_below_the_floor_is_listed_and_neither_forwarded_nor_announced() {
-    let rig = rig_with("floor", opens_on_its_own).await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    rig.events();
-    let low = AUTO_FORWARD_FLOOR - 1;
-    let port = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before, low, port]);
-    rig.row(port, |r| r.forwarded).await;
-    let row = rig.row(low, |r| r.listening).await;
-    assert!(!row.forwarded);
-    assert_eq!(listening_notices(&rig.events()), [(port, Some(port))]);
-}
-
-#[tokio::test]
-async fn automatic_forwards_stop_at_the_cap_and_the_rest_get_a_notice_without_a_forward() {
-    let rig = rig_with("cap", opens_on_its_own).await;
-    rig.started().await;
-    let before = puddle_test_kit::quiet_port();
-    rig.guest_listens(&[before]);
-    rig.row(before, |r| r.listening).await;
-    rig.events();
-    let mut all = vec![before];
-    for _ in 0..=AUTO_FORWARD_CAP {
-        all.push(puddle_test_kit::quiet_port());
-    }
-    rig.guest_listens(&all);
-    let seen = Mutex::new(Vec::new());
-    puddle_test_kit::eventually("a notice per port", Duration::from_secs(10), || {
-        let mut seen = seen.lock().unwrap();
-        seen.extend(listening_notices(&rig.events()));
-        if seen.len() == AUTO_FORWARD_CAP + 1 {
-            Ok(())
-        } else {
-            Err(seen.len())
-        }
-    })
-    .await;
-    let seen = seen.into_inner().unwrap();
-    assert_eq!(
-        seen.iter().filter(|(_, host)| host.is_some()).count(),
-        AUTO_FORWARD_CAP
-    );
-    assert_eq!(seen.iter().filter(|(_, host)| host.is_none()).count(), 1);
-    let view = rig.ports.view(&rig.workspace).unwrap();
-    assert_eq!(
-        view.ports.iter().filter(|r| r.forwarded).count(),
-        AUTO_FORWARD_CAP
-    );
-}
+#[path = "ports/agent_link.rs"]
+mod agent_link;
+#[path = "ports/automatic.rs"]
+mod automatic;

@@ -79,7 +79,7 @@ export class WorkspaceSshAgentStore {
         "/api/workspaces/{id}/ssh-agent/{host}",
         {
           params: { path: { id: this.#id, host } },
-          body: keys === null ? {} : { keys },
+          body: { keys },
         },
       );
       if (!data) {

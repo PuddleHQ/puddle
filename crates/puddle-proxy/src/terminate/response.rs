@@ -7,6 +7,7 @@
 //! so a `Location` for another host is the guest's to follow, and it goes through the proxy as a
 //! new `CONNECT`.
 
+use std::future::Future;
 use std::io;
 use std::time::Duration;
 
@@ -118,7 +119,7 @@ pub(crate) async fn write<W: AsyncWrite + Unpin>(
         Written::KeepOpen
     };
     let mut head = head_bytes(status, &parts.headers, framing, ending);
-    writer.write_all(&head).await?;
+    put(writer, &head, idle).await?;
     head.clear();
     let mut sent: u64 = 0;
     if framing != Framing::None {
@@ -143,13 +144,11 @@ pub(crate) async fn write<W: AsyncWrite + Unpin>(
                 ));
             }
             if framing == Framing::Chunked {
-                writer
-                    .write_all(format!("{:x}\r\n", data.len()).as_bytes())
-                    .await?;
-                writer.write_all(&data).await?;
-                writer.write_all(b"\r\n").await?;
+                put(writer, format!("{:x}\r\n", data.len()).as_bytes(), idle).await?;
+                put(writer, &data, idle).await?;
+                put(writer, b"\r\n", idle).await?;
             } else {
-                writer.write_all(&data).await?;
+                put(writer, &data, idle).await?;
             }
         }
         match framing {
@@ -158,12 +157,28 @@ pub(crate) async fn write<W: AsyncWrite + Unpin>(
                     "upstream sent less than its Content-Length",
                 ));
             }
-            Framing::Chunked => writer.write_all(b"0\r\n\r\n").await?,
+            Framing::Chunked => put(writer, b"0\r\n\r\n", idle).await?,
             Framing::None | Framing::Length(_) | Framing::UntilClose => {}
         }
     }
-    writer.flush().await?;
+    bounded(idle, writer.flush()).await?;
     Ok(ending)
+}
+
+/// Waits for `write` for at most `idle`: a guest that stopped reading must not hold the
+/// connection, the upstream and a slot for ever.
+async fn bounded<T>(idle: Duration, write: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    tokio::time::timeout(idle, write)
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "guest stopped reading"))?
+}
+
+async fn put<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    bytes: &[u8],
+    idle: Duration,
+) -> io::Result<()> {
+    bounded(idle, writer.write_all(bytes)).await
 }
 
 fn head_bytes(

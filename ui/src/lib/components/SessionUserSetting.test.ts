@@ -67,6 +67,18 @@ describe("the session user setting", () => {
     expect(workspaces.list[0]?.session_user).toBe("agent");
   });
 
+  it("drops the saved note and refusal when the workspace changes", async () => {
+    const a = workspace("a", { session_user: "root", status: "running" });
+    const b = workspace("b", { session_user: "root", status: "running" });
+    api.list = [a, b];
+    workspaces.list = [a, b];
+    const view = render(SessionUserSetting, { workspace: a });
+    await choose("agent");
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument();
+    await view.rerender({ workspace: b });
+    expect(screen.queryByText(/^Saved\./)).toBeNull();
+  });
+
   it("says a stopped workspace runs as the new user when it starts", async () => {
     mount();
     await choose("root");

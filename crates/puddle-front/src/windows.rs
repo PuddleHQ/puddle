@@ -28,15 +28,29 @@ impl Windows {
     /// Counts one more connection of `workspace` until the returned guard is dropped.
     #[must_use]
     pub fn open(&self, workspace: &WorkspaceId) -> Connected {
-        let sender = self.sender(workspace);
-        sender.send_modify(|n| *n += 1);
-        Connected { sender }
+        // Counted under the lock, so a guard dropping at the same time never removes the entry
+        // between the lookup and the count.
+        let sender = {
+            let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+            let sender = counts
+                .entry(workspace.clone())
+                .or_insert_with(|| watch::channel(0).0)
+                .clone();
+            sender.send_modify(|n| *n += 1);
+            sender
+        };
+        Connected {
+            sender,
+            workspace: workspace.clone(),
+            counts: Arc::clone(&self.counts),
+        }
     }
 
     /// How many connections `workspace` has now.
     #[must_use]
     pub fn connected(&self, workspace: &WorkspaceId) -> usize {
-        *self.sender(workspace).borrow()
+        let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        counts.get(workspace).map_or(0, |sender| *sender.borrow())
     }
 
     /// The count as it changes, for waiting until it is zero.
@@ -46,15 +60,23 @@ impl Windows {
     }
 }
 
-/// One open connection; the count drops when this does.
+/// One open connection; the count drops when this does, and a workspace left with no connection
+/// and no watcher drops its entry.
 #[derive(Debug)]
 pub struct Connected {
     sender: watch::Sender<usize>,
+    workspace: WorkspaceId,
+    counts: Arc<Mutex<HashMap<WorkspaceId, watch::Sender<usize>>>>,
 }
 
 impl Drop for Connected {
     fn drop(&mut self) {
+        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         self.sender.send_modify(|n| *n = n.saturating_sub(1));
+        // `self.sender` is one of the senders; a receiver or another connection's sender keeps it.
+        if *self.sender.borrow() == 0 && self.sender.receiver_count() == 0 {
+            counts.remove(&self.workspace);
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use puddle_types::{Host, PendingId, Program, RuleId, WorkspaceId};
+use puddle_types::{Host, PendingId, Program, RuleId, UserSetId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::rule::{Actor, Effect, Rule};
@@ -99,7 +99,7 @@ pub enum ScopeChoice {
     /// Every workspace.
     Global,
     /// An entry of the rule set the user made with this id: wherever the set is on (R-38).
-    Set(i64),
+    Set(UserSetId),
 }
 
 /// Rule pattern for a decision (R-15). Defaults to the row's exact host.

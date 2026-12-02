@@ -148,7 +148,7 @@ describe("saving", () => {
     });
     expect(await store.save({ layer: { memory: 1 } })).toEqual({
       ok: false,
-      message: "too small",
+      message: "Too small.",
     });
     api.refuse.set("PUT /api/settings", {
       status: 422,
@@ -255,12 +255,36 @@ describe("Microsoft's server", () => {
     });
     expect(await store.grantMicrosoft(false)).toEqual({
       ok: false,
+      message: "No.",
+    });
+    api.refuse.set("PUT /api/consents/{kind}", {
+      status: 422,
+      error: "invalid",
       message: "no",
+    });
+    expect(await store.withdrawMicrosoft()).toEqual({
+      ok: false,
+      message: "No.",
     });
     api.down = true;
     expect((await store.grantMicrosoft(false)).ok).toBe(false);
     api.down = false;
     expect(store.view?.vscode_server.server).toBeNull();
     expect(api.consent.state).toBe("not_asked");
+  });
+});
+
+describe("withdrawing Microsoft's terms", () => {
+  it("says so when the settings can't be read again, as the page would show the old server", async () => {
+    await store.load();
+    await store.grantMicrosoft(false);
+    api.refuse.set("GET /api/settings", {
+      status: 500,
+      error: "failed",
+      message: "boom",
+    });
+    const result = await store.withdrawMicrosoft();
+    expect(result.ok).toBe(false);
+    expect(store.view?.vscode_server.server).toBe("microsoft");
   });
 });

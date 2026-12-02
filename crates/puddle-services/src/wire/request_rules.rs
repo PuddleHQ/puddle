@@ -45,7 +45,7 @@ impl RequestRule {
     ) -> Self {
         let warning = overridden_warning(&rule, never);
         Self {
-            id: rule.id,
+            id: rule.id.get(),
             workspace: rule.workspace,
             host: rule.host.to_string(),
             methods: rule.methods.names().to_vec(),

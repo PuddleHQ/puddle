@@ -35,3 +35,9 @@ fn tails_keep_the_end() {
     assert_eq!(t.chars().count(), STDERR_TAIL);
     assert!(t.ends_with("end"));
 }
+
+#[test]
+fn hostile_tails_replace_control_characters() {
+    let t = tail("boom\x1b[2J\x07 bell\ndone");
+    assert_eq!(t, "boom?[2J? bell?done");
+}

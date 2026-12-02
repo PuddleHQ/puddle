@@ -133,3 +133,54 @@ fn a_crash_file_goes_to_the_fallback_when_the_folder_cannot_be_written() {
     let path = write_with_fallback(&blocker.join("data"), &fallback, &report("boom"), now).unwrap();
     assert!(path.starts_with(&fallback), "{}", path.display());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_start_up_error_is_not_written_through_a_folder_someone_else_planted_in_the_fallback_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("victim");
+    fs::create_dir(&target).unwrap();
+    let planted = dir.path().join("puddle-crash");
+    std::os::unix::fs::symlink(&target, &planted).unwrap();
+    let written = write_startup_error_or_fallback(None, &planted, "boom");
+    assert_eq!(written, None);
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+
+    // A folder that already exists is not trusted either, whoever owns it.
+    let precreated = dir.path().join("precreated");
+    fs::create_dir(&precreated).unwrap();
+    assert_eq!(
+        write_startup_error_or_fallback(None, &precreated, "boom"),
+        None
+    );
+    assert_eq!(fs::read_dir(&precreated).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_fallback_folder_is_new_and_for_this_user_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let first = fallback_dir();
+    let second = fallback_dir();
+    assert_ne!(first, second, "each use gets a folder of its own");
+    let dir = tempfile::tempdir().unwrap();
+    let fallback = dir.path().join("fallback");
+    let written = write_startup_error_or_fallback(None, &fallback, "boom").unwrap();
+    assert_eq!(written, fallback.join(STARTUP_ERROR_FILE));
+    let mode = fs::metadata(&fallback).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}
+
+#[test]
+fn the_panic_notice_names_the_crash_file_or_says_there_is_none() {
+    let with = panic_message(Some(Path::new("/data/crashes/crash-1.txt")));
+    assert!(
+        with.contains("Puddle crashed") && with.contains("/data/crashes/crash-1.txt"),
+        "{with}"
+    );
+    let without = panic_message(None);
+    assert!(
+        without.contains("Puddle crashed") && !without.contains("crash-"),
+        "{without}"
+    );
+}

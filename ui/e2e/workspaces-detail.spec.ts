@@ -51,11 +51,13 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted docs-site.")).toBeVisible();
     await expect(page).toHaveURL(/\/workspaces$/);
     await expect(page.getByRole("article")).toHaveCount(2);
-    expect(
-      (await workspaceList(request, backend)).some(
-        (w) => w.name === "docs-site",
-      ),
-    ).toBe(false);
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "docs-site",
+        ),
+      )
+      .toBe(false);
   });
 
   test("Cancel deletes nothing and returns to the button", async ({
@@ -72,7 +74,9 @@ test.describe("deleting", () => {
       .click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(button).toBeFocused();
-    expect((await workspaceList(request, backend)).length).toBe(3);
+    await expect
+      .poll(async () => (await workspaceList(request, backend)).length)
+      .toBe(3);
   });
 
   test("a clean workspace says so, and still asks", async ({
@@ -122,11 +126,13 @@ test.describe("deleting", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "data-tools" }),
     ).toBeVisible();
-    expect(
-      (await workspaceList(request, backend)).some(
-        (w) => w.name === "data-tools",
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "data-tools",
+        ),
+      )
+      .toBe(true);
   });
 
   test("deleted from elsewhere takes the open page back to the list", async ({

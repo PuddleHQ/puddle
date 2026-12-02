@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Switching a set, or one built-in entry, on or off.
 
-use puddle_types::{Event, PendingId, RuleSetId, WorkspaceId};
+use puddle_types::{Event, PendingId, RuleSetId, UserSetId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::index::{load_hidden, load_index, parse_rule_set};
@@ -20,7 +20,7 @@ use crate::users::UserId;
 /// into a set that is off there would not allow the request (R-38).
 pub(in crate::store) fn require_on(
     conn: &Connection,
-    id: i64,
+    id: UserSetId,
     workspace: &WorkspaceId,
 ) -> Result<(), StoreError> {
     let index = load_index(conn)?;

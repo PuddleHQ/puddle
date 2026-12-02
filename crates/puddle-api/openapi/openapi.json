@@ -18640,6 +18640,7 @@
               "host",
               "owner",
               "repo",
+              "shown",
               "access",
               "type"
             ],
@@ -18659,6 +18660,10 @@
               "repo": {
                 "type": "string",
                 "description": "`repo`, or `project/repo` on Azure DevOps."
+              },
+              "shown": {
+                "type": "string",
+                "description": "`repo` in the case the request spelled it, for the notice's text (`repo` is the\ntable's lower-case key)."
               },
               "type": {
                 "type": "string",

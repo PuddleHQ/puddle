@@ -220,9 +220,9 @@ async fn answer(
         let mut out = respond
             .send_response(response(status, &headers), false)
             .unwrap();
-        let cut = is_layer && registry.cut_count.load(Ordering::SeqCst) < registry.cuts;
+        // One atomic step, so two layer requests in flight cannot both take the last cut.
+        let cut = is_layer && registry.cut_count.fetch_add(1, Ordering::SeqCst) < registry.cuts;
         if cut {
-            registry.cut_count.fetch_add(1, Ordering::SeqCst);
             send_all(&mut out, body.slice(..registry.cut_after.min(body.len()))).await;
             // The client reads what was sent before the stream goes away.
             tokio::time::sleep(Duration::from_millis(300)).await;

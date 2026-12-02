@@ -336,7 +336,8 @@ the code behind one of them is verified by the pull request's required checks, n
 A pull request that puts back the old text of a commit already on develop, without saying so, fails
 `scripts/check.sh silent-revert` (CI, pull requests only): a rebuilt branch or a conflict resolved to the old side did
 this once and the installed-app walk stayed red for five days. A deliberate revert names the commit in the pull
-request (`Reverts #<number>` or the commit's 8-character SHA).
+request (`Reverts #<number>` or the commit's 8-character SHA). A `package-lock.json` or `Cargo.lock` whose
+change touches only version, resolved, integrity and checksum lines is a dependency bump and is skipped.
 
 ### Rules
 
@@ -852,6 +853,7 @@ workspace. `scripts/check-spdx.sh` enforces it. Details and third-party files:
   `ci.yml`, `ci/advisories-issue.sh rust`) opens or rewrites one issue titled "Dependency advisories: cargo deny check
   advisories fails" with the advisory IDs, crates and a link to the run, closes it on the first clean run, and fails visibly.
   `pre-push` skips `advisories`; `scripts/check.sh advisories` runs it by hand.
+  The gate checks `fuzz/Cargo.lock` too (fuzz/ is its own workspace, so the root run never sees it); both runs happen and either fails the gate. The nightly tracking issue lists the findings of both runs.
   The gate runs through `ci/deny-fresh.sh`, which runs `cargo deny fetch all` first: cargo-deny judges against the advisory
   database and registry index on disk, so an old copy lets a crate yanked since pass locally and fail in the nightly. The script
   prints the database's age when it is over a day (or missing), and a fetch that fails (offline) warns and judges on the old copy.

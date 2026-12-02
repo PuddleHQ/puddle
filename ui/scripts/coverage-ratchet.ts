@@ -108,7 +108,10 @@ function parseBaseline(text: string): Totals {
 }
 
 export function main(argv: string[]): number {
-  const get = (n: string) => argv[argv.indexOf(`--${n}`) + 1];
+  const get = (n: string) => {
+    const i = argv.indexOf(`--${n}`);
+    return i < 0 ? undefined : argv[i + 1];
+  };
   const summary = get("summary");
   const file = get("baseline");
   if (!summary || !file || !get("floor-lines") || !get("floor-regions")) {
@@ -126,6 +129,9 @@ export function main(argv: string[]): number {
     lines: Number(get("floor-lines")),
     regions: Number(get("floor-regions")),
   };
+  if (!Number.isFinite(floor.lines) || !Number.isFinite(floor.regions)) {
+    throw new Error("--floor-lines and --floor-regions need numbers");
+  }
   const v = judge(
     measured,
     baseline,

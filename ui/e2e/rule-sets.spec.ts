@@ -142,9 +142,9 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   await expect(page.getByRole("article", { name: "mise tools" })).toHaveCount(
     0,
   );
-  expect((await sets(request, backend)).map((s) => s.id)).not.toContain(
-    "builtin:mise-tools",
-  );
+  await expect
+    .poll(async () => (await sets(request, backend)).map((s) => s.id))
+    .not.toContain("builtin:mise-tools");
 });
 
 test("a set of your own: make it, then approve a request into it from the inbox", async ({

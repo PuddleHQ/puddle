@@ -180,21 +180,28 @@ impl Injecting {
 /// long time to answer and starting must not wait for it. Until it has, a proxy that asks for Basic
 /// is answered as if no sign-in were stored.
 pub(super) fn load_proxy_passwords(passwords: Arc<ProxyPasswords>, problems: Arc<Problems>) {
+    tokio::task::spawn_blocking(move || read_proxy_passwords(&passwords, &problems));
+}
+
+/// Reads the stored proxy sign-ins and raises or clears `proxy-sign-in-store` to match. Blocks
+/// on the credential store: the start runs it on a blocking thread and the first-run banner's
+/// Retry, which is one, runs it once the store answers.
+pub(crate) fn read_proxy_passwords(passwords: &ProxyPasswords, problems: &Problems) {
     const PROBLEM: &str = "proxy-sign-in-store";
-    tokio::task::spawn_blocking(move || match passwords.load() {
+    match passwords.load() {
         Ok(count) => {
             tracing::debug!(count, "proxy sign-ins loaded");
             problems.clear(PROBLEM);
-            crate::proxy_sign_ins::report_lost(&passwords, &problems);
+            crate::proxy_sign_ins::report_lost(passwords, problems);
         }
         Err(_) => problems.raise(Problem::new(
             PROBLEM,
             "Puddle could not read the company proxy sign-ins",
             "The operating system's credential store did not answer, so a proxy that asks for a \
-             user name and password is not signed in to. Unlock the credential store and restart \
-             Puddle.",
+             user name and password is not signed in to. Unlock the credential store and press \
+             Retry on its banner, or restart Puddle.",
         )),
-    });
+    }
 }
 
 /// What the way out is given besides the settings: the machinery for decrypted hosts and the stored

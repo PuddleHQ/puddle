@@ -176,7 +176,9 @@ test.describe("the list", () => {
     expect((b?.y ?? 0) - (a?.y ?? 0)).toBeCloseTo(36, 0);
     await first?.getByRole("button").click();
     const detail = page.locator("tbody tr.detail");
-    expect((await detail.boundingBox())?.height).toBeCloseTo(280, 0);
+    await expect
+      .poll(async () => (await detail.boundingBox())?.height)
+      .toBeCloseTo(280, 0);
   });
 
   test("a fresh install's log holds only what Puddle allowed by itself, and a filter with no match says so", async ({

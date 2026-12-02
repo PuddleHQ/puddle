@@ -84,6 +84,29 @@ const OUTSIDE_THE_SETS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Docker Hub redirects an image blob to one of these, whichever it serves that day (`CloudFront`
+/// until late 2026, then S3); a pull reaches either or both, so neither is required alone.
+const BLOB_CDNS: &[&str] = &[
+    "production.cloudfront.docker.com",
+    "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
+];
+
+/// Whether `reached` is `expected`, except that of the hosts in [`BLOB_CDNS`] that `expected` lists a
+/// run needs to reach only one.
+fn reached_what_it_may(reached: &BTreeSet<String>, expected: &BTreeSet<String>) -> bool {
+    let is_cdn = |h: &String| BLOB_CDNS.contains(&h.as_str());
+    let others = |set: &BTreeSet<String>| {
+        set.iter()
+            .filter(|h| !is_cdn(h))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+    };
+    let cdn_wanted = expected.iter().any(is_cdn);
+    reached.is_subset(expected)
+        && others(reached) == others(expected)
+        && (!cdn_wanted || reached.iter().any(is_cdn))
+}
+
 /// One tool of the radar: a name, a guest script run as the session user, and a time limit.
 struct Tool {
     name: &'static str,
@@ -278,9 +301,9 @@ impl Report {
                 self.open_rows
             ));
         }
-        if &self.by_rule != expected {
+        if !reached_what_it_may(&self.by_rule, expected) {
             why.push(format!(
-                "hosts outside the sets that it reached {:?}, expected {expected:?}",
+                "hosts outside the sets that it reached {:?}, expected {expected:?} (one of {BLOB_CDNS:?} is enough)",
                 self.by_rule
             ));
         }

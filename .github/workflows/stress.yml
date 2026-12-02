@@ -48,13 +48,14 @@ jobs:
       matrix:
         part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
     env:
+      STRESS_TIME_LIMIT_MIN: 150
       STRESS_PARTITION: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: job start
         run: echo "STRESS_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Rust toolchain
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-nextest@0.9.146
@@ -95,6 +96,7 @@ jobs:
         project: [chromium, webkit]
         shard: ["1/2", "2/2"]
     env:
+      STRESS_TIME_LIMIT_MIN: 150
       STRESS_PROJECTS: ${{ matrix.project }}
       STRESS_SHARD: ${{ matrix.shard }}
     steps:
@@ -155,6 +157,8 @@ jobs:
     name: stress (vitest)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      STRESS_TIME_LIMIT_MIN: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: job start

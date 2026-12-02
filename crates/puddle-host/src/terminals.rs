@@ -23,7 +23,7 @@ use puddle_types::WorkspaceId;
 use russh::client::{self, Handler};
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
 use russh::{ChannelMsg, Disconnect};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -367,6 +367,9 @@ async fn expect_success(channel: &mut Shell, what: &str) -> Result<(), Failure> 
     }
 }
 
+/// Input held back for the guest before the pump stops reading the page's keystrokes.
+const MAX_PENDING_INPUT: usize = 1 << 20;
+
 /// Moves bytes between the page and the shell until the session ends; returns how it ended.
 async fn pump<E: std::fmt::Display>(
     mut channel: Shell,
@@ -379,6 +382,10 @@ async fn pump<E: std::fmt::Display>(
     let mut window = Window::default();
     let mut backlog: Vec<u8> = Vec::new();
     let mut status: Option<u32> = None;
+    // Input waits here for the guest's window; the write is a selected future so that a guest
+    // that never reads cannot hold the end signal, the page leaving or the output.
+    let mut writer = channel.make_writer();
+    let mut pending: Vec<u8> = Vec::new();
     // Set when the shell's side closed; the output it left is still delivered first.
     let mut finished: Option<TerminalEnd> = None;
     let mut server_ended = false;
@@ -394,13 +401,16 @@ async fn pump<E: std::fmt::Display>(
                 let reason = (*ending.borrow()).unwrap_or(EndReason::Stopped);
                 return TerminalEnd::of(reason);
             }
-            input = from_page.recv() => match input {
+            () = to_page.closed() => return TerminalEnd::of(EndReason::Exited),
+            written = writer.write(&pending), if !pending.is_empty() => match written {
+                Ok(n) => { pending.drain(..n); }
+                // A closed channel is noticed on the read side, which ends the session.
+                Err(_) => pending.clear(),
+            },
+            input = from_page.recv(), if pending.len() < MAX_PENDING_INPUT => match input {
                 // The page's socket went away.
                 None => return TerminalEnd::of(EndReason::Exited),
-                Some(TerminalInput::Bytes(bytes)) => {
-                    // A closed channel is noticed on the read side, which ends the session.
-                    let _ = channel.data_bytes(bytes).await;
-                }
+                Some(TerminalInput::Bytes(bytes)) => pending.extend_from_slice(&bytes),
                 Some(TerminalInput::Resize(size)) => {
                     // a resize on a closing channel fails harmlessly; the loop sees the close next
                     let _ = channel
@@ -429,7 +439,8 @@ async fn pump<E: std::fmt::Display>(
                 }
                 Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
                 Some(ChannelMsg::ExitSignal { .. }) => status = status.or(Some(255)),
-                Some(ChannelMsg::Eof | ChannelMsg::Close) | None => finished = Some(end_of(status, gone)),
+                // EOF only ends the output: RFC 4254 lets the exit status follow it.
+                Some(ChannelMsg::Close) | None => finished = Some(end_of(status, gone)),
                 Some(_) => {}
             },
         }

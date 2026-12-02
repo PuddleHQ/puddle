@@ -38,6 +38,7 @@ const denied = (access: "push" | "pull") => ({
   host: "github.com",
   owner: "acme",
   repo: "billing",
+  shown: "billing",
   access,
 });
 

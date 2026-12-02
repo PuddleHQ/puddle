@@ -9,34 +9,11 @@ import { type Backend, expect, test } from "./fixture";
 import {
   expectNoAxeViolations,
   lengthenUserStrings,
+  routesFor,
   staysEmpty,
 } from "./support";
 
-const ROUTES = [
-  "/workspaces",
-  "/workspaces/web-shop",
-  "/workspaces/web-shop/settings",
-  "/workspaces/web-shop/network",
-  "/workspaces/web-shop/settings/ports",
-  "/workspaces/web-shop/git",
-  "/workspaces/web-shop/settings/environment",
-  "/workspaces/web-shop/settings/shell-init",
-  "/inbox",
-  "/rules",
-  "/activity",
-  "/identities",
-  "/identities/1",
-  "/settings",
-  "/settings/network-health",
-  "/settings/app-errors",
-  "/welcome",
-  "/welcome/check",
-  "/welcome/certificates",
-  "/welcome/connect",
-  "/welcome/interception",
-  "/welcome/look",
-  "/welcome/done",
-] as const;
+const ROUTES = routesFor("hardening");
 
 async function open(
   page: Page,
@@ -309,7 +286,9 @@ test.describe("reduced motion", () => {
     await backend.control.step({ do: "hold_workspaces" });
     await page.getByRole("button", { name: "Start docs-site" }).click();
     await expect(busyStatus(page)).toBeVisible();
-    expect((await moving(page)).join("\n")).toContain("spin");
+    await expect
+      .poll(async () => (await moving(page)).join("\n"))
+      .toContain("spin");
   });
 });
 
@@ -396,7 +375,9 @@ test.describe("an audit record type the app does not know", () => {
     await row.getByRole("button").click();
     await page.getByRole("button", { name: "Show raw record" }).click();
     const raw = page.locator("tbody tr.detail pre");
-    expect(JSON.parse((await raw.textContent()) ?? "{}")).toEqual(future);
+    await expect
+      .poll(async () => JSON.parse((await raw.textContent()) ?? "{}"))
+      .toEqual(future);
     await expectNoAxeViolations(page);
   });
 });

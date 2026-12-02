@@ -25,8 +25,13 @@ fn ambiguous(host: &str, method: &str, path: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{method} {path} on {host} is not ambiguous"))
 }
 
+/// `host/owner/repo` as the lists key it (lower-case).
+fn key(found: &GitPath) -> String {
+    format!("{}/{}/{}", found.host, found.owner, found.repo)
+}
+
 fn ref_of(host: &str, path: &str) -> String {
-    git(host, "GET", path, Some("service=git-upload-pack")).describe()
+    key(&git(host, "GET", path, Some("service=git-upload-pack")))
 }
 
 #[test]
@@ -70,7 +75,7 @@ fn nested_groups_are_part_of_the_repository_on_a_host_that_has_them() {
             "POST"
         };
         let found = git("gitlab.example", method, path, query);
-        assert_eq!(found.describe(), repo, "{path}");
+        assert_eq!(key(&found), repo, "{path}");
         assert_eq!(found.access, access, "{path}");
         assert_eq!(found.owner, repo.split('/').nth(1).unwrap());
     }
@@ -160,7 +165,7 @@ fn azure_devops_paths_in_every_shape() {
         ),
     ] {
         let found = git(host, "GET", path, Some("service=git-upload-pack"));
-        assert_eq!(found.describe(), repo, "{path}");
+        assert_eq!(key(&found), repo, "{path}");
         assert_eq!(found.credential_host, "dev.azure.com");
     }
     // The table spells a repository by its host, owner and `project/repo`.
@@ -217,7 +222,7 @@ fn an_azure_devops_ref_filter_segment_after_git_reads_as_the_same_repository() {
         for segment in ["", "_full/", "_optimized/", "_FULL/", "_Optimized/"] {
             let path = plain.replace("{}", segment);
             let found = git(host, "GET", &path, Some("service=git-upload-pack"));
-            assert_eq!(found.describe(), repo, "{path}");
+            assert_eq!(key(&found), repo, "{path}");
             assert_eq!(found.credential_host, "dev.azure.com", "{path}");
         }
     }
@@ -229,7 +234,7 @@ fn an_azure_devops_ref_filter_segment_after_git_reads_as_the_same_repository() {
         None,
     );
     assert_eq!(push.access, Access::Push);
-    assert_eq!(push.describe(), "dev.azure.com/org/proj/repo");
+    assert_eq!(key(&push), "dev.azure.com/org/proj/repo");
 }
 
 #[test]
@@ -256,7 +261,7 @@ fn an_azure_devops_ref_filter_segment_with_no_repository_after_it_names_none() {
         "/org/_full/_git/repo/info/refs",
         None,
     );
-    assert_eq!(found.describe(), "dev.azure.com/org/_full/repo");
+    assert_eq!(key(&found), "dev.azure.com/org/_full/repo");
 }
 
 #[test]
@@ -563,4 +568,35 @@ fn a_canonical_escape_for_a_byte_that_needs_one_is_read_into_the_table_spelling_
     let odd = git("github.com", "GET", "/acme/a%2Bb/info/refs", None);
     assert_eq!(odd.repo, "a+b");
     assert!(odd.repo_ref().is_none());
+}
+
+#[test]
+fn the_case_the_request_spelled_is_kept_for_messages_and_the_key_stays_lower_case() {
+    for (host, path, shown, key_of) in [
+        (
+            "github.com",
+            "/Acme/Hello-World.GIT/info/refs",
+            "Hello-World",
+            "hello-world",
+        ),
+        (
+            "dev.azure.com",
+            "/Org/My%20Proj/_git/The%20Repo/info/refs",
+            "My Proj/The Repo",
+            "my proj/the repo",
+        ),
+        (
+            "gitlab.example",
+            "/Group/Sub/Proj.git/info/refs",
+            "Sub/Proj",
+            "sub/proj",
+        ),
+    ] {
+        let found = git(host, "GET", path, Some("service=git-upload-pack"));
+        assert_eq!(
+            (found.shown.as_str(), found.repo.as_str()),
+            (shown, key_of),
+            "{path}"
+        );
+    }
 }

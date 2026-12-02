@@ -71,7 +71,7 @@ impl StaticPolicy {
     fn add(&self, host: &Host, allow: bool, pattern: PatternKind) -> RuleId {
         let mut state = self.state();
         state.next_id += 1;
-        let id = RuleId(state.next_id);
+        let id = RuleId::from_stored(state.next_id);
         state.rules.insert(host.clone(), (id, allow, pattern));
         for item in &mut state.pending {
             if item.host == *host {
@@ -175,7 +175,7 @@ impl Policy for StaticPolicy {
             return Ok(Decision::Pending(PendingOutcome::Repeat(item.id)));
         }
         state.next_id += 1;
-        let id = PendingId(state.next_id);
+        let id = PendingId::from_stored(state.next_id);
         state.pending.push(PendingItem {
             id,
             workspace: request.workspace.clone(),

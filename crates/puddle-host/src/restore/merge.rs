@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use puddle_fs::private;
-use puddle_store::RestoredDatabase;
+use puddle_store::{RestoredDatabase, UserId};
 use serde_json::{Map, Value};
 
 use super::{RestoreError, apply::ApplyMode};
@@ -272,10 +272,11 @@ fn with_owners(entries: Vec<Value>, owner: i64) -> Vec<Value> {
         .collect()
 }
 
-fn owner_of(entry: &Value, restored: &RestoredDatabase) -> i64 {
+fn owner_of(entry: &Value, restored: &RestoredDatabase) -> UserId {
     entry
         .get("owner")
         .and_then(Value::as_i64)
+        .map(UserId::from_stored)
         .and_then(|b| {
             restored
                 .user_map
@@ -295,7 +296,7 @@ fn restored_entries(book: &Map<String, Value>, restored: &RestoredDatabase) -> V
         .map(|mut entry| {
             if current && let Some(object) = entry.as_object_mut() {
                 let owner = owner_of(&Value::Object(object.clone()), restored);
-                object.insert("owner".into(), Value::from(owner));
+                object.insert("owner".into(), Value::from(owner.get()));
             }
             entry
         })
@@ -349,7 +350,7 @@ pub(super) fn book(
             workspaces = all;
             out.clone_from(ours);
             if mixed {
-                workspaces = with_owners(workspaces, restored.owner_id);
+                workspaces = with_owners(workspaces, restored.owner_id.get());
                 out.insert("version".into(), Value::from(BOOK_VERSION));
             }
         }

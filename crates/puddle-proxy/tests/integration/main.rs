@@ -8,5 +8,6 @@ mod pki;
 mod plain_keepalive;
 mod pull;
 mod route;
+mod rules_during_a_build;
 mod ssh;
 mod upstream;

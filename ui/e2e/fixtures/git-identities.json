@@ -219,6 +219,7 @@
           "host": "github.com",
           "owner": "acme",
           "repo": "billing",
+          "shown": "billing",
           "access": "pull"
         }
       }
@@ -232,6 +233,7 @@
           "host": "github.com",
           "owner": "acme",
           "repo": "billing",
+          "shown": "billing",
           "access": "push"
         }
       }

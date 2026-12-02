@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use puddle_store as store;
-use puddle_types::WorkspaceId;
+use puddle_types::{UserSetId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -183,7 +183,7 @@ impl PendingRequest {
             exact_only,
         } = row;
         Ok(Self {
-            id: id.0,
+            id: id.get(),
             workspace,
             host: host.to_string(),
             port,
@@ -193,7 +193,7 @@ impl PendingRequest {
             state: state.into(),
             decided_at,
             decided_by: decided_by.map(Actor::from_store).transpose()?,
-            rule_id: rule_id.map(|r| r.0),
+            rule_id: rule_id.map(puddle_types::RuleId::get),
             rule_set,
             program: program.map(|p| p.to_string()),
             blocked_by: None,
@@ -263,7 +263,7 @@ impl RuleScope {
         Ok(match scope {
             store::Scope::Global => Self::Global,
             store::Scope::Workspace(workspace) => Self::Workspace { workspace },
-            store::Scope::Set(set) => Self::Set { set },
+            store::Scope::Set(set) => Self::Set { set: set.get() },
             other => {
                 return Err(ApiError::internal(&format_args!(
                     "unmapped scope {other:?}"
@@ -278,7 +278,7 @@ impl From<RuleScope> for store::Scope {
         match scope {
             RuleScope::Global => Self::Global,
             RuleScope::Workspace { workspace } => Self::Workspace(workspace),
-            RuleScope::Set { set } => Self::Set(set),
+            RuleScope::Set { set } => Self::Set(UserSetId::from_stored(set)),
         }
     }
 }
@@ -343,7 +343,7 @@ impl Rule {
             precedence,
         } = rule;
         Ok(Self {
-            id: id.0,
+            id: id.get(),
             scope: RuleScope::from_store(scope)?,
             pattern_kind: match pattern.kind() {
                 puddle_types::PatternKind::Exact => PatternKind::Exact,
@@ -354,7 +354,7 @@ impl Rule {
             expires_at,
             created_at,
             created_by: Actor::from_store(created_by)?,
-            source_pending_id: source_pending_id.map(|p| p.0),
+            source_pending_id: source_pending_id.map(puddle_types::PendingId::get),
             enabled,
             precedence: precedence.get(),
         })
@@ -421,7 +421,9 @@ impl DecisionRequest {
         resolution.scope = match (scope, rule_set) {
             (ScopeChoice::Workspace, None) => store::ScopeChoice::Workspace,
             (ScopeChoice::Global, None) => store::ScopeChoice::Global,
-            (ScopeChoice::Workspace, Some(set)) => store::ScopeChoice::Set(set),
+            (ScopeChoice::Workspace, Some(set)) => {
+                store::ScopeChoice::Set(UserSetId::from_stored(set))
+            }
             (ScopeChoice::Global, Some(_)) => {
                 return Err(ApiError::invalid(
                     "rule_set: a rule set's entry applies wherever the set is on; leave scope out",
@@ -465,7 +467,10 @@ impl DecisionOutcome {
         Ok(Self {
             request: PendingRequest::from_store(row)?,
             rule: Rule::from_store(rule)?,
-            also_closed: also_closed.into_iter().map(|p| p.0).collect(),
+            also_closed: also_closed
+                .into_iter()
+                .map(puddle_types::PendingId::get)
+                .collect(),
         })
     }
 }

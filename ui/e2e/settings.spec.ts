@@ -263,7 +263,9 @@ test("the theme is kept by Puddle: it comes back after the page forgets everythi
   // The theme shows at once and is stored at once.
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await pressSave(page);
-  expect((await stored(request, backend)).ui["theme"]).toBe("dark");
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["theme"])
+    .toBe("dark");
 
   // A new launch has a new origin: nothing in the page's storage survives.
   await page.evaluate(() => localStorage.clear());
@@ -316,7 +318,9 @@ test("a change can be undone from the row", async ({
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(page.getByText("Undone.")).toBeVisible();
   await expect(page.getByLabel("Sound")).not.toBeChecked();
-  expect((await stored(request, backend)).ui["sound"]).toBe(false);
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["sound"])
+    .toBe(false);
 });
 
 test("the global mise switch is on, is kept after Save, and takes the tool switches off every workspace's Settings tab", async ({
@@ -345,7 +349,9 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
     return;
   }
   await expect(global).toBeChecked();
-  expect((await stored(request, backend)).tools.mise).toBeNull();
+  await expect
+    .poll(async () => (await stored(request, backend)).tools.mise)
+    .toBeNull();
 
   // On: the workspace tab has the two switches.
   await page.goto("/workspaces/web-shop/settings");
@@ -365,7 +371,9 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
   await expect(global).toBeChecked();
   await global.uncheck();
   await pressSave(page);
-  expect((await stored(request, backend)).tools.mise).toBe(false);
+  await expect
+    .poll(async () => (await stored(request, backend)).tools.mise)
+    .toBe(false);
   await page.reload();
   await expect(global).not.toBeChecked();
 
@@ -382,10 +390,11 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
   const view = await request.get("/api/settings/workspaces/web-shop", {
     headers: auth(backend),
   });
-  expect(
-    ((await view.json()) as { tools: unknown }).tools,
-    "the stored workspace switches stay",
-  ).toEqual({ mise: null, repo_code: false });
+  await expect
+    .poll(async () => ((await view.json()) as { tools: unknown }).tools, {
+      message: "the stored workspace switches stay",
+    })
+    .toEqual({ mise: null, repo_code: false });
 
   // Back on: the switches return as they were.
   await page.goto("/settings/workspaces");
@@ -438,9 +447,11 @@ test.describe("default CPUs", () => {
         .getByText("Applies when a workspace next starts."),
     ).toHaveCount(1);
     await pressSave(page);
-    expect((await stored(request, backend)).workspace_defaults["cpus"]).toBe(
-      next,
-    );
+    await expect
+      .poll(
+        async () => (await stored(request, backend)).workspace_defaults["cpus"],
+      )
+      .toBe(next);
     await page.reload();
     await expect(page.getByLabel("Default CPUs", { exact: true })).toHaveValue(
       String(next),
@@ -511,7 +522,9 @@ test("the disk warning threshold starts at 95, is saved with the other settings 
   await expect(page.getByRole("alert").filter({ hasText: /50/ })).toBeVisible();
   await field.fill("80");
   await saveField(page, "Warn when a disk is this full (%)");
-  expect((await stored(request, backend)).ui.disk_warning_percent).toBe(80);
+  await expect
+    .poll(async () => (await stored(request, backend)).ui.disk_warning_percent)
+    .toBe(80);
   await page.reload();
   await expect(field).toHaveValue("80");
 });
@@ -558,12 +571,16 @@ test("the start-at-sign-in switch is off at first, is saved and survives a reloa
   await expect(box).not.toBeChecked();
   await box.check();
   await pressSave(page);
-  expect((await stored(request, backend)).ui.start_at_login).toBe(true);
+  await expect
+    .poll(async () => (await stored(request, backend)).ui.start_at_login)
+    .toBe(true);
   await page.reload();
   await expect(box).toBeChecked();
   await box.uncheck();
   await pressSave(page);
-  expect((await stored(request, backend)).ui.start_at_login).toBe(false);
+  await expect
+    .poll(async () => (await stored(request, backend)).ui.start_at_login)
+    .toBe(false);
 });
 
 test("with the confirmation switched off, a decision for every workspace goes through at once", async ({
@@ -671,14 +688,24 @@ test("a reconnection grace outside the range is refused before anything is sent"
   await expect(
     page.getByRole("button", { name: "Save Reconnection grace (seconds)" }),
   ).toBeDisabled();
-  expect(
-    (await stored(request, backend)).workspace_defaults["reconnection_grace"],
-  ).toBeNull();
+  await expect
+    .poll(
+      async () =>
+        (await stored(request, backend)).workspace_defaults[
+          "reconnection_grace"
+        ],
+    )
+    .toBeNull();
   await grace.fill("900");
   await saveField(page, "Reconnection grace (seconds)");
-  expect(
-    (await stored(request, backend)).workspace_defaults["reconnection_grace"],
-  ).toBe(900);
+  await expect
+    .poll(
+      async () =>
+        (await stored(request, backend)).workspace_defaults[
+          "reconnection_grace"
+        ],
+    )
+    .toBe(900);
 });
 
 test.describe("Microsoft's VS Code server", () => {
@@ -704,8 +731,12 @@ test.describe("Microsoft's VS Code server", () => {
     await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
       "code_server",
     );
-    expect((await consent(request, backend)).state).toBe("not_asked");
-    expect((await stored(request, backend)).vscode_server.server).toBeNull();
+    await expect
+      .poll(async () => (await consent(request, backend)).state)
+      .toBe("not_asked");
+    await expect
+      .poll(async () => (await stored(request, backend)).vscode_server.server)
+      .toBeNull();
   });
 
   test("Escape closes the popup and gives focus back to the choice", async ({
@@ -722,7 +753,9 @@ test.describe("Microsoft's VS Code server", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(page.getByLabel("Server", { exact: true })).toBeFocused();
-    expect((await consent(request, backend)).state).toBe("not_asked");
+    await expect
+      .poll(async () => (await consent(request, backend)).state)
+      .toBe("not_asked");
   });
 
   test("accepting records the consent with the terms and switches the server", async ({
@@ -785,7 +818,11 @@ test.describe("Microsoft's VS Code server", () => {
       .click();
     await expect(dialog).toBeHidden();
     await expect(page.getByLabel("Send Microsoft telemetry")).toBeChecked();
-    expect((await stored(request, backend)).vscode_server.telemetry).toBe(true);
+    await expect
+      .poll(
+        async () => (await stored(request, backend)).vscode_server.telemetry,
+      )
+      .toBe(true);
   });
 
   test("the API itself refuses Microsoft's server without consent", async ({
@@ -872,13 +909,15 @@ test("the SSH agent pipe is checked before saving, stored trimmed and survives a
 
   await field.fill(String.raw`  \\.\pipe\pageant.alice  `);
   await saveField(page, "SSH agent pipe or socket");
-  expect((await stored(request, backend)).ui.ssh_agent_pipe).toBe(
-    String.raw`\\.\pipe\pageant.alice`,
-  );
+  await expect
+    .poll(async () => (await stored(request, backend)).ui.ssh_agent_pipe)
+    .toBe(String.raw`\\.\pipe\pageant.alice`);
   await page.reload();
   await expect(field).toHaveValue(String.raw`\\.\pipe\pageant.alice`);
 
   await field.fill("");
   await saveField(page, "SSH agent pipe or socket");
-  expect((await stored(request, backend)).ui.ssh_agent_pipe).toBeNull();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui.ssh_agent_pipe)
+    .toBeNull();
 });

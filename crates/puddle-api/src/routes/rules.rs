@@ -93,8 +93,12 @@ pub(crate) async fn update_rule(
     // The route's own check covered the rule as it is; the scope it moves to needs its own.
     let (action, resource) = authz::rule_scope(edit.scope.workspace());
     authz::check(&state, principal, action, resource).await?;
-    let rule =
-        blocking(move || Ok(state.store.update_rule(RuleId(id), &edit, Actor::Api)?)).await?;
+    let rule = blocking(move || {
+        Ok(state
+            .store
+            .update_rule(RuleId::from_stored(id), &edit, Actor::Api)?)
+    })
+    .await?;
     Ok(Json(Rule::from_store(rule)?))
 }
 
@@ -113,7 +117,12 @@ pub(crate) async fn delete_rule(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Rule>, ApiError> {
-    let rule = blocking(move || Ok(state.store.delete_rule(RuleId(id), Actor::Api)?)).await?;
+    let rule = blocking(move || {
+        Ok(state
+            .store
+            .delete_rule(RuleId::from_stored(id), Actor::Api)?)
+    })
+    .await?;
     Ok(Json(Rule::from_store(rule)?))
 }
 
@@ -135,7 +144,12 @@ pub(crate) async fn undo_decision(
 ) -> Result<Json<UndoOutcome>, ApiError> {
     let (rule, reopened) = {
         let state = state.clone();
-        blocking(move || Ok(state.store.undo_decision(RuleId(id), Actor::Api)?)).await?
+        blocking(move || {
+            Ok(state
+                .store
+                .undo_decision(RuleId::from_stored(id), Actor::Api)?)
+        })
+        .await?
     };
     Ok(Json(UndoOutcome {
         rule: Rule::from_store(rule)?,
@@ -164,7 +178,7 @@ pub(crate) async fn set_rule_expiry(
     let rule = blocking(move || {
         Ok(state
             .store
-            .set_rule_expiry(RuleId(id), body.expires_at, Actor::Api)?)
+            .set_rule_expiry(RuleId::from_stored(id), body.expires_at, Actor::Api)?)
     })
     .await?;
     Ok(Json(Rule::from_store(rule)?))
@@ -191,7 +205,7 @@ pub(crate) async fn set_rule_enabled(
     let rule = blocking(move || {
         Ok(state
             .store
-            .set_rule_enabled(RuleId(id), body.enabled, Actor::Api)?)
+            .set_rule_enabled(RuleId::from_stored(id), body.enabled, Actor::Api)?)
     })
     .await?;
     Ok(Json(Rule::from_store(rule)?))

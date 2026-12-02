@@ -4527,6 +4527,11 @@ export interface components {
             owner: string;
             /** @description `repo`, or `project/repo` on Azure DevOps. */
             repo: string;
+            /**
+             * @description `repo` in the case the request spelled it, for the notice's text (`repo` is the
+             *     table's lower-case key).
+             */
+            shown: string;
             /** @enum {string} */
             type: "git_access_denied";
             /** @description The workspace that tried. */

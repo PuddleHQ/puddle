@@ -504,3 +504,46 @@ async fn the_shell_is_asked_for_as_the_session_users_login_shell_in_its_home_dir
     type_line(&link, "command").await;
     bytes_until(&mut link, &format!("{LOGIN_SHELL}\r\n")).await;
 }
+
+#[tokio::test]
+async fn an_exit_status_that_follows_the_end_of_output_is_still_the_shells_status() {
+    let hub = Hub::default();
+    let mut link = session(&hub, "agent").await;
+    bytes_until(&mut link, pty::PROMPT).await;
+    type_line(&link, "late-exit 7").await;
+    let end = the_end(&mut link).await;
+    assert_eq!(end.reason, EndReason::Exited);
+    assert_eq!(end.status, Some(7));
+}
+
+#[tokio::test]
+async fn a_guest_that_stops_reading_input_does_not_hold_the_stop_or_the_page_leaving() {
+    let hub = Hub::default();
+    let mut link = session(&hub, "agent").await;
+    bytes_until(&mut link, pty::PROMPT).await;
+    type_line(&link, "stall").await;
+    // More than the SSH window the guest grants, written to a guest that reads no more.
+    for _ in 0..8 {
+        // The pump stops taking input at its cap, so a full channel is the point of the test.
+        let _ = link
+            .input
+            .try_send(TerminalInput::Bytes(vec![b'x'; 1 << 20]));
+    }
+    hub.end(&workspace(), EndReason::Stopped);
+    assert_eq!(
+        the_end(&mut link).await,
+        TerminalEnd::of(EndReason::Stopped)
+    );
+
+    let mut second = session(&hub, "agent").await;
+    bytes_until(&mut second, pty::PROMPT).await;
+    type_line(&second, "stall").await;
+    for _ in 0..8 {
+        let _ = second
+            .input
+            .try_send(TerminalInput::Bytes(vec![b'x'; 1 << 20]));
+    }
+    drop(second.input);
+    drop(second.output);
+    eventually_count(&hub, 0).await;
+}

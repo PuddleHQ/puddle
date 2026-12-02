@@ -29,7 +29,7 @@ use puddle_secrets::{Fetch, ReadLog, SecretCache, SecretStore, SourceSpec, Sourc
 use puddle_ssh_agent::filter::AllowedKeys;
 use puddle_store::{Store, WorkspaceGit};
 use puddle_types::{
-    CURATED_PASS_THROUGH, Event, EventSink, GuestEnv, Host, InterceptionMode, RuleId, WorkspaceId,
+    CURATED_PASS_THROUGH, Event, EventSink, GuestEnv, Host, InterceptionMode, WorkspaceId,
 };
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -702,7 +702,7 @@ impl Injection {
             .map_err(InjectionError::settings("the rules on method and path"))?;
         let rules = rows
             .into_iter()
-            .map(|row| RequestRule::for_pattern(RuleId(row.id), &row.host, row.methods, row.path))
+            .map(|row| RequestRule::for_pattern(row.id, &row.host, row.methods, row.path))
             .collect();
         Ok(RequestRules::new(rules))
     }

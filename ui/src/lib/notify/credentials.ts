@@ -36,6 +36,9 @@ export interface CredentialNoticeDeps {
 const signInKey = (source: string) => `sign-in:${source}`;
 const noIdentityKey = (e: GitNoIdentity) =>
   `git-no-identity:${e.workspace}:${e.host}`;
+/** The refused repository as the request spelled it (the row's own key is lower-case). */
+const shownName = (e: GitAccessDenied) =>
+  repoName({ host: e.host, owner: e.owner, repo: e.shown });
 const deniedKey = (e: GitAccessDenied) =>
   `git-denied:${e.workspace}:${e.access}:${e.host}/${e.owner}/${e.repo}`;
 
@@ -105,7 +108,7 @@ export class CredentialNotices {
   }
 
   #denied(event: GitAccessDenied, failure?: string): void {
-    const name = repoName(event);
+    const name = shownName(event);
     const refused = event.access === "push" ? "a push to" : "a fetch from";
     this.#notifier.notify({
       key: deniedKey(event),
@@ -113,7 +116,7 @@ export class CredentialNotices {
       title: `${workspaces.labelOf(event.workspace)}: ${refused} ${name} was refused.`,
       detail: `${failure ? `${failure} ` : ""}It is not in the workspace's allowed repositories for ${event.access}. Click the button to allow it, or open the workspace's Git tab > Repositories and tick ${event.access === "push" ? "Push" : "Pull"} for it.`,
       action: {
-        label: `Allow ${event.access} for ${event.repo}`,
+        label: `Allow ${event.access} for ${event.shown}`,
         run: () => this.#allow(event),
       },
       link: {
@@ -125,7 +128,7 @@ export class CredentialNotices {
 
   /** Lists the repository with the refused access on (and a row that exists keeps its other toggle). */
   async #allow(event: GitAccessDenied): Promise<void> {
-    const name = repoName(event);
+    const name = shownName(event);
     try {
       const path = { params: { path: { id: event.workspace } } };
       const { data: git } = await this.#api.GET(

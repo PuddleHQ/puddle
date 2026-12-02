@@ -17,7 +17,7 @@ use puddle_store::{
 };
 use puddle_types::{
     ConnectionDecision, ConnectionEvent, ConnectionLog, Decision, EgressRequest, Fill, Host,
-    PatternKind, PendingId, PendingOutcome, Rgb, RuleSetId, SuffixAllows, WorkspaceId,
+    PatternKind, PendingId, PendingOutcome, Rgb, RuleSetId, SuffixAllows, UserSetId, WorkspaceId,
 };
 use serde_json::Value;
 
@@ -79,7 +79,7 @@ fn audit_of(store: &Store, kind: &str) -> Vec<Value> {
         .collect()
 }
 
-fn user_set(store: &Store, name: &str) -> i64 {
+fn user_set(store: &Store, name: &str) -> UserSetId {
     match store
         .create_rule_set(OWNER, name, "", None, Actor::Ui)
         .unwrap()
@@ -123,7 +123,7 @@ fn r36_built_in_sets_are_listed_read_only_and_ship_off() {
     ));
     // A built-in set has no rule rows to delete or rename.
     assert!(matches!(
-        store.update_rule_set(OWNER, 1, "x", "", None, Actor::Ui),
+        store.update_rule_set(OWNER, UserSetId::from_stored(1), "x", "", None, Actor::Ui),
         Err(StoreError::UnknownRuleSet(_))
     ));
 }
@@ -227,7 +227,7 @@ fn r37_only_real_sets_switch_and_only_users_switch_them() {
         Err(StoreError::NotSwitchable)
     ));
     assert!(matches!(
-        store.switch_rule_set(OWNER, RuleSetId::User(42), None, Some(true), Actor::Ui),
+        store.switch_rule_set(OWNER, RuleSetId::User(UserSetId::from_stored(42)), None, Some(true), Actor::Ui),
         Err(StoreError::UnknownRuleSet(id)) if id == "user:42"
     ));
     assert!(matches!(
@@ -304,7 +304,7 @@ fn r38_sets_you_make_hold_rules_and_inbox_approvals() {
     ));
     assert_eq!(store.pending(in_c).unwrap().state, PendingState::Requested);
     // Nor into a set that doesn't exist.
-    into_set.scope = ScopeChoice::Set(999);
+    into_set.scope = ScopeChoice::Set(UserSetId::from_stored(999));
     assert!(matches!(
         store
             .as_user(puddle_store::UserId::OWNER)
@@ -314,7 +314,11 @@ fn r38_sets_you_make_hold_rules_and_inbox_approvals() {
     assert!(matches!(
         store
             .as_user(puddle_store::UserId::OWNER)
-            .add_rule(&new_rule(Scope::Set(999), "x.example", Effect::Allow)),
+            .add_rule(&new_rule(
+                Scope::Set(UserSetId::from_stored(999)),
+                "x.example",
+                Effect::Allow
+            )),
         Err(StoreError::UnknownRuleSet(_))
     ));
 }
@@ -391,7 +395,7 @@ fn r38_set_names_are_checked_renamed_and_deleting_a_set_deletes_its_entries() {
     let gone = audit_of(&store, "rule_deleted");
     assert_eq!(gone[0]["reason"], "set_deleted");
     assert_eq!(gone[0]["rule"]["scope"], "set");
-    assert_eq!(gone[0]["rule"]["set_id"], one);
+    assert_eq!(gone[0]["rule"]["set_id"], one.get());
     assert_eq!(
         audit_of(&store, "rule_set_created")[0]["rule_set"]["name"],
         "Work"
@@ -882,7 +886,10 @@ fn r40_system_managed_lists_every_host_with_its_reason_and_no_rule_rows() {
 
 #[test]
 fn set_ids_parse_only_in_their_written_form() {
-    assert_eq!(parse_rule_set("user:7"), Some(RuleSetId::User(7)));
+    assert_eq!(
+        parse_rule_set("user:7"),
+        Some(RuleSetId::User(UserSetId::from_stored(7)))
+    );
     assert_eq!(parse_rule_set("user:+7"), None);
     assert_eq!(parse_rule_set("user:"), None);
     assert_eq!(
@@ -1283,7 +1290,13 @@ fn r65_a_built_in_entry_switch_is_the_users_own_and_only_for_real_entries() {
         Err(StoreError::NotSwitchable)
     ));
     assert!(matches!(
-        store.switch_builtin_entry(OWNER, RuleSetId::User(1), "github.com", false, Actor::Ui),
+        store.switch_builtin_entry(
+            OWNER,
+            RuleSetId::User(UserSetId::from_stored(1)),
+            "github.com",
+            false,
+            Actor::Ui
+        ),
         Err(StoreError::UnknownRuleSet(_))
     ));
     assert!(matches!(
@@ -1321,7 +1334,7 @@ fn prec(value: u8) -> Precedence {
     Precedence::new(value).unwrap()
 }
 
-fn entry_precedences(store: &Store, set: i64) -> Vec<(String, u8)> {
+fn entry_precedences(store: &Store, set: UserSetId) -> Vec<(String, u8)> {
     store
         .rule_set(OWNER, RuleSetId::User(set))
         .unwrap()
@@ -1431,7 +1444,12 @@ fn r59_a_default_precedence_is_the_users_own_and_never_the_systems() {
         Err(StoreError::SystemActor)
     ));
     assert!(matches!(
-        store.set_rule_set_default_precedence(OWNER, 999, Some(prec(4)), Actor::Ui),
+        store.set_rule_set_default_precedence(
+            OWNER,
+            UserSetId::from_stored(999),
+            Some(prec(4)),
+            Actor::Ui
+        ),
         Err(StoreError::UnknownRuleSet(_))
     ));
     // Built-in entries sit at 0, below every rule of the user.

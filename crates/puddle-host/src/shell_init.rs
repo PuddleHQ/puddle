@@ -299,10 +299,10 @@ pub(crate) fn timed_out_message() -> String {
 
 /// The login-shell files a restart found replaced, from the hook's report: only the one that
 /// loads the shell init counts.
-pub(crate) fn loader_replaced(replaced: &[&str]) -> bool {
+pub(crate) fn loader_replaced(replaced: &[impl AsRef<str>]) -> bool {
     replaced
         .iter()
-        .copied()
+        .map(AsRef::as_ref)
         .collect::<BTreeSet<_>>()
         .contains(LOADER_GUEST)
 }

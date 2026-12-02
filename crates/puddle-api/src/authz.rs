@@ -23,7 +23,7 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use puddle_store::{DeviceId, Role, Store, StoreError, UserId, WorkspaceOwners};
-use puddle_types::{PendingId, RuleId, WorkspaceId};
+use puddle_types::{PendingId, RequestRuleId, RuleId, WorkspaceId};
 
 use crate::routes::AppState;
 use puddle_services::error::{ApiError, ErrorCode, blocking};
@@ -195,7 +195,7 @@ pub(crate) enum ResourceRef {
     Workspace(WorkspaceId),
     Pending(PendingId),
     Rule(RuleId),
-    RequestRule(i64),
+    RequestRule(RequestRuleId),
 }
 
 /// Why a check failed.
@@ -277,7 +277,7 @@ impl Isolation {
             ),
             ResourceRef::RequestRule(id) => (
                 self.store.request_rule_owner(*id)?,
-                ApiError::from(StoreError::UnknownRequestRule(*id)),
+                ApiError::from(StoreError::UnknownRequestRule(id.get())),
             ),
         }))
     }
@@ -575,9 +575,9 @@ fn resource(target: Target, params: &RawPathParams) -> Option<ResourceRef> {
         Target::Install => ResourceRef::Install,
         Target::Own => ResourceRef::Own,
         Target::Workspace(name) => ResourceRef::Workspace(WorkspaceId::new(param(name)?).ok()?),
-        Target::Pending => ResourceRef::Pending(PendingId(id()?)),
-        Target::Rule => ResourceRef::Rule(RuleId(id()?)),
-        Target::RequestRule => ResourceRef::RequestRule(id()?),
+        Target::Pending => ResourceRef::Pending(PendingId::from_stored(id()?)),
+        Target::Rule => ResourceRef::Rule(RuleId::from_stored(id()?)),
+        Target::RequestRule => ResourceRef::RequestRule(RequestRuleId::from_stored(id()?)),
     })
 }
 

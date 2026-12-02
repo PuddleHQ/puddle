@@ -59,9 +59,18 @@ pub struct ContractEnv<R: Runtime> {
     pub prefix: String,
     /// A host directory for files the cases mount into guests (created if missing).
     pub host_dir: PathBuf,
+    /// TCP endpoints (`host:port`) the host must connect to before the hostile-guest network
+    /// cases run. They show a guest reaches nothing, which an offline host also shows, so a
+    /// runtime run for real (a VM lane) lists the public addresses the probes aim at
+    /// ([`ContractEnv::PROBE_TARGETS`]) and an offline host fails the case. Empty (what
+    /// [`ContractEnv::new`] gives) checks nothing: the fake has no network to reach.
+    pub host_reach_targets: Vec<String>,
 }
 
 impl<R: Runtime> ContractEnv<R> {
+    /// The public addresses the network probes aim at, as TCP endpoints the host can try.
+    pub const PROBE_TARGETS: [&'static str; 2] = ["140.82.121.4:443", "1.1.1.1:443"];
+
     /// An environment with a fresh [`unique_prefix`] and a host directory under the system temp
     /// dir.
     #[must_use]
@@ -77,6 +86,7 @@ impl<R: Runtime> ContractEnv<R> {
             image,
             prefix,
             host_dir,
+            host_reach_targets: Vec::new(),
         }
     }
 }
@@ -198,9 +208,15 @@ impl<R: Runtime> Case<'_, R> {
                 let Some(name) = info.sandbox_name() else {
                     continue;
                 };
-                if let Ok(handle) = rt.get(&name).await {
+                // `get` only opens a running sandbox: a Starting or Paused one, or one whose
+                // stop failed, is ended by name, or the remove below refuses it and it leaks.
+                let stopped = match rt.get(&name).await {
+                    Ok(handle) => handle.stop().await.is_ok(),
+                    Err(_) => false,
+                };
+                if !stopped {
                     // Ignored: cleanup is best effort and the remove below reports nothing.
-                    let _ = handle.stop().await;
+                    let _ = rt.kill(&name).await;
                 }
                 let _ = rt.remove(&name).await;
             }
@@ -231,6 +247,19 @@ impl<R: Runtime> Case<'_, R> {
             }
         }
     }
+}
+
+/// Connects to each of `targets` over TCP from the host, waiting 5 s for each.
+async fn host_reaches<T: AsRef<str>>(targets: &[T]) -> Result<(), String> {
+    for target in targets {
+        let target = target.as_ref();
+        let connect = tokio::net::TcpStream::connect(target);
+        tokio::time::timeout(Duration::from_secs(5), connect)
+            .await
+            .map_err(|_| format!("positive control: no answer from {target} in 5 s"))?
+            .map_err(|e| format!("positive control: the host cannot reach {target}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// A failed case.
@@ -544,9 +573,11 @@ macro_rules! contract_tests {
             exec_as_an_unknown_user_is_refused,
             signal_killed_exec_is_a_failure,
             exec_timeout_is_enforced,
+            exec_output_is_capped,
             exec_needs_a_running_sandbox,
             create_env_reaches_exec,
             stdin_reaches_exec,
+            restarting_a_sandbox_with_a_checkout_is_refused,
             file_mount_is_read_only,
             dir_mount_is_read_only,
             root_disk_survives_restart_not_remove,

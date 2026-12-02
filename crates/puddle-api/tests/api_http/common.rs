@@ -20,7 +20,7 @@ use puddle_services::{
     terminals::FakeTerminals,
 };
 use puddle_store::{Limits, ManualClock, Store};
-use puddle_types::{EgressRequest, Host, PendingId, SuffixAllows, WorkspaceId};
+use puddle_types::{EgressRequest, Host, SuffixAllows, WorkspaceId};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -360,10 +360,7 @@ impl Api {
             )
             .unwrap();
         match decision {
-            puddle_types::Decision::Pending(outcome) => {
-                let PendingId(id) = outcome.pending_id().unwrap();
-                id
-            }
+            puddle_types::Decision::Pending(outcome) => outcome.pending_id().unwrap().get(),
             other => panic!("expected a pending decision, got {other:?}"),
         }
     }

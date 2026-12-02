@@ -172,24 +172,23 @@ async fn hostile_hg47_a_push_to_an_unlisted_repository_is_denied_in_every_spelli
     let mut guest = t.git.rig.guest();
     let mut ssh = t.client(&mut guest, "bound.test:22").await;
     login(&mut ssh).await;
-    for spelling in [
-        "acme/other",
-        "acme/other.git",
-        "/acme/other.git",
-        "/acme/other",
-        "ACME/OTHER.git",
-        "Acme/Other",
-        "acme/OTHER",
+    // The notice names the repository in the case the request spelled it (owner in lower case, `.git` dropped).
+    for (spelling, shown) in [
+        ("acme/other", "other"),
+        ("acme/other.git", "other"),
+        ("/acme/other.git", "other"),
+        ("/acme/other", "other"),
+        ("ACME/OTHER.git", "OTHER"),
+        ("Acme/Other", "Other"),
+        ("acme/OTHER", "OTHER"),
     ] {
         let command = format!("git-receive-pack '{spelling}'");
         let ran = exec(&ssh, &[], &command, b"0000").await;
         assert_eq!(ran.exit, Some(1), "{command}: {ran:?}");
-        assert!(
-            ran.err.starts_with(
-                "puddle: Blocked this push: bound.test/acme/other is not in this workspace's allowed repositories for push"
-            ),
-            "{command}: {ran:?}"
+        let expected = format!(
+            "puddle: Blocked this push: bound.test/acme/{shown} is not in this workspace's allowed repositories for push"
         );
+        assert!(ran.err.starts_with(&expected), "{command}: {ran:?}");
         assert_eq!(ran.out, "", "{command}");
     }
     assert_eq!(t.upstream.calls().len(), 0, "no receive-pack went upstream");
@@ -840,6 +839,12 @@ const KEPT_PER_COMMAND: isize = 4_300;
 async fn hostile_hg59_commands_on_one_connection_leave_nothing_of_their_own_behind() {
     use crate::zeroing_alloc::live_bytes;
     const COMMANDS: isize = 5_000;
+    // Another test of this binary (`capture_logs`) installs a global subscriber that appends every
+    // log line to a buffer for the rest of the process: about 7 KB a command here, which this test
+    // would count as the connection's. The test body runs on this thread, so a subscriber set for
+    // the thread keeps the lines out of that buffer and the count the connection's own.
+    let _no_log_capture =
+        tracing::subscriber::set_default(tracing::subscriber::NoSubscriber::default());
     let t = SshRig::new().await;
     let mut guest = t.git.rig.guest();
     let mut ssh = t.client(&mut guest, "bound.test:22").await;

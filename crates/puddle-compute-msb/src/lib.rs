@@ -31,11 +31,13 @@
 //! step with [`spec::builder`].
 #![forbid(unsafe_code)]
 
+mod boot;
 mod checkout;
 mod config;
 pub mod error;
 mod grow_orphans;
 mod image;
+mod locks;
 mod logs;
 mod root_disk;
 mod runtime;

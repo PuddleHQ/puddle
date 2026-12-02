@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BlockReason, CompanySignal, Decision, EgressRequest, FailedRequestCode, Host, LimitCode,
-    PassThroughCode, PendingId, ReasonCode, RuleId, RuleSetId, WorkspaceId,
+    PassThroughCode, PendingId, ReasonCode, RequestRuleId, RuleId, RuleSetId, WorkspaceId,
 };
 
 /// How the proxy handled a connection (R-24).
@@ -421,7 +421,7 @@ pub struct ConnectionEvent {
     /// The rule on method and path that refused a request of the connection, or for a tunnel
     /// refused because its host has such rules the lowest-numbered of them (R-24, R-49, R-54).
     /// Its own numbering, apart from [`Self::rule_id`].
-    pub request_rule: Option<RuleId>,
+    pub request_rule: Option<RequestRuleId>,
     /// The pending row, when pending.
     pub pending_id: Option<PendingId>,
     /// The credential binding used, by id only. Never the credential.
@@ -540,11 +540,11 @@ impl ConnectionEvent {
     /// );
     /// let event = ConnectionEvent::decided(
     ///     &request,
-    ///     &Decision::Pending(PendingOutcome::New(PendingId(7))),
+    ///     &Decision::Pending(PendingOutcome::New(PendingId::from_stored(7))),
     /// );
     /// assert_eq!(event.decision, ConnectionDecision::Pending);
     /// assert_eq!(event.reason, ConnectionReason::NoRule);
-    /// assert_eq!(event.pending_id, Some(PendingId(7)));
+    /// assert_eq!(event.pending_id, Some(PendingId::from_stored(7)));
     /// ```
     #[must_use]
     pub fn decided(request: &EgressRequest, decision: &Decision) -> Self {

@@ -30,6 +30,7 @@ const denied = (access: "push" | "pull") =>
     host: "github.com",
     owner: "acme",
     repo: "billing",
+    shown: "billing",
     access,
   }) as const;
 const only = () => {
@@ -191,6 +192,15 @@ describe("a push or fetch the table refused", () => {
     expect(only().title).toBe(
       "web: a fetch from github.com/acme/billing was refused.",
     );
+  });
+
+  it("keeps the case the request spelled in the title and the button", () => {
+    notices.handle({ ...denied("push"), shown: "Billing" });
+    const notice = only();
+    expect(notice.title).toBe(
+      "web: a push to github.com/acme/Billing was refused.",
+    );
+    expect(notice.action?.label).toBe("Allow push for Billing");
   });
 
   it("says in plain words what to do, with the one term the Git tab uses", () => {

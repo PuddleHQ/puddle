@@ -27,7 +27,7 @@ fn event() -> ConnectionEvent {
     let mut event =
         ConnectionEvent::new(&request, ConnectionDecision::Allow, ConnectionReason::Rule);
     event.resolved_ip = Some("93.184.216.34".parse().unwrap());
-    event.rule_id = Some(RuleId(4));
+    event.rule_id = Some(RuleId::from_stored(4));
     event.binding_id = Some("github".into());
     event.injected = true;
     event.http = Some(HttpRequestLine::new("GET", "/v1/items?id=1"));

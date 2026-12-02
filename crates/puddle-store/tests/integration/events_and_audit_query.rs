@@ -148,7 +148,7 @@ fn a_new_request_opens_a_pending_row_and_appends_to_the_audit() {
             request.workspace.as_str(),
             request.host.as_str()
         ),
-        (id.0, "a", "api.example.co.uk")
+        (id.get(), "a", "api.example.co.uk")
     );
     assert_eq!(request.registrable_domain, "example.co.uk");
     assert_eq!(
@@ -175,7 +175,7 @@ fn a_repeat_updates_the_row_and_writes_no_audit_record() {
         sink.take(),
         [Event::PendingUpdated {
             workspace: sb("a"),
-            id: id.0,
+            id: id.get(),
             attempts: 2,
             last_seen: T0 + 5000,
         }]
@@ -210,12 +210,12 @@ fn approving_closes_the_row_and_reports_the_rule_and_every_other_row_it_decides(
             _ => None,
         })
         .collect();
-    let rule = Some(decided.rule.id.0);
+    let rule = Some(decided.rule.id.get());
     assert_eq!(
         closed,
         [
-            ("a".to_owned(), first.0, PendingEnd::Allowed, rule),
-            ("a".to_owned(), second.0, PendingEnd::Allowed, rule),
+            ("a".to_owned(), first.get(), PendingEnd::Allowed, rule),
+            ("a".to_owned(), second.get(), PendingEnd::Allowed, rule),
         ],
         "the other workspace's row ({other:?}) is not covered by a workspace rule"
     );
@@ -270,9 +270,9 @@ fn rule_changes_emit_rules_changed_and_a_rule_that_decides_open_rows_closes_them
     let events = sink.take();
     assert!(events.contains(&Event::PendingClosed {
         workspace: sb("a"),
-        id: id.0,
+        id: id.get(),
         state: PendingEnd::Denied,
-        rule_id: Some(rule.id.0),
+        rule_id: Some(rule.id.get()),
     }));
     assert_eq!(kinds(&events).last(), Some(&"audit_appended"));
     assert!(events.contains(&Event::RulesChanged {}));
@@ -313,7 +313,7 @@ fn a_change_that_fails_emits_nothing() {
         .resolve_pending(id, &Resolution::allow(), Actor::Cli)
         .unwrap_err();
     store
-        .delete_rule(puddle_types::RuleId(999), Actor::Cli)
+        .delete_rule(puddle_types::RuleId::from_stored(999), Actor::Cli)
         .unwrap_err();
     assert_eq!(sink.take(), []);
 }
@@ -327,7 +327,7 @@ fn deleted_workspaces_close_their_rows_as_expired() {
     let events = sink.take();
     assert!(events.contains(&Event::PendingClosed {
         workspace: sb("b"),
-        id: gone.0,
+        id: gone.get(),
         state: PendingEnd::Expired,
         rule_id: None,
     }));

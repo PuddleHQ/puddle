@@ -28,6 +28,7 @@ test("an uncaught error reaches the server scrubbed and Settings lists it", asyn
       throw new TypeError(`token ${secret} was refused`);
     }, 0);
   }, SECRET);
+  // eslint-disable-next-line no-restricted-syntax -- the await is one request promise, not a page read, so a poll has nothing to retry
   expect((await reported).status()).toBe(204);
 
   await page

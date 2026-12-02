@@ -11,6 +11,7 @@ use puddle_compute::{ComputeError, ExecOutput, ExecRequest, Sandbox, SshStream};
 use puddle_types::{SandboxName, WorkspaceStatus};
 use tokio::sync::OnceCell;
 
+use crate::boot::BootId;
 use crate::error::{map, runtime};
 use crate::runtime::{MsbRuntime, status};
 
@@ -20,9 +21,10 @@ pub(crate) const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Slack on top of an exec's own timeout before the adapter gives up waiting for the SDK.
 const EXEC_GRACE: Duration = Duration::from_secs(30);
 
-/// Which boot a handle belongs to: the VM process id msb recorded for it.
-pub(crate) fn boot_id(record: &SandboxHandle) -> Option<i32> {
-    record.local().and_then(|l| l.pid)
+/// How long an exec may take before the adapter gives up on the SDK's own timeout. `timeout` is a
+/// public field of the request, so the sum saturates instead of panicking.
+fn exec_deadline(timeout: Duration) -> Duration {
+    timeout.saturating_add(EXEC_GRACE)
 }
 
 /// A handle to one msb sandbox. Handles from [`puddle_compute::Runtime::create`] and
@@ -33,7 +35,7 @@ pub struct MsbSandbox {
     runtime: MsbRuntime,
     name: SandboxName,
     sdk: SdkSandbox,
-    boot: Option<i32>,
+    boot: Option<BootId>,
     /// Set when a stop ended the VM by force.
     forced: AtomicBool,
     /// The SSH server every connection of this boot is served with, set up by the first one:
@@ -91,7 +93,7 @@ impl MsbSandbox {
         runtime: MsbRuntime,
         name: SandboxName,
         sdk: SdkSandbox,
-        boot: Option<i32>,
+        boot: Option<BootId>,
     ) -> Self {
         Self {
             runtime,
@@ -120,7 +122,7 @@ impl MsbSandbox {
                 status: current,
             });
         }
-        if boot_id(&record) != self.boot {
+        if self.runtime.boot_id(&record).await? != self.boot {
             return Err(ComputeError::StaleHandle {
                 sandbox: self.name.to_string(),
             });
@@ -169,7 +171,7 @@ impl Sandbox for MsbSandbox {
             if status(record.status_snapshot()).is_down() {
                 return Ok(());
             }
-            if boot_id(&record) != self.boot {
+            if self.runtime.boot_id(&record).await? != self.boot {
                 return Err(ComputeError::StaleHandle {
                     sandbox: self.name.to_string(),
                 });
@@ -238,7 +240,7 @@ impl Sandbox for MsbSandbox {
                 timeout,
             };
             let Ok(result) =
-                tokio::time::timeout(timeout + EXEC_GRACE, self.runtime.sdk(call)).await
+                tokio::time::timeout(exec_deadline(timeout), self.runtime.sdk(call)).await
             else {
                 return Err(timed_out());
             };

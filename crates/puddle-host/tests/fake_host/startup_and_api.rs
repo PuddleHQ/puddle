@@ -296,6 +296,18 @@ async fn the_daemon_serves_the_api_the_ui_and_the_event_stream() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_clean_shutdown_deletes_the_connection_file() {
+    let rig = Rig::new();
+    let host = rig.start().await;
+    let file = rig.dir.path().join("data").join("api.json");
+    assert!(file.exists(), "the file is there while the host runs");
+    host.shutdown().await;
+    assert!(!file.exists(), "a stopped host leaves no token file");
+    // A second shutdown has nothing to delete and is not an error.
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_apis_address_is_registered_so_no_guest_can_ask_the_proxy_for_it() {
     let rig = Rig::new();
     let host = rig.start().await;

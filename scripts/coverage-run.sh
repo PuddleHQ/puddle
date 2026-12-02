@@ -9,7 +9,8 @@
 # A dropped file is renamed to `<name>.profraw.dropped` (kept as evidence, no longer merged) and named in a
 # warning line (a GitHub annotation in CI), so a loss is never silent. When no readable file is left the report
 # fails, and so does the ratchet and diff-coverage gate when the counters really went missing.
-# usage: coverage-run.sh <cargo> <nextest args...>      Exit status: the test run's, else 0.
+# usage: coverage-run.sh <cargo> <nextest args...>      Exit status: the test run's, else 0 (profile files are
+# checked after a failed run too).
 set -u
 
 [ "$#" -gt 1 ] || {
@@ -37,7 +38,10 @@ else
     "$(dirname "$0")/dead-resolver.sh" "$cargo" llvm-cov nextest --no-report "$@"
 fi
 rc=$?
-[ "$rc" = 0 ] || exit "$rc"
+# A failed test run still gets its profile files checked below, so check.sh can report coverage and the
+# full-coverage verdict of a red run (lines that landed uncovered during a red period); the exit status stays the
+# tests'. A build failure leaves nothing to report: the missing tool or directory then exits with the tests' status.
+fail_or() { [ "$rc" = 0 ] && exit "$1"; exit "$rc"; }
 
 # llvm-profdata of the same LLVM as the instrumented code first: another version rejects its profile format.
 profdata=${LLVM_PROFDATA:-}
@@ -45,7 +49,7 @@ profdata=${LLVM_PROFDATA:-}
 [ -n "$profdata" ] || profdata=$(command -v llvm-profdata || true)
 [ -n "$profdata" ] || {
     echo "coverage-run: llvm-profdata not found (rustup component add llvm-tools-preview)" >&2
-    exit 2
+    fail_or 2
 }
 
 # The profile files are in the target directory cargo-llvm-cov reports, or in its `llvm-cov-target` subdirectory
@@ -53,10 +57,10 @@ profdata=${LLVM_PROFDATA:-}
 dir=$("$cargo" llvm-cov show-env --sh | sed -n "s/^export CARGO_LLVM_COV_TARGET_DIR=//p" | tr -d "'\"")
 [ -d "$dir" ] || {
     echo "coverage-run: the profile directory '$dir' does not exist" >&2
-    exit 2
+    fail_or 2
 }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/coverage-run.XXXXXX") || exit 2
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/coverage-run.XXXXXX") || fail_or 2
 trap 'rm -rf "$tmp"' EXIT
 
 # `llvm-profdata show` reads a whole file and fails on a bad one (`error: <file>: <reason>`); eight at a time,
@@ -78,4 +82,4 @@ sort -u "$tmp/bad" | while IFS="$(printf '\t')" read -r file reason; do
     echo "warning: $msg" >&2
     [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning title=coverage profile dropped::$msg"
 done
-exit 0
+exit "$rc"

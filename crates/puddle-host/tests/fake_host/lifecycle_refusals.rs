@@ -90,7 +90,7 @@ async fn a_dirty_workspace_is_deleted_only_with_the_fingerprint_the_user_saw() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_running_workspace_cannot_be_deleted_and_busy_ones_refuse_a_second_operation() {
+async fn a_running_workspace_cannot_be_deleted_started_again_or_created_twice() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);
@@ -146,4 +146,60 @@ async fn a_failed_boot_leaves_no_sandbox_for_the_shutdown_to_stop() {
 
     let down = host.shutdown().await;
     assert!(down.sandboxes.sandboxes.is_empty(), "{down:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_delete_check_of_one_workspace_does_not_see_the_unsaved_work_of_another() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    create(&api, &mut events, "beta").await;
+    stop_and_wait(&api, &mut events, "acme").await;
+    stop_and_wait(&api, &mut events, "beta").await;
+
+    rig.guest
+        .dirty_workspaces
+        .lock()
+        .unwrap()
+        .push("acme".to_owned());
+    let acme = api.get("/api/workspaces/acme/delete-check").await.json();
+    assert_eq!(acme["clean"], false, "{acme}");
+    let beta = api.get("/api/workspaces/beta/delete-check").await.json();
+    assert_eq!(beta["clean"], true, "{beta}");
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_that_is_still_being_created_refuses_stop_delete_and_start() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    let held = rig.guest.hold_next(&["boot"]);
+    let reply = api.post("/api/workspaces", &new_workspace("acme")).await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    held.wait_reached();
+
+    let stop = api.post("/api/workspaces/acme/stop", "").await;
+    assert_eq!(stop.status, 409, "stop: {}", stop.body);
+    let delete = api
+        .delete(
+            "/api/workspaces/acme",
+            Some(&json!({"confirm": true}).to_string()),
+        )
+        .await;
+    assert_eq!(delete.status, 409, "delete: {}", delete.body);
+    let start = api.post("/api/workspaces/acme/start", "").await;
+    assert_eq!(start.status, 409, "start: {}", start.body);
+
+    // Letting the boot go on (a dropped hold is no kill) ends the create, and the refused
+    // calls changed nothing: the workspace is whole and running.
+    drop(held);
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    let ws = api.get("/api/workspaces/acme").await.json();
+    assert_eq!(ws["status"], "running", "{ws}");
+    host.shutdown().await;
 }

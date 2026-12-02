@@ -696,17 +696,19 @@ mod attach {
         let bridge = descendants(child.id());
         assert!(!bridge.is_empty(), "ssh has no ProxyCommand child");
         signal("-STOP", &bridge);
-        // What was in flight before the stop still arrives.
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        // What was in flight before the stop still arrives; the window is long enough for it.
         let mut last = 3;
-        while let Ok(n) = ticks.try_recv() {
-            last = n;
-        }
-        tokio::time::sleep(hold).await;
-        assert!(
-            ticks.try_recv().is_err(),
-            "output kept coming through a stopped bridge"
-        );
+        puddle_test_kit::no_event_matching(
+            "drain of in-flight ticks",
+            Duration::from_secs(2),
+            &mut ticks,
+            |n| {
+                last = n;
+                None::<u64>
+            },
+        )
+        .await;
+        puddle_test_kit::no_event_for("output through a stopped bridge", hold, &mut ticks).await;
         assert!(
             child.try_wait().unwrap().is_none(),
             "ssh ended during the drop"

@@ -30,6 +30,7 @@ mod offline_clone;
 mod offline_pull;
 mod private_access;
 mod proxy_agent_store;
+mod slow_download_isolation;
 mod slow_link_tools;
 mod squid_upstream;
 mod stall_meter;

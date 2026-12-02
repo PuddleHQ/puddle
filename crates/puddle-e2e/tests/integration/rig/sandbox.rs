@@ -44,6 +44,40 @@ pub(crate) struct Rig {
     _root: IpcRoot,
 }
 
+/// A second workspace on the same proxy: its own route and guest agent, its own rules.
+pub(crate) struct Neighbour {
+    pub(crate) workspace: WorkspaceId,
+    pub(crate) agent: Agent,
+    _route: Route,
+    _root: IpcRoot,
+}
+
+impl Rig {
+    /// Makes workspace `name` on this rig's proxy, the way the host runs many workspaces on one.
+    pub(crate) async fn neighbour(&self, name: &str) -> Neighbour {
+        let workspace = WorkspaceId::new(name).unwrap();
+        puddle_store::testing::own(&self.store, &workspace);
+        let root = IpcRoot::new().unwrap();
+        let route = self
+            .proxy
+            .serve_route(root.listen().unwrap(), workspace.clone());
+        let config = Config {
+            listen: SocketAddr::new(IpAddr::V4(LOCAL), 0),
+            target: Target::Unix(route.endpoint().path().to_path_buf()),
+            oom: None,
+            bridge: None,
+            ..Config::default()
+        };
+        let agent = Agent::start(config).await.unwrap();
+        Neighbour {
+            workspace,
+            agent,
+            _route: route,
+            _root: root,
+        }
+    }
+}
+
 /// The proxy over `hops` (a PAC answer), authenticating with `auth`; names are unknown to the
 /// resolver, so only Squid can reach them.
 pub(crate) async fn rig(hops: Vec<Hop>, auth: Arc<dyn ProxyAuth>) -> Rig {
@@ -162,10 +196,15 @@ pub(crate) async fn rig_company(
 }
 
 pub(crate) fn allow(store: &Store, host: &str) {
+    allow_in(store, &workspace(), host);
+}
+
+/// Allows `host` for `workspace` only.
+pub(crate) fn allow_in(store: &Store, workspace: &WorkspaceId, host: &str) {
     store
         .as_user(puddle_store::UserId::OWNER)
         .add_rule(&NewRule {
-            scope: Scope::Workspace(workspace()),
+            scope: Scope::Workspace(workspace.clone()),
             pattern: Pattern::parse(host).unwrap(),
             effect: Effect::Allow,
             expires_at: None,

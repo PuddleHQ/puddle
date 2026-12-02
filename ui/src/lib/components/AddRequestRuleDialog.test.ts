@@ -173,4 +173,21 @@ describe("the Add method and path rule dialog", () => {
     (view.component as unknown as { clear: () => void }).clear();
     await waitFor(() => expect(field("Host")).toHaveValue(""));
   });
+
+  it("keeps Cancel disabled while the rule is on its way", async () => {
+    let answer: (refusal: RequestRuleRefusal | null) => void = () => {};
+    const onSubmit = vi.fn<Submit>(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    await open(onSubmit);
+    await fill("a.example.com", "GET", "/a");
+    await submit();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled(),
+    );
+    answer(null);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled(),
+    );
+  });
 });

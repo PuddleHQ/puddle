@@ -14,6 +14,7 @@
     onClose,
     returnFocusTo,
     openFocus,
+    busy = false,
   }: {
     open?: boolean;
     title: string;
@@ -24,6 +25,8 @@
     returnFocusTo?: () => HTMLElement | null | undefined;
     /** The element that takes focus on open, when it is not the first tabbable one. */
     openFocus?: () => HTMLElement | null | undefined;
+    /** A request is out: Escape and a click outside do not close the dialog, the owner disables Cancel. */
+    busy?: boolean;
   } = $props();
 </script>
 
@@ -37,6 +40,8 @@
     <Dialog.Overlay class="confirm-overlay" />
     <Dialog.Content
       class="confirm-content form-dialog"
+      escapeKeydownBehavior={busy ? "ignore" : "close"}
+      interactOutsideBehavior={busy ? "ignore" : "close"}
       onOpenAutoFocus={(event) => {
         const target = openFocus?.();
         if (target) {

@@ -935,7 +935,7 @@ async fn the_ssh_endpoint_exists_while_the_workspace_runs_with_direct_ssh_on() {
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let name = WorkspaceId::new("acme").unwrap();
     let endpoint: PathBuf = host.workspaces().ssh_endpoint(&name).await.unwrap();
     assert_ne!(endpoint.as_os_str(), "");
@@ -951,7 +951,7 @@ async fn a_new_workspace_does_not_inherit_the_settings_of_a_deleted_one_of_the_s
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let name = WorkspaceId::new("acme").unwrap();
     assert!(host.workspaces().direct_ssh_allowed(&name));
     let file = rig
@@ -983,7 +983,7 @@ async fn a_delete_that_cannot_remove_the_settings_file_says_so_and_still_deletes
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     stop_and_wait(&api, &mut events, "acme").await;
     let file = rig
         .dir
@@ -1021,7 +1021,7 @@ async fn a_delete_waits_for_a_settings_change_in_flight_so_it_cannot_bring_the_f
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     stop_and_wait(&api, &mut events, "acme").await;
     let file = rig
         .dir

@@ -19,6 +19,20 @@ use crate::ssh_config::SshConfigError;
 pub(crate) const SAVE_HINT: &str =
     "check the free disk space and that Puddle may write that file, then try again";
 
+/// Which part of a running workspace's direct SSH was missing from its live entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum MissingPart {
+    /// The ssh endpoint is not open.
+    #[error("the ssh endpoint is not open")]
+    Ssh,
+    /// The guest session is not recorded.
+    #[error("the guest session is not recorded")]
+    Guest,
+    /// Neither is there.
+    #[error("neither the ssh endpoint nor the guest session is there")]
+    Both,
+}
+
 /// Why a step of a workspace operation failed.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum OpError {
@@ -31,9 +45,9 @@ pub(crate) enum OpError {
     /// The settings that say whether direct SSH is on cannot be read.
     #[error("the settings cannot be read ({0}); direct SSH counts as off until they can")]
     DirectSshUnknown(#[source] SettingsReadError),
-    /// Direct SSH has no endpoint to name.
-    #[error("direct SSH has no endpoint in {0}; restart the workspace to try again")]
-    NoEndpoint(WorkspaceId),
+    /// Direct SSH has no endpoint to name; the second field says which part was missing.
+    #[error("direct SSH has no endpoint in {0} ({1}); restart the workspace to try again")]
+    NoEndpoint(WorkspaceId, MissingPart),
     /// The ssh config entry could not be written.
     #[error("direct SSH is on but the ssh config could not be written: {0}")]
     SshEntry(#[source] SshConfigError),

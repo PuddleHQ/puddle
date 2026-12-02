@@ -182,6 +182,23 @@ struct Serve {
     api: Target,
 }
 
+impl Serve {
+    /// SIGTERM to the server. A child already reaped has no pid (`id()` is `None`), and `kill -TERM 0`
+    /// would signal the whole process group of the soak, so then nothing is sent.
+    fn term(&self) {
+        if let Some(pid) = self.child.id() {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status();
+        }
+    }
+
+    /// The processes below the server; none once it is reaped (`descendants(0)` is the whole machine).
+    fn descendants(&self) -> Vec<u32> {
+        self.child.id().map(descendants).unwrap_or_default()
+    }
+}
+
 /// A program folder laid out as an install: `puddle`, and `runtime` with a link to each file of
 /// the msb runtime folder and to the guest agent.
 fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
@@ -677,10 +694,7 @@ impl Run {
                 // The forwarded port is the server's: it cannot answer while the server is down,
                 // by plan. The restart's own time limits judge that gap, not the 1 % line.
                 self.sampler.lock().await.w4_paused(true);
-                let pid = self.serve.child.id().unwrap_or_default();
-                let _ = std::process::Command::new("kill")
-                    .args(["-TERM", &pid.to_string()])
-                    .status();
+                self.serve.term();
                 match tokio::time::timeout(Duration::from_mins(2), self.serve.child.wait()).await {
                     Ok(Ok(status)) if status.success() => {}
                     other => self.major(format!("puddle serve did not quit cleanly: {other:?}")),
@@ -692,8 +706,7 @@ impl Run {
             }
             Event::HardKill => {
                 self.sampler.lock().await.w4_paused(true);
-                let pid = self.serve.child.id().unwrap_or_default();
-                let started = descendants(pid);
+                let started = self.serve.descendants();
                 let _ = self.serve.child.kill().await;
                 // The bar itself: whatever still runs 5 s after the kill fails it.
                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -893,10 +906,7 @@ impl Run {
             )
             .await;
         }
-        let pid = self.serve.child.id().unwrap_or_default();
-        let _ = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .status();
+        self.serve.term();
         let _ = tokio::time::timeout(Duration::from_mins(2), self.serve.child.wait()).await;
         let _ = self.serve.child.kill().await;
     }

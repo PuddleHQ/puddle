@@ -210,3 +210,20 @@ async fn a_guest_round_that_sleeps_ends_as_a_timeout() {
     assert_eq!(code, GUEST_TIMEOUT_CODE);
     assert!(text.contains("timed out"), "{text}");
 }
+
+#[tokio::test]
+async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
+    let mut child = Command::new("true").spawn().unwrap();
+    child.wait().await.unwrap();
+    assert_eq!(child.id(), None);
+    let serve = Serve {
+        child,
+        api: Target {
+            addr: "127.0.0.1:0".to_owned(),
+            token: None,
+        },
+    };
+    // `kill -TERM 0` here would end this test process with its whole group.
+    serve.term();
+    assert_eq!(serve.descendants(), Vec::<u32>::new());
+}

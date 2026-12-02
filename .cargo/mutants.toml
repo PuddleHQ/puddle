@@ -51,7 +51,7 @@ exclude_re = [
     # length and, for a chunked body, hyper's connection task would have to write the closing chunk
     # before the connection is dropped a moment later: no test can fix that order, so the two
     # outcomes cannot be told apart. (A failed pump has already cut the upload off in the loop.)
-    'session\.rs:\d+:8: delete ! in send_and_pump',
+    'pump\.rs:\d+:8: delete ! in send_and_pump',
     # `SPLIT_FIRST | ESCAPED_DOTS` combines two flags that share no bit, so `^` gives the same value.
     'replace \| with \^ in Read::all_for',
     # `c != ' '` offers `STRICT_DOTS` for nearly any text. The flag only changes a reading when the

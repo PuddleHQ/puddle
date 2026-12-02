@@ -20,6 +20,7 @@ vi.mock("#lib/stores/pending.svelte.ts", async (original) =>
   (await import("./inbox-harness.ts")).pendingMock(await original()),
 );
 
+import notificationsPage from "../settings/(pages)/notifications/+page.svelte?raw";
 import {
   FAKE_EFFECTIVE_LIMITS,
   FakeSettings,
@@ -290,7 +291,11 @@ describe("the keys while the setting is off", () => {
     ).toEqual(INBOX_SHORTCUTS.filter((s) => !s.singleKey).map((s) => s.id));
     expect(
       within(list).getByRole("link", { name: "Turn them on in Settings" }),
-    ).toHaveAttribute("href", "/settings/notifications#set-confirm-global");
+    ).toHaveAttribute("href", "/settings/notifications#set-inbox-keys");
+  });
+
+  it("link the single keys to an anchor the Settings page has", () => {
+    expect(notificationsPage).toContain('id="set-inbox-keys"');
   });
 
   it("keep Enter opening the options of the current row", async () => {

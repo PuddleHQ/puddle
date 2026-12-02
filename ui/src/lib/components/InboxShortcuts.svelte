@@ -55,7 +55,7 @@
           A, D, J and K act on the marked request.
           <a
             class="link-block"
-            href="/settings/notifications#set-confirm-global"
+            href="/settings/notifications#set-inbox-keys"
           >
             Turn the single keys off in Settings
           </a>
@@ -63,7 +63,7 @@
           The single keys A, D, J and K are off.
           <a
             class="link-block"
-            href="/settings/notifications#set-confirm-global"
+            href="/settings/notifications#set-inbox-keys"
           >
             Turn them on in Settings
           </a>

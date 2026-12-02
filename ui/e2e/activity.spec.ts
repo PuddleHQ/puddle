@@ -584,9 +584,11 @@ test.describe("export", () => {
     await openActivity(page, backend, "?type=connection&range=all");
     // flake-ok: `download` returns once the saved file is complete, so the lines cannot still grow
     const lines = await download(page);
+    // eslint-disable-next-line e2e/awaited-read -- the saved file is complete (the flake-ok above), so the lines cannot still grow
     expect(lines).toHaveLength(before + 1300);
     // The same lines the API holds, in the same order, across three pages of 500.
     const all = await matching(request, backend, { type: "connection" });
+    // eslint-disable-next-line e2e/awaited-read -- the saved file is complete (the flake-ok above), so the lines cannot still grow
     expect(lines).toEqual(all.map((e) => JSON.stringify(e.record)));
     // The scenario's own connections come first (they are the oldest in the log); the generated
     // ones follow in the order they were written, which is time order.

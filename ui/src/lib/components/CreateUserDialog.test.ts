@@ -51,4 +51,12 @@ describe("the add-user dialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+
+  it("keeps Cancel disabled and ignores Escape while the user is being made", async () => {
+    open({ working: true });
+    const dialog = await screen.findByRole("dialog", { name: "Add a user" });
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
 });

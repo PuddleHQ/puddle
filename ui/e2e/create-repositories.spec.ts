@@ -46,6 +46,25 @@ async function workspace(
   return (await response.json()) as Made;
 }
 
+/** The names of every workspace the service lists. */
+async function workspaceNames(
+  request: APIRequestContext,
+  backend: Backend,
+): Promise<string[]> {
+  const response = await request.get("/api/workspaces", {
+    headers: auth(backend),
+  });
+  expect(response.ok()).toBe(true);
+  return (
+    (await response.json()) as { workspaces: { name: string }[] }
+  ).workspaces.map((w) => w.name);
+}
+
+/** What a read of the service shows beyond `known`: it must stay empty after a refused create. */
+const madeBeyond =
+  (request: APIRequestContext, backend: Backend, known: string[]) => async () =>
+    (await workspaceNames(request, backend)).filter((n) => !known.includes(n));
+
 test.beforeEach(async ({ backend }) => {
   await backend.control.reset("lived-in");
 });
@@ -188,9 +207,11 @@ test.describe("the list of repositories", () => {
 
   test("a password or token in the address is still refused, and the message names no secret", async ({
     page,
+    request,
     backend,
   }) => {
     await openList(page, backend);
+    const known = await workspaceNames(request, backend);
     const dialog = await openCreate(page);
     const refusal =
       "Remove the user name and password from the URL; Puddle supplies credentials itself.";
@@ -205,6 +226,7 @@ test.describe("the list of repositories", () => {
       await expect(dialog).toBeVisible();
       await expect(dialog).not.toContainText("s3cret-pat");
     }
+    await staysEmpty(page, madeBeyond(request, backend, known));
   });
 
   test("the address field reads owner/repo and a missing scheme, says what it will clone, and refuses a credential as it is typed", async ({
@@ -298,23 +320,10 @@ test.describe("the list of repositories", () => {
     expect(colours.message).toBe(colours.bad);
 
     // Submitting changes nothing and puts focus on the first flagged field.
-    const before = (
-      await (
-        await request.get("/api/workspaces", { headers: auth(backend) })
-      ).json()
-    ).workspaces.length as number;
+    const known = await workspaceNames(request, backend);
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(rowOf(page, 1).getByLabel("Directory")).toBeFocused();
-    await expect
-      .poll(
-        async () =>
-          (
-            await (
-              await request.get("/api/workspaces", { headers: auth(backend) })
-            ).json()
-          ).workspaces.length,
-      )
-      .toBe(before);
+    await staysEmpty(page, madeBeyond(request, backend, known));
 
     await rowOf(page, 2).getByLabel("Directory").fill("api-2");
     await expect(rowOf(page, 1).getByLabel("Directory")).not.toHaveAttribute(
@@ -333,9 +342,11 @@ test.describe("the list of repositories", () => {
 
   test("the same repository twice and a start folder that leaves the disk are refused before anything is made", async ({
     page,
+    request,
     backend,
   }) => {
     await openList(page, backend);
+    const known = await workspaceNames(request, backend);
     const dialog = await openCreate(page);
     await addrOf(page, 1).fill("https://github.com/Acme/API.git");
     await addButton(page).click();
@@ -355,6 +366,7 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog.getByLabel("Start folder")).toBeFocused();
     await expect(dialog).toBeVisible();
+    await staysEmpty(page, madeBeyond(request, backend, known));
   });
 
   test("the identity of a row, its switches and the start folder go to the service", async ({
@@ -380,6 +392,33 @@ test.describe("the list of repositories", () => {
     await expect(dialog).toHaveCount(0);
     const made = await workspace(request, backend, "ledger");
     expect(made.start_folder).toBe("ledger");
+    // The service holds what the form sent: both identities on the workspace in the row order,
+    // each repository's row, and the Push switch of the second row off.
+    const gitAnswer = await request.get("/api/workspaces/ledger/git", {
+      headers: auth(backend),
+    });
+    expect(gitAnswer.ok()).toBe(true);
+    const git = (await gitAnswer.json()) as {
+      identities: { label: string }[];
+      repos: {
+        host: string;
+        owner: string;
+        repo: string;
+        pull: boolean;
+        push: boolean;
+      }[];
+    };
+    expect(git.identities.map((i) => i.label)).toEqual(["Work", "Personal"]);
+    expect(
+      git.repos.map(({ host, owner, repo, pull, push }) => ({
+        repo: `${host}/${owner}/${repo}`,
+        pull,
+        push,
+      })),
+    ).toEqual([
+      { repo: "github.com/acme/ledger", pull: true, push: true },
+      { repo: "github.com/someone/notes", pull: true, push: false },
+    ]);
     await page.goto("/workspaces/ledger/git");
     await expect(
       page.getByRole("checkbox", { name: "Push github.com/someone/notes" }),
@@ -387,12 +426,6 @@ test.describe("the list of repositories", () => {
     await expect(
       page.getByRole("checkbox", { name: "Pull github.com/someone/notes" }),
     ).toBeChecked();
-    await expect(
-      page.getByRole("list", { name: "Identities of ledger, in order" }),
-    ).toContainText("Work");
-    await expect(
-      page.getByRole("list", { name: "Identities of ledger, in order" }),
-    ).toContainText("Personal");
   });
 
   test("the controls are big enough to hit (WCAG 2.5.8) and the row's fields do not overflow the dialog", async ({

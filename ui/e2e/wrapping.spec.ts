@@ -80,8 +80,9 @@ test.describe("the main sidebar", () => {
       await expect
         .poll(() => page.evaluate(() => window.scrollY))
         .toBeGreaterThan(0);
-      const box = await sidebar.boundingBox();
-      expect(box?.y).toBeCloseTo(0, 0);
+      await expect
+        .poll(async () => (await sidebar.boundingBox())?.y ?? -1)
+        .toBeCloseTo(0, 0);
       await expect(
         page.getByRole("link", { name: "Identities", exact: true }).first(),
       ).toBeInViewport();

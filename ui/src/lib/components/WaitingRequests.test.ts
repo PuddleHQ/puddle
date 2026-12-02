@@ -24,6 +24,14 @@ const { inbox, request, source } = h;
 
 afterEach(cleanup);
 afterEach(() => stop?.());
+// The fake inbox is shared by every test in the file: a test that leaves requests open would
+// collide with the ids the next one adds, and the store would show its stale rows until the
+// first refresh answers. The store also remembers a request closed by an event,
+// so this file gives each test that closes one its own ids.
+afterEach(() => {
+  inbox.open = [];
+  pending.rows = [];
+});
 let stop: (() => void) | undefined;
 
 describe("Allow all on the workspace page", () => {
@@ -62,15 +70,15 @@ describe("Allow all on the workspace page", () => {
 
   it("does not count a request answered elsewhere while the dialog is open", async () => {
     inbox.add(
-      request(1, { host: "a.example.com", first_seen: 3_000 }),
+      request(21, { host: "a.example.com", first_seen: 3_000 }),
       "example.com",
     );
     inbox.add(
-      request(2, { host: "b.example.com", first_seen: 2_000 }),
+      request(22, { host: "b.example.com", first_seen: 2_000 }),
       "example.com",
     );
     inbox.add(
-      request(3, { host: "c.example.com", first_seen: 1_000 }),
+      request(23, { host: "c.example.com", first_seen: 1_000 }),
       "example.com",
     );
     stop = pending.start();
@@ -81,7 +89,12 @@ describe("Allow all on the workspace page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Allow all" }));
     expect(await screen.findByText("Allow all 3 requests?")).toBeTruthy();
 
-    source.emit({ type: "pending_closed", id: 2, state: "denied", rule_id: 9 });
+    source.emit({
+      type: "pending_closed",
+      id: 22,
+      state: "denied",
+      rule_id: 9,
+    });
 
     expect(await screen.findByText("Allow all 2 requests?")).toBeTruthy();
   });

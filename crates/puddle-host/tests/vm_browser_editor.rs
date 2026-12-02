@@ -250,6 +250,9 @@ struct ShellStandIn {
     page_errors: Mutex<Vec<String>>,
     /// Whether the windows opened from now on log at trace level (see [`PAGE_TRACE`]).
     trace_pages: std::sync::atomic::AtomicBool,
+    /// The link the windows opened from now on go through instead of the front's own (see
+    /// [`CutLink`]).
+    via: Mutex<Option<Arc<CutLink>>>,
 }
 
 impl ShellStandIn {
@@ -270,6 +273,7 @@ impl ShellStandIn {
             opened: Mutex::default(),
             page_errors: Mutex::default(),
             trace_pages: std::sync::atomic::AtomicBool::default(),
+            via: Mutex::default(),
         })
     }
 
@@ -490,6 +494,15 @@ impl Launcher for ShellStandIn {
             // The shell's launcher returns once the window is built and the page loads after; a
             // load waited for here would run into the API's request limit on a slow host.
             let mut address = start_address(target);
+            let via = self.via.lock().unwrap().clone();
+            if let Some(link) = via {
+                let (host, front_port) = target
+                    .origin
+                    .rsplit_once(':')
+                    .expect("an origin with a port");
+                link.aim(front_port.parse().expect("a port"));
+                address = address.replacen(&target.origin, &format!("{host}:{}", link.port), 1);
+            }
             if self.trace_pages.load(std::sync::atomic::Ordering::Relaxed) {
                 address.push_str(PAGE_TRACE);
             }
@@ -1438,6 +1451,116 @@ echo '{"terminal.integrated.gpuAcceleration":"off"}' >"$data/Machine/settings.js
 chown -R "$(stat -c %U "$data")" "$data/Machine"
 "#;
 
+/// A link between the browser and the front that a test can cut and restore: bytes pass both ways
+/// while it is up; cutting it ends every connection through it and drops each new one, as a
+/// dropped route does to a client, and restoring it lets the browser's own reconnect through.
+struct CutLink {
+    port: u16,
+    /// The front's port, set by the window's first open (see [`CutLink::aim`]).
+    front: Arc<std::sync::atomic::AtomicU16>,
+    down: Arc<std::sync::atomic::AtomicBool>,
+    live: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    accepting: tokio::task::JoinHandle<()>,
+}
+
+/// Copies `from` to `to`, writing `to_port` where `from_port` stands in the `localhost:` authority.
+async fn relay(
+    from: &mut tokio::net::tcp::OwnedReadHalf,
+    to: &mut tokio::net::tcp::OwnedWriteHalf,
+    from_port: u16,
+    to_port: u16,
+) {
+    let (find, put) = (
+        format!("localhost:{from_port}"),
+        format!("localhost:{to_port}"),
+    );
+    let mut buf = vec![0_u8; 16 * 1024];
+    while let Ok(n) = from.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&buf[..n]).replace(&find, &put);
+        // A chunk that is not text (a frame's payload) goes through unchanged.
+        let out = if text.contains('\u{fffd}') {
+            buf[..n].to_vec()
+        } else {
+            text.into_bytes()
+        };
+        if to.write_all(&out).await.is_err() {
+            break;
+        }
+    }
+    let _ = to.shutdown().await;
+}
+
+impl CutLink {
+    async fn start() -> Self {
+        use std::sync::atomic::Ordering;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let live: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::default();
+        let front = Arc::new(std::sync::atomic::AtomicU16::new(0));
+        let (down_in, live_in, front_in) =
+            (Arc::clone(&down), Arc::clone(&live), Arc::clone(&front));
+        let accepting = tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                if down_in.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let front_port = front_in.load(Ordering::SeqCst);
+                let carry = tokio::spawn(async move {
+                    if let Ok(server) =
+                        tokio::net::TcpStream::connect(("127.0.0.1", front_port)).await
+                    {
+                        let (mut client_read, mut client_write) = client.into_split();
+                        let (mut server_read, mut server_write) = server.into_split();
+                        // The front serves only the `Host` of its own port, so the port is
+                        // swapped in what the browser sends and back in what the front answers.
+                        let up = relay(&mut client_read, &mut server_write, port, front_port);
+                        let down = relay(&mut server_read, &mut client_write, front_port, port);
+                        let _ = tokio::join!(up, down);
+                    }
+                });
+                live_in.lock().unwrap().push(carry);
+            }
+        });
+        Self {
+            port,
+            front,
+            down,
+            live,
+            accepting,
+        }
+    }
+
+    /// Points the link at the front that serves the window opened through it.
+    fn aim(&self, front_port: u16) {
+        self.front
+            .store(front_port, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn cut(&self) {
+        self.down.store(true, std::sync::atomic::Ordering::SeqCst);
+        for carry in self.live.lock().unwrap().drain(..) {
+            carry.abort();
+        }
+    }
+
+    fn restore(&self) {
+        self.down.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Drop for CutLink {
+    fn drop(&mut self) {
+        self.accepting.abort();
+        self.cut();
+    }
+}
+
 /// A workspace with an editor server and a browser, ready for an attach.
 struct Editor {
     vm: VmHost,
@@ -1979,6 +2102,113 @@ async fn vm_browser_code_server_a_killed_browser_is_picked_up_within_the_grace_a
         "the terminal's job ended with the grace"
     );
 
+    editor.finish().await;
+}
+
+/// K tier, code-server, the default reconnection grace (300 s). The window opens through a link the
+/// test cuts for 20 s and then for 90 s (QA playbook 16, S7b): the connections between browser and
+/// front end, the browser's own reconnect finds the server again once the link is back, and the
+/// window is the same page with its unsaved file, its extension host and a job of the workspace
+/// untouched, and a file made in the guest shows in its explorer. The workspace stays Running. The link is the browser's own: the editor and SSH paths
+/// never cross the upstream link a netem shaping drops, so what a drop can break is the browser's
+/// connection to the front.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_browser_code_server_a_window_rides_out_a_link_drop_of_20_and_90_seconds_within_the_grace()
+ {
+    let editor = Box::pin(Editor::start("wlk", None)).await;
+    let (shell, name) = (&editor.shell, &editor.name);
+    editor
+        .guest(&format!(
+            "cd {} && git init -q api && git init -q web && echo loose >notes.txt && chown -R agent:agent .",
+            editor.root
+        ))
+        .await;
+    // The window goes through the link, which learns the front's port from the open.
+    let link = Arc::new(CutLink::start().await);
+    *shell.via.lock().unwrap() = Some(Arc::clone(&link));
+    editor.attach().await;
+    editor.explorer("window through the link").await;
+
+    // An unsaved file, a marker on the page (a reload would lose it) and a job in the guest.
+    shell.press(name, "Control+n").await;
+    shell.type_text(name, "unsaved-work-1982").await;
+    let unsaved = "document.querySelector('.monaco-editor .view-lines')?.textContent.replace(/\\u00a0/g, ' ').includes('unsaved-work-1982')";
+    shell
+        .wait(
+            name,
+            unsaved,
+            "(window.puddleLinkMarker = 'same page', true)",
+            PAGE_BUDGET,
+        )
+        .await;
+    editor
+        .guest("setsid nohup sleep 91413 >/dev/null 2>&1 </dev/null &")
+        .await;
+    let job = editor
+        .guest("pgrep -f '^sleep 91413$'")
+        .await
+        .trim()
+        .parse::<u32>()
+        .expect("the job runs once");
+    // The extension host starts a little after the explorer shows.
+    editor
+        .guest("for _ in $(seq 90); do ps -eo args= | grep -q -e '--type=extensionHos[t]' && exit 0; sleep 2; done")
+        .await;
+    let hosts = editor.extension_hosts().await;
+    assert!(!hosts.is_empty(), "the window has an extension host");
+
+    for secs in [20_u64, 90] {
+        link.cut();
+        // flake-ok: the link is down for a fixed time by design; nothing signals "long enough".
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        link.restore();
+        // The same page reconnects: its marker and unsaved text are there.
+        shell
+            .wait(
+                name,
+                &format!("window.puddleLinkMarker === 'same page' && {unsaved}"),
+                "true",
+                WORKBENCH_BUDGET,
+            )
+            .await;
+        // The server answers over the reconnected window: a file made in the guest now shows in
+        // the explorer, which only the server's file watcher can tell the page about.
+        let made = format!("made-after-{secs}.txt");
+        editor
+            .guest(&format!(
+                "cd {} && echo {made} >{made} && chown agent:agent {made}",
+                editor.root
+            ))
+            .await;
+        shell
+            .wait(
+                name,
+                &format!(
+                    "[...document.querySelectorAll('.explorer-folders-view .monaco-list-row .label-name')].some(l => l.textContent === '{made}')"
+                ),
+                "true",
+                WORKBENCH_BUDGET,
+            )
+            .await;
+        for host in &hosts {
+            assert!(
+                editor.runs(*host).await,
+                "extension host {host} ended in a {secs} s drop"
+            );
+        }
+        assert!(editor.runs(job).await, "the job ended in a {secs} s drop");
+        let workspace = editor
+            .api
+            .get(&format!("/api/workspaces/{name}"))
+            .await
+            .json();
+        assert_eq!(workspace["status"], "running", "{workspace}");
+    }
+
+    let errors = shell.page_errors.lock().unwrap().clone();
+    assert!(errors.is_empty(), "the pages reported errors: {errors:?}");
+    *shell.via.lock().unwrap() = None;
+    drop(link);
     editor.finish().await;
 }
 

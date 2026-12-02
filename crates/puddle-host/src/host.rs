@@ -148,6 +148,18 @@ impl<R: Runtime + Clone> Host<R> {
     where
         F: RuntimeFactory<Runtime = R>,
     {
+        // Boxed so callers do not carry the whole start state in their own futures.
+        Box::pin(Self::start_boxed(prepared, factory, options)).await
+    }
+
+    async fn start_boxed<F>(
+        prepared: Prepared,
+        factory: &F,
+        options: HostOptions,
+    ) -> Result<Self, HostError>
+    where
+        F: RuntimeFactory<Runtime = R>,
+    {
         let Prepared {
             lock,
             config,

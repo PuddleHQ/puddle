@@ -147,6 +147,20 @@ pub(super) struct Watchers {
     pub(super) disk_watch: AbortOnDrop,
 }
 
+/// Passes `result` through. On an error, ends both sweeps of the failed start and waits until
+/// they are gone: an abort only takes effect when the runtime next polls the task, and a sweep
+/// that outlived the start would still hold the store when the next start opens it.
+pub(super) async fn stop_on_err<T>(
+    result: Result<T, crate::HostError>,
+    (watchers, vault_sweep): (&mut Watchers, &mut Sweep),
+) -> Result<T, crate::HostError> {
+    if result.is_err() {
+        watchers.retired_sweep.stop().await;
+        vault_sweep.stop().await;
+    }
+    result
+}
+
 pub(super) fn spawn_watchers<R: Runtime + Clone>(
     shared: &Shared<'_>,
     service: &HostWorkspaces<R>,

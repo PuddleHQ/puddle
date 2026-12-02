@@ -39,7 +39,7 @@ mod reconcile;
 mod serve;
 mod steps;
 
-use background::{Background, finish_retired_sweep, spawn_watchers};
+use background::{Background, finish_retired_sweep, spawn_watchers, stop_on_err};
 use phases::{
     Shared, State, build_outbound, build_services, open_credentials, open_runtime, open_state,
     reconcile_phase, serve_background, workspace_parts,
@@ -185,7 +185,7 @@ impl<R: Runtime + Clone> Host<R> {
             restore_requested: &restore_requested,
         };
         let listed: Vec<WorkspaceId> = stored.iter().map(|s| s.id.clone()).collect();
-        let credentials = open_credentials(&shared, listed).await?;
+        let mut credentials = open_credentials(&shared, listed).await?;
         let (outbound, pull) = build_outbound(
             &shared,
             &credentials.injecting,
@@ -220,23 +220,13 @@ impl<R: Runtime + Clone> Host<R> {
         );
         let service = HostWorkspaces::new(parts, stored, retired, cleaned, &reconciled.status)?;
         let editor_windows = serving.front.windows().clone();
-        let watchers = spawn_watchers(&shared, &service, &credentials.injecting, &editor_windows);
+        let mut watchers =
+            spawn_watchers(&shared, &service, &credentials.injecting, &editor_windows);
         steps.push(Step::WorkspacesReady);
 
         let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
-        let served = match serve_api(&config, services, &mut steps).await {
-            Ok(served) => served,
-            Err(e) => {
-                // Wait until the sweeps are gone: an abort only takes effect when the runtime
-                // next polls the task, and a sweep that outlived the start would still hold
-                // the store when the next start opens it.
-                let mut watchers = watchers;
-                watchers.retired_sweep.stop().await;
-                let mut vault_sweep = credentials.vault_sweep;
-                vault_sweep.stop().await;
-                return Err(e);
-            }
-        };
+        let served = serve_api(&config, services, &mut steps).await;
+        let served = stop_on_err(served, (&mut watchers, &mut credentials.vault_sweep)).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
         let background = Background::new(serving, watchers, credentials.vault_sweep);
 

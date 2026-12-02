@@ -299,6 +299,35 @@ describe("NoticeWatcher", () => {
     expect(keys()).toEqual(["stop:web"]);
   });
 
+  it("keeps an expected stop when a resync's list read began before the events that announced it", async () => {
+    const w = make();
+    w.start();
+    await settle();
+    list = { workspaces: [{ id: "web", name: "web", status: "running" }] };
+    await w.seed(true);
+    // The resync's read is held: it answers with the status from before the stop began.
+    let answer: (v: unknown) => void = () => undefined;
+    const held = new Promise((r) => (answer = r));
+    const asked = api.GET;
+    api.GET = (() => held) as never;
+    const resync = w.seed(true);
+    api.GET = asked;
+    source.emit({
+      type: "workspace_progress",
+      workspace: "web",
+      step: "stopping",
+      detail: null,
+    });
+    source.emit(status("web", "draining"));
+    answer({
+      data: { workspaces: [{ id: "web", name: "web", status: "running" }] },
+      response: { status: 200 },
+    });
+    await resync;
+    source.emit(status("web", "stopped"));
+    expect(keys()).toEqual([]);
+  });
+
   it("forgets a stop that was announced but never happened once the list shows the workspace up", async () => {
     const w = make();
     w.start();

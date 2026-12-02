@@ -63,6 +63,9 @@ export class NoticeWatcher {
   readonly #diskSpace: DiskSpaceNotices;
   readonly #status = new Map<string, Status>();
   readonly #expected = new Set<string>();
+  /** Counts the workspace events heard, and which one each workspace's last event was. */
+  #heard = 0;
+  readonly #heardAt = new Map<string, number>();
   /** The summary the network notice last said, so an unchanged problem is not announced again. */
   #network: string | null = null;
 
@@ -100,10 +103,13 @@ export class NoticeWatcher {
   async seed(current = false): Promise<void> {
     void this.#problems.refresh();
     void this.#interceptionChoice.refresh();
+    const began = this.#heard;
     try {
       const { data } = await this.#api.GET("/api/workspaces");
       if (!data) return;
       for (const w of data.workspaces) {
+        // An event heard while the read was in flight is newer than the list's answer.
+        if (current && (this.#heardAt.get(w.id) ?? 0) > began) continue;
         // An event that already told us more recent news wins over the list, unless events were missed.
         if (current || !this.#status.has(w.id))
           this.#status.set(w.id, w.status);
@@ -133,6 +139,7 @@ export class NoticeWatcher {
     const event = asWorkspaceEvent(raw);
     if (!event) return;
     const id = event.workspace;
+    this.#heardAt.set(id, ++this.#heard);
     const name = workspaces.labelOf(id);
     switch (event.type) {
       case "oom_kill":

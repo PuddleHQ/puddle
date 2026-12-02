@@ -146,7 +146,7 @@ async fn a_failed_pump_leaves_the_channel_open_for_the_caller_to_abort_first() {
     let (mut body, tx, abort) = ChannelBody::new(Body::Length(10));
     drop(tx);
     abort.abort();
-    let frame = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await;
+    let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
     assert!(
         matches!(frame, Some(Err(_))),
         "an aborted body ends in an error"

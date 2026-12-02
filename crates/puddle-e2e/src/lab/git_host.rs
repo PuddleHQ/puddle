@@ -901,9 +901,11 @@ impl NameProxy {
     }
 
     /// Sends tunnels for `name` (or for `name:port` only, which wins over the bare name) to
-    /// `target` from now on.
+    /// `target` from now on, replacing an earlier route for the same name.
     pub fn route(&self, name: &str, target: SocketAddr) {
-        lock(&self.names).push((name.to_owned(), target));
+        let mut names = lock(&self.names);
+        names.retain(|(n, _)| n != name);
+        names.push((name.to_owned(), target));
     }
 
     /// Takes the route down (`true`) or brings it back (`false`), as a portable computer that lost its

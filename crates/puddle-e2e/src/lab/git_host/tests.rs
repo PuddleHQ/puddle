@@ -171,3 +171,15 @@ async fn an_outage_cuts_open_tunnels_refuses_new_ones_and_ends_on_restore() {
     let (_, again) = first_answer(&proxy, "held.test:80").await;
     assert!(again.starts_with("HTTP/1.1 200"), "{again}");
 }
+
+#[tokio::test]
+async fn routing_a_name_again_replaces_the_target() {
+    let (one, two) = (
+        SocketAddr::from(([127, 0, 0, 1], 1)),
+        SocketAddr::from(([127, 0, 0, 1], 2)),
+    );
+    let proxy = NameProxy::start(&[]).await;
+    proxy.route("a.test:443", one);
+    proxy.route("a.test:443", two);
+    assert_eq!(held(&lock(&proxy.names), "a.test:443"), Some(two));
+}

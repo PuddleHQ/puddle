@@ -21,6 +21,17 @@ async fn emit_puts_an_event_on_the_stream_and_any_event_json_is_accepted() {
 }
 
 #[tokio::test]
+async fn an_emit_step_for_a_workspace_the_scenario_never_seeded_reaches_the_stream() {
+    let run = start("empty").await;
+    let mut stream = run.events().await;
+    let event = json!({"do": "emit", "event": {"type": "oom_kill", "workspace": "ghost", "pid": 9, "process": "node"}});
+    let sent = run.control("POST", "/control/step", Some(&event)).await;
+    assert_eq!(sent.status, 204, "{}", sent.body);
+    let seen = read_until(&mut stream, |s| s.contains("oom_kill")).await;
+    assert!(seen.contains("\"pid\":9"), "{seen}");
+}
+
+#[tokio::test]
 async fn scripts_run_in_order_and_an_unknown_one_is_404() {
     let run = start("lived-in").await;
     let before = run.state().await["pending"].as_u64().unwrap();
@@ -161,4 +172,7 @@ fn drop_items_without_do_are_requests_or_bulks_and_others_are_refused() {
     ));
     assert!(step_from_drop(json!({"workspace": "a", "hots": "x"})).is_err());
     assert!(step_from_drop(json!(7)).is_err());
+    // A misspelt field of a step with named fields is refused too, not seeded as the default.
+    assert!(step_from_drop(json!({"do": "bulk", "workspace": "a", "count": 2, "typo": 1})).is_err());
+    assert!(step_from_drop(json!({"workspace": "a", "count": 2, "typo": 1})).is_err());
 }

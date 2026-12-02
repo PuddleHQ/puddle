@@ -57,7 +57,8 @@ pub async fn rig() -> Rig {
     let resolver = StaticResolver::new()
         .with("echo.test", &[LOCAL])
         .with("sink.test", &[LOCAL])
-        .with("new.test", &[LOCAL]);
+        .with("new.test", &[LOCAL])
+        .with("github.com", &[LOCAL]);
     let proxy = Arc::new(
         Proxy::new(store.clone(), Arc::new(NullSink))
             .with_connection_log(store.clone())

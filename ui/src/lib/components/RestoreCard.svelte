@@ -57,7 +57,6 @@
   const RESULT_POLL_MS = 2000;
   let shownBeforeApply: string | null = null;
   let poll: ReturnType<typeof setInterval> | null = null;
-  let polling = false;
 
   function stopPolling() {
     if (poll) clearInterval(poll);
@@ -71,23 +70,17 @@
   }
 
   async function pollResult() {
-    if (polling) return;
-    polling = true;
-    try {
-      const found = await loadResult();
-      if (
-        waiting &&
-        found.ok &&
-        found.value &&
-        JSON.stringify(found.value) !== shownBeforeApply
-      ) {
-        result = found.value;
-        waiting = null;
-        stopPolling();
-        await refresh();
-      }
-    } finally {
-      polling = false;
+    const found = await loadResult();
+    if (
+      waiting &&
+      found.ok &&
+      found.value &&
+      JSON.stringify(found.value) !== shownBeforeApply
+    ) {
+      result = found.value;
+      waiting = null;
+      stopPolling();
+      await refresh();
     }
   }
 

@@ -150,7 +150,12 @@ pub fn echo_server() -> SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut conn, _) = listener.accept().await.unwrap();
+            // An `EMFILE` near the descriptor limit is transient: a panic here would end the
+            // server and the test would blame the proxy.
+            let Ok((mut conn, _)) = listener.accept().await else {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                continue;
+            };
             tokio::spawn(async move {
                 let (mut r, mut w) = conn.split();
                 let _ = tokio::io::copy(&mut r, &mut w).await;

@@ -27,8 +27,8 @@ const MAX_FAILURE_CHARS: usize = 320;
 
 /// The guest's `reason`, quoted and labelled so a reader can tell it from Puddle's own text. It
 /// never goes in a title.
-fn said_by_workspace(reason: &str) -> String {
-    format!("The workspace said: \"{reason}\". ")
+fn said_by_workspace(reason: &str, rest: &str) -> String {
+    format!("The workspace said: \"{reason}\". {rest}")
 }
 
 /// The key of the problem about the image's entrypoint of `name`.
@@ -147,11 +147,13 @@ fn editor_install_problem(id: &WorkspaceId, name: &str, reason: &str) -> Problem
     Problem::new(
         editor_install_key(id),
         format!("The browser editor could not be installed in {name}"),
-        said_by_workspace(reason)
-            + "Puddle could not get the editor server for this workspace, so the browser editor cannot \
+        said_by_workspace(
+            reason,
+            "Puddle could not get the editor server for this workspace, so the browser editor cannot \
          open in it until an install works. Puddle tries again (after a refused download it waits \
          longer each time, up to an hour); stopping and starting the workspace tries at once. \
          Terminals and desktop VS Code are not affected.",
+        ),
     )
     .about(id.clone())
 }
@@ -162,10 +164,12 @@ fn editor_update_problem(id: &WorkspaceId, name: &str, reason: &str) -> Problem 
     Problem::new(
         editor_update_key(id),
         format!("The browser editor in {name} could not update"),
-        said_by_workspace(reason)
-            + "The editor keeps working on the build it has, so nothing you do in it is affected. \
+        said_by_workspace(
+            reason,
+            "The editor keeps working on the build it has, so nothing you do in it is affected. \
          Puddle looks for a newer build again later (after a refused one it waits longer each \
          time, up to an hour); this ends when a look works, or when the workspace stops.",
+        ),
     )
     .about(id.clone())
 }
@@ -176,14 +180,16 @@ fn editor_session_user_problem(id: &WorkspaceId, name: &str, reason: &str) -> Pr
     Problem::new(
         editor_session_user_key(id),
         format!("The browser editor in {name} runs as root"),
-        said_by_workspace(reason)
-            + "The editor opens and works, but its terminal and the files it writes belong to root \
+        said_by_workspace(
+            reason,
+            "The editor opens and works, but its terminal and the files it writes belong to root \
          instead of the workspace's session user, because the guest has no such user (the boot \
          hook adds it and stops the start when it cannot, so it was removed or cannot be read \
          afterwards). Only the browser editor is affected: terminals opened from Puddle and \
          desktop VS Code are not. To get the user back, use an image that keeps the user (or switch the workspace's \
          session user to root in its settings) and start the workspace again; this ends when a start \
          finds the user, or when the workspace stops.",
+        ),
     )
     .about(id.clone())
 }
@@ -210,11 +216,13 @@ fn capture_unavailable_problem(id: &WorkspaceId, name: &str, reason: &str) -> Pr
     Problem::new(
         capture_unavailable_key(id),
         format!("Tools in {name} that ignore proxy settings are offline"),
-        said_by_workspace(reason)
-            + "Puddle could not install the rules that send the workspace's network traffic through it, \
+        said_by_workspace(
+            reason,
+            "Puddle could not install the rules that send the workspace's network traffic through it, \
          so tools that ignore the HTTP proxy settings cannot reach the network. Tools that use the \
          settings are not affected. Puddle keeps trying; this goes away when the rules install, or \
          when the workspace stops or starts again.",
+        ),
     )
     .about(id.clone())
 }

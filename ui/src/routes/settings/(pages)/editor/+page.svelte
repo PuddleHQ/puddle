@@ -2,7 +2,6 @@
 <script lang="ts">
   import SettingsGroup from "#lib/components/SettingsGroup.svelte";
   import ValueRow from "#lib/components/ValueRow.svelte";
-  import { saveLayer } from "#lib/settings/apply.ts";
   import { requireSaver } from "#lib/settings/context.ts";
   import {
     EXTENSIONS_DEFAULT,
@@ -25,14 +24,18 @@
 
   const saver = requireSaver();
 
-  /** Saves one field of the editor group; the group goes as a whole, so the others stay as stored. */
+  /** Saves one field of the editor group; only that field is sent and undone, the store merges it into the group. */
   function save<K extends EditorField>(
     id: string,
     stored: EditorSettings,
     key: K,
     value: EditorSettings[K],
   ) {
-    return saveLayer(saver, id, "editor", { ...stored, [key]: value }, stored);
+    return saver.apply(
+      id,
+      { layer: { editor: { [key]: value } } },
+      { layer: { editor: { [key]: stored[key] } } },
+    );
   }
 </script>
 

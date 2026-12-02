@@ -13,7 +13,10 @@ import {
 export type LayerKey = Exclude<keyof Layer, "local_toggles">;
 
 export interface Draft {
-  layer: Partial<Omit<Layer, "local_toggles">>;
+  /** The editor group names only the fields that changed; `bodyFrom` merges them into the stored group. */
+  layer: Partial<Omit<Layer, "local_toggles" | "editor">> & {
+    editor?: Partial<NonNullable<Layer["editor"]>>;
+  };
   toggles: Partial<Record<LocalCategory, boolean>>;
   server: Partial<VsCodeServer>;
   ui: Partial<Ui>;

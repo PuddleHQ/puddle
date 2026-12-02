@@ -143,3 +143,31 @@ describe("kept logins", () => {
     expect(kept.logins).toEqual([]);
   });
 });
+
+describe("forgetting a login after the page moved to another workspace", () => {
+  it("keeps the other workspace's list and its read", async () => {
+    let answerGet!: (v: unknown) => void;
+    const api = {
+      GET: vi.fn(() => new Promise((resolve) => (answerGet = resolve))),
+      DELETE: vi.fn(async () => ({ response: { status: 204 } })),
+    };
+    const kept = new KeptLogins(api as never);
+    kept.logins = [claude];
+    const first = kept.load("one");
+    answerGet({
+      data: { logins: [claude], store_readable: true },
+      response: { status: 200 },
+    });
+    await first;
+    const forgetting = kept.forget("claude");
+    const second = kept.load("two");
+    await forgetting;
+    answerGet({
+      data: { logins: [claude, github], store_readable: true },
+      response: { status: 200 },
+    });
+    await second;
+    expect(kept.status).toBe("ready");
+    expect(kept.logins.map((l) => l.service)).toEqual(["claude", "github"]);
+  });
+});

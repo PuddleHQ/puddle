@@ -414,7 +414,7 @@ test.describe("the settings tab", () => {
     const memory = page.getByLabel("Memory", { exact: true });
     const before = await memory.inputValue();
     await memory.selectOption({ label: "4 GiB" });
-    await expect(page.getByRole("alert")).toContainText("memory is too small");
+    await expect(page.getByRole("alert")).toContainText("Memory is too small.");
     await expect(memory).toHaveValue(before);
   });
 });

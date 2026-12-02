@@ -155,3 +155,28 @@ describe("the dialog edits a rule it is given", () => {
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ precedence: 8 });
   });
 });
+
+describe("the Add rule dialog while a request is out", () => {
+  it("keeps Cancel disabled until the answer comes", async () => {
+    let answer: (refusal: null) => void = () => {};
+    const onSubmit = vi.fn(
+      () => new Promise<null>((resolve) => (answer = resolve)),
+    );
+    render(AddRuleDialog, {
+      props: { open: true, workspaces: [], now: () => 0, onSubmit },
+    } as never);
+    await screen.findByRole("dialog", { name: "Add a rule" });
+    await fireEvent.input(screen.getByLabelText("Host"), {
+      target: { value: "example.com" },
+    });
+    await chooseWorkspace(screen.getByLabelText("Workspace"), "box");
+    await fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled(),
+    );
+    answer(null);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled(),
+    );
+  });
+});

@@ -162,6 +162,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title={editing ? "Edit rule" : "Add a rule"}
   description={editing
     ? "Change what this rule decides. The change applies to the next request and closes any waiting request the rule now decides."
@@ -304,6 +305,7 @@
       <button
         type="button"
         class="btn"
+        disabled={busy}
         onclick={() => {
           open = false;
           reset();

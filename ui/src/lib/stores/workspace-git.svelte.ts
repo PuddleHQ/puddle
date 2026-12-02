@@ -15,6 +15,7 @@ import { workspaces } from "./workspaces.svelte.ts";
 import type { LiveSource } from "./live.svelte.ts";
 import { live } from "./live.svelte.ts";
 import type { Result } from "./identities.svelte.ts";
+import { moved } from "#lib/identities/model.ts";
 
 export type WorkspaceGit = components["schemas"]["WorkspaceGitView"];
 export type RepoRow = components["schemas"]["GitRepoView"];
@@ -31,6 +32,8 @@ export class WorkspaceGitStore {
   #id = "";
   /** Calls to `load` in order, so a slow answer never overwrites a newer one. */
   #ticket = 0;
+  /** The identity changes in order: each one is built from the answer to the one before. */
+  #identityTail: Promise<unknown> = Promise.resolve();
   readonly #api: StoreApi;
   readonly #source: LiveSource | undefined;
   readonly #refreshWorkspaces: () => Promise<void>;
@@ -104,6 +107,21 @@ export class WorkspaceGitStore {
     return { params: { path: { id: this.#id } } };
   }
 
+  #inOrder<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.#identityTail.then(run);
+    this.#identityTail = next.catch(() => {});
+    return next;
+  }
+
+  /** Moves an identity one place up or down, from the order as it is when the change gets its turn. */
+  moveIdentity(identity: number, by: -1 | 1): Promise<Result> {
+    return this.#inOrder(() =>
+      this.setIdentities(
+        moved(this.git?.identities.map((i) => i.id) ?? [], identity, by),
+      ),
+    );
+  }
+
   /** Puts the identities of the workspace in this order (every one once). */
   setIdentities(ids: number[]): Promise<Result> {
     return this.#send(
@@ -121,6 +139,10 @@ export class WorkspaceGitStore {
 
   /** Adds an identity, last in the order. */
   attach(identity: number): Promise<Result> {
+    return this.#inOrder(() => this.#attach(identity));
+  }
+
+  #attach(identity: number): Promise<Result> {
     return this.#send(
       () =>
         this.#api.POST("/api/workspaces/{id}/identities", {
@@ -135,7 +157,11 @@ export class WorkspaceGitStore {
   }
 
   /** Takes an identity off the workspace. */
-  async detach(identity: number): Promise<Result> {
+  detach(identity: number): Promise<Result> {
+    return this.#inOrder(() => this.#detach(identity));
+  }
+
+  async #detach(identity: number): Promise<Result> {
     const id = this.#id;
     try {
       const { data, error } = await this.#api.DELETE(

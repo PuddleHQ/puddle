@@ -1137,6 +1137,7 @@ fn no_time_left_skips_the_test_boot() {
     // The probes after the test boot share that one deadline: none gets more than what is left.
     let limits = fake.limits.borrow();
     assert_eq!(limits.len(), 3);
+    // flake-ok: no clock is read; these are the limits the doctor handed to the fake, a budget cap.
     assert!(
         limits.iter().all(|l| *l <= Duration::from_secs(1)),
         "{limits:?}"

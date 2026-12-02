@@ -38,7 +38,7 @@ use super::leg::{self, BoxError, Connected, H1Pool, H2Conn, Lease, UpBody};
 use super::pipeline::{self, GuestHeaders, GuestRequest, Prepared, RequestAudit, Wire};
 use super::request::{self, UpstreamVersion, bad, misdirected};
 use super::session::short;
-use super::session::{Context, Outcome};
+use super::session::{Context, SharedOutcome};
 use super::stand_in::{AnswerReport, ScrubNotes};
 use super::streams::{
     Activity, Clock, Registry, SWEEP_INTERVAL, Step, StreamGuard, Sweeper, ended,
@@ -114,8 +114,8 @@ struct Shared {
     connecting: tokio::sync::Mutex<Option<(Instant, Refusal)>>,
     /// Why the real server could not be used at the handshake; the first stream gets it.
     deferred: Mutex<Option<Refusal>>,
-    outcome: Mutex<Outcome>,
-    /// What the scrub of the answers did; it joins the outcome when the connection ends.
+    outcome: SharedOutcome,
+    /// What the scrub of the answers did; it is part of the outcome whenever that is read.
     scrubbed: Arc<ScrubNotes>,
     /// The tokens the answers held that Puddle does not hold; they join the outcome too.
     unknown_tokens: Arc<AnswerReport>,
@@ -193,11 +193,12 @@ impl Shared {
             }
         };
         {
-            let mut outcome = self.outcome.lock().unwrap_or_else(PoisonError::into_inner);
-            if outcome.hop.is_none() && outcome.resolved_ip.is_none() {
-                outcome.hop = made.hop;
-                outcome.resolved_ip = made.ip;
-            }
+            self.outcome.with(|outcome| {
+                if outcome.hop.is_none() && outcome.resolved_ip.is_none() {
+                    outcome.hop = made.hop;
+                    outcome.resolved_ip = made.ip;
+                }
+            });
         }
         let mut leg = self.leg.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(match made.conn {
@@ -238,9 +239,8 @@ pub(crate) async fn serve<IO>(
     io: IO,
     first: Option<Connected>,
     deferred: Option<Refusal>,
-    outcome: Outcome,
-) -> Outcome
-where
+    outcome: SharedOutcome,
+) where
     IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let config = cx.proxy.config;
@@ -256,11 +256,16 @@ where
         leg: Mutex::new(leg),
         connecting: tokio::sync::Mutex::new(None),
         deferred: Mutex::new(deferred),
-        outcome: Mutex::new(outcome),
+        outcome,
         scrubbed: Arc::default(),
         unknown_tokens,
         streams: Arc::new(Registry::new(Arc::clone(&limit_hit))),
     });
+    shared.outcome.attach_notes(
+        Arc::clone(&shared.scrubbed),
+        Arc::clone(&shared.unknown_tokens),
+    );
+    shared.outcome.attach_limit(Arc::clone(&limit_hit));
     let service = {
         let shared = Arc::clone(&shared);
         service_fn(move |request| handle(Arc::clone(&shared), request))
@@ -309,14 +314,6 @@ where
             }
         }
     }
-    let mut outcome = shared
-        .outcome
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    outcome.ended = limit_hit.get().copied();
-    outcome.record_scrubbed(&shared.scrubbed);
-    outcome.record_unknown_tokens(&shared.unknown_tokens);
-    std::mem::take(&mut *outcome)
 }
 
 async fn handle(
@@ -340,12 +337,9 @@ async fn handle(
         Ok(response) => response,
         Err(refusal) => {
             if let Some(code) = refusal.code {
-                shared
-                    .outcome
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .refused
-                    .get_or_insert(code);
+                shared.outcome.with(|o| {
+                    o.refused.get_or_insert(code);
+                });
             }
             refusal_response(&refusal)
         }
@@ -544,11 +538,7 @@ async fn exchange(
     };
     let mut audit = RequestAudit::default();
     let prepared = prepare(shared, &checked, &req, &mut body, &mut audit).await;
-    shared
-        .outcome
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .absorb(cx, audit);
+    shared.outcome.with(|o| o.absorb(cx, audit));
     let (mut route, prepared) = prepared?;
     let Prepared {
         headers,

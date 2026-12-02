@@ -1178,6 +1178,7 @@ impl Editor for SlowApp {
                         _ => return,
                     }
                 }
+                // Simulated think time, longer than the editor's answer limit (paused clock).
                 tokio::time::sleep(Duration::from_secs(90)).await;
                 let _ = theirs
                     .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nslow")

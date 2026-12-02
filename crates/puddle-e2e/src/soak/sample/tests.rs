@@ -5,7 +5,6 @@ use axum::Router;
 #[cfg(target_os = "linux")]
 use axum::response::sse::{Event, Sse};
 use axum::routing::get as get_route;
-use puddle_test_kit::eventually;
 use tokio::net::TcpListener;
 
 use super::*;

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
   import { settleFocus } from "#lib/focus.ts";
@@ -18,7 +19,6 @@
     NO_FILTER,
     isOwn,
     PRECEDENCE,
-    patternLabel,
     ruleName,
     view,
     workspacesIn,
@@ -34,7 +34,6 @@
   } from "#lib/stores/rules.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import {
-    entryPattern,
     isOn,
     userSetNumber,
     type RuleSet,
@@ -169,7 +168,7 @@
     await ruleSets.refresh();
     toasts.push(
       result.ok
-        ? `Deleted ${entryPattern(entry)} from ${set.name}.`
+        ? `Deleted ${patternLabel(entry)} from ${set.name}.`
         : result.message,
       result.ok ? {} : { tone: "error", ms: 8000 },
     );

@@ -3,8 +3,9 @@
 // backend) and Vite's dev server in front of it, with hot reload. The browser never holds the
 // token: the dev proxy adds it. Scripted events: see the printed `curl` lines.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
+import { OutputTail, waitForBackend } from "./backend-start.ts";
 import { buildFixture } from "./fixture-binary.ts";
 
 const scenario = process.argv[2] ?? "lived-in";
@@ -18,8 +19,17 @@ const executable = buildFixture();
 const fixture = spawn(
   executable,
   ["--scenario", scenario, "--port", port, "--connection-file", connection],
-  { stdio: ["ignore", "inherit", "inherit"] },
+  { stdio: ["ignore", "pipe", "pipe"] },
 );
+const output = new OutputTail();
+fixture.stdout.on("data", (chunk: Buffer) => {
+  output.push(chunk);
+  process.stdout.write(chunk);
+});
+fixture.stderr.on("data", (chunk: Buffer) => {
+  output.push(chunk);
+  process.stderr.write(chunk);
+});
 fixture.on("exit", (code) => {
   if (code !== null && code !== 0) {
     console.error(`fixture backend exited with ${code}`);
@@ -27,12 +37,11 @@ fixture.on("exit", (code) => {
   }
 });
 
-for (let i = 0; i < 200 && !existsSync(`${connection}.control`); i += 1) {
-  await new Promise((r) => setTimeout(r, 50));
-}
-if (!existsSync(`${connection}.control`)) {
+try {
+  await waitForBackend(fixture, connection, output, { executable });
+} catch (error) {
   fixture.kill();
-  throw new Error("the fixture backend did not start");
+  throw error;
 }
 const control = (
   JSON.parse(readFileSync(`${connection}.control`, "utf8")) as { url: string }

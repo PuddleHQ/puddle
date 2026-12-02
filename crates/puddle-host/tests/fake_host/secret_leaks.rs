@@ -64,6 +64,19 @@ fn backup_names(dest: &std::path::Path) -> Vec<String> {
     names
 }
 
+/// The names in the archive the API streams, unpacked under the rig's folder so the file search
+/// covers every member too.
+fn unpacked_archive(rig: &Rig, paths: &HostPaths) -> Vec<String> {
+    let archive = puddle_host::backup_archive(paths).unwrap();
+    let unpacked = rig.dir.path().join("unpacked");
+    tar::Archive::new(flate2::read::GzDecoder::new(archive.file))
+        .unpack(&unpacked)
+        .unwrap();
+    let members = backup_names(&unpacked);
+    assert!(!members.is_empty(), "the archive holds nothing");
+    members
+}
+
 /// `puddle secrets migrate --to <to>`; the command blocks, so it runs off the async threads.
 async fn migrate(
     paths: &HostPaths,
@@ -170,6 +183,10 @@ async fn the_guest_leak_guard_finds_a_canary_in_a_command_argument() {
     host.shutdown().await;
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story through every path a secret takes, read top to bottom"
+)]
 #[tokio::test(flavor = "multi_thread")]
 async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_clear() {
     let logs = support::capture_logs();
@@ -285,15 +302,11 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
             .all(|n| !n.contains("secrets") && !n.contains("vault") && !n.contains("store.json")),
         "{names:?}"
     );
-    // The archive the API streams, unpacked: every member is held to the same rules.
-    let archive = puddle_host::backup_archive(&paths).unwrap();
-    let unpacked = rig.dir.path().join("unpacked");
-    tar::Archive::new(flate2::read::GzDecoder::new(archive.file))
-        .unpack(&unpacked)
-        .unwrap();
-    let members = backup_names(&unpacked);
-    assert!(!members.is_empty(), "the archive holds nothing");
-    assert_eq!(members, names, "the archive and the folder backup differ");
+    assert_eq!(
+        unpacked_archive(&rig, &paths),
+        names,
+        "the archive and the folder backup differ"
+    );
 
     // The doctor, as text and as JSON.
     let report = doctor_report(&rig, &data);

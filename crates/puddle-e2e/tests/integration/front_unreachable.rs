@@ -185,6 +185,12 @@ async fn connect_via(agent: SocketAddr, authority: &str) -> io::Result<(u16, Vec
         }
         headers.push(h.trim_end().to_ascii_lowercase());
     }
+    // The proxy closes a refused connection when its handler ends, so reading to the end means
+    // the handler has finished: a dial it made after answering has happened by now.
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), reader.read_to_end(&mut rest))
+        .await
+        .map_err(|_| io::Error::other("the proxy kept the refused connection open"))??;
     Ok((code, headers))
 }
 
@@ -254,8 +260,9 @@ async fn a_guest_cannot_dial_the_front_even_with_every_local_toggle_on() {
         );
     }
     // A second outside request is the marker: the editor server accepts in the order connections
-    // reach it, so when the marker has been served any refused connection that got through would
-    // already be counted before it.
+    // reach it, and `connect_via` returned only when the proxy had closed each refused connection
+    // (its handler done, so no dial can still be coming), so a refused connection that got
+    // through is already counted before the marker.
     let again = from_outside(&front, &rig.workspace).await;
     assert!(again.starts_with("HTTP/1.1 200"), "{again}");
     assert_eq!(

@@ -488,7 +488,7 @@ describe("the settings tab", () => {
       message: "no",
     });
     await fireEvent.change(forward, { target: { value: "off" } });
-    await screen.findByText("no");
+    await screen.findByText("No.");
     expect(forward.value).toBe("on");
   });
 
@@ -502,7 +502,7 @@ describe("the settings tab", () => {
       message: "no",
     });
     await fireEvent.change(mise, { target: { value: "off" } });
-    await screen.findByText("no");
+    await screen.findByText("No.");
     expect(mise.value).toBe("on");
   });
 

@@ -148,7 +148,7 @@ describe("saving", () => {
     });
     expect(await store.save({ layer: { memory: 1 } })).toEqual({
       ok: false,
-      message: "too small",
+      message: "Too small.",
     });
     api.refuse.set("PUT /api/settings", {
       status: 422,
@@ -255,7 +255,16 @@ describe("Microsoft's server", () => {
     });
     expect(await store.grantMicrosoft(false)).toEqual({
       ok: false,
+      message: "No.",
+    });
+    api.refuse.set("PUT /api/consents/{kind}", {
+      status: 422,
+      error: "invalid",
       message: "no",
+    });
+    expect(await store.withdrawMicrosoft()).toEqual({
+      ok: false,
+      message: "No.",
     });
     api.down = true;
     expect((await store.grantMicrosoft(false)).ok).toBe(false);

@@ -16,7 +16,7 @@ use crate::platform::HostOs;
 use crate::{DevOverride, RuntimeError, RuntimeLayout};
 
 /// The expected hashes of the files in a runtime folder, as lowercase hex SHA-256. A file with no
-/// expected hash isn't checked.
+/// expected hash isn't checked; a firmware file with one must exist.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RuntimeDigests {
     msb: Option<String>,
@@ -26,7 +26,8 @@ pub struct RuntimeDigests {
 
 impl RuntimeDigests {
     /// What this build was made for: the pin list's hashes for [`crate::BUILT_FOR`] on this target.
-    /// Empty (nothing is checked) on a target the pin list doesn't cover.
+    /// Empty (nothing is checked) on a target the pin list doesn't cover; on a covered one the
+    /// build fails without the pins, so they are always there.
     #[must_use]
     pub fn built_in() -> Self {
         let value = |text: &str| (!text.is_empty()).then(|| text.to_owned());
@@ -50,7 +51,13 @@ impl RuntimeDigests {
 
     /// The files to hash and what each must hash to. The firmware is checked under every name
     /// that exists: on Linux that is the SONAME copy and the versioned one msb loads.
-    fn checks(&self, layout: &RuntimeLayout) -> Vec<(PathBuf, &str)> {
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Missing`] when a firmware hash is expected and the copy msb loads is absent
+    /// (the versioned name where it is known, else [`RuntimeLayout::libkrunfw_path`]): a run
+    /// that skipped the file would pass the check without having hashed it.
+    fn checks(&self, layout: &RuntimeLayout) -> Result<Vec<(PathBuf, &str)>, RuntimeError> {
         let mut checks = Vec::new();
         if let Some(expected) = &self.msb {
             checks.push((layout.msb_path(), expected.as_str()));
@@ -65,6 +72,13 @@ impl RuntimeDigests {
                 paths.push(layout.runtime_dir().join(name));
             }
             paths.dedup();
+            let loaded = paths
+                .last()
+                .cloned()
+                .unwrap_or_else(|| layout.libkrunfw_path());
+            if !loaded.is_file() {
+                return Err(RuntimeError::Missing { path: loaded });
+            }
             checks.extend(
                 paths
                     .into_iter()
@@ -72,7 +86,7 @@ impl RuntimeDigests {
                     .map(|path| (path, expected.as_str())),
             );
         }
-        checks
+        Ok(checks)
     }
 }
 
@@ -115,13 +129,14 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// # Errors
 ///
 /// [`RuntimeError::Digest`] naming the file and both hashes for the first file that differs, unless
-/// `dev` is active; [`RuntimeError::Unreadable`] when a file can't be read.
+/// `dev` is active; [`RuntimeError::Missing`] for an absent firmware file the digests name;
+/// [`RuntimeError::Unreadable`] when a file can't be read.
 pub(crate) fn verify(
     layout: &RuntimeLayout,
     digests: &RuntimeDigests,
     dev: DevOverride,
 ) -> Result<DigestStatus, RuntimeError> {
-    let checks = digests.checks(layout);
+    let checks = digests.checks(layout)?;
     if checks.is_empty() {
         return Ok(DigestStatus::Unpinned);
     }

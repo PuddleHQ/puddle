@@ -152,6 +152,15 @@ scenario failing 2 0
 run failing FAIL_TESTS=1
 [ "$(rc failing)" = 100 ] || fail "a failed test run did not fail the script: $(cat "$tmp/failing.out")"
 
+# A red test run still gets its profile files checked (so check.sh can report a verdict on it) and still fails with
+# the tests' status.
+scenario failingcut 3 1
+run failingcut FAIL_TESTS=1
+[ "$(rc failingcut)" = 100 ] || fail "a failed test run with a cut file did not fail with the tests' status: $(cat "$tmp/failingcut.out")"
+grep -q "^warning: .*z-cut-1\\.profraw: .*coverage profile dropped" "$tmp/failingcut.out" ||
+    fail "a failed test run skipped the profile check: $(cat "$tmp/failingcut.out")"
+[ -f "$tmp/target-failingcut/llvm-cov-target/z-cut-1.profraw.dropped" ] || fail "the cut file of a red run was not set aside"
+
 scenario lane 4 1
 run lane LLVM_PROFDATA_FLAGS=--failure-mode=all
 [ "$(rc lane)" = 0 ] || fail "a run with the lane's flag failed"
@@ -161,4 +170,10 @@ run lane LLVM_PROFDATA_FLAGS=--failure-mode=all
 grep -q 'scripts/coverage-run.sh "\$plain_cargo" --workspace' "$here/scripts/check.sh" ||
     fail "check.sh does not run the coverage tests through coverage-run.sh"
 grep -q 'llvm-cov report --lcov' "$here/scripts/check.sh" || fail "check.sh does not report after the tests"
+# The gate's red-run branch reports the full-coverage verdict and fails with the tests' status.
+grep -q 'tests_rc=\$?' "$here/scripts/check.sh" || fail "check.sh does not keep the tests' status"
+awk '/if \[ "\$tests_rc" != 0 \]/,/return "\$tests_rc"/' "$here/scripts/check.sh" >"$tmp/red-branch"
+grep -q 'full-coverage.ts --lcov' "$tmp/red-branch" || fail "check.sh does not run full-coverage on a red test run"
+# shellcheck disable=SC2016 # a literal pattern
+grep -q 'return "\$tests_rc"' "$tmp/red-branch" || fail "check.sh does not fail a red test run with its status"
 echo "coverage-run-test: ok"

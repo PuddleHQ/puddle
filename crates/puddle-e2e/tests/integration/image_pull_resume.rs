@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use h2::server::SendResponse;
@@ -151,16 +151,6 @@ fn part_file_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
-/// Waits until the client has written more of the layer to disk than `before` bytes, so the
-/// resume has an offset. No timing assumption: a loaded host only makes it wait longer (up to
-/// the deadline, after which the test's own assertions report the missing resume).
-async fn wait_for_client_progress(client_home: &Path, before: u64) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < deadline && part_file_bytes(client_home) <= before {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
 /// Sends `data` on `stream` as flow control allows.
 async fn send_all(stream: &mut SendStream<Bytes>, mut data: Bytes) {
     while !data.is_empty() {
@@ -260,7 +250,12 @@ async fn answer(
             let before = part_file_bytes(&registry.client_home);
             send_all(&mut out, body.slice(..registry.cut_after.min(body.len()))).await;
             // The client keeps what it read before the stream goes away.
-            wait_for_client_progress(&registry.client_home, before).await;
+            puddle_test_kit::eventually(
+                "the client writes part of the cut layer to disk",
+                Duration::from_secs(60),
+                || part_file_bytes(&registry.client_home) > before,
+            )
+            .await;
             out.send_reset(Reason::CANCEL);
         } else {
             send_all(&mut out, body).await;

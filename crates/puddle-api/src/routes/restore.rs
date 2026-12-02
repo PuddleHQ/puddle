@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use axum::Json;
 use axum::body::Body;
@@ -30,6 +31,11 @@ use puddle_services::wire::{
 /// cannot be much bigger, and a larger body is refused before it fills the disk.
 pub(crate) const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024 + 64 * 1024;
 
+/// How long the upload may go without a byte before it is given up on. The upload has no limit on
+/// its total time (a 4 GiB file over a slow link takes longer than any fixed one), so a client
+/// that stalls is what this ends.
+pub(crate) const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Reads the uploaded backup (the file as the request body: a `.tar.gz` made by "Back up now") into
 /// a private staging area, checks it and answers what restoring it would do on this machine: counts
 /// of what would be added, replaced, kept or dropped, which restored workspaces have a disk here,
@@ -47,6 +53,7 @@ pub(crate) const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024 + 64 * 1024;
     responses(
         (status = OK, description = "what a restore of this file would do", body = RestorePreview),
         (status = FORBIDDEN, description = "only the owner may restore", body = ApiErrorBody),
+        (status = REQUEST_TIMEOUT, description = "no part of the file arrived for a minute; nothing is staged", body = ApiErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "the file is larger than a backup can be; nothing is staged", body = ApiErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "the file cannot be read faithfully; the message says why", body = ApiErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "the file cannot be staged on this machine", body = ApiErrorBody)
@@ -56,41 +63,67 @@ pub(crate) async fn preview_restore(
     State(state): State<AppState>,
     body: Body,
 ) -> Result<Json<RestorePreview>, ApiError> {
-    let facts = stage_upload(state.restore.as_ref(), body, MAX_UPLOAD_BYTES).await?;
+    let facts = stage_upload(
+        state.restore.as_ref(),
+        body,
+        MAX_UPLOAD_BYTES,
+        UPLOAD_IDLE_TIMEOUT,
+    )
+    .await?;
     Ok(Json(enrich(&state, facts).await?))
 }
 
 /// Hands the body to the service as a stream that stops, and is answered with a 413, at the first
-/// byte past `limit`. The router's `DefaultBodyLimit` does not reach a raw `Body`, so the count
-/// is made here.
+/// byte past `limit`, or with a 408 when no piece arrives for `idle`. The router's
+/// `DefaultBodyLimit` does not reach a raw `Body`, so the count is made here.
 async fn stage_upload(
     restore: &dyn RestoreService,
     body: Body,
     limit: usize,
+    idle: Duration,
 ) -> Result<RestoreFacts, ApiError> {
     let exceeded = Arc::new(AtomicBool::new(false));
-    let flag = exceeded.clone();
+    let stalled = Arc::new(AtomicBool::new(false));
+    let (exceeded_flag, stalled_flag) = (exceeded.clone(), stalled.clone());
     let mut seen = 0usize;
-    let upload = body
-        .into_data_stream()
-        .map(move |piece| {
-            let piece = piece.map_err(io::Error::other)?;
-            seen = seen.saturating_add(piece.len());
-            if seen > limit {
-                flag.store(true, Ordering::Release);
-                return Err(io::Error::other(
-                    "the upload is larger than a backup can be",
-                ));
+    let upload = futures_util::stream::unfold(body.into_data_stream(), move |mut pieces| {
+        let stalled = stalled_flag.clone();
+        async move {
+            match tokio::time::timeout(idle, pieces.next()).await {
+                Ok(Some(piece)) => Some((piece.map_err(io::Error::other), pieces)),
+                Ok(None) => None,
+                Err(_) => {
+                    stalled.store(true, Ordering::Release);
+                    Some((Err(io::Error::other("the upload stalled")), pieces))
+                }
             }
-            Ok(piece.to_vec())
-        })
-        .boxed();
+        }
+    })
+    .map(move |piece| {
+        let piece = piece?;
+        seen = seen.saturating_add(piece.len());
+        if seen > limit {
+            exceeded_flag.store(true, Ordering::Release);
+            return Err(io::Error::other(
+                "the upload is larger than a backup can be",
+            ));
+        }
+        Ok(piece.to_vec())
+    })
+    .boxed();
     let staged = restore.preview(upload).await;
     if exceeded.load(Ordering::Acquire) {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             ErrorCode::PayloadTooLarge,
             "the file is larger than a backup can be",
+        ));
+    }
+    if stalled.load(Ordering::Acquire) {
+        return Err(ApiError::new(
+            StatusCode::REQUEST_TIMEOUT,
+            ErrorCode::Unavailable,
+            "the upload stopped arriving; choose the file again",
         ));
     }
     Ok(staged?)

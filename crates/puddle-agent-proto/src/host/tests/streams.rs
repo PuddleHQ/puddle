@@ -162,6 +162,7 @@ async fn bad_streams_log_one_line_per_interval() {
         s.write_all(b"\0garbage\n").await.unwrap();
         s.shutdown().await.unwrap();
     }
+    // absence window: nothing signals that the host has handled every refused stream
     tokio::time::sleep(Duration::from_millis(500)).await;
     h.close().await.unwrap();
     let text = Logs::text();

@@ -907,6 +907,11 @@ impl CallHold {
         );
     }
 
+    /// Whether the held call has been made by now, without waiting for it.
+    pub fn is_reached(&mut self) -> bool {
+        matches!(self.reached.try_recv(), Ok(()))
+    }
+
     /// Whether the code that made the held call is gone: its task was aborted or dropped while
     /// the call waited, or the call went on after [`HOLD_CAP`].
     #[must_use]

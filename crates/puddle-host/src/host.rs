@@ -224,7 +224,19 @@ impl<R: Runtime + Clone> Host<R> {
         steps.push(Step::WorkspacesReady);
 
         let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
-        let served = serve_api(&config, services, &mut steps).await?;
+        let served = match serve_api(&config, services, &mut steps).await {
+            Ok(served) => served,
+            Err(e) => {
+                // Wait until the sweeps are gone: an abort only takes effect when the runtime
+                // next polls the task, and a sweep that outlived the start would still hold
+                // the store when the next start opens it.
+                let mut watchers = watchers;
+                watchers.retired_sweep.stop().await;
+                let mut vault_sweep = credentials.vault_sweep;
+                vault_sweep.stop().await;
+                return Err(e);
+            }
+        };
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
         let background = Background::new(serving, watchers, credentials.vault_sweep);
 

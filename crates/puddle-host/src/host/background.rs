@@ -91,6 +91,12 @@ impl Sweep {
     pub(super) fn task(&mut self) -> &mut tokio::task::JoinHandle<()> {
         &mut self.0
     }
+
+    /// Aborts the task and waits until it is gone, so what it holds is released.
+    pub(super) async fn stop(&mut self) {
+        self.0.abort();
+        let _ = (&mut self.0).await;
+    }
 }
 
 impl Drop for Sweep {

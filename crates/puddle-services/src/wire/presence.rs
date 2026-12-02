@@ -22,6 +22,7 @@ pub enum ClientKind {
 pub struct PresenceReport {
     /// A random id the client made for itself (1 to 64 characters: letters, digits, `-`, `_`).
     /// A browser tab keeps one for as long as it is open.
+    #[schema(min_length = 1, max_length = 64)]
     pub client: String,
     /// What kind of client this is.
     pub kind: ClientKind,

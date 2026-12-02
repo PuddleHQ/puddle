@@ -698,8 +698,13 @@ where
             // `ready` waits until the connection has settled after the last response, so a
             // connection the server closed (or fed stray bytes) is seen as closed here.
             // A connection made before a network change is not reused: the next request takes
-            // the new route.
-            if !up.route_moved() && up.sender.ready().await.is_ok() {
+            // the new route. A connection that does not settle is as good as closed.
+            if !up.route_moved()
+                && matches!(
+                    tokio::time::timeout(leg::READY_WAIT, up.sender.ready()).await,
+                    Ok(Ok(()))
+                )
+            {
                 return Ok(());
             }
         }

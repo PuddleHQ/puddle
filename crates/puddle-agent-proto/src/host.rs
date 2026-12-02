@@ -479,6 +479,7 @@ async fn serve_stream<H: StreamHandler>(mut stream: StreamHandle, shared: Arc<Sh
         }
     };
     if first != 0 {
+        stream.open_recv_window();
         let stream = GuestStream(Prefixed {
             first: Some(first),
             inner: stream,
@@ -510,7 +511,10 @@ async fn serve_stream<H: StreamHandler>(mut stream: StreamHandle, shared: Arc<Sh
             shared.control_open.store(false, Ordering::Release);
         }
         Ok((StreamKind::Resolve, 1)) => serve_resolve(reader, &shared).await,
-        Ok((StreamKind::SshAgent, 1)) => shared.handler.ssh_agent(AgentStream(reader)).await,
+        Ok((StreamKind::SshAgent, 1)) => {
+            reader.get_mut().inner.open_recv_window();
+            shared.handler.ssh_agent(AgentStream(reader)).await;
+        }
         Ok((kind, version)) => {
             tracing::warn!(workspace = %shared.workspace, kind = kind.name(), version, "stream kind not served by this host, closed");
         }

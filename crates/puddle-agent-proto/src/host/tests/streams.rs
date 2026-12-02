@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stream-level protocol tests: control and kind handling, rate limits and timeouts.
 
-use super::lookups::lookup;
+use super::lookups::{bytes_before_stall, lookup};
 use super::*;
 
 #[tokio::test]
@@ -389,4 +389,16 @@ async fn a_stream_task_is_gone_when_its_session_has_returned() {
         dropped.load(Ordering::SeqCst),
         "the stream task outlived its session"
     );
+}
+
+#[tokio::test]
+async fn a_proxied_stream_gets_the_full_window_once_the_host_reads_it() {
+    let mut h = start();
+    let mut s = h.control.open_stream().await.unwrap();
+    s.write_all(b"CONNECT example.test:443 HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
+    // Echo reads to the end, so the guest can send as much as the window lets through.
+    let sent = bytes_before_stall(&mut s, 4 << 20).await;
+    assert!(sent >= 4 << 20, "the guest could send only {sent} bytes");
 }

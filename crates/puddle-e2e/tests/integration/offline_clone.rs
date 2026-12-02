@@ -25,6 +25,11 @@ async fn a_guest_clone_while_the_route_is_cut_gets_the_proxy_502_and_works_after
     let ran = rig.run(&dir, &["clone", "-q", &url, "web"]).await;
     assert!(!ran.ok, "a clone through a cut route passed");
     eprintln!("git said: {}", ran.stderr);
+    assert!(
+        ran.stderr.contains("502"),
+        "the clone's own error does not carry the proxy's 502: {}",
+        ran.stderr
+    );
     // The text the guest's tool is given by the proxy: a 502 that names what it could not reach.
     let answer = rig
         .request(

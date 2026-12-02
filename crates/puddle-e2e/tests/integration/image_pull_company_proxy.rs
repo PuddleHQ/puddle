@@ -123,4 +123,10 @@ async fn a_wrong_proxy_password_fails_the_pull_before_the_registry_sees_a_reques
         "no tunnel was opened:\n{log}"
     );
     assert!(!format!("{err:?}").contains(&w.pull.token));
+    let records = connection_records(&w.pull.store, 1).await;
+    for record in &records {
+        assert_eq!(record["origin"], "puddle", "{record}");
+        assert!(!record.to_string().contains(&w.pull.token));
+        assert!(!record.to_string().contains(&basic_password()));
+    }
 }

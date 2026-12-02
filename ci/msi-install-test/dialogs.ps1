@@ -196,8 +196,10 @@ function Find-DialogProblems($Dialogs) {
 function Find-WizardProblems($Dialogs, [string]$Flow) {
     $all = @($Dialogs)
     # Windows Installer first shows WixUI's PrepareDlg ("Please wait while the Setup Wizard prepares to guide
-    # you", Cancel only) while it computes space; the first page a person acts on is the one after it.
-    $first = $all | Where-Object { ($_.Texts -join ' ') -notmatch 'prepares to guide you' } | Select-Object -First 1
+    # you", Cancel only) while it computes space, and a run started without a wizard-first UI can show Windows
+    # Installer's own "Preparing to install..." box (title 'Windows Installer', Cancel only) before that; the
+    # first page a person acts on is the one after them.
+    $first = $all | Where-Object { ($_.Texts -join ' ') -notmatch 'prepares to guide you|^Preparing to install' } | Select-Object -First 1
     $names = if ($first) { @($first.Buttons | ForEach-Object { $_.Name }) } else { @() }
     if (-not ($names -match '^&?Install$') -or -not ($names -match '^&?Custom setup$')) {
         "the first page does not offer Install and Custom setup; its buttons: $($names -join ', ')"

@@ -41,6 +41,15 @@ fn all_keeps_the_other_settings_and_a_port_list_replaces_the_default() {
 }
 
 #[test]
+fn the_squid_flag_is_kept_through_all() {
+    assert_eq!(
+        parsed("--squid --all --info i").plan.squid,
+        Some(SquidAuth::Open)
+    );
+    assert_eq!(parsed("--all --info i").plan.squid, Some(SquidAuth::Basic));
+}
+
+#[test]
 fn a_self_test_with_no_pieces_runs_them_all_and_needs_no_info_file() {
     let cmd = parsed("--self-test --name a.test");
     assert_eq!(cmd.plan.names, ["a.test"]);

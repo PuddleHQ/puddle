@@ -243,15 +243,25 @@ pub(crate) async fn refresh(
     match session {
         Ok(grant) => Ok((StatusCode::OK, [NO_STORE], Json(grant)).into_response()),
         Err(err) => {
-            // A dead cookie is dropped, so the page stops sending it.
             let mut response = err.into_response();
-            response
-                .headers_mut()
-                .insert(header::SET_COOKIE, cleared_cookie());
+            // A dead cookie is dropped, so the page stops sending it; a server fault leaves it.
+            if drops_cookie(response.status()) {
+                response
+                    .headers_mut()
+                    .insert(header::SET_COOKIE, cleared_cookie());
+            }
             Ok(response)
         }
     }
 }
+
+/// Whether a refused refresh means the cookie is dead (not signed in, or not allowed to).
+fn drops_cookie(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
+#[cfg(test)]
+mod tests;
 
 /// Signs this browser out: its device is revoked, its tokens end, its cookie is cleared. Signing
 /// out a browser that is not signed in is fine.

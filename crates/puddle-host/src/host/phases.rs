@@ -40,7 +40,7 @@ use crate::state_files::{FileSettings, WorkspaceBook};
 use crate::workspaces::Parts;
 use crate::{HostConfig, HostError, HostWorkspaces, ProxyPasswords};
 
-use super::background::AbortOnDrop;
+use super::background::{AbortOnDrop, Sweep};
 use super::egress::{
     Egress, EgressParts, Injecting, company_signals, load_proxy_passwords, network_health_of,
     pem_of,
@@ -223,7 +223,7 @@ pub(super) fn build_outbound(
 /// What the credential injection and the proxy sign-ins stand on.
 pub(super) struct Credentials {
     pub(super) vault: Arc<dyn SecretStore>,
-    pub(super) vault_sweep: tokio::task::JoinHandle<()>,
+    pub(super) vault_sweep: Sweep,
     pub(super) store_retry: Arc<crate::vault::StoreRetry>,
     pub(super) injecting: Injecting,
     pub(super) proxy_passwords: Arc<ProxyPasswords>,
@@ -259,11 +259,11 @@ pub(super) async fn open_credentials(
     let proxy_passwords =
         ProxyPasswords::with_known_file(vault.clone(), config.paths.proxy_sign_in_names());
     let store_retry = Arc::new(chosen.retry_check(problems.clone(), proxy_passwords.clone()));
-    let vault_sweep = if chosen.usable {
+    let vault_sweep = Sweep::new(if chosen.usable {
         crate::vault::sweep_in_background(vault.clone(), store.clone(), listed, problems.clone())
     } else {
         tokio::task::spawn_blocking(|| ())
-    };
+    });
     let marks = config.paths.login_markers();
     let injecting = Injecting::build(options, &vault, store, events, roots, marks, settings)?;
     load_proxy_passwords(proxy_passwords.clone(), problems.clone());

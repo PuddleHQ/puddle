@@ -55,7 +55,7 @@ impl VsCodeLauncher {
     }
 
     async fn run(&self, target: &DesktopTarget) -> Result<(), LaunchError> {
-        let mut command = puddle_process::command(&self.program);
+        let mut command = tokio::process::Command::from(puddle_process::command(&self.program));
         command
             .args(arguments(target))
             .stdin(Stdio::null())
@@ -74,17 +74,17 @@ impl VsCodeLauncher {
                 LaunchError::new(format!("could not start VS Code: {e}"))
             }
         })?;
-        let waiting = tokio::task::spawn_blocking(move || child.wait_with_output());
-        match tokio::time::timeout(self.patience, waiting).await {
+        // The wait is a future, not a thread: when the patience runs out it is dropped with the
+        // stderr pipe, and the child (not killed on drop) carries on.
+        match tokio::time::timeout(self.patience, child.wait_with_output()).await {
             // Still running: VS Code is starting up.
             Err(_) => Ok(()),
-            Ok(Ok(Ok(output))) if output.status.success() => Ok(()),
-            Ok(Ok(Ok(output))) => Err(LaunchError::new(format!(
+            Ok(Ok(output)) if output.status.success() => Ok(()),
+            Ok(Ok(output)) => Err(LaunchError::new(format!(
                 "VS Code did not open: its command ended with {}{}",
                 output.status,
                 one_line(&String::from_utf8_lossy(&output.stderr))
             ))),
-            Ok(Ok(Err(e))) => Err(LaunchError::new(format!("could not wait for VS Code: {e}"))),
             Ok(Err(e)) => Err(LaunchError::new(format!("could not wait for VS Code: {e}"))),
         }
     }

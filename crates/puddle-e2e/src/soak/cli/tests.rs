@@ -34,6 +34,7 @@ fn quiet() -> String {
     let mut s = Series::default();
     for i in 0..=(12 * 12) {
         s.push(5000 + i * 300, "proc.w.1.rss_kb", 100_000.0);
+        s.push(5000 + i * 300, "api.health.ms", 20.0);
     }
     s.render()
 }
@@ -137,4 +138,23 @@ async fn sample_appends_one_sample_per_round_to_the_file() {
         run(&bad, &mut Vec::new()).await.unwrap_err(),
         "--file needs NAME=PATH"
     );
+}
+
+#[tokio::test]
+async fn a_misspelt_flag_is_an_error_not_the_default() {
+    let (code, _) = judge_file(&quiet(), &["--active-hour", "2"]).await;
+    let err = code.unwrap_err();
+    assert!(err.contains("unknown flag --active-hour"), "{err}");
+
+    let mut out = Vec::new();
+    let err = run(&args(&["run", "--profil", "full"]), &mut out)
+        .await
+        .unwrap_err();
+    assert!(err.contains("unknown flag --profil"), "{err}");
+}
+
+#[tokio::test]
+async fn an_hours_count_that_overflows_is_an_error() {
+    let (code, _) = judge_file(&quiet(), &["--active-hours", "18446744073709551615"]).await;
+    assert_eq!(code.unwrap_err(), "--active-hours is too large");
 }

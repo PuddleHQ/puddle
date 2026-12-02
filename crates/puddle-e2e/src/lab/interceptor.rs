@@ -177,13 +177,15 @@ impl Mitm {
             command.arg("-s").arg(path);
         }
         let log = fs::File::create(dir.path().join("mitm.log")).unwrap();
-        let mut child = command
-            .args(extra)
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut child = super::track(
+            command
+                .args(extra)
+                .stdout(log.try_clone().unwrap())
+                .stderr(log)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         let log_path = dir.path().join("mitm.log");
         let port = wait_listening(&mut child, &log_path, READY);
         drop(slot);

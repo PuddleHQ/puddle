@@ -145,14 +145,15 @@ impl Backoff {
             let mut accrual = Accrual::default();
             // flake-ok: a sampler paced at a fixed interval until stopped, not a wait for a condition.
             while !stopped.load(Ordering::Relaxed) {
-                let Ok(table) = std::fs::read_to_string("/proc/net/tcp") else {
-                    return;
-                };
-                accrual.observe(Instant::now(), &parse(&table, &ports));
-                shared.store(
-                    u64::try_from(accrual.total().as_nanos()).unwrap_or(u64::MAX),
-                    Ordering::Relaxed,
-                );
+                // A failed read (a read needs a descriptor, and the rig runs near the limit)
+                // skips the round; ending the thread would stop subtracting the kernel's backoff.
+                if let Ok(table) = std::fs::read_to_string("/proc/net/tcp") {
+                    accrual.observe(Instant::now(), &parse(&table, &ports));
+                    shared.store(
+                        u64::try_from(accrual.total().as_nanos()).unwrap_or(u64::MAX),
+                        Ordering::Relaxed,
+                    );
+                }
                 std::thread::sleep(SAMPLE_EVERY);
             }
         });

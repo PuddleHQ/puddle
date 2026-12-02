@@ -89,9 +89,22 @@ export class WorkspaceSettings {
     }
   }
 
-  /** Saves one override (or several); `null` makes a setting inherit again. */
-  change(patch: Partial<Layer>): Promise<SaveResult> {
-    return this.#put((overrides) => ({ ...overrides, ...patch }), {}, {});
+  /**
+   * Saves one override (or several); `null` makes a setting inherit again. A function builds the
+   * patch from the overrides as they stand when the save runs, for a patch that replaces a whole
+   * group (the API replaces it) and must not start from a stale copy.
+   */
+  change(
+    patch: Partial<Layer> | ((overrides: Layer) => Partial<Layer>),
+  ): Promise<SaveResult> {
+    return this.#put(
+      (overrides) => ({
+        ...overrides,
+        ...(typeof patch === "function" ? patch(overrides) : patch),
+      }),
+      {},
+      {},
+    );
   }
 
   /** Saves the tool switches; `null` is Puddle's default again. */

@@ -11,7 +11,10 @@ import {
   watchCsp,
   expectNoAxeViolations,
   staysEmpty,
+  boxSide,
+  staysEqual,
   showArrived,
+  openRoute,
 } from "./support";
 
 const TERMS = "https://code.visualstudio.com/license/server";
@@ -78,17 +81,28 @@ async function openSettings(
   ).toBeVisible();
 }
 
-/** Waits until a change has been stored: every setting says "Saved." beside itself. */
-async function pressSave(page: Page) {
-  await expect(page.getByText("Saved.").first()).toBeVisible();
+/**
+ * Waits until a change has been stored: every setting says "Saved." beside itself. With a label
+ * it waits for that setting's own note, so a second save on the page does not match the first
+ * save's note that is still on screen.
+ */
+async function pressSave(page: Page, label?: string) {
+  const scope = label
+    ? page.locator(".row", { has: page.getByLabel(label, { exact: true }) })
+    : page;
+  await expect(scope.getByText("Saved.").first()).toBeVisible();
 }
 
 /** Presses the Save beside a typed value and waits until it is stored. */
 async function saveField(page: Page, label: string) {
-  await page
-    .getByRole("button", { name: `Save ${label}`, exact: true })
-    .click();
-  await pressSave(page);
+  const save = page.getByRole("button", {
+    name: `Save ${label}`,
+    exact: true,
+  });
+  await save.click();
+  await expect(
+    page.locator(".row", { has: save }).getByText("Saved.").first(),
+  ).toBeVisible();
 }
 
 const SECTIONS: Record<Where, string[]> = {
@@ -159,8 +173,7 @@ test("no settings page is longer than two screens at 1440 px", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSettings(page, backend);
   for (const where of Object.keys(SECTIONS)) {
-    await page.goto(`/settings/${where}`);
-    await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+    await openRoute(page, `/settings/${where}`);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollHeight), {
         message: `${where} is at most two screens tall`,
@@ -182,10 +195,19 @@ for (const entry of SETTINGS) {
     ).json()) as { mise_available: boolean };
     const noMise = entry.id === "set-mise" && !mise.mise_available;
     test.skip(noMise, "no mise here");
-    const needsMicrosoft = ["set-ms-telemetry", "set-withdraw"].includes(
-      entry.id,
-    );
-    test.skip(needsMicrosoft, "only while Microsoft's server is chosen");
+    // These two show only while Microsoft's server is chosen: choose it first (accept the terms).
+    if (["set-ms-telemetry", "set-withdraw"].includes(entry.id)) {
+      await page.goto("/settings/editor-server");
+      await page
+        .getByLabel("Server", { exact: true })
+        .selectOption("microsoft");
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Accept and use Microsoft's server" })
+        .click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByLabel("Send Microsoft telemetry")).toBeVisible();
+    }
     await page.goto("/settings/appearance");
     await page
       .getByRole("searchbox", { name: "Search settings" })
@@ -318,36 +340,52 @@ test("a change can be undone from the row", async ({
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(page.getByText("Undone.")).toBeVisible();
   await expect(page.getByLabel("Sound")).not.toBeChecked();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui["sound"])
     .toBe(false);
 });
 
-test("the global mise switch is on, is kept after Save, and takes the tool switches off every workspace's Settings tab", async ({
+test("the v0.1 build leaves the mise layer out: no global switch, no Tools section on a workspace", async ({
   page,
   backend,
   request,
 }) => {
+  await backend.control.reset("lived-in");
+  await openSettings(page, backend, "workspaces");
+  const view = await request.get("/api/settings", { headers: auth(backend) });
+  const miseAvailable = ((await view.json()) as { mise_available: boolean })
+    .mise_available;
+  expect(miseAvailable, "a build-time fact of the fixture backend").toBe(false);
+  await expect(
+    page.getByLabel("Manage tools with mise in workspaces"),
+  ).toHaveCount(0);
+  await page.goto("/workspaces/web-shop/settings");
+  await expect(
+    page.getByRole("table", { name: "Settings of web-shop" }),
+  ).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Tools" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByLabel("Manage this workspace's tools with mise"),
+  ).toHaveCount(0);
+});
+
+test("with the mise layer built in, the global mise switch is on, is kept after Save, and takes the tool switches off every workspace's Settings tab", async ({
+  page,
+  backend,
+  request,
+}) => {
+  // skip-ok: a known gap, named below; the off-half above runs
+  test.fixme(
+    true,
+    "the e2e backend is built without the mise feature (puddle-settings Tools::AVAILABLE), so this half needs a mise build of the fixture",
+  );
   // The default scenario has no workspace; this one has web-shop.
   await backend.control.reset("lived-in");
   await openSettings(page, backend, "workspaces");
   const global = page.getByLabel("Manage tools with mise in workspaces");
-  const view0 = await request.get("/api/settings", { headers: auth(backend) });
-  if (!((await view0.json()) as { mise_available: boolean }).mise_available) {
-    // The v0.1 build leaves the mise layer out: no switch here, no Tools section on a workspace.
-    await expect(global).toHaveCount(0);
-    await page.goto("/workspaces/web-shop/settings");
-    await expect(
-      page.getByRole("table", { name: "Settings of web-shop" }),
-    ).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "Tools" })).toHaveCount(
-      0,
-    );
-    await expect(
-      page.getByLabel("Manage this workspace's tools with mise"),
-    ).toHaveCount(0);
-    return;
-  }
   await expect(global).toBeChecked();
   await expect
     .poll(async () => (await stored(request, backend)).tools.mise)
@@ -371,6 +409,7 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
   await expect(global).toBeChecked();
   await global.uncheck();
   await pressSave(page);
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).tools.mise)
     .toBe(false);
@@ -387,13 +426,16 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
   await expect(page.getByRole("columnheader", { name: "Tools" })).toHaveCount(
     0,
   );
-  const view = await request.get("/api/settings/workspaces/web-shop", {
-    headers: auth(backend),
-  });
   await expect
-    .poll(async () => ((await view.json()) as { tools: unknown }).tools, {
-      message: "the stored workspace switches stay",
-    })
+    .poll(
+      async () => {
+        const view = await request.get("/api/settings/workspaces/web-shop", {
+          headers: auth(backend),
+        });
+        return ((await view.json()) as { tools: unknown }).tools;
+      },
+      { message: "the stored workspace switches stay" },
+    )
     .toEqual({ mise: null, repo_code: false });
 
   // Back on: the switches return as they were.
@@ -502,9 +544,8 @@ test("a typed value's Save is big enough and the page has no axe findings with a
     name: "Save Warn when free space is under (GB)",
   });
   await expect(save).toBeVisible();
-  const box = await save.boundingBox();
-  expect(box?.height ?? 0, "Save height").toBeGreaterThanOrEqual(24);
-  expect(box?.width ?? 0, "Save width").toBeGreaterThanOrEqual(24);
+  await boxSide(save, "height").toBeGreaterThanOrEqual(24);
+  await boxSide(save, "width").toBeGreaterThanOrEqual(24);
   await expectNoAxeViolations(page);
 });
 
@@ -548,6 +589,7 @@ test("the notification and inbox switches start at Puddle's defaults, are each s
     await page.getByLabel(label).uncheck();
   }
   for (const key of Object.keys(labels)) {
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () => (await stored(request, backend)).ui[key], key)
       .toBe(false);
@@ -578,6 +620,7 @@ test("the start-at-sign-in switch is off at first, is saved and survives a reloa
   await expect(box).toBeChecked();
   await box.uncheck();
   await pressSave(page);
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui.start_at_login)
     .toBe(false);
@@ -653,8 +696,7 @@ test("the inbox keys are on by default; switched off from the shortcuts list the
         await request.get("/api/rules", { headers: auth(backend) })
       ).json()) as { rules: unknown[] }
     ).rules.length;
-  // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
-  expect(await open()).toBe(0);
+  await staysEqual(page, open, 0);
 
   await keysButton.click();
   await expect(keys.locator('[data-shortcut="allow"]')).toHaveCount(0);
@@ -688,14 +730,12 @@ test("a reconnection grace outside the range is refused before anything is sent"
   await expect(
     page.getByRole("button", { name: "Save Reconnection grace (seconds)" }),
   ).toBeDisabled();
-  await expect
-    .poll(
-      async () =>
-        (await stored(request, backend)).workspace_defaults[
-          "reconnection_grace"
-        ],
-    )
-    .toBeNull();
+  await staysEqual(
+    page,
+    async () =>
+      (await stored(request, backend)).workspace_defaults["reconnection_grace"],
+    null,
+  );
   await grace.fill("900");
   await saveField(page, "Reconnection grace (seconds)");
   await expect
@@ -731,12 +771,16 @@ test.describe("Microsoft's VS Code server", () => {
     await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
       "code_server",
     );
-    await expect
-      .poll(async () => (await consent(request, backend)).state)
-      .toBe("not_asked");
-    await expect
-      .poll(async () => (await stored(request, backend)).vscode_server.server)
-      .toBeNull();
+    await staysEqual(
+      page,
+      async () => (await consent(request, backend)).state,
+      "not_asked",
+    );
+    await staysEqual(
+      page,
+      async () => (await stored(request, backend)).vscode_server.server,
+      null,
+    );
   });
 
   test("Escape closes the popup and gives focus back to the choice", async ({
@@ -796,10 +840,14 @@ test.describe("Microsoft's VS Code server", () => {
     await page
       .getByLabel("Server", { exact: true })
       .selectOption("code_server");
-    await pressSave(page);
+    await pressSave(page, "Server");
     await page.getByLabel("Server", { exact: true }).selectOption("microsoft");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await pressSave(page);
+    await expect(
+      page
+        .locator(".row", { has: page.getByLabel("Server", { exact: true }) })
+        .getByText("Saved."),
+    ).toBeVisible();
   });
 
   test("telemetry is only on when the box was checked", async ({
@@ -877,6 +925,7 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   );
   await expect(notice).toBeChecked();
   await notice.uncheck();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui.notify_low_disk_space)
     .toBe(false);

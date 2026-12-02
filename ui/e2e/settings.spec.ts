@@ -12,6 +12,7 @@ import {
   expectNoAxeViolations,
   staysEmpty,
   showArrived,
+  openRoute,
 } from "./support";
 
 const TERMS = "https://code.visualstudio.com/license/server";
@@ -159,8 +160,7 @@ test("no settings page is longer than two screens at 1440 px", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSettings(page, backend);
   for (const where of Object.keys(SECTIONS)) {
-    await page.goto(`/settings/${where}`);
-    await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+    await openRoute(page, `/settings/${where}`);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollHeight), {
         message: `${where} is at most two screens tall`,

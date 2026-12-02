@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use puddle_types::Host;
 
+use super::bodies::scrub_trailers;
 use super::*;
 use crate::request_target::Target;
 

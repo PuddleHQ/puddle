@@ -525,8 +525,57 @@ describe("the author from the account", () => {
     await type("Author name", "Me");
     await type("Author email", "me@example.com");
     await pick();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Add credential" }),
+    );
     await fireEvent.click(screen.getByRole("button", { name: "Add identity" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(store.identities).toHaveLength(1);
+  });
+});
+
+describe("while a credential is being added or the request is out", () => {
+  it("refuses Save while the Add-credential editor is open instead of dropping it", async () => {
+    mount({ mode: "create" });
+    await type("Identity name", "Side project");
+    await fireEvent.input(screen.getByLabelText("Author name"), {
+      target: { value: "Tijs Work" },
+    });
+    await fireEvent.input(screen.getByLabelText("Author email"), {
+      target: { value: "tijs@acme.example" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Add a credential" }),
+    );
+    await fireEvent.click(
+      await screen.findByLabelText(/tijs-work on github.com/),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Add identity" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Add or cancel the credential you are adding first",
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(store.identities).toHaveLength(0);
+  });
+
+  it("disables the credential controls while Save is out", async () => {
+    api.identities = [
+      identity(5, { label: "Work", credentials: [credential()] }),
+    ];
+    await store.refresh();
+    let release!: () => void;
+    const out = new Promise<void>((r) => (release = r));
+    const real = store.update.bind(store);
+    store.update = (async (...args: Parameters<typeof real>) => {
+      await out;
+      return real(...args);
+    }) as never;
+    mount({ mode: "edit", identity: store.identities[0] as never });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    for (const name of [/^Remove/, /^Change coverage/, /^Add a credential/]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    release();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 });

@@ -190,6 +190,55 @@ fn lagged(missed: u64) -> sse::Event {
         .unwrap_or_else(|_| sse::Event::default().event("lagged").data("{}"))
 }
 
+/// The most event streams one user may hold open at once.
+pub(crate) const MAX_STREAMS_PER_USER: usize = 16;
+
+/// How many event streams each user holds open. A stream keeps a connection for as long as it
+/// lives, so without a cap per user one user's streams take every connection.
+#[derive(Debug, Default)]
+pub(crate) struct StreamBudget {
+    open: Mutex<HashMap<UserId, usize>>,
+}
+
+/// A place among a user's open streams; the place frees when this is dropped.
+#[derive(Debug)]
+pub(crate) struct StreamPlace {
+    budget: Arc<StreamBudget>,
+    user: UserId,
+}
+
+impl StreamBudget {
+    /// A place for one more stream of `user`, or `None` at [`MAX_STREAMS_PER_USER`].
+    pub(crate) fn take(self: &Arc<Self>, user: UserId) -> Option<StreamPlace> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = open.entry(user).or_default();
+        if *count >= MAX_STREAMS_PER_USER {
+            return None;
+        }
+        *count += 1;
+        Some(StreamPlace {
+            budget: self.clone(),
+            user,
+        })
+    }
+}
+
+impl Drop for StreamPlace {
+    fn drop(&mut self) {
+        let mut open = self
+            .budget
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = open.get_mut(&self.user) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.user);
+            }
+        }
+    }
+}
+
 /// The SSE stream for one subscriber. It ends when the hub is dropped, the server shuts down or
 /// `ended` completes (the subscriber's device was revoked).
 pub(crate) fn stream(

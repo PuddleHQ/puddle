@@ -3241,6 +3241,16 @@
               }
             }
           },
+          "429": {
+            "description": "the user already has 16 event streams open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Puddle failed; see its log",
             "content": {
@@ -8438,7 +8448,7 @@
             }
           },
           "403": {
-            "description": "forbidden origin",
+            "description": "a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace",
             "content": {
               "application/json": {
                 "schema": {

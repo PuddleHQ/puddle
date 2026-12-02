@@ -81,6 +81,7 @@ async fn two_listeners_share_one_connection_budget() {
                 editor: None,
             },
             open.clone(),
+            None,
             shutdown.clone(),
         ))
     });
@@ -106,4 +107,12 @@ async fn two_listeners_share_one_connection_budget() {
     for task in tasks {
         task.await.unwrap();
     }
+}
+
+#[test]
+fn the_network_listener_leaves_an_eighth_of_the_connections_to_loopback() {
+    assert_eq!(network_share(256), 224);
+    assert_eq!(network_share(1), 1);
+    assert_eq!(network_share(7), 7);
+    assert!(network_share(8) < 8);
 }

@@ -125,7 +125,7 @@ async fn control_messages_over_the_rate_limit_are_dropped() {
 #[tokio::test]
 async fn reopening_the_control_stream_does_not_refill_the_rate_limit() {
     let mut h = start_with(HostConfig {
-        control_burst: 5,
+        control_burst: 6,
         control_per_second: 0,
         ..HostConfig::default()
     });

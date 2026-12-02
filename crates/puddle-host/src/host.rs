@@ -99,7 +99,6 @@ pub struct Host<R: Runtime + Clone> {
 #[derive(Default)]
 struct ShutdownProgress {
     operations_ended: Option<usize>,
-    sandboxes: Option<ShutdownReport>,
 }
 
 impl<R: Runtime + Clone> std::fmt::Debug for Host<R> {
@@ -416,17 +415,14 @@ impl<R: Runtime + Clone> Host<R> {
     /// trim and stop every sandbox, close the routes, stop the API, stop the background tasks.
     /// Calling it again after it ended returns the first result.
     ///
-    /// A caller may bound it with its own timeout. What the first call finished (the count of
-    /// operations ended, the sandboxes' outcomes) is kept, so a second call goes on after it and
-    /// each step is recorded once. The later steps (routes, API, background tasks) have no limit
-    /// of their own apart from the two sweeps, and a second call runs the ones not finished.
+    /// A caller may bound it with its own timeout. The count of operations the first call ended
+    /// is kept, so a second call does not wait out the grace period again, and each step is
+    /// recorded once. Stopping the sandboxes and the later steps run again from the start; a
+    /// sandbox the first call already stopped is not in the second call's report.
     pub async fn shutdown(&self) -> HostShutdown {
         self.stopped
             .get_or_init(|| async {
-                let (done_operations, done_sandboxes) = {
-                    let progress = self.progress();
-                    (progress.operations_ended, progress.sandboxes.clone())
-                };
+                let done_operations = self.progress().operations_ended;
                 let operations_ended = if let Some(ended) = done_operations {
                     ended
                 } else {
@@ -437,14 +433,8 @@ impl<R: Runtime + Clone> Host<R> {
                     self.progress().operations_ended = Some(ended);
                     ended
                 };
-                let sandboxes = if let Some(report) = done_sandboxes {
-                    report
-                } else {
-                    let report = self.lifecycle.shutdown().await;
-                    self.step(Step::WorkspacesStopped);
-                    self.progress().sandboxes = Some(report.clone());
-                    report
-                };
+                let sandboxes = self.lifecycle.shutdown().await;
+                self.step(Step::WorkspacesStopped);
                 self.save_quit_trims(&sandboxes);
                 self.workspaces.release_all().await;
                 self.step(Step::RoutesClosed);
@@ -458,9 +448,11 @@ impl<R: Runtime + Clone> Host<R> {
                     background.sweeper.shutdown().await;
                     background.pull.shutdown().await;
                     background.front.close().await;
-                    if let Some(sweep) = background.vault_sweep.take() {
-                        crate::vault::finish_sweep(sweep, crate::vault::SWEEP_SHUTDOWN_WAIT).await;
-                    }
+                    crate::vault::finish_sweep(
+                        background.vault_sweep.task(),
+                        crate::vault::SWEEP_SHUTDOWN_WAIT,
+                    )
+                    .await;
                     finish_retired_sweep(
                         background.retired_sweep,
                         crate::vault::SWEEP_SHUTDOWN_WAIT,

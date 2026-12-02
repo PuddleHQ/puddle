@@ -67,40 +67,35 @@ impl Background {
 /// credential store that does not answer must not hold up a quit. What it left is cleaned at the
 /// next start, since an id is noted as cleaned only once all of it is gone.
 pub(super) async fn finish_retired_sweep(mut sweep: Sweep, within: std::time::Duration) {
-    let Some(mut sweep) = sweep.take() else {
-        return;
-    };
-    if tokio::time::timeout(within, &mut sweep).await.is_err() {
+    let task = sweep.task();
+    if tokio::time::timeout(within, &mut *task).await.is_err() {
         tracing::warn!(
             waited = ?within,
             "the clean-up of deleted workspaces did not finish while quitting; the next start goes on with it"
         );
-        sweep.abort();
-        let _ = sweep.await;
+        task.abort();
+        let _ = task.await;
     }
 }
 
 /// A clean-up that runs once in the background and holds the store while it does. Dropped with
 /// the host (a start that failed after it began, a host dropped without a shutdown) it is
-/// aborted; the shutdown takes the handle out to wait for it instead.
-pub(super) struct Sweep(Option<tokio::task::JoinHandle<()>>);
+/// aborted; the shutdown waits for it through [`Sweep::task`] first.
+pub(super) struct Sweep(tokio::task::JoinHandle<()>);
 
 impl Sweep {
     pub(super) fn new(task: tokio::task::JoinHandle<()>) -> Self {
-        Self(Some(task))
+        Self(task)
     }
 
-    /// The task, which then outlives this value.
-    pub(super) fn take(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        self.0.take()
+    pub(super) fn task(&mut self) -> &mut tokio::task::JoinHandle<()> {
+        &mut self.0
     }
 }
 
 impl Drop for Sweep {
     fn drop(&mut self) {
-        if let Some(task) = &self.0 {
-            task.abort();
-        }
+        self.0.abort();
     }
 }
 

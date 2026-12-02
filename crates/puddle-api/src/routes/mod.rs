@@ -379,8 +379,9 @@ fn app_icon_upload_router() -> OpenApiRouter<AppState> {
 }
 
 /// The upload of a backup file to restore: a body of up to the unpacked limit, which the rest of
-/// the API never takes.
-fn restore_upload_router() -> OpenApiRouter<AppState> {
+/// the API never takes. It has no total time limit (only an idle one, in the route), so a large
+/// file over a slow link is not cut off at the slow routes' 150 s.
+pub(crate) fn upload_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(restore::preview_restore))
         .layer(axum::extract::DefaultBodyLimit::max(
@@ -456,7 +457,6 @@ pub(crate) fn slow_router() -> OpenApiRouter<AppState> {
         .routes(routes!(doctor::doctor))
         .routes(routes!(backup::create_backup))
         .routes(routes!(logs::create_log_bundle))
-        .merge(restore_upload_router())
         .routes(routes!(first_run::trust_dev_certificate))
         .routes(routes!(credential_store::retry_credential_store))
 }

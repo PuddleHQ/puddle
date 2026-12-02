@@ -696,7 +696,14 @@ where
         if let Some(up) = self.upstream.as_mut() {
             // `ready` waits until the connection has settled after the last response, so a
             // connection the server closed (or fed stray bytes) is seen as closed here.
-            if up.sender.ready().await.is_ok() {
+            // A connection made before a network change is not reused: the next request takes
+            // the new route. A connection that does not settle is as good as closed.
+            if !up.route_moved()
+                && matches!(
+                    tokio::time::timeout(leg::READY_WAIT, up.sender.ready()).await,
+                    Ok(Ok(()))
+                )
+            {
                 return Ok(());
             }
         }
@@ -753,6 +760,8 @@ where
         head.extend_from_slice(b"\r\n");
         let host = &self.cx.target.host;
         let idle = self.cx.proxy.config.websocket_idle_timeout;
+        // The upgraded connection ends with the network route it was made over, as a spliced tunnel does.
+        let mut watch = self.upstream.as_mut().and_then(|up| up.watch.take());
         let piped = async {
             self.writer
                 .write_all(&head)
@@ -766,10 +775,21 @@ where
             // Bytes the guest sent right behind its handshake are still in the reader's buffer.
             let mut guest = tokio::io::join(&mut self.reader, &mut self.writer);
             let activity = Arc::new(Activity::new(idle, Arc::default()));
-            if ws::splice(&mut guest, upgraded, &activity, idle).await {
-                self.outcome.with(|o| {
-                    o.ended.get_or_insert(super::streams::ended::WEBSOCKET_IDLE);
-                });
+            let route_gone = async {
+                match watch.as_mut() {
+                    Some(watch) => watch.changed().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                idled = ws::splice(&mut guest, upgraded, &activity, idle) => {
+                    if idled {
+                        self.outcome.with(|o| {
+                            o.ended.get_or_insert(super::streams::ended::WEBSOCKET_IDLE);
+                        });
+                    }
+                }
+                () = route_gone => tracing::info!(host = %host, "WebSocket ended: the route it was made over is gone"),
             }
             Some(())
         }

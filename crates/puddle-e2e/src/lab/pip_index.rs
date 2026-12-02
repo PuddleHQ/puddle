@@ -83,9 +83,15 @@ pub(super) fn zip_stored(files: &[(String, Vec<u8>)]) -> Vec<u8> {
 
 /// The wheel of `project`: a package of that name with one module, and the metadata `pip` reads.
 pub(super) fn wheel(project: &str) -> Vec<u8> {
+    wheel_with_data(project, 0)
+}
+
+/// [`wheel`] with a data file of `data_bytes` bytes of a counter pattern (none when 0), for a
+/// download that takes more than one round trip.
+fn wheel_with_data(project: &str, data_bytes: usize) -> Vec<u8> {
     let module = project.replace('-', "_");
     let dist_info = format!("{module}-{VERSION}.dist-info");
-    zip_stored(&[
+    let mut files = vec![
         (
             format!("{module}/__init__.py"),
             b"MARKER = 'fake index'\n".to_vec(),
@@ -99,7 +105,22 @@ pub(super) fn wheel(project: &str) -> Vec<u8> {
             b"Wheel-Version: 1.0\nGenerator: lab\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
                 .to_vec(),
         ),
-    ])
+    ];
+    if data_bytes > 0 {
+        #[expect(clippy::cast_possible_truncation, reason = "a repeating byte pattern")]
+        let data = (0..data_bytes)
+            .map(|i| (i.wrapping_mul(31) >> 3) as u8)
+            .collect();
+        files.push((format!("{module}/data.bin"), data));
+    }
+    // `pip install` reads the list of files to record the install; entries need no hashes.
+    let record: String = files
+        .iter()
+        .map(|(name, _)| format!("{name},,\n"))
+        .chain([format!("{dist_info}/RECORD,,\n")])
+        .collect();
+    files.push((format!("{dist_info}/RECORD"), record.into_bytes()));
+    zip_stored(&files)
 }
 
 /// The answers of a package index for one `project`: `/simple/<project>/` lists the wheel and
@@ -107,8 +128,18 @@ pub(super) fn wheel(project: &str) -> Vec<u8> {
 /// that is not `host` is left alone.
 #[must_use]
 pub fn pip_index(host: &'static str, project: &'static str) -> Responder {
+    pip_index_with_data(host, project, 0)
+}
+
+/// [`pip_index`] whose wheel also carries `data_bytes` bytes of data (see `wheel_with_data`).
+#[must_use]
+pub fn pip_index_with_data(
+    host: &'static str,
+    project: &'static str,
+    data_bytes: usize,
+) -> Responder {
     let wheel_name = wheel_name(project);
-    let wheel = wheel(project);
+    let wheel = wheel_with_data(project, data_bytes);
     Arc::new(move |seen| {
         let on_host = seen
             .headers_named("host")

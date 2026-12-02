@@ -268,6 +268,41 @@ describe("the live tail", () => {
     expect(ids(store)[0]).toBe(1102);
     expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(3);
   });
+  it("tails with the filter it loaded, not the text a caller is still typing into the same object", async () => {
+    api.entries.push(connection(1, { host: "a.test" }));
+    const store = make();
+    store.start();
+    const filter = { ...ALL, q: "a.test" };
+    await store.load(filter);
+    filter.q = "zzz";
+    api.entries.push(connection(2, { host: "a.test" }));
+    source.emit({ type: "audit_appended", id: 2 });
+    await settle();
+    expect(api.queries.at(-1)).toMatchObject({ q: "a.test", after: 1 });
+    expect(store.applied?.q).toBe("a.test");
+    expect(ids(store)).toEqual([2, 1]);
+  });
+  it("does not read a page twice when a later page of one catch-up throws", async () => {
+    fill(2);
+    const store = make();
+    store.start();
+    await store.load(ALL);
+    fill(700, 3);
+    const read = api.GET;
+    let tailReads = 0;
+    api.GET = async (path, init) => {
+      if (init?.params?.query?.after !== undefined) {
+        tailReads += 1;
+        if (tailReads === 2) throw new TypeError("down");
+      }
+      return read(path, init);
+    };
+    await store.catchUp();
+    api.GET = read;
+    await store.catchUp();
+    expect(store.entries).toHaveLength(702);
+    expect(new Set(ids(store)).size).toBe(702);
+  });
   it("holds records back while the view is away from the top, and shows them on return", async () => {
     fill(3);
     const store = make();

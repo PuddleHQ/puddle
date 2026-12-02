@@ -342,8 +342,7 @@ async fn state_changes_take_only_json_bodies() {
 #[tokio::test]
 async fn bodies_over_the_limit_are_refused() {
     let api = start().await;
-    let big =
-        json!({ "pattern": "a".repeat(70 * 1024), "effect": "allow", "scope": {"type": "global"} });
+    let big = json!({ "pattern": "a".repeat(1100 * 1024), "effect": "allow", "scope": {"type": "global"} });
     let reply = api.send("POST", "/api/rules", Some(&big)).await;
     assert_eq!(reply.status, 413, "{}", reply.status);
     assert_eq!(reply.error(), "payload_too_large");

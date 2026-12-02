@@ -149,6 +149,42 @@ async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_after_its_sweeps_began_ends_them() {
+    let rig = Rig::new();
+    let first = rig.start().await;
+    let mut config = rig.config();
+    config.paths = HostPaths::new(rig.dir.path().join("other-data"));
+    config.api.port = first.url().port().unwrap();
+    // A deleted workspace's id is left: the start sweeps it in the background, and that sweep
+    // makes the runtime call the test holds.
+    let book = config.paths.workspace_book();
+    std::fs::create_dir_all(book.parent().unwrap()).unwrap();
+    std::fs::write(
+        &book,
+        r#"{"version": 3, "workspaces": [], "retired_ids": ["old"]}"#,
+    )
+    .unwrap();
+    let mut held = rig.runtime.hold_next_call(Op::Remove);
+    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
+    let err = Host::start(
+        prepared,
+        &FakeFactory::new(&rig.runtime, &rig.log),
+        hermetic_options(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, HostError::Api(_)), "{err}");
+    held.wait_reached().await;
+    eventually(
+        "the failed start's sweep of the deleted workspace ends",
+        APPLY,
+        || held.caller_is_gone().then_some(()),
+    )
+    .await;
+    first.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_second_host_on_the_same_data_folder_is_refused_and_the_first_is_untouched() {
     let rig = Rig::named_ids();
     let first = rig.start().await;

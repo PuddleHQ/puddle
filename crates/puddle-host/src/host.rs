@@ -88,10 +88,18 @@ pub struct Host<R: Runtime + Clone> {
     steps: Mutex<Vec<Step>>,
     reconcile: puddle_lifecycle::ReconcileReport,
     stopped: OnceCell<HostShutdown>,
+    /// What a shutdown that was given up on had finished, so the next call goes on from there.
+    shutdown_progress: Mutex<ShutdownProgress>,
     /// Told when a restore is confirmed.
     restore_requested: Arc<tokio::sync::Notify>,
     // Held until the host is dropped, after shutdown has stopped the sandboxes.
     _lock: DataLock,
+}
+
+#[derive(Default)]
+struct ShutdownProgress {
+    operations_ended: Option<usize>,
+    sandboxes: Option<ShutdownReport>,
 }
 
 impl<R: Runtime + Clone> std::fmt::Debug for Host<R> {
@@ -246,6 +254,7 @@ impl<R: Runtime + Clone> Host<R> {
             steps: Mutex::new(steps),
             reconcile: reconciled.report,
             stopped: OnceCell::new(),
+            shutdown_progress: Mutex::new(ShutdownProgress::default()),
             restore_requested,
             _lock: lock,
         })
@@ -364,11 +373,19 @@ impl<R: Runtime + Clone> Host<R> {
             .clone()
     }
 
-    fn step(&self, step: Step) {
-        self.steps
+    /// Records `step` unless it is recorded: a shutdown that is called again after its first
+    /// call was given up on goes through the steps it had reached once more.
+    fn progress(&self) -> std::sync::MutexGuard<'_, ShutdownProgress> {
+        self.shutdown_progress
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(step);
+    }
+
+    fn step(&self, step: Step) {
+        let mut steps = self.steps.lock().unwrap_or_else(PoisonError::into_inner);
+        if !steps.contains(&step) {
+            steps.push(step);
+        }
     }
 
     /// Writes the workspaces whose disk is still untrimmed: this quit's failed trims, and the
@@ -399,16 +416,37 @@ impl<R: Runtime + Clone> Host<R> {
 
     /// Stops the host: refuse new operations, let running ones finish (up to the grace period),
     /// trim and stop every sandbox, close the routes, stop the API, stop the background tasks.
-    /// Calling it again returns the first result.
+    /// Calling it again after it ended returns the first result.
+    ///
+    /// A caller may bound it with its own timeout. What the first call finished (the count of
+    /// operations ended, the sandboxes' outcomes) is kept, so a second call goes on after it and
+    /// each step is recorded once. The later steps (routes, API, background tasks) have no limit
+    /// of their own apart from the two sweeps, and a second call runs the ones not finished.
     pub async fn shutdown(&self) -> HostShutdown {
         self.stopped
             .get_or_init(|| async {
-                self.workspaces.close();
-                self.step(Step::WorkspacesClosed);
-                let operations_ended = self.workspaces.finish_operations(self.grace).await;
-                self.step(Step::OperationsFinished);
-                let sandboxes = self.lifecycle.shutdown().await;
-                self.step(Step::WorkspacesStopped);
+                let (done_operations, done_sandboxes) = {
+                    let progress = self.progress();
+                    (progress.operations_ended, progress.sandboxes.clone())
+                };
+                let operations_ended = if let Some(ended) = done_operations {
+                    ended
+                } else {
+                    self.workspaces.close();
+                    self.step(Step::WorkspacesClosed);
+                    let ended = self.workspaces.finish_operations(self.grace).await;
+                    self.step(Step::OperationsFinished);
+                    self.progress().operations_ended = Some(ended);
+                    ended
+                };
+                let sandboxes = if let Some(report) = done_sandboxes {
+                    report
+                } else {
+                    let report = self.lifecycle.shutdown().await;
+                    self.step(Step::WorkspacesStopped);
+                    self.progress().sandboxes = Some(report.clone());
+                    report
+                };
                 self.save_quit_trims(&sandboxes);
                 self.workspaces.release_all().await;
                 self.step(Step::RoutesClosed);
@@ -422,11 +460,9 @@ impl<R: Runtime + Clone> Host<R> {
                     background.sweeper.shutdown().await;
                     background.pull.shutdown().await;
                     background.front.close().await;
-                    crate::vault::finish_sweep(
-                        background.vault_sweep,
-                        crate::vault::SWEEP_SHUTDOWN_WAIT,
-                    )
-                    .await;
+                    if let Some(sweep) = background.vault_sweep.take() {
+                        crate::vault::finish_sweep(sweep, crate::vault::SWEEP_SHUTDOWN_WAIT).await;
+                    }
                     finish_retired_sweep(
                         background.retired_sweep,
                         crate::vault::SWEEP_SHUTDOWN_WAIT,

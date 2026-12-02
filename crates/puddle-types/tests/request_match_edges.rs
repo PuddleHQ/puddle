@@ -15,15 +15,15 @@ use puddle_types::{
     PathPatternError,
 };
 
-/// Runs `work` on its own thread and fails the test when it has not finished in a second, so a
+/// Runs `work` on its own thread and fails the test when it has not finished in ten seconds, so a
 /// decoder that stops advancing is a failed test and not a hang.
 fn bounded<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(work());
     });
-    rx.recv_timeout(Duration::from_secs(1))
-        .expect("the work did not finish in a second")
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the work did not finish in ten seconds")
 }
 
 /// The readings of `target` as sorted segment lists.

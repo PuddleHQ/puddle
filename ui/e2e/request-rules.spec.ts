@@ -5,7 +5,13 @@
 // (it shows on the Activity screen). Waits are on conditions, never on time.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEmpty, watchCsp } from "./support";
+import {
+  expectNoAxeViolations,
+  staysEmpty,
+  staysEqual,
+  staysFalse,
+  watchCsp,
+} from "./support";
 
 interface RequestRule {
   id: number;
@@ -280,13 +286,11 @@ test.describe("adding", () => {
     await expect(dialog.getByLabel("Host")).toHaveValue(
       "everywhere.example.com",
     );
-    await expect
-      .poll(async () =>
-        (await requestRules(request, backend)).some(
-          (r) => r.host === "everywhere.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await requestRules(request, backend)).some(
+        (r) => r.host === "everywhere.example.com",
+      ),
+    );
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await confirm
       .getByRole("button", { name: "Refuse in every workspace" })
@@ -318,9 +322,11 @@ test.describe("adding", () => {
     await expect(dialog).toContainText("A * stands for a whole segment");
     await expect(dialog).toContainText("Choose the workspace");
     // The alerts above are shown, so the refusal is final; the API still holds only the two seeds.
-    await expect
-      .poll(async () => (await requestRules(request, backend)).length)
-      .toBe(2);
+    await staysEqual(
+      page,
+      async () => (await requestRules(request, backend)).length,
+      2,
+    );
   });
 
   test("a refusal from the API is shown at the host field in its words, and the form stays", async ({
@@ -346,9 +352,11 @@ test.describe("adding", () => {
     );
     await expect(dialog.getByLabel("Path")).toHaveValue("/**");
     // The alerts above are shown, so the refusal is final; the API still holds only the two seeds.
-    await expect
-      .poll(async () => (await requestRules(request, backend)).length)
-      .toBe(2);
+    await staysEqual(
+      page,
+      async () => (await requestRules(request, backend)).length,
+      2,
+    );
   });
 });
 
@@ -377,6 +385,7 @@ test.describe("deleting", () => {
     await expect(page.getByRole("status")).toContainText(
       "Deleted: refuse DELETE /repos/** on api.example.com",
     );
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await requestRules(request, backend)).some(

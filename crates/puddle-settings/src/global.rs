@@ -329,7 +329,11 @@ pub struct UiPrefs {
     /// `\\.\pipe\openssh-ssh-agent`; Pageant's OpenSSH pipe goes here), a socket path elsewhere
     /// (default the `SSH_AUTH_SOCK` of Puddle's session). A blank value counts as unset. The
     /// settings screen edits it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "local_agent_endpoint"
+    )]
     pub ssh_agent_pipe: Option<String>,
     /// How much Puddle writes to its log; default `info`. The settings screen edits it and it
     /// takes effect at once; `PUDDLE_LOG` wins over it.
@@ -337,6 +341,24 @@ pub struct UiPrefs {
     pub log_level: Option<LogLevelChoice>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
+}
+
+/// Reads `ui.ssh_agent_pipe` and refuses a Windows pipe on another computer (`\\server\pipe\x`):
+/// Windows would authenticate to that server. Local pipes (`\\.\pipe\...`) and paths pass.
+fn local_agent_endpoint<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <Option<String>>::deserialize(deserializer)?;
+    let remote = value.as_deref().map(str::trim).is_some_and(|v| {
+        v.starts_with("\\\\") && !v.starts_with("\\\\.\\") && !v.starts_with("\\\\?\\")
+    });
+    if remote {
+        return Err(serde::de::Error::custom(
+            r"ssh_agent_pipe must be a pipe on this computer (\\.\pipe\name) or a socket path",
+        ));
+    }
+    Ok(value)
 }
 
 impl UiPrefs {

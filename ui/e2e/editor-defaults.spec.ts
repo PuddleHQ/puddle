@@ -126,6 +126,7 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
   await page
     .getByRole("button", { name: "Save Extensions to install" })
     .click();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(
       async () =>

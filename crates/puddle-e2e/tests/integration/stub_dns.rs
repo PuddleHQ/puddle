@@ -664,7 +664,13 @@ async fn a_guest_that_speaks_to_the_route_directly_gets_the_same_answers_and_no_
         // The host stops reading after the bad line.
         let _ = tokio::time::timeout(Duration::from_secs(10), stream.write_all(&bytes)).await;
         let mut back = Vec::new();
-        let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        // A reset counts as ended; only a stream the host holds open runs out the timeout.
+        let ended =
+            tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        assert!(
+            ended.is_ok(),
+            "the host must end a stream that sent garbage"
+        );
         assert_eq!(back, Vec::<u8>::new());
     }
     assert!(ask("api.example.com", RecordType::A).await.is_ok());

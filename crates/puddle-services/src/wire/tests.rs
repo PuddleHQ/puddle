@@ -779,7 +779,7 @@ fn rule_set_records_serialise_as_stored() {
             pattern: "api.github.com".into(),
             workspace_id: None,
             enabled: false,
-            actor: "ui".into(),
+            actor: store::ActorWire::Ui,
         };
         assert_eq!(
             serde_json::to_value(AuditRecord::from(record)).unwrap(),

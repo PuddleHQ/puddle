@@ -6,7 +6,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { watchCsp, expectNoAxeViolations, staysEmpty } from "./support";
+import {
+  watchCsp,
+  expectNoAxeViolations,
+  staysEmpty,
+  staysFalse,
+} from "./support";
 
 const auth = (backend: Backend) => ({
   Authorization: `Bearer ${backend.token}`,
@@ -99,9 +104,10 @@ test("a backup can be imported from the welcome page, with no mode choice, and t
     "Setup continues after the restart",
   );
   // The first-run flag is not taken over: the flow has still to run.
-  await expect
-    .poll(async () => (await firstRun(request, backend)).completed)
-    .toBe(false);
+  await staysFalse(
+    page,
+    async () => (await firstRun(request, backend)).completed,
+  );
 });
 
 test("a file that is not a backup is refused on the import page and cannot be confirmed", async ({
@@ -326,9 +332,10 @@ test("a blocking finding stops the flow until it is fixed, and the report can be
   await page.getByRole("button", { name: "Check again" }).click();
   await page.getByRole("link", { name: "Leave setup for now" }).click();
   await expect(page).toHaveURL(/\/workspaces$/);
-  await expect
-    .poll(async () => (await firstRun(request, backend)).completed)
-    .toBe(false);
+  await staysFalse(
+    page,
+    async () => (await firstRun(request, backend)).completed,
+  );
   // Reopening the setup resumes on the step that was left.
   await page.goto("/");
   await expect(page).toHaveURL(/\/welcome\/check$/);

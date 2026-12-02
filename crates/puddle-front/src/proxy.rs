@@ -34,7 +34,7 @@ pub(crate) struct Shared {
     pub(crate) sockets: Arc<tokio::sync::Semaphore>,
 }
 
-/// How long a server may take to answer with its first response head.
+/// How long the editor may take to answer with its first response head.
 const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 type Body = BoxBody<Bytes, hyper::Error>;
@@ -442,17 +442,26 @@ async fn forward(
     };
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut request));
     prepare_request(&mut request, upgrade, editor_flavour);
-    let mut response =
-        match tokio::time::timeout(ANSWER_TIMEOUT, sender.send_request(request)).await {
-            Ok(Ok(response)) => response,
-            Ok(Err(err)) => {
-                let why = format!("it did not answer ({err})");
-                return trouble(Trouble::Broken, &why);
-            }
+    // Only the editor is held to the limit: a forwarded port is the guest's own app, which may
+    // read a large upload or think for minutes, and its plain forward has no limit either.
+    let sent = sender.send_request(request);
+    let answered = if editor {
+        match tokio::time::timeout(ANSWER_TIMEOUT, sent).await {
+            Ok(answered) => answered,
             Err(_) => {
                 return trouble(Trouble::Silent, "it did not answer in time");
             }
-        };
+        }
+    } else {
+        sent.await
+    };
+    let mut response = match answered {
+        Ok(response) => response,
+        Err(err) => {
+            let why = format!("it did not answer ({err})");
+            return trouble(Trouble::Broken, &why);
+        }
+    };
 
     if upgrade && response.status() == StatusCode::SWITCHING_PROTOCOLS {
         if let Some(client_upgrade) = client_upgrade {

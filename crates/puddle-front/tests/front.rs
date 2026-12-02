@@ -1162,6 +1162,44 @@ impl Editor for Silent {
     }
 }
 
+/// A guest app that thinks for 90 s before it answers any request.
+struct SlowApp;
+
+impl Editor for SlowApp {
+    fn connect(&self) -> puddle_front::editor::BoxFuture<'_, Result<Io, Unreachable>> {
+        Box::pin(async {
+            let (ours, mut theirs) = tokio::io::duplex(1 << 16);
+            tokio::spawn(async move {
+                let mut seen = Vec::new();
+                let mut buf = [0_u8; 512];
+                while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match theirs.read(&mut buf).await {
+                        Ok(n) if n > 0 => seen.extend_from_slice(&buf[..n]),
+                        _ => return,
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(90)).await;
+                let _ = theirs
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nslow")
+                    .await;
+            });
+            let io: Io = Box::new(ours);
+            Ok(io)
+        })
+    }
+
+    fn connect_port(
+        &self,
+        _port: u16,
+    ) -> puddle_front::editor::BoxFuture<'_, Result<Io, Unreachable>> {
+        self.connect()
+    }
+
+    fn password(&self) -> puddle_front::editor::BoxFuture<'_, Result<String, Unreachable>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
 fn start_editor(rig: &Rig, name: &str, editor: impl Editor + 'static) {
     rig.running.0.lock().unwrap().insert(
         name.to_owned(),
@@ -1229,6 +1267,20 @@ async fn an_editor_that_never_answers_is_a_502_that_says_it_did_not_answer_in_ti
         "{}",
         answer.text()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forwarded_port_app_that_answers_after_the_editor_limit_still_gets_its_answer_through() {
+    let rig = rig();
+    start_editor(&rig, "a", SlowApp);
+    let h = format!("5173.a.localhost:{}", rig.front.local_addr().port());
+    let answer = ask_within(
+        &rig.front,
+        &get(&rig, &h, "/", ""),
+        Duration::from_secs(300),
+    )
+    .await;
+    assert_eq!((answer.status, answer.text().as_str()), (200, "slow"));
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 //! with the real server runs inside that tunnel and is verified exactly as without a proxy.
 use crate::terminate_support;
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use puddle_proxy::Upstream;
@@ -311,7 +311,12 @@ impl Network {
         });
         let answer = Arc::new(std::sync::Mutex::new(vec![Hop::Proxy(proxy.proxy_addr())]));
         let current = Arc::clone(&answer);
-        os.set_pac(move |_| Ok(current.lock().unwrap().clone()));
+        os.set_pac(move |_| {
+            Ok(current
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone())
+        });
         let discovery = Discovery::new(os, Config::default());
         let config = ChainConfig::default()
             .with_timeouts(Duration::from_millis(500), Duration::from_millis(400));
@@ -320,7 +325,7 @@ impl Network {
     }
 
     fn flip(&self, hops: Vec<Hop>) {
-        *self.answer.lock().unwrap() = hops;
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = hops;
         self.discovery.bump_epoch();
     }
 }

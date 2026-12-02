@@ -43,6 +43,18 @@ fn run_reports_failures_and_missing_programs() {
     assert!(ok.starts_with("cargo "), "{ok}");
 }
 
+#[cfg(unix)]
+#[test]
+fn run_with_stdin_reports_input_a_succeeding_tool_never_read() {
+    let input = vec![b'x'; 1 << 20];
+    let err = run_with_stdin(Command::new("sh").args(["-c", "exit 0"]), &input)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("cannot write its input"), "{err}");
+    let ok = run_with_stdin(Command::new("cat"), b"hello").unwrap();
+    assert_eq!(ok, "hello");
+}
+
 // `--offline` only finds sources already downloaded, and a build fetches only the crates its
 // own target needs: a fixed foreign triple fails on a host that never built for it (Windows
 // CI lacked the Linux-only `caps`). The host's tree is what this test run just built.

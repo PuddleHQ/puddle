@@ -41,7 +41,9 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$*" in
-*"-X DELETE"*) echo "${4##*/}" >>"$FAKE_DELETED" ;;
+*"-X DELETE"*)
+    [ "${4##*/}" = "${FAKE_DELETE_FAIL:-}" ] && { echo "HTTP 404" >&2; exit 1; }
+    echo "${4##*/}" >>"$FAKE_DELETED" ;;
 *actions/caches*)
     while IFS=$'\t' read -r id ref key created used size; do
         jq -cn --argjson id "$id" --arg ref "$ref" --arg key "$key" --arg c "$created" --arg u "$used" --arg s "$size" \
@@ -68,6 +70,15 @@ got=$(sort -n "$tmp/deleted" | tr '\n' ' ')
 # 16: an older CodeQL overlay database of a language (17, the newest, stays; 18 is the only Java one).
 # 19: a windows-clippy entry, which nothing saves any more.
 [ "$got" = "1 2 4 5 9 13 16 19 " ] || bad "deleted '$got', want '1 2 4 5 9 13 16 19 '"
+
+# A delete that fails (the entry was evicted meanwhile) does not stop the others.
+: >"$tmp/deleted"
+if ! PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/caches.tsv" FAKE_DELETED="$tmp/deleted" FAKE_DELETE_FAIL=1 \
+    "$here/cache-gc.sh" >"$tmp/out" 2>&1; then
+    bad "cache-gc.sh stopped at a failed delete: $(cat "$tmp/out")"
+fi
+got=$(sort -n "$tmp/deleted" | tr '\n' ' ')
+[ "$got" = "2 4 5 9 13 16 19 " ] || bad "after a failed delete: deleted '$got', want '2 4 5 9 13 16 19 '"
 
 : >"$tmp/deleted"
 PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/caches.tsv" FAKE_DELETED="$tmp/deleted" DRY_RUN=1 \

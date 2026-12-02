@@ -119,8 +119,9 @@ pub struct SshAgentAnswerRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SshAgentHostRequest {
-    /// SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or
-    /// `null` for every key the agent holds.
-    #[serde(default)]
+    /// SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for
+    /// every key the agent holds. Required, so an empty body never widens a restricted list.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true, max_items = 64)]
     pub keys: Option<Vec<String>>,
 }

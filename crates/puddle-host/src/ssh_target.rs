@@ -5,7 +5,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use puddle_boot::{GatedError, GatedSandbox};
+use puddle_boot::{GateState, GatedError, GatedSandbox};
 use puddle_compute::{Sandbox, SshStream};
 use puddle_ssh::SshTarget;
 use puddle_types::{Event, EventSink, WorkspaceId};
@@ -75,6 +75,12 @@ impl<S: Sandbox> SshTarget for ReportingTarget<S> {
     }
 
     fn failed(&self, reason: &str) {
+        // A stop closes the gate before the VM goes, so a session that ends with an error
+        // after that ended because of the stop: nothing to restart.
+        if self.gated.gate().state() == GateState::Down {
+            tracing::info!(workspace = %self.workspace, reason, "ssh session ended while the workspace is not running");
+            return;
+        }
         report_failure(self.events.as_ref(), &self.workspace, reason.to_owned());
     }
 

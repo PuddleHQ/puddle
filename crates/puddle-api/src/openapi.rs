@@ -8,7 +8,7 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityRequirement
 use utoipa::openapi::{ContentBuilder, OpenApi, Ref, RefOr, Response, ResponseBuilder};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::routes::{AppState, api_router, slow_router};
+use crate::routes::{AppState, api_router, slow_router, upload_router};
 
 /// The contract's version. Bump the minor version for additive changes and the major version
 /// for anything a generated client would break on.
@@ -83,6 +83,7 @@ pub fn openapi() -> OpenApi {
     let mut doc = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
         .merge(api_router())
         .merge(slow_router())
+        .merge(upload_router())
         .into_openapi();
     API_VERSION.clone_into(&mut doc.info.version);
     doc.components

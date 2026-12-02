@@ -137,7 +137,7 @@
     exported = 0;
     cancelExport = false;
     const result = await store.export({
-      filter,
+      filter: store.applied ?? filter,
       onProgress: (n) => {
         exported = n;
       },

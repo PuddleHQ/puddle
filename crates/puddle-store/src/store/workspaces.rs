@@ -4,7 +4,7 @@
 use puddle_types::{Event, WorkspaceId};
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::audit::{AuditRecord, PendingExpiryReason, RuleDeleteReason, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditRecord, PendingExpiryReason, RuleDeleteReason, RuleWire};
 use crate::error::StoreError;
 use crate::rule::Actor;
 
@@ -42,7 +42,7 @@ impl Store {
                         ts: now,
                         rule: RuleWire::from(rule),
                         reason: RuleDeleteReason::WorkspaceDeleted,
-                        actor: actor_str(Actor::System),
+                        actor: ActorWire::from(Actor::System),
                     },
                 )?;
             }

@@ -505,7 +505,7 @@
       {@const offered = offeredFor(row)}
       {@const urlError = problem(row, "url")}
       {@const dirError = problem(row, "directory")}
-      <fieldset class="repo">
+      <fieldset class="repo" disabled={working}>
         <legend>Repository {at + 1}</legend>
         <div
           class="source"
@@ -721,7 +721,7 @@
         type="button"
         class="btn"
         id="new-ws-add"
-        disabled={rows.length >= MAX_REPOSITORIES}
+        disabled={working || rows.length >= MAX_REPOSITORIES}
         onclick={addRow}
       >
         {rows.length === 0 ? "Add a repository" : "Add another repository"}
@@ -877,16 +877,19 @@
     {/if}
 
     <div class="actions">
-      <button
-        type="button"
-        class="btn"
-        onclick={() => {
-          discard();
-          onCancel?.();
-        }}
-      >
-        Cancel
-      </button>
+      {#if onCancel}
+        <button
+          type="button"
+          class="btn"
+          disabled={working}
+          onclick={() => {
+            discard();
+            onCancel();
+          }}
+        >
+          Cancel
+        </button>
+      {/if}
       <button
         type="submit"
         class="btn primary"

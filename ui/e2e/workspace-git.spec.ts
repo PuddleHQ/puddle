@@ -4,7 +4,7 @@
 // Personal and Work and the push list off, data-tools has nothing. Waits are on conditions.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { axeStops, watchCsp, staysEmpty } from "./support";
+import { axeStops, watchCsp, staysEmpty, staysEqual } from "./support";
 
 async function open(page: Page, backend: Backend, workspace = "web-shop") {
   await backend.control.reset("git-identities");
@@ -232,6 +232,7 @@ test("reorders and removes the identities of a workspace", async ({
     .getByRole("button", { name: "Remove Work from docs-site" })
     .click();
   await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText("Personal");
 });
 
 test("a new workspace starts with the identity that covers its repository and its own repository listed", async ({
@@ -331,8 +332,11 @@ test("creating for a repository an identity covers says nothing and attaches tha
   await expect(
     page.getByRole("region", { name: "Notifications" }),
   ).not.toContainText("No identity covers");
-  await expect(page.getByRole("button", { name: "Open Git tab" })).toHaveCount(
+  await staysEqual(
+    page,
+    () => page.getByRole("button", { name: "Open Git tab" }).count(),
     0,
+    "a Git tab button came with the create",
   );
   await page.goto("/workspaces/notes/git");
   const ids = page.getByRole("list", { name: "Identities of notes, in order" });

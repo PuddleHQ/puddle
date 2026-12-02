@@ -142,9 +142,12 @@ pub(crate) async fn pump<R: AsyncBufRead + Unpin>(
                 io::Error::new(io::ErrorKind::TimedOut, "guest stopped sending the body")
             })??;
         match piece {
-            Some(bytes) => tx.send(bytes).await.map_err(|_| {
-                io::Error::new(io::ErrorKind::BrokenPipe, "upstream stopped reading")
-            })?,
+            Some(bytes) => tokio::time::timeout(idle, tx.send(bytes))
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "upstream stopped reading"))?
+                .map_err(|_| {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "upstream stopped reading")
+                })?,
             None => return Ok(()),
         }
     }

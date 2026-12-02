@@ -22,7 +22,8 @@
 # the shards are of equal size), for a crate whose sweep does not fit one job's time limit; each shard has its own
 # cache entry and the run fails when any shard has a missed mutant or a timeout. Settings are in .cargo/mutants.toml. Results go to
 # $MUTANTS_OUT (default <target dir>/mutants-out); a survivor or a timeout fails the run (exit 2 or 3
-# from cargo-mutants, passed on), and the missed mutants are printed as `file:line: description`.
+# from cargo-mutants, passed on), and the missed mutants are printed as `file:line: description`. Exit 4 (the unmutated
+# tree fails its tests) prints `baseline failed` and the failing tests instead; no mutant was tested then.
 #
 # Cache (a sweep only): a crate's result is reused only when every input that can change it is
 # byte-identical to the last passing run: the committed trees of the crate and of every workspace crate
@@ -53,7 +54,23 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-cargo="${CARGO:-cargo}"
+# The real cargo: CARGO if set, else the first `cargo` on PATH that is not mbx's wrapper (a directory with `mbx-target`) and not a
+# mise `command-wrappers/bin`: under those the cargo-mutants copies fail with "could not find the real Cargo". Plain `cargo` if none.
+find_cargo() {
+    ifs_saved=$IFS
+    IFS=:
+    for dir in $PATH; do
+        [ -n "$dir" ] && [ -x "$dir/cargo" ] || continue
+        [ ! -e "$dir/mbx-target" ] || continue
+        case $dir in */command-wrappers/bin) continue ;; esac
+        IFS=$ifs_saved
+        echo "$dir/cargo"
+        return
+    done
+    IFS=$ifs_saved
+    echo cargo
+}
+cargo="${CARGO:-$(find_cargo)}"
 unset CARGO
 target="${CARGO_TARGET_DIR:-target}"
 out="${MUTANTS_OUT:-$target/mutants-out}"
@@ -138,6 +155,16 @@ crate_key() {
 }
 
 report() {
+    # $1 is the run's mutants.out, $2 the exit status of cargo-mutants. Status 4 is a failing unmutated baseline: no mutant was tested,
+    # so the result files are empty; say that, with the failing tests from the baseline log, instead of listing survivors.
+    if [ "${2:-0}" = 4 ]; then
+        echo "mutants: baseline failed: the tests fail in the unmutated tree, so no mutant was tested ($1)" >&2
+        [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=mutants baseline failed::the tests fail in the unmutated tree; no mutant was tested" >&2
+        if [ -f "$1/log/baseline.log" ]; then
+            grep -E '^[[:space:]]*FAIL |^test .* \.\.\. FAILED$' "$1/log/baseline.log" | sed 's/^[[:space:]]*/  failing: /' | sort -u >&2 || true
+        fi
+        return 0
+    fi
     # Prints the survivors of the run in $1 as `file:line: what`.
     for f in missed.txt timeout.txt; do
         [ -s "$1/$f" ] || continue
@@ -232,7 +259,7 @@ diff)
     private_cargo_home
     # shellcheck disable=SC2086 # -p flags are words by design
     "$cargo" mutants $args --in-diff "$patch" -j "$jobs" --output "$out/diff" || status=$?
-    report "$out/diff/mutants.out"
+    report "$out/diff/mutants.out" "$status"
     exit "$status"
     ;;
 sweep)
@@ -290,7 +317,7 @@ sweep)
         rc=0
         # shellcheck disable=SC2086 # shard_args and file_args are words by design
         "$cargo" mutants -p "$c" -j "$jobs" $shard_args $file_args --output "$dir" </dev/null || rc=$?
-        report "$dir/mutants.out"
+        report "$dir/mutants.out" "$rc"
         if [ "$rc" -ne 0 ]; then
             status=$rc
             [ -n "$key" ] && [ -e "$cache/$name-$key.ok" ] &&

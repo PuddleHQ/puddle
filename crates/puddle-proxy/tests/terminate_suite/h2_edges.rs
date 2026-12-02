@@ -309,7 +309,16 @@ async fn a_connection_the_server_drops_in_the_middle_of_a_request_is_a_502_with_
 #[tokio::test]
 async fn an_extended_connect_for_a_protocol_other_than_websocket_is_not_implemented() {
     let pki = Pki::new();
-    let server = H2Server::recording(&pki, "bound.test", ok("x")).await;
+    // The server offers extended CONNECT, so the guest is told it may use it.
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let handler: terminate_support::h2_rig::Handler = {
+        let reached = Arc::clone(&reached);
+        Arc::new(move |_, _| {
+            reached.store(true, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { reply(200, "x") })
+        })
+    };
+    let server = H2Server::streaming_with_connect(&pki, "bound.test", handler).await;
     let rig = RigBuilder::new(&pki)
         .name("bound.test", server.addr)
         .build();
@@ -323,7 +332,7 @@ async fn an_extended_connect_for_a_protocol_other_than_websocket_is_not_implemen
         .unwrap();
     let response = client.sender.send_request(request).await.unwrap();
     assert_eq!(response.status(), 501);
-    assert!(server.recorded().is_empty());
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 #[tokio::test]

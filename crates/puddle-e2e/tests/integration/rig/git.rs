@@ -141,14 +141,24 @@ impl GitRig {
 
     /// As [`Self::new`], with a host the options describe.
     pub(crate) async fn with_options(options: GitHostOptions) -> Self {
-        Self::build(GitHost::start_with(&options).await, None, None).await
+        Self::build(GitHost::start_with(&options).await, None, None, None).await
     }
 
     /// As [`Self::new`], with the proxy reaching the host at `reach` (a link in front of it that
     /// the test controls) instead of at the host's own address.
     #[cfg(target_os = "linux")]
     pub(crate) async fn behind(host: GitHost, reach: SocketAddr) -> Self {
-        Self::build(host, None, Some(reach)).await
+        Self::build(host, None, Some(reach), None).await
+    }
+
+    /// As [`Self::behind`], with the proxy's limits and timeouts set to `limits`.
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn behind_with_limits(
+        host: GitHost,
+        reach: SocketAddr,
+        limits: &puddle_proxy::ProxyConfig,
+    ) -> Self {
+        Self::build(host, None, Some(reach), Some(limits)).await
     }
 
     /// As [`Self::new`], with the proxy's upstream leg going through the company proxy that the
@@ -168,10 +178,15 @@ impl GitRig {
         auth: Arc<dyn ProxyAuth>,
         trust: Option<Vec<rustls::pki_types::CertificateDer<'static>>>,
     ) -> Self {
-        Self::build(host, Some((hops, auth, trust)), None).await
+        Self::build(host, Some((hops, auth, trust)), None, None).await
     }
 
-    async fn build(host: GitHost, via: Option<Via>, reach: Option<SocketAddr>) -> Self {
+    async fn build(
+        host: GitHost,
+        via: Option<Via>,
+        reach: Option<SocketAddr>,
+        limits: Option<&puddle_proxy::ProxyConfig>,
+    ) -> Self {
         host.accept_token(WORK);
         host.accept_token(PERSONAL);
         // Private: need a token. Public: anyone reads, a push needs a token.
@@ -224,6 +239,9 @@ impl GitRig {
                 )
                 .unwrap(),
             );
+        if let Some(limits) = limits {
+            proxy = proxy.with_config(*limits);
+        }
         if let Some((hops, auth, _)) = via {
             let os = FakeOs::new(ProxyConfig {
                 pac_url: Some("http://pac.corp/proxy.pac".into()),

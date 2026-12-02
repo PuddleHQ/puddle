@@ -9,8 +9,10 @@ use super::*;
 use puddle_secrets::StoreKind;
 
 #[cfg(target_os = "linux")]
-/// Everything under `dir` that holds `needle`, as the files' relative paths.
+/// Everything under `dir` that holds `needle` as is, in base64 (at any alignment) or inside a
+/// gzip stream (itself searched the same way), as the files' relative paths.
 pub(super) fn files_holding(dir: &std::path::Path, needle: &str) -> Vec<String> {
+    let forms = needle_forms(needle);
     let mut found = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -18,14 +20,75 @@ pub(super) fn files_holding(dir: &std::path::Path, needle: &str) -> Vec<String> 
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if std::fs::read(&path)
-                .is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle.as_bytes()))
-            {
+            } else if std::fs::read(&path).is_ok_and(|bytes| holds(&bytes, &forms)) {
                 found.push(path.strip_prefix(dir).unwrap().display().to_string());
             }
         }
     }
     found
+}
+
+#[cfg(target_os = "linux")]
+/// The needle and the part of its base64 text that does not depend on the bytes around it, for
+/// each of the three alignments the needle can have inside an encoded stream.
+fn needle_forms(needle: &str) -> Vec<Vec<u8>> {
+    use base64::Engine as _;
+    let engine = base64::engine::general_purpose::STANDARD_NO_PAD;
+    let mut forms = vec![needle.as_bytes().to_vec()];
+    for (shift, lead) in [(0_usize, 0_usize), (1, 2), (2, 3)] {
+        let mut padded = vec![0_u8; shift];
+        padded.extend_from_slice(needle.as_bytes());
+        let text = engine.encode(&padded);
+        let end = text.len() - usize::from(padded.len() % 3 != 0);
+        forms.push(text.as_bytes()[lead..end].to_vec());
+    }
+    forms
+}
+
+#[cfg(target_os = "linux")]
+fn holds(bytes: &[u8], forms: &[Vec<u8>]) -> bool {
+    use std::io::Read as _;
+    if forms
+        .iter()
+        .any(|form| bytes.windows(form.len()).any(|w| w == form.as_slice()))
+    {
+        return true;
+    }
+    let mut inflated = Vec::new();
+    bytes.starts_with(&[0x1f, 0x8b])
+        && flate2::read::GzDecoder::new(bytes)
+            .read_to_end(&mut inflated)
+            .is_ok()
+        && holds(&inflated, forms)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_file_search_sees_a_secret_in_base64_and_in_gzip() {
+    use base64::Engine as _;
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let needle = random_canary();
+    for shift in 0..3 {
+        let bytes = [
+            vec![b'x'; shift],
+            needle.as_bytes().to_vec(),
+            b"tail".to_vec(),
+        ]
+        .concat();
+        std::fs::write(
+            dir.path().join(format!("b64-{shift}")),
+            base64::engine::general_purpose::STANDARD.encode(&bytes),
+        )
+        .unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(needle.as_bytes()).unwrap();
+    std::fs::write(dir.path().join("packed.gz"), gz.finish().unwrap()).unwrap();
+    std::fs::write(dir.path().join("clean"), random_canary()).unwrap();
+    let mut found = files_holding(dir.path(), &needle);
+    found.sort();
+    assert_eq!(found, ["b64-0", "b64-1", "b64-2", "packed.gz"]);
 }
 
 /// 32 random hex digits, built at run time so no literal secret sits in the source.
@@ -62,6 +125,19 @@ fn backup_names(dest: &std::path::Path) -> Vec<String> {
     }
     names.sort();
     names
+}
+
+/// The names in the archive the API streams, unpacked under the rig's folder so the file search
+/// covers every member too.
+fn unpacked_archive(rig: &Rig, paths: &HostPaths) -> Vec<String> {
+    let archive = puddle_host::backup_archive(paths).unwrap();
+    let unpacked = rig.dir.path().join("unpacked");
+    tar::Archive::new(flate2::read::GzDecoder::new(archive.file))
+        .unpack(&unpacked)
+        .unwrap();
+    let members = backup_names(&unpacked);
+    assert!(!members.is_empty(), "the archive holds nothing");
+    members
 }
 
 /// `puddle secrets migrate --to <to>`; the command blocks, so it runs off the async threads.
@@ -129,6 +205,11 @@ async fn api_answers(api: &Api) -> String {
         "/api/credentials",
         "/api/rules",
         "/api/audit",
+        "/api/network-health",
+        "/api/settings",
+        "/api/workspaces/acme",
+        // A read that fails: an error text could quote what the call carried.
+        "/api/workspaces/missing",
     ] {
         let reply = api.get(path).await;
         writeln!(text, "{path} {}\n{}", reply.status, reply.body).unwrap();
@@ -165,6 +246,10 @@ async fn the_guest_leak_guard_finds_a_canary_in_a_command_argument() {
     host.shutdown().await;
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story through every path a secret takes, read top to bottom"
+)]
 #[tokio::test(flavor = "multi_thread")]
 async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_clear() {
     let logs = support::capture_logs();
@@ -190,9 +275,29 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
     )
     .await;
     add_github_identity(&first, &login_token).await;
-    host.proxy_passwords()
-        .set(&proxy, "svc", &proxy_password)
-        .unwrap();
+    // The proxy password goes in through the API, and the API's own answers to that write and to
+    // a write that fails are read like every other answer.
+    let signed_in = first
+        .put(
+            "/api/proxy-sign-ins",
+            &json!({"proxy": proxy.to_string(), "user": "svc", "password": proxy_password})
+                .to_string(),
+        )
+        .await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+    let refused = first
+        .put(
+            "/api/env/BAD NAME",
+            &secret_body(Some(&env_secret), &["api.example.org"]).to_string(),
+        )
+        .await;
+    assert!(refused.status >= 400, "{}", refused.body);
+    writeln!(
+        seen,
+        "{}\n{}\n{}\n{}",
+        signed_in.status, signed_in.body, refused.status, refused.body
+    )
+    .unwrap();
     create(&first, &mut events, "acme").await;
     first.post("/api/workspaces/acme/stop", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
@@ -235,8 +340,18 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
     let again = rig.start().await;
     proxy_sign_ins_loaded(&again, 1).await;
     let second = api(&again);
+    let mut second_events = second.events().await;
     seen.push_str(&api_answers(&second).await);
     assert!(problems_of(&second).await.is_empty());
+    // An operation of the second host, whose events are read up to its end, and one that fails.
+    second.post("/api/workspaces/acme/start", "").await;
+    second_events
+        .until(ended("acme"), Duration::from_secs(20))
+        .await;
+    let failed = second.post("/api/workspaces/missing/start", "").await;
+    assert!(failed.status >= 400, "{}", failed.body);
+    write!(seen, "{}", failed.body).unwrap();
+    seen.push_str(&serde_json::to_string(&second_events.seen).unwrap());
     again.shutdown().await;
     drop(again);
 
@@ -250,7 +365,11 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
             .all(|n| !n.contains("secrets") && !n.contains("vault") && !n.contains("store.json")),
         "{names:?}"
     );
-    assert!(puddle_host::backup_archive(&paths).is_ok());
+    assert_eq!(
+        unpacked_archive(&rig, &paths),
+        names,
+        "the archive and the folder backup differ"
+    );
 
     // The doctor, as text and as JSON.
     let report = doctor_report(&rig, &data);

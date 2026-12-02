@@ -87,7 +87,10 @@
       </a>
     {/each}
   </nav>
-  {@render children()}
+  <!-- A page keeps its own state, so a move to another workspace must not reuse it. -->
+  {#key id}
+    {@render children()}
+  {/key}
 {:else if workspaces.status === "ready"}
   <h1>No such workspace</h1>
   <p class="muted">

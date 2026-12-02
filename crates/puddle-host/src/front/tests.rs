@@ -29,6 +29,10 @@ fn the_moved_address_problem_names_the_new_port_and_promises_no_way_back() {
     let problem = moved_problem(4321);
     assert_eq!(problem.key, MOVED_KEY);
     assert!(problem.detail.contains("port 4321"), "{}", problem.detail);
-    assert!(problem.detail.contains("keeps that port"), "{}", problem.detail);
+    assert!(
+        problem.detail.contains("keeps that port"),
+        "{}",
+        problem.detail
+    );
     assert!(!problem.detail.contains("restart"), "{}", problem.detail);
 }

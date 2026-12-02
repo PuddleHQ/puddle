@@ -7,7 +7,7 @@
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations } from "./support";
+import { expectNoAxeViolations, staysEqual } from "./support";
 import {
   auth,
   card,
@@ -53,6 +53,7 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted docs-site.")).toBeVisible();
     await expect(page).toHaveURL(/\/workspaces$/);
     await expect(page.getByRole("article")).toHaveCount(2);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await workspaceList(request, backend)).some(
@@ -76,9 +77,11 @@ test.describe("deleting", () => {
       .click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(button).toBeFocused();
-    await expect
-      .poll(async () => (await workspaceList(request, backend)).length)
-      .toBe(3);
+    await staysEqual(
+      page,
+      async () => (await workspaceList(request, backend)).length,
+      3,
+    );
   });
 
   test("work that changed after the check is shown again, and the delete waits for a new yes", async ({
@@ -588,6 +591,7 @@ test.describe("the network tab", () => {
     await openDetail(page, backend, "web-shop");
     const waiting = page.locator("li.req");
     const count = await pendingFor(request, backend, "web-shop");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(count).toBeGreaterThan(0);
     await expect(waiting).toHaveCount(count);
     for (const text of await waiting.allTextContents())
@@ -621,6 +625,7 @@ test.describe("the network tab", () => {
     await openDetail(page, backend, "docs-site");
     const rows = page.locator("li.req");
     const n = await pendingFor(request, backend, "docs-site");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(n).toBeGreaterThan(0);
     await expect(rows).toHaveCount(n);
     const total = await pendingCount(request, backend);

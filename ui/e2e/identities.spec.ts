@@ -6,7 +6,7 @@
 // backend of its own, reset before it. Waits are on conditions, never on time.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { axeStops, watchCsp, staysEmpty } from "./support";
+import { axeStops, watchCsp, staysEmpty, staysEqual } from "./support";
 
 async function open(page: Page, backend: Backend, path = "/identities") {
   await backend.control.reset("git-identities");
@@ -282,7 +282,9 @@ test("a pasted token is write-only: it is kept by id and never appears in any an
     headers: { Authorization: `Bearer ${backend.token}` },
   });
   const text = await answer.text();
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).toContain('"kind":"stored"');
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).not.toContain(secret);
   // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
   expect(await page.content()).not.toContain(secret);
@@ -308,9 +310,11 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
   request,
 }) => {
   const dialog = await pasteToken(page, backend);
-  await expect
-    .poll(async () => (await backend.control.state()).kept_tokens)
-    .toEqual([]);
+  await staysEqual(
+    page,
+    async () => (await backend.control.state()).kept_tokens,
+    [],
+  );
   await dialog.getByRole("button", { name: "Look up this account" }).click();
   await expect(dialog).toContainText("tijs-pasted on github.com: Tijs Pasted");
   await expect(dialog.getByLabel("Author email")).toHaveValue(
@@ -335,7 +339,9 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
     headers: { Authorization: `Bearer ${backend.token}` },
   });
   const text = await answer.text();
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).toContain(`"id":"${kept}"`);
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).not.toContain(PASTED);
 });
 
@@ -362,9 +368,11 @@ test("a changed token replaces the kept entry, and an unadded kept token is remo
   expect(second).not.toBe(first);
   await dialog.getByRole("button", { name: "Cancel" }).first().click();
   await expect(dialog.getByLabel("Paste a token")).toBeHidden();
-  await expect
-    .poll(async () => (await backend.control.state()).kept_tokens)
-    .toEqual([]);
+  await staysEqual(
+    page,
+    async () => (await backend.control.state()).kept_tokens,
+    [],
+  );
 });
 
 test("checks a form before it asks and keeps focus on the first problem", async ({

@@ -292,7 +292,7 @@ fn on_free_port<T>(
 
 /// Whether a fixture whose program is not configured must fail its test or skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Requirement {
+pub enum Requirement {
     /// A missing program skips the test.
     Optional,
     /// A missing program fails the test.
@@ -301,7 +301,8 @@ enum Requirement {
 
 impl Requirement {
     /// `Required` when the `PUDDLE_REQUIRE_*` variable `variable` is set (CI sets it).
-    fn from_env(variable: &str) -> Self {
+    #[must_use]
+    pub fn from_env(variable: &str) -> Self {
         if std::env::var_os(variable).is_some() {
             Self::Required
         } else {
@@ -315,7 +316,7 @@ impl Requirement {
 ///
 /// # Panics
 /// When `requirement` is `Required` and the program is not `configured`.
-fn configured_or_skip(
+pub fn configured_or_skip(
     configured: bool,
     requirement: Requirement,
     variable: &str,

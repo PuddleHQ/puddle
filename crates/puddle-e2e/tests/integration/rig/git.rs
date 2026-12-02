@@ -16,6 +16,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::PROXY_ANSWER;
 use puddle_ca::{CaBuilder, WorkspaceCa};
 use puddle_e2e::lab::{GitHost, GitHostOptions, LOCAL, Versions, clean_git};
 use puddle_inject::testing::World;
@@ -328,10 +329,18 @@ impl GitRig {
         .unwrap();
         let mut head = Vec::new();
         let mut byte = [0_u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            conn.read_exact(&mut byte).await.unwrap();
-            head.push(byte[0]);
-        }
+        let read_head = async {
+            while !head.ends_with(b"\r\n\r\n") {
+                conn.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+            }
+        };
+        tokio::time::timeout(PROXY_ANSWER, read_head)
+            .await
+            .map_err(|_| {
+                format!("no CONNECT answer from the proxy for {authority} within {PROXY_ANSWER:?}")
+            })
+            .unwrap();
         let head = String::from_utf8_lossy(&head).into_owned();
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         conn
@@ -348,7 +357,7 @@ impl GitRig {
     pub(crate) async fn records_where(&self, ready: impl Fn(&[Value]) -> bool) -> Vec<Value> {
         puddle_test_kit::eventually(
             "the records the test waits for",
-            Duration::from_secs(5),
+            puddle_test_kit::MAX_WAIT,
             || {
                 let records: Vec<Value> = self
                     .world

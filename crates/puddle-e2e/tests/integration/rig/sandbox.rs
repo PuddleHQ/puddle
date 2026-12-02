@@ -10,9 +10,8 @@
 use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
 
-use super::LOCAL;
+use super::{LOCAL, PROXY_ANSWER};
 use puddle_agent::config::Target;
 use puddle_agent::{Agent, Config};
 use puddle_ipc::IpcRoot;
@@ -177,7 +176,7 @@ pub(crate) fn allow(store: &Store, host: &str) {
 pub(crate) async fn connection_records(store: &Store, count: usize) -> Vec<Value> {
     puddle_test_kit::eventually(
         &format!("{count} connection audit records"),
-        Duration::from_secs(5),
+        puddle_test_kit::MAX_WAIT,
         || {
             let records: Vec<Value> = store
                 .audit_lines(0, 100_000)
@@ -199,18 +198,25 @@ pub(crate) async fn status_and_body(
     let mut conn = TcpStream::connect(agent).await.unwrap();
     conn.write_all(request.as_bytes()).await.unwrap();
     let mut reader = BufReader::new(conn);
-    let mut line = String::new();
-    reader.read_line(&mut line).await.unwrap();
-    let code: u16 = line.split(' ').nth(1).unwrap().parse().unwrap();
-    let mut headers = Vec::new();
-    loop {
-        let mut h = String::new();
-        reader.read_line(&mut h).await.unwrap();
-        if h == "\r\n" || h.is_empty() {
-            break;
+    let head = async {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let code: u16 = line.split(' ').nth(1).unwrap().parse().unwrap();
+        let mut headers = Vec::new();
+        loop {
+            let mut h = String::new();
+            reader.read_line(&mut h).await.unwrap();
+            if h == "\r\n" || h.is_empty() {
+                break;
+            }
+            headers.push(h.trim_end().to_ascii_lowercase());
         }
-        headers.push(h.trim_end().to_ascii_lowercase());
-    }
+        (code, headers)
+    };
+    let (code, headers) = tokio::time::timeout(PROXY_ANSWER, head)
+        .await
+        .map_err(|_| format!("no answer from the proxy at {agent} within {PROXY_ANSWER:?}"))
+        .unwrap();
     let mut body = String::new();
     let _ = reader.read_to_string(&mut body).await;
     (code, headers, body)
@@ -270,18 +276,25 @@ pub(crate) async fn try_tunnel(
         .await
         .unwrap();
     let mut reader = BufReader::new(conn);
-    let mut line = String::new();
-    reader.read_line(&mut line).await.unwrap();
-    if !line.starts_with("HTTP/1.1 200") {
-        return Err(refusal_text(&mut reader, line).await);
-    }
-    loop {
-        let mut h = String::new();
-        reader.read_line(&mut h).await.unwrap();
-        if h == "\r\n" {
-            break;
+    let head = async {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        if !line.starts_with("HTTP/1.1 200") {
+            return Err(refusal_text(&mut reader, line).await);
         }
-    }
+        loop {
+            let mut h = String::new();
+            reader.read_line(&mut h).await.unwrap();
+            if h == "\r\n" {
+                return Ok(());
+            }
+        }
+    };
+    tokio::time::timeout(PROXY_ANSWER, head)
+        .await
+        .map_err(|_| {
+            format!("no CONNECT answer from the proxy at {agent} within {PROXY_ANSWER:?}")
+        })??;
     Ok(reader)
 }
 

@@ -186,7 +186,7 @@ async fn git_clones_and_pushes_through_a_proxy_that_demands_ntlm() {
     .await;
     clone_and_push(&rig, || proxy.log()).await;
     assert!(
-        matches!(proxy.legs().last(), Some(NtlmLeg::Accepted { user, ntlmv2: true, .. }) if user == "LAB\\alice"),
+        matches!(proxy.legs().last(), Some(NtlmLeg::Accepted { user, long_response: true, .. }) if user == "LAB\\alice"),
         "{:?}\n{}",
         proxy.legs(),
         proxy.log()

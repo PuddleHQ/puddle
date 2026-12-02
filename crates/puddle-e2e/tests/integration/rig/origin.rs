@@ -93,6 +93,7 @@ impl HttpsOrigin {
                     continue;
                 };
                 while connections.try_join_next().is_some() {}
+                let acceptor = acceptor.clone();
                 connections.spawn(async move {
                     let Ok(tls) = acceptor.accept(conn).await else {
                         return;

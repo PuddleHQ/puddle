@@ -510,10 +510,12 @@ impl KillOnDrop {
         Self(Some(child))
     }
 
+    #[expect(clippy::expect_used, reason = "the child is Some until release consumes the guard")]
     fn child(&mut self) -> &mut Child {
         self.0.as_mut().expect("released")
     }
 
+    #[expect(clippy::expect_used, reason = "the child is Some until release consumes the guard")]
     fn release(mut self) -> Child {
         self.0.take().expect("released")
     }

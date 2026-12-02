@@ -46,10 +46,10 @@ use zeroize::Zeroizing;
 
 use super::super::exchange::AnswerBody;
 use super::super::leg::BoxError;
-use forms::{base64_cores, forms};
 use super::url_target::{encoded, keeps_in_path, keeps_in_query};
 use super::{LENIENT_BASE64, StandIns, basic_credentials};
 use crate::proxy::Refusal;
+use forms::{base64_cores, forms};
 
 /// A real value shorter than this is not looked for inside longer base64 text: its encoded core
 /// would be short enough to turn up in unrelated base64 data and cut answers off for nothing.

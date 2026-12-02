@@ -46,6 +46,6 @@ fn quick() -> ProxyConfig {
 
 // The wrong host ------------------------------------------------------------------------
 
-mod request_checks;
 mod addresses;
+mod request_checks;
 mod upstream_answers;

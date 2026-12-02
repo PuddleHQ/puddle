@@ -204,7 +204,12 @@ pub(super) struct UpstreamBody<B> {
 }
 
 impl<B: Body<Data = Bytes>> UpstreamBody<B> {
-    pub(super) fn new(inner: B, sent: &Arc<Sent>, lease: Option<Lease>, guard: StreamGuard) -> Self {
+    pub(super) fn new(
+        inner: B,
+        sent: &Arc<Sent>,
+        lease: Option<Lease>,
+        guard: StreamGuard,
+    ) -> Self {
         let activity = guard.activity();
         activity.touch();
         let mut body = Self {

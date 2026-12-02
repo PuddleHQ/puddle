@@ -204,7 +204,6 @@ async fn read_to_end<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> String 
 
 // ---- the happy paths ----
 
-
 /// A company-proxy route that a test can change: the PAC answers what `answer` holds, and
 /// `flip` starts a new network epoch the way the OS watcher does after its quiet period.
 struct Network {
@@ -249,7 +248,6 @@ async fn ends_within<R: AsyncRead + Unpin>(stream: &mut BufReader<R>, limit: Dur
     .is_ok()
 }
 
-
 struct PullRig {
     route: puddle_proxy::PullRoute,
     credentials: String,
@@ -279,8 +277,8 @@ async fn pull_connect(rig: &PullRig, target: &str) -> (String, tokio::net::TcpSt
     .await
 }
 
-mod company_proxy;
 mod address_guard;
+mod company_proxy;
 mod outcome;
-mod route_change;
 mod pulls;
+mod route_change;

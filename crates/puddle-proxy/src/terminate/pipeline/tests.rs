@@ -72,7 +72,12 @@ fn a_request_no_rule_names_is_noted_and_admitted() {
     let cx = context(8);
     let (lines, headers) = (lines("bound.test"), HeaderMap::new());
     let mut audit = RequestAudit::default();
-    admit(&cx, &request("GET", "/ok", &lines, &headers, false), &mut audit).unwrap();
+    admit(
+        &cx,
+        &request("GET", "/ok", &lines, &headers, false),
+        &mut audit,
+    )
+    .unwrap();
     assert!(audit.http.is_some(), "the request line is in the record");
     assert!(audit.refused_by_rule.is_none());
 }
@@ -89,10 +94,19 @@ fn a_rule_on_method_and_path_refuses_before_anything_is_sent() {
     )
     .unwrap_err();
     assert_eq!(refusal.status, "403 Forbidden");
-    assert!(refusal.message.contains("request rule 7"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains("request rule 7"),
+        "{}",
+        refusal.message
+    );
     assert_eq!(audit.refused_by_rule.unwrap().rule.get(), 7);
     let mut other = RequestAudit::default();
-    admit(&cx, &request("GET", "/repos/x", &lines, &headers, false), &mut other).unwrap();
+    admit(
+        &cx,
+        &request("GET", "/repos/x", &lines, &headers, false),
+        &mut other,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -107,7 +121,12 @@ fn an_extended_connect_is_judged_as_the_get_it_stands_for() {
     );
     assert_eq!(refused.unwrap_err().status, "403 Forbidden");
     let mut plain = RequestAudit::default();
-    admit(&cx, &request("CONNECT", "/socket", &lines, &headers, false), &mut plain).unwrap();
+    admit(
+        &cx,
+        &request("CONNECT", "/socket", &lines, &headers, false),
+        &mut plain,
+    )
+    .unwrap();
 }
 
 #[tokio::test]
@@ -169,7 +188,11 @@ fn only_a_401_for_a_credential_puddle_chose_is_replaced() {
         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });
     assert!(replaced_401(&cx, StatusCode::UNAUTHORIZED, Some(&noting)).is_none());
-    assert_eq!(noted.load(std::sync::atomic::Ordering::SeqCst), 1, "the note ran");
+    assert_eq!(
+        noted.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the note ran"
+    );
 }
 
 #[test]

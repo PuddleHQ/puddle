@@ -78,7 +78,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-
 fn gzip(data: &[u8]) -> Vec<u8> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder.write_all(data).unwrap();
@@ -154,7 +153,6 @@ async fn answer_lines(
     Ok((parts.headers, collected))
 }
 
-
 /// An answer with `status` from `registry`'s host, the body buffered.
 async fn answered(
     registry: &StandIns,
@@ -183,8 +181,8 @@ async fn answered(
     .unwrap_or_else(|_| panic!("not scrubbed"))
 }
 
-mod forms_and_registry;
 mod codings;
-mod pieces_and_cache;
+mod forms_and_registry;
 mod limits_and_bombs;
+mod pieces_and_cache;
 mod refresh_and_ranges;

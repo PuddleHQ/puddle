@@ -142,7 +142,6 @@ async fn session(
     (String::from_utf8_lossy(&out).into_owned(), result)
 }
 
-
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
 const ZERO: &str = "0000000000000000000000000000000000000000";
@@ -153,7 +152,7 @@ fn pkt(text: &str) -> String {
 
 const ADVERT_PUSH: &[u8] = b"001f# service=git-receive-pack\n0000003f1111111111111111111111111111111111111111 refs/heads/main\n0000";
 
-mod v2_and_v0;
+mod limits;
 mod push;
 mod refusals_and_breaks;
-mod limits;
+mod v2_and_v0;

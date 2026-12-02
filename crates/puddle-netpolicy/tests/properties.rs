@@ -32,7 +32,9 @@ const NON_PUBLIC_V4: [(u32, u32); 15] = [
 ];
 
 fn in_table(a: Ipv4Addr) -> bool {
-    NON_PUBLIC_V4.iter().any(|&(base, len)| (a.to_bits() ^ base) >> (32 - len) == 0)
+    NON_PUBLIC_V4
+        .iter()
+        .any(|&(base, len)| (a.to_bits() ^ base) >> (32 - len) == 0)
 }
 
 proptest! {

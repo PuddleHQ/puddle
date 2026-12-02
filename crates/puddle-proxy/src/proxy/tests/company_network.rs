@@ -82,8 +82,8 @@ async fn a_public_answer_is_not_company_network_and_leaves_no_trace() {
 #[tokio::test]
 async fn an_ip_literal_in_the_category_is_refused_before_the_rules() {
     let policy = Arc::new(StaticPolicy::new());
-    let p = proxy(policy.clone(), StaticResolver::new())
-        .with_address_check(guard(LocalAccess::NONE));
+    let p =
+        proxy(policy.clone(), StaticResolver::new()).with_address_check(guard(LocalAccess::NONE));
     let (admitted, event) = super::super::admit(&p, &request("100.64.3.7")).await;
     let refusal = admitted.unwrap_err();
     assert_eq!(

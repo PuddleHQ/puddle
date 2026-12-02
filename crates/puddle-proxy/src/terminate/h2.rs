@@ -44,12 +44,12 @@ use super::streams::{
     Activity, Clock, Registry, SWEEP_INTERVAL, Step, StreamGuard, Sweeper, ended,
 };
 use super::watch::Watch;
-use bodies::{GuestBody, UpstreamBody, release};
-pub(crate) use bodies::Sent;
-pub(crate) use check::{Checked, check};
-use check::header_lines;
 use super::ws;
 use crate::proxy::Refusal;
+pub(crate) use bodies::Sent;
+use bodies::{GuestBody, UpstreamBody, release};
+use check::header_lines;
+pub(crate) use check::{Checked, check};
 
 /// Streams a guest may have open at once (RFC 9113 §6.5.2). Real tools open a few dozen; the
 /// bar is the hundreds the spec names for connections.

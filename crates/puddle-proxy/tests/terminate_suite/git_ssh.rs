@@ -391,7 +391,6 @@ async fn login(handle: &mut Handle<Trusting>) {
 // ---------------------------------------------------------------------------------------------
 // The guest's side: login, commands, the table, the record.
 
-
 /// Whether the next reply to a request on `channel` is a success.
 async fn collect_one(channel: &mut russh::Channel<client::Msg>) -> bool {
     loop {
@@ -406,7 +405,6 @@ async fn collect_one(channel: &mut russh::Channel<client::Msg>) -> bool {
         }
     }
 }
-
 
 /// Names one account for every workspace and host, and keeps who asked.
 #[derive(Debug)]
@@ -480,8 +478,8 @@ impl SshRig {
     }
 }
 
-mod sessions;
 mod forwarding_and_hosts;
-mod limits_and_clients;
-mod https_leg;
 mod hostile;
+mod https_leg;
+mod limits_and_clients;
+mod sessions;

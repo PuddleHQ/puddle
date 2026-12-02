@@ -407,8 +407,7 @@ async fn hostile_hg52_without_a_bind_or_with_a_bind_for_a_session_that_never_cro
 }
 
 #[tokio::test]
-async fn hostile_hg52_a_bound_session_still_gets_no_commit_signature_no_edit_and_no_other_keys()
-{
+async fn hostile_hg52_a_bound_session_still_gets_no_commit_signature_no_edit_and_no_other_keys() {
     let server = TestKey::ed25519(1);
     let kex = server_kex(&server, &server.sign(&SESSION));
     let addr = kex_server(kex.clone()).await;

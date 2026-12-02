@@ -252,6 +252,6 @@ async fn ended<R: AsyncRead + Unpin>(reader: &mut R) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-mod reuse_and_decisions;
-mod framing_and_limits;
 mod failures_and_records;
+mod framing_and_limits;
+mod reuse_and_decisions;

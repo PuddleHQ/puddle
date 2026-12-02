@@ -355,11 +355,7 @@ impl Policy for BrokenLookup {
         }
     }
 
-    fn lookup(
-        &self,
-        _: &EgressRequest,
-        _: SuffixAllows,
-    ) -> Result<Option<Decision>, PolicyError> {
+    fn lookup(&self, _: &EgressRequest, _: SuffixAllows) -> Result<Option<Decision>, PolicyError> {
         Err(PolicyError {
             reason: "lookup down".into(),
         })
@@ -599,11 +595,7 @@ mod r27 {
     }
 
     impl Policy for GenPolicy {
-        fn decide(
-            &self,
-            r: &EgressRequest,
-            mode: SuffixAllows,
-        ) -> Result<Decision, PolicyError> {
+        fn decide(&self, r: &EgressRequest, mode: SuffixAllows) -> Result<Decision, PolicyError> {
             if matches!(r.host, Host::Ip(_)) {
                 self.decided_an_ip.store(true, Ordering::SeqCst);
             }
@@ -648,9 +640,8 @@ mod r27 {
             (rule.clone(), pattern.clone())
                 .prop_map(|(rule_id, pattern)| Decision::Allow { rule_id, pattern }),
             (rule, pattern).prop_map(|(rule_id, pattern)| Decision::Deny { rule_id, pattern }),
-            (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::New(
-                PendingId::from_stored(id)
-            ))),
+            (1i64..50)
+                .prop_map(|id| Decision::Pending(PendingOutcome::New(PendingId::from_stored(id)))),
             (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::Repeat(
                 PendingId::from_stored(id)
             ))),

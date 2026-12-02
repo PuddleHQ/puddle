@@ -406,9 +406,7 @@ impl Drop for Lease {
 /// is the guest's own mistake and is never passed through.
 fn tls_pass_through(err: &TlsConnectError) -> Option<PassThroughCode> {
     match err {
-        TlsConnectError::Certificate(_) => {
-            Some(PassThroughCode::ServerCertificate)
-        }
+        TlsConnectError::Certificate(_) => Some(PassThroughCode::ServerCertificate),
         TlsConnectError::Handshake(_) => Some(PassThroughCode::ServerTls),
         TlsConnectError::InvalidName(_) => None,
     }
@@ -422,7 +420,6 @@ pub(crate) const MAX_RESPONSE_HEAD: usize = 32 * 1024;
 
 /// Most response header lines accepted from the upstream.
 pub(crate) const MAX_RESPONSE_HEADERS: usize = 200;
-
 
 pub(crate) fn upstream_tls_refusal(name: &str, err: &TlsConnectError) -> Refusal {
     tracing::info!(host = name, error = %err, "upstream TLS refused");

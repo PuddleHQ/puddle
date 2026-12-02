@@ -95,7 +95,10 @@ mod pool {
     async fn the_first_connection_is_leased_and_comes_back_when_the_exchange_ended() {
         let cx = context(0);
         let (pool, _server) = pool(&cx).await;
-        let mut lease = checkout(&pool, &cx).await.ok().expect("the first connection");
+        let mut lease = checkout(&pool, &cx)
+            .await
+            .ok()
+            .expect("the first connection");
         assert!(lease.sender().is_some());
         lease.mark_reusable();
         drop(lease);
@@ -109,7 +112,12 @@ mod pool {
     async fn a_connection_whose_exchange_did_not_end_cleanly_is_not_reused() {
         let cx = context(0);
         let (pool, _server) = pool(&cx).await;
-        drop(checkout(&pool, &cx).await.ok().expect("the first connection"));
+        drop(
+            checkout(&pool, &cx)
+                .await
+                .ok()
+                .expect("the first connection"),
+        );
         let refusal = checkout(&pool, &cx).await.err().expect("nothing is idle");
         assert_eq!(refusal.status, "503 Service Unavailable");
         assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
@@ -120,7 +128,10 @@ mod pool {
         let cx = context(0);
         let (pool, server) = pool(&cx).await;
         drop(server);
-        let refusal = checkout(&pool, &cx).await.err().expect("the connection is closed");
+        let refusal = checkout(&pool, &cx)
+            .await
+            .err()
+            .expect("the connection is closed");
         assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
     }
 
@@ -143,7 +154,10 @@ mod pool {
     async fn a_new_socket_needs_a_place_in_the_workspace_limit() {
         let cx = context(0);
         let (pool, _server) = pool(&cx).await;
-        let first = checkout(&pool, &cx).await.ok().expect("the first connection");
+        let first = checkout(&pool, &cx)
+            .await
+            .ok()
+            .expect("the first connection");
         let refusal = checkout(&pool, &cx).await.err().expect("the limit is 0");
         assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
         assert_eq!(cx.connections.available_permits(), 0);

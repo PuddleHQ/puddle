@@ -313,6 +313,6 @@ async fn round_trip(control: &mut Control, authority: &str, i: usize) -> io::Res
 }
 
 mod connections;
-mod plain_http;
 mod limits_and_addresses;
+mod plain_http;
 mod reports;

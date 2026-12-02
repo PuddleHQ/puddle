@@ -522,7 +522,7 @@ async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
     let server = r#"
 import socket, struct
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.bind(("172.17.0.1", 53))
+s.bind(("172.17.0.1", 53))  # flake-ok: the namespace is private to this test and the rule under test is about port 53
 while True:
     q, a = s.recvfrom(512)
     end = q.index(b"\0", 12) + 5

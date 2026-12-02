@@ -17,7 +17,7 @@ use puddle_types::WorkspaceId;
 use crate::owned::OwnedWorkspace;
 use crate::wire::LearnedHost;
 
-/// What the learned list asks of the host. Workspaces are named by their stored name; a
+/// What the learned list asks of the host. Workspaces are named by their id; a
 /// workspace that does not run passes nothing through but keeps its history.
 pub trait LearnedService: Send + Sync {
     /// The workspace's learned hosts: the ones passed through now first (soonest to expire

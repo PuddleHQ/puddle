@@ -154,7 +154,7 @@ async fn a_task_that_finished_before_the_run_did_is_a_major_note() {
 
 #[tokio::test]
 async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
-    let mut child = tokio::process::Command::new("true").spawn().unwrap();
+    let mut child = Command::new("true").spawn().unwrap();
     child.wait().await.unwrap();
     assert_eq!(child.id(), None);
     let serve = Serve {
@@ -166,5 +166,5 @@ async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
     };
     // `kill -TERM 0` here would end this test process with its whole group.
     serve.term();
-    assert!(serve.descendants().is_empty());
+    assert_eq!(serve.descendants(), Vec::<u32>::new());
 }

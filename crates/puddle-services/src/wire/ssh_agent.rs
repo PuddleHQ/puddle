@@ -122,5 +122,6 @@ pub struct SshAgentHostRequest {
     /// SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or
     /// `null` for every key the agent holds.
     #[serde(default)]
+    #[schema(max_items = 64)]
     pub keys: Option<Vec<String>>,
 }

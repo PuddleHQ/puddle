@@ -76,6 +76,7 @@ pub struct AdminStats {
 #[serde(deny_unknown_fields)]
 pub struct CreateUserRequest {
     /// The new user's name: 1 to 64 characters, unique ignoring case.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
 }
 

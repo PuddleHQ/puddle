@@ -686,6 +686,46 @@ describe("CreateWorkspaceForm", () => {
     expect(savedDraft()).toBeNull();
   });
 
+  it("can't be cancelled while the create request is out, and keeps the draft when it fails", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    const create = vi.fn(
+      () => new Promise<ActionResult<Workspace>>((r) => (finish = r)),
+    );
+    const onCancel = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: { store: { create }, onCancel, settings: settings() },
+    } as never);
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await fireEvent.click(submit());
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "the service is busy",
+      ),
+    );
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(savedDraft()?.rows[0]?.url).toBe("https://github.com/acme/web.git");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("has no Cancel on the screen that has nowhere to go back to", async () => {
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create: vi.fn() },
+        embedded: true,
+        settings: settings(),
+      },
+    } as never);
+    await screen.findByRole("region");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create workspace" }),
+    ).toBeInTheDocument();
+  });
+
   describe("an unsent draft", () => {
     const again = () =>
       render(CreateWorkspaceForm, {

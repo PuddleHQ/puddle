@@ -27,7 +27,7 @@ pub struct SetupRequest {
     /// The owner's name.
     pub name: String,
     /// The password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub password: SecretText,
     /// What this browser calls itself in the device list; `null` for the default.
     #[serde(default)]
@@ -56,7 +56,7 @@ pub struct InviteRequest {
     #[schema(value_type = String, format = Password)]
     pub secret: SecretText,
     /// The new password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub password: SecretText,
     /// What this browser calls itself in the device list; `null` for the default.
     #[serde(default)]
@@ -71,7 +71,7 @@ pub struct ChangePasswordRequest {
     #[schema(value_type = String, format = Password)]
     pub current: SecretText,
     /// The new password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub new: SecretText,
 }
 

@@ -827,6 +827,7 @@ async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
         .unwrap();
     client.write_all(b"SSH-2.").await.unwrap();
     client.flush().await.unwrap();
+    // An absence window: nothing signals that the endpoint has read the client's bytes yet.
     tokio::time::sleep(Duration::from_millis(200)).await;
     target.admit.add_permits(1);
     let mut back = Vec::new();

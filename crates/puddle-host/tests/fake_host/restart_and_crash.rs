@@ -417,15 +417,14 @@ async fn a_vm_that_dies_while_puddle_runs_leaves_the_boot_gate_down_not_at_ready
 
     // The next start reuses this gate, so a stale Ready would outlive the VM it described.
     // The teardown runs on a task of its own: wait for it to end.
-    let mut state = None;
-    for _ in 0..100 {
-        state = host.workspaces().boot_gate_state(&id).await;
-        if state == Some(puddle_boot::GateState::Down) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(state, Some(puddle_boot::GateState::Down));
+    puddle_test_kit::eventually_async(
+        "the dead VM's gate reads Down",
+        Duration::from_secs(5),
+        || async {
+            host.workspaces().boot_gate_state(&id).await == Some(puddle_boot::GateState::Down)
+        },
+    )
+    .await;
     host.shutdown().await;
 }
 

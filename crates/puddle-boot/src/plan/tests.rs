@@ -562,12 +562,11 @@ fn merged_files_render_their_spec_and_are_counted() {
         .with_mode(FileMode::new(0o600));
     // Every plan merges VS Code's Machine settings.
     let without = BootPlan::builder(&ImageConfig::default()).build().unwrap();
-    assert!(without.has_merged_files());
+    assert_eq!(without.merged_paths(), [MACHINE_SETTINGS_GUEST]);
     let plan = BootPlan::builder(&ImageConfig::default())
         .file(merged)
         .build()
         .unwrap();
-    assert!(plan.has_merged_files());
     assert!(plan.merged_paths().contains(&"/root/c.json".to_owned()));
     assert!(
         plan.merged_paths()

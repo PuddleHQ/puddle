@@ -309,22 +309,14 @@ impl BootPlan {
     }
 
     /// The binary that applies merged files (`puddle-agent merge-file`): the agent's,
-    /// or [`AGENT_GUEST`] when the plan starts no agent. It must be mounted when
-    /// [`BootPlan::has_merged_files`]; the hook also needs it to remove the keys of a merged file
+    /// or [`AGENT_GUEST`] when the plan starts no agent. It must be mounted (every plan
+    /// merges VS Code's Machine settings); the hook also needs it to remove the keys of a merged file
     /// an earlier plan listed, and keeps that record for a later boot when it is missing.
     #[must_use]
     pub fn merge_tool(&self) -> GuestPath {
         self.agent
             .as_ref()
             .map_or_else(|| guest_path!(AGENT_GUEST), |a| a.binary.clone())
-    }
-
-    /// Whether any file is applied with [`ApplyKind::Merge`].
-    #[must_use]
-    pub fn has_merged_files(&self) -> bool {
-        self.files
-            .iter()
-            .any(|f| matches!(f.apply(), ApplyKind::Merge(_)))
     }
 
     /// The guest paths of the files applied with [`ApplyKind::Merge`].

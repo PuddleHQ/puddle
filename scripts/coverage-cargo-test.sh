@@ -25,6 +25,7 @@ mkdir -p "$ws/scripts/diff-coverage-exclusions"
 cat >"$ws/scripts/coverage-run.sh" <<'STUB'
 #!/bin/sh
 echo "run $1" >>"$CALLS"
+exit "${FAKE_TESTS_RC:-0}"
 STUB
 # One stub for every program: logs "<name> <first two arguments>".
 for name in cargo wrapper node npm; do
@@ -89,6 +90,22 @@ run coverage
 [ "$(cat "$tmp/store/object")" = cached ] && [ "$(stat -c %a "$tmp/store/object")" = 444 ] ||
     fail "coverage changed the store object behind the link"
 grep -q 'unlinked 1 read-only file' "$tmp/out" || fail "coverage did not say it unlinked the file: $(cat "$tmp/out")"
+
+# A red test run still makes the lcov report and runs the full-coverage rule (so an uncovered line is seen during a red
+# period), skips the ratchet and diff-coverage, and fails the gate with the tests' status.
+for gate in coverage coverage-ratchet; do
+    : >"$tmp/calls"
+    set +e
+    (cd "$ws" && env -u CI CALLS="$tmp/calls" PATH="$tmp/bin:$PATH" FAKE_TESTS_RC=7 \
+        CARGO_TARGET_DIR="$tmp/target" PUDDLE_CHECK_SERIAL=1 CHECK_NO_SKIP=1 scripts/check.sh "$gate") >"$tmp/out" 2>&1
+    rc=$?
+    set -e
+    [ "$rc" != 0 ] || fail "$gate passed although the tests failed: $(cat "$tmp/out")"
+    grep -q '^cargo llvm-cov report' "$tmp/calls" || fail "$gate made no report after a red test run: $(cat "$tmp/calls")"
+    grep -q 'full-coverage.ts' "$tmp/calls" || fail "$gate did not run the full-coverage rule after a red test run: $(cat "$tmp/calls")"
+    ! grep -q 'coverage-ratchet.ts\|diff-coverage.ts' "$tmp/calls" || fail "$gate ran the ratchet or diff-coverage after a red test run: $(cat "$tmp/calls")"
+    grep -q 'full-coverage verdict of the red run: ok' "$tmp/out" || fail "$gate did not print the verdict: $(cat "$tmp/out")"
+done
 
 # fmt is no coverage gate: the wrapper still runs it.
 run fmt

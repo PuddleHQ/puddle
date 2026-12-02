@@ -47,6 +47,18 @@ undone() {
         }' "$1" "$2" "$3"
 }
 
+# True when the file is a lockfile and every line the net diff (file $2) adds or removes is a version pin.
+version_pins_only() {
+    case ${1##*/} in package-lock.json | Cargo.lock) ;; *) return 1 ;; esac
+    awk '
+        /^(\+\+\+|---|@@|diff |index )/ { next }
+        /^[+-]/ {
+            t = substr($0, 2); gsub(/^[ \t]+/, "", t)
+            if (t !~ /^("(version|resolved|integrity)":|(version|checksum) = )/) other = 1
+        }
+        END { exit other }' "$2"
+}
+
 # Replaces PR_TITLE and PR_BODY with the live ones when the pull request can be read; otherwise keeps them.
 refresh_pr_text() {
     local json
@@ -87,6 +99,7 @@ check() {
             git diff -U0 "$c^" "$c" -- "$f" >"$tmp/c"
             git diff -U0 "$base" "$head" -- "$f" >"$tmp/p"
             [ -s "$tmp/p" ] || continue
+            ! version_pins_only "$f" "$tmp/p" || continue
             read -r u t < <(undone "$tmp/c" "$tmp/p" "$tmp/all")
             su=$((su + u)) st=$((st + t))
         done <<<"$files"
@@ -103,6 +116,15 @@ check() {
     echo "silent-revert: no merged commit of the last $DAYS days is undone without being named"
 }
 
+# Prints a lockfile of six packages whose version, resolved and integrity lines carry the number $1.
+lock_pins() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        printf '"name": "pkg%s",\n"version": "1.0.%s",\n"resolved": "https://registry.example/pkg%s-%s.tgz",\n"integrity": "sha512-%s%s",\n' \
+            "$i" "$1" "$i" "$1" "$i" "$1"
+    done
+}
+
 self_test() {
     local d out
     d=$(mktemp -d)
@@ -114,10 +136,13 @@ self_test() {
         git init -q -b develop .
         printf 'alpha line one\nalpha line two\nalpha line three\nalpha line four\nalpha line five\n' >f.txt
         printf 'unrelated content that stays\n' >g.txt
+        lock_pins 1 >package-lock.json
         git add . && git commit -qm base
         printf 'alpha line one\nbeta fixed two\nbeta fixed three\nbeta fixed four\nbeta fixed five\n' >f.txt
         git commit -qam 'fix: rename the lines (#77)'
         git branch -q stale HEAD~1
+        lock_pins 2 >package-lock.json
+        git commit -qam 'chore(deps): bump the tools (#79)'
         printf 'a new file with new lines\n' >h.txt
         git add . && git commit -qm 'feat: another change (#78)'
         git checkout -q -B pr-revert develop
@@ -132,6 +157,12 @@ Reverts #77'
         printf 'alpha line one\n' >f.txt
         printf 'beta fixed two\nbeta fixed three\nbeta fixed four\nbeta fixed five\n' >k.txt
         git add . && git commit -qm 'ci: split f.txt into parts'
+        git checkout -q -B pr-lockbump develop
+        lock_pins 3 >package-lock.json
+        git commit -qam 'chore(deps): bump the tools again'
+        git checkout -q -B pr-lockedit develop
+        lock_pins 3 | sed 's/"name": "pkg/"name": "other/' >package-lock.json
+        git commit -qam 'chore: rename packages in the lockfile'
         git checkout -q -B pr-innocent develop
         printf 'something else entirely, a long line\n' >>g.txt
         git commit -qam 'chore: add a line'
@@ -151,6 +182,14 @@ Reverts #77'
     }
     out=$(check_in "$d" pr-move 2>&1) || {
         echo "self-test: lines moved to another file were called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-lockbump 2>&1) || {
+        echo "self-test: a second bump of the same lockfile pins was called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-lockedit 2>&1) && {
+        echo "self-test: a lockfile edit beyond version pins passed: $out" >&2
         return 1
     }
     out=$(check_in "$d" pr-innocent 2>&1) || {

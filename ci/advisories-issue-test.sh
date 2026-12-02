@@ -22,6 +22,12 @@ if [ -n "${REPORT:-}" ]; then
 fi
 exit "${DENY_STATUS:-0}"
 STUB
+# The fuzz/ check: the same stub, fed by FUZZ_REPORT and FUZZ_STATUS.
+cat >"$tmp/deny-fuzz" <<'STUB'
+#!/bin/sh
+if [ -n "${FUZZ_REPORT:-}" ]; then cat "$FUZZ_REPORT" >&2; fi
+exit "${FUZZ_STATUS:-0}"
+STUB
 # Write calls are logged; `issue create` and `issue edit` also keep a copy of the body file, which the script
 # deletes with its temp dir.
 cat >"$tmp/gh" <<'STUB'
@@ -33,7 +39,7 @@ case "$1 $2" in
 *) echo "$*" >>"$GH_LOG" ;;
 esac
 STUB
-chmod +x "$tmp/deny" "$tmp/gh"
+chmod +x "$tmp/deny" "$tmp/deny-fuzz" "$tmp/gh"
 
 cat >"$tmp/vulnerable.json" <<'JSON'
 {"fields":{"advisory":{"id":"RUSTSEC-2026-0386","package":"tokio","title":"`AsyncFd::new` and related constructors violate I/O safety"},"code":"unsound","graphs":[{"Krate":{"name":"tokio","version":"1.53.2"},"parents":[]}],"labels":[],"message":"`AsyncFd::new` violates I/O safety","notes":["ID: RUSTSEC-2026-0386","Solution: Upgrade to >=1.51.6, <1.52.0 OR >=1.53.3 (try `cargo update -p tokio`)"],"severity":"error"},"type":"diagnostic"}
@@ -57,6 +63,9 @@ run() {
     local name=$1 want=$2 report=$3 status=$4 open=$5 source=${6:-rust} to=stderr got=0
     [ "$source" = npm ] && to=stdout
     : >"$tmp/gh.log"
+    # the fuzz/ stub runs only when the case sets FUZZ_REPORT
+    unset ADVISORIES_FUZZ_CHECK
+    [ -z "${FUZZ_REPORT+x}" ] || export ADVISORIES_FUZZ_CHECK="$tmp/deny-fuzz"
     REPORT=$([ "$report" = - ] || echo "$tmp/$report") REPORT_TO=$to DENY_STATUS=$status OPEN_ISSUES=$open GH_LOG="$tmp/gh.log" tmp_body="$tmp/body.md" \
         ADVISORIES_CHECK="$tmp/deny" ADVISORIES_GH="$tmp/gh" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=42 \
         "$here/advisories-issue.sh" "$source" >"$tmp/out" 2>&1 || got=$?
@@ -92,6 +101,29 @@ grep -q '^issue close 7' "$tmp/gh.log" || fail "an ignored advisory kept the iss
 
 run "outage touches nothing" 1 - 1 "$open"
 [ ! -s "$tmp/gh.log" ] || fail "an outage wrote: $(cat "$tmp/gh.log")"
+
+# fuzz/ is its own workspace and gets its own cargo-deny run: its findings land in the same issue, its stale
+# ignore warnings (root-only entries) do not, and a failing fuzz/ run alone is not a clean run.
+cat >"$tmp/fuzz-vulnerable.json" <<'JSON'
+{"fields":{"advisory":{"id":"RUSTSEC-2026-0401","package":"url","title":"url parsing flaw"},"code":"vulnerability","graphs":[{"Krate":{"name":"url","version":"2.5.0"},"parents":[]}],"labels":[],"message":"url parsing flaw","notes":["ID: RUSTSEC-2026-0401","Solution: Upgrade to >=2.5.1"],"severity":"error"},"type":"diagnostic"}
+{"fields":{"advisories":{"errors":1,"helps":0,"notes":0,"warnings":0}},"type":"summary"}
+JSON
+run "no fuzz run without a fuzz check" 0 - 0 '[]'
+FUZZ_REPORT="$tmp/fuzz-vulnerable.json" FUZZ_STATUS=1 run "fuzz-only advisory opens the issue" 1 - 0 '[]'
+grep -q '^issue create ' "$tmp/gh.log" || fail "fuzz advisory opened no issue: $(cat "$tmp/gh.log")"
+grep -q 'RUSTSEC-2026-0401' "$tmp/body.md" || fail "body lacks the fuzz advisory"
+FUZZ_REPORT="$tmp/fuzz-vulnerable.json" FUZZ_STATUS=1 run "root and fuzz advisories share the issue" 1 vulnerable.json 1 "$open"
+grep -q '^issue edit 7 ' "$tmp/gh.log" || fail "issue not rewritten: $(cat "$tmp/gh.log")"
+grep -q 'RUSTSEC-2026-0386' "$tmp/body.md" || fail "merged body lacks the root advisory"
+grep -q 'RUSTSEC-2026-0401' "$tmp/body.md" || fail "merged body lacks the fuzz advisory"
+FUZZ_REPORT="$tmp/vulnerable.json" FUZZ_STATUS=1 run "an advisory in both locks is one row" 1 vulnerable.json 1 '[]'
+[ "$(grep -c 'RUSTSEC-2026-0386' "$tmp/body.md")" = 1 ] || fail "duplicate row: $(cat "$tmp/body.md")"
+FUZZ_REPORT="$tmp/stale.json" FUZZ_STATUS=0 run "stale ignores in fuzz/ are noise" 0 - 0 "$open"
+grep -q '^issue close 7' "$tmp/gh.log" || fail "fuzz stale warning kept the issue open: $(cat "$tmp/gh.log")"
+FUZZ_REPORT="$tmp/fuzz-vulnerable.json" FUZZ_STATUS=1 run "fuzz advisory keeps the issue open" 1 - 0 "$open"
+grep -q '^issue close' "$tmp/gh.log" && fail "closed the issue over a fuzz advisory"
+FUZZ_STATUS=1 FUZZ_REPORT=/dev/null run "fuzz outage touches nothing" 1 - 0 "$open"
+[ ! -s "$tmp/gh.log" ] || fail "a fuzz outage wrote: $(cat "$tmp/gh.log")"
 
 # The npm source: audit.ts --json prints the failing advisories as an array on stdout (exit 1), `[]` when clean
 # (exit 0), nothing and exit 2 when npm could not answer.

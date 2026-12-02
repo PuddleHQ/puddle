@@ -255,7 +255,7 @@ rc=0
 wait "$p1" || rc=1
 wait "$p2" || rc=1
 [ "$rc" = 1 ] || fail "MUTANTS_SHARED_CARGO_HOME=1 must keep the shared home (the control: its sweeps wait on one lock)"
-# Temp dir: cargo-mutants runs with TMPDIR under the target dir (never the system temp dir), removed when the run
+# Temp dir: cargo-mutants runs with TMPDIR under /var/tmp/puddle-mutants-UID (never the system temp dir, never a long target path), removed when the run
 # ends, and the jobs are capped to what the free space holds.
 unset MUTANTS_SHARED_CARGO_HOME
 export CARGO_TARGET_DIR="$tmp/target"
@@ -276,7 +276,8 @@ export CARGO="$tmp/fake-cargo-tmp" FAKE_TMPS="$tmp/tmps"
 MUTANTS_JOBS=4 MUTANTS_FREE_GB=1000 scripts/mutants.sh sweep >/dev/null 2>&1
 grep -q -e ' -j 4 ' "$FAKE_TMPS" || fail "with room for every job the cap must not lower them"
 used=$(sed 's/^TMPDIR=\([^ ]*\) .*/\1/' "$FAKE_TMPS")
-case $used in "$tmp"/target/mutants-tmp.*) ;; *) fail "TMPDIR must be a mutants-tmp dir under the target dir, was $used" ;; esac
+case $used in /var/tmp/puddle-mutants-"$(id -u)"/mutants-tmp.*) ;; *) fail "TMPDIR must be a mutants-tmp dir under the short default /var/tmp/puddle-mutants-UID, was $used" ;; esac
+[ "${#used}" -lt 60 ] || fail "the default TMPDIR must stay short (socket path limit), was $used"
 [ ! -e "$used" ] || fail "the private TMPDIR must be removed when the run ends"
 grep -q "CARGO_HOME=$used/" "$FAKE_TMPS" || fail "the private cargo home must sit inside the private TMPDIR"
 : >"$FAKE_TMPS"
@@ -292,7 +293,7 @@ grep -q "^TMPDIR=$tmp/elsewhere/mutants-tmp\." "$FAKE_TMPS" || fail "MUTANTS_TMP
 [ -z "$(ls "$tmp/elsewhere")" ] || fail "MUTANTS_TMPDIR must be left empty after the run"
 : >"$FAKE_TMPS"
 MUTANTS_SHARED_CARGO_HOME=1 MUTANTS_FREE_GB=1000 scripts/mutants.sh sweep >/dev/null 2>&1
-grep -q "^TMPDIR=$tmp/target/mutants-tmp\." "$FAKE_TMPS" || fail "the private TMPDIR must not depend on the cargo home choice"
+grep -q "^TMPDIR=/var/tmp/puddle-mutants-$(id -u)/mutants-tmp\." "$FAKE_TMPS" || fail "the private TMPDIR must not depend on the cargo home choice"
 # The tests' own scratch directory is the caller's TMPDIR (RAM on the hosts that set one), kept apart from the copies' disk.
 mkdir -p "$tmp/callers-tmp"
 : >"$FAKE_TMPS.test"

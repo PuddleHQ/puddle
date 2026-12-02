@@ -767,7 +767,10 @@ where
             .to_be_bytes()
             .to_vec();
         framed.extend_from_slice(&answer);
-        if stream.write_all(&framed).await.is_err() {
+        if !matches!(
+            tokio::time::timeout(idle, stream.write_all(&framed)).await,
+            Ok(Ok(()))
+        ) {
             return;
         }
     }

@@ -35,6 +35,9 @@ pub struct StreamHandle {
     state: StreamState,
 
     max_recv_window: u32,
+    // puddle: the window this side grants now; `max_recv_window` stays the clamp on the peer's
+    // grants, so credit the peer gave before the window opened is not lost.
+    grant_cap: u32,
     pub(crate) recv_window: u32,
     send_window: u32,
     // puddle: the session's send budget; unlimited until the session sets its own.
@@ -83,6 +86,7 @@ impl StreamHandle {
             id,
             state,
             max_recv_window: max_window_size,
+            grant_cap: max_window_size,
             recv_window: INITIAL_STREAM_WINDOW,
             send_window: INITIAL_STREAM_WINDOW,
             budget: Arc::new(SendBudget::new(usize::MAX)),
@@ -91,6 +95,20 @@ impl StreamHandle {
             frame_receiver,
             channel_waker: waker(Arc::clone(&wakers)),
             wakers,
+        }
+    }
+
+    /// puddle: grants no more than the initial window until `open_recv_window`.
+    pub(crate) fn hold_recv_window(&mut self) {
+        self.grant_cap = INITIAL_STREAM_WINDOW.min(self.max_recv_window);
+    }
+
+    /// puddle: lifts the hold of `hold_inbound_recv_window`: grants the rest of the configured
+    /// window now. Does nothing on a stream that is not held.
+    pub fn open_recv_window(&mut self) {
+        if self.grant_cap != self.max_recv_window {
+            self.grant_cap = self.max_recv_window;
+            let _ = self.send_window_update();
         }
     }
 
@@ -172,11 +190,11 @@ impl StreamHandle {
     // Send a window update
     pub(crate) fn send_window_update(&mut self) -> Result<(), Error> {
         let buf_len = self.read_buf.iter().map(|b| b.len()).sum::<usize>() as u32;
-        let delta = self.max_recv_window - buf_len - self.recv_window;
+        let delta = self.grant_cap - buf_len - self.recv_window;
 
         // Check if we can omit the update
         let flags = self.get_flags();
-        if delta < (self.max_recv_window / 2) && flags.value() == 0 {
+        if delta < (self.grant_cap / 2) && flags.value() == 0 {
             return Ok(());
         }
         // Update our window

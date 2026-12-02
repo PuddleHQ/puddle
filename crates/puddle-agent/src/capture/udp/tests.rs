@@ -55,3 +55,11 @@ fn the_table_of_destinations_stays_bounded() {
     }
     assert!(r.seen.len() <= TRACKED);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_socket_buffer_is_lost_datagrams_and_other_errors_are_not() {
+    assert!(lost_some(&std::io::Error::from_raw_os_error(libc::ENOBUFS)));
+    assert!(!lost_some(&std::io::Error::from_raw_os_error(libc::EBADF)));
+    assert!(!lost_some(&std::io::Error::other("closed")));
+}

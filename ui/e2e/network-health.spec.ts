@@ -109,7 +109,13 @@ test("trouble on a fresh start: the notice links to the screen, which says what 
   await expect(
     page.getByText(/Signing in to fallback.corp.example:3128 failed/),
   ).toBeVisible();
+  // The button asks the service again: its answer is the proof, not the button being enabled (it never was off).
+  const asked = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/network-health",
+  );
   await page.getByRole("button", { name: "Check again" }).click();
+  // eslint-disable-next-line no-restricted-syntax -- the await is one response promise, not a page read, so a poll has nothing to retry
+  expect((await asked).ok()).toBe(true);
   await expect(page.getByRole("button", { name: "Check again" })).toBeEnabled();
 });
 

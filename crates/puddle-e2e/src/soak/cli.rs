@@ -45,15 +45,21 @@ pub async fn run(args: &[String], out: &mut impl std::io::Write) -> Result<u8, S
     }
 }
 
-/// Splits `--name value` pairs; a flag may repeat.
 /// The words that are not flags, and the `--name value` pairs.
 type Parsed<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
 
-fn options(args: &[String]) -> Result<Parsed<'_>, String> {
+/// Splits `--name value` pairs (a flag may repeat); a name not in `known` is an error.
+fn options<'a>(args: &'a [String], known: &[&str]) -> Result<Parsed<'a>, String> {
     let (mut positional, mut flags) = (Vec::new(), Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if let Some(name) = a.strip_prefix("--") {
+            if !known.contains(&name) {
+                return Err(format!(
+                    "unknown flag --{name}; this command takes: --{}",
+                    known.join(", --")
+                ));
+            }
             let v = it.next().ok_or_else(|| format!("--{name} needs a value"))?;
             flags.push((name, v.as_str()));
         } else {
@@ -80,8 +86,14 @@ fn number<T: std::str::FromStr>(flags: &[(&str, &str)], name: &str) -> Result<Op
         .transpose()
 }
 
+fn no_positional(pos: &[&str]) -> Result<(), String> {
+    pos.first().map_or(Ok(()), |w| {
+        Err(format!("unexpected word `{w}`; options are --name value"))
+    })
+}
+
 fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, String> {
-    let (pos, flags) = options(args)?;
+    let (pos, flags) = options(args, &["start", "active-hours", "idle-hours", "hour-secs"])?;
     let [path] = pos.as_slice() else {
         return Err(
             "usage: puddle-soak judge metrics.tsv [--start EPOCH_S] [--active-hours N] [--idle-hours N] [--hour-secs S]".to_owned(),
@@ -97,8 +109,12 @@ fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, S
     let hour = number::<u64>(&flags, "hour-secs")?.unwrap_or(3600).max(1);
     let schedule = Schedule {
         start,
-        active_secs: hours * hour,
-        idle_secs: idle_hours * hour,
+        active_secs: hours
+            .checked_mul(hour)
+            .ok_or("--active-hours is too large")?,
+        idle_secs: idle_hours
+            .checked_mul(hour)
+            .ok_or("--idle-hours is too large")?,
         hour,
     };
     let findings = judge(&series, schedule);
@@ -121,7 +137,22 @@ fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, S
 }
 
 async fn run_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, String> {
-    let (_, flags) = options(args)?;
+    let (pos, flags) = options(
+        args,
+        &[
+            "profile",
+            "puddle",
+            "runtime",
+            "agent",
+            "out",
+            "scripts",
+            "ui",
+            "port",
+            "min-ram-gib",
+            "min-disk-gib",
+        ],
+    )?;
+    no_positional(&pos)?;
     let profile_name = flag(&flags, "profile").unwrap_or("smoke");
     let opts = Options {
         puddle: PathBuf::from(flag(&flags, "puddle").ok_or("--puddle is required")?),
@@ -155,7 +186,13 @@ async fn run_command(args: &[String], out: &mut impl std::io::Write) -> Result<u
 }
 
 async fn sample_command(args: &[String]) -> Result<(), String> {
-    let (_, flags) = options(args)?;
+    let (pos, flags) = options(
+        args,
+        &[
+            "out", "token", "file", "api", "w4", "proc", "db", "disk", "interval", "count",
+        ],
+    )?;
+    no_positional(&pos)?;
     let all = |name: &str| -> Vec<&str> {
         flags
             .iter()
@@ -185,7 +222,7 @@ async fn sample_command(args: &[String]) -> Result<(), String> {
         files,
         disk: flag(&flags, "disk").map(PathBuf::from),
     };
-    let interval = Duration::from_secs(number::<u64>(&flags, "interval")?.unwrap_or(300));
+    let interval = Duration::from_secs(number::<u64>(&flags, "interval")?.unwrap_or(300).max(1));
     let count = number::<u64>(&flags, "count")?;
     let mut sampler = Sampler::start(cfg, now);
     let mut rounds = 0_u64;

@@ -13,7 +13,7 @@ export function errorParts(error: unknown): {
   stack: string | null;
 } {
   if (!(error instanceof Error)) {
-    return { message: clip(`Thrown: ${String(error)}`), stack: null };
+    return { message: clip(`Thrown: ${shown(error)}`), stack: null };
   }
   const frames = (error.stack ?? "")
     .split("\n")
@@ -30,6 +30,15 @@ export function errorParts(error: unknown): {
 export function describeError(error: unknown): string {
   const { message, stack } = errorParts(error);
   return clip(stack === null ? message : `${message}\n${stack}`);
+}
+
+/** `String(value)`, or a stand-in when that throws (a null-prototype object, a throwing `toString`). */
+function shown(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return "an object that cannot be shown";
+  }
 }
 
 function clip(text: string): string {

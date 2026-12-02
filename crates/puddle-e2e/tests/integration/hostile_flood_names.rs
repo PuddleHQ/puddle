@@ -23,6 +23,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const NOW: u64 = 1_800_000_000_000;
 const FLOOD: usize = 100_000;
 const AT_ONCE: usize = 500;
+/// Connection records the store writes per workspace per second (R-26); the rest is counted.
+const MOST_CONNECTION_RECORDS_PER_SECOND: usize = 200;
 
 /// What `CONNECT name:443` was answered: the status and the `x-puddle-decision` value.
 async fn ask(mut control: Control, name: String) -> Option<(u16, String)> {
@@ -133,5 +135,26 @@ async fn hostile_hg12_a_hundred_thousand_unmatched_names_wait_and_are_never_deni
         serde_json::from_str::<serde_json::Value>(line).unwrap();
         assert!(!line.contains("suppressed"), "{line}");
     }
+    // The flood bounds the audit log too, not only the open rows: the clock is frozen, so the
+    // per-second limit of 200 connection records never rolls over, and one `pending_created` line
+    // is written per row the store keeps. A log that grew with the 100 000 names fails here.
+    let connections = audit.iter().filter(|l| l.contains("\"no_rule\"")).count();
+    assert!(
+        connections <= MOST_CONNECTION_RECORDS_PER_SECOND,
+        "{connections} connection records in one frozen second"
+    );
+    let created = audit
+        .iter()
+        .filter(|l| l.contains("\"pending_created\""))
+        .count();
+    assert!(
+        created <= cap + 2,
+        "{created} rows created for a cap of {cap} open rows"
+    );
+    assert!(
+        audit.len() <= cap + MOST_CONNECTION_RECORDS_PER_SECOND + 10,
+        "{} audit lines for {FLOOD} names",
+        audit.len()
+    );
     driver.abort();
 }

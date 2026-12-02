@@ -789,9 +789,10 @@ async fn a_client_that_leaves_while_waiting_to_be_admitted_ends_the_wait() {
     endpoint.close().await;
 }
 
-/// Admits after the test says so; `serve` echoes what the client sent before that.
+/// Admits after the test says so; `serve` reads `expect` bytes and answers `k`.
 struct LateAdmit {
     admit: Semaphore,
+    expect: usize,
 }
 
 impl SshTarget for LateAdmit {
@@ -808,24 +809,26 @@ impl SshTarget for LateAdmit {
     }
 
     async fn serve<S: SshStream>(&self, mut stream: S) -> Result<(), std::io::Error> {
-        let mut first = [0_u8; 6];
+        let mut first = vec![0_u8; self.expect];
         stream.read_exact(&mut first).await?;
-        stream.write_all(&first).await?;
+        stream.write_all(b"k").await?;
         stream.flush().await
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
+/// Sends `sent` bytes before the endpoint admits the client, and returns what the client reads
+/// after the admission.
+async fn answer_after_late_admit(sent: usize) -> Vec<u8> {
     let target = Arc::new(LateAdmit {
         admit: Semaphore::new(0),
+        expect: sent,
     });
     let root = IpcRoot::new().unwrap();
     let endpoint = SshEndpoint::start(root.listen().unwrap(), target.clone()).unwrap();
     let mut client = puddle_ipc::connect(endpoint.endpoint().path())
         .await
         .unwrap();
-    client.write_all(b"SSH-2.").await.unwrap();
+    client.write_all(&vec![b'x'; sent]).await.unwrap();
     client.flush().await.unwrap();
     // An absence window: nothing signals that the endpoint has read the client's bytes yet.
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -833,7 +836,7 @@ async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
     let mut back = Vec::new();
     timeout(WAIT, async {
         let mut chunk = [0_u8; 64];
-        while back.len() < 6 + puddle_ssh::HELLO.len() {
+        while !back.ends_with(b"k") {
             let n = client.read(&mut chunk).await.unwrap();
             assert_ne!(n, 0, "closed early: {back:?}");
             back.extend_from_slice(&chunk[..n]);
@@ -841,6 +844,16 @@ async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
     })
     .await
     .unwrap();
-    assert!(back.ends_with(b"SSH-2."), "{back:?}");
     endpoint.close().await;
+    back
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
+    assert!(answer_after_late_admit(6).await.ends_with(b"k"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_sends_more_than_the_early_limit_while_waiting_loses_nothing() {
+    assert!(answer_after_late_admit(20_000).await.ends_with(b"k"));
 }

@@ -30,6 +30,8 @@
 
   let now = $state(Date.now());
   let filter = $state<Filter>({ ...NO_FILTER });
+  /** The filter the table was last read with; `filter` is also what the Search box is mid-typing. */
+  let applied = $state<Filter>({ ...NO_FILTER });
   let heading = $state<HTMLElement>();
   let table = $state<{ scrollToTop: () => void }>();
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -71,8 +73,8 @@
   $effect(() => {
     week = null;
     if (store.status !== "ready" || total !== 0) return;
-    if (filter.range !== "1h" && filter.range !== "24h") return;
-    const wider: Filter = { ...filter, range: "7d" };
+    if (applied.range !== "1h" && applied.range !== "24h") return;
+    const wider: Filter = { ...applied, range: "7d" };
     let stale = false;
     void store.count(wider).then((n) => {
       if (!stale) week = n;
@@ -89,6 +91,7 @@
 
   onMount(() => {
     filter = fromSearch(window.location.search);
+    applied = { ...filter };
     void store.load(filter);
     const stop = store.start();
     const stopRules = requestRulesStore.start();
@@ -96,6 +99,7 @@
       now = Date.now();
     }, 60_000);
     return () => {
+      cancelExport = true;
       stop();
       stopRules();
       clearInterval(clock);
@@ -108,6 +112,7 @@
   function apply() {
     clearTimeout(typing);
     now = Date.now();
+    applied = { ...filter };
     void store.load(filter);
     try {
       replaceState(`${window.location.pathname}${toSearch(filter)}`, {});

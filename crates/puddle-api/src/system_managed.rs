@@ -79,7 +79,12 @@ pub(crate) fn plan(
 /// with direct SSH on (an allow is only ever dropped then) and raises the same problem.
 pub(crate) async fn refresh(state: &AppState) {
     let (names, list_error): (Vec<WorkspaceId>, Option<String>) =
-        match state.workspaces.list().await {
+        match crate::routes::every_user_workspaces(
+            state.workspaces.as_ref(),
+            state.all_users.as_deref(),
+        )
+        .await
+        {
             Ok(records) => (records.into_iter().map(|w| w.id).collect(), None),
             Err(err) => (Vec::new(), Some(err.to_string())),
         };

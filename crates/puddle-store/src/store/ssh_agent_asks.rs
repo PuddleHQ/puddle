@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use super::audit::append_by;
 use super::rows::corrupt;
 use super::users::owner_in;
-use crate::audit::{AuditRecord, WorkspaceOpKind, WorkspaceOpOutcome, actor_str};
+use crate::audit::{ActorWire, AuditRecord, WorkspaceOpKind, WorkspaceOpOutcome};
 use crate::error::StoreError;
 use crate::rule::Actor;
 use crate::users::UserId;
@@ -345,7 +345,7 @@ impl Store {
                     op: WorkspaceOpKind::SshAgentAnswered,
                     workspace_id: Some(workspace.as_str().to_owned()),
                     outcome: WorkspaceOpOutcome::Succeeded,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                     detail: Some(format!(
                         "{} for {} key {} to {}",
                         state.as_str().replace('_', " "),

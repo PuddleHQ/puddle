@@ -92,6 +92,23 @@ pub(crate) fn record_op(
     store.note_workspace_op(&new);
 }
 
+/// Every user's workspaces, for a server job. Without the install's reach across every user
+/// (`all`) the answer is "unavailable", never a partial list.
+pub(crate) async fn every_user_workspaces(
+    workspaces: &dyn WorkspaceService,
+    all: Option<&puddle_store::AllUsers>,
+) -> Result<
+    Vec<puddle_services::workspaces::WorkspaceRecord>,
+    puddle_services::workspaces::WorkspaceError,
+> {
+    let all = all.ok_or_else(|| {
+        puddle_services::workspaces::WorkspaceError::Unavailable(
+            "the server has no reach across every user".into(),
+        )
+    })?;
+    workspaces.list_every_user(all).await
+}
+
 /// What the handlers share.
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -109,6 +126,8 @@ pub(crate) struct AppState {
     pub(crate) ui_errors: Arc<crate::ui_errors::UiErrors>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) workspaces: Arc<dyn WorkspaceService>,
+    /// The install's reach across every user, for the jobs that list every user's workspaces.
+    pub(crate) all_users: Option<Arc<puddle_store::AllUsers>>,
     pub(crate) network_health: Arc<dyn NetworkHealthService>,
     pub(crate) credentials: Arc<dyn CredentialService>,
     /// Where the values of environment secrets are kept.

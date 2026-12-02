@@ -378,7 +378,7 @@ async fn hostile_a_checkout_on_the_server_is_the_owners_alone_and_the_refusal_na
 
 /// A workspace-override body with every required security key present and unset, then `change`
 /// laid over it, so the save reaches the authorisation check instead of failing on a missing key.
-fn security_overrides(change: Value) -> Value {
+fn security_overrides(change: &Value) -> Value {
     let mut all = json!({
         "wildcards_reach_local": null,
         "clipboard_read": null,
@@ -424,7 +424,7 @@ async fn hostile_a_plain_user_cannot_open_the_servers_network_to_her_workspace()
             token,
             "PUT",
             &path,
-            Some(&json!({"overrides": security_overrides(overrides.clone())})),
+            Some(&json!({"overrides": security_overrides(&overrides)})),
         )
         .await;
         assert_eq!(status, 403, "{overrides}: {answer}");
@@ -441,7 +441,7 @@ async fn hostile_a_plain_user_cannot_open_the_servers_network_to_her_workspace()
         token,
         "PUT",
         &path,
-        Some(&json!({"overrides": security_overrides(json!({"zoom_hotkeys": false}))})),
+        Some(&json!({"overrides": security_overrides(&json!({"zoom_hotkeys": false}))})),
     )
     .await;
     assert_eq!(status, 200, "{answer}");

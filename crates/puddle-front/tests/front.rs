@@ -720,7 +720,7 @@ async fn a_window_whose_editor_fails_gets_a_page_that_names_the_failure_and_does
     assert_eq!(answer.status, 502);
     let page = answer.text();
     assert!(page.contains("The editor failed"), "{page}");
-    assert!(answer.header("refresh").is_empty());
+    assert_eq!(answer.header("refresh"), Vec::<&str>::new());
     assert!(page.contains("it did not answer"), "{page}");
 }
 
@@ -738,7 +738,7 @@ async fn a_window_whose_editor_is_silent_gets_a_page_that_says_so_and_does_not_r
     assert_eq!(answer.status, 502);
     let page = answer.text();
     assert!(page.contains("The editor is not answering"), "{page}");
-    assert!(answer.header("refresh").is_empty());
+    assert_eq!(answer.header("refresh"), Vec::<&str>::new());
 }
 
 #[tokio::test]

@@ -84,8 +84,8 @@ async fn main() {
         }),
         flavour: Flavour::CodeServer,
     };
-    let dir = std::env::temp_dir().join(format!("puddle-front-trouble-{}", std::process::id()));
-    let halves: Arc<dyn ServerHalves> = Arc::new(FileHalves::new(dir.join("front")));
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let halves: Arc<dyn ServerHalves> = Arc::new(FileHalves::new(dir.path().join("front")));
     let front = Front::bind(None, &PuddleEndpoints::new(), Arc::new(One(target)), halves)
         .expect("a loopback port");
     println!("{}", front.local_addr().port());
@@ -102,5 +102,5 @@ async fn main() {
             println!("up");
         }
     }
-    let _ = std::fs::remove_dir_all(dir);
+    drop(dir);
 }

@@ -10,7 +10,14 @@ import { expect, test } from "@playwright/test";
 
 const cargo = process.env["PUDDLE_CARGO"] ?? "cargo";
 const root = resolve(import.meta.dirname, "..", "..");
-const args = ["--quiet", "--locked", "-p", "puddle-front", "--example", "trouble_page"];
+const args = [
+  "--quiet",
+  "--locked",
+  "-p",
+  "puddle-front",
+  "--example",
+  "trouble_page",
+];
 
 let front: ChildProcess | undefined;
 let port = 0;

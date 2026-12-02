@@ -186,12 +186,13 @@ stateDiagram-v2
     [*] --> created: create accepted
     created --> running: create done
     created --> [*]: create failed (removed)
-    running --> draining: stop
+    running --> draining: stop, or grow root disk
     draining --> stopped: stop done
     draining --> running: stop failed
     created --> starting: start
     stopped --> starting: start
     crashed --> starting: start
+    draining --> starting: grow root disk restarts it
     starting --> running: start done
     starting --> crashed: start failed
     starting --> volume_missing: volume gone

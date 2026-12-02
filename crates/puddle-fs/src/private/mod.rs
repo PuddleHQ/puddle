@@ -162,7 +162,7 @@ fn tighten_file_within(
 }
 
 /// Writes `body` to `path` owner-only and atomically: a temporary owner-only file in the same
-/// folder, synced, then renamed over `path`, so a reader never sees half of it. Creates the
+/// folder, synced, then renamed over `path` and the folder synced (on Unix), so a reader never sees half of it. Creates the
 /// folder if needed. The temporary file is removed on failure.
 ///
 /// # Errors
@@ -185,7 +185,9 @@ pub fn write_atomic(path: &Path, body: &[u8]) -> io::Result<()> {
         file.write_all(body)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        // Without this the rename itself can be lost in a power cut, and the old file comes back.
+        platform::sync_dir(dir)
     })();
     if result.is_err() {
         // Best effort: the temporary file may hold a secret, so don't leave it behind.

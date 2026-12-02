@@ -49,6 +49,48 @@ export function oldestLabel(size: AuditSize, now: number): string {
   return `${date} (${days} ${days === 1 ? "day" : "days"} ago)`;
 }
 
+/** What keeping the log for `days` deletes: nothing, or the records older than the cutoff. */
+export type Deletion =
+  { deletes: false } | { deletes: true; atLeast: number; oldestDays: number };
+
+/**
+ * Whether the new number of days deletes records now, and how many at least. The service reports
+ * no count by age, so the bound comes from the last-day and last-week counts: a cutoff of one day
+ * or less deletes at least every record older than a day, of a week or less every one older than a
+ * week. A longer keep has no count, only the age of the oldest record.
+ */
+export function deletionFor(
+  size: AuditSize,
+  days: number,
+  now: number,
+): Deletion {
+  if (size.oldest_ts === null || size.oldest_ts >= now - days * DAY_MS) {
+    return { deletes: false };
+  }
+  const older =
+    days <= 1
+      ? size.records - size.records_last_day
+      : days <= 7
+        ? size.records - size.records_last_week
+        : 0;
+  return {
+    deletes: true,
+    atLeast: Math.max(0, older),
+    oldestDays: Math.floor((now - size.oldest_ts) / DAY_MS),
+  };
+}
+
+/** The sentence that says what a Save deletes; empty when it deletes nothing. */
+export function deletionLabel(change: Deletion, days: number): string {
+  if (!change.deletes) return "";
+  const unit = days === 1 ? "day" : "days";
+  const count =
+    change.atLeast > 0
+      ? `at least ${recordsLabel(change.atLeast)}, and every other one`
+      : "every record";
+  return `Saving deletes ${count} older than ${days} ${unit} (the oldest is ${change.oldestDays} ${change.oldestDays === 1 ? "day" : "days"} old). They can't be brought back.`;
+}
+
 /** The days typed in the box as a number, or why it is not one; the server judges the range. */
 export function parseDays(
   text: string,

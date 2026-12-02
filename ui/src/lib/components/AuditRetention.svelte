@@ -1,8 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ConfirmDialog from "./ConfirmDialog.svelte";
   import { AuditRetentionStore } from "#lib/stores/audit-retention.svelte.ts";
   import {
     growthLabel,
+    deletionFor,
+    deletionLabel,
     largeWarning,
     oldestLabel,
     parseDays,
@@ -21,6 +24,7 @@
   let failure = $state<string | null>(null);
   let saved = $state(false);
   let working = $state(false);
+  let confirmOpen = $state(false);
   // The box follows what is stored until typed over.
   let seen: typeof store.size = null;
 
@@ -39,6 +43,17 @@
     store.size !== null && days !== String(store.size.retention_days),
   );
 
+  /** What Save would delete, for the number in the box; null when nothing or not a number. */
+  const pending = $derived.by(() => {
+    const parsed = parseDays(days);
+    // Under one day the server refuses, in its own words, so there is nothing to confirm.
+    if (!changed || !store.size || !parsed.ok || parsed.days < 1) return null;
+    const change = deletionFor(store.size, parsed.days, Date.now());
+    return change.deletes
+      ? { days: parsed.days, text: deletionLabel(change, parsed.days) }
+      : null;
+  });
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     saved = false;
@@ -47,12 +62,26 @@
       failure = parsed.message;
       return;
     }
+    failure = null;
+    if (pending) {
+      confirmOpen = true;
+      return;
+    }
+    await save(parsed.days);
+  }
+
+  async function save(value: number) {
     working = true;
     failure = null;
-    const result = await store.save(parsed.days);
+    const result = await store.save(value);
     working = false;
     if (result.ok) saved = true;
     else failure = result.message;
+  }
+
+  function confirmed() {
+    const parsed = parseDays(days);
+    if (parsed.ok) void save(parsed.days);
   }
 </script>
 
@@ -98,6 +127,9 @@
       Puddle deletes records older than this within the hour, and they can't be
       brought back. Nothing is deleted for the log's size. Built in: 90 days.
     </p>
+    {#if pending}<p class="warning deletes" role="status">
+        {pending.text}
+      </p>{/if}
     <div class="row">
       <label for="{id}-days">Keep the activity log for (days)</label>
       <input
@@ -129,6 +161,14 @@
       </span>
     </div>
   </form>
+  <ConfirmDialog
+    bind:open={confirmOpen}
+    title="Delete older activity records?"
+    summary={pending?.text ?? ""}
+    confirmLabel="Delete them and save"
+    tone="deny"
+    onConfirm={confirmed}
+  />
 {:else}
   <p class="muted">Reading the activity log&hellip;</p>
 {/if}
@@ -174,6 +214,9 @@
     margin: 0 0 var(--space-3);
     color: var(--color-warning);
     font-weight: 600;
+  }
+  .deletes {
+    margin: 0;
   }
   .saved {
     color: var(--color-success);

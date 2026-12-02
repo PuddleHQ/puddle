@@ -276,3 +276,25 @@ async fn a_forward_opens_after_the_session_carrying_the_control_stream_died_with
     drop(stream);
     assert_eq!(*rig.told.hellos.lock().unwrap(), 2);
 }
+
+#[tokio::test]
+async fn the_agent_sends_the_listening_ports_again_after_each_hello_on_a_new_session() {
+    let rig = rig("ports-after-hello").await;
+    rig.listening(&[3000]);
+    eventually("the report of port 3000", WAIT, || {
+        rig.told.ports.lock().unwrap().last() == Some(&vec![3000])
+    })
+    .await;
+    let before = rig.told.ports.lock().unwrap().len();
+    for session in rig.told.sessions.lock().unwrap().drain(..) {
+        session.abort();
+    }
+    // The table does not change, so only a resend after the new hello tells the new session.
+    eventually("the ports again on the new session", WAIT, || {
+        (*rig.told.hellos.lock().unwrap() == 2
+            && rig.told.ports.lock().unwrap().len() > before
+            && rig.told.ports.lock().unwrap().last() == Some(&vec![3000]))
+        .then_some(())
+    })
+    .await;
+}

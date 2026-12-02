@@ -108,7 +108,7 @@ impl Profile {
 pub enum Event {
     /// 0:00: workloads up, the baseline probes and build times.
     Baseline,
-    /// Once an hour: the Inbox answered in a batch (allow what the loops need, deny the rest).
+    /// Once an hour: the Inbox answered in a batch (deny the stand-in's made-up `qa-soak-` hosts, allow every other pending host).
     InboxBatch,
     /// 1:00: the JavaScript workspace stopped and started.
     RestartJs,

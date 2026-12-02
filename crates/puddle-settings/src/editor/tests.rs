@@ -137,3 +137,12 @@ fn custom_settings_resolve_workspace_over_global() {
     assert_eq!(e.settings.value, own(r#"{"a.b": 2}"#));
     assert_eq!(e.settings.source, Source::Workspace);
 }
+
+#[test]
+fn a_stored_layer_with_more_than_the_maximum_extensions_is_refused() {
+    let ids = |n: usize| -> Vec<String> { (0..n).map(|i| format!("pub.ext{i}")).collect() };
+    let at_max = serde_json::json!({"extensions": ids(MAX_EXTENSIONS)});
+    assert!(serde_json::from_value::<EditorLayer>(at_max).is_ok());
+    let over = serde_json::json!({"extensions": ids(MAX_EXTENSIONS + 1)});
+    assert!(serde_json::from_value::<EditorLayer>(over).is_err());
+}

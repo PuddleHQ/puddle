@@ -91,6 +91,7 @@ jobs:
           FRESHNESS_SIGNING_KEY_SEED: ${{ secrets.FRESHNESS_SIGNING_KEY_SEED }}
           PLACEHOLDER: ${{ steps.slot.outputs.placeholder }}
         run: |
+          set -o pipefail
           # The placeholder flag is empty or one fixed word; it is meant to split into zero or one argument.
           # shellcheck disable=SC2086
           target/release/puddle-freshness refresh --file "$RUNNER_TEMP/published/freshness.json" \

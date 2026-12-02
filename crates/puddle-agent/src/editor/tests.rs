@@ -369,3 +369,54 @@ fn the_first_open_follows_the_colour_scheme_and_a_later_start_keeps_the_users_se
         "a later start leaves the user's file alone"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_build_that_listens_after_the_startup_time_is_still_confirmed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (previous, current) = ("a".repeat(40), "b".repeat(40));
+    for commit in [&previous, &current] {
+        let build = dir.path().join(commit);
+        std::fs::create_dir_all(build.join("bin")).unwrap();
+        std::fs::write(build.join(".puddle-installed"), "").unwrap();
+        std::fs::write(build.join("bin/code-server"), "").unwrap();
+    }
+    std::fs::write(dir.path().join("current"), &current).unwrap();
+    std::fs::write(dir.path().join("previous"), &previous).unwrap();
+    let mut server = EditorServer::new("/nonexistent/release", "/nonexistent/work", 120);
+    server.dir = dir.path().to_string_lossy().into_owned();
+    let control = Control::new(&server);
+    assert!(microsoft::on_trial(&control.builds));
+    let port = puddle_test_kit::quiet_port();
+    let confirming = tokio::spawn(confirm_when_listening(
+        Arc::clone(&control),
+        port,
+        current.clone(),
+    ));
+    // Let it start polling, then pass the startup time with nothing listening.
+    tokio::task::yield_now().await;
+    for _ in 0..240 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        microsoft::on_trial(&control.builds),
+        "confirmed with nothing listening"
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
+    for _ in 0..50 {
+        if confirming.is_finished() {
+            break;
+        }
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(listener);
+    assert!(
+        confirming.is_finished(),
+        "the late build was never confirmed"
+    );
+    assert!(!microsoft::on_trial(&control.builds));
+}

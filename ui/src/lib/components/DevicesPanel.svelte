@@ -20,6 +20,8 @@
   let again = $state("");
   let changed = $state(false);
   let passwordProblem = $state<string | null>(null);
+  let changing = $state(false);
+  let switching = $state(false);
 
   $effect(() => {
     void store.load();
@@ -40,14 +42,21 @@
     if (!result.ok) problem = result.message;
   }
 
-  async function setPassword(enabled: boolean) {
+  async function setPassword(box: HTMLInputElement) {
     problem = null;
-    const result = await store.setMethod("password", enabled);
-    if (!result.ok) problem = result.message;
+    switching = true;
+    const result = await store.setMethod("password", box.checked);
+    switching = false;
+    if (!result.ok) {
+      problem = result.message;
+      // Svelte writes `checked` only when the setting changes, and a refusal leaves it as it was.
+      box.checked = passwordOn;
+    }
   }
 
   async function change(event: SubmitEvent) {
     event.preventDefault();
+    if (changing) return;
     passwordProblem = null;
     changed = false;
     if (next.length < MIN_PASSWORD_CHARS) {
@@ -58,17 +67,23 @@
       passwordProblem = "The two passwords are not the same.";
       return;
     }
+    changing = true;
     const result = await store.changePassword(current, next);
+    changing = false;
+    // The refusal names the current password, so only that one is typed again.
     current = "";
-    next = "";
-    again = "";
-    if (result.ok) changed = true;
-    else passwordProblem = result.message;
+    if (result.ok) {
+      next = "";
+      again = "";
+      changed = true;
+    } else passwordProblem = result.message;
   }
 </script>
 
 <h3 id="{id}-title">Devices</h3>
-{#if store.status === "failed"}
+{#if store.status === "loading"}
+  <p class="muted" role="status">Loading the devices&hellip;</p>
+{:else if store.status === "failed"}
   <div role="status">
     <p class="muted">Couldn't read the devices.</p>
     {#if store.reason}<p class="error">{store.reason}</p>{/if}
@@ -138,7 +153,9 @@
         />
       </div>
       <div class="row">
-        <button type="submit" class="btn primary">Change password</button>
+        <button type="submit" class="btn primary" disabled={changing}>
+          Change password
+        </button>
         <span aria-live="polite">
           {#if changed}<span class="saved">
               Changed. Your other browsers are signed out.
@@ -157,7 +174,8 @@
       <input
         type="checkbox"
         checked={passwordOn}
-        onchange={(event) => setPassword(event.currentTarget.checked)}
+        disabled={switching}
+        onchange={(event) => setPassword(event.currentTarget)}
       />
       Sign in with a password
     </label>

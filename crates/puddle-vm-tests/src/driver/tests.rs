@@ -110,22 +110,24 @@ mod process {
             pidfile.display()
         );
         let (_keep, driver) = spawn(&script, Duration::from_secs(1));
-        let pid = loop {
-            if let Ok(text) = std::fs::read_to_string(&pidfile)
-                && !text.trim().is_empty()
-            {
-                break text.trim().to_owned();
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        };
+        let pid = puddle_test_kit::eventually(
+            "the driver's child wrote its pid",
+            Duration::from_secs(10),
+            || {
+                std::fs::read_to_string(&pidfile)
+                    .ok()
+                    .map(|t| t.trim().to_owned())
+                    .filter(|t| !t.is_empty())
+            },
+        )
+        .await;
         assert!(alive(&pid));
         drop(driver);
-        for _ in 0..100 {
-            if !alive(&pid) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        panic!("the driver's child {pid} outlived the driver");
+        puddle_test_kit::eventually(
+            "the driver's child ended with the driver",
+            Duration::from_secs(5),
+            || !alive(&pid),
+        )
+        .await;
     }
 }

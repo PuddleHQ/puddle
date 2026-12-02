@@ -128,6 +128,17 @@ describe("the activity log card", () => {
     expect(screen.queryByText("Saved.")).toBeNull();
   });
 
+  it("keeps digits typed while a newer size arrives", async () => {
+    const store = new AuditRetentionStore(api as never);
+    render(AuditRetention, { store });
+    const days = await box();
+    await fireEvent.input(days, { target: { value: "45" } });
+    store.size = { ...api.auditSize, retention_days: 60 };
+    await waitFor(() => expect(store.size?.retention_days).toBe(60));
+    await Promise.resolve();
+    expect(days.value).toBe("45");
+  });
+
   it("does not send a box that is not a whole number", async () => {
     show();
     const days = await box();

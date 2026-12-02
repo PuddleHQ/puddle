@@ -62,6 +62,60 @@ describe("NoticeCenter", () => {
     expect(c.items.at(-1)?.key).toBe("k299");
   });
 
+  it("keeps another family's warning when one workspace floods its own keys", () => {
+    const c = new NoticeCenter();
+    c.add({ key: "stop:web", tone: "warning", title: "web stopped" });
+    for (let i = 0; i < 200; i += 1) {
+      c.add({
+        key: `unknown-token:evil:host${i}:openai_key`,
+        tone: "warning",
+        title: `h${i}`,
+      });
+    }
+    c.add({
+      key: "unknown-token:other:h:openai_key",
+      tone: "warning",
+      title: "o",
+    });
+    expect(c.items.some((n) => n.key === "stop:web")).toBe(true);
+    expect(
+      c.items.some((n) => n.key === "unknown-token:other:h:openai_key"),
+    ).toBe(true);
+    const evil = c.items.filter((n) => n.key.startsWith("unknown-token:evil:"));
+    expect(evil.length).toBe(20);
+    expect(evil.at(-1)?.key).toBe("unknown-token:evil:host199:openai_key");
+  });
+
+  it("scrubs every hidden character, in the confirm dialog too", () => {
+    const c = new NoticeCenter();
+    const dirty = "a\u2028b\u00adc\u{e0041}d\u180ee\u3164f";
+    c.add({
+      key: "k",
+      tone: "warning",
+      title: dirty,
+      action: {
+        label: dirty,
+        run: () => {},
+        confirm: {
+          title: dirty,
+          summary: dirty,
+          detail: dirty,
+          confirmLabel: dirty,
+        },
+      },
+    });
+    const n = c.items[0];
+    const clean = "a?b?c?d?e?f";
+    expect(n?.title).toBe(clean);
+    expect(n?.action?.label).toBe(clean);
+    expect(n?.action?.confirm).toEqual({
+      title: clean,
+      summary: clean,
+      detail: clean,
+      confirmLabel: clean,
+    });
+  });
+
   it("uses the clock when none is given", () => {
     const c = new NoticeCenter();
     c.add(sample("a"));

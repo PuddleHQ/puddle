@@ -3,6 +3,7 @@
 // app ships in. Every test starts from the `default` scenario (one pending request, demo ->
 // registry.example.org) on its worker's own backend, so a test may decide anything it likes.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import {
   INBOX_SHORTCUTS,
@@ -15,6 +16,7 @@ import {
   RECONNECT_WAIT_MS,
   watchCsp,
   staysEmpty,
+  boxSide,
   staysFalse,
   hostName,
   showArrived,
@@ -347,7 +349,7 @@ test.describe("deciding", () => {
     // The toast lives 5 s; 15 s is three lives for a starved browser.
     await expect(
       page.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveCount(0, { timeout: 15_000 });
+    ).toHaveCount(0, { timeout: 15_000 * slowdown() });
     await list
       .getByRole("button", { name: /^Undo: Denied undolist\.example\.com/ })
       .click();
@@ -981,9 +983,8 @@ test.describe("accessibility", () => {
       page.getByRole("button", { name: "Keyboard shortcuts" }),
     ];
     for (const button of buttons) {
-      const box = await button.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      await boxSide(button, "width").toBeGreaterThanOrEqual(24);
+      await boxSide(button, "height").toBeGreaterThanOrEqual(24);
     }
   });
 });

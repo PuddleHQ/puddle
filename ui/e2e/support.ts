@@ -467,6 +467,23 @@ export async function staysEmpty(
 }
 
 /**
+ * Records the writes (anything but GET and HEAD) the page sends to `/api/` paths that match
+ * `path`, from now on. Install it before the step that must send nothing, and read it with
+ * `staysEmpty(page, writes)` once the page shows the step was refused: a refusal the test can only
+ * see on screen proves the dialog, not that nothing reached the server.
+ */
+export function watchWrites(page: Page, path: RegExp): () => string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (["GET", "HEAD"].includes(request.method())) return;
+    if (url.pathname.startsWith("/api/") && path.test(url.pathname))
+      seen.push(`${request.method()} ${url.pathname}`);
+  });
+  return () => [...seen];
+}
+
+/**
  * Asserts that a read of something that must not change keeps returning `expected` over several
  * reads once the page has settled: nothing was written, no second request, no reload. A poll that
  * ends at its first match passes on the one read taken before the write the test fears arrives.

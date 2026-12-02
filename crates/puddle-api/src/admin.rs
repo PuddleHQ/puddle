@@ -113,7 +113,7 @@ impl AdminService {
         AdminUser {
             id: facts.user.id.get(),
             name: facts.user.name.clone(),
-            role: facts.user.role.as_str().to_owned(),
+            role: facts.user.role.into(),
             state,
             created_at: facts.user.created_at,
             last_sign_in: facts.last_sign_in,
@@ -176,7 +176,7 @@ impl AdminService {
             user: AdminUser {
                 id: user.id.get(),
                 name: user.name.clone(),
-                role: user.role.as_str().to_owned(),
+                role: user.role.into(),
                 state: AdminUserState::Invited,
                 created_at: user.created_at,
                 last_sign_in: None,

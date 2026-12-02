@@ -65,7 +65,7 @@ pub use audit_record::AuditRecord;
 pub use auth::{
     AuthStatus, ChangePasswordRequest, DeviceList, DeviceView, InviteRequest,
     PasswordSignInRequest, SessionGrant, SetupRequest, SignInMethodKind, SignInMethodRequest,
-    SignInMethodView, SignInMethods, UserView,
+    SignInMethodView, SignInMethods, UserRole, UserView,
 };
 pub use consent::{Consent, ConsentDecision, ConsentKind, ConsentRequest, Consents};
 pub use credentials::source_problem;

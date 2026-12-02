@@ -399,7 +399,7 @@ impl SignIn {
             user: UserView {
                 id: user.id.get(),
                 name: user.name,
-                role: user.role.as_str().to_owned(),
+                role: user.role.into(),
             },
             device: DeviceView::of(device, true),
         })

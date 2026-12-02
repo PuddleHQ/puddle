@@ -216,6 +216,38 @@ describe("RepoBrowser", () => {
     );
   });
 
+  it("says why Show more did nothing when the host refuses the next page", async () => {
+    api.repos = Array.from({ length: 3 }, (_, i) => repoView("acme", `r${i}`));
+    const { store } = await show();
+    await screen.findByRole("table");
+    store.listing = { ...store.listing!, total: 5 };
+    api.refuse = { status: 503, message: "repository lists are not available" };
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Show more/ }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Repository lists are not available.",
+    );
+  });
+
+  it("words the summary for the search the rows answer, not the one typed since", async () => {
+    vi.useFakeTimers();
+    await show();
+    await vi.advanceTimersByTimeAsync(0);
+    api.hold();
+    await fireEvent.input(screen.getByLabelText("Search these repositories"), {
+      target: { value: "zzz" },
+    });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByTestId("repo-summary")).not.toHaveTextContent("zzz");
+    api.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByTestId("repo-summary")).toHaveTextContent(
+      "No repository matches “zzz”.",
+    );
+  });
+
   it("says a read that failed outright, and that the old list is the last read", async () => {
     const { store } = await show();
     await screen.findByRole("table");

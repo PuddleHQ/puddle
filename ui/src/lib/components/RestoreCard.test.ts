@@ -145,6 +145,35 @@ describe("RestoreCard", () => {
     expect(screen.queryByTestId("restore-preview")).toBeNull();
   });
 
+  it("reads the restore result again after the apply and shows a failed restore", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      svc.preview.mockResolvedValue({ ok: true, value: preview });
+      svc.apply.mockResolvedValue({
+        ok: true,
+        value: { safetyCopy: "20261115T225500Z", restartRequired: true },
+      });
+      await choose();
+      await fireEvent.click(await screen.findByTestId("restore-continue"));
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Add and restart" }),
+      );
+      await screen.findByTestId("restore-waiting");
+      svc.result.mockResolvedValueOnce({ ok: false, reason: "down" });
+      svc.result.mockResolvedValue({
+        ok: true,
+        value: { applied: false, message: "The restore could not be applied." },
+      });
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(
+        (await screen.findByTestId("restore-result")).textContent,
+      ).toContain("could not be applied");
+      expect(screen.queryByTestId("restore-waiting")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Replace says what is dropped before it is confirmed", async () => {
     svc.preview.mockResolvedValue({ ok: true, value: preview });
     svc.apply.mockResolvedValue({

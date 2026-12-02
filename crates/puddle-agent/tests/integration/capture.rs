@@ -420,6 +420,15 @@ fn config(socket: &Path, table: &Path) -> Config {
     }
 }
 
+/// Whether a `dig +short` answer is a stand-in address. The stand-ins span 198.18.0.0/15 and
+/// the table hands them out from a random start, so the first half is not the only answer.
+fn is_stand_in(answer: &str) -> bool {
+    answer
+        .trim()
+        .parse::<Ipv4Addr>()
+        .is_ok_and(|a| a.octets()[0] == 198 && matches!(a.octets()[1], 18 | 19))
+}
+
 /// How long a capture test waits for the host or the table to settle.
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -434,7 +443,7 @@ async fn ready() {
         )
         .await;
         let table = puddle_agent::capture::nft::read();
-        if answer.starts_with("198.18.") && table.as_ref().is_ok_and(Option::is_some) {
+        if is_stand_in(&answer) && table.as_ref().is_ok_and(Option::is_some) {
             return Ok(());
         }
         // A failed wait names which half was missing, so a log from a loaded lane says whether the
@@ -519,7 +528,7 @@ async fn dns_to_any_resolver_is_answered_by_the_stub_with_a_stand_in() {
         &["+short", "+time=1", "+tries=1", "@8.8.8.8", "web.test"],
     )
     .await;
-    assert!(answer.starts_with("198.18."), "{answer}");
+    assert!(is_stand_in(&answer), "{answer}");
 }
 
 #[tokio::test]
@@ -571,7 +580,7 @@ while True:
         &["+short", "+time=1", "+tries=1", "@8.8.8.8", "web.test"],
     )
     .await;
-    assert!(answer.starts_with("198.18."), "{answer}");
+    assert!(is_stand_in(&answer), "{answer}");
     drop(w);
 }
 

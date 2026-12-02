@@ -56,6 +56,10 @@ impl Guests for One {
     fn target(&self, workspace: &WorkspaceId) -> Option<Target> {
         (workspace.as_str() == "a").then(|| self.0.clone())
     }
+
+    fn serves_port(&self, _workspace: &WorkspaceId, _port: u16) -> bool {
+        false
+    }
 }
 
 #[tokio::main(flavor = "current_thread")]

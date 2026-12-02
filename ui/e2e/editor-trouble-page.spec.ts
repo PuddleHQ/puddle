@@ -64,7 +64,7 @@ test("the editor start page reloads on its own and shows the editor once it is u
 
   const up = nextLine(front as ChildProcess);
   (front as ChildProcess).stdin?.write("up\n");
-  expect(await up).toBe("up");
+  await expect(up).resolves.toBe("up");
 
   // The page tries again every 3 s; the limit leaves room for two tries.
   await expect(

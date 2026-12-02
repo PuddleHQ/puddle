@@ -47,8 +47,39 @@ describe("parseDiff", () => {
 describe("parseDiff details", () => {
   it("skips a malformed hunk header and files whose diff header has no path", () => {
     expect(
-      parseDiff("+++ b/a.rs\n@@ nonsense @@\n+x\n+++ /dev/null\n+y\n"),
+      parseDiff(
+        "diff --git a/a.rs b/a.rs\n+++ b/a.rs\n@@ nonsense @@\n+x\ndiff --git a/b b/b\n+++ /dev/null\n+y\n",
+      ),
     ).toEqual([{ path: "a.rs", line: 0, text: "x" }]);
+  });
+});
+
+describe("parseDiff added lines that look like headers", () => {
+  const head = "diff --git a/ui/a.ts b/ui/a.ts\n--- a/ui/a.ts\n+++ b/ui/a.ts\n";
+
+  it("keeps an added `++n;` (shown as `+++n;`) and numbers the rest of the hunk right", () => {
+    const d = `${head}@@ -1,0 +2,3 @@\n+let n = 0;\n+++n;\n+return n;\n`;
+    expect(parseDiff(d).map((a) => `${a.path}:${a.line}:${a.text}`)).toEqual([
+      "ui/a.ts:2:let n = 0;",
+      "ui/a.ts:3:++n;",
+      "ui/a.ts:4:return n;",
+    ]);
+  });
+
+  it("keeps an added `++ x` (shown as `+++ x`) in its file instead of switching path", () => {
+    const d = `${head}@@ -1,0 +2,2 @@\n+++ x\n+y\n`;
+    expect(parseDiff(d).map((a) => `${a.path}:${a.line}:${a.text}`)).toEqual([
+      "ui/a.ts:2:++ x",
+      "ui/a.ts:3:y",
+    ]);
+  });
+
+  it("reads the next file's header after a hunk", () => {
+    const d = `${head}@@ -1,0 +1 @@\n+a\ndiff --git a/ui/b.ts b/ui/b.ts\n--- a/ui/b.ts\n+++ b/ui/b.ts\n@@ -1,0 +5 @@\n+b\n`;
+    expect(parseDiff(d).map((a) => `${a.path}:${a.line}`)).toEqual([
+      "ui/a.ts:1",
+      "ui/b.ts:5",
+    ]);
   });
 });
 

@@ -42,7 +42,6 @@ export function hostName(scope: Page | Locator, host: string): Locator {
   );
 }
 
-/** What the desktop shell's init script does: hand the page the token before the app starts. */
 /** What the host says about CPUs: the computer's cores, its maximum and its default count. */
 export async function cpuLimits(
   request: APIRequestContext,
@@ -63,8 +62,11 @@ export async function cpuLimits(
   ).effective_limits;
 }
 
-export async function signIn(page: Page): Promise<void> {
-  const { token } = connection();
+/** What the desktop shell's init script does: hand the page `token` before the app starts. */
+export async function signInWithToken(
+  page: Page,
+  token: string,
+): Promise<void> {
   await guardPrototype(page);
   await page.addInitScript((t) => {
     (window as unknown as { __PUDDLE__: { token: string } }).__PUDDLE__ = {
@@ -75,6 +77,11 @@ export async function signIn(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ = 0;
   });
+}
+
+/** `signInWithToken` with the token of the shared backend the run's connection file names. */
+export async function signIn(page: Page): Promise<void> {
+  await signInWithToken(page, connection().token);
 }
 
 /** Records Content-Security-Policy violations (there must be none). */
@@ -524,4 +531,56 @@ export async function pickFromRowMenu(
 ): Promise<void> {
   await row.getByRole("button", { name: /^More about/ }).click();
   await row.page().getByRole("menuitem", { name: item }).click();
+}
+
+/** A click or tap target is a control the user can point at; these are the ones that take input. */
+const TARGETS =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [role="checkbox"], [role="radio"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The visible targets smaller than 24 x 24 CSS px, as `selector WxH`. Left out, as WCAG 2.5.8 does:
+ * a link inside a sentence, and a control that is not drawn (display none, the skip link until it
+ * has focus). `ignore` is a selector of controls to skip. A checkbox or radio is measured as drawn, so the native 13 px box fails.
+ */
+export function smallTargets(
+  page: Page,
+  within = "body",
+  ignore = "",
+): Promise<string[]> {
+  return page.evaluate(
+    ([selector, scope, skip]) => {
+      const MIN = 24;
+      const small: string[] = [];
+      const describe = (el: Element) => {
+        const id = el.id ? `#${el.id}` : "";
+        const name = (el.getAttribute("aria-label") ?? el.textContent ?? "")
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 30);
+        return `${el.tagName.toLowerCase()}${id} "${name}"`;
+      };
+      for (const el of document.querySelectorAll(
+        `:is(${scope}) :is(${selector})`,
+      )) {
+        if (skip && el.matches(skip)) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const box = el.getBoundingClientRect();
+        // Not drawn: a closed region, or the skip link's one-pixel clip.
+        if (box.width <= 1 || box.height <= 1) continue;
+        if (el.tagName === "A" && style.display === "inline") {
+          const text = [...(el.parentElement?.childNodes ?? [])].some(
+            (n) => n !== el && n.nodeType === 3 && (n.textContent ?? "").trim(),
+          );
+          if (text) continue;
+        }
+        if (box.width < MIN - 0.5 || box.height < MIN - 0.5)
+          small.push(
+            `${describe(el)} ${Math.round(box.width)}x${Math.round(box.height)}`,
+          );
+      }
+      return small;
+    },
+    [TARGETS, within, ignore] as const,
+  );
 }

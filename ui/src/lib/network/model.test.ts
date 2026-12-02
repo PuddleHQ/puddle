@@ -263,6 +263,7 @@ describe("words", () => {
     expect(waitText(45)).toBe("45 s");
     expect(waitText(-3)).toBe("0 s");
     expect(waitText(180)).toBe("3 min");
+    expect(waitText(59.6)).toBe("1 min");
     expect(expiryText(100, 200)).toBe("expired");
     expect(expiryText(4102444800000, 200)).toBe("2100-01-01");
     expect(methodLabel("basic")).toBe("Basic");
@@ -327,10 +328,32 @@ describe("words", () => {
         "No proxy (direct connection), no company certificates.",
       );
     });
+    it("shows the proxy card when a proxy problem exists on a direct setup", () => {
+      const r = direct();
+      r.proxy.problems = [
+        { kind: "changes_not_noticed", detail: "watcher failed" },
+      ];
+      expect(shownSections(r)).toContain("proxy");
+      expect(quietLine(r)).not.toContain("proxy setup");
+    });
+    it("shows the proxy card when the proxy script is unreachable", () => {
+      const r = direct();
+      r.proxy.pac_state = "unreachable";
+      expect(shownSections(r)).toContain("proxy");
+    });
+    it("shows the image downloads section beside its own note", () => {
+      const r = direct();
+      r.proxy.detected = "system";
+      r.pull_proxy.active = true;
+      r.pull_proxy.via_upstream = false;
+      expect(ids(r)).toContain("pull-direct");
+      expect(shownSections(r)).toContain("pull");
+      expect(quietLine(r)).not.toContain("image downloads");
+    });
     it("shows the sign-in methods whenever a proxy was found", () => {
       const r = direct();
       r.proxy.detected = "env";
-      expect(shownSections(r)).toEqual(["proxy", "sign-in"]);
+      expect(shownSections(r)).toEqual(["proxy", "sign-in", "pull"]);
     });
     it("shows each section as soon as it holds something", () => {
       const cases: [string, (r: ReturnType<typeof direct>) => void][] = [

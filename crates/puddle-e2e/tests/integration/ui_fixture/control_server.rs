@@ -173,6 +173,8 @@ fn drop_items_without_do_are_requests_or_bulks_and_others_are_refused() {
     assert!(step_from_drop(json!({"workspace": "a", "hots": "x"})).is_err());
     assert!(step_from_drop(json!(7)).is_err());
     // A misspelt field of a step with named fields is refused too, not seeded as the default.
-    assert!(step_from_drop(json!({"do": "bulk", "workspace": "a", "count": 2, "typo": 1})).is_err());
+    assert!(
+        step_from_drop(json!({"do": "bulk", "workspace": "a", "count": 2, "typo": 1})).is_err()
+    );
     assert!(step_from_drop(json!({"workspace": "a", "count": 2, "typo": 1})).is_err());
 }

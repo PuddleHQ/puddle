@@ -165,6 +165,8 @@ export class GlobalInterception {
   curated = $state.raw<string[]>(NO_NAMES);
   reason = $state<string | null>(null);
   readonly #api: StoreApi;
+  #sent = 0;
+  #shown = 0;
 
   constructor(api: StoreApi = defaultApi) {
     this.#api = api;
@@ -207,6 +209,7 @@ export class GlobalInterception {
   async #put(
     body: components["schemas"]["InterceptionSettingsRequest"],
   ): Promise<SaveResult> {
+    const sent = ++this.#sent;
     try {
       const { data, error, response } = await this.#api.PUT(
         "/api/interception",
@@ -215,7 +218,11 @@ export class GlobalInterception {
         },
       );
       if (!data) return { ok: false, message: readFailure(error, response) };
-      this.#show(data);
+      // Answers can arrive out of order: the one for the later save is the newer snapshot.
+      if (sent > this.#shown) {
+        this.#shown = sent;
+        this.#show(data);
+      }
       this.status = "ready";
       // Any answer settles the one-time notice.
       if (data.chosen || data.notice_seen)

@@ -154,7 +154,7 @@ describe("connect step", () => {
     api.refuse.set("PUT /api/consents/{kind}", {
       status: 422,
       error: "invalid",
-      message: "terms not accepted here",
+      message: "Terms not accepted here.",
     });
     await fireEvent.click(
       within(dialog).getByRole("button", {
@@ -162,7 +162,7 @@ describe("connect step", () => {
       }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "terms not accepted here",
+      "Terms not accepted here.",
     );
     expect(api.vscode.server).toBeNull();
   });
@@ -193,10 +193,10 @@ describe("connect step", () => {
     api.refuse.set("PUT /api/settings", {
       status: 422,
       error: "invalid",
-      message: "no can do",
+      message: "No can do.",
     });
     await fireEvent.click(microsoft());
-    expect(await screen.findByRole("alert")).toHaveTextContent("no can do");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No can do.");
     await waitFor(() => expect(codeServer()).toBeChecked());
     expect(microsoft()).not.toBeChecked();
   });
@@ -253,10 +253,10 @@ describe("connect step", () => {
     api.refuse.set("PUT /api/settings", {
       status: 422,
       error: "invalid",
-      message: "refused it",
+      message: "Refused it.",
     });
     await fireEvent.click(directSsh());
-    expect(await screen.findByRole("alert")).toHaveTextContent("refused it");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refused it.");
     await waitFor(() => expect(directSsh()).toBeChecked());
   });
 });

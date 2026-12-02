@@ -8,6 +8,7 @@
 // applied after it, so a stale answer can't undo them. A resync (`lagged`, reconnect) refetches,
 // and a slow poll covers anything else.
 import { api as defaultApi, type ApiClient } from "#lib/api/client.ts";
+import { sentence } from "#lib/format/sentence.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import {
   asWorkspaceEvent,
@@ -377,7 +378,7 @@ export class WorkspaceStore {
     try {
       const { data, error, response } = await run();
       if (data !== undefined) return { ok: true, value: data };
-      const message = error?.message ?? "Puddle refused that.";
+      const message = sentence(error?.message ?? "Puddle refused that.");
       if (response.status === 404) {
         void this.refresh();
         return {
@@ -515,7 +516,9 @@ export class WorkspaceStore {
       if (!mine.data) {
         return {
           ok: false,
-          message: mine.error?.message ?? "Puddle couldn't read the settings.",
+          message: sentence(
+            mine.error?.message ?? "Puddle couldn't read the settings.",
+          ),
         };
       }
       const saved = await this.#api.PUT(
@@ -531,7 +534,9 @@ export class WorkspaceStore {
       if (!saved.data) {
         return {
           ok: false,
-          message: saved.error?.message ?? "Puddle couldn't save that.",
+          message: sentence(
+            saved.error?.message ?? "Puddle couldn't save that.",
+          ),
         };
       }
       await this.refresh();

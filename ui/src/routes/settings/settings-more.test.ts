@@ -365,7 +365,7 @@ describe("Microsoft's server", () => {
     api.refuse.set("PUT /api/consents/{kind}", {
       status: 500,
       error: "internal",
-      message: "disk is full",
+      message: "Disk is full.",
     });
     await fireEvent.click(
       within(dialog).getByRole("button", {
@@ -373,7 +373,7 @@ describe("Microsoft's server", () => {
       }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "disk is full",
+      "Disk is full.",
     );
     expect(api.vscode.server).toBeNull();
   });
@@ -446,12 +446,12 @@ describe("Microsoft's server", () => {
     api.refuse.set("PUT /api/consents/{kind}", {
       status: 500,
       error: "internal",
-      message: "disk is full",
+      message: "Disk is full.",
     });
     await fireEvent.click(
       screen.getByRole("button", { name: "Withdraw consent" }),
     );
-    expect(await screen.findByText(/disk is full/)).toBeVisible();
+    expect(await screen.findByText(/Disk is full/)).toBeVisible();
     expect(api.consent.state).toBe("granted");
   });
 

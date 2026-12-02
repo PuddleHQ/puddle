@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import HostName from "./HostName.svelte";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
   import {
     isExpired,
-    patternLabel,
     ruleName,
     scopeLabel,
     type Rule,

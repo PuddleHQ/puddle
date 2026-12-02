@@ -7,7 +7,7 @@
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations } from "./support";
+import { expectNoAxeViolations, staysEqual } from "./support";
 import {
   auth,
   card,
@@ -17,6 +17,7 @@ import {
   openList,
   pendingCount,
   pendingFor,
+  scriptUntilShown,
   toast,
   workspaceList,
 } from "./workspaces-support";
@@ -52,6 +53,7 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted docs-site.")).toBeVisible();
     await expect(page).toHaveURL(/\/workspaces$/);
     await expect(page.getByRole("article")).toHaveCount(2);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await workspaceList(request, backend)).some(
@@ -75,9 +77,11 @@ test.describe("deleting", () => {
       .click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(button).toBeFocused();
-    await expect
-      .poll(async () => (await workspaceList(request, backend)).length)
-      .toBe(3);
+    await staysEqual(
+      page,
+      async () => (await workspaceList(request, backend)).length,
+      3,
+    );
   });
 
   test("work that changed after the check is shown again, and the delete waits for a new yes", async ({
@@ -284,8 +288,8 @@ test.describe("the detail page", () => {
     backend,
   }) => {
     await openDetail(page, backend, "web-shop");
-    await backend.control.script("oom");
     const notice = page.getByRole("alert");
+    await scriptUntilShown(backend, "oom", notice);
     await expect(notice).toContainText("Out of memory");
     await expect(notice).toContainText("node");
     await expect(notice).toContainText("process 4242");
@@ -299,8 +303,9 @@ test.describe("the detail page", () => {
 
   test("the card on the list flags the kill too", async ({ page, backend }) => {
     await openList(page, backend);
-    await backend.control.script("oom");
-    await expect(card(page, "web-shop")).toContainText("Out of memory");
+    const web = card(page, "web-shop");
+    await scriptUntilShown(backend, "oom", web.getByText("Out of memory"));
+    await expect(web).toContainText("Out of memory");
   });
 
   test("reclaim space runs and reports", async ({ page, backend }) => {
@@ -586,6 +591,7 @@ test.describe("the network tab", () => {
     await openDetail(page, backend, "web-shop");
     const waiting = page.locator("li.req");
     const count = await pendingFor(request, backend, "web-shop");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(count).toBeGreaterThan(0);
     await expect(waiting).toHaveCount(count);
     for (const text of await waiting.allTextContents())
@@ -619,6 +625,7 @@ test.describe("the network tab", () => {
     await openDetail(page, backend, "docs-site");
     const rows = page.locator("li.req");
     const n = await pendingFor(request, backend, "docs-site");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(n).toBeGreaterThan(0);
     await expect(rows).toHaveCount(n);
     const total = await pendingCount(request, backend);

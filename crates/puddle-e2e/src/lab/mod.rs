@@ -445,10 +445,43 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// The programs this process started and has not stopped yet, so a signal handler can stop them
+/// (a killed process runs no `Drop`, and `Child` does not kill on drop).
+static STARTED_PROCESSES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+fn started_processes() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    STARTED_PROCESSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Records a just-spawned program for [`kill_started_processes`] and gives it back.
+fn track(child: Child) -> Child {
+    started_processes().push(child.id());
+    child
+}
+
+/// Kills every tracked program that [`stop`] has not stopped. For a signal handler: the process
+/// exits right after, without running any `Drop`.
+#[cfg(unix)]
+pub(super) fn kill_started_processes() {
+    let ids = std::mem::take(&mut *started_processes());
+    for id in ids {
+        use std::process::{Command, Stdio};
+        let _ = Command::new("kill")
+            .args(["-KILL", &id.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Kills `child` and waits for it.
 fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
+    let id = child.id();
+    started_processes().retain(|started| *started != id);
 }
 
 #[cfg(test)]

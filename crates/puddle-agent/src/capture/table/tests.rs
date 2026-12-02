@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use super::*;
 
@@ -342,9 +343,107 @@ fn a_hundred_thousand_names_fit_and_stay_distinct() {
         assert!(seen.insert(a));
     }
     assert_eq!(t.len(), 100_000);
-    // Past the end, memory stays flat: the count caps at the capacity.
-    for i in 100_000..CAPACITY + 5_000 {
+    // Past the end, memory stays flat: the count caps at the capacity, and the new names are
+    // refused while every entry is fresh.
+    for i in 100_000..CAPACITY {
         t.address_for(&format!("rand{i}.example.net")).unwrap();
     }
+    for i in CAPACITY..CAPACITY + 5_000 {
+        assert_eq!(
+            t.address_for(&format!("rand{i}.example.net")),
+            Err(Exhausted)
+        );
+    }
     assert_eq!(t.len(), CAPACITY);
+}
+
+#[test]
+fn an_address_used_within_the_minimum_age_is_not_given_to_another_name() {
+    let t = StandIns::open_with_min_age(None, 2, Duration::from_secs(3600));
+    let a = t.address_for("a.example").unwrap();
+    t.address_for("b.example").unwrap();
+    assert_eq!(t.address_for("c.example"), Err(Exhausted));
+    assert_eq!(t.name_for(a).as_deref(), Some("a.example"));
+    assert_eq!(t.len(), 2);
+
+    // Once the entries are older than the minimum age, the oldest is reused.
+    let t = StandIns::open_with_min_age(None, 2, Duration::from_secs(60));
+    let a = t.address_for("a.example").unwrap();
+    t.address_for("b.example").unwrap();
+    let old = Instant::now()
+        .checked_sub(Duration::from_secs(120))
+        .expect("the clock has run for two minutes");
+    for entry in t.lock().slots.iter_mut().flatten() {
+        entry.used = old;
+    }
+    assert_eq!(t.address_for("c.example").unwrap(), a);
+}
+
+#[test]
+fn a_table_without_a_loaded_file_starts_at_a_random_address() {
+    let firsts: std::collections::HashSet<_> = (0..8)
+        .map(|_| {
+            let d = dir();
+            // The "file" is a directory: it can't be read.
+            StandIns::open(d.path()).address_for("a.example").unwrap()
+        })
+        .collect();
+    assert!(firsts.len() > 1, "{firsts:?}");
+    for ip in &firsts {
+        assert!(offset_of(*ip).is_some(), "{ip}");
+    }
+}
+
+#[test]
+fn a_random_start_wraps_round_to_unused_addresses_before_reusing_any() {
+    let t = StandIns::open_with_capacity(Some(dir().path()), 50);
+    let ips: std::collections::HashSet<_> = (0..50)
+        .map(|i| t.address_for(&format!("n{i}.example")).unwrap())
+        .collect();
+    assert_eq!(ips.len(), 50);
+    assert!(ips.iter().all(|ip| u32::from(*ip) - POOL_BASE < FIRST + 50));
+}
+
+#[test]
+fn a_lost_table_file_is_opened_again_with_the_names_given_out_meanwhile() {
+    let tmp = dir();
+    let path = tmp.path().join("table");
+    let t = StandIns::open(&path);
+    let a = t.address_for("a.example").unwrap();
+    {
+        // As after a failed append.
+        let mut inner = t.lock();
+        inner.log = None;
+        inner.reopen_at = Instant::now() + Duration::from_secs(3600);
+    }
+    let b = t.address_for("b.example").unwrap();
+    assert!(
+        !fs::read_to_string(&path).unwrap().contains("b.example"),
+        "no retry before the wait is over"
+    );
+    t.lock().reopen_at = Instant::now();
+    let c = t.address_for("c.example").unwrap();
+    t.address_for("a.example").unwrap();
+    drop(t);
+    let again = StandIns::open(&path);
+    assert_eq!(again.name_for(a).as_deref(), Some("a.example"));
+    assert_eq!(again.name_for(b).as_deref(), Some("b.example"));
+    assert_eq!(again.name_for(c).as_deref(), Some("c.example"));
+}
+
+#[test]
+fn a_last_line_without_a_newline_is_ignored() {
+    let d = dir();
+    let path = d.path().join("table");
+    fs::write(&path, "198.18.0.2 a.example\n198.18.3.7 login.example.co").unwrap();
+    let t = StandIns::open(&path);
+    assert_eq!(t.len(), 1);
+    assert_eq!(t.name_for(ip("198.18.3.7")), None);
+    // The torn line is rewritten away, so the next append does not join onto it.
+    let b = t.address_for("b.example").unwrap();
+    drop(t);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("198.18.0.2 a.example\n{b} b.example\n")
+    );
 }

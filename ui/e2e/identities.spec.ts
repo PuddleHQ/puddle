@@ -5,8 +5,15 @@
 // github.com), three workspaces, and what the fake credential host answers. Each test has a
 // backend of its own, reset before it. Waits are on conditions, never on time.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
-import { axeStops, watchCsp, staysEmpty } from "./support";
+import {
+  axeStops,
+  watchCsp,
+  staysEmpty,
+  staysEqual,
+  watchWrites,
+} from "./support";
 
 async function open(page: Page, backend: Backend, path = "/identities") {
   await backend.control.reset("git-identities");
@@ -144,7 +151,9 @@ test("signing in happens on a click: the dialog shows the code and the credentia
     dialog.getByRole("link", { name: "https://github.com/login/device" }),
   ).toHaveAttribute("rel", /noopener/);
   // The fake finishes the sign-in at once; the dialog sees it on its next check, every 3 s, and 15 s is five checks.
-  await expect(dialog).toContainText("Signed in.", { timeout: 15_000 });
+  await expect(dialog).toContainText("Signed in.", {
+    timeout: 15_000 * slowdown(),
+  });
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(azure).toContainText("OK");
 });
@@ -282,7 +291,9 @@ test("a pasted token is write-only: it is kept by id and never appears in any an
     headers: { Authorization: `Bearer ${backend.token}` },
   });
   const text = await answer.text();
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).toContain('"kind":"stored"');
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).not.toContain(secret);
   // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
   expect(await page.content()).not.toContain(secret);
@@ -308,9 +319,11 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
   request,
 }) => {
   const dialog = await pasteToken(page, backend);
-  await expect
-    .poll(async () => (await backend.control.state()).kept_tokens)
-    .toEqual([]);
+  await staysEqual(
+    page,
+    async () => (await backend.control.state()).kept_tokens,
+    [],
+  );
   await dialog.getByRole("button", { name: "Look up this account" }).click();
   await expect(dialog).toContainText("tijs-pasted on github.com: Tijs Pasted");
   await expect(dialog.getByLabel("Author email")).toHaveValue(
@@ -335,7 +348,9 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
     headers: { Authorization: `Bearer ${backend.token}` },
   });
   const text = await answer.text();
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).toContain(`"id":"${kept}"`);
+  // eslint-disable-next-line e2e/awaited-read -- the response body is held in a variable, not read from the page
   expect(text).not.toContain(PASTED);
 });
 
@@ -362,9 +377,11 @@ test("a changed token replaces the kept entry, and an unadded kept token is remo
   expect(second).not.toBe(first);
   await dialog.getByRole("button", { name: "Cancel" }).first().click();
   await expect(dialog.getByLabel("Paste a token")).toBeHidden();
-  await expect
-    .poll(async () => (await backend.control.state()).kept_tokens)
-    .toEqual([]);
+  await staysEqual(
+    page,
+    async () => (await backend.control.state()).kept_tokens,
+    [],
+  );
 });
 
 test("checks a form before it asks and keeps focus on the first problem", async ({
@@ -374,11 +391,13 @@ test("checks a form before it asks and keeps focus on the first problem", async 
   await open(page, backend);
   await page.getByRole("button", { name: "Add identity" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Add identity" });
+  const writes = watchWrites(page, /^\/api\/identities(\/|$)/);
   await dialog.getByRole("button", { name: "Add identity" }).click();
   await expect(dialog.getByRole("alert")).toContainText(
     "Give the identity a name",
   );
   await expect(dialog.getByLabel("Identity name")).toBeFocused();
+  await staysEmpty(page, async () => writes());
   await dialog.getByLabel("Identity name").fill("work");
   await dialog.getByRole("button", { name: "Add identity" }).click();
   await expect(dialog.getByRole("alert")).toContainText("already called work");

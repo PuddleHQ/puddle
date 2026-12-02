@@ -3,6 +3,7 @@
 // app ships in. Every test starts from the `default` scenario (one pending request, demo ->
 // registry.example.org) on its worker's own backend, so a test may decide anything it likes.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import {
   INBOX_SHORTCUTS,
@@ -15,8 +16,11 @@ import {
   RECONNECT_WAIT_MS,
   watchCsp,
   staysEmpty,
+  boxSide,
+  staysFalse,
   hostName,
   showArrived,
+  staysEqual,
 } from "./support";
 
 interface Rule {
@@ -161,13 +165,11 @@ test.describe("deciding", () => {
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row).toHaveCount(1);
-    await expect
-      .poll(async () =>
-        (await rules(request, backend)).some(
-          (r) => r.pattern === "global.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await rules(request, backend)).some(
+        (r) => r.pattern === "global.example.com",
+      ),
+    );
 
     dialog = await openOptions(row, page);
     await dialog.getByRole("radio", { name: /^Every workspace/ }).check();
@@ -313,6 +315,7 @@ test.describe("deciding", () => {
       .toBe(true);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Undone");
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await rules(request, backend)).some(
@@ -346,10 +349,11 @@ test.describe("deciding", () => {
     // The toast lives 5 s; 15 s is three lives for a starved browser.
     await expect(
       page.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveCount(0, { timeout: 15_000 });
+    ).toHaveCount(0, { timeout: 15_000 * slowdown() });
     await list
       .getByRole("button", { name: /^Undo: Denied undolist\.example\.com/ })
       .click();
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await rules(request, backend)).some(
@@ -549,13 +553,14 @@ test.describe("a name that looks like another", () => {
       pattern_kind: "exact",
       scope: { type: "workspace", workspace: "shop" },
     });
-    await expect
-      .poll(async () =>
+    await staysEqual(
+      page,
+      async () =>
         (await rules(request, backend)).filter((r) =>
           /[^\x20-\x7e]/.test(r.pattern),
         ),
-      )
-      .toEqual([]);
+      [],
+    );
   });
 });
 
@@ -654,13 +659,14 @@ test.describe("keyboard only", () => {
       await expect(rowFor(page, hosts[2])).toBeFocused();
       await page.keyboard.press(s.keys[0]!);
       await expect(dialog).toHaveAccessibleName(`Choices for ${hosts[2]}`);
-      await expect
-        .poll(async () =>
+      await staysEqual(
+        page,
+        async () =>
           (await rules(request, backend)).filter((r) =>
             hosts.includes(r.pattern),
           ),
-        )
-        .toEqual([]);
+        [],
+      );
     },
     everywhere: async (s, { page, request, backend, hosts }) => {
       expect(s.keys).toEqual(["Ctrl", "click"]);
@@ -799,13 +805,11 @@ test.describe("keyboard only", () => {
     await expect(first).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(chevron).toBeFocused();
-    await expect
-      .poll(async () =>
-        (await rules(request, backend)).some(
-          (r) => r.pattern === "form.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await rules(request, backend)).some(
+        (r) => r.pattern === "form.example.com",
+      ),
+    );
   });
 
   test("Enter on a row opens its options; every workspace by keyboard is confirmed with Cancel focused first", async ({
@@ -832,13 +836,11 @@ test.describe("keyboard only", () => {
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
-    await expect
-      .poll(async () =>
-        (await rules(request, backend)).some(
-          (r) => r.pattern === "kglobal.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await rules(request, backend)).some(
+        (r) => r.pattern === "kglobal.example.com",
+      ),
+    );
     // The second time, confirm with the keyboard.
     await page.keyboard.press("Enter");
     const again = page.getByRole("dialog", { name: /^Choices for/ });
@@ -874,13 +876,11 @@ test.describe("keyboard only", () => {
     await page.keyboard.press("d");
     await page.keyboard.press("a");
     await expect(row).toHaveCount(1);
-    await expect
-      .poll(async () =>
-        (await rules(request, backend)).some(
-          (r) => r.pattern === "inert.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await rules(request, backend)).some(
+        (r) => r.pattern === "inert.example.com",
+      ),
+    );
   });
 });
 
@@ -983,9 +983,8 @@ test.describe("accessibility", () => {
       page.getByRole("button", { name: "Keyboard shortcuts" }),
     ];
     for (const button of buttons) {
-      const box = await button.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      await boxSide(button, "width").toBeGreaterThanOrEqual(24);
+      await boxSide(button, "height").toBeGreaterThanOrEqual(24);
     }
   });
 });

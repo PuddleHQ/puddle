@@ -3,6 +3,7 @@ import { test as isolated } from "./fixture";
 import {
   expect,
   expectNoAxeViolations,
+  openRoute,
   signIn,
   staysEmpty,
   test,
@@ -116,8 +117,7 @@ test.describe("the app shell, served by the real API", () => {
     for (const { path } of sections) {
       test(`axe finds nothing on ${path} in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await openRoute(page, path);
         await expectNoAxeViolations(page, `${path} (${scheme})`);
       });
     }
@@ -182,6 +182,7 @@ isolated.describe("the theme choice is kept by Puddle, not by the page", () => {
       await page.getByLabel("Theme", { exact: true }).selectOption("light");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
       const lightBg = await bg();
+      // eslint-disable-next-line e2e/awaited-read -- the data-theme attribute is asserted above, so the background has settled
       expect(lightBg).not.toBe(darkBg);
 
       await storedTheme;

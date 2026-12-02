@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use tokio_yamux::Config;
 
-/// Receive window per stream, both directions: 16 MiB.
+/// Receive window per stream, both directions: 16 MiB. The host grants a stream the guest opened
+/// only 256 KiB until it has read the stream's first byte or preamble and knows it is a proxied
+/// connection or an agent stream (`hold_inbound_recv_window`); a lookup or control stream stays small.
 ///
 /// With the agent's vsock buffer raised past msb's 8 MiB (`puddle-agent`'s vsock module),
 /// this window sets per-stream speed only; a single 1 GiB upload went from 68 to 334 MiB/s when it
@@ -58,6 +60,7 @@ pub fn server_config() -> Config {
         max_stream_count: MAX_STREAMS,
         max_stream_window_size: STREAM_WINDOW,
         max_send_budget: SEND_BUDGET,
+        hold_inbound_recv_window: true,
         // Keepalive is on at `KEEPALIVE` by the vendored default; the test pins both.
         ..Config::default()
     }

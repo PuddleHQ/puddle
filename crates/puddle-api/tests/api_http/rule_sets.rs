@@ -394,6 +394,69 @@ async fn your_own_sets_take_rules_and_inbox_approvals() {
     api.running.shutdown().await;
 }
 
+/// Every JetBrains Gateway host of the catalogue (rules spec R-41).
+const JETBRAINS_HOSTS: [&str; 7] = [
+    "download.jetbrains.com",
+    "download-cdn.jetbrains.com",
+    "download-cf.jetbrains.com",
+    "cache-redirector.jetbrains.com",
+    "data.services.jetbrains.com",
+    "plugins.jetbrains.com",
+    "downloads.marketplace.jetbrains.com",
+];
+
+#[tokio::test]
+async fn the_jetbrains_hosts_are_allowed_with_direct_ssh_on_and_for_no_other_workspace() {
+    let api = start().await;
+    for name in ["ssh", "other"] {
+        let reply = api
+            .send(
+                "POST",
+                "/api/workspaces",
+                Some(&json!({"name": name, "repositories": [{"url": "https://github.com/acme/api.git"}]})),
+            )
+            .await;
+        assert_eq!(reply.status, 202, "{}", reply.body);
+    }
+    for host in JETBRAINS_HOSTS {
+        assert!(!decide(&api, "ssh", host).is_allow(), "{host} before");
+    }
+    let reply = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/ssh",
+            Some(&json!({"overrides": {"direct_ssh": true}})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    for host in JETBRAINS_HOSTS {
+        assert!(decide(&api, "ssh", host).is_allow(), "{host} on");
+        assert!(!decide(&api, "other", host).is_allow(), "{host} other");
+    }
+    let list = api.get("/api/rule-sets").await.json();
+    let reasons: Vec<&Value> = list["system_managed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|h| h["reason"] == "direct_ssh_jetbrains")
+        .collect();
+    assert!(!reasons.is_empty(), "listed with its reason");
+    assert!(
+        reasons.iter().all(|h| h["workspace"] == "ssh"),
+        "{reasons:?}"
+    );
+    api.send(
+        "PUT",
+        "/api/settings/workspaces/ssh",
+        Some(&json!({"overrides": {"direct_ssh": false}})),
+    )
+    .await;
+    for host in JETBRAINS_HOSTS {
+        assert!(!decide(&api, "ssh", host).is_allow(), "{host} off again");
+    }
+    api.running.shutdown().await;
+}
+
 #[tokio::test]
 async fn direct_ssh_gives_microsofts_hosts_to_that_workspace_only() {
     let api = start().await;

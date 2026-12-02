@@ -76,3 +76,23 @@ describe("asWorkspaceEvent", () => {
     expect(asWorkspaceEvent(raw)).toBeNull();
   });
 });
+
+describe("asWorkspaceEvent values", () => {
+  it("rejects a status or step this page does not know", () => {
+    expect(
+      asWorkspaceEvent({
+        type: "status_changed",
+        workspace: "w",
+        status: "hibernating",
+      }),
+    ).toBeNull();
+    expect(
+      asWorkspaceEvent({
+        type: "workspace_progress",
+        workspace: "w",
+        step: "warming",
+        detail: null,
+      }),
+    ).toBeNull();
+  });
+});

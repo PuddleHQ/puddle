@@ -105,9 +105,14 @@ describe("network health page", () => {
     render(Page);
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Summary", "Proxy setup", "Signing in to the proxy"]);
+    ).toEqual([
+      "Summary",
+      "Proxy setup",
+      "Signing in to the proxy",
+      "Image downloads",
+    ]);
     expect(screen.getByText(/^Nothing found for:/)).toHaveTextContent(
-      "Nothing found for: company certificates, company network, image downloads, routes.",
+      "Nothing found for: company certificates, company network, routes.",
     );
   });
 

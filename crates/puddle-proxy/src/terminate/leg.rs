@@ -14,11 +14,12 @@ use http_body_util::combinators::UnsyncBoxBody;
 use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use puddle_types::{ConnectionOutcome, PassThroughCode, ReasonCode};
+use puddle_upstream::TlsConnectError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use super::guest::{ALPN_HTTP11, Proto};
-use super::session::{Context, MAX_RESPONSE_HEAD, MAX_RESPONSE_HEADERS, upstream_tls_refusal};
+use super::session::Context;
 use crate::proxy::Refusal;
 use crate::upstream::connect_out;
 
@@ -403,14 +404,39 @@ impl Drop for Lease {
 
 /// The pass-through reason a failed upstream TLS connect is remembered under; an invalid name
 /// is the guest's own mistake and is never passed through.
-fn tls_pass_through(err: &puddle_upstream::TlsConnectError) -> Option<PassThroughCode> {
+fn tls_pass_through(err: &TlsConnectError) -> Option<PassThroughCode> {
     match err {
-        puddle_upstream::TlsConnectError::Certificate(_) => {
+        TlsConnectError::Certificate(_) => {
             Some(PassThroughCode::ServerCertificate)
         }
-        puddle_upstream::TlsConnectError::Handshake(_) => Some(PassThroughCode::ServerTls),
-        puddle_upstream::TlsConnectError::InvalidName(_) => None,
+        TlsConnectError::Handshake(_) => Some(PassThroughCode::ServerTls),
+        TlsConnectError::InvalidName(_) => None,
     }
+}
+
+/// The upstream client's read buffer cap, which bounds a response head: heads up to this size are
+/// always accepted and heads over twice this size never are (the client library may read a
+/// little past the cap in one read, so the line between is not sharp). Real servers send a few
+/// KiB.
+pub(crate) const MAX_RESPONSE_HEAD: usize = 32 * 1024;
+
+/// Most response header lines accepted from the upstream.
+pub(crate) const MAX_RESPONSE_HEADERS: usize = 200;
+
+
+pub(crate) fn upstream_tls_refusal(name: &str, err: &TlsConnectError) -> Refusal {
+    tracing::info!(host = name, error = %err, "upstream TLS refused");
+    let message = match err {
+        TlsConnectError::Certificate(reason) => {
+            format!("the certificate of {name} was not accepted ({reason}); nothing was sent")
+        }
+        TlsConnectError::InvalidName(_) | TlsConnectError::Handshake(_) => {
+            format!("could not set up TLS with {name} ({err})")
+        }
+    };
+    Refusal::new("502 Bad Gateway", message)
+        .header("x-puddle-blocked-by", "upstream-tls")
+        .failed(ConnectionOutcome::ConnectFailed)
 }
 
 #[cfg(test)]

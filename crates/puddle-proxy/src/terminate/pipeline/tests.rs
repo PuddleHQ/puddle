@@ -133,7 +133,7 @@ async fn a_plain_request_is_prepared_without_reading_its_body() {
 #[tokio::test]
 async fn a_refusal_by_the_injector_stops_the_request_with_its_status() {
     let cx = with_termination(8, |mut t| {
-        t.injector = std::sync::Arc::new(Refusing);
+        t.injector = Arc::new(Refusing);
         t
     });
     let (lines, headers) = (lines("bound.test"), HeaderMap::new());
@@ -163,8 +163,8 @@ fn only_a_401_for_a_credential_puddle_chose_is_replaced() {
     let replaced = replaced_401(&cx, StatusCode::UNAUTHORIZED, Some(&replace)).unwrap();
     assert_eq!(replaced.status, "403 Forbidden");
 
-    let noted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let seen = std::sync::Arc::clone(&noted);
+    let noted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = Arc::clone(&noted);
     let noting = Unauthorized::noting(move || {
         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });

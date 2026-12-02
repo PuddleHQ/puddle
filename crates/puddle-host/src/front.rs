@@ -69,6 +69,10 @@ impl Guests for HostGuests {
             flavour,
         })
     }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        puddle_front::editor::port_is_served(&self.ports, workspace, port)
+    }
 }
 
 /// The background problem raised when the front could not keep its port.

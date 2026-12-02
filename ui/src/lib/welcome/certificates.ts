@@ -170,7 +170,7 @@ export function rootsLine(
     ),
   ];
   const shown = names.slice(0, 3);
-  const more = roots.roots - shown.length;
+  const more = names.length - shown.length;
   const includes =
     shown.length === 0
       ? ""

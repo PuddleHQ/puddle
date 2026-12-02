@@ -39,10 +39,18 @@ fn incompressible() -> Vec<u8> {
 }
 
 fn hex(data: &[u8]) -> String {
+    use std::fmt::Write as _;
     Sha256::digest(data)
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::new(), |mut out, byte| {
+            write!(out, "{byte:02x}").unwrap();
+            out
+        })
+}
+
+/// Megabytes per second of one `SIZE` transfer that began at `started`.
+fn mb_per_s(started: Instant) -> f64 {
+    f64::from(u32::try_from(SIZE / (1024 * 1024)).unwrap()) / started.elapsed().as_secs_f64()
 }
 
 fn basic(token: &str) -> String {
@@ -144,7 +152,7 @@ async fn a_300_mb_plain_push_reaches_the_forge_with_no_token_in_the_guest_and_it
     assert!(ran.ok, "{}", ran.stderr);
     eprintln!(
         "INFO perf plain push {:.1} MB/s (limits: the test host's loopback, git's pack, the CGI's buffered body)",
-        (SIZE as f64 / 1_048_576.0) / started.elapsed().as_secs_f64()
+        mb_per_s(started)
     );
 
     // The push finished and the forge has the object: not only the ref.
@@ -216,7 +224,7 @@ async fn a_300_mb_lfs_object_pushes_and_pulls_back_identical_with_no_token_in_th
     assert!(ran.ok, "{}", ran.stderr);
     eprintln!(
         "INFO perf lfs push {:.1} MB/s (limits: the test host's loopback, the fake forge's buffered body)",
-        (SIZE as f64 / 1_048_576.0) / started.elapsed().as_secs_f64()
+        mb_per_s(started)
     );
     let stored = rig.host.lfs_object(&sha).expect("the forge has the object");
     assert_eq!(stored.len(), SIZE);
@@ -231,7 +239,7 @@ async fn a_300_mb_lfs_object_pushes_and_pulls_back_identical_with_no_token_in_th
     assert!(ran.ok, "{}", ran.stderr);
     eprintln!(
         "INFO perf lfs pull {:.1} MB/s (limits: the test host's loopback, the fake forge's buffered body)",
-        (SIZE as f64 / 1_048_576.0) / started.elapsed().as_secs_f64()
+        mb_per_s(started)
     );
     let pulled = std::fs::read(second.join("big.psd")).unwrap();
     assert_eq!(hex(&pulled), sha);

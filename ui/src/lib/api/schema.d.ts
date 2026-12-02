@@ -4784,10 +4784,10 @@ export interface components {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
             limits?: components["schemas"]["Limits"];
             /**
-             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
-             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             * @description The `revision` of the settings this save was made from. Required: when it no longer
+             *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
-            revision?: string | null;
+            revision: string;
             /** @description The tool switches. */
             tools?: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */

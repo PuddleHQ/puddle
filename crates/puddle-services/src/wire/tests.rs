@@ -297,7 +297,7 @@ fn global_request_sets_vscode_options() {
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
-        revision: None,
+        revision: String::new(),
     }
     .apply_to(&mut g)
     .unwrap();
@@ -1003,15 +1003,15 @@ fn a_global_save_is_current_only_while_the_covered_settings_are_unchanged() {
     };
     let revision = load(&g).revision;
     assert_eq!(revision, load(&g).revision);
-    let save = |revision: Option<String>| GlobalSettingsRequest {
+    let save = |revision: String| GlobalSettingsRequest {
         revision,
         ..GlobalSettingsRequest::default()
     };
-    assert!(save(Some(revision.clone())).matches(&g));
-    assert!(save(None).matches(&g));
+    assert!(save(revision.clone()).matches(&g));
+    assert!(!save(String::new()).matches(&g));
     g.tools.mise = Some(false);
-    assert!(!save(Some(revision)).matches(&g));
-    assert!(save(Some(load(&g).revision)).matches(&g));
+    assert!(!save(revision).matches(&g));
+    assert!(save(load(&g).revision).matches(&g));
 }
 
 #[test]

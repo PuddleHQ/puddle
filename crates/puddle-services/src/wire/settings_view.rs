@@ -1151,10 +1151,9 @@ pub struct GlobalSettingsRequest {
     /// The limits; omitted or `null` falls back to the computer's cores.
     #[serde(default)]
     pub limits: Limits,
-    /// The `revision` of the settings this save was made from. When it no longer matches, nothing
-    /// is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
-    #[serde(default)]
-    pub revision: Option<String>,
+    /// The `revision` of the settings this save was made from. Required: when it no longer
+    /// matches, nothing is written and the answer is 409 `settings_changed`.
+    pub revision: String,
 }
 
 /// Upper bounds on what a workspace may be given (global only).
@@ -1250,13 +1249,10 @@ fn revision_of(global: &settings::GlobalSettings) -> String {
 }
 
 impl GlobalSettingsRequest {
-    /// Whether the save was made from the settings now stored; a save without a revision always
-    /// was.
+    /// Whether the save was made from the settings now stored.
     #[must_use]
     pub fn matches(&self, global: &settings::GlobalSettings) -> bool {
-        self.revision
-            .as_deref()
-            .is_none_or(|revision| revision == revision_of(global))
+        self.revision == revision_of(global)
     }
 }
 

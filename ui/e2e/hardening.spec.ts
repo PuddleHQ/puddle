@@ -12,6 +12,7 @@ import {
   overflow,
   openRoute,
   routesFor,
+  saveGlobalSettings,
   smallTargets,
   staysEmpty,
 } from "./support";
@@ -26,9 +27,8 @@ async function open(
 ) {
   await backend.control.reset("lived-in");
   if (density === "compact") {
-    const saved = await page.request.put("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-      data: { ui: { density } },
+    const saved = await saveGlobalSettings(page.request, backend.token, {
+      ui: { density },
     });
     expect(saved.ok()).toBe(true);
   }

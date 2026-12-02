@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use super::LOCAL;
 
@@ -47,10 +48,16 @@ impl PacServer {
                         return;
                     }
                     let Ok(mut stream) = stream else { continue };
-                    let mut buf = [0_u8; 2048];
-                    let _ = stream.read(&mut buf); // the request line and headers are not needed
-                    hits.fetch_add(1, Ordering::SeqCst);
-                    let _ = stream.write_all(response.as_bytes());
+                    // One thread per connection, with a read timeout: an idle connection (a
+                    // preconnect, a half-open probe) must not hold up the next fetch or `Drop`.
+                    let (hits, response) = (hits.clone(), response.clone());
+                    std::thread::spawn(move || {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                        let mut buf = [0_u8; 2048];
+                        let _ = stream.read(&mut buf); // the request line and headers are not needed
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        let _ = stream.write_all(response.as_bytes());
+                    });
                 }
             }
         });
@@ -105,3 +112,6 @@ pub fn failover_pac(direct_suffixes: &[&str], hops: &[&str]) -> String {
     script.push_str("DIRECT\";\n}\n");
     script
 }
+
+#[cfg(test)]
+mod tests;

@@ -77,7 +77,9 @@ test.describe("the click guard", () => {
     await expect(first).toHaveCount(0);
     await page.mouse.click(at.x, at.y);
     await expect(page.getByText("The list just moved")).toBeVisible();
-    expect((await patterns(request, backend)).length).toBe(before + 1);
+    await expect
+      .poll(async () => (await patterns(request, backend)).length)
+      .toBe(before + 1);
   });
 
   test("a request that arrives where the last row was is not decided by the second click", async ({
@@ -131,9 +133,11 @@ test.describe("the click guard", () => {
         (await patterns(request, backend)).filter((p) => !before.includes(p)),
       )
       .toHaveLength(1);
-    expect(
-      (await patterns(request, backend)).filter((p) => !before.includes(p)),
-    ).toEqual(["new.example.com"]);
+    await expect
+      .poll(async () =>
+        (await patterns(request, backend)).filter((p) => !before.includes(p)),
+      )
+      .toEqual(["new.example.com"]);
   });
 
   test("holding A decides one row", async ({ page, request, backend }) => {
@@ -150,6 +154,8 @@ test.describe("the click guard", () => {
       .poll(async () => (await patterns(request, backend)).length)
       .toBe(before + 1);
     await page.waitForTimeout(500);
-    expect((await patterns(request, backend)).length).toBe(before + 1);
+    await expect
+      .poll(async () => (await patterns(request, backend)).length)
+      .toBe(before + 1);
   });
 });

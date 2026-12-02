@@ -70,10 +70,13 @@ test.describe("the settings tab", () => {
     const again = await request.get("/api/settings/workspaces/web-shop", {
       headers: auth(backend),
     });
-    expect(
-      ((await again.json()) as { overrides: { memory: unknown } }).overrides
-        .memory,
-    ).toBeNull();
+    await expect
+      .poll(
+        async () =>
+          ((await again.json()) as { overrides: { memory: unknown } }).overrides
+            .memory,
+      )
+      .toBeNull();
   });
 
   test("cpus: choose a count from the keyboard, it is kept, says a running workspace keeps its count, and the API takes 1 up to the computer's cores only", async ({
@@ -110,7 +113,7 @@ test.describe("the settings tab", () => {
       (await (await request.get(url, { headers: auth(backend) })).json()) as {
         overrides: { cpus: number | null };
       };
-    expect((await read()).overrides.cpus).toBe(chosen);
+    await expect.poll(async () => (await read()).overrides.cpus).toBe(chosen);
     await expect(page.locator('[data-setting="cpus"] .meta')).toHaveText(
       "This workspace",
     );
@@ -123,7 +126,7 @@ test.describe("the settings tab", () => {
       .getByRole("button", { name: "Use the global setting again for CPUs" })
       .click();
     await expect(page.getByText("CPUs saved.")).toBeVisible();
-    expect((await read()).overrides.cpus).toBeNull();
+    await expect.poll(async () => (await read()).overrides.cpus).toBeNull();
 
     // The limits the page offers are the ones the API enforces.
     const { overrides } = await read();
@@ -269,6 +272,7 @@ test.describe("the settings tab", () => {
     );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // eslint-disable-next-line no-restricted-syntax -- the await is one response promise, not a page read, so a poll has nothing to retry
     expect((await read).ok()).toBe(true);
     await staysEmpty(page, async () =>
       (await notice.count()) === 0 ? [] : ["the notice is offered again"],

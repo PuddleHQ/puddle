@@ -286,7 +286,9 @@ test.describe("reduced motion", () => {
     await backend.control.step({ do: "hold_workspaces" });
     await page.getByRole("button", { name: "Start docs-site" }).click();
     await expect(busyStatus(page)).toBeVisible();
-    expect((await moving(page)).join("\n")).toContain("spin");
+    await expect
+      .poll(async () => (await moving(page)).join("\n"))
+      .toContain("spin");
   });
 });
 
@@ -373,7 +375,9 @@ test.describe("an audit record type the app does not know", () => {
     await row.getByRole("button").click();
     await page.getByRole("button", { name: "Show raw record" }).click();
     const raw = page.locator("tbody tr.detail pre");
-    expect(JSON.parse((await raw.textContent()) ?? "{}")).toEqual(future);
+    await expect
+      .poll(async () => JSON.parse((await raw.textContent()) ?? "{}"))
+      .toEqual(future);
     await expectNoAxeViolations(page);
   });
 });

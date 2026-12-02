@@ -31,7 +31,7 @@ export default ts.config(
     },
   },
   {
-    // Strict where mistakes hurt: no floating promises, no unused anything.
+    // Strict where mistakes hurt: no unused anything.
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -45,6 +45,19 @@ export default ts.config(
     // would return its input unchanged. eslint-plugin-svelte 3.23.1 turned this rule on for SvelteKit 3.
     // Turn it back on if the UI is ever served from a sub-path.
     rules: { "svelte/no-navigation-without-resolve": "off" },
+  },
+  {
+    // A missing `await` on a Playwright web-first assertion (`expect(locator).toBeVisible()`) passes without
+    // checking anything. Type-aware, so only the TypeScript that Playwright and the tools run: `src` has
+    // hundreds of deliberate `void`-less calls to count first.
+    files: ["e2e/**/*.ts", "scripts/**/*.ts", "tools/**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: { "@typescript-eslint/no-floating-promises": "error" },
   },
   e2eExpectAwait,
   noBareControls,

@@ -76,6 +76,7 @@
     popupBusy = false;
     if (result.ok) {
       popupOpen = false;
+      choice = "microsoft";
       saved = "Microsoft's server chosen.";
     } else {
       popupError = result.message;

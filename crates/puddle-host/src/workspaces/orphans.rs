@@ -247,6 +247,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                     record: record.clone(),
                     creating: false,
                     deleting: false,
+                    tearing_down: false,
                     volume_missing: false,
                     delete_note: None,
                     leftovers: Leftovers::Unknown,

@@ -2,9 +2,7 @@
 //! Rules and the switches around them across a full host restart: every decision a guest meets
 //! through the sandbox proxy is the same afterwards, and a rule that expired stays gone.
 
-use futures_util::StreamExt as _;
-use puddle_agent_proto::tokio_yamux::Session;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::AsyncReadExt as _;
 
 use super::*;
 
@@ -21,17 +19,8 @@ enum Meets {
 
 /// One `CONNECT <authority>` from `workspace`'s guest over the workspace's proxy route.
 async fn connect(rig: &Rig, workspace: &str, authority: &str) -> Meets {
-    let sandbox = WorkspaceId::new(workspace).unwrap().sandbox_name();
-    let routes = rig.runtime.routes(&sandbox);
-    let conn = puddle_ipc::connect(&routes.first().unwrap().host)
-        .await
-        .unwrap();
-    let mut session = Session::new_client(conn, puddle_agent_proto::yamux::client_config());
-    let mut control = session.control();
-    let driver = tokio::spawn(async move { while let Some(Ok(_)) = session.next().await {} });
-    let mut stream = control.open_stream().await.unwrap();
-    let head = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
-    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut tunnel = guest_connect_stream(rig, workspace, authority).await;
+    let stream = &mut tunnel.stream;
     let mut reply = Vec::new();
     let read = tokio::time::timeout(Duration::from_secs(10), async {
         let mut chunk = [0_u8; 1024];
@@ -43,7 +32,6 @@ async fn connect(rig: &Rig, workspace: &str, authority: &str) -> Meets {
         }
     })
     .await;
-    driver.abort();
     assert!(
         read.is_ok(),
         "no answer to CONNECT {authority} from {workspace}"

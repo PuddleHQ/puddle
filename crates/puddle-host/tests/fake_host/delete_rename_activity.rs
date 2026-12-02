@@ -811,14 +811,7 @@ async fn a_workspace_list_with_a_bad_name_stops_the_start() {
         "image": FakeRuntime::DEBIAN, "memory_mib": 1024, "created_at": 1, "disk_size_mib": 1024
     }]});
     std::fs::write(data.join("workspaces.json"), book.to_string()).unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::State { .. }), "{err}");
     assert!(err.to_string().contains("bad name"), "{err}");
     // The workspace's volume is safe: nothing was reconciled.

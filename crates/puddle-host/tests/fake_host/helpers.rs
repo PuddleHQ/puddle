@@ -394,23 +394,47 @@ pub(super) fn ssh_hosts(rig: &Rig) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in input.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0_u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(TABLE[((n >> (18 - 6 * i)) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
+/// A yamux stream from a workspace's guest side over its proxy route, and the task that drives
+/// the session (ended when this drops).
+pub(super) struct GuestStream {
+    pub(super) stream: puddle_agent_proto::tokio_yamux::StreamHandle,
+    driver: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for GuestStream {
+    fn drop(&mut self) {
+        self.driver.abort();
     }
-    out
+}
+
+/// Opens `workspace`'s proxy route as its guest would and sends `CONNECT <authority>`.
+pub(super) async fn guest_connect_stream(
+    rig: &Rig,
+    workspace: &str,
+    authority: &str,
+) -> GuestStream {
+    use futures_util::StreamExt as _;
+    use tokio::io::AsyncWriteExt as _;
+    let sandbox = WorkspaceId::new(workspace).unwrap().sandbox_name();
+    let routes = rig.runtime.routes(&sandbox);
+    let conn = puddle_ipc::connect(&routes.first().unwrap().host)
+        .await
+        .unwrap();
+    let mut session = puddle_agent_proto::tokio_yamux::Session::new_client(
+        conn,
+        puddle_agent_proto::yamux::client_config(),
+    );
+    let mut control = session.control();
+    let driver = tokio::spawn(async move { while let Some(Ok(_)) = session.next().await {} });
+    let mut stream = control.open_stream().await.unwrap();
+    let head = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    GuestStream { stream, driver }
+}
+
+pub(super) fn base64(input: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(input)
 }
 
 /// Seeds a workspace the list names whose volume is gone, then returns the rig and its host.

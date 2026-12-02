@@ -9,8 +9,10 @@ use super::*;
 use puddle_secrets::StoreKind;
 
 #[cfg(target_os = "linux")]
-/// Everything under `dir` that holds `needle`, as the files' relative paths.
+/// Everything under `dir` that holds `needle` as is, in base64 (at any alignment) or inside a
+/// gzip stream (itself searched the same way), as the files' relative paths.
 pub(super) fn files_holding(dir: &std::path::Path, needle: &str) -> Vec<String> {
+    let forms = needle_forms(needle);
     let mut found = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -18,14 +20,75 @@ pub(super) fn files_holding(dir: &std::path::Path, needle: &str) -> Vec<String> 
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if std::fs::read(&path)
-                .is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle.as_bytes()))
-            {
+            } else if std::fs::read(&path).is_ok_and(|bytes| holds(&bytes, &forms)) {
                 found.push(path.strip_prefix(dir).unwrap().display().to_string());
             }
         }
     }
     found
+}
+
+#[cfg(target_os = "linux")]
+/// The needle and the part of its base64 text that does not depend on the bytes around it, for
+/// each of the three alignments the needle can have inside an encoded stream.
+fn needle_forms(needle: &str) -> Vec<Vec<u8>> {
+    use base64::Engine as _;
+    let engine = base64::engine::general_purpose::STANDARD_NO_PAD;
+    let mut forms = vec![needle.as_bytes().to_vec()];
+    for (shift, lead) in [(0_usize, 0_usize), (1, 2), (2, 3)] {
+        let mut padded = vec![0_u8; shift];
+        padded.extend_from_slice(needle.as_bytes());
+        let text = engine.encode(&padded);
+        let end = text.len() - usize::from(padded.len() % 3 != 0);
+        forms.push(text.as_bytes()[lead..end].to_vec());
+    }
+    forms
+}
+
+#[cfg(target_os = "linux")]
+fn holds(bytes: &[u8], forms: &[Vec<u8>]) -> bool {
+    use std::io::Read as _;
+    if forms
+        .iter()
+        .any(|form| bytes.windows(form.len()).any(|w| w == form.as_slice()))
+    {
+        return true;
+    }
+    let mut inflated = Vec::new();
+    bytes.starts_with(&[0x1f, 0x8b])
+        && flate2::read::GzDecoder::new(bytes)
+            .read_to_end(&mut inflated)
+            .is_ok()
+        && holds(&inflated, forms)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_file_search_sees_a_secret_in_base64_and_in_gzip() {
+    use base64::Engine as _;
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let needle = random_canary();
+    for shift in 0..3 {
+        let bytes = [
+            vec![b'x'; shift],
+            needle.as_bytes().to_vec(),
+            b"tail".to_vec(),
+        ]
+        .concat();
+        std::fs::write(
+            dir.path().join(format!("b64-{shift}")),
+            base64::engine::general_purpose::STANDARD.encode(&bytes),
+        )
+        .unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(needle.as_bytes()).unwrap();
+    std::fs::write(dir.path().join("packed.gz"), gz.finish().unwrap()).unwrap();
+    std::fs::write(dir.path().join("clean"), random_canary()).unwrap();
+    let mut found = files_holding(dir.path(), &needle);
+    found.sort();
+    assert_eq!(found, ["b64-0", "b64-1", "b64-2", "packed.gz"]);
 }
 
 /// 32 random hex digits, built at run time so no literal secret sits in the source.

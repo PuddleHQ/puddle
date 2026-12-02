@@ -763,21 +763,20 @@ impl puddle_proxy::Injector for MarkedInjector {
 async fn each_start_gets_an_injector_built_for_its_workspace_from_the_hosts_store() {
     let rig = Rig::named_ids();
     let built = Arc::new(Mutex::new(Vec::new()));
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let mut options = named_id_options();
     let record = built.clone();
-    options.injector = Some(Arc::new(
-        move |inputs: &puddle_host::InjectorInputs, workspace: &WorkspaceId| {
-            record
-                .lock()
-                .unwrap()
-                .push((workspace.clone(), inputs.store.clone()));
-            Arc::new(MarkedInjector)
-        },
-    ));
-    let host = Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap();
+    let host = rig
+        .start_on(rig.config(), |options| {
+            options.injector = Some(Arc::new(
+                move |inputs: &puddle_host::InjectorInputs, workspace: &WorkspaceId| {
+                    record
+                        .lock()
+                        .unwrap()
+                        .push((workspace.clone(), inputs.store.clone()));
+                    Arc::new(MarkedInjector)
+                },
+            ));
+        })
+        .await;
     // Nothing is made before a workspace starts.
     assert!(built.lock().unwrap().is_empty());
     let api = api(&host);

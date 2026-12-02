@@ -252,6 +252,24 @@ impl Rig {
     }
 
     pub(super) async fn start_with(&self, config: HostConfig) -> Host<FakeRuntime> {
+        self.start_on(config, |_| {}).await
+    }
+
+    /// Starts a host on `config` with the rig's options, which `adjust` may change first.
+    pub(super) async fn start_on(
+        &self,
+        config: HostConfig,
+        adjust: impl FnOnce(&mut puddle_host::HostOptions),
+    ) -> Host<FakeRuntime> {
+        self.try_start_on(config, adjust).await.unwrap()
+    }
+
+    /// `start_on` for a test that expects the start to fail.
+    pub(super) async fn try_start_on(
+        &self,
+        config: HostConfig,
+        adjust: impl FnOnce(&mut puddle_host::HostOptions),
+    ) -> Result<Host<FakeRuntime>, HostError> {
         let prepared = prepare(config, &FakePlatform::new(&self.log)).unwrap();
         if !self.mise_on.load(Ordering::SeqCst) {
             let dir = self.dir.path().join("data").join("settings");
@@ -302,13 +320,13 @@ impl Rig {
             options.discovery = Some(discovery);
             options.resolver = Some(resolver);
         }
+        adjust(&mut options);
         Host::start(
             prepared,
             &FakeFactory::new(&self.runtime, &self.log),
             options,
         )
         .await
-        .unwrap()
     }
 
     pub(super) fn calls(&self) -> Vec<String> {

@@ -518,9 +518,8 @@ async fn the_commit_authors_in_the_running_guest_follow_the_identities() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    // Absence window: a change that moves no author must not boot the guest again.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(rig.guest.boots(), booted + 2);
+    // A change that moves no author must not boot the guest again. The changes below reach the
+    // guest after this one, so a late boot from it would show in the total counted after them.
 
     // Taking both off removes the authors again. One at a time, each seen in the guest: two
     // changes made before the host looks at the first reach the guest as one run, and how many
@@ -530,6 +529,11 @@ async fn the_commit_authors_in_the_running_guest_follow_the_identities() {
             .await;
         rig.guest.boots_reach(booted + 3 + n).await;
     }
+    assert_eq!(
+        rig.guest.boots(),
+        booted + 4,
+        "the change that moved no author booted the guest again"
+    );
     let files = rig.guest.plan_files(rig.guest.boots() - 1);
     assert!(!pem_of(&files, "/etc/puddle/gitconfig").contains("[user]"));
     assert!(files.keys().all(|path| !path.contains("git-author-")));
@@ -604,6 +608,7 @@ async fn a_stopped_workspace_has_no_ca_and_each_start_makes_a_new_one() {
     // A change to a workspace that does not run reaches nothing now: its next start reads it.
     let identity = make_identity(&api, "Ada", "github.com", &[]).await;
     attach(&api, "acme", identity).await;
+    // flake-ok: an absence window; a rewrite of a stopped workspace has no signal to wait for.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(host.workspaces().termination(&name("acme")).is_none());
 
@@ -758,21 +763,20 @@ impl puddle_proxy::Injector for MarkedInjector {
 async fn each_start_gets_an_injector_built_for_its_workspace_from_the_hosts_store() {
     let rig = Rig::named_ids();
     let built = Arc::new(Mutex::new(Vec::new()));
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let mut options = named_id_options();
     let record = built.clone();
-    options.injector = Some(Arc::new(
-        move |inputs: &puddle_host::InjectorInputs, workspace: &WorkspaceId| {
-            record
-                .lock()
-                .unwrap()
-                .push((workspace.clone(), inputs.store.clone()));
-            Arc::new(MarkedInjector)
-        },
-    ));
-    let host = Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap();
+    let host = rig
+        .start_on(rig.config(), |options| {
+            options.injector = Some(Arc::new(
+                move |inputs: &puddle_host::InjectorInputs, workspace: &WorkspaceId| {
+                    record
+                        .lock()
+                        .unwrap()
+                        .push((workspace.clone(), inputs.store.clone()));
+                    Arc::new(MarkedInjector)
+                },
+            ));
+        })
+        .await;
     // Nothing is made before a workspace starts.
     assert!(built.lock().unwrap().is_empty());
     let api = api(&host);

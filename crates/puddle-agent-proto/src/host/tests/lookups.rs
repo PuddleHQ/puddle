@@ -194,3 +194,28 @@ async fn lookups_over_the_per_session_limit_are_answered_unavailable() {
     drop(slow);
     h.close().await.unwrap();
 }
+
+/// Bytes `stream` takes before a write stalls for 200 ms, up to `limit`.
+pub(super) async fn bytes_before_stall(stream: &mut StreamHandle, limit: usize) -> usize {
+    let chunk = vec![0u8; 64 * 1024];
+    let mut sent = 0;
+    while sent < limit {
+        match tokio::time::timeout(Duration::from_millis(200), stream.write(&chunk)).await {
+            Ok(Ok(n)) => sent += n,
+            _ => break,
+        }
+    }
+    sent
+}
+
+#[tokio::test]
+async fn a_resolve_stream_the_host_is_not_reading_holds_only_the_first_window() {
+    let mut h = start();
+    let mut s = h.control.open_stream().await.unwrap();
+    let query = ResolveQuery::new("slow.example", RecordType::A);
+    s.write_all(StreamKind::Resolve.preamble()).await.unwrap();
+    s.write_all(&query.to_line().unwrap()).await.unwrap();
+    // The handler is now stuck on this name and nothing reads the stream.
+    let sent = bytes_before_stall(&mut s, 4 << 20).await;
+    assert!(sent <= 2 * 256 * 1024, "the guest could send {sent} bytes");
+}

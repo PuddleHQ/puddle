@@ -64,6 +64,9 @@ pub const UNKNOWN_PROCESS: &str = "unknown";
 
 /// Longest agent version string kept for the log and a protocol mismatch report.
 const MAX_VERSION_CHARS: usize = 64;
+/// The most characters of a guest's process name or of a parse error that reach a log line.
+const MAX_PROCESS_CHARS: usize = 64;
+const MAX_ERROR_CHARS: usize = 200;
 
 /// Limits for one session. The defaults suit a real guest; tests shorten them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,9 +74,9 @@ pub struct HostConfig {
     /// How long a new connection or stream may stay silent before its first byte. A proxied
     /// client sends its request line at once; the agent writes the control preamble at once.
     pub first_byte_timeout: Duration,
-    /// Control messages a stream may send in one burst.
+    /// Control messages a session may send in one burst (all its control streams together).
     pub control_burst: u32,
-    /// Control messages per second a stream may send after its burst. Messages over the limit are
+    /// Control messages per second a session may send after its burst. Messages over the limit are
     /// dropped and counted in a warning.
     pub control_per_second: u32,
     /// Name lookups (`resolve` streams) one session may have open at once. Over it, a lookup is
@@ -81,6 +84,9 @@ pub struct HostConfig {
     pub max_resolves: usize,
     /// How long the handler may take to answer one lookup. Over it: [`ResolveAnswer::Unavailable`].
     pub resolve_timeout: Duration,
+    /// Streams the host refuses (bad preamble, second control stream, unserved kind, lookups over
+    /// the limit) log one line per this interval, with a count of the ones skipped.
+    pub bad_stream_log_interval: Duration,
 }
 
 impl Default for HostConfig {
@@ -91,6 +97,7 @@ impl Default for HostConfig {
             control_per_second: 10,
             max_resolves: 64,
             resolve_timeout: Duration::from_secs(15),
+            bad_stream_log_interval: Duration::from_secs(10),
         }
     }
 }
@@ -385,6 +392,26 @@ struct Shared<H> {
     link: GuestLink,
     /// Lookups in flight on this session.
     resolves: Semaphore,
+    /// The control rate limit of the whole session: a reopened control stream gets no new burst.
+    control_limit: std::sync::Mutex<RateLimit>,
+    /// Bounds the log lines refused streams cause.
+    bad_streams: std::sync::Mutex<LogInterval>,
+}
+
+impl<H> Shared<H> {
+    /// Logs why a stream was refused, at most once per `bad_stream_log_interval` with the number
+    /// of refusals skipped since the last line.
+    fn bad_stream(&self, reason: std::fmt::Arguments<'_>) {
+        let skipped =
+            lock(&self.bad_streams).hit(Instant::now(), self.config.bad_stream_log_interval);
+        if let Some(skipped) = skipped {
+            tracing::warn!(workspace = %self.workspace, skipped, "{reason}");
+        }
+    }
+}
+
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Serves one connection from a workspace's agent until it closes. `workspace` is the workspace the
@@ -429,6 +456,12 @@ where
         sink,
         handler,
         resolves: Semaphore::new(config.max_resolves),
+        control_limit: std::sync::Mutex::new(RateLimit::new(
+            config.control_burst,
+            config.control_per_second,
+            Instant::now(),
+        )),
+        bad_streams: std::sync::Mutex::new(LogInterval::default()),
         config,
         control_open: AtomicBool::new(false),
     });
@@ -479,6 +512,7 @@ async fn serve_stream<H: StreamHandler>(mut stream: StreamHandle, shared: Arc<Sh
         }
     };
     if first != 0 {
+        stream.open_recv_window();
         let stream = GuestStream(Prefixed {
             first: Some(first),
             inner: stream,
@@ -497,25 +531,41 @@ async fn serve_stream<H: StreamHandler>(mut stream: StreamHandle, shared: Arc<Sh
     )
     .await;
     if !matches!(read, Ok(Ok(true))) {
-        tracing::warn!(workspace = %shared.workspace, "stream with an unreadable preamble closed");
+        shared.bad_stream(format_args!("stream with an unreadable preamble closed"));
         return;
     }
     match parse_preamble(&line) {
         Ok((StreamKind::Control, 1)) => {
             if shared.control_open.swap(true, Ordering::AcqRel) {
-                tracing::warn!(workspace = %shared.workspace, "second control stream on one session refused");
+                shared.bad_stream(format_args!("second control stream on one session refused"));
                 return;
             }
             serve_control(reader, &shared).await;
             shared.control_open.store(false, Ordering::Release);
         }
         Ok((StreamKind::Resolve, 1)) => serve_resolve(reader, &shared).await,
-        Ok((StreamKind::SshAgent, 1)) => shared.handler.ssh_agent(AgentStream(reader)).await,
+        Ok((StreamKind::SshAgent, 1)) => {
+            reader.get_mut().inner.open_recv_window();
+            shared.handler.ssh_agent(AgentStream(reader)).await;
+        }
+        Ok((StreamKind::Control, version)) => {
+            tracing::warn!(workspace = %shared.workspace, version, "control stream at another preamble version; the agent is newer or older than this host");
+            shared
+                .handler
+                .agent_report(AgentReport::ProtocolMismatch {
+                    agent_version: UNKNOWN_PROCESS.to_owned(),
+                    protocol: version,
+                })
+                .await;
+        }
         Ok((kind, version)) => {
-            tracing::warn!(workspace = %shared.workspace, kind = kind.name(), version, "stream kind not served by this host, closed");
+            shared.bad_stream(format_args!(
+                "stream kind {} version {version} not served by this host, closed",
+                kind.name()
+            ));
         }
         Err(err) => {
-            tracing::warn!(workspace = %shared.workspace, error = %err, "stream closed");
+            shared.bad_stream(format_args!("stream closed: {err}"));
         }
     }
 }
@@ -553,7 +603,10 @@ async fn serve_resolve<H: StreamHandler>(
             ResolveAnswer::Unavailable
         }
     } else {
-        tracing::warn!(%workspace, limit = shared.config.max_resolves, "too many lookups open on one session; answered unavailable");
+        shared.bad_stream(format_args!(
+            "too many lookups open on one session (limit {}); answered unavailable",
+            shared.config.max_resolves
+        ));
         ResolveAnswer::Unavailable
     };
     let line = match answer.to_line() {
@@ -576,15 +629,11 @@ async fn serve_control<H: StreamHandler>(
     shared: &Shared<H>,
 ) {
     let workspace = &shared.workspace;
-    let mut limit = RateLimit::new(
-        shared.config.control_burst,
-        shared.config.control_per_second,
-        Instant::now(),
-    );
     let mut line = Vec::with_capacity(256);
-    // Set by a hello on another protocol: what such an agent sends may mean something else here,
-    // so nothing after it counts. The stream stays open, so the agent does not reopen it in a loop.
-    let mut refused = false;
+    // The stream's first message must be a hello. One on another protocol refuses the stream:
+    // what such an agent sends may mean something else here, so nothing after it counts. The stream
+    // stays open, so the agent does not reopen it in a loop.
+    let mut state = ControlState::AwaitingHello;
     loop {
         match control::read_line(&mut reader, &mut line, MAX_LINE).await {
             Ok(true) => {}
@@ -594,25 +643,64 @@ async fn serve_control<H: StreamHandler>(
                 break;
             }
         }
-        if !limit.allow(Instant::now()) {
+        let (allowed, dropped) = {
+            let mut limit = lock(&shared.control_limit);
+            let allowed = limit.allow(Instant::now());
+            (
+                allowed,
+                if allowed {
+                    std::mem::take(&mut limit.suppressed)
+                } else {
+                    0
+                },
+            )
+        };
+        if !allowed {
             continue;
         }
-        if limit.suppressed > 0 {
-            tracing::warn!(%workspace, dropped = limit.suppressed, "control messages over the rate limit were dropped");
-            limit.suppressed = 0;
+        if dropped > 0 {
+            tracing::warn!(%workspace, dropped, "control messages over the rate limit were dropped");
         }
         match AgentMessage::from_line(&line) {
-            Ok(_) if refused => {
+            Ok(_) if state == ControlState::Refused => {
                 tracing::debug!(%workspace, "control message from an agent on another protocol ignored");
             }
-            Ok(msg) => refused = on_message(msg, shared).await.is_break(),
-            Err(err) => tracing::warn!(%workspace, error = %err, "invalid control message ignored"),
+            Ok(AgentMessage::Hello { .. }) if state == ControlState::Accepted => {
+                tracing::debug!(%workspace, "a second hello on one control stream ignored: the first one stands");
+            }
+            Ok(msg @ AgentMessage::Hello { .. }) => {
+                state = if on_message(msg, shared).await.is_break() {
+                    ControlState::Refused
+                } else {
+                    ControlState::Accepted
+                };
+            }
+            Ok(_) if state == ControlState::AwaitingHello => {
+                tracing::debug!(%workspace, "control message before the hello ignored");
+            }
+            // Only a hello can break the stream, and it is matched above.
+            Ok(msg) => drop(on_message(msg, shared).await),
+            Err(err) => {
+                tracing::warn!(%workspace, error = %clean(&err.to_string(), MAX_ERROR_CHARS), "invalid control message ignored");
+            }
         }
     }
     // A flood that stops never gets a later message through to report its count.
-    if limit.suppressed > 0 {
-        tracing::warn!(%workspace, dropped = limit.suppressed, "control messages over the rate limit were dropped");
+    let dropped = std::mem::take(&mut lock(&shared.control_limit).suppressed);
+    if dropped > 0 {
+        tracing::warn!(%workspace, dropped, "control messages over the rate limit were dropped");
     }
+}
+
+/// Where a control stream stands in its hello.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlState {
+    /// No hello yet: every other message is ignored.
+    AwaitingHello,
+    /// A hello on this protocol came first.
+    Accepted,
+    /// A hello on another protocol came first.
+    Refused,
 }
 
 /// Acts on one control message. `Break` when the agent speaks another protocol: the caller ignores
@@ -647,6 +735,7 @@ async fn on_message<H: StreamHandler>(msg: AgentMessage, shared: &Shared<H>) -> 
             shared.handler.guest_ports(listening).await;
         }
         AgentMessage::OomKill { pid, process } => {
+            let process = process.map(|p| clean(&p, MAX_PROCESS_CHARS));
             let event = Event::oom_kill(
                 workspace.clone(),
                 pid.unwrap_or(0),
@@ -771,6 +860,29 @@ fn clean(s: &str, max: usize) -> String {
             }
         })
         .collect()
+}
+
+/// Counts refusals and says when one may be logged.
+#[derive(Debug, Default)]
+struct LogInterval {
+    last: Option<Instant>,
+    skipped: u64,
+}
+
+impl LogInterval {
+    /// `Some(skipped)` when this one should be logged (the first, or one `interval` after the last
+    /// logged), `None` when it is only counted.
+    fn hit(&mut self, now: Instant, interval: Duration) -> Option<u64> {
+        if self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < interval)
+        {
+            self.skipped += 1;
+            return None;
+        }
+        self.last = Some(now);
+        Some(std::mem::take(&mut self.skipped))
+    }
 }
 
 /// A token bucket: `burst` messages at once, then `per_second`.

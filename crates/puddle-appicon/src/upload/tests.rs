@@ -108,7 +108,7 @@ fn what_is_not_an_icon_image_is_refused_in_words() {
         Err(IconError::TooSmall(31, 100))
     );
     assert_eq!(
-        normalize_upload(&encoded(8193, 40, ImageFormat::Png, [0, 0, 0, 255])),
+        normalize_upload(&encoded(4097, 40, ImageFormat::Png, [0, 0, 0, 255])),
         Err(IconError::TooBig),
         "refused from the header, with no allocation"
     );
@@ -132,4 +132,22 @@ fn a_stored_icon_that_is_not_square_or_not_a_png_is_refused() {
         Icon::from_png(b"nope"),
         Err(IconError::Unreadable(_))
     ));
+}
+
+#[test]
+fn a_sixteen_bit_image_that_would_take_too_much_memory_is_refused_before_decoding() {
+    // 4096 x 4096 at 16 bits a channel decodes to 128 MiB: inside the side limit, over the memory limit.
+    let image =
+        image::ImageBuffer::<Rgba<u16>, Vec<u16>>::from_pixel(4096, 4096, Rgba([9, 9, 9, 65535]));
+    let mut out = Cursor::new(Vec::new());
+    image::write_buffer_with_format(
+        &mut out,
+        DynamicImage::ImageRgba16(image).as_bytes(),
+        4096,
+        4096,
+        ExtendedColorType::Rgba16,
+        ImageFormat::Png,
+    )
+    .unwrap();
+    assert_eq!(normalize_upload(&out.into_inner()), Err(IconError::TooBig));
 }

@@ -390,7 +390,11 @@ async fn vm_radar_company_network_windows_chain_trusts_the_synced_root_and_signs
     );
 
     // The sign-in: three legs on one connection, accepted as DOMAIN\user with an NTLMv2 answer ...
-    let Some(NtlmLeg::Accepted { conn, user, ntlmv2 }) = seen
+    let Some(NtlmLeg::Accepted {
+        conn,
+        user,
+        long_response,
+    }) = seen
         .legs
         .iter()
         .rfind(|l| matches!(l, NtlmLeg::Accepted { .. }))
@@ -398,7 +402,7 @@ async fn vm_radar_company_network_windows_chain_trusts_the_synced_root_and_signs
     else {
         panic!("no accepted Type 3: {:?}\n{log}", seen.legs);
     };
-    assert!(ntlmv2 && user.contains('\\'), "{:?}", seen.legs);
+    assert!(long_response && user.contains('\\'), "{:?}", seen.legs);
     assert!(
         seen.legs
             .iter()

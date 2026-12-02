@@ -5,7 +5,7 @@ use puddle_types::{Event, Fill, RuleSetId, UserSetId};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::views::{RuleSetInfo, stored_fill, user_set_info};
-use crate::audit::{AuditRecord, RuleDeleteReason, RuleSetWire, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleDeleteReason, RuleSetWire, RuleWire};
 use crate::catalogue::BUILT_IN_SETS;
 use crate::error::StoreError;
 use crate::rule::{Actor, Precedence, Rule, Scope};
@@ -147,7 +147,7 @@ impl Store {
             let record = AuditRecord::RuleSetCreated {
                 ts: now,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
@@ -187,7 +187,7 @@ impl Store {
                 ts: now,
                 before,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
@@ -225,7 +225,7 @@ impl Store {
                 ts: now,
                 before,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
@@ -261,7 +261,7 @@ impl Store {
                     ts: now,
                     rule: RuleWire::from(rule),
                     reason: RuleDeleteReason::SetDeleted,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 };
                 append_for(tx, &record, user)?;
             }
@@ -273,7 +273,7 @@ impl Store {
             let record = AuditRecord::RuleSetDeleted {
                 ts: now,
                 rule_set: set,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});

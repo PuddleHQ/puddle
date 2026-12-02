@@ -45,8 +45,12 @@
       return false;
     }
     busy = true;
-    const result = await store.forward(guest, host, pinned);
-    busy = false;
+    let result;
+    try {
+      result = await store.forward(guest, host, pinned);
+    } finally {
+      busy = false;
+    }
     if (!result.ok) {
       problem = result.message;
       return false;
@@ -68,18 +72,24 @@
     problem = null;
     // Asking again for the same forward changes only whether it is kept.
     busy = true;
-    const result = await store.forward(row.guest_port, row.host_port, pinned);
-    busy = false;
-    if (!result.ok) problem = result.message;
+    try {
+      const result = await store.forward(row.guest_port, row.host_port, pinned);
+      if (!result.ok) problem = result.message;
+    } finally {
+      busy = false;
+    }
   }
 
   async function onStop(row: PortEntry) {
     problem = null;
     busy = true;
-    const result = await store.release(row.guest_port);
-    busy = false;
-    if (!result.ok) problem = result.message;
-    else toasts.push(`Stopped forwarding ${row.guest_port}.`);
+    try {
+      const result = await store.release(row.guest_port);
+      if (!result.ok) problem = result.message;
+      else toasts.push(`Stopped forwarding ${row.guest_port}.`);
+    } finally {
+      busy = false;
+    }
   }
 
   async function other(event: SubmitEvent) {

@@ -21,9 +21,9 @@ use super::phases::{Serving, Shared};
 pub(super) struct Background {
     pub(super) sweeper: Sweeper,
     // Holds the store; awaited at shutdown so the database is closed when the host is.
-    pub(super) vault_sweep: tokio::task::JoinHandle<()>,
+    pub(super) vault_sweep: Sweep,
     // Also holds the store (the injection removes rows); awaited at shutdown for the same reason.
-    pub(super) retired_sweep: tokio::task::JoinHandle<()>,
+    pub(super) retired_sweep: Sweep,
     pub(super) pull: PullRoute,
     pub(super) front: Front,
     // Dropped (stopped) with the rest; `None` where the OS cannot watch.
@@ -44,11 +44,7 @@ pub(super) struct Background {
 }
 
 impl Background {
-    pub(super) fn new(
-        serving: Serving,
-        watchers: Watchers,
-        vault_sweep: tokio::task::JoinHandle<()>,
-    ) -> Self {
+    pub(super) fn new(serving: Serving, watchers: Watchers, vault_sweep: Sweep) -> Self {
         Self {
             sweeper: serving.sweeper,
             vault_sweep,
@@ -70,17 +66,36 @@ impl Background {
 /// Waits up to `within` for the clean-up of deleted workspaces, then stops it where it waits: a
 /// credential store that does not answer must not hold up a quit. What it left is cleaned at the
 /// next start, since an id is noted as cleaned only once all of it is gone.
-pub(super) async fn finish_retired_sweep(
-    mut sweep: tokio::task::JoinHandle<()>,
-    within: std::time::Duration,
-) {
-    if tokio::time::timeout(within, &mut sweep).await.is_err() {
+pub(super) async fn finish_retired_sweep(mut sweep: Sweep, within: std::time::Duration) {
+    let task = sweep.task();
+    if tokio::time::timeout(within, &mut *task).await.is_err() {
         tracing::warn!(
             waited = ?within,
             "the clean-up of deleted workspaces did not finish while quitting; the next start goes on with it"
         );
-        sweep.abort();
-        let _ = sweep.await;
+        task.abort();
+        let _ = task.await;
+    }
+}
+
+/// A clean-up that runs once in the background and holds the store while it does. Dropped with
+/// the host (a start that failed after it began, a host dropped without a shutdown) it is
+/// aborted; the shutdown waits for it through [`Sweep::task`] first.
+pub(super) struct Sweep(tokio::task::JoinHandle<()>);
+
+impl Sweep {
+    pub(super) fn new(task: tokio::task::JoinHandle<()>) -> Self {
+        Self(task)
+    }
+
+    pub(super) fn task(&mut self) -> &mut tokio::task::JoinHandle<()> {
+        &mut self.0
+    }
+}
+
+impl Drop for Sweep {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -118,7 +133,7 @@ impl Drop for AbortOnDrop {
 
 /// The tasks that keep running beside the workspaces, each stopped when it drops.
 pub(super) struct Watchers {
-    pub(super) retired_sweep: tokio::task::JoinHandle<()>,
+    pub(super) retired_sweep: Sweep,
     pub(super) git_changes: AbortOnDrop,
     pub(super) sign_in_notices: AbortOnDrop,
     pub(super) editor_updates: AbortOnDrop,
@@ -135,10 +150,10 @@ pub(super) fn spawn_watchers<R: Runtime + Clone>(
     // Downloads the image the delete check boots now, while nobody is waiting on it.
     service.warm_maintenance_image_for_listed();
     // Finishes what a delete that did not end left under its id.
-    let retired_sweep = tokio::spawn({
+    let retired_sweep = Sweep::new(tokio::spawn({
         let service = service.clone();
         async move { service.sweep_retired().await }
-    });
+    }));
     let (git_changes, sign_in_notices) = injecting.watch(service, shared.events);
     let editor_updates = AbortOnDrop(crate::editor_updates::spawn(
         service.clone(),

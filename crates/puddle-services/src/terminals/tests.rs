@@ -110,7 +110,14 @@ async fn the_limits_count_open_terminals_and_unused_tickets_and_free_with_the_so
     );
     registry.release(ids[0]);
     assert!(registry.create(&a, size(), "t".into()).is_ok());
-    let others: Vec<OwnedWorkspace> = (0..4).map(|n| own(&format!("w{n}"))).collect();
+    let others: Vec<OwnedWorkspace> = (0..4)
+        .map(|n| {
+            OwnedWorkspace::for_test(
+                puddle_store::UserId::from_stored(10 + n),
+                &id(&format!("w{n}")),
+            )
+        })
+        .collect();
     for other in &others {
         for _ in 0..MAX_PER_WORKSPACE {
             if registry.create(other, size(), "t".into()).is_err() {
@@ -148,4 +155,42 @@ fn a_terminal_made_for_a_signed_in_browser_remembers_which() {
     registry.release(made);
     registry.bind(made, puddle_store::DeviceId::from_stored(8));
     assert_eq!(registry.device_of(made), None);
+}
+
+#[test]
+fn a_size_reports_the_columns_and_rows_it_was_made_with() {
+    let size = TerminalSize::new(132, 43).unwrap();
+    assert_eq!((size.cols(), size.rows()), (132, 43));
+}
+
+#[test]
+fn a_limit_says_which_cap_was_hit() {
+    assert_eq!(
+        Limit::Workspace.to_string(),
+        "this workspace has 8 terminals open, the most one can have; close one first"
+    );
+    assert_eq!(
+        Limit::User.to_string(),
+        "you have 16 terminals open, the most one user can have; close one first"
+    );
+    assert_eq!(
+        Limit::All.to_string(),
+        "32 terminals are open in all, the most Puddle can have; close one first"
+    );
+}
+
+#[test]
+fn one_user_cannot_take_more_than_their_share_of_the_terminals() {
+    let registry = Registry::default();
+    let greedy = puddle_store::UserId::from_stored(2);
+    for n in 0..MAX_PER_USER {
+        let workspace =
+            OwnedWorkspace::for_test(greedy, &id(&format!("g{}", n / MAX_PER_WORKSPACE)));
+        registry.create(&workspace, size(), "t".into()).unwrap();
+    }
+    let more = OwnedWorkspace::for_test(greedy, &id("g9"));
+    assert_eq!(registry.create(&more, size(), "t".into()), Err(Limit::User));
+    // Another user still has a place.
+    let other = OwnedWorkspace::for_test(puddle_store::UserId::from_stored(3), &id("h"));
+    assert!(registry.create(&other, size(), "t".into()).is_ok());
 }

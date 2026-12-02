@@ -52,3 +52,20 @@ fn an_unknown_id_is_not_found_and_names_the_id() {
     let id = WorkspaceId::new("ghost").unwrap();
     assert!(matches!(not_found(&id), WorkspaceError::NotFound(m) if m == "no workspace ghost"));
 }
+
+#[test]
+fn a_delete_with_no_fingerprint_is_refused_when_the_check_found_something() {
+    let r = record(WorkspaceStatus::Stopped);
+    let dirty = DeleteCheck::new(
+        r.id.clone(),
+        Vec::new(),
+        Listing::default(),
+        vec!["could not read the volume".into()],
+        None,
+    );
+    says(
+        &admit_delete_fingerprint(&r, None, &dirty),
+        "has work that is not saved on a remote",
+    );
+    assert!(admit_delete_fingerprint(&r, Some(&dirty.fingerprint), &dirty).is_ok());
+}

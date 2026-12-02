@@ -26,6 +26,11 @@ week=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
 
 # One line per entry before anything is deleted: GitHub publishes no eviction log, and this workflow runs after
 # every develop push, so these lines (in the run's summary) are the sample of what was there and when it was last read.
+# GitHub evicts entries between the listing and the delete, so a 404 here is normal: say it and go on.
+delete_cache() {
+    gh api -X DELETE "repos/$repo/actions/caches/$1" --silent || echo "  (could not delete $1; it may be gone already, the run goes on)"
+}
+
 echo "inventory (key, ref, MB, created, last used):"
 gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_caches[]' |
     jq -r '"  \(.key)  \(.ref)  \(.size_in_bytes / 1000000 | floor)  \(.created_at)  \(.last_accessed_at)"' || echo "  (the inventory failed; the clean-up below goes on)"
@@ -33,7 +38,7 @@ gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_cache
 while IFS=$'\t' read -r id ref key size; do
         echo "delete $id  $ref  $key  $((size / 1000000)) MB"
         gone="$gone$id "
-        [ "${DRY_RUN:-}" = "1" ] || gh api -X DELETE "repos/$repo/actions/caches/$id" --silent
+        [ "${DRY_RUN:-}" = "1" ] || delete_cache "$id"
     done < <(gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_caches[]' |
     jq -rs --arg cutoff "$cutoff" --arg week "$week" '
       def group: if (.key | test("^v0-rust-.*-[0-9a-f]{8}-[0-9a-f]{8}$"))
@@ -86,7 +91,7 @@ gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_cache
         end' |
     while IFS=$'\t' read -r id ref key size; do
         echo "delete $id  $ref  $key  $((size / 1000000)) MB  (over the ${budget_mb} MB budget)"
-        [ "${DRY_RUN:-}" = "1" ] || gh api -X DELETE "repos/$repo/actions/caches/$id" --silent
+        [ "${DRY_RUN:-}" = "1" ] || delete_cache "$id"
     done
 
 gh api "repos/$repo/actions/cache/usage" --jq '"cache total: \(.active_caches_size_in_bytes / 1000000 | floor) MB in \(.active_caches_count) entries (saves stop above 10000 MB)"'

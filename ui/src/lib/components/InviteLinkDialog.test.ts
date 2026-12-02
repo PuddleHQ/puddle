@@ -75,6 +75,22 @@ describe("the invite link dialog", () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
+  it("ignores Escape: the link is shown once, so only Done closes it", async () => {
+    const onClose = vi.fn();
+    render(InviteLinkDialog, {
+      open: true,
+      name: "Sam",
+      secret: "abc123",
+      expiresAt: 1,
+      origin: "https://puddle.example",
+      onClose,
+    } as never);
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("closes on Done", async () => {
     show();
     await fireEvent.click(await screen.findByRole("button", { name: "Done" }));

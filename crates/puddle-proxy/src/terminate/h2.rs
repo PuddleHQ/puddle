@@ -69,6 +69,24 @@ const MAX_LOCAL_ERROR_RESETS: usize = 128;
 const GUEST_STREAM_WINDOW: u32 = 512 * 1024;
 const GUEST_CONNECTION_WINDOW: u32 = 2 * 1024 * 1024;
 
+/// The most [`serve`] waits for an HTTP/2 server's SETTINGS. The server sends them right after its
+/// connection preface, so they are normally in by the time the guest's own handshake is done and
+/// the wait ends at once; the limit only covers a server that sends nothing.
+const SETTINGS_WAIT: Duration = Duration::from_secs(1);
+
+/// Whether the guest is told it may open a WebSocket as an extended `CONNECT` (RFC 8441). An
+/// HTTP/1.1 server gets the `Upgrade` handshake of RFC 6455 instead, so it is always yes; an
+/// HTTP/2 server must offer it itself, or a guest that opens one anyway fails where it would have
+/// fallen back to HTTP/1.1 without Puddle.
+async fn guest_may_extend_connect(first: Option<&Connected>) -> bool {
+    let Some(Connected::H2(conn)) = first else {
+        return true;
+    };
+    let mut offered = conn.connect_protocol.clone();
+    let seen = tokio::time::timeout(SETTINGS_WAIT, offered.wait_for(Option::is_some)).await;
+    matches!(seen, Ok(Ok(ref value)) if **value == Some(true))
+}
+
 /// What an HTTP/1.1 pool checkout may wait for a free connection.
 const POOL_WAIT: Duration = Duration::from_secs(30);
 
@@ -151,7 +169,9 @@ impl Shared {
 
     fn usable(&self) -> Option<Usable> {
         match &*self.leg.lock().unwrap_or_else(PoisonError::into_inner) {
-            LegState::H2(conn) if !conn.sender.is_closed() => Some(Usable::H2(conn.sender.clone())),
+            LegState::H2(conn) if !conn.sender.is_closed() && !conn.route_moved() => {
+                Some(Usable::H2(conn.sender.clone()))
+            }
             LegState::H1(pool) => Some(Usable::Pool(pool.clone())),
             LegState::None | LegState::H2(_) => None,
         }
@@ -244,6 +264,7 @@ pub(crate) async fn serve<IO>(
     IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let config = cx.proxy.config;
+    let extended_connect = guest_may_extend_connect(first.as_ref()).await;
     let leg = match first {
         Some(Connected::H2(conn)) => LegState::H2(conn),
         Some(Connected::H1(conn)) => LegState::H1(H1Pool::new(conn, Arc::clone(&cx.connections))),
@@ -281,8 +302,10 @@ pub(crate) async fn serve<IO>(
         .max_pending_accept_reset_streams(MAX_PENDING_ACCEPT_RESETS)
         .max_local_error_reset_streams(MAX_LOCAL_ERROR_RESETS)
         .keep_alive_interval(leg::PING_INTERVAL)
-        .keep_alive_timeout(leg::PING_TIMEOUT)
-        .enable_connect_protocol();
+        .keep_alive_timeout(leg::PING_TIMEOUT);
+    if extended_connect {
+        builder.enable_connect_protocol();
+    }
     let watched = Watch::new(io, config.head_timeout, Arc::clone(&limit_hit));
     let connection = builder.serve_connection(TokioIo::new(watched), service);
     tokio::pin!(connection);
@@ -463,6 +486,13 @@ pub(crate) fn check<B>(
             return Err(bad("TE other than trailers does not exist in HTTP/2"));
         }
     }
+    // The rules and the injector read header values as text; the upstream would get the raw
+    // bytes. A value that is not UTF-8 would be judged on a lossy copy of what is sent.
+    for (name, value) in headers {
+        if std::str::from_utf8(value.as_bytes()).is_err() {
+            return Err(bad(format!("the {name} header is not UTF-8")));
+        }
+    }
     let mut lengths = headers.get_all(header::CONTENT_LENGTH).iter().map(|value| {
         value
             .to_str()
@@ -559,7 +589,13 @@ async fn exchange(
     let activity = guard.activity();
     let sent = Arc::new(Sent::default());
     let body = request_body(body, prefetched, injection.as_ref(), &activity, &sent);
-    let upstream_request = build_request(cx, version, checked.method, path, headers, body)?;
+    let upstream_request = match build_request(cx, version, checked.method, path, headers, body) {
+        Ok(request) => request,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let response = send(shared, &mut route, upstream_request, &sent).await?;
     if let Some(refusal) = pipeline::replaced_401(cx, response.status(), unauthorized.as_ref()) {
         return Err(refusal);
@@ -765,20 +801,15 @@ enum Late {
     Silent,
 }
 
-/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
-/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
-/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
-async fn websocket(
-    shared: &Arc<Shared>,
-    guest_upgrade: hyper::upgrade::OnUpgrade,
+/// The upstream request of a WebSocket, and the key of the proxy's own that an HTTP/1.1 server
+/// must answer.
+fn websocket_request(
+    cx: &Context,
+    version: UpstreamVersion,
     checked: &Checked,
     path: &str,
-    mut route: Route,
     mut headers: HeaderMap,
-    guard: StreamGuard,
-) -> Result<Response<RespBody>, Refusal> {
-    let cx = &shared.cx;
-    let version = route.version();
+) -> Result<(Request<UpBody>, Option<String>), Refusal> {
     let mut key = None;
     let method = match version {
         UpstreamVersion::H2 => Method::CONNECT,
@@ -800,12 +831,37 @@ async fn websocket(
     let empty: UpBody = http_body_util::Empty::<Bytes>::new()
         .map_err(|never| match never {})
         .boxed_unsync();
-    let mut upstream_request = build_request(cx, version, method, path, headers, empty)?;
+    let mut request = build_request(cx, version, method, path, headers, empty)?;
     if version == UpstreamVersion::H2
         && let Some(protocol) = &checked.protocol
     {
-        upstream_request.extensions_mut().insert(protocol.clone());
+        request.extensions_mut().insert(protocol.clone());
     }
+    Ok((request, key))
+}
+
+/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
+/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
+/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
+async fn websocket(
+    shared: &Arc<Shared>,
+    guest_upgrade: hyper::upgrade::OnUpgrade,
+    checked: &Checked,
+    path: &str,
+    mut route: Route,
+    headers: HeaderMap,
+    guard: StreamGuard,
+) -> Result<Response<RespBody>, Refusal> {
+    let cx = &shared.cx;
+    let version = route.version();
+    // Nothing is sent before the request is built: a refusal up to here gives the lease back.
+    let (upstream_request, key) = match websocket_request(cx, version, checked, path, headers) {
+        Ok(built) => built,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let finished = Sent::default();
     finished.finish();
     let mut response = send(shared, &mut route, upstream_request, &finished).await?;

@@ -229,7 +229,8 @@ async fn start_inner(options: Options) -> Api {
         events.clone(),
         clock.clone(),
     )
-    .with_front_resolver(Arc::new(NoNames));
+    .with_front_resolver(Arc::new(NoNames))
+    .with_all_users(Arc::new(puddle_store::testing::all_users()));
     let services = if with_workspaces {
         services.with_workspaces(Arc::new(workspaces.clone()))
     } else {
@@ -307,8 +308,28 @@ impl Api {
         format!("127.0.0.1:{}", self.addr.port())
     }
 
-    /// A well-formed request with the token, our `Host` and `Connection: close`.
+    /// [`Self::send_exact`], except that a settings save is topped up with the keys the route
+    /// requires (as `null`) and, on the global route, the `revision` of a read made now, so a
+    /// test of anything else names only the field it sets. A test of what the route requires
+    /// uses `send_exact`.
     pub(crate) async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        let mut filled = body.map(|b| fill_settings_keys(method, path, b));
+        if let Some(Value::Object(object)) = filled.as_mut()
+            && method == "PUT"
+            && path == "/api/settings"
+            && !object.contains_key("revision")
+        {
+            let read = self.send_exact("GET", path, None).await.json();
+            // Settings that cannot be read have no revision; the save is refused for that
+            // before the revision is looked at.
+            let revision = read["revision"].as_str().unwrap_or_default();
+            object.insert("revision".to_owned(), revision.into());
+        }
+        self.send_exact(method, path, filled.as_ref()).await
+    }
+
+    /// A well-formed request with the token, our `Host` and `Connection: close`, body as given.
+    pub(crate) async fn send_exact(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
         let mut head = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n",
             self.host(),
@@ -568,4 +589,50 @@ impl RawSocket {
         self.send(0x8, &1000_u16.to_be_bytes()).await;
         while self.fill(STEP).await {}
     }
+}
+
+/// Adds the keys a settings save must carry, as `null`, to a body that lacks them.
+fn fill_settings_keys(method: &str, path: &str, body: &Value) -> Value {
+    let mut body = body.clone();
+    let layer = if path == "/api/settings" {
+        "workspace_defaults"
+    } else if path.starts_with("/api/settings/workspaces/") {
+        "overrides"
+    } else {
+        return body;
+    };
+    let Some(object) = body.as_object_mut().filter(|_| method == "PUT") else {
+        return body;
+    };
+    let Value::Object(layer) = object
+        .entry(layer)
+        .or_insert_with(|| Value::Object(serde_json::Map::new()))
+    else {
+        return body;
+    };
+    for key in [
+        "wildcards_reach_local",
+        "clipboard_read",
+        "direct_ssh",
+        "capture_logins",
+        "warn_foreign_credentials",
+    ] {
+        layer.entry(key).or_insert(Value::Null);
+    }
+    if let Value::Object(toggles) = layer
+        .entry("local_toggles")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()))
+    {
+        for key in [
+            "loopback",
+            "private",
+            "link_local",
+            "metadata",
+            "special",
+            "company_network",
+        ] {
+            toggles.entry(key).or_insert(Value::Null);
+        }
+    }
+    body
 }

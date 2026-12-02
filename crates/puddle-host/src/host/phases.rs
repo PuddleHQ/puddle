@@ -19,7 +19,7 @@ use puddle_services::{
     network_health::PullProxyState, proxy_sign_in::ProxySignInService,
 };
 use puddle_store::{
-    AllUsers, ConnectionRecorder, DEFAULT_SWEEP_PERIOD, Limits, Store, Sweeper, SystemClock,
+    AllUsers, Clock, ConnectionRecorder, DEFAULT_SWEEP_PERIOD, Limits, Store, Sweeper,
 };
 use puddle_types::{Problems, WorkspaceId, WorkspaceStatus};
 use puddle_upstream::Watching;
@@ -40,7 +40,7 @@ use crate::state_files::{FileSettings, WorkspaceBook};
 use crate::workspaces::Parts;
 use crate::{HostConfig, HostError, HostWorkspaces, ProxyPasswords};
 
-use super::background::AbortOnDrop;
+use super::background::{AbortOnDrop, Sweep};
 use super::egress::{
     Egress, EgressParts, Injecting, company_signals, load_proxy_passwords, network_health_of,
     pem_of,
@@ -52,7 +52,7 @@ use super::{HostOptions, RuntimeFactory, RuntimeInputs, Step};
 pub(super) struct State {
     pub(super) store: Arc<Store>,
     /// The reach across every user's data, taken before anything serves.
-    pub(super) all_users: AllUsers,
+    pub(super) all_users: Arc<AllUsers>,
     pub(super) settings: Arc<dyn SettingsRepo>,
     pub(super) book: WorkspaceBook,
     pub(super) stored: Vec<crate::state_files::Stored>,
@@ -65,7 +65,7 @@ pub(super) fn open_state(
     paths: &crate::HostPaths,
     events: &Arc<EventHub>,
     problems: &Arc<Problems>,
-    clock: &Arc<SystemClock>,
+    clock: &Arc<dyn Clock>,
     steps: &mut Vec<Step>,
 ) -> Result<State, HostError> {
     crate::data_folder::make_owner_only(paths)?;
@@ -85,10 +85,10 @@ pub(super) fn open_state(
     );
     // Taken here, before the store reaches anything that serves requests, so no request handler
     // can take it after.
-    let all_users = store.take_all_users().ok_or(HostError::State {
+    let all_users = Arc::new(store.take_all_users().ok_or(HostError::State {
         what: "the database",
         reason: "the reach across every user was taken before the host started".to_owned(),
-    })?;
+    })?);
     let settings: Arc<dyn SettingsRepo> = Arc::new(FileSettings::new(paths.settings()));
     let book = WorkspaceBook::new(paths.workspace_book());
     let crate::state_files::Book {
@@ -114,7 +114,7 @@ pub(super) struct Shared<'a> {
     pub(super) options: &'a HostOptions,
     pub(super) events: &'a Arc<EventHub>,
     pub(super) problems: &'a Arc<Problems>,
-    pub(super) clock: &'a Arc<SystemClock>,
+    pub(super) clock: &'a Arc<dyn Clock>,
     pub(super) store: &'a Arc<Store>,
     pub(super) settings: &'a Arc<dyn SettingsRepo>,
     pub(super) endpoints: &'a PuddleEndpoints,
@@ -223,7 +223,7 @@ pub(super) fn build_outbound(
 /// What the credential injection and the proxy sign-ins stand on.
 pub(super) struct Credentials {
     pub(super) vault: Arc<dyn SecretStore>,
-    pub(super) vault_sweep: tokio::task::JoinHandle<()>,
+    pub(super) vault_sweep: Sweep,
     pub(super) store_retry: Arc<crate::vault::StoreRetry>,
     pub(super) injecting: Injecting,
     pub(super) proxy_passwords: Arc<ProxyPasswords>,
@@ -259,11 +259,11 @@ pub(super) async fn open_credentials(
     let proxy_passwords =
         ProxyPasswords::with_known_file(vault.clone(), config.paths.proxy_sign_in_names());
     let store_retry = Arc::new(chosen.retry_check(problems.clone(), proxy_passwords.clone()));
-    let vault_sweep = if chosen.usable {
+    let vault_sweep = Sweep::new(if chosen.usable {
         crate::vault::sweep_in_background(vault.clone(), store.clone(), listed, problems.clone())
     } else {
         tokio::task::spawn_blocking(|| ())
-    };
+    });
     let marks = config.paths.login_markers();
     let injecting = Injecting::build(options, &vault, store, events, roots, marks, settings)?;
     load_proxy_passwords(proxy_passwords.clone(), problems.clone());
@@ -452,7 +452,7 @@ pub(super) fn workspace_parts<R: Runtime + Clone>(
     injecting: &Injecting,
     serving: &Serving,
     opened: Opened<R>,
-    (workspaces, book, all_users): (Workspaces, WorkspaceBook, AllUsers),
+    (workspaces, book, all_users): (Workspaces, WorkspaceBook, Arc<AllUsers>),
     lifecycle: Arc<Lifecycle<R>>,
 ) -> Parts<R> {
     let Shared {
@@ -530,6 +530,7 @@ pub(super) fn build_services<R: Runtime + Clone>(
     )
     .with_problems(problems.clone())
     .with_workspaces(Arc::new(service.clone()))
+    .with_all_users(service.all_users())
     .with_network_health(outbound.network_health.clone())
     .with_secret_store(vault.clone())
     .with_credentials(Arc::new(

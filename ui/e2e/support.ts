@@ -4,6 +4,7 @@ import {
   expect,
   test as base,
   type APIRequestContext,
+  type APIResponse,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -42,7 +43,6 @@ export function hostName(scope: Page | Locator, host: string): Locator {
   );
 }
 
-/** What the desktop shell's init script does: hand the page the token before the app starts. */
 /** What the host says about CPUs: the computer's cores, its maximum and its default count. */
 export async function cpuLimits(
   request: APIRequestContext,
@@ -63,8 +63,44 @@ export async function cpuLimits(
   ).effective_limits;
 }
 
-export async function signIn(page: Page): Promise<void> {
-  const { token } = connection();
+/**
+ * Saves global settings through the API as a client does: reads the current ones, lays `patch`
+ * (one section, e.g. `{ ui: { density } }`) over them and sends them back with the `revision`
+ * they were read at. Returns the response, so a test can also check a refusal.
+ */
+export async function saveGlobalSettings(
+  request: APIRequestContext,
+  token: string,
+  patch: Record<string, Record<string, unknown>>,
+): Promise<APIResponse> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const read = await request.get("/api/settings", { headers });
+  expect(read.ok()).toBe(true);
+  const view = (await read.json()) as Record<
+    string,
+    Record<string, unknown>
+  > & {
+    revision: string;
+  };
+  const section = (key: string) => ({ ...view[key], ...patch[key] });
+  return request.put("/api/settings", {
+    headers,
+    data: {
+      workspace_defaults: section("workspace_defaults"),
+      vscode_server: section("vscode_server"),
+      ui: section("ui"),
+      tools: section("tools"),
+      limits: section("limits"),
+      revision: view.revision,
+    },
+  });
+}
+
+/** What the desktop shell's init script does: hand the page `token` before the app starts. */
+export async function signInWithToken(
+  page: Page,
+  token: string,
+): Promise<void> {
   await guardPrototype(page);
   await page.addInitScript((t) => {
     (window as unknown as { __PUDDLE__: { token: string } }).__PUDDLE__ = {
@@ -75,6 +111,11 @@ export async function signIn(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ = 0;
   });
+}
+
+/** `signInWithToken` with the token of the shared backend the run's connection file names. */
+export async function signIn(page: Page): Promise<void> {
+  await signInWithToken(page, connection().token);
 }
 
 /** Records Content-Security-Policy violations (there must be none). */
@@ -460,6 +501,23 @@ export async function staysEmpty(
 }
 
 /**
+ * Records the writes (anything but GET and HEAD) the page sends to `/api/` paths that match
+ * `path`, from now on. Install it before the step that must send nothing, and read it with
+ * `staysEmpty(page, writes)` once the page shows the step was refused: a refusal the test can only
+ * see on screen proves the dialog, not that nothing reached the server.
+ */
+export function watchWrites(page: Page, path: RegExp): () => string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (["GET", "HEAD"].includes(request.method())) return;
+    if (url.pathname.startsWith("/api/") && path.test(url.pathname))
+      seen.push(`${request.method()} ${url.pathname}`);
+  });
+  return () => [...seen];
+}
+
+/**
  * Asserts that a read of something that must not change keeps returning `expected` over several
  * reads once the page has settled: nothing was written, no second request, no reload. A poll that
  * ends at its first match passes on the one read taken before the write the test fears arrives.
@@ -562,4 +620,56 @@ export async function pickFromRowMenu(
 ): Promise<void> {
   await row.getByRole("button", { name: /^More about/ }).click();
   await row.page().getByRole("menuitem", { name: item }).click();
+}
+
+/** A click or tap target is a control the user can point at; these are the ones that take input. */
+const TARGETS =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [role="checkbox"], [role="radio"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The visible targets smaller than 24 x 24 CSS px, as `selector WxH`. Left out, as WCAG 2.5.8 does:
+ * a link inside a sentence, and a control that is not drawn (display none, the skip link until it
+ * has focus). `ignore` is a selector of controls to skip. A checkbox or radio is measured as drawn, so the native 13 px box fails.
+ */
+export function smallTargets(
+  page: Page,
+  within = "body",
+  ignore = "",
+): Promise<string[]> {
+  return page.evaluate(
+    ([selector, scope, skip]) => {
+      const MIN = 24;
+      const small: string[] = [];
+      const describe = (el: Element) => {
+        const id = el.id ? `#${el.id}` : "";
+        const name = (el.getAttribute("aria-label") ?? el.textContent ?? "")
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 30);
+        return `${el.tagName.toLowerCase()}${id} "${name}"`;
+      };
+      for (const el of document.querySelectorAll(
+        `:is(${scope}) :is(${selector})`,
+      )) {
+        if (skip && el.matches(skip)) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const box = el.getBoundingClientRect();
+        // Not drawn: a closed region, or the skip link's one-pixel clip.
+        if (box.width <= 1 || box.height <= 1) continue;
+        if (el.tagName === "A" && style.display === "inline") {
+          const text = [...(el.parentElement?.childNodes ?? [])].some(
+            (n) => n !== el && n.nodeType === 3 && (n.textContent ?? "").trim(),
+          );
+          if (text) continue;
+        }
+        if (box.width < MIN - 0.5 || box.height < MIN - 0.5)
+          small.push(
+            `${describe(el)} ${Math.round(box.width)}x${Math.round(box.height)}`,
+          );
+      }
+      return small;
+    },
+    [TARGETS, within, ignore] as const,
+  );
 }

@@ -71,13 +71,27 @@ fn an_unpack_over_the_size_limit_is_refused_and_one_at_the_limit_is_taken() {
     let tarball = zeros_tarball(dir.path(), &[("a", 600), ("b", 600)]);
 
     let out = dir.path().join("fits");
-    unpack(&tarball, &out, 1200).unwrap();
+    unpack(&tarball, &out, 1200, 10).unwrap();
     assert_eq!(std::fs::metadata(out.join("b")).unwrap().len(), 600);
 
     let out = dir.path().join("too-big");
-    let err = unpack(&tarball, &out, 1199).unwrap_err();
+    let err = unpack(&tarball, &out, 1199, 10).unwrap_err();
     assert!(
         matches!(&err, InstallError::Archive(what) if what.contains("1199")),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_unpack_with_more_entries_than_the_cap_is_refused_even_when_every_entry_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let tarball = zeros_tarball(dir.path(), &[("a", 0), ("b", 0), ("c", 0)]);
+
+    unpack(&tarball, &dir.path().join("fits"), 1, 3).unwrap();
+
+    let err = unpack(&tarball, &dir.path().join("too-many"), 1, 2).unwrap_err();
+    assert!(
+        matches!(&err, InstallError::Archive(what) if what.contains("2 entries")),
         "{err}"
     );
 }

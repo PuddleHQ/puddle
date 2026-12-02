@@ -132,6 +132,77 @@ scripts/mutants.sh diff HEAD~2 >/dev/null
 grep -q 'h2.rs' "$MUTANTS_OUT/change.diff" || fail "the diff must hold the listed file"
 grep -q 'unlisted.rs' "$MUTANTS_OUT/change.diff" && fail "the diff must hold listed files only"
 
+# diff and moved lines: code cut out of one listed file and pasted into another is no change. A move alone starts
+# no run; a move with one edited line runs, and the patch holds the edited line only; a copy (the original stays) is a
+# change; short lines (`}`) that match a removed one are not a move.
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(2).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+fn stays_here() -> u32 {
+    7
+}
+F
+: >crates/puddle-b/src/http.rs
+git add crates && git commit -qm base-for-moves
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn stays_here() -> u32 {
+    7
+}
+F
+cat >crates/puddle-b/src/http.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(2).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam move-only
+: >"$FAKE_RUNS"
+out=$(scripts/mutants.sh diff HEAD~1)
+[ "$(runs)" = 0 ] || fail "a move alone must not start cargo-mutants"
+echo "$out" | grep -q 'only moves lines' || fail "a move alone must say so: $out"
+grep -q '^@@' "$MUTANTS_OUT/change.diff" && fail "the patch of a move alone must hold no hunk"
+
+# A move with one edited line: only that line stays in the patch, at its line number in the new file.
+cat >crates/puddle-b/src/http.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(3).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam move-and-edit
+scripts/mutants.sh diff HEAD~2 >/dev/null
+[ "$(runs)" = 1 ] || fail "a move with an edited line must run once"
+[ "$(grep -c '^+[^+]' "$MUTANTS_OUT/change.diff")" = 1 ] || fail "only the edited line may stay: $(cat "$MUTANTS_OUT/change.diff")"
+grep -q '^+    let doubled = value.checked_mul(3)' "$MUTANTS_OUT/change.diff" || fail "the edited line must stay"
+grep -q '^@@ -0,0 +2,1 @@' "$MUTANTS_OUT/change.diff" || fail "the kept line must keep its number: $(cat "$MUTANTS_OUT/change.diff")"
+
+# A copy: the original line stays, so nothing was removed and every added line is a change.
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn stays_here() -> u32 {
+    7
+}
+fn copied_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(3).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam copy
+: >"$FAKE_RUNS"
+scripts/mutants.sh diff HEAD~1 >/dev/null
+[ "$(runs)" = 1 ] || fail "a copy must run"
+grep -q 'saturating_add(first_constant_in_this_file())' "$MUTANTS_OUT/change.diff" || fail "a copy must stay in the patch"
+
+# Short lines are no move: a `}` added where another `}` was removed is a change.
+printf 'fn a() {\n    1\n}\n\nfn b() {\n    2\n}\n' >crates/puddle-b/src/http.rs
+git commit -qam shape
+printf 'fn a() {\n    1\n}\n\nfn b() {\n    2\n}\nfn c() {\n}\n' >crates/puddle-b/src/http.rs
+git commit -qam short
+: >"$FAKE_RUNS"
+scripts/mutants.sh diff HEAD~1 >/dev/null
+[ "$(runs)" = 1 ] || fail "short lines must not make a move"
+
 # The job matrix: a list of objects whose fields are strings, and the workflow spreads it with `include:` (a
 # list of objects under `matrix.crate` made the first nightly fail with "A mapping was not expected").
 printf 'puddle-a\npuddle-b src/h2.rs\n' >scripts/mutants-crates.txt

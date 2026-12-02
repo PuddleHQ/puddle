@@ -227,9 +227,7 @@ async fn an_image_pull_is_audited_as_puddles_own_connection() {
     let platform = FakePlatform::new(&rig.log);
     let prepared = prepare(rig.config(), &platform).unwrap();
     let factory = FakeFactory::new(&rig.runtime, &rig.log);
-    let host = Host::start(prepared, &factory, hermetic_options())
-        .await
-        .unwrap();
+    let host = rig.start_prepared(prepared, &factory, |_| {}).await;
 
     let target = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await

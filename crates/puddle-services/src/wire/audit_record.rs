@@ -14,7 +14,9 @@ use super::{
 
 /// One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
 /// from the guest, so escape them when rendering. Records written by an older Puddle lack the
-/// fields added since, which read as `null`.
+/// fields added since, which read as `null`. A value from a newer Puddle that this version has no
+/// name for reads as the field's default: left out of a list, `null` in an optional field,
+/// `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuditRecord {
@@ -362,6 +364,20 @@ pub enum AuditRecord {
     },
 }
 
+/// Whether `name` is one of the names `T` serializes to.
+fn is_known<T: serde::de::DeserializeOwned>(name: &str) -> bool {
+    serde_json::from_value::<T>(serde_json::Value::String(name.to_owned())).is_ok()
+}
+
+/// The names `T` knows, so a kind from a newer version never reaches a contract that lists the
+/// kinds of this one.
+fn known_names<T: serde::de::DeserializeOwned>(names: Vec<String>) -> Vec<String> {
+    names
+        .into_iter()
+        .filter(|name| is_known::<T>(name))
+        .collect()
+}
+
 impl From<store::ConnectionRecord> for AuditRecord {
     fn from(record: store::ConnectionRecord) -> Self {
         let store::ConnectionRecord {
@@ -414,15 +430,17 @@ impl From<store::ConnectionRecord> for AuditRecord {
             rule_set,
             refused_address,
             refused_reason,
-            category,
-            signal,
+            category: category.filter(|name| is_known::<LocalCategory>(name)),
+            signal: signal.filter(|name| is_known::<CompanySignal>(name)),
             pending_id,
             binding_id,
             injected,
             unswapped_stand_ins: Box::new(unswapped_stand_ins),
             scrubbed_stand_ins: Box::new(scrubbed_stand_ins),
-            foreign_credentials: Box::new(foreign_credentials),
-            answer_credentials: Box::new(answer_credentials),
+            foreign_credentials: Box::new(known_names::<ForeignCredentialKind>(
+                foreign_credentials,
+            )),
+            answer_credentials: Box::new(known_names::<UnknownTokenKind>(answer_credentials)),
             // A record written before the field existed names an HTTP request when it has a method.
             protocol: protocol
                 .map(Into::into)

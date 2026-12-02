@@ -8,9 +8,13 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+/// How long a test waits for the proxy's answer head before it fails naming the address.
+pub(crate) const PROXY_ANSWER: Duration = Duration::from_secs(60);
 
 pub(crate) const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
@@ -19,9 +23,15 @@ pub(crate) async fn echo_server() -> SocketAddr {
     let echo = TcpListener::bind((LOCAL, 0)).await.unwrap();
     let echo_addr = echo.local_addr().unwrap();
     tokio::spawn(async move {
+        let mut connections = tokio::task::JoinSet::new();
+        // flake-ok: an accept loop that serves until aborted, not a wait for a condition
         loop {
-            let (mut conn, _) = echo.accept().await.unwrap();
-            tokio::spawn(async move {
+            let Ok((mut conn, _)) = echo.accept().await else {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
+            while connections.try_join_next().is_some() {}
+            connections.spawn(async move {
                 let (mut r, mut w) = conn.split();
                 let _ = tokio::io::copy(&mut r, &mut w).await;
                 let _ = w.shutdown().await;
@@ -47,6 +57,11 @@ impl HttpsOrigin {
         let ca_key = rcgen::KeyPair::generate().unwrap();
         let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        // A real root says it may sign certificates; Python 3.13 and newer refuse one that does not.
+        ca_params.key_usages = vec![
+            rcgen::KeyUsagePurpose::KeyCertSign,
+            rcgen::KeyUsagePurpose::CrlSign,
+        ];
         ca_params
             .distinguished_name
             .push(rcgen::DnType::CommonName, "Puddle lab origin root");
@@ -74,10 +89,16 @@ impl HttpsOrigin {
         let port = listener.local_addr().unwrap().port();
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         tokio::spawn(async move {
+            let mut connections = tokio::task::JoinSet::new();
+            // flake-ok: an accept loop that serves until aborted, not a wait for a condition
             loop {
-                let (conn, _) = listener.accept().await.unwrap();
+                let Ok((conn, _)) = listener.accept().await else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                };
+                while connections.try_join_next().is_some() {}
                 let acceptor = acceptor.clone();
-                tokio::spawn(async move {
+                connections.spawn(async move {
                     let Ok(tls) = acceptor.accept(conn).await else {
                         return;
                     };

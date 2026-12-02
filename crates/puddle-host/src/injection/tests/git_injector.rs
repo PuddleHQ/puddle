@@ -51,7 +51,7 @@ async fn each_start_gets_an_injector_made_for_its_workspace_and_it_stays_across_
     // A change to a running workspace keeps its injector (it may hold state of its own).
     let before = format!("{:?}", terminations.termination(&a).unwrap());
     attach(&store, &a, "ada", "github.com");
-    assert!(injection.resync(&a).unwrap().is_some());
+    assert!(injection.resync(&a).await.unwrap().is_some());
     assert_eq!(made.lock().unwrap().len(), 2);
     assert!(format!("{:?}", terminations.termination(&a).unwrap()).contains("NoInjection"));
     assert!(before.contains("NoInjection"));

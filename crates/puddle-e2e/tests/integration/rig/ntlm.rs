@@ -60,7 +60,7 @@ impl HandBuiltNtlm {
 
     fn authenticate(&self) -> Vec<u8> {
         let (domain, user, host) = (utf16(self.domain), utf16(self.user), utf16("LABHOST"));
-        let nt = vec![7_u8; 220]; // NTLMv2-sized: the proxy reports "ntlmv2" past 200 bytes
+        let nt = vec![7_u8; 220]; // long enough that the proxy reports `long_response` (a Type 3 over 200 bytes)
         let mut offset = 64;
         let mut msg = b"NTLMSSP\0".to_vec();
         msg.extend_from_slice(&3_u32.to_le_bytes());

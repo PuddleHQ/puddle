@@ -4,6 +4,7 @@ import {
   expect,
   test as base,
   type APIRequestContext,
+  type APIResponse,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -60,6 +61,39 @@ export async function cpuLimits(
       };
     }
   ).effective_limits;
+}
+
+/**
+ * Saves global settings through the API as a client does: reads the current ones, lays `patch`
+ * (one section, e.g. `{ ui: { density } }`) over them and sends them back with the `revision`
+ * they were read at. Returns the response, so a test can also check a refusal.
+ */
+export async function saveGlobalSettings(
+  request: APIRequestContext,
+  token: string,
+  patch: Record<string, Record<string, unknown>>,
+): Promise<APIResponse> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const read = await request.get("/api/settings", { headers });
+  expect(read.ok()).toBe(true);
+  const view = (await read.json()) as Record<
+    string,
+    Record<string, unknown>
+  > & {
+    revision: string;
+  };
+  const section = (key: string) => ({ ...view[key], ...patch[key] });
+  return request.put("/api/settings", {
+    headers,
+    data: {
+      workspace_defaults: section("workspace_defaults"),
+      vscode_server: section("vscode_server"),
+      ui: section("ui"),
+      tools: section("tools"),
+      limits: section("limits"),
+      revision: view.revision,
+    },
+  });
 }
 
 /** What the desktop shell's init script does: hand the page `token` before the app starts. */

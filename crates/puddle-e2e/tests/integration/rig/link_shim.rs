@@ -332,6 +332,7 @@ async fn carry(
                     // and then an error, never an end of file.
                     let keep = usize::try_from(after.saturating_sub(sent)).unwrap_or(0).min(n);
                     let _ = client.write_all(down.get(..keep).unwrap_or_default()).await;
+                    counters.bytes_down.fetch_add(keep as u64, Ordering::SeqCst);
                     let _ = client.flush().await;
                     let _ = client.set_zero_linger();
                     let _ = server.set_zero_linger();

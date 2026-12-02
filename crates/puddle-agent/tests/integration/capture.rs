@@ -519,10 +519,12 @@ async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
 
     // A DNS server inside the guest (dnsmasq or CoreDNS in a container, on the bridge) answers
     // its own queries: a one-record UDP server stands in for it.
+    // flake-ok: the rule under test is about port 53, and the namespace is private to this test
+    const DNS_PORT: &str = "53";
     let server = r#"
-import socket, struct
+import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.bind(("172.17.0.1", 53))  # flake-ok: the namespace is private to this test and the rule under test is about port 53
+s.bind(("172.17.0.1", int(sys.argv[1])))
 while True:
     q, a = s.recvfrom(512)
     end = q.index(b"\0", 12) + 5
@@ -531,7 +533,7 @@ while True:
     s.sendto(r, a)
 "#;
     let mut child = Command::new("python3")
-        .args(["-c", server])
+        .args(["-c", server, DNS_PORT])
         .kill_on_drop(true)
         .spawn()
         .unwrap();

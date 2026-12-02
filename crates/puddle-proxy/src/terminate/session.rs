@@ -14,7 +14,7 @@ use puddle_types::{
     PassThroughCode, ReasonCode, WorkspaceId,
 };
 use puddle_upstream::{TlsClient, TlsConnectError};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::body::{Abort, BodyReader, ChannelBody, pump};
 use super::exchange::AnswerBody;
@@ -33,6 +33,7 @@ use super::{Mode, Termination, h2, response, ws};
 
 mod shared;
 use crate::http::{self, HeadError};
+use crate::lookahead::{Lookahead, ReadAhead};
 use crate::opened::Opened;
 use crate::proxy::{Proxy, ProxyConfig, Refusal, refuse};
 use crate::request_target::Target;
@@ -330,7 +331,7 @@ where
             let (read, write) = tokio::io::split(tls);
             let mut conn = Conn {
                 cx: &cx,
-                reader: BufReader::new(read),
+                reader: Lookahead::new(read),
                 writer: write,
                 upstream,
                 deferred,
@@ -542,7 +543,7 @@ enum Flow {
 
 struct Conn<'a, R, W> {
     cx: &'a Context,
-    reader: BufReader<R>,
+    reader: Lookahead<R>,
     writer: W,
     upstream: Option<H1Conn>,
     /// Why the real server could not be used at the handshake; answered by the first request.
@@ -951,7 +952,7 @@ impl From<Refusal> for Stop {
 /// The guest's HTTP/1.1 connection, as the pipeline reads a request body from it.
 struct H1Wire<'a, R, W> {
     cx: &'a Context,
-    reader: &'a mut BufReader<R>,
+    reader: &'a mut Lookahead<R>,
     writer: &'a mut W,
     parsed: &'a Parsed,
 }
@@ -1044,13 +1045,12 @@ fn upstream_request(
 /// Polls the guest's read side for as long as it is dropped. A yamux stream only learns that
 /// the peer opened its window again by being read, so a writer that is stuck on a full window
 /// while nobody reads (the guest is waiting for the response) never wakes: a download of more
-/// than one window would stall. Anything the guest does send stays buffered for the next request.
-pub(crate) async fn keep_reading<R: tokio::io::AsyncBufRead + Unpin>(
-    reader: &mut R,
-) -> std::convert::Infallible {
-    // An empty read is the guest closing its side: the response may still go out.
-    let _ = reader.fill_buf().await;
-    std::future::pending().await
+/// than one window would stall. Anything the guest sends meanwhile is read into a bounded buffer
+/// and stays in order for the next request.
+pub(crate) async fn keep_reading<R: ReadAhead>(reader: &mut R) -> std::convert::Infallible {
+    loop {
+        std::future::poll_fn(|cx| reader.poll_ahead(cx)).await;
+    }
 }
 
 /// Sends `request` while pumping the guest's body into it. `None` as the first answer: the

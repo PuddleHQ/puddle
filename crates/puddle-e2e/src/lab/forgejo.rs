@@ -572,19 +572,21 @@ impl Forgejo {
         .to_owned();
         let root_pem = root_dir.join("root.pem");
         let log = root_dir.join("forgejo.log");
-        let mut child = Command::new(bin)
-            .arg("--config")
-            .arg(root_dir.join("app.ini"))
-            .arg("--work-path")
-            .arg(root_dir)
-            .arg("web")
-            .env("HOME", root_dir.join("home"))
-            .env("USERPROFILE", root_dir.join("home"))
-            .stdin(Stdio::null())
-            .stdout(fs::File::create(&log).unwrap())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut child = super::track(
+            Command::new(bin)
+                .arg("--config")
+                .arg(root_dir.join("app.ini"))
+                .arg("--work-path")
+                .arg(root_dir)
+                .arg("web")
+                .env("HOME", root_dir.join("home"))
+                .env("USERPROFILE", root_dir.join("home"))
+                .stdin(Stdio::null())
+                .stdout(fs::File::create(&log).unwrap())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         let ports = Ports {
             http: http_port,
             ssh: ssh_port,

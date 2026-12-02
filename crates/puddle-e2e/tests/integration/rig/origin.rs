@@ -27,7 +27,7 @@ pub(crate) async fn echo_server() -> SocketAddr {
         // flake-ok: an accept loop that serves until aborted, not a wait for a condition
         loop {
             let Ok((mut conn, _)) = echo.accept().await else {
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
             while connections.try_join_next().is_some() {}
@@ -93,7 +93,7 @@ impl HttpsOrigin {
             // flake-ok: an accept loop that serves until aborted, not a wait for a condition
             loop {
                 let Ok((conn, _)) = listener.accept().await else {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 };
                 while connections.try_join_next().is_some() {}

@@ -59,4 +59,30 @@ describe("Allow all on the workspace page", () => {
       expect(pending.rows.map((r) => r.request.id)).toEqual([9]),
     );
   });
+
+  it("does not count a request answered elsewhere while the dialog is open", async () => {
+    inbox.add(
+      request(1, { host: "a.example.com", first_seen: 3_000 }),
+      "example.com",
+    );
+    inbox.add(
+      request(2, { host: "b.example.com", first_seen: 2_000 }),
+      "example.com",
+    );
+    inbox.add(
+      request(3, { host: "c.example.com", first_seen: 1_000 }),
+      "example.com",
+    );
+    stop = pending.start();
+    render(WaitingRequests, {
+      props: { workspace: "demo", name: "Demo" },
+    } as never);
+    await screen.findByRole("button", { name: "Allow all" });
+    await fireEvent.click(screen.getByRole("button", { name: "Allow all" }));
+    expect(await screen.findByText("Allow all 3 requests?")).toBeTruthy();
+
+    source.emit({ type: "pending_closed", id: 2, state: "denied", rule_id: 9 });
+
+    expect(await screen.findByText("Allow all 2 requests?")).toBeTruthy();
+  });
 });

@@ -49,6 +49,12 @@
       ),
   );
 
+  // The dialog's count: the requests it opened on that are still waiting. One answered elsewhere
+  // while it is open is neither decided nor counted.
+  const bulkWaiting = $derived(
+    bulkIds.filter((id) => rows.some((r) => r.request.id === id)).length,
+  );
+
   function ask(effect: Effect) {
     bulk = effect;
     bulkIds = rows.map((r) => r.request.id);
@@ -136,7 +142,7 @@
 <DecisionFlow bind:this={flow} heading={() => heading} />
 <ConfirmDialog
   bind:open={bulkOpen}
-  title="{bulk === 'deny' ? 'Deny' : 'Allow'} all {bulkIds.length} requests?"
+  title="{bulk === 'deny' ? 'Deny' : 'Allow'} all {bulkWaiting} requests?"
   summary="Each request of {name} gets its own rule: this workspace, that exact host, permanently."
   detail="You can take each one back on the Rules page."
   confirmLabel={bulk === "deny" ? "Deny all" : "Allow all"}

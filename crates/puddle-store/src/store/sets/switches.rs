@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::index::{load_hidden, load_index, parse_rule_set};
 use super::user_sets::require_user_set;
-use crate::audit::{AuditRecord, RuleSwitchKind, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleSwitchKind};
 use crate::catalogue::{self};
 use crate::engine::RuleIndex;
 use crate::error::StoreError;
@@ -135,7 +135,7 @@ impl Store {
                 set_id: key,
                 workspace_id: name.map(str::to_owned),
                 enabled,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             let index = load_index(tx)?;
@@ -221,7 +221,7 @@ impl Store {
                     pattern,
                     workspace_id: None,
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 user,
             )?;

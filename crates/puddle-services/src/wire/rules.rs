@@ -289,7 +289,7 @@ impl From<RuleScope> for store::Scope {
 pub enum PatternKind {
     /// The identical host.
     Exact,
-    /// Every name below the host, never the host itself (`.example.com`).
+    /// Every name below the host, never the host itself (`*.example.com`).
     Suffix,
 }
 
@@ -300,7 +300,7 @@ pub struct Rule {
     pub id: i64,
     /// Global or one workspace.
     pub scope: RuleScope,
-    /// `example.com` (exact) or `.example.com` (suffix).
+    /// `example.com` (exact) or `*.example.com` (suffix).
     pub pattern: String,
     /// Exact or suffix.
     pub pattern_kind: PatternKind,
@@ -349,7 +349,7 @@ impl Rule {
                 puddle_types::PatternKind::Exact => PatternKind::Exact,
                 puddle_types::PatternKind::Suffix => PatternKind::Suffix,
             },
-            pattern: pattern.to_string(),
+            pattern: wire_pattern(&pattern.to_string()),
             effect: effect.into(),
             expires_at,
             created_at,
@@ -392,7 +392,7 @@ pub struct DecisionRequest {
     /// for the request's workspace.
     #[serde(default)]
     pub rule_set: Option<i64>,
-    /// A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every
+    /// A suffix of the host (`example.com` or `*.example.com`) to cover every
     /// name under it; left out or `null` means the exact host. A public suffix is refused.
     #[serde(default)]
     pub suffix: Option<String>,
@@ -490,7 +490,7 @@ pub struct UndoOutcome {
 pub struct NewRuleRequest {
     /// Global or one workspace.
     pub scope: RuleScope,
-    /// `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+    /// `example.com` (exact), or `*.example.com` (suffix; a public suffix is
     /// refused).
     pub pattern: String,
     /// Allow or deny.
@@ -551,7 +551,7 @@ impl NewRuleRequest {
 pub struct UpdateRuleRequest {
     /// Global, one workspace, or a rule set of yours.
     pub scope: RuleScope,
-    /// `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+    /// `example.com` (exact), or `*.example.com` (suffix; a public suffix is
     /// refused).
     pub pattern: String,
     /// Allow or deny.
@@ -592,20 +592,32 @@ impl UpdateRuleRequest {
     }
 }
 
+/// A pattern as the contract spells it: a suffix is `*.example.com`, never the store's
+/// `.example.com`, so every endpoint, the audit and the request rules share one spelling.
+pub(super) fn wire_pattern(stored: &str) -> String {
+    match stored.strip_prefix('.') {
+        Some(rest) => format!("*.{rest}"),
+        None => stored.to_owned(),
+    }
+}
+
 /// Normalises what a person typed as a rule pattern or suffix, with the proxy's own normaliser, so
 /// a rule matches exactly what the proxy will look up. Returns whether it was written as a suffix
-/// (`.example.com` or `*.example.com`) and the normalised host: lower case, Unicode to punycode,
+/// (`*.example.com`) and the normalised host: lower case, Unicode to punycode,
 /// one trailing dot dropped, IPv6 in its canonical form. Surrounding whitespace is ignored.
 ///
 /// URLs, ports and anything else that is not a host are refused with a message that starts with
 /// `field`, so a client can show it next to that field.
 pub(super) fn normalise_pattern(field: &str, input: &str) -> Result<(bool, String), ApiError> {
     let text = input.trim();
-    let (suffix, rest) = match text.strip_prefix("*.").or_else(|| text.strip_prefix('.')) {
+    let (suffix, rest) = match text.strip_prefix("*.") {
         Some(rest) => (true, rest),
         None => (false, text),
     };
     let refuse = |reason: &str| Err(ApiError::invalid(format!("{field}: {reason}")));
+    if rest.starts_with('.') {
+        return refuse("write a suffix as `*.example.com`");
+    }
     if rest.contains('/') || rest.contains('@') || rest.contains('?') || rest.contains('#') {
         return refuse("give a host name, not a URL");
     }

@@ -388,7 +388,7 @@ impl Registry {
     /// Makes a terminal and its ticket (64 hex characters).
     ///
     /// # Errors
-    /// An invalid-request [`crate::ApiError`] (422) when a value is not valid.
+    /// A [`Limit`] when the machine, the user or the workspace already has its most terminals.
     pub fn create(
         &self,
         workspace: &OwnedWorkspace,

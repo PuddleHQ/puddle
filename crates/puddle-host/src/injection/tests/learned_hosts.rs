@@ -172,7 +172,7 @@ async fn the_history_of_a_refused_host_outlives_the_workspace_run_but_the_pass_t
         .learned()
         .learn(&Host::parse_normalised("pinned.example").unwrap());
     assert!(service.list(&handle(&ws))[0].passed_through);
-    injection.end(&ws);
+    injection.end(&ws).await;
     let kept = service.list(&handle(&ws));
     assert_eq!(kept.len(), 1);
     assert_eq!(
@@ -219,7 +219,7 @@ async fn the_learned_limits_reach_a_running_workspace_without_forgetting_what_it
             cap: 2,
         })
         .unwrap();
-    injection.resync(&ws).unwrap();
+    injection.resync(&ws).await.unwrap();
     assert_eq!(
         (learned.ttl(), learned.cap()),
         (Duration::from_secs(600), 2)

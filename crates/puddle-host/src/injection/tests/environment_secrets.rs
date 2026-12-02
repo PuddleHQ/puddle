@@ -104,7 +104,7 @@ async fn a_global_secret_changes_what_every_running_workspace_decrypts_and_a_git
 
     // An identity attached later keeps the secret's host in the set.
     attach(&store, &a, "ada", "gitlab.com");
-    injection.resync(&a).unwrap();
+    injection.resync(&a).await.unwrap();
     assert!(decrypts(&terminations, &a, "gitlab.com"));
     assert!(decrypts(&terminations, &a, "g.example.org"));
     assert_eq!(stand_ins(&terminations, &a), ["stand-in:secret:G"]);

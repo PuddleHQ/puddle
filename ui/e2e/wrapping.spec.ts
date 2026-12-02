@@ -5,33 +5,9 @@
 // share one line, and a button's or header's text must sit on one line.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { staysEmpty } from "./support";
+import { contentShown, routesFor, staysEmpty } from "./support";
 
-const ROUTES = [
-  "/workspaces",
-  "/workspaces/web-shop",
-  "/workspaces/web-shop/settings",
-  "/workspaces/web-shop/network",
-  "/workspaces/web-shop/settings/ports",
-  "/workspaces/web-shop/git",
-  "/workspaces/web-shop/settings/environment",
-  "/inbox",
-  "/rules",
-  "/activity",
-  "/identities",
-  "/settings/appearance",
-  "/settings/editor",
-  "/settings/credentials",
-  "/settings/environment",
-  "/settings/editor-server",
-  "/settings/git",
-  "/settings/network",
-  "/settings/notifications",
-  "/settings/this-computer",
-  "/settings/workspaces",
-  "/settings/network-health",
-  "/settings/app-errors",
-] as const;
+const ROUTES = routesFor("wrapping");
 
 const SIZES = [
   { name: "1280 px wide", width: 1280, fontSize: "100%" },
@@ -126,6 +102,7 @@ for (const size of SIZES) {
         await backend.signIn(page);
         await page.goto(route);
         await expect(page.locator("h1").first()).toBeVisible();
+        await contentShown(page, route);
         await page.evaluate((value) => {
           document.documentElement.style.fontSize = value;
         }, size.fontSize);

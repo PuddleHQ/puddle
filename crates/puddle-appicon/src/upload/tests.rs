@@ -142,7 +142,7 @@ fn a_sixteen_bit_image_that_would_take_too_much_memory_is_refused_before_decodin
     let mut out = Cursor::new(Vec::new());
     image::write_buffer_with_format(
         &mut out,
-        image::DynamicImage::ImageRgba16(image).as_bytes(),
+        DynamicImage::ImageRgba16(image).as_bytes(),
         4096,
         4096,
         ExtendedColorType::Rgba16,

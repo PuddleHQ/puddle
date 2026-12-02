@@ -872,12 +872,8 @@ async fn key_bindings_at_the_documented_limit_are_saved() {
     let limit = puddle_settings::Keybindings::MAX_BYTES;
     let entry = r#"[{"key":"a","command":"b"}]"#;
     let at_limit = format!("{entry}{}", " ".repeat(limit - entry.len()));
-    let put = |text: String| {
-        json!({"workspace_defaults": {"editor": {"keybindings": text}}})
-    };
-    let reply = api
-        .send("PUT", "/api/settings", Some(&put(at_limit)))
-        .await;
+    let put = |text: String| json!({"workspace_defaults": {"editor": {"keybindings": text}}});
+    let reply = api.send("PUT", "/api/settings", Some(&put(at_limit))).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let over = format!("{entry}{}", " ".repeat(limit - entry.len() + 1));
     let reply = api.send("PUT", "/api/settings", Some(&put(over))).await;

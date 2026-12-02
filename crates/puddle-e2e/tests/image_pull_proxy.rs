@@ -157,7 +157,7 @@ fn token_spellings(proxy_url: &str, token: &str) -> Vec<String> {
         .strip_prefix("http://")
         .and_then(|rest| rest.split_once('@'))
         .map(|(userinfo, _)| userinfo)
-        .expect("the proxy URL carries user:token as its userinfo");
+        .unwrap();
     assert!(
         userinfo.ends_with(token),
         "{userinfo} does not end in the token"

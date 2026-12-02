@@ -6,8 +6,9 @@
 //! when the SDK's crates resolve to more than one source (a half-done bump).
 //!
 //! It also reads `ci/msb-runtime.sha256` and embeds the SHA-256 of the msb binary and the firmware
-//! library of that version for the target (empty where the list has none), which the runtime
-//! check compares the installed files against at start-up.
+//! library of that version for the target (empty only for a target the list doesn't cover; the
+//! build fails when a covered target lacks a pin), which the runtime check compares the
+//! installed files against at start-up.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,10 @@ use std::process::ExitCode;
 
 #[path = "build/built_for.rs"]
 mod built_for;
+#[expect(
+    dead_code,
+    reason = "`Lines::Optional` is for the release-pin check in xtask, which shares this file"
+)]
 #[path = "build/digests.rs"]
 mod digests;
 #[path = "build/pin_list.rs"]
@@ -72,6 +77,7 @@ fn embed_digests(manifest_dir: &str, version: &str) -> Result<(), Box<dyn std::e
         version,
         &target("CARGO_CFG_TARGET_OS"),
         &target("CARGO_CFG_TARGET_ARCH"),
+        digests::Lines::Required,
     )?;
     for (name, value) in [
         ("PUDDLE_MSB_SHA256", expected.msb),

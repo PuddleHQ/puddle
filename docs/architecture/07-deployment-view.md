@@ -112,9 +112,14 @@ The install folder's `runtime/` holds everything the VMs need, pinned at build t
 | code-server release                | The open-source browser editor server                          | Linked or copied to the guest share, mounted read-only at `/puddle/code-server`  |
 | Licences and third-party notices   | What the bundled programs require                              | Stay in the install folder                                                       |
 
-At every start Puddle checks that `msb` is exactly the version it was built for and that its SHA-256
-matches the pinned value in `ci/msb-runtime.sha256` (`crates/puddle-runtime`); the user's own `MSB_*`
-environment variables are ignored, so a different runtime on the machine cannot be picked up. The
+At every start Puddle checks that `msb` is exactly the version it was built for and that the SHA-256
+of `msb` and of the firmware library (on Linux, the copy msb loads) match the pinned values in
+`ci/msb-runtime.sha256` (`crates/puddle-runtime`); a missing firmware file is refused, and a build
+without those pins fails. The user's own `MSB_*` environment variables are ignored, so a different
+runtime on the machine cannot be picked up. The check protects against a wrong or corrupted install
+and against a runtime swapped before Puddle starts. It runs once at start, so it does not stop code
+that replaces the files afterwards, nor one that can already write the install folder, and the guest
+agent is pinned in the same list but not hashed at start. The
 guest is `x86_64`; an `aarch64` guest is named in the code but not built.
 
 The boot files (`boot.sh`, `agent-supervise.sh`) and the agent are mounted into every VM under

@@ -187,11 +187,23 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     }
 }
 
-/// Nearest-rank p95.
+/// The 95th percentile, interpolated between the two nearest ranks: with the sampler's 12 samples
+/// an hour one slow call is not the p95 (a nearest rank would make it the maximum).
 fn p95(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
-    let rank = (v.len() * 95).div_ceil(100).max(1);
-    v.get(rank - 1).copied()
+    let last = v.len().checked_sub(1)?;
+    #[expect(clippy::cast_precision_loss, reason = "sample counts are tiny")]
+    let pos = last as f64 * 0.95;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "pos is in 0..=last"
+    )]
+    let lo = pos.floor() as usize;
+    let hi = (lo + 1).min(last);
+    let (a, b) = (*v.get(lo)?, *v.get(hi)?);
+    #[expect(clippy::cast_precision_loss, reason = "sample counts are tiny")]
+    Some(a + (b - a) * (pos - lo as f64))
 }
 
 fn mean(v: &[f64]) -> Option<f64> {
@@ -200,7 +212,7 @@ fn mean(v: &[f64]) -> Option<f64> {
 }
 
 /// Samples needed in a comparison window before a level counts as measured.
-const MIN_WINDOW_SAMPLES: usize = 3;
+const MIN_WINDOW_SAMPLES: usize = 2;
 /// The level in `from..from + window`: the median of the samples there.
 fn level(points: &[(u64, f64)], from: u64, window: u64) -> Option<f64> {
     let v = values_in(points, from, from + window);
@@ -401,7 +413,7 @@ fn w4_failures(series: &Series, sched: Schedule, out: &mut Vec<Finding>) {
         }
         from += sched.hour;
     }
-    let night: Vec<f64> = values_in(pts, end, u64::MAX);
+    let night: Vec<f64> = values_in(pts, end, sched.night_end());
     if let Some(&worst) = night.iter().max_by(|a, b| a.total_cmp(b))
         && worst > 0.0
     {
@@ -546,6 +558,17 @@ fn coverage(series: &Series, sched: Schedule, out: &mut Vec<Finding>) {
     if inside * 2 < expected {
         major(format!(
             "{inside} sample times in the run, at least {} expected at one every {pace} s",
+            expected / 2
+        ));
+    }
+    let answered = series
+        .points("api.health.ms")
+        .iter()
+        .filter(|&&(t, _)| (sched.start..=sched.night_end()).contains(&t))
+        .count() as u64;
+    if answered * 2 < expected {
+        major(format!(
+            "the API answered {answered} health calls in the run, at least {} expected at one every {pace} s: it never answered, or stopped",
             expected / 2
         ));
     }

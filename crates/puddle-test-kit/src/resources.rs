@@ -141,6 +141,21 @@ fn free_port_from(first: u16, span: u16, start: u32, call: u32) -> Option<u16> {
 /// The claims this process holds, for as long as it lives.
 static CLAIMS: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::new());
 
+/// The user id this process runs as, read from the owner of a file it just made (no libc call needed).
+#[cfg(unix)]
+fn my_uid() -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    static UID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *UID.get_or_init(|| {
+        let probe = tempfile::NamedTempFile::new().expect("make a probe file to read the user id");
+        probe
+            .as_file()
+            .metadata()
+            .expect("read the probe file owner")
+            .uid()
+    })
+}
+
 /// The folder every test process on this computer claims ports in, whatever its `TMPDIR`.
 ///
 /// Test lanes run side by side on one machine with a `TMPDIR` each (so one lane's test data cannot
@@ -150,8 +165,10 @@ static CLAIMS: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec:
 fn claim_dir() -> std::path::PathBuf {
     #[cfg(unix)]
     {
+        // The folder is per user (another user cannot plant a symlink in it) and the same for every lane of that user.
+        let uid = my_uid();
         // flake-ok: Unix-only branch; a fixed folder is the point, since a per-lane temp dir hid the claims.
-        std::path::PathBuf::from("/tmp/puddle-test-ports")
+        std::path::PathBuf::from(format!("/tmp/puddle-test-ports-{uid}"))
     }
     #[cfg(not(unix))]
     {
@@ -174,18 +191,28 @@ fn claim(port: u16) -> Option<std::fs::File> {
     use std::fs::File;
     let dir = claim_dir();
     std::fs::create_dir_all(&dir).expect("make the folder test processes claim ports in");
-    // Another user's tests may share the folder: let them in (best effort, the owner's umask may
-    // have narrowed it), and skip a port whose file this user cannot open.
+    // The folder is this user's alone; a folder someone else made under the name is refused.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777));
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let meta = std::fs::symlink_metadata(&dir).expect("read the port claim folder");
+        assert!(
+            meta.is_dir() && meta.uid() == my_uid(),
+            "{} is not this user's folder",
+            dir.display()
+        );
+    }
+    let path = dir.join(port.to_string());
+    #[cfg(unix)]
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
     }
     let file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(port.to_string()))
+        .open(path)
         .ok()?;
     file.try_lock().is_ok().then_some(file)
 }

@@ -364,3 +364,6 @@ pub(crate) async fn answer(
         })?;
     Ok(scan_answer(stand_ins, scrubbed, head_only, unknown))
 }
+
+#[cfg(test)]
+mod tests;

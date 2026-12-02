@@ -69,6 +69,100 @@ fn only_server_side_tls_failures_are_passed_through() {
     assert_eq!(tls_pass_through(&E::InvalidName("x".into())), None);
 }
 
+mod pool {
+    //! [`H1Pool`] on duplex streams: no socket is opened, so a checkout that finds nothing idle
+    //! stops at the workspace's connection limit.
+    use tokio::io::DuplexStream;
+
+    use super::*;
+    use crate::terminate::test_context::context;
+
+    const WAIT: Duration = Duration::from_millis(200);
+
+    /// A pool whose first connection talks to a server that stays up for as long as the
+    /// returned stream does.
+    async fn pool(cx: &Context) -> (H1Pool, DuplexStream) {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let ended = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let conn = h1(TokioIo::new(client), &ended).await.unwrap();
+        (H1Pool::new(conn, Arc::clone(&cx.connections)), server)
+    }
+
+    async fn checkout(pool: &H1Pool, cx: &Context) -> Result<Lease, Refusal> {
+        pool.checkout(cx, WAIT).await
+    }
+
+    #[tokio::test]
+    async fn the_first_connection_is_leased_and_comes_back_when_the_exchange_ended() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        let mut lease = checkout(&pool, &cx)
+            .await
+            .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status));
+        assert!(lease.sender().is_some());
+        lease.mark_reusable();
+        drop(lease);
+        assert!(
+            checkout(&pool, &cx).await.is_ok(),
+            "a reusable connection is leased again without a new socket (the limit is 0)"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_connection_whose_exchange_did_not_end_cleanly_is_not_reused() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        drop(
+            checkout(&pool, &cx)
+                .await
+                .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status)),
+        );
+        let refusal = checkout(&pool, &cx).await.err().expect("nothing is idle");
+        assert_eq!(refusal.status, "503 Service Unavailable");
+        assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_the_server_closed_is_not_leased() {
+        let cx = context(0);
+        let (pool, server) = pool(&cx).await;
+        drop(server);
+        let refusal = checkout(&pool, &cx)
+            .await
+            .err()
+            .expect("the connection is closed");
+        assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
+    }
+
+    #[tokio::test]
+    async fn no_more_than_the_pool_size_are_in_use_and_the_rest_wait_then_get_busy() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        let held = Arc::clone(&pool.inner.permits)
+            .acquire_many_owned(u32::try_from(MAX_POOLED).unwrap())
+            .await
+            .unwrap();
+        let refusal = checkout(&pool, &cx).await.err().expect("all are in use");
+        assert_eq!(refusal.status, "503 Service Unavailable");
+        assert_eq!(refusal.message, "all 8 connections to bound.test are busy");
+        drop(held);
+        assert!(checkout(&pool, &cx).await.is_ok(), "a place came back");
+    }
+
+    #[tokio::test]
+    async fn a_new_socket_needs_a_place_in_the_workspace_limit() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        let first = checkout(&pool, &cx)
+            .await
+            .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status));
+        let refusal = checkout(&pool, &cx).await.err().expect("the limit is 0");
+        assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
+        assert_eq!(cx.connections.available_permits(), 0);
+        drop(first);
+    }
+}
+
 fn settings_frame(settings: &[(u16, u32)]) -> Vec<u8> {
     let mut frame = vec![
         0,

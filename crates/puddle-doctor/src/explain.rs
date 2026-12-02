@@ -398,7 +398,7 @@ fn ssh_azure_and_store(os: Os, finding: Finding) -> (&'static str, &'static str)
             "If you use Azure DevOps, install the Azure CLI and run `az login`.",
         ),
         F::AzCliUnreadable => (
-            "Signing in to Azure DevOps through `az` may fail: `az --version` did not work.",
+            "Signing in to Azure DevOps through `az` may fail: `az version` did not work.",
             "If you use Azure DevOps, reinstall the Azure CLI.",
         ),
         F::CredentialStoreMissing => (

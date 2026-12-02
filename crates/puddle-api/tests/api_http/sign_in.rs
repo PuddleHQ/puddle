@@ -397,6 +397,68 @@ async fn setup_works_once() {
     site.running.shutdown().await;
 }
 
+/// A device name is checked before the owner is made: a refused one leaves setup open.
+#[tokio::test]
+async fn a_bad_device_name_on_setup_makes_no_owner() {
+    let site = site().await;
+    for device_name in ["", "   ", "x".repeat(65).as_str(), "bell\u{7}"] {
+        let reply = site
+            .send(
+                "POST",
+                "/api/auth/setup",
+                &Req::page(),
+                Some(&json!({"name": "Tijs", "password": password(), "device_name": device_name})),
+            )
+            .await;
+        assert_eq!(reply.status, 422, "{device_name:?}: {reply:?}");
+        assert!(reply.header("set-cookie").is_none());
+    }
+    let status = site
+        .send("GET", "/api/auth/status", &Req::default(), None)
+        .await;
+    assert_eq!(status.json()["setup_open"], true, "no owner was made");
+    assert_eq!(site.setup().await.status, 201, "a retry still works");
+    site.running.shutdown().await;
+}
+
+/// A device name is checked before the invite is used: a refused one leaves the link good.
+#[tokio::test]
+async fn a_bad_device_name_on_an_invite_leaves_the_invite_unused() {
+    let site = site().await;
+    site.setup().await;
+    let invite = site.reset("tijs");
+    let new = pw("brand new long password");
+    let body = |device_name: &str| json!({"secret": invite.secret.as_str(), "password": new, "device_name": device_name});
+    let refused = site
+        .send("POST", "/api/auth/invite", &Req::page(), Some(&body("")))
+        .await;
+    assert_eq!(refused.status, 422, "{refused:?}");
+    assert!(refused.header("set-cookie").is_none());
+    let used = site
+        .send(
+            "POST",
+            "/api/auth/invite",
+            &Req::page(),
+            Some(&body("laptop")),
+        )
+        .await;
+    assert_eq!(used.status, 200, "{used:?}");
+    site.running.shutdown().await;
+}
+
+/// A name that is not a user name is refused with the wrong-credentials answer.
+#[tokio::test]
+async fn an_over_long_sign_in_name_is_refused_like_a_wrong_name() {
+    let site = site().await;
+    site.setup().await;
+    let long = "a".repeat(5000);
+    let reply = site.sign_in(&long, password()).await;
+    let wrong = site.sign_in("nobody", password()).await;
+    assert_eq!(reply.status, 401, "{reply:?}");
+    assert_eq!(reply.body, wrong.body);
+    site.running.shutdown().await;
+}
+
 /// Every route that sets or reads the cookie is a `POST` that must come from the page itself.
 #[tokio::test]
 async fn the_cookie_routes_refuse_requests_that_are_not_from_the_sites_own_page() {

@@ -113,6 +113,14 @@ fn owner_only() -> ApiError {
     )
 }
 
+/// Refuses a device name the store would refuse, so the check can run before an irreversible step.
+fn check_device_name(device_name: Option<&str>) -> Result<(), ApiError> {
+    if let Some(name) = device_name {
+        puddle_store::device_name(name)?;
+    }
+    Ok(())
+}
+
 fn weak(err: PasswordError) -> ApiError {
     match err {
         PasswordError::Weak(why) => ApiError::invalid(why),
@@ -245,6 +253,8 @@ impl SignIn {
             if this.secrets.setup_done()? {
                 return Err(StoreError::SetupDone.into());
             }
+            // Everything that can refuse comes before the owner is made.
+            check_device_name(device_name.as_deref())?;
             let hash = password::hash(&password).map_err(weak)?;
             let checked = this.secrets.create_owner(&name, &hash)?;
             tracing::info!("the owner account was made");
@@ -330,6 +340,8 @@ impl SignIn {
             if !this.may_sign_in(holder.role) {
                 return Err(owner_only());
             }
+            // Before the invite is used up, so a refused device name leaves the link good.
+            check_device_name(device_name.as_deref())?;
             let hash = password::hash(&password).map_err(weak)?;
             let (checked, ended) = this
                 .secrets

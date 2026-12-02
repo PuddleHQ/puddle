@@ -243,12 +243,37 @@ pub(crate) async fn refresh(
     match session {
         Ok(grant) => Ok((StatusCode::OK, [NO_STORE], Json(grant)).into_response()),
         Err(err) => {
-            // A dead cookie is dropped, so the page stops sending it.
             let mut response = err.into_response();
-            response
-                .headers_mut()
-                .insert(header::SET_COOKIE, cleared_cookie());
+            // A dead cookie is dropped, so the page stops sending it; a server fault leaves it.
+            if drops_cookie(response.status()) {
+                response
+                    .headers_mut()
+                    .insert(header::SET_COOKIE, cleared_cookie());
+            }
             Ok(response)
+        }
+    }
+}
+
+/// Whether a refused refresh means the cookie is dead (not signed in, or not allowed to).
+fn drops_cookie(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
+#[cfg(test)]
+mod refresh_cookie_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_refusal_of_the_session_drops_the_cookie() {
+        assert!(drops_cookie(StatusCode::UNAUTHORIZED));
+        assert!(drops_cookie(StatusCode::FORBIDDEN));
+        for status in [
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            assert!(!drops_cookie(status), "{status}");
         }
     }
 }

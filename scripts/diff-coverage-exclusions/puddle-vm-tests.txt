@@ -3,5 +3,6 @@
 # path glob here starts with crates/puddle-vm-tests/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
 crates/puddle-vm-tests/src/driver.rs | detail: "node gave no pipes".to_owned(), | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
-crates/puddle-vm-tests/src/driver.rs | let (Some(stdin), Some(stdout)) = (stdin, stdout) else {\nreturn Err(HarnessError::Browser { | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
+crates/puddle-vm-tests/src/driver.rs | kill_group(child.id()); | Only reached in the no-pipes branch next to it: Node::command pipes every stream, so the driver always has them; the branch is there for the type
+crates/puddle-vm-tests/src/driver.rs | let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {\n#[cfg(unix)]\nkill_group(child.id());\nreturn Err(HarnessError::Browser { | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
 crates/puddle-vm-tests/src/driver.rs | return Err(HarnessError::Browser {\ndetail: "node gave no pipes".to_owned(),\n}); | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type

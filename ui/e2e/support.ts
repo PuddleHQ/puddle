@@ -402,9 +402,17 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
  * content its entry in `PAGES` names. `h1` shows before either, so a gate that reads boxes after
  * the heading alone reads the loading text of a page that fetches.
  */
+/** The fixture scenario that has the data the page at `path` shows. */
+export function scenarioFor(path: string): string {
+  return pageAt(path).scenario ?? "lived-in";
+}
+
 export async function contentShown(page: Page, path: string): Promise<void> {
   const main = page.locator("#main");
-  await expect(main.getByText(/^Loading/)).toHaveCount(0);
+  // Only what shows: a closed `<details>` on this-computer keeps a "Loading" line that is not on screen.
+  await expect(main.getByText(/^Loading/).locator("visible=true")).toHaveCount(
+    0,
+  );
   const content = pageAt(path).content?.(main);
   if (content) await expect(content.first()).toBeVisible();
 }

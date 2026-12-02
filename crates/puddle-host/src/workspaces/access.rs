@@ -83,11 +83,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .map(|ssh| ssh.endpoint().path().to_path_buf());
         let guest = entry.and_then(|e| e.guest.as_ref());
         let (Some(endpoint), Some(guest)) = (endpoint.as_ref(), guest) else {
-            let missing = match (endpoint.is_some(), guest.is_some()) {
-                (false, true) => MissingPart::Ssh,
-                (true, false) => MissingPart::Guest,
-                _ => MissingPart::Both,
-            };
+            let missing = MissingPart::of(endpoint.is_some(), guest.is_some());
             return Err(OpError::NoEndpoint(name.clone(), missing));
         };
         let user = guest.session_user;

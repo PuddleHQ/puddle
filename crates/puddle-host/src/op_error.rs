@@ -33,6 +33,18 @@ pub(crate) enum MissingPart {
     Both,
 }
 
+impl MissingPart {
+    /// Which part is missing, from which parts the live entry has; the caller has already found
+    /// that at least one is missing.
+    pub(crate) fn of(has_endpoint: bool, has_guest: bool) -> Self {
+        match (has_endpoint, has_guest) {
+            (false, true) => Self::Ssh,
+            (true, false) => Self::Guest,
+            _ => Self::Both,
+        }
+    }
+}
+
 /// Why a step of a workspace operation failed.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum OpError {
@@ -127,4 +139,16 @@ pub(crate) enum OpError {
     /// The runtime refused or failed.
     #[error(transparent)]
     Runtime(#[from] puddle_compute::ComputeError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MissingPart;
+
+    #[test]
+    fn the_missing_part_is_named_from_the_parts_the_entry_has() {
+        assert_eq!(MissingPart::of(false, true), MissingPart::Ssh);
+        assert_eq!(MissingPart::of(true, false), MissingPart::Guest);
+        assert_eq!(MissingPart::of(false, false), MissingPart::Both);
+    }
 }

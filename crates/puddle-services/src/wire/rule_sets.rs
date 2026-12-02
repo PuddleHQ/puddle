@@ -274,9 +274,11 @@ pub struct RuleSetList {
 #[serde(deny_unknown_fields)]
 pub struct NewRuleSetRequest {
     /// 1 to 64 characters, not used by another set.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
     /// At most 500 characters.
     #[serde(default)]
+    #[schema(max_length = 500)]
     pub description: String,
     /// The colour; left out for the default of the set's number.
     #[serde(default)]
@@ -291,9 +293,11 @@ pub struct NewRuleSetRequest {
 #[serde(deny_unknown_fields)]
 pub struct RuleSetUpdateRequest {
     /// 1 to 64 characters, not used by another set.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
     /// At most 500 characters.
     #[serde(default)]
+    #[schema(max_length = 500)]
     pub description: String,
     /// The new colour; left out keeps the one the set has.
     #[serde(default)]

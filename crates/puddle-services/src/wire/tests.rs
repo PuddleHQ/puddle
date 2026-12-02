@@ -987,8 +987,8 @@ fn a_name_from_another_version_reads_as_the_default() {
         wire["answer_credentials"],
         serde_json::json!(["jwt_with_refresh_token"])
     );
-    assert_eq!(wire["category"], serde_json::Value::Null);
-    assert_eq!(wire["signal"], serde_json::Value::Null);
+    assert_eq!(wire["category"], Value::Null);
+    assert_eq!(wire["signal"], Value::Null);
 }
 
 #[test]

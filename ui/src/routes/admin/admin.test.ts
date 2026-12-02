@@ -247,6 +247,9 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(store.reissue).toHaveBeenCalledWith(2);
     expect(
       await screen.findByRole("dialog", { name: "Invite link for Sam" }),
@@ -257,7 +260,50 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(await screen.findByText("Not now.")).toBeInTheDocument();
+  });
+
+  it("asks before signing an active user out, and never sends a second reissue while one is out", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    store.reissue.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve)),
+    );
+    render(Page);
+    const button = screen.getByRole("button", {
+      name: "Reset password for Sam",
+    });
+    await fireEvent.click(button);
+    expect(store.reissue).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Sign Sam out and end their password?");
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset password" }),
+    );
+    await vi.waitFor(() => expect(button).toBeDisabled());
+    await fireEvent.click(button);
+    expect(store.reissue).toHaveBeenCalledTimes(1);
+    release({ ok: true, invite });
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
+    expect(button).not.toBeDisabled();
+  });
+
+  it("sends a new invite link for an invited user at once, with no confirmation", async () => {
+    store.users = [owner, user({ state: "invited" })];
+    store.reissue.mockResolvedValue({ ok: true, invite });
+    render(Page);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New invite link for Sam" }),
+    );
+    expect(store.reissue).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
   });
 
   it("deletes only after the name is typed", async () => {

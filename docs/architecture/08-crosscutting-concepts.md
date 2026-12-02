@@ -471,9 +471,10 @@ tests, so there is one contract to test ([ADR 0002](../adr/0002-wire-format-and-
 [ADR 0004](../adr/0004-api-contract.md)).
 
 **Wire rules.** JSON over HTTP, no gRPC. Fields are snake_case; unit enums are snake-case strings;
-the event stream is one internally tagged enum (`type`); `#[serde(untagged)]` is banned (it makes
+the event stream is one internally tagged enum (`type`) and other tagged enums use `type`, `kind`,
+`state` or `in`; `#[serde(untagged)]` is banned (it makes
 errors unreadable and the schema ambiguous) and `#[serde(flatten)]` is not used. Timestamps are epoch
-milliseconds in `ts`; opaque ids are strings, row ids may be integers; `null` is always serialised,
+milliseconds in `ts` on events and in `*_ms` fields elsewhere (`created_at_ms`, `at_ms`); opaque ids are strings, row ids may be integers; `null` is always serialised,
 never skipped, so a client sees every field. Every body is a named struct and requests use
 `deny_unknown_fields`, so a typo in a client is an error, not an ignored field. Event-stream changes
 are additive. Wire types live in one module, `crates/puddle-services/src/wire.rs` and `wire/`; the

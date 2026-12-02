@@ -349,10 +349,17 @@ test("the bell marks a sub-tab that is not in view", async ({
   await page.getByRole("tab", { name: "Terminal 1" }).click();
   await expect(screen(page)).toContainText("$");
   await input(page).focus();
+  // The stand-in shell echoes the bell back; whether it lands before or after the switch, only
+  // selecting Terminal 1 clears it, so Terminal 1 carries the mark while Terminal 2 is in view.
   await paste(page, "\u0007");
-  await page.getByRole("tab", { name: "Terminal 2" }).click();
-  await page.getByRole("tab", { name: "Terminal 1" }).click();
-  await expect(page.getByText(/Bell rang\./)).toHaveCount(0);
+  const second = page.getByRole("tab", { name: "Terminal 2" });
+  await second.click();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  const first = page.getByRole("tab", { name: "Terminal 1" });
+  await expect(first).toContainText("Bell rang.");
+  await expect(second).not.toContainText("Bell rang.");
+  await first.click();
+  await expect(first).not.toContainText("Bell rang.");
 });
 
 test("a web address opens in the browser on Ctrl+click; a local one says to forward the port", async ({

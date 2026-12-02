@@ -23,6 +23,7 @@ import {
   openList,
   pendingCount,
   pendingFor,
+  scriptUntilShown,
   toast,
   workspaceList,
 } from "./workspaces-support";
@@ -294,8 +295,8 @@ test.describe("the detail page", () => {
     backend,
   }) => {
     await openDetail(page, backend, "web-shop");
-    await backend.control.script("oom");
     const notice = page.getByRole("alert");
+    await scriptUntilShown(backend, "oom", notice);
     await expect(notice).toContainText("Out of memory");
     await expect(notice).toContainText("node");
     await expect(notice).toContainText("process 4242");
@@ -309,8 +310,9 @@ test.describe("the detail page", () => {
 
   test("the card on the list flags the kill too", async ({ page, backend }) => {
     await openList(page, backend);
-    await backend.control.script("oom");
-    await expect(card(page, "web-shop")).toContainText("Out of memory");
+    const web = card(page, "web-shop");
+    await scriptUntilShown(backend, "oom", web.getByText("Out of memory"));
+    await expect(web).toContainText("Out of memory");
   });
 
   test("reclaim space runs and reports", async ({ page, backend }) => {

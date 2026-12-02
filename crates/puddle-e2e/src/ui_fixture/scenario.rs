@@ -724,7 +724,7 @@ pub struct SettingsSeed {
 
 /// One thing a script (or `POST /control/step`) does. `{"do": "<name>", ...}` in JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "do", rename_all = "snake_case")]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
     /// Puts an event on the SSE stream, as a component of Puddle would. `event` is the wire
     /// form: `{"type": "oom_kill", ...}`. New `Event` variants need no change here.

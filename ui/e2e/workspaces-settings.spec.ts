@@ -24,6 +24,7 @@ import {
   nameLink,
   openDetail,
   openList,
+  scriptUntilShown,
   toast,
 } from "./workspaces-support";
 
@@ -595,8 +596,7 @@ test.describe("accessibility", () => {
       await page.emulateMedia({ colorScheme: scheme });
       const csp = await watchCsp(page);
       await openDetail(page, backend, "web-shop");
-      await backend.control.script("oom");
-      await expect(page.getByRole("alert")).toBeVisible();
+      await scriptUntilShown(backend, "oom", page.getByRole("alert"));
       await expectNoAxeViolations(page, "overview with the notice");
 
       await page.goto("/workspaces/data-tools/settings");
@@ -628,8 +628,7 @@ test.describe("accessibility", () => {
         const csp = await watchCsp(page);
         // The notice is up when the tab opens, as it is in use.
         await openDetail(page, backend, "web-shop");
-        await backend.control.script("oom");
-        await expect(page.getByRole("alert")).toBeVisible();
+        await scriptUntilShown(backend, "oom", page.getByRole("alert"));
         await page.goto(`/workspaces/web-shop/${tab}`);
         await expect(
           page.getByRole("heading", { level: 1, name: "web-shop" }),

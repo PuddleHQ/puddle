@@ -193,6 +193,8 @@ async fn a_credential_store_that_refuses_a_write_at_start_is_one_problem_naming_
     // The store works at the next start: nothing is raised, and the probe left no entry behind.
     rig.secrets.heal();
     let again = rig.start().await;
+    // flake-ok: the store probe runs on a blocking thread and nothing signals its end; a late
+    // probe only makes this absence check pass where a wrong one would be raised.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
         again

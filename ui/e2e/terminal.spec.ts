@@ -521,7 +521,9 @@ test("colour escapes from the shell are drawn in distinct colours, bold and unde
   expect(new Set([...colours, plain]).size).toBe(5);
   expect(red.classes).toContain("xterm-fg-1");
   expect(green.classes).toContain("xterm-bold");
-  expect((await colourOf("underlined")).classes).toContain("xterm-underline");
+  await expect
+    .poll(async () => (await colourOf("underlined")).classes)
+    .toContain("xterm-underline");
 });
 
 test("dragging the mouse selects text that Ctrl+Shift+C copies, and the menu pastes the clipboard", async ({

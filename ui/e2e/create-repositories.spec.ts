@@ -175,12 +175,14 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "shop")).toBeVisible();
-    expect(listed(await workspace(request, backend, "shop"))).toEqual([
-      {
-        url: "https://dev.azure.com/acme/shop/_git/shop-api",
-        directory: "shop-api",
-      },
-    ]);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "shop")))
+      .toEqual([
+        {
+          url: "https://dev.azure.com/acme/shop/_git/shop-api",
+          directory: "shop-api",
+        },
+      ]);
   });
 
   test("a password or token in the address is still refused, and the message names no secret", async ({
@@ -230,9 +232,9 @@ test.describe("the list of repositories", () => {
     await expect(dialog.getByLabel("Name")).toHaveValue("web");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
-    expect(listed(await workspace(request, backend, "web"))).toEqual([
-      { url: "https://github.com/acme/web", directory: "web" },
-    ]);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "web")))
+      .toEqual([{ url: "https://github.com/acme/web", directory: "web" }]);
   });
 
   test("an empty list makes an ordinary workspace, and the card says so", async ({
@@ -252,7 +254,9 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "scratch")).toContainText("No repository");
-    expect(listed(await workspace(request, backend, "scratch"))).toEqual([]);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "scratch")))
+      .toEqual([]);
   });
 
   test("a directory two rows share is flagged before the submit, with a free name, and clears when one changes", async ({
@@ -300,13 +304,16 @@ test.describe("the list of repositories", () => {
     ).workspaces.length as number;
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(rowOf(page, 1).getByLabel("Directory")).toBeFocused();
-    expect(
-      (
-        await (
-          await request.get("/api/workspaces", { headers: auth(backend) })
-        ).json()
-      ).workspaces.length,
-    ).toBe(before);
+    await expect
+      .poll(
+        async () =>
+          (
+            await (
+              await request.get("/api/workspaces", { headers: auth(backend) })
+            ).json()
+          ).workspaces.length,
+      )
+      .toBe(before);
 
     await rowOf(page, 2).getByLabel("Directory").fill("api-2");
     await expect(rowOf(page, 1).getByLabel("Directory")).not.toHaveAttribute(
@@ -618,11 +625,14 @@ test.describe("a checkout on this computer", () => {
         (r) => r.method() === "POST" && r.url().endsWith("/workspaces"),
       );
       await dialog.getByRole("button", { name: "Create workspace" }).click();
-      expect(
-        (await sent).postDataJSON() as { repositories: unknown[] },
-      ).toMatchObject({
-        repositories: [{ url: "", local_path: shop }],
-      });
+      await expect
+        .poll(
+          async () =>
+            (await sent).postDataJSON() as { repositories: unknown[] },
+        )
+        .toMatchObject({
+          repositories: [{ url: "", local_path: shop }],
+        });
       await expect(dialogOf(page)).toHaveCount(0);
       await expect(card(page, "shop")).toBeVisible();
       const made = await workspace(request, backend, "shop");

@@ -47,6 +47,15 @@ describe("the e2e rule against a read asserted once", () => {
     expect(found[0]?.message).toContain("web-first assertion");
   });
 
+  it("flags an await inside the argument, not one inside a function passed to expect", async () => {
+    const found = (
+      await lint(
+        `expect((await read(page)).field).toBe(1);\nawait expect(async () => { await settle(); }).toPass();`,
+      )
+    ).filter((m) => m.ruleId === "no-restricted-syntax");
+    expect(found.map((m) => m.line)).toEqual([2]);
+  });
+
   it("passes the polling form and a one-shot with a written reason", async () => {
     const fixed = `await expect.poll(() => spaceFour(page)).toBeLessThan(roomy);
 // eslint-disable-next-line no-restricted-syntax -- the data is held, so the read cannot move

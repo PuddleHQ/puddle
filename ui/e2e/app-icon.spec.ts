@@ -108,10 +108,13 @@ test.describe("the app icon", () => {
     const icons = await request.get("/api/app-icons", {
       headers: { Authorization: `Bearer ${backend.token}` },
     });
-    expect(
-      ((await icons.json()) as { custom_png_base64: string | null })
-        .custom_png_base64,
-    ).toBeNull();
+    await expect
+      .poll(
+        async () =>
+          ((await icons.json()) as { custom_png_base64: string | null })
+            .custom_png_base64,
+      )
+      .toBeNull();
     await staysEmpty(page, csp);
   });
 

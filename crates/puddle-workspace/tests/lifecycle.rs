@@ -311,7 +311,7 @@ async fn an_abort_removes_the_stale_dir_a_refused_create_leaves() {
 }
 
 #[tokio::test]
-async fn an_abort_removes_the_record_a_refused_attach_leaves_and_keeps_an_old_volume() {
+async fn an_abort_after_a_refused_attach_leaves_no_record_and_keeps_an_old_volume() {
     let rt = FakeRuntime::new();
     let w = Workspaces::default();
     let id = ws("acme");
@@ -330,7 +330,11 @@ async fn an_abort_removes_the_record_a_refused_attach_leaves_and_keeps_an_old_vo
         .unwrap();
     let err = rt.create(att.add_to(spec("box"))).await.unwrap_err();
     assert!(matches!(err, ComputeError::VolumeInUse { .. }));
-    assert_eq!(status(&rt, "box").await, Some(WorkspaceStatus::Stopped));
+    assert_eq!(
+        status(&rt, "box").await,
+        None,
+        "a refused attach leaves no record"
+    );
     att.abort(&rt).await.unwrap();
     assert_eq!(status(&rt, "box").await, None);
     assert_eq!(

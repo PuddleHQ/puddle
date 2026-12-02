@@ -46,6 +46,27 @@ describe("background problems", () => {
   const make = () =>
     new ProblemNotices(new InAppNotifier(center), api as never);
 
+  it("ignores the answer of an older read that arrives after a newer one", async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    const held = {
+      GET: () => new Promise((r) => answers.push(r)),
+    };
+    const notices = new ProblemNotices(
+      new InAppNotifier(center),
+      held as never,
+    );
+    const first = notices.refresh();
+    const second = notices.refresh();
+    answers[1]?.({ data: { problems: [] }, response: { status: 200 } });
+    await second;
+    answers[0]?.({
+      data: { problems: [problem("k")] },
+      response: { status: 200 },
+    });
+    await first;
+    expect(keys()).toEqual([]);
+  });
+
   it("links a missing start folder to the setting and a failed clone to the workspace", async () => {
     listed = [
       problem("start-folder:dev", "dev"),

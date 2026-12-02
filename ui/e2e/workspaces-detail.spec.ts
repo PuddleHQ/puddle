@@ -6,8 +6,14 @@
 // state; the page clock is the fixture's.
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEqual } from "./support";
+import {
+  expectNoAxeViolations,
+  settled,
+  staysEqual,
+  staysFalse,
+} from "./support";
 import {
   auth,
   card,
@@ -199,7 +205,9 @@ test.describe("deleting", () => {
     expect(removed.ok(), `delete answered ${removed.status()}`).toBe(true);
     // Only the event can do this: the list polls every 60 s. 15 s is the starved browser's ceiling; the
     // whole test took 5 to 10 s there.
-    await expect(page).toHaveURL(/\/workspaces$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/workspaces$/, {
+      timeout: 15_000 * slowdown(),
+    });
     await expect(page.getByRole("article")).toHaveCount(2);
   });
 
@@ -266,6 +274,7 @@ test.describe("the detail page", () => {
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
     const select = page.getByLabel("Private networks", { exact: true });
+    await settled(page);
     await expect
       .poll(() =>
         select.evaluate((el) => {
@@ -444,7 +453,7 @@ test.describe("renaming", () => {
       'Another workspace is already called "docs-site".',
     );
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form).toBeVisible();
+    await staysFalse(page, () => form.isHidden(), "the refused dialog closed");
     // Another window names a workspace the page has not heard of yet: the service says no, in
     // the dialog, and the page then reads the list again.
     const raced = await request.patch("/api/workspaces/data-tools", {
@@ -639,6 +648,8 @@ test.describe("the network tab", () => {
     await expect.poll(() => pendingCount(request, backend)).toBe(total - 1);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(toast(page, /Undone/)).toBeVisible();
+    await expect(rows).toHaveCount(n);
+    await expect.poll(() => pendingCount(request, backend)).toBe(total);
   });
 
   test("Allow all decides every request of the workspace after a confirm and leaves the others", async ({

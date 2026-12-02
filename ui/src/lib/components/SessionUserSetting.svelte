@@ -17,6 +17,13 @@
   let refusal = $state<string | null>(null);
   let saved = $state<string | null>(null);
 
+  // The settings page reuses this component when the workspace in the address changes.
+  $effect.pre(() => {
+    void workspace.id;
+    refusal = null;
+    saved = null;
+  });
+
   async function change(select: HTMLSelectElement) {
     const wanted = select.value as User;
     const before = workspace.session_user;

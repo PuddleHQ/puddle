@@ -62,6 +62,50 @@ pub fn is_ram_mount(mount_point: &str) -> bool {
     })
 }
 
+/// Tops a settings save up with the keys the route requires (as `null`), so a test of anything
+/// else names only the field it sets. Any other request, or a body that is not a JSON object,
+/// comes back as it is.
+fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
+    let layer = if path == "/api/settings" {
+        "workspace_defaults"
+    } else if path.starts_with("/api/settings/workspaces/") {
+        "overrides"
+    } else {
+        return body.to_owned();
+    };
+    let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(body) else {
+        return body.to_owned();
+    };
+    if method != "PUT" {
+        return body.to_owned();
+    }
+    let empty = || Value::Object(serde_json::Map::new());
+    if let Value::Object(layer) = object.entry(layer).or_insert_with(empty) {
+        for key in [
+            "wildcards_reach_local",
+            "clipboard_read",
+            "direct_ssh",
+            "capture_logins",
+            "warn_foreign_credentials",
+        ] {
+            layer.entry(key).or_insert(Value::Null);
+        }
+        if let Value::Object(toggles) = layer.entry("local_toggles").or_insert_with(empty) {
+            for key in [
+                "loopback",
+                "private",
+                "link_local",
+                "metadata",
+                "special",
+                "company_network",
+            ] {
+                toggles.entry(key).or_insert(Value::Null);
+            }
+        }
+    }
+    Value::Object(object).to_string()
+}
+
 /// A client of one host's API.
 pub struct Api {
     addr: SocketAddr,
@@ -105,7 +149,8 @@ impl Api {
         } else {
             String::new()
         };
-        let body = body.unwrap_or("");
+        let filled = fill_settings_keys(method, path, body.unwrap_or(""));
+        let body = filled.as_str();
         let content = if body.is_empty() {
             String::new()
         } else {

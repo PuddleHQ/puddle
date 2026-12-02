@@ -33,8 +33,10 @@
   });
   $effect(() => {
     if (store.size && store.size !== seen) {
+      // Typed digits stay: copy the stored value only while the box still shows the last one.
+      const untouched = seen === null || days === String(seen.retention_days);
       seen = store.size;
-      days = String(store.size.retention_days);
+      if (untouched) days = String(store.size.retention_days);
     }
   });
 

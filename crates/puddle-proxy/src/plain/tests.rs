@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use puddle_test_kit::capture_logs;
 use puddle_types::{ConnectionOutcome, Host, NullSink, WorkspaceId};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
 use tokio::net::TcpListener;
 use tokio_test::io::{Builder, Mock};
 

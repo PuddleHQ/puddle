@@ -70,7 +70,8 @@ pub(super) async fn relay(
             termination,
             host,
         } => {
-            return crate::ssh_git::serve(handler, reader, request, git, &termination, host).await;
+            return crate::ssh_git::serve(handler, reader, request, git, &termination, host, audit)
+                .await;
         }
         ConnectionPlan::NotRunning => {
             return refused(&mut reader, refuse_not_running(request)).await;
@@ -128,7 +129,7 @@ pub(super) async fn relay(
                     connections: Arc::clone(&handler.streams),
                     streams: Arc::clone(&handler.h2_streams),
                 });
-                return terminated(event, terminate::run(cx, guest).await);
+                return terminate_connection(cx, guest, event, audit).await;
             }
         }
     };
@@ -190,26 +191,51 @@ async fn refused(
     event
 }
 
+/// Runs a decrypted connection and returns its record. A cut reads what the connection had
+/// reached from the same handle, through the same mapping.
+async fn terminate_connection(
+    cx: Arc<terminate::Context>,
+    guest: Opened<Counted<GuestStream>>,
+    mut event: ConnectionEvent,
+    audit: &AuditGuard,
+) -> ConnectionEvent {
+    let outcome = terminate::SharedOutcome::default();
+    audit.on_cut({
+        let outcome = outcome.clone();
+        move |cut| terminated(cut, &outcome.snapshot())
+    });
+    terminate::run(cx, guest, &outcome).await;
+    terminated(&mut event, &outcome.take());
+    event
+}
+
 /// Puts what a decrypted connection's end says on its audit record.
-fn terminated(mut event: ConnectionEvent, done: terminate::Outcome) -> ConnectionEvent {
-    apply_reason(&mut event, &done);
-    event.http = done.http;
+fn terminated(event: &mut ConnectionEvent, done: &terminate::Outcome) {
+    apply_reason(event, done);
+    event.http.clone_from(&done.http);
     if let Some(refused) = &done.refused_by_rule {
         event.http = Some(refused.line.clone());
     }
     event.resolved_ip = done.resolved_ip;
-    event.upstream = done.hop;
+    event.upstream.clone_from(&done.hop);
     event.outcome = done.connect;
     event.injected = done.injected;
-    event.binding_id = done.binding_id;
-    event.unswapped_stand_ins = done.unswapped_stand_ins;
-    event.scrubbed_stand_ins = done.scrubbed_stand_ins;
-    event.foreign_credentials = done.foreign_credentials;
-    event.answer_credentials = done.answer_credentials;
-    if done.ssh {
-        note_block(&mut event, BlockReason::SshUnsupported);
-    }
+    event.binding_id.clone_from(&done.binding_id);
     event
+        .unswapped_stand_ins
+        .clone_from(&done.unswapped_stand_ins);
+    event
+        .scrubbed_stand_ins
+        .clone_from(&done.scrubbed_stand_ins);
+    event
+        .foreign_credentials
+        .clone_from(&done.foreign_credentials);
+    event
+        .answer_credentials
+        .clone_from(&done.answer_credentials);
+    if done.ssh {
+        note_block(event, BlockReason::SshUnsupported);
+    }
 }
 
 /// Splices a `CONNECT` tunnel that is not decrypted, and puts on `event` what it saw.

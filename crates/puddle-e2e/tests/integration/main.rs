@@ -25,6 +25,7 @@ mod ip_deny;
 mod large_transfers;
 mod lossy_links;
 mod name_proxy;
+mod network_failure_text;
 mod node_fetch;
 mod offline_clone;
 mod offline_pull;

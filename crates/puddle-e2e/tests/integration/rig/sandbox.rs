@@ -113,6 +113,25 @@ pub(crate) async fn rig_checked(
     resolver: StaticResolver,
     check: Arc<dyn AddressCheck>,
 ) -> Rig {
+    rig_limited(
+        discovery,
+        auth,
+        Arc::new(resolver),
+        check,
+        &puddle_proxy::ProxyConfig::default(),
+    )
+    .await
+}
+
+/// Like [`rig_checked`], with any resolver (one a test can break and mend) and the proxy's
+/// limits and timeouts set to `limits`.
+pub(crate) async fn rig_limited(
+    discovery: Arc<Discovery>,
+    auth: Arc<dyn ProxyAuth>,
+    resolver: Arc<dyn puddle_proxy::Resolver>,
+    check: Arc<dyn AddressCheck>,
+    limits: &puddle_proxy::ProxyConfig,
+) -> Rig {
     let store = Arc::new(Store::open_in_memory(Arc::new(SystemClock), Limits::default()).unwrap());
     puddle_store::testing::own(&store, &workspace());
     let chain = Chain::new(discovery, auth);
@@ -123,9 +142,10 @@ pub(crate) async fn rig_checked(
                 store.clone(),
                 Arc::clone(&problems),
             )))
-            .with_resolver(Arc::new(resolver))
+            .with_resolver(resolver)
             .with_address_check(check)
-            .with_upstream(Upstream::new(chain)),
+            .with_upstream(Upstream::new(chain))
+            .with_config(*limits),
     );
     let root = IpcRoot::new().unwrap();
     let route = proxy.serve_route(root.listen().unwrap(), workspace());

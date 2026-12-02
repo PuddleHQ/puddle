@@ -73,6 +73,20 @@ fn whole(scrubber: &Scrubber, input: &[u8]) -> Vec<u8> {
     stream(scrubber, &[input]).unwrap()
 }
 
+/// `text` as two hex digits per byte, in upper or lower case.
+fn hex(text: &str, upper: bool) -> String {
+    text.bytes()
+        .map(|b| {
+            if upper {
+                format!("{b:02X}")
+            } else {
+                format!("{b:02x}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -109,14 +123,8 @@ fn every_form_of_a_real_value_comes_back_as_the_stand_in_in_the_same_form() {
         ),
         (STANDARD.encode(REAL_GH), STANDARD.encode(GH)),
         // The bytes in hex, either case.
-        (
-            REAL_GH.bytes().map(|b| format!("{b:02x}")).collect(),
-            GH.bytes().map(|b| format!("{b:02x}")).collect(),
-        ),
-        (
-            REAL_GH.bytes().map(|b| format!("{b:02X}")).collect(),
-            GH.bytes().map(|b| format!("{b:02X}")).collect(),
-        ),
+        (hex(REAL_GH, false), hex(GH, false)),
+        (hex(REAL_GH, true), hex(GH, true)),
     ];
     for (form, expected) in cases {
         let body = format!("<p>echo: {form} end</p>");
@@ -1319,4 +1327,23 @@ fn a_wiped_append_keeps_every_byte_across_growth() {
         expected.extend_from_slice(&piece);
     }
     assert_eq!(*buf, expected);
+}
+
+#[test]
+fn a_wiped_append_that_exactly_fills_the_room_does_not_move_the_bytes() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(16));
+    buf.extend_from_slice(b"abcd");
+    let before = buf.as_ptr();
+    append_wiped(&mut buf, &[b'x'; 12]);
+    assert_eq!(buf.as_ptr(), before);
+    assert_eq!(buf.len(), 16);
+}
+
+#[test]
+fn a_wiped_append_without_room_moves_to_a_buffer_of_at_least_one_decode_step() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(10));
+    buf.extend_from_slice(b"0123456789");
+    append_wiped(&mut buf, b"a");
+    assert_eq!(&buf[..], b"0123456789a");
+    assert!(buf.capacity() >= DECODE_STEP);
 }

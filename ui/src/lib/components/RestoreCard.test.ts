@@ -185,6 +185,28 @@ describe("RestoreCard", () => {
     expect(screen.getByTestId("restore-preview")).toBeTruthy();
   });
 
+  it("keeps the dialog open on Cancel and Escape while the apply is out, then shows its failure", async () => {
+    svc.preview.mockResolvedValue({ ok: true, value: preview });
+    let answer: (v: unknown) => void = () => {};
+    svc.apply.mockReturnValue(new Promise((done) => (answer = done)));
+    await choose();
+    await fireEvent.click(await screen.findByTestId("restore-continue"));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Add and restart" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    answer({ ok: false, reason: "The restore did not start." });
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "did not start",
+    );
+  });
+
   it("Cancel drops the preview without applying", async () => {
     svc.preview.mockResolvedValue({ ok: true, value: preview });
     await choose();

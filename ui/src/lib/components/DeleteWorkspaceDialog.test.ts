@@ -12,6 +12,12 @@ import DeleteWorkspaceDialog from "./DeleteWorkspaceDialog.svelte";
 
 afterEach(cleanup);
 
+async function frames(count: number): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    await new Promise((done) => requestAnimationFrame(done));
+  }
+}
+
 const show = (removes: Record<string, number> | null) =>
   render(DeleteWorkspaceDialog, {
     open: true,
@@ -183,6 +189,16 @@ describe("what the dialog says about the disk", () => {
       screen.getByRole("checkbox", { name: "Delete web and its disk" }),
     );
     expect(screen.getByRole("button", { name: "Deleting…" })).toBeDisabled();
+  });
+
+  it("ignores Cancel and Escape while the request is out, so a failure is seen", async () => {
+    const { onCancel } = open({ check: cleanCheck("web"), working: true });
+    await screen.findByRole("alertdialog");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    await frames(3);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   it("asks again after the check changes, and cancels on Cancel", async () => {

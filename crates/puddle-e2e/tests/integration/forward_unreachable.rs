@@ -34,12 +34,16 @@ use puddle_types::{LocalCategory, NullSink, WorkspaceId};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::rig::connection_records;
+
 const NOW: u64 = 1_800_000_000_000;
 
 struct Rig {
     agent: Agent,
     ports: Ports,
     workspace: WorkspaceId,
+    /// The proxy's store, where each refusal is audited.
+    store: Arc<Store>,
     /// Connections the guest's own server has accepted.
     accepted: Arc<AtomicUsize>,
     /// The guest server's port.
@@ -64,7 +68,8 @@ async fn rig() -> Rig {
         .with_wildcards_reach_local(true);
     let guard = NetPolicy::new(Arc::new(access)).with_endpoints(endpoints);
     let proxy = Arc::new(
-        Proxy::new(store, Arc::new(NullSink))
+        Proxy::new(store.clone(), Arc::new(NullSink))
+            .with_connection_log(store.clone())
             .with_resolver(Arc::new(StaticResolver::new()))
             .with_address_check(Arc::new(guard))
             .with_guest_watcher(Arc::new(ports.clone())),
@@ -100,6 +105,7 @@ async fn rig() -> Rig {
         agent,
         ports,
         workspace,
+        store,
         accepted,
         guest_port,
         _route: route,
@@ -179,6 +185,18 @@ async fn a_guest_cannot_dial_a_forward_of_its_own_workspace_even_with_every_loca
         assert!(
             !headers.iter().any(|h| h.starts_with("x-puddle-pending")),
             "{authority}: never approvable: {headers:?}"
+        );
+    }
+    // Each refusal is audited as blocked by `puddle_endpoint`. Waiting for all four records first
+    // means the proxy has finished deciding every refused connection before the marker is sent, so
+    // the marker cannot overtake a dial that follows a late 403.
+    let records = connection_records(&rig.store, 4).await;
+    assert_eq!(records.len(), 4, "{records:?}");
+    for record in &records {
+        assert_eq!(
+            (&record["decision"], &record["reason"]),
+            (&"blocked".into(), &"puddle_endpoint".into()),
+            "{record}"
         );
     }
     // Nothing came through the forward: a second outside connection is the marker. The guest server

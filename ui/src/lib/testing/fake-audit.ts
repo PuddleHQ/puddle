@@ -4,6 +4,7 @@
 // import it).
 import type { components } from "#lib/api/schema.d.ts";
 import type { AuditEntry, AuditRecord } from "#lib/audit/model.ts";
+import { copy } from "./copy.ts";
 
 type Connection = Extract<AuditRecord, { type: "connection" }>;
 
@@ -122,7 +123,7 @@ export class FakeAudit {
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : { error: { error: "internal", message: "refused" }, response };
   }
 

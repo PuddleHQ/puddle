@@ -21,12 +21,13 @@ async fn a_signal_quits_once_and_a_second_one_gives_up() {
     let signals = ShutdownSignals::install().unwrap();
     let task = tokio::spawn(quit_on_signals(
         signals,
-        move || quit_tx.send(()).unwrap(),
+        move |cause| quit_tx.send(cause).unwrap(),
         move || give_up_tx.send(()).unwrap(),
     ));
     send_to_self("-TERM");
     let wait = Duration::from_secs(5);
-    next_event_within("the first signal quits", wait, &mut quit_rx).await;
+    let cause = next_event_within("the first signal quits", wait, &mut quit_rx).await;
+    assert_eq!(cause, ShutdownCause::Terminate);
     no_event_for(
         "one signal only quits, it does not give up",
         Duration::from_millis(100),

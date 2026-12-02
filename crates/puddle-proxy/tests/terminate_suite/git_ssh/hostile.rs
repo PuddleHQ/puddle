@@ -172,24 +172,23 @@ async fn hostile_hg47_a_push_to_an_unlisted_repository_is_denied_in_every_spelli
     let mut guest = t.git.rig.guest();
     let mut ssh = t.client(&mut guest, "bound.test:22").await;
     login(&mut ssh).await;
-    for spelling in [
-        "acme/other",
-        "acme/other.git",
-        "/acme/other.git",
-        "/acme/other",
-        "ACME/OTHER.git",
-        "Acme/Other",
-        "acme/OTHER",
+    // The notice names the repository in the case the request spelled it (owner in lower case, `.git` dropped).
+    for (spelling, shown) in [
+        ("acme/other", "other"),
+        ("acme/other.git", "other"),
+        ("/acme/other.git", "other"),
+        ("/acme/other", "other"),
+        ("ACME/OTHER.git", "OTHER"),
+        ("Acme/Other", "Other"),
+        ("acme/OTHER", "OTHER"),
     ] {
         let command = format!("git-receive-pack '{spelling}'");
         let ran = exec(&ssh, &[], &command, b"0000").await;
         assert_eq!(ran.exit, Some(1), "{command}: {ran:?}");
-        assert!(
-            ran.err.starts_with(
-                "puddle: Blocked this push: bound.test/acme/other is not in this workspace's allowed repositories for push"
-            ),
-            "{command}: {ran:?}"
+        let expected = format!(
+            "puddle: Blocked this push: bound.test/acme/{shown} is not in this workspace's allowed repositories for push"
         );
+        assert!(ran.err.starts_with(&expected), "{command}: {ran:?}");
         assert_eq!(ran.out, "", "{command}");
     }
     assert_eq!(t.upstream.calls().len(), 0, "no receive-pack went upstream");

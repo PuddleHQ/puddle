@@ -83,7 +83,9 @@ impl Account {
         ]
     }
 
-    /// Gives `path` (not what is below it) to this user and its primary group.
+    /// Gives `path` (not what is below it, and not what a link at `path` points to) to this user
+    /// and its primary group. The folders it is called on are ones this user can write, so `path`
+    /// may have been swapped for a link to a file root owns.
     ///
     /// # Errors
     ///
@@ -91,7 +93,7 @@ impl Account {
     pub fn own(&self, path: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
-            std::os::unix::fs::chown(path, Some(self.uid), Some(self.gid))
+            std::os::unix::fs::lchown(path, Some(self.uid), Some(self.gid))
         }
         #[cfg(not(unix))]
         {

@@ -120,12 +120,17 @@ async fn a_restart_that_cannot_serve_the_sandboxes_route_makes_it_again_and_says
     host.shutdown().await;
     drop(host);
     drop(events);
-    // A new install id: every route name changes.
-    std::fs::write(
-        rig.dir.path().join("data/ipc-id"),
-        "0123456789abcdef0123456789abcdef",
-    )
-    .unwrap();
+    // A new install id: every route name changes. It is the first run's random id with every digit
+    // complemented, so it differs and is still unique to this run: the id names the socket folder,
+    // and a fixed one would be shared by every test run on the machine.
+    let id_file = rig.dir.path().join("data/ipc-id");
+    let other: String = std::fs::read_to_string(&id_file)
+        .unwrap()
+        .trim()
+        .chars()
+        .map(|c| char::from_digit(15 - c.to_digit(16).unwrap(), 16).unwrap())
+        .collect();
+    std::fs::write(&id_file, other).unwrap();
 
     let again = rig.start().await;
     let api2 = api(&again);

@@ -167,13 +167,23 @@ test.describe("with several users on", () => {
         page,
         "A-very-long-user-name-that-must-wrap-somewhere-sensible",
       );
-      expect((await overflow(page)).by, "invite dialog").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, {
+          message: "invite dialog",
+        })
+        .toBeLessThanOrEqual(0);
       await page.getByRole("button", { name: "Done" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      expect((await overflow(page)).by, "list").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, { message: "list" })
+        .toBeLessThanOrEqual(0);
       await page.getByRole("button", { name: /^Delete A-very/ }).click();
       await expect(page.getByRole("alertdialog")).toBeVisible();
-      expect((await overflow(page)).by, "delete dialog").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, {
+          message: "delete dialog",
+        })
+        .toBeLessThanOrEqual(0);
     });
   });
 });

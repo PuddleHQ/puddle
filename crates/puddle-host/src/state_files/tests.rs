@@ -711,3 +711,45 @@ fn cleaned_ids_are_kept_only_for_ids_the_book_still_retires() {
     let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(written.get("cleaned_ids"), None);
 }
+
+#[test]
+fn a_book_with_an_impossible_state_is_refused_naming_the_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspaces.json");
+    let book = WorkspaceBook::new(&path);
+    let entry = |id: &str, extra: Value| {
+        let mut e = json!({
+            "id": id, "owner": 2, "name": id, "repositories": [], "start_folder": null,
+            "image": "i", "memory_mib": 512, "created_at": 0, "disk_size_mib": 1
+        });
+        e.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        e
+    };
+    for (workspaces, retired, why) in [
+        (
+            vec![entry("dup", json!({})), entry("dup", json!({}))],
+            json!([]),
+            "workspace \"dup\" is listed twice",
+        ),
+        (
+            vec![entry("both", json!({}))],
+            json!(["both"]),
+            "workspace \"both\" is listed and retired",
+        ),
+        (
+            vec![entry("busy", json!({"creating": true, "deleting": true}))],
+            json!([]),
+            "workspace \"busy\" is being created and deleted",
+        ),
+    ] {
+        let bad = json!({"version": 4, "workspaces": workspaces, "retired_ids": retired});
+        std::fs::write(&path, bad.to_string()).unwrap();
+        let err = book
+            .load(&WorkspaceOwners::default())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(why), "{err}");
+    }
+}

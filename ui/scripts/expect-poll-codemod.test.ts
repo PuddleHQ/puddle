@@ -37,6 +37,16 @@ describe("rewrite", () => {
     );
   });
 
+  it("polls the whole argument when the await sits inside it", () => {
+    const out = go(
+      `  expect((await stored(request)).ui.theme, "theme").toBe("dark");`,
+    );
+    expect(out.text).toContain(
+      `await expect.poll(async () => (await stored(request)).ui.theme, { message: "theme" }).toBe("dark");`,
+    );
+    expect(out.converted).toBe(1);
+  });
+
   it("rewrites a multi-line statement and every site in the file", () => {
     const out = go(
       `  expect(await rows(page).count()).toBeGreaterThanOrEqual(\n    1,\n  );\n  expect(await bg()).toBe(dark);`,
@@ -49,7 +59,7 @@ describe("rewrite", () => {
   });
 
   it("leaves a plain expect, a web-first assertion and a non-statement alone", () => {
-    const body = `  expect(used.body).toBe(1);\n  await expect(page).toHaveURL(/x/);\n  const f = async () => expect(await read()).toBe(1);`;
+    const body = `  expect(used.body).toBe(1);\n  await expect(async () => { await settle(); }).toPass();\n  await expect(page).toHaveURL(/x/);\n  const f = async () => expect(await read()).toBe(1);`;
     const out = go(body);
     expect(out.text).toContain(body);
     expect(out).toMatchObject({ converted: 0, kept: 0 });

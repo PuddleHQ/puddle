@@ -80,9 +80,12 @@ test.describe("the density setting", () => {
     const view = await request.get("/api/settings", {
       headers: { Authorization: `Bearer ${backend.token}` },
     });
-    expect(
-      ((await view.json()) as { ui: { density: string } }).ui.density,
-    ).toBe("compact");
+    await expect
+      .poll(
+        async () =>
+          ((await view.json()) as { ui: { density: string } }).ui.density,
+      )
+      .toBe("compact");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.
     await page.evaluate(() => localStorage.clear());
@@ -428,9 +431,11 @@ test.describe("layout by density", () => {
         expect(body.fontSize, "body text size").toBe(16);
         expect(body.lineHeight, "body line height").toBeCloseTo(16 * t.line, 1);
 
-        expect((await required(page, "h1")).fontSize, "heading size").toBe(
-          layout.h1,
-        );
+        await expect
+          .poll(async () => (await required(page, "h1")).fontSize, {
+            message: "heading size",
+          })
+          .toBe(layout.h1);
 
         const link = await required(page, "nav[aria-label=Main] a");
         expect([link.padTop, link.padLeft], "sidebar link padding").toEqual([

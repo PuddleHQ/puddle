@@ -308,7 +308,9 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
   request,
 }) => {
   const dialog = await pasteToken(page, backend);
-  expect((await backend.control.state()).kept_tokens).toEqual([]);
+  await expect
+    .poll(async () => (await backend.control.state()).kept_tokens)
+    .toEqual([]);
   await dialog.getByRole("button", { name: "Look up this account" }).click();
   await expect(dialog).toContainText("tijs-pasted on github.com: Tijs Pasted");
   await expect(dialog.getByLabel("Author email")).toHaveValue(
@@ -326,7 +328,9 @@ test("looking up a pasted token keeps it, fills the author, and adding the crede
   await expect(row(page, "Pasted")).toContainText(
     "Tijs Pasted <7+tijs-pasted@users.noreply.github.com>",
   );
-  expect((await backend.control.state()).kept_tokens).toEqual([kept]);
+  await expect
+    .poll(async () => (await backend.control.state()).kept_tokens)
+    .toEqual([kept]);
   const answer = await request.get("/api/identities", {
     headers: { Authorization: `Bearer ${backend.token}` },
   });

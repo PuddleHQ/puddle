@@ -449,3 +449,28 @@ async fn a_disk_whose_id_is_retired_is_not_restored_and_stays_unclaimed() {
     assert_eq!(volume_names(&rig).await, ["ws-lost"]);
     host.shutdown().await;
 }
+
+/// A retired id's disk cannot be restored, so the list of restorable disks and the notice leave
+/// it out instead of offering it to be refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_whose_id_is_retired_is_left_out_of_the_orphan_list_and_notice() {
+    let rig = Rig::new();
+    let paths = HostPaths::new(rig.dir.path().join("data"));
+    add_unclaimed_volume(&rig, "lost").await;
+    add_unclaimed_volume(&rig, "gone").await;
+    std::fs::create_dir_all(paths.workspace_book().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.workspace_book(),
+        r#"{"version": 3, "workspaces": [], "retired_ids": ["gone"]}"#,
+    )
+    .unwrap();
+    let host = rig.start().await;
+    let api = api(&host);
+
+    assert_eq!(orphan_ids(&api).await, ["lost"]);
+    let problems = problems_of(&api).await;
+    let detail = orphan_problem(&problems).expect("a notice");
+    assert!(detail.contains("ws-lost"), "{detail}");
+    assert!(!detail.contains("ws-gone"), "{detail}");
+    host.shutdown().await;
+}

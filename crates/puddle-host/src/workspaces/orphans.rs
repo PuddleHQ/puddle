@@ -117,7 +117,8 @@ fn readable(checkout: &FoundCheckout) -> Option<(RepoUrl, CheckoutDir)> {
 }
 
 impl<R: Runtime + Clone> HostWorkspaces<R> {
-    /// The workspace disks no listed workspace claims, in id order.
+    /// The workspace disks no listed workspace claims and no retired id keeps out, in id order. A
+    /// retired id's disk cannot be restored (`not_retired`), so it is never offered.
     pub(super) async fn orphan_volume_ids(&self) -> Result<Vec<WorkspaceId>, WorkspaceError> {
         let volumes = self.inner.runtime.list_volumes().await.map_err(|e| {
             WorkspaceError::Unavailable(format!("Puddle cannot list its workspace disks: {e}"))
@@ -126,7 +127,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         let mut ids: Vec<WorkspaceId> = volumes
             .iter()
             .filter_map(|v| v.volume_name()?.workspace_id())
-            .filter(|id| !state.slots.contains_key(id))
+            .filter(|id| !state.slots.contains_key(id) && !state.retired.contains(id))
             .collect();
         ids.sort();
         ids.dedup();

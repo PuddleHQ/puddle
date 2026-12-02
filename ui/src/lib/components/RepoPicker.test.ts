@@ -45,6 +45,24 @@ async function openFaked() {
 }
 
 describe("RepoPicker", () => {
+  it("reads again when reopened after it was closed before the first read answered", async () => {
+    api.hold();
+    const { store } = show();
+    const summary = screen.getByText("Choose from your repositories");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    const toggle = async (open: boolean) => {
+      details.open = open;
+      await fireEvent(details, new Event("toggle"));
+    };
+    await toggle(true);
+    await toggle(false);
+    api.release();
+    expect(store.status).toBe("idle");
+    await toggle(true);
+    await screen.findByRole("button", { name: /acme\/web/ });
+    expect(api.calls).toHaveLength(2);
+  });
+
   it("reads nothing until it is opened", () => {
     show();
     expect(api.calls).toHaveLength(0);

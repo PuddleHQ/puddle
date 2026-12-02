@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine as _;
@@ -75,6 +76,7 @@ pub enum Versions {
 struct State {
     name: String,
     repos: PathBuf,
+    accepts: AtomicUsize,
     seen: Mutex<Vec<Seen>>,
     tokens: Mutex<HashSet<String>>,
     private: Mutex<HashSet<String>>,
@@ -238,6 +240,7 @@ impl GitHost {
         let state = Arc::new(State {
             name: name.to_owned(),
             repos,
+            accepts: AtomicUsize::new(0),
             seen: Mutex::new(Vec::new()),
             tokens: Mutex::new(HashSet::new()),
             private: Mutex::new(HashSet::new()),
@@ -334,6 +337,12 @@ impl GitHost {
         self.state.repos.join(format!("{repo}.git"))
     }
 
+    /// How many TCP connections the host has accepted, whether or not the TLS handshake finished.
+    #[must_use]
+    pub fn accepts(&self) -> usize {
+        self.state.accepts.load(Ordering::SeqCst)
+    }
+
     /// Every request answered so far.
     #[must_use]
     pub fn seen(&self) -> Vec<Seen> {
@@ -407,6 +416,7 @@ pub(super) fn tls_config(
 async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, state: Arc<State>) {
     loop {
         let (tcp, _) = listener.accept().await.unwrap();
+        state.accepts.fetch_add(1, Ordering::SeqCst);
         let acceptor = acceptor.clone();
         let state = state.clone();
         tokio::spawn(async move {

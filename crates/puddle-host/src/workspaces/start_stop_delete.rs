@@ -223,6 +223,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     ) -> Result<GatedSandbox<R::Sandbox>, OpError> {
         let inner = &self.inner;
         let name = &record.id;
+        // The sandbox mounts the code-server folder, which the host's background copy replaces:
+        // starting before the copy ended would run the guest on a folder removed under it.
+        inner.kit.code_server_ready().await?;
         let gate = inner
             .live
             .lock()

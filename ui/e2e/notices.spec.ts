@@ -3,7 +3,12 @@
 // any screen, never take focus, and can be dismissed. Waits are on conditions, never on time.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { expectNoAxeViolations, settled, staysEmpty } from "./support";
+import {
+  expectNoAxeViolations,
+  settled,
+  staysEmpty,
+  staysEqual,
+} from "./support";
 
 async function open(page: Page, backend: Backend, path = "/inbox") {
   await backend.control.reset("lived-in");
@@ -299,14 +304,17 @@ for (const refusal of refusals) {
   }) => {
     await backend.control.reset("lived-in");
     await backend.signIn(page);
+    // The page's backoff runs on a clock the test moves, so a retry cannot hide behind real time.
+    await page.clock.install();
     const attempts = await refuseEvents(page, refusal.change);
     await page.goto("/rules");
     const banner = page.getByRole("status").filter({
       hasText: "Live updates stopped",
     });
     await expect(banner).toHaveText(refusal.text);
-    // The first refusal ended it: nothing asked again before the banner could be read.
-    expect(attempts.count).toBe(1);
+    // The first refusal ended it: no retry arrives after the longest backoff (10 s).
+    await page.clock.fastForward(11_000);
+    await staysEqual(page, async () => attempts.count, 1);
   });
 }
 

@@ -10,6 +10,7 @@ import {
   expectNoAxeViolations,
   staysEmpty,
   watchWrites,
+  staysEqual,
   pickFromRowMenu,
   hostName,
 } from "./support";
@@ -268,9 +269,11 @@ test.describe("adding", () => {
       "true",
     );
     await expect(dialog.getByLabel("Host")).toHaveValue("*.com");
-    await expect
-      .poll(async () => (await rules(request, backend)).length)
-      .toBe(before);
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
     // Correcting it works.
     await dialog.getByLabel("Host").fill("*.example.com");
     await dialog.getByRole("button", { name: "Add rule" }).click();
@@ -314,9 +317,11 @@ test.describe("adding", () => {
       name: "Allow for every workspace?",
     });
     await expect(confirm).toContainText("everywhere.example.org");
-    await expect
-      .poll(async () => (await rules(request, backend)).length)
-      .toBe(before);
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel("Host")).toHaveValue(
@@ -538,6 +543,7 @@ test.describe("deleting", () => {
     await expect(page.getByRole("status")).toContainText(
       "Deleted: deny telemetry.example.net",
     );
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await rules(request, backend)).some(
@@ -754,6 +760,7 @@ test.describe("accessibility", () => {
       .first()
       .getByRole("button")
       .all();
+    // eslint-disable-next-line e2e/awaited-read -- the buttons are listed after the heading asserted above, a snapshot of settled markup
     expect(buttons).toHaveLength(1);
     for (const button of [
       ...buttons,

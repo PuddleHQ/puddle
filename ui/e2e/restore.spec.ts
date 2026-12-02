@@ -94,6 +94,32 @@ test("Replace says what is dropped, and a restore that cannot start says why and
   await expect(page.getByTestId("restore-waiting")).toBeVisible();
 });
 
+test("a restore the service failed to apply shows its result without a reload", async ({
+  page,
+  backend,
+}) => {
+  await openRestore(page, backend);
+  await backend.control.step({ do: "restore_preview" });
+  await page.getByTestId("restore-file").setInputFiles(backupFile);
+  await page.getByTestId("restore-continue").click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Add and restart" })
+    .click();
+  await expect(page.getByTestId("restore-waiting")).toBeVisible();
+
+  // The service restarts and records that it could not apply the file.
+  await backend.control.step({
+    do: "restore_result",
+    applied: false,
+    message: "The backup could not be applied; nothing was changed.",
+  });
+  await expect(page.getByTestId("restore-result")).toContainText(
+    "could not be applied",
+  );
+  await expect(page.getByTestId("restore-waiting")).toHaveCount(0);
+});
+
 test("after a restart the result is shown until dismissed, and safety copies are listed and deleted", async ({
   page,
   backend,

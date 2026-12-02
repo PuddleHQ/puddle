@@ -4,7 +4,7 @@
 // everything else is the real app against the fixture backend. Waits are on conditions.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { staysEmpty } from "./support";
+import { staysEmpty, staysEqual } from "./support";
 
 const RELOADED_FOR = "puddle.reloaded-for-build";
 
@@ -48,7 +48,7 @@ test("a tab on another build than the server's reloads once and stays on the pag
       page.evaluate((key) => sessionStorage.getItem(key), RELOADED_FOR),
     )
     .toBe("a-newer-build");
-  expect(counts.loads).toBe(2);
+  await staysEqual(page, async () => counts.loads, 2);
 });
 
 test("a server that serves no app build leaves the tab alone", async ({
@@ -61,7 +61,7 @@ test("a server that serves no app build leaves the tab alone", async ({
     page.getByRole("link", { name: "Skip to content" }),
   ).toBeAttached();
   await expect.poll(() => counts.health).toBeGreaterThanOrEqual(1);
-  expect(counts.loads).toBe(1);
+  await staysEqual(page, async () => counts.loads, 1);
 });
 
 test("a tab on another build waits while the settings form has unsaved edits, then reloads", async ({
@@ -104,7 +104,7 @@ test("a tab on another build waits while the settings form has unsaved edits, th
   server.build = "a-newer-build";
   await page.clock.fastForward(61_000);
   await expect.poll(() => counts.newer).toBeGreaterThanOrEqual(1);
-  expect(counts.loads).toBe(loaded);
+  await staysEqual(page, async () => counts.loads, loaded);
   await expect(line).toHaveValue("33");
   await staysEmpty(page, async () => {
     const kept = await page.evaluate(

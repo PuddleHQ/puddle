@@ -124,7 +124,7 @@ pub fn write_startup_error(dir: &Path, reason: &str) -> io::Result<PathBuf> {
 /// that cannot be locked or created is the likeliest reason the program did not start).
 ///
 /// Each call names a folder that does not exist yet, so nothing in the shared temp folder is ever
-/// reused: [`create_fallback`] makes it owner-only and refuses one that is already there (a
+/// reused: `create_fallback` makes it owner-only and refuses one that is already there (a
 /// folder or symlink another user planted would otherwise receive the file).
 #[must_use]
 #[expect(

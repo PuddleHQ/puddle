@@ -58,6 +58,9 @@ export class LiveState implements LiveSource {
   /** Opens the stream again; set while `start` runs. */
   #reopen: (() => void) | null = null;
 
+  /** Counts `setPending` calls, so a read that began before one can tell its answer is older. */
+  #told = 0;
+
   constructor(deps: LiveDeps = {}) {
     this.#api = deps.api ?? defaultApi;
     this.#events = deps.events ?? eventStream;
@@ -88,6 +91,7 @@ export class LiveState implements LiveSource {
 
   /** A screen that knows the count (the inbox, after a decision) tells the badge at once. */
   setPending(count: number): void {
+    this.#told++;
     this.pending = count;
   }
 
@@ -113,11 +117,13 @@ export class LiveState implements LiveSource {
 
   /** Reads the open-request count. Never throws: a failure sets `problem`. */
   async refresh(): Promise<void> {
+    const told = this.#told;
     try {
       const { data, error, response } = await this.#api.GET("/api/pending");
       if (data) {
         const recovered = this.problem !== null;
-        this.pending = data.requests.length;
+        // A screen that set the count while this read was out knows better than the read does.
+        if (this.#told === told) this.pending = data.requests.length;
         void this.refreshAsks();
         this.problem = null;
         this.problemDetail = null;

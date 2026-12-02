@@ -60,3 +60,30 @@ describe("Allow all on the workspace page", () => {
     );
   });
 });
+
+describe("Allow all when a decision throws", () => {
+  it("closes the dialog, counts the throw as not decided and still decides the rest", async () => {
+    inbox.add(request(1, { host: "a.example.com", first_seen: 2_000 }), "example.com");
+    inbox.add(request(2, { host: "b.example.com", first_seen: 1_000 }), "example.com");
+    stop = pending.start();
+    render(WaitingRequests, {
+      props: { workspace: "demo", name: "Demo" },
+    } as never);
+    await fireEvent.click(await screen.findByRole("button", { name: "Allow all" }));
+    await screen.findByText("Allow all 2 requests?");
+
+    const real = pending.decide.bind(pending);
+    let calls = 0;
+    const spy = vi.spyOn(pending, "decide").mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 1) throw new Error("network down");
+      return real(...args);
+    });
+    await fireEvent.click(
+      document.querySelector("[data-alert-dialog-action]") as Element,
+    );
+    await vi.waitFor(() => expect(screen.queryByText("Allow all 2 requests?")).toBeNull());
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+});

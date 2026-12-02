@@ -142,7 +142,7 @@ fn open_row_of(host: &Host<FakeRuntime>, asked: &str) -> i64 {
         .find(|row| row.host.to_string() == asked)
         .unwrap()
         .id
-        .0
+        .get()
 }
 
 #[tokio::test(flavor = "multi_thread")]

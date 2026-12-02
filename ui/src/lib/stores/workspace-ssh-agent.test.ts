@@ -109,7 +109,7 @@ describe("the switch", () => {
     api.nextStatus = 422;
     expect(await store.turnOn("x", null)).toEqual({
       ok: false,
-      message: "refused",
+      message: "Refused.",
     });
     api.nextStatus = 500;
     expect(await store.turnOff("x")).toEqual({

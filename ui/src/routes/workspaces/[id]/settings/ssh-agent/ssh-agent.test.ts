@@ -119,7 +119,7 @@ describe("the SSH agent tab", () => {
     await fireEvent.input(await hostBox(), { target: { value: "h.example" } });
     api.nextStatus = 422;
     await fireEvent.click(turnOn());
-    expect(await screen.findByRole("alert")).toHaveTextContent("refused");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refused.");
     expect(await hostBox()).toHaveValue("h.example");
   });
 

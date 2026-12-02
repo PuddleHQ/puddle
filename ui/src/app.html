@@ -6,11 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // The density hint goes on <html> before anything is styled (density.ts, density-hint.test.ts):
-      // set later, the first styles are comfortable, and WebKit's getComputedStyle() can keep them.
+      // The density and theme hints go on <html> before anything is styled (density.ts, theme.ts,
+      // density-hint.test.ts): set later, the first styles are comfortable and follow the OS scheme,
+      // and WebKit's getComputedStyle() can keep them.
       try {
         if (localStorage.getItem("puddle.density") === "compact")
           document.documentElement.dataset.density = "compact";
+        const theme = localStorage.getItem("puddle.theme");
+        if (theme === "light" || theme === "dark")
+          document.documentElement.dataset.theme = theme;
       } catch {
         // No storage: the stored setting applies once it is read.
       }

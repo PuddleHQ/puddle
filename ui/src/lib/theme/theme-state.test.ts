@@ -75,4 +75,15 @@ describe("the theme and the settings", () => {
     expect(theme.choice).toBe("dark");
     expect(document.documentElement.dataset["theme"]).toBe("dark");
   });
+
+  it("a preview is not remembered for the next load, a saved choice is", async () => {
+    theme.preview("dark");
+    expect(localStorage.getItem("puddle.theme")).toBeNull();
+    api.down = true;
+    await theme.set("light");
+    expect(localStorage.getItem("puddle.theme")).toBeNull();
+    api.down = false;
+    await theme.set("dark");
+    expect(localStorage.getItem("puddle.theme")).toBe("dark");
+  });
 });

@@ -386,12 +386,18 @@ test("the default for the two switches is inherited by new workspaces and overri
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
   ).not.toBeChecked();
   await page.goto("/settings/git");
-  await page
-    .getByRole("switch", { name: "Only pull from allowed repositories" })
-    .click();
-  await page
-    .getByRole("switch", { name: "Only push to allowed repositories" })
-    .click();
+  const defaultPull = page.getByRole("switch", {
+    name: "Only pull from allowed repositories",
+  });
+  const defaultPush = page.getByRole("switch", {
+    name: "Only push to allowed repositories",
+  });
+  // The defaults are pull on, push off; each click is followed by its saved result, so the page
+  // is not left with a save in flight.
+  await defaultPull.click();
+  await expect(defaultPull).not.toBeChecked();
+  await defaultPush.click();
+  await expect(defaultPush).toBeChecked();
   await page.goto("/workspaces/inherits/git");
   await expect(
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
@@ -414,9 +420,11 @@ test("the default for the two switches is inherited by new workspaces and overri
   ).toHaveCount(0);
   await expect(page.getByText(/It follows the default/)).toHaveCount(2);
   await page.goto("/settings/git");
-  await page
-    .getByRole("switch", { name: "Only pull from allowed repositories" })
-    .click();
+  const pullDefault = page.getByRole("switch", {
+    name: "Only pull from allowed repositories",
+  });
+  await pullDefault.click();
+  await expect(pullDefault).toBeChecked();
   await page.goto("/workspaces/inherits/git");
   await expect(
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),

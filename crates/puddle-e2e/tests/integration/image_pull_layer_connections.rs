@@ -295,5 +295,12 @@ async fn layers_that_would_queue_behind_each_other_on_one_connection_still_pull(
         let cancelled = registry.cancelled.load(Ordering::SeqCst);
         panic!("pull failed ({cancelled} layer requests cancelled on a busy connection): {err}")
     });
+    // A client that retries a cancelled layer can still finish after `ALL_STARTED_CAP`, so success
+    // alone does not show the layers had a connection each: no request may have been cancelled.
+    assert_eq!(
+        registry.cancelled.load(Ordering::SeqCst),
+        0,
+        "layer requests the registry cancelled because their connection carried another layer"
+    );
     assert_eq!(pulled.env_var("PUDDLE_LAB"), Some("layers"));
 }

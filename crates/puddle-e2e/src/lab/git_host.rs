@@ -414,12 +414,15 @@ pub(super) fn tls_config(
 }
 
 async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, state: Arc<State>) {
+    // Dropped with this task when `Drop` aborts it, which aborts the connections it still serves.
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let (tcp, _) = listener.accept().await.unwrap();
+        let tcp = super::accepted(&listener).await;
+        while connections.try_join_next().is_some() {}
         state.accepts.fetch_add(1, Ordering::SeqCst);
         let acceptor = acceptor.clone();
         let state = state.clone();
-        tokio::spawn(async move {
+        connections.spawn(async move {
             let Ok(tls) = acceptor.accept(tcp).await else {
                 return;
             };
@@ -825,12 +828,14 @@ impl NameProxy {
         let outage = Arc::new(tokio::sync::watch::channel(false).0);
         let outage_for_self = outage.clone();
         let task = tokio::spawn(async move {
+            let mut connections = tokio::task::JoinSet::new();
             loop {
-                let (mut client, _) = listener.accept().await.unwrap();
+                let mut client = super::accepted(&listener).await;
+                while connections.try_join_next().is_some() {}
                 let seen = seen.clone();
                 let names = names.clone();
                 let outage = outage.clone();
-                tokio::spawn(async move {
+                connections.spawn(async move {
                     // A client that signs in to the proxy first (Kerberos, on Windows) sends a
                     // probe request for a name that does not exist and waits for any answer on
                     // the same connection, before it sends the real request.

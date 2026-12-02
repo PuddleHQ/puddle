@@ -38,11 +38,18 @@
   let copiesProblem = $state<string | null>(null);
   let deleting = $state<SafetyCopy | null>(null);
   let deleteError = $state<string | null>(null);
+  let removing = $state(false);
+
+  // Only the newest refresh may show its answer: an older one can finish later with an older list.
+  let refreshTicket = 0;
 
   async function refresh() {
+    const ticket = ++refreshTicket;
     const found = await loadResult();
+    if (ticket !== refreshTicket) return;
     if (found.ok) result = found.value;
     const list = await loadSafetyCopies();
+    if (ticket !== refreshTicket) return;
     if (list.ok) {
       copies = list.value;
       copiesProblem = null;
@@ -129,7 +136,10 @@
   }
 
   async function remove(copy: SafetyCopy) {
+    if (removing) return;
+    removing = true;
     const done = await deleteSafetyCopy(copy.name);
+    removing = false;
     if (done.ok) {
       deleting = null;
       deleteError = null;
@@ -313,6 +323,7 @@
     tone="deny"
     error={deleteError}
     holdOpen
+    working={removing}
     onConfirm={() => void remove(copy)}
     onCancel={() => (deleting = null)}
   />

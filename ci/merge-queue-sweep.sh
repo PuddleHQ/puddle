@@ -23,10 +23,15 @@ wait=${SWEEP_VERIFY_WAIT:-10}
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
 query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
-  pullRequests(states: OPEN, baseRefName: "develop", first: 100) { nodes {
+  pullRequests(states: OPEN, baseRefName: "develop", first: 100) { pageInfo { hasNextPage } nodes {
     id number headRefOid isDraft mergeStateStatus autoMergeRequest { enabledAt } mergeQueueEntry { state }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { completedAt } } } } } } } } } } }'
 raw=$(gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -f query="$query") || { echo "merge-queue-sweep: could not read the pull requests of $repo" >&2; exit 1; }
+
+if [ "$(jq -r '.data.repository.pullRequests.pageInfo.hasNextPage' <<<"$raw" 2>/dev/null)" != false ]; then
+    echo "merge-queue-sweep: more than 100 open pull requests (or an unreadable page marker); an armed one past the 100th would go unswept" >&2
+    exit 1
+fi
 
 stuck=$(jq -r --argjson now "$now" --argjson min "$min" '
     .data.repository.pullRequests.nodes[]

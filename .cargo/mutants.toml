@@ -29,6 +29,12 @@ exclude_globs = [
     # The Credential Manager lock of `puddle-secrets` (`#[cfg(windows)]`): a Linux run never compiles
     # it. The Windows test job runs every real-store test through it.
     "crates/puddle-secrets/src/keyring_store/windows.rs",
+    # The in-memory workspace service and the contract suite of `puddle-services` exist only behind
+    # `cfg(any(test, feature = "testing"))`: they are test doubles and the tests that hold them to the
+    # trait, built outside `cfg(test)` for other crates' tests, so they are test support, not product code.
+    "crates/puddle-services/src/fake_workspaces.rs",
+    "crates/puddle-services/src/fake_workspaces/**",
+    "crates/puddle-services/src/contract.rs",
     # The Windows front and kill-on-close job of `puddle-lifecycle` (`#[cfg(windows)]`): a Linux run
     # never compiles them. The Windows test job runs their tests.
     "crates/puddle-lifecycle/src/windows/**",
@@ -209,6 +215,37 @@ exclude_re = [
     # form just replaced (`frontier < copied`). With `<=` it also looks when the frontier sits exactly at
     # the end of the replaced form; the search from there finds that same place, so the output is the same.
     'answer\.rs:\d+:\d+: replace < with <= in Scrubber::run',
+    # The in-memory doubles of `puddle-services` (`FakeCredentials`, `FakeDevCert`, `FakePorts`, `FakeRepos`,
+    # `FakeRestore`, `FakeTerminals` with its `fake_shell`, `FakeLearned`, `FakeNetworkHealth`,
+    # `FakeProxySignIns`, `FakeBackup`, `FakeDoctor`; one entry per file below) are `#[cfg(any(test, feature = "testing"))]` test support, as the fake
+    # workspaces excluded above: they stand in for the host in other crates' tests and the UI fixture and
+    # are not shipped, so a change to one is not a change to product behaviour. The real services they
+    # imitate (`Host*`, `No*`) are measured.
+    'puddle-services/src/backup\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/credentials\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/dev_cert\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/doctor\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/learned\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/network_health\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/ports\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/proxy_sign_in\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/repos\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/restore\.rs:\d+:\d+: .*Fake[A-Z][A-Za-z]*>?::',
+    'puddle-services/src/terminals\.rs:\d+:\d+: .*(Fake[A-Z][A-Za-z]*>?::|in fake_shell)',
+    # `user_of` takes the digits between `u` and the first `-` only when there are some and all are digits. With
+    # `||` a non-empty run of other characters passes the filter too, but a stored id holds only letters, digits,
+    # `-` and `_`, so such a run never parses as a number (`+5` would, and cannot be in an id) and the result
+    # is the owner as before.
+    'stored_ids\.rs:\d+:\d+: replace && with \|\| in user_of',
+    # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
+    # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
+    'replace <impl LearnedService for NoLearned>::list -> Vec<LearnedHost> with vec!\[\]',
+    'replace <impl ProxySignInService for NoProxySignIns>::list -> Vec<StoredSignIn> with vec!\[\]',
+    'replace <impl WorkspaceService for NoWorkspaces>::names -> Vec<\(WorkspaceId, String\)> with vec!\[\]',
+    # `free_directory` cuts the stem to `MAX_LEN - suffix.len()` so that stem and `-N` still fit. With `+` a
+    # stem at the length limit never fits, so every candidate is refused and the search never ends: the
+    # mutant hangs instead of giving a wrong answer, and no test can fail it before the timeout.
+    'repositories\.rs:\d+:\d+: replace - with \+ in free_directory',
 ]
 
 # The first failing test decides a mutant: stop the rest. Without it, a mutant that makes a test

@@ -107,6 +107,17 @@ describe("backing up", () => {
     });
   });
 
+  it("says the file could not be saved when only the download throws", async () => {
+    wire.handler = async () => new Response("fake bytes", { status: 200 });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(await backUpNow()).toEqual({
+      ok: false,
+      reason: "The backup was made, but this browser could not save the file.",
+    });
+  });
+
   it("says the service is not answering when it cannot be reached", async () => {
     expect(await backUpNow()).toEqual({
       ok: false,

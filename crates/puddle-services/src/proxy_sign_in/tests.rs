@@ -10,3 +10,10 @@ fn the_fake_never_prints_a_stored_password() {
     let shown = format!("{fake:?}");
     assert!(!shown.contains(&password), "{shown}");
 }
+
+#[test]
+fn without_a_service_nothing_is_kept_and_a_change_is_refused() {
+    let proxy = ProxyAddr::new("proxy.corp", 8080);
+    assert!(NoProxySignIns.set(&proxy, "ann", "pw").is_err());
+    assert!(NoProxySignIns.remove(&proxy).is_err());
+}

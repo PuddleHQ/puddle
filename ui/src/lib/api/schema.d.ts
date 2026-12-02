@@ -137,7 +137,7 @@ export interface paths {
         get?: never;
         /**
          * Gives Puddle an image of the user's own to use as the app icon. The body is the image file
-         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as
+         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as
          *     a 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear
          *     square. This does not choose it: set `ui.app_icon` to `custom` for that.
          */
@@ -4784,10 +4784,10 @@ export interface components {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
             limits?: components["schemas"]["Limits"];
             /**
-             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
-             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             * @description The `revision` of the settings this save was made from. Required: when it no longer
+             *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
-            revision?: string | null;
+            revision: string;
             /** @description The tool switches. */
             tools?: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */

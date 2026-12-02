@@ -1347,3 +1347,23 @@ fn a_wiped_append_without_room_moves_to_a_buffer_of_at_least_one_decode_step() {
     assert_eq!(&buf[..], b"0123456789a");
     assert!(buf.capacity() >= DECODE_STEP);
 }
+
+#[test]
+fn a_wiped_append_grows_geometrically_so_many_small_writes_stay_linear() {
+    let mut buf = Zeroizing::new(Vec::new());
+    let mut moves = 0_u32;
+    let mut at = buf.as_ptr();
+    for _ in 0..8 * DECODE_STEP {
+        append_wiped(&mut buf, b"x");
+        if buf.as_ptr() != at {
+            moves += 1;
+            at = buf.as_ptr();
+        }
+    }
+    assert_eq!(buf.len(), 8 * DECODE_STEP);
+    assert!(
+        moves <= 8,
+        "{moves} moves for {} one-byte writes",
+        buf.len()
+    );
+}

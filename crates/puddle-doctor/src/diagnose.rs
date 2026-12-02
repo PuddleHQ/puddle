@@ -56,7 +56,7 @@ pub trait Probe {
     /// Which store keeps the secrets and how it is doing: reads the data folder's record, and
     /// writes a throwaway value to the operating system's store (and deletes it) when that is the
     /// one in use.
-    fn credential_store(&self) -> CredentialStoreFacts;
+    fn credential_store(&self, limit: Duration) -> CredentialStoreFacts;
 }
 
 /// What to run and how long it may take.
@@ -66,9 +66,10 @@ pub struct Options {
     pub boot: bool,
     /// Time limit for `msb --version`.
     pub launch_limit: Duration,
-    /// Time limit for the checks up to the test boot, which gets what is left. The checks after
-    /// it are not counted against it: each has a limit of its own (the SSH agent's
-    /// [`Self::ssh_agent_limit`], the Azure CLI's 10 s, the credential store's 20 s).
+    /// Time limit for the whole run: the test boot gets what is left after the checks before it,
+    /// and each check after it gets its own limit (the SSH agent's [`Self::ssh_agent_limit`], the
+    /// Azure CLI's 10 s, the credential store's 20 s) or what is left, whichever is less, with
+    /// at least one second each.
     pub budget: Duration,
     /// Free space, in bytes, under which the disk check warns.
     pub disk_warn_below: u64,
@@ -97,11 +98,18 @@ pub const DEFAULT_DISK_WARN_BELOW: u64 = 20 * GIB;
 /// Puddle's default failure line for free disk space: 5 GB (the settings default is the same).
 pub const DEFAULT_DISK_FAIL_BELOW: u64 = 5 * GIB;
 
+/// How long the operating system's credential store gets to take the probe write. A locked keyring
+/// can ask the user to unlock it and wait for the answer.
+const CREDENTIAL_STORE_LIMIT: Duration = Duration::from_secs(20);
+
+/// The least a probe after the test boot is given when the run's budget is spent.
+const MIN_PROBE_TIME: Duration = Duration::from_secs(1);
+
 /// How long the SSH agent gets to answer: an agent that asks the user first (1Password, Bitwarden)
 /// is not waited for.
 pub const SSH_AGENT_LIMIT: Duration = Duration::from_secs(2);
 
-/// How long `az --version` gets: a cold `az` is slow, and the answer only names a version.
+/// How long `az version` gets: a cold `az` is slow, and the answer only names a version.
 pub const AZ_CLI_LIMIT: Duration = Duration::from_secs(10);
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -162,9 +170,23 @@ pub fn diagnose(probe: &dyn Probe, options: &Options, puddle_version: &str) -> R
     }
     checks.push(disk_encryption(os, &probe.disk_encryption()));
 
-    checks.push(ssh_agent(os, &probe.ssh_agent(options.ssh_agent_limit)));
-    checks.push(az_cli(&probe.az_cli(AZ_CLI_LIMIT)));
-    checks.push(credential_store(os, probe.credential_store()));
+    // One deadline for the whole run: each probe keeps its own limit but never more than what
+    // is left of the budget, so the sum of limits cannot stretch the run past it.
+    let left = || {
+        options
+            .budget
+            .saturating_sub(start.elapsed())
+            .max(MIN_PROBE_TIME)
+    };
+    checks.push(ssh_agent(
+        os,
+        &probe.ssh_agent(options.ssh_agent_limit.min(left())),
+    ));
+    checks.push(az_cli(&probe.az_cli(AZ_CLI_LIMIT.min(left()))));
+    checks.push(credential_store(
+        os,
+        probe.credential_store(CREDENTIAL_STORE_LIMIT.min(left())),
+    ));
 
     if let Some(software) = probe.problematic_software() {
         checks.push(problematic_software(&software));
@@ -968,11 +990,19 @@ Hypervisor Platform.",
     }
 }
 
-fn file_permissions(msb: &Path) -> Blocked {
+/// `EACCES` when starting msb on Linux. The runtime check only reaches the launch once it has
+/// found the file readable and executable, so the refusal comes from the mount or a policy, and
+/// `chmod` would change nothing.
+fn exec_refused(msb: &Path) -> Blocked {
     Blocked {
         finding: Finding::RuntimePermissions,
-        summary: "the file's permissions don't let you run msb".into(),
-        fix: permissions_fix(Os::Linux, msb),
+        summary: "Linux refused to run msb although its file permissions allow it".into(),
+        fix: format!(
+            "The folder may be mounted `noexec`, or SELinux or AppArmor may forbid running it. Check \
+`findmnt -T \"{}\"` for `noexec` and the security log (`journalctl -k | grep -i -E 'avc|apparmor'`), \
+or reinstall Puddle to a folder that may run programs.",
+            msb.display()
+        ),
     }
 }
 
@@ -1010,7 +1040,7 @@ fn spawn_failure(os: Os, msb: &Path, os_error: Option<i32>) -> Option<Blocked> {
             _ => None,
         }
     } else if code == codes::EACCES {
-        Some(file_permissions(msb))
+        Some(exec_refused(msb))
     } else {
         None
     }
@@ -1326,13 +1356,21 @@ fn az_cli(facts: &AzCliFacts) -> Check {
         .finding(Finding::AzCliMissing)
         .fix("Install the Azure CLI (`az`) only if you use Azure DevOps sources, then run `az login --tenant <tenant>` in a terminal."),
         AzCliFacts::Found { version } => Check::new(id, Status::Ok, format!("version {version}")),
+        AzCliFacts::Slow { after } => Check::new(
+            id,
+            Status::Info,
+            format!(
+                "found, but it did not answer within {} s (slow, not necessarily broken)",
+                after.as_secs()
+            ),
+        ),
         AzCliFacts::Unknown { detail } => Check::new(
             id,
             Status::Warn,
             format!("found, but its version could not be read: {detail}"),
         )
         .finding(Finding::AzCliUnreadable)
-        .fix("Azure DevOps sources need a working `az`; reinstall the Azure CLI if `az --version` fails."),
+        .fix("Azure DevOps sources need a working `az`; reinstall the Azure CLI if `az version` fails."),
     }
 }
 

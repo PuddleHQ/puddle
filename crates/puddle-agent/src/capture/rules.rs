@@ -233,7 +233,7 @@ fn rule(matches: Vec<Match>, then: Vec<Stmt>) -> Rule {
 impl Plan {
     /// The capture rules.
     ///
-    /// - DNS to any address but loopback goes to the stub.
+    /// - DNS to anything the routing table sends out of `wan` goes to the stub.
     /// - TCP to a stand-in, and TCP to anything the routing table sends out of `wan`, is redirected
     ///   to the listener, which sends it to the proxy by name or by address.
     /// - Loopback, the guest's own addresses and the Docker bridges are not outbound: the routing
@@ -267,10 +267,16 @@ fn host(addr: Ipv4Addr) -> Match {
     Match::Daddr(Ipv4Net { addr, prefix: 32 })
 }
 
-/// DNS to any address is the stub's.
-fn dns(s: &Settings, l4: L4) -> Rule {
+/// DNS to an address the routing table sends out of the wan is the stub's; a DNS server inside the
+/// guest (a container on the bridge, the guest's own address) answers for itself.
+fn dns(s: &Settings, outbound: &Match, l4: L4) -> Rule {
     rule(
-        vec![Match::Ipv4, Match::L4(l4), Match::DstPort(53)],
+        vec![
+            Match::Ipv4,
+            outbound.clone(),
+            Match::L4(l4),
+            Match::DstPort(53),
+        ],
         vec![Stmt::Dnat(s.stub, s.stub_port)],
     )
 }
@@ -299,17 +305,17 @@ fn nat_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
             vec![Stmt::Return],
         ));
     }
-    rules.push(dns(s, L4::Udp));
-    rules.push(dns(s, L4::Tcp));
-    rules.push(rule(
-        vec![Match::Ipv4, Match::Daddr(s.stand_ins), Match::L4(L4::Tcp)],
-        to_listener.clone(),
-    ));
     let outbound = if hook == Hook::Output {
         Match::OutIf(s.wan.clone())
     } else {
         Match::FibOutIf(s.wan.clone())
     };
+    rules.push(dns(s, &outbound, L4::Udp));
+    rules.push(dns(s, &outbound, L4::Tcp));
+    rules.push(rule(
+        vec![Match::Ipv4, Match::Daddr(s.stand_ins), Match::L4(L4::Tcp)],
+        to_listener.clone(),
+    ));
     rules.push(rule(
         vec![Match::Ipv4, outbound, Match::L4(L4::Tcp)],
         to_listener,

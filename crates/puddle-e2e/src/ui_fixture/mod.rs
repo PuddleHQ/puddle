@@ -352,6 +352,8 @@ impl Fixture {
                 state.clock.clone(),
             )
             .with_workspaces(Arc::new(state.workspaces.clone()))
+            // The server's own jobs (the system-managed plan) list every user's workspaces; without this reach they raise a problem at start.
+            .with_all_users(Arc::new(puddle_store::testing::all_users()))
             .with_network_health(state.network.clone())
             // A private-access client is active, so an address in 100.64.0.0/10 is the company's.
             .with_company_signals(Arc::new(StaticSignals::new().with_private_access_client()))

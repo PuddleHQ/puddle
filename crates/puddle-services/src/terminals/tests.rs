@@ -158,6 +158,28 @@ fn a_terminal_made_for_a_signed_in_browser_remembers_which() {
 }
 
 #[test]
+fn a_size_reports_the_columns_and_rows_it_was_made_with() {
+    let size = TerminalSize::new(132, 43).unwrap();
+    assert_eq!((size.cols(), size.rows()), (132, 43));
+}
+
+#[test]
+fn a_limit_says_which_cap_was_hit() {
+    assert_eq!(
+        Limit::Workspace.to_string(),
+        "this workspace has 8 terminals open, the most one can have; close one first"
+    );
+    assert_eq!(
+        Limit::User.to_string(),
+        "you have 16 terminals open, the most one user can have; close one first"
+    );
+    assert_eq!(
+        Limit::All.to_string(),
+        "32 terminals are open in all, the most Puddle can have; close one first"
+    );
+}
+
+#[test]
 fn one_user_cannot_take_more_than_their_share_of_the_terminals() {
     let registry = Registry::default();
     let greedy = puddle_store::UserId::from_stored(2);

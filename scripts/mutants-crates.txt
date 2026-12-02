@@ -23,5 +23,6 @@ puddle-certs    # Linux only: whole-crate sweep at --jobs 1 (288 mutants); Windo
 puddle-lifecycle  # whole-crate sweep 7 min at --jobs 4 (133 mutants); Windows-only code is excluded in .cargo/mutants.toml
 puddle-proxy shards=16  # 2409 mutants: one whole-crate job passed its 5 h limit; 16 shards of about 150 (101 mutants took 10 min locally)
 puddle-agent-proto src/yamux.rs  # file by file: the session settings; the vendored tokio-yamux is not under the gate (the script maps crates/<name> only)
+puddle-services shards=8  # 1087 mutants (1323 listed, Fakes and test support excluded in .cargo/mutants.toml); 8 shards of about 135; swept clean 2026-12-02
 puddle-host src/audit_commands.rs  # file by file: one file sweep is 4 mutants but ~15 min baseline build+test under load; 2287 mutants in 73 files in all
 puddle-api shards=12  # 1748 mutants: about 145 per shard, as puddle-proxy's shards (one whole-crate job would pass the workflow's time limit)

@@ -239,7 +239,7 @@ async fn s7_an_ntlm_proxy_gets_three_legs_on_one_connection_before_it_tunnels() 
         Some(&NtlmLeg::Accepted {
             conn,
             user: "LAB\\alice".into(),
-            ntlmv2: true
+            long_response: true
         })
     );
     let records = connection_records(&rig.store, 1).await;

@@ -40,8 +40,11 @@ tracing = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
+http-body-util = { workspace = true }
 puddle-services = { path = ".", features = ["testing"] }
 puddle-store = { workspace = true, features = ["testing"] }
+puddle-upstream = { workspace = true, features = ["testing"] }
+rcgen = { workspace = true }
 puddle-test-kit = { workspace = true }
 puddle-types = { workspace = true, features = ["testing"] }
 proptest = { workspace = true }

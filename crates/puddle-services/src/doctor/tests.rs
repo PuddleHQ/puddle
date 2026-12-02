@@ -111,7 +111,8 @@ async fn a_dropped_request_does_not_free_the_turn_while_its_check_still_runs() {
     let doctor = Arc::new(HostDoctor::new(Arc::new(move |boot| {
         let now = r.fetch_add(1, Ordering::SeqCst) + 1;
         m.fetch_max(now, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(150));
+        // Simulated slow probe: still running when the first request is dropped.
+        std::thread::sleep(Duration::from_millis(300));
         r.fetch_sub(1, Ordering::SeqCst);
         canned(boot)
     })));

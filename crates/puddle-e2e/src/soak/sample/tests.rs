@@ -579,6 +579,7 @@ async fn an_error_reply_is_no_sign_of_life_and_no_reconnect() {
     .await;
     let state = SseState::new();
     let task = tokio::spawn(read_events(target(addr), state.clone()));
+    // an absence window: nothing happens on a refused or failing stream, 2.6 s is two tries
     tokio::time::sleep(Duration::from_millis(2600)).await;
     task.abort();
     assert!(connections.load(std::sync::atomic::Ordering::SeqCst) >= 3);

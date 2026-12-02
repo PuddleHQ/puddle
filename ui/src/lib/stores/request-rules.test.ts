@@ -92,6 +92,21 @@ describe("adding", () => {
     });
     expect(store.rules.map((r) => r.host)).toEqual(["api.example.com"]);
   });
+  it("keeps the rules it already shows and lists the new one after them", async () => {
+    api.rules = [requestRule(1)];
+    const store = make();
+    await store.refresh();
+    await store.add({
+      host: "api.example.com",
+      methods: [],
+      path: "/**",
+      workspace: null,
+    });
+    expect(store.rules.map((r) => r.host)).toEqual([
+      "h1.example.com",
+      "api.example.com",
+    ]);
+  });
   it("hands back a refusal with the field it belongs to", async () => {
     const store = make();
     api.refuse = { status: 422, message: "path: a path starts with `/`" };

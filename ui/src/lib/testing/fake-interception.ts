@@ -2,6 +2,7 @@
 // A stand-in for `GET/PUT /api/interception`, in the shape openapi-fetch returns. Not shipped
 // (tests import it).
 import type { components } from "#lib/api/schema.d.ts";
+import { copy } from "./copy.ts";
 
 type View = components["schemas"]["InterceptionSettingsView"];
 type Body = components["schemas"]["InterceptionSettingsRequest"];
@@ -41,7 +42,7 @@ export class FakeInterception {
           error: { error: "failing", message: "no" },
           response: response(500),
         }
-      : { data: this.view, response: response(200) };
+      : { data: copy(this.view), response: response(200) };
   }
 
   GET = async (path: string) => {

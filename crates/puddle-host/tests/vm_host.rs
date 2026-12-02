@@ -1842,7 +1842,7 @@ async fn record_where(
         &format!("a matching connection record for {host}"),
         Duration::from_secs(30),
         || async {
-            let seen = connections(api, workspace, host).await;
+            let seen = vm_support::connections(api, workspace, host).await;
             seen.iter()
                 .find(|r| wanted(r))
                 .cloned()
@@ -1850,23 +1850,6 @@ async fn record_where(
         },
     )
     .await
-}
-
-/// The connection records of `workspace` to `host`, newest first.
-async fn connections(api: &Api, workspace: &str, host: &str) -> Vec<serde_json::Value> {
-    let page = api
-        .get(&format!(
-            "/api/audit?workspace={workspace}&type=connection&host_contains={host}&limit=50"
-        ))
-        .await
-        .json();
-    page.get("entries")
-        .and_then(serde_json::Value::as_array)
-        .unwrap()
-        .iter()
-        .filter_map(|e| e.get("record").cloned())
-        .filter(|r| r.get("host").is_some_and(|h| h == host))
-        .collect()
 }
 
 /// A workspace's secrets: the guest holds a stand-in under the secret's name and never the real
@@ -3883,6 +3866,9 @@ const EDITOR_SERVER_PROCS: &str = "for p in /proc/[0-9]*; do \
        /puddle/code-server/*--bind-addr*)";
 
 /// Walking `/proc` while processes come and go prints nothing and matches nothing.
+/// The editor-server items below are `cfg(not(windows))` only because no Windows run has tried them:
+/// the guest is Linux either way and the Windows VM job already sets `PUDDLE_CODE_SERVER_DIR`. Lifting
+/// the gate needs a Windows VM run, so it stays until one shows what fails.
 #[cfg(not(windows))]
 #[test]
 fn editor_server_scan_is_silent_while_processes_exit() {
@@ -3939,9 +3925,7 @@ async fn server_credentials(runtime: &MsbRuntime, sandbox: &WorkspaceId) -> Stri
 /// keeps its data on the workspace volume, so a rebuilt sandbox finds it again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_runs_the_editor_server_and_its_data_survives_a_rebuilt_sandbox() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4114,9 +4098,7 @@ async fn end_hosts_when_connected(
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_ending_the_extension_hosts_takes_the_debuggees_with_them_and_leaves_terminals() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4209,9 +4191,7 @@ async fn vm_host_ending_the_extension_hosts_takes_the_debuggees_with_them_and_le
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4357,9 +4337,7 @@ async fn vm_host_the_browser_editors_front_and_this_computers_loopback_are_out_o
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,

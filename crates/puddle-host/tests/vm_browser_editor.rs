@@ -693,9 +693,7 @@ async fn windows_become(windows: &puddle_front::Windows, workspace: &WorkspaceId
 #[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_close_ends_the_extension_hosts()
  {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let shell = ShellStandIn::new().await;
     let mut options = named_id_options();
     options.launcher = shell.clone();
@@ -991,9 +989,7 @@ const WINDOW_THEME: &str = "(() => {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_browser_code_server_first_open_follows_the_systems_colour_scheme_and_keeps_the_users_settings()
  {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let shell = ShellStandIn::new_in(Some("dark")).await;
     let mut options = named_id_options();
     options.launcher = shell.clone();
@@ -1231,9 +1227,7 @@ async fn without_a_cookie(front: SocketAddr, workspace: &str, path: &str) -> Str
 #[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_only_with_no_window_open()
  {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh), whose node runs the stand-in",
-    ));
+    let release = vm_support::code_server_release();
     let shell = ShellStandIn::new().await;
     let mut options = named_id_options();
     options.launcher = shell.clone();
@@ -1454,9 +1448,7 @@ impl Editor {
     /// reconnection grace `grace` (seconds, the settings' default when `None`), and makes the
     /// terminal readable.
     async fn start(tag: &str, grace: Option<u32>) -> Self {
-        let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-            "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-        ));
+        let release = vm_support::code_server_release();
         let shell = ShellStandIn::new().await;
         let mut options = named_id_options();
         options.launcher = shell.clone();

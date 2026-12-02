@@ -484,9 +484,19 @@ impl Forgejo {
         let pick = std::cell::RefCell::new(pick);
         let next = || (pick.borrow_mut())();
         if let Some(http_port) = fixed_port {
-            // A fixed HTTP port that is taken fails every attempt alike and ends in the panic.
+            // A fixed HTTP port that is taken fails every attempt alike, and each attempt costs a
+            // whole Forgejo setup (slow enough on Windows to outlast the test timeout), so a
+            // failure with that port still held is final instead of retried.
             return on_free_port(next, |ssh_port| {
-                Self::launch(bin, name, http_port, ssh_port)
+                Self::launch(bin, name, http_port, ssh_port).map_err(|output| {
+                    // flake-ok: a probe of whether a stranger still holds the port; nothing
+                    // depends on it staying free.
+                    assert!(
+                        std::net::TcpListener::bind((LOCAL, http_port)).is_ok(),
+                        "the fixture failed to start on port {http_port}\n{output}"
+                    );
+                    output
+                })
             });
         }
         on_free_port(next, |http_port| Self::launch(bin, name, http_port, next()))

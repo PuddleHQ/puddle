@@ -5,6 +5,7 @@
 import type { components } from "#lib/api/schema.d.ts";
 import { FakeInterception } from "./fake-interception.ts";
 import { needsMicrosoftConsent } from "#lib/settings/model.ts";
+import { copy } from "./copy.ts";
 
 type S = components["schemas"];
 type Body = S["GlobalSettingsRequest"];
@@ -176,7 +177,7 @@ export class FakeSettings {
   ) {
     const response = { status, ok: status < 400 } as Response;
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : { error: { error, message }, response };
   }
 

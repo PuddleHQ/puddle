@@ -130,7 +130,7 @@ jobs:
         uses: ./.github/actions/whp-preflight
         with:
           title: lab-forgejo windows
-          fail-events: pull_request
+          fail-events: pull_request schedule
       - name: Toolchain (from rust-toolchain.toml)
         if: steps.whp.outputs.ok == 'true'
         shell: bash

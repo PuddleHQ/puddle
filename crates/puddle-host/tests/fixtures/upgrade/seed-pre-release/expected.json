@@ -1,1 +1,1 @@
-{"workspaces": ["shop", "tools"], "rules": [".blocked-site.com", "api.example.com", "pypi.org"]}
+{"workspaces": ["shop", "tools"], "rules": ["*.blocked-site.com", "api.example.com", "pypi.org"]}

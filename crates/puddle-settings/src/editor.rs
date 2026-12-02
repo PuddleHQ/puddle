@@ -195,6 +195,21 @@ impl From<ExtensionId> for String {
 /// How many preinstalled extensions one level may list.
 pub const MAX_EXTENSIONS: usize = 50;
 
+/// Reads the extension list of a stored layer and refuses more than [`MAX_EXTENSIONS`] ids, as
+/// the API does, so a document edited by hand cannot hold what the API refuses.
+fn bounded_extensions<'de, D>(deserializer: D) -> Result<Option<Vec<ExtensionId>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let ids = <Option<Vec<ExtensionId>>>::deserialize(deserializer)?;
+    if ids.as_ref().is_some_and(|ids| ids.len() > MAX_EXTENSIONS) {
+        return Err(serde::de::Error::custom(format_args!(
+            "at most {MAX_EXTENSIONS} extensions"
+        )));
+    }
+    Ok(ids)
+}
+
 /// The key bindings to merge into the editor: the text of a JSON array of
 /// `{ "key": ..., "command": ... }` objects (an optional `when` and `args` ride along), the same
 /// shape as the editor's `keybindings.json`.
@@ -365,7 +380,11 @@ pub struct EditorLayer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<EditorFontSize>,
     /// Extensions to preinstall. A level that sets the list replaces the next level's list.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bounded_extensions"
+    )]
     pub extensions: Option<Vec<ExtensionId>>,
     /// Key bindings to merge in.
     #[serde(default, skip_serializing_if = "Option::is_none")]

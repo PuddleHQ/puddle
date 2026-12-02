@@ -127,6 +127,22 @@ fn removal_takes_out_exactly_the_pair_puddle_added() {
 }
 
 #[test]
+fn removal_leaves_an_include_line_the_user_changed() {
+    let keys = [vec!["Include".to_owned()]];
+    for line in [
+        format!("Include {WANTED} /home/me/extra.conf"),
+        format!("include {WANTED}"),
+        format!("Include  {WANTED}"),
+        format!("Include {WANTED} # mine"),
+        format!("Include = {WANTED}"),
+    ] {
+        let file = format!("{MARKER}\n{line}\nHost *\n");
+        let u = crate::unmerge(MergeFormat::SshConfig, file.as_bytes(), &keys).unwrap();
+        assert_eq!(u.merged, Merged::Unchanged, "{line:?}");
+    }
+}
+
+#[test]
 fn removal_after_the_user_added_lines_below_keeps_them() {
     let file = format!("{}Host a\r\n  User b\r\n", line());
     let u = crate::unmerge(

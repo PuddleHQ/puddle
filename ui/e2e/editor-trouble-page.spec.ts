@@ -45,6 +45,7 @@ test("the editor start page reloads on its own and shows the editor once it is u
   page,
   browserName,
 }) => {
+  // skip-ok: a platform fact, the reason is the message below
   test.skip(
     browserName === "webkit",
     "WebKit on Linux does not resolve <name>.localhost to the loopback",

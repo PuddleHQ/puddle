@@ -3900,7 +3900,7 @@ export interface components {
             /** @description This workspace (default) or every workspace. */
             scope?: components["schemas"]["ScopeChoice"];
             /**
-             * @description A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every
+             * @description A suffix of the host (`example.com` or `*.example.com`) to cover every
              *     name under it; left out or `null` means the exact host. A public suffix is refused.
              */
             suffix?: string | null;
@@ -5323,7 +5323,7 @@ export interface components {
              */
             expires_at?: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -6322,7 +6322,7 @@ export interface components {
              * @description Row id, never reused.
              */
             id: number;
-            /** @description `example.com` (exact) or `.example.com` (suffix). */
+            /** @description `example.com` (exact) or `*.example.com` (suffix). */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6398,10 +6398,7 @@ export interface components {
             expires_at: number | null;
             /** @description What it is for (built-in sets); empty for your own entries. */
             note: string;
-            /**
-             * @description `example.com`, or `.example.com` for every name under it (a built-in entry is written
-             *     `*.example.com`).
-             */
+            /** @description `example.com`, or `*.example.com` for every name under it. */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -7275,7 +7272,7 @@ export interface components {
              */
             expires_at: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;

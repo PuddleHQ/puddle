@@ -417,7 +417,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         serde_json::to_value(&wire).unwrap(),
         json!({
             "id": 3, "scope": {"type": "workspace", "workspace": "box"},
-            "pattern": ".example.com", "pattern_kind": "suffix", "effect": "deny",
+            "pattern": "*.example.com", "pattern_kind": "suffix", "effect": "deny",
             "expires_at": null, "created_at": 5, "created_by": "ui",
             "source_pending_id": 9, "enabled": false, "precedence": 7
         })
@@ -600,7 +600,6 @@ fn patterns_are_normalised_with_the_proxy_normaliser() {
     for (input, want) in [
         ("example.com", (false, "example.com")),
         ("EXAMPLE.com.", (false, "example.com")),
-        (".example.com", (true, "example.com")),
         ("*.Example.Com", (true, "example.com")),
         ("Bücher.example", (false, "xn--bcher-kva.example")),
         ("\t10.0.0.1\n", (false, "10.0.0.1")),
@@ -624,6 +623,7 @@ fn patterns_that_are_not_hosts_are_refused_naming_the_field() {
         ("example.com/path", "not a URL"),
         ("example.com:443", "leave the port out"),
         ("*.example.com:8080", "leave the port out"),
+        (".example.com", "write a suffix as"),
         ("a b.example", "invalid host"),
         ("127.1", "canonical"),
         ("exa*mple.com", "invalid host"),

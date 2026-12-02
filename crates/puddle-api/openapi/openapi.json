@@ -17123,7 +17123,7 @@
               "string",
               "null"
             ],
-            "description": "A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every\nname under it; left out or `null` means the exact host. A public suffix is refused."
+            "description": "A suffix of the host (`example.com` or `*.example.com`) to cover every\nname under it; left out or `null` means the exact host. A public suffix is refused."
           }
         },
         "additionalProperties": false
@@ -20528,7 +20528,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is\nrefused)."
+            "description": "`example.com` (exact), or `*.example.com` (suffix; a public suffix is\nrefused)."
           },
           "precedence": {
             "type": [
@@ -22682,7 +22682,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact) or `.example.com` (suffix)."
+            "description": "`example.com` (exact) or `*.example.com` (suffix)."
           },
           "pattern_kind": {
             "$ref": "#/components/schemas/PatternKind",
@@ -22864,7 +22864,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com`, or `.example.com` for every name under it (a built-in entry is written\n`*.example.com`)."
+            "description": "`example.com`, or `*.example.com` for every name under it."
           },
           "pattern_kind": {
             "$ref": "#/components/schemas/PatternKind",
@@ -24926,7 +24926,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is\nrefused)."
+            "description": "`example.com` (exact), or `*.example.com` (suffix; a public suffix is\nrefused)."
           },
           "precedence": {
             "type": [

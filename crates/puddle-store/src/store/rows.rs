@@ -60,7 +60,7 @@ pub(super) fn insert_rule(
             new.expires_at.map(sql_ts),
             sql_ts(now),
             new.created_by.as_str(),
-            source.map(|id| id.0),
+            source.map(PendingId::get),
             new.scope.set().map(UserSetId::get),
             user.get(),
             precedence.or(group_default).unwrap_or_default().get(),
@@ -109,7 +109,7 @@ pub(super) fn decide_row_by(
             sql_ts(now),
             actor.as_str(),
             hit.rule_id().map(RuleId::get),
-            row.id.0,
+            row.id.get(),
             hit.rule_set().map(|set| set.to_string()),
         ],
     )?;
@@ -122,7 +122,7 @@ pub(super) fn decide_row_by(
     )?;
     fx.push(Event::PendingClosed {
         workspace: row.workspace.clone(),
-        id: row.id.0,
+        id: row.id.get(),
         state: match effect {
             Effect::Allow => PendingEnd::Allowed,
             Effect::Deny => PendingEnd::Denied,
@@ -238,7 +238,7 @@ pub(super) fn reopen_rows(
                 old.program.as_ref().map(Program::as_str)
             ],
         )?;
-        let row = load_pending(tx, PendingId(tx.last_insert_rowid()))?;
+        let row = load_pending(tx, PendingId::from_stored(tx.last_insert_rowid()))?;
         let record = AuditRecord::PendingCreated {
             ts: now,
             pending: PendingWire::from(&row),
@@ -246,7 +246,7 @@ pub(super) fn reopen_rows(
         append(tx, &record)?;
         fx.push(Event::PendingOpened {
             request: PendingSummary {
-                id: row.id.0,
+                id: row.id.get(),
                 workspace: row.workspace.clone(),
                 host: row.host.to_string(),
                 registrable_domain: registrable_domain(&row.host),
@@ -317,7 +317,7 @@ pub(super) fn expire_rows(
         )?;
         fx.push(Event::PendingClosed {
             workspace: row.workspace.clone(),
-            id: row.id.0,
+            id: row.id.get(),
             state: PendingEnd::Expired,
             rule_id: None,
         });
@@ -416,7 +416,7 @@ pub(super) fn rule_from_raw(raw: &RawRule) -> Result<Rule, StoreError> {
             .transpose()?,
         created_at: stored_ts("rules", raw.id, raw.created_at)?,
         created_by: Actor::parse(&raw.created_by).ok_or_else(|| bad("created_by"))?,
-        source_pending_id: raw.source_pending_id.map(PendingId),
+        source_pending_id: raw.source_pending_id.map(PendingId::from_stored),
         enabled: raw.enabled != 0,
         precedence: Precedence::from_stored(raw.precedence).map_err(|_| bad("precedence"))?,
     })
@@ -484,7 +484,7 @@ pub(super) fn pending_from_raw(raw: &RawPending) -> Result<PendingRow, StoreErro
     let bad = |reason: &str| corrupt("pending", raw.id, reason);
     let ts = |value: i64| stored_ts("pending", raw.id, value);
     Ok(PendingRow {
-        id: PendingId(raw.id),
+        id: PendingId::from_stored(raw.id),
         workspace: WorkspaceId::new(&raw.workspace_id).map_err(|e| bad(&e.to_string()))?,
         host: Host::parse_normalised(&raw.host).map_err(|e| bad(&e.to_string()))?,
         port: u16::try_from(raw.port).map_err(|_| bad("port"))?,
@@ -513,7 +513,7 @@ pub(super) fn load_pending(conn: &Connection, id: PendingId) -> Result<PendingRo
     let raw = conn
         .query_row(
             &format!("SELECT {PENDING_COLUMNS} FROM pending WHERE id = ?1"),
-            [id.0],
+            [id.get()],
             raw_pending,
         )
         .optional()?

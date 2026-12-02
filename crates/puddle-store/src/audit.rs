@@ -165,7 +165,7 @@ impl From<&Rule> for RuleWire {
             expires_at: rule.expires_at,
             created_at: rule.created_at,
             created_by: rule.created_by.into(),
-            source_pending_id: rule.source_pending_id.map(|id| id.0),
+            source_pending_id: rule.source_pending_id.map(puddle_types::PendingId::get),
             precedence: rule.precedence.get(),
         }
     }
@@ -209,7 +209,7 @@ pub struct PendingWire {
 impl From<&PendingRow> for PendingWire {
     fn from(row: &PendingRow) -> Self {
         Self {
-            id: row.id.0,
+            id: row.id.get(),
             workspace_id: row.workspace.to_string(),
             host: row.host.to_string(),
             port: row.port,

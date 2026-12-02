@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The nightly advisory check (ci.yml, jobs `advisories` and `advisories-npm`, on their schedule). Usage:
-#   ci/advisories-issue.sh rust    runs `cargo deny check advisories` (RustSec)
+#   ci/advisories-issue.sh rust    runs `cargo deny check advisories` (RustSec) on the root workspace and on fuzz/
+#                                  (its own workspace and lock file); one issue lists the findings of both
 #   ci/advisories-issue.sh npm     runs `node scripts/audit.ts --json` in ui/ (npm audit, minus ui/audit-exceptions.json)
 # and keeps one tracking issue per source in step with the result, each with its own title. A failing check
 # opens the issue, or rewrites its body when it is already open, and exits 1 so the run is red; a clean check
@@ -9,7 +10,8 @@
 # a broken manifest) exits 1 and touches no issue: an outage must not close the issue of a real advisory.
 #
 # Environment: GH_TOKEN (issues: write), GITHUB_REPOSITORY, GITHUB_SERVER_URL and GITHUB_RUN_ID for the link;
-# ADVISORIES_CHECK and ADVISORIES_GH replace the check command and `gh` in the self-test
+# ADVISORIES_CHECK, ADVISORIES_FUZZ_CHECK and ADVISORIES_GH replace the root check, the fuzz/ check and `gh` in
+# the self-test (an ADVISORIES_CHECK with no ADVISORIES_FUZZ_CHECK skips the fuzz/ run)
 # (ci/advisories-issue-test.sh).
 set -uo pipefail
 
@@ -18,6 +20,8 @@ gh=${ADVISORIES_GH:-gh}
 case "$source" in
 rust)
     check=${ADVISORIES_CHECK:-cargo deny --locked --format json check advisories}
+    fuzz_check=${ADVISORIES_FUZZ_CHECK-}
+    [ -n "${ADVISORIES_CHECK:-}" ] || fuzz_check=${ADVISORIES_FUZZ_CHECK-cargo deny --manifest-path fuzz/Cargo.toml --locked --format json check advisories}
     title="Dependency advisories: cargo deny check advisories fails"
     ;;
 npm)
@@ -39,6 +43,16 @@ trap 'rm -rf "$tmp"' EXIT
 if [ "$source" = rust ]; then
     $check 2>"$tmp/report.json" >/dev/null
     status=$?
+    # fuzz/ is its own workspace: the root run never sees its lock file. Its report is read apart from the root
+    # one because root-only `ignore` entries show up there as `advisory-not-detected` warnings, which are noise
+    # for fuzz/ and must not open an issue.
+    : >"$tmp/fuzz-report.json"
+    if [ -n "$fuzz_check" ]; then
+        # shellcheck disable=SC2086 # a command with arguments by design
+        $fuzz_check 2>"$tmp/fuzz-report.json" >/dev/null
+        fuzz_status=$?
+        [ "$status" -ne 0 ] || status=$fuzz_status
+    fi
     # An `advisory-not-detected` warning (a stale `ignore` entry) carries no advisory object: the ignored id is the span
     # of its "no crate matched advisory criteria" label, shown in both the Advisory and Package columns.
     # shellcheck disable=SC2016 # $stale is a jq variable, not a shell one
@@ -63,6 +77,15 @@ if ! jq -r "$parse" "$tmp/report.json" >"$tmp/rows.tsv" 2>"$tmp/jq.err"; then
     cat "$tmp/report.json" >&2
     exit 1
 fi
+if [ "$source" = rust ]; then
+    if ! jq -r "select(.fields.code != \"advisory-not-detected\") | $parse" "$tmp/fuzz-report.json" >"$tmp/fuzz-rows.tsv" 2>"$tmp/jq.err"; then
+        echo "advisories-issue: cannot read the fuzz/ report: $(cat "$tmp/jq.err")" >&2
+        cat "$tmp/fuzz-report.json" >&2
+        exit 1
+    fi
+    # the same advisory in both locks is one row
+    awk '!seen[$0]++' "$tmp/rows.tsv" "$tmp/fuzz-rows.tsv" >"$tmp/merged.tsv" && mv "$tmp/merged.tsv" "$tmp/rows.tsv"
+fi
 
 find_issue() {
     "$gh" issue list --state open --search "in:title \"$title\"" --json number,title --limit 20 |
@@ -72,7 +95,7 @@ find_issue() {
 if [ ! -s "$tmp/rows.tsv" ]; then
     if [ "$status" -ne 0 ]; then
         echo "advisories-issue: the $source check exited $status without an advisory; no issue touched" >&2
-        cat "$tmp/report.json" >&2
+        cat "$tmp/report.json" "$tmp/fuzz-report.json" >&2
         exit 1
     fi
     number=$(find_issue) || exit 1
@@ -86,13 +109,13 @@ if [ ! -s "$tmp/rows.tsv" ]; then
 fi
 
 if [ "$source" = rust ]; then
-    what="\`cargo deny check advisories\` fails on the default branch."
+    what="\`cargo deny check advisories\` fails on the default branch (the root workspace or \`fuzz/\`)."
     link="https://rustsec.org/advisories"
     job=advisories
     clear="To clear it: bump the crate (\`cargo update -p <crate>\`), or, when no fix exists or the code path is not reachable,
 add the advisory to \`ignore\` in \`deny.toml\` with a reason and a review date."
 else
-    what="\`npm audit\` (production dependencies, moderate and above) fails on the default branch."
+    what="\`npm audit\` (production dependencies, moderate and above) fails on the default branch (the root workspace or \`fuzz/\`)."
     link="https://github.com/advisories"
     job=advisories-npm
     clear="To clear it: update the package (\`npm audit fix\` in \`ui/\`, or bump the direct dependency), or, when no fix exists or

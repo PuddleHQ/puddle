@@ -264,7 +264,7 @@ async fn connections_land_in_the_store_audit() {
             Value::from("new.test"),
             Value::from("pending"),
             Value::from("no_rule"),
-            Value::from(row.0),
+            Value::from(row.get()),
         ) == fields(r)
     };
     assert!(pending_record(&records[0]), "{}", records[0]);

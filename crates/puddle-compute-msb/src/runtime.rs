@@ -21,7 +21,7 @@ use puddle_types::{
 
 use crate::error::{map, runtime};
 use crate::locks::{KeyedLocks, sandbox_key, volume_key};
-use crate::sandbox::{MsbSandbox, STOP_TIMEOUT, boot_id};
+use crate::sandbox::{MsbSandbox, STOP_TIMEOUT};
 use crate::volume::{Mounter, holders, info, mounted_volumes, mounter};
 use crate::{
     MsbConfig, OWNER_LABEL, OWNER_LABEL_VALUE, grow_orphans, image, logs, root_disk, spec,
@@ -327,7 +327,7 @@ impl MsbRuntime {
                 self.clone(),
                 name.clone(),
                 sdk,
-                boot_id(&record),
+                self.boot_id(&record).await?,
             )),
             Err(e) => {
                 let stop = async {
@@ -615,7 +615,7 @@ impl Runtime for MsbRuntime {
                 self.clone(),
                 name.clone(),
                 sdk,
-                boot_id(&record),
+                self.boot_id(&record).await?,
             ))
         })
     }

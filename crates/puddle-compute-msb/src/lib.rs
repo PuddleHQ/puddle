@@ -31,6 +31,7 @@
 //! step with [`spec::builder`].
 #![forbid(unsafe_code)]
 
+mod boot;
 mod checkout;
 mod config;
 pub mod error;

@@ -43,8 +43,9 @@
 # Temp dir: cargo-mutants copies the tree once per job (and each copy builds its own target dir), by default into
 # the system temp dir; on a host where /tmp is a RAM-backed tmpfs a run filled it (7 and 13 GB copies at once) and
 # every other process that wrote there failed. `diff` and `sweep` therefore set TMPDIR to a fresh directory under
-# the target dir (MUTANTS_TMPDIR=DIR uses DIR/mutants-tmp.* instead), removed when the run ends, which also holds
-# the private cargo home. The jobs are capped so the copies fit: MUTANTS_JOBS (default 2) is lowered to the free
+# /var/tmp/puddle-mutants-UID (disk, not tmpfs; MUTANTS_TMPDIR=DIR uses DIR/mutants-tmp.* instead), removed when the
+# run ends, which also holds the private cargo home. The default is short on purpose: under a long target path the boot
+# tests' socket paths pass the 107-byte limit and the unmutated baseline of puddle-host fails with PathTooLong. The jobs are capped so the copies fit: MUTANTS_JOBS (default 2) is lowered to the free
 # space of that directory divided by MUTANTS_JOB_GB (default 14, at least 1 job); MUTANTS_FREE_GB overrides the
 # measured free space (the self-test uses it). The copies and the builds stay there, but the test processes get the
 # TMPDIR the caller had (PUDDLE_TEST_TMPDIR, read by scripts/cap-test-memory.sh), so a host that keeps TMPDIR in RAM
@@ -151,7 +152,7 @@ cleanup() { rm -rf "${work_tmp:-}"; }
 # Points TMPDIR at a fresh directory under the target dir (see the header) and lowers $jobs to what fits there.
 private_tmp() {
     [ -z "${work_tmp:-}" ] || return 0
-    base="${MUTANTS_TMPDIR:-$target}"
+    base="${MUTANTS_TMPDIR:-/var/tmp/puddle-mutants-$(id -u)}"
     case $base in /*) ;; *) base="$PWD/$base" ;; esac
     mkdir -p "$base"
     work_tmp=$(mktemp -d "$base/mutants-tmp.XXXXXX")

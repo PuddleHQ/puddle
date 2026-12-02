@@ -400,7 +400,7 @@ run_gate() {
         rc=0
         DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories || rc=1
         DENY="$cargo deny" DENY_FETCH=0 ci/deny-fresh.sh --manifest-path fuzz/Cargo.toml --locked check advisories || rc=1
-        exit $rc
+        return $rc
         ;;
     notices)
         # Every shipped dependency has a licence entry in the third-party notices (cargo-about).
@@ -511,9 +511,24 @@ run_gate() {
         # workspace crate is neither (scripts/coverage-crates.txt). The lcov report stays whole: the diff gate reads it.
         python3 -I scripts/coverage-crates.py --self-test
         totals_ignore=$(CARGO="$plain_cargo" python3 -I scripts/coverage-crates.py)
+        tests_rc=0
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
         scripts/coverage-run.sh "$plain_cargo" --workspace $skip_app --all-features --locked \
-            --profile "${NEXTEST_PROFILE:-default}"
+            --profile "${NEXTEST_PROFILE:-default}" || tests_rc=$?
+        if [ "$tests_rc" != 0 ]; then
+            # A red run still states the full-coverage verdict, so a line that lands uncovered during a red period is
+            # seen at once and not only after the tests are green. The ratchet and diff-coverage stay off: a failed
+            # test's own lines would count against them. The gate fails with the tests' status either way.
+            echo "coverage: the tests failed (status $tests_rc); the full-coverage verdict of this run follows. A line only a failing test reaches is listed too." >&2
+            if "$plain_cargo" llvm-cov report --lcov --output-path "$target/lcov.info" &&
+                node ui/scripts/full-coverage.ts --lcov "$target/lcov.info" \
+                    --crates scripts/full-coverage-crates.txt --exclusions scripts/full-coverage-exclusions.txt; then
+                echo "coverage: full-coverage verdict of the red run: ok" >&2
+            else
+                echo "coverage: full-coverage verdict of the red run: lines never ran (or no report could be made); see above" >&2
+            fi
+            return "$tests_rc"
+        fi
         "$plain_cargo" llvm-cov report --lcov --output-path "$target/lcov.info"
         "$plain_cargo" llvm-cov report --summary-only --ignore-filename-regex "$totals_ignore"
         "$plain_cargo" llvm-cov report --json --summary-only --ignore-filename-regex "$totals_ignore" --output-path "$target/coverage-summary.json"

@@ -115,7 +115,7 @@ describe("WorkspaceDialogs", () => {
     await workspaces.refresh();
     api.refuse.set("PATCH /api/workspaces/{id}", {
       status: 409,
-      message: "demo is deleting; rename it when that is done",
+      message: "Demo is deleting; rename it when that is done.",
     });
     render(WorkspaceDialogs);
     actions.openRename(workspaces.byId("w-demo")!);
@@ -130,7 +130,7 @@ describe("WorkspaceDialogs", () => {
     );
     await fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "demo is deleting; rename it when that is done",
+      "Demo is deleting; rename it when that is done.",
     );
     expect(actions.renameOpen).toBe(true);
     // Typing again clears the old refusal.

@@ -4,12 +4,12 @@ use super::*;
 #[test]
 fn pending_outcome_exposes_row_id() {
     assert_eq!(
-        PendingOutcome::New(PendingId(3)).pending_id(),
-        Some(PendingId(3))
+        PendingOutcome::New(PendingId::from_stored(3)).pending_id(),
+        Some(PendingId::from_stored(3))
     );
     assert_eq!(
-        PendingOutcome::Repeat(PendingId(4)).pending_id(),
-        Some(PendingId(4))
+        PendingOutcome::Repeat(PendingId::from_stored(4)).pending_id(),
+        Some(PendingId::from_stored(4))
     );
     assert_eq!(PendingOutcome::Unlisted.pending_id(), None);
 }
@@ -150,7 +150,7 @@ fn ids_and_errors_display() {
     assert_eq!(RuleId::from_stored(7).to_string(), "7");
     assert_eq!(UserSetId::from_stored(5).to_string(), "5");
     assert_eq!(RequestRuleId::from_stored(6).to_string(), "6");
-    assert_eq!(PendingId(8).to_string(), "8");
+    assert_eq!(PendingId::from_stored(8).to_string(), "8");
     let err = PolicyError {
         reason: "database is locked".into(),
     };

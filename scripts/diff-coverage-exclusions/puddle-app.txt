@@ -8,7 +8,7 @@ crates/puddle-app/src/desktop.rs | .map(\|bundled\| bundled.clone().to_owned()) 
 crates/puddle-app/src/desktop.rs | .map(\|bundled\| bundled.clone().to_owned())\n}); | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | Err(err) => tracing::debug!(%err, "the app icon read did not finish"), | the blocking task being cancelled or panicking
 crates/puddle-app/src/desktop.rs | Err(err) => tracing::debug!(%err, "the settings read did not finish"), | a blocking read that panics or is cancelled; the runtime does not do that in a test
-crates/puddle-app/src/desktop.rs | Ok(rows) => OpenRequests::of(rows.into_iter().map(\|r\| r.id.0)),\nErr(err) => { | the failed store read of `open_requests` (see its warning above)
+crates/puddle-app/src/desktop.rs | Ok(rows) => OpenRequests::of(rows.into_iter().map(\|r\| r.id.get())),\nErr(err) => { | the failed store read of `open_requests` (see its warning above)
 crates/puddle-app/src/desktop.rs | OpenRequests::default() | the same failed read (the empty count after the warning)
 crates/puddle-app/src/desktop.rs | WindowEvent::CloseRequested { api, .. } => { | the same real-window event routing (see `on_window_event`)
 crates/puddle-app/src/desktop.rs | WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => { | the same real-window event routing

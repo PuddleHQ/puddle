@@ -136,7 +136,7 @@ fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// The ids of the requests that wait now.
 fn open_requests(store: &Store) -> OpenRequests {
     match store.open_pending(UserId::OWNER, None) {
-        Ok(rows) => OpenRequests::of(rows.into_iter().map(|r| r.id.0)),
+        Ok(rows) => OpenRequests::of(rows.into_iter().map(|r| r.id.get())),
         Err(err) => {
             tracing::warn!(%err, "could not count the waiting requests");
             OpenRequests::default()

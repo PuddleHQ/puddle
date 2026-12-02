@@ -50,14 +50,13 @@ row_id! {
     RuleId
 }
 
-/// A pending request's row id. Never reused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PendingId(pub i64);
-
-impl fmt::Display for PendingId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
+row_id! {
+    /// A pending request's row id. Never reused.
+    ///
+    /// ```compile_fail
+    /// let _ = puddle_types::PendingId(1);
+    /// ```
+    PendingId
 }
 
 row_id! {

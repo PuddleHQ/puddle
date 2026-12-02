@@ -38,7 +38,8 @@ const CONNECTION_FILE = resolve(
 );
 process.env["PUDDLE_E2E_CONNECTION"] = CONNECTION_FILE;
 
-// `check.sh` passes its cargo wrapper (mbx) here; plain cargo otherwise.
+// `check.sh` passes its cargo wrapper (mbx) here; plain cargo otherwise. One path, no arguments
+// (`fixture-binary.ts` runs it with `execFileSync`, and the web server command quotes it).
 const cargo = process.env["PUDDLE_CARGO"] ?? "cargo";
 const windows = process.platform === "win32";
 // Narrow the browsers, e.g. PUDDLE_E2E_PROJECTS=chromium (check.sh does this where WebKit can't start).
@@ -90,7 +91,7 @@ export default defineConfig({
       ]
   ).filter((project) => only.length === 0 || only.includes(project.name)),
   webServer: {
-    command: `${cargo} run --quiet --locked -p puddle-e2e --features embedded-ui --bin puddle-ui-fixture -- ${PORT} "${CONNECTION_FILE}"`,
+    command: `"${cargo}" run --quiet --locked -p puddle-e2e --features embedded-ui --bin puddle-ui-fixture -- ${PORT} "${CONNECTION_FILE}"`,
     cwd: resolve(import.meta.dirname, ".."),
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,

@@ -280,7 +280,10 @@ pub(crate) async fn switch_rule_set(
         )?;
         Ok(RuleSetSwitched {
             set: RuleSetView::from_store(state.store.rule_set(user, id)?),
-            closed: closed.into_iter().map(|p| p.0).collect(),
+            closed: closed
+                .into_iter()
+                .map(puddle_types::PendingId::get)
+                .collect(),
         })
     })
     .await?;
@@ -316,7 +319,10 @@ pub(crate) async fn switch_builtin_entry(
                 .switch_builtin_entry(user, id, &body.pattern, body.enabled, Actor::Api)?;
         Ok(RuleSetSwitched {
             set: RuleSetView::from_store(state.store.rule_set(user, id)?),
-            closed: closed.into_iter().map(|p| p.0).collect(),
+            closed: closed
+                .into_iter()
+                .map(puddle_types::PendingId::get)
+                .collect(),
         })
     })
     .await?;

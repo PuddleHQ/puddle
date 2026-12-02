@@ -165,7 +165,8 @@ fn the_dev_override_counts_only_when_compiled_in() {
     // puddle-doctor never enables puddle-runtime's `dev-override` feature; `--all-features` does.
     let root = tempfile::tempdir().unwrap();
     let dir = runtime_dir(root.path(), "0.7.8");
-    let probe = new_probe(dir, expected(), DevOverride::requested());
+    let digests = digests_of(&dir);
+    let probe = new_probe(dir, expected(), DevOverride::requested()).with_digests(digests);
     let state = probe.runtime().state;
     if puddle_runtime::DEV_OVERRIDE_COMPILED {
         assert_eq!(

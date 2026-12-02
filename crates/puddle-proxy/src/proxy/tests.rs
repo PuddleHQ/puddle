@@ -320,7 +320,9 @@ async fn a_rule_set_allow_reaches_public_addresses_but_counts_as_a_wildcard_for_
                 pattern: PatternKind::Exact,
             },
             // Asked again for a local address, the engine drops every set allow (R-42).
-            SuffixAllows::Ignore => Decision::Pending(PendingOutcome::New(PendingId(1))),
+            SuffixAllows::Ignore => {
+                Decision::Pending(PendingOutcome::New(PendingId::from_stored(1)))
+            }
         })
     });
     let resolver = || {
@@ -1143,7 +1145,7 @@ mod guard {
             rule_id: RuleId::from_stored(1),
             pattern: PatternKind::Suffix,
         };
-        let pending = Decision::Pending(PendingOutcome::New(PendingId(7)));
+        let pending = Decision::Pending(PendingOutcome::New(PendingId::from_stored(7)));
         let policy = FnPolicy::new(move |mode| {
             Ok(match mode {
                 SuffixAllows::Count => suffix,
@@ -1409,8 +1411,12 @@ mod guard {
                 (rule.clone(), pattern.clone())
                     .prop_map(|(rule_id, pattern)| Decision::Allow { rule_id, pattern }),
                 (rule, pattern).prop_map(|(rule_id, pattern)| Decision::Deny { rule_id, pattern }),
-                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::New(PendingId(id)))),
-                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::Repeat(PendingId(id)))),
+                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::New(
+                    PendingId::from_stored(id)
+                ))),
+                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::Repeat(
+                    PendingId::from_stored(id)
+                ))),
                 Just(Decision::Pending(PendingOutcome::Unlisted)),
                 Just(Decision::Blocked {
                     reason: BlockReason::LocalAddress

@@ -127,3 +127,24 @@ describe("the audit retention store", () => {
     expect(store.size?.retention_days).toBe(90);
   });
 });
+
+describe("a failed save while a read is out", () => {
+  it("leaves the read to finish instead of stranding the card on its spinner", async () => {
+    let answerGet!: (v: unknown) => void;
+    const size = { retention_days: 90 };
+    const api = {
+      GET: () => new Promise((resolve) => (answerGet = resolve)),
+      PUT: async () => ({
+        error: { message: "no" },
+        response: { status: 422 },
+      }),
+    };
+    const store = new AuditRetentionStore(api as never);
+    const reading = store.load();
+    expect(await store.save(0)).toEqual({ ok: false, message: "No." });
+    answerGet({ data: size, response: { status: 200 } });
+    await reading;
+    expect(store.status).toBe("ready");
+    expect(store.size).toEqual(size);
+  });
+});

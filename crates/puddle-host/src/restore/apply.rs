@@ -524,7 +524,7 @@ fn restored_database(
     fs::copy(theirs, db).map_err(io_error("cannot copy", db))?;
     Ok(puddle_store::RestoredDatabase {
         user_map: Vec::new(),
-        owner_id: 1,
+        owner_id: puddle_store::UserId::OWNER,
         dropped_rows: 0,
     })
 }

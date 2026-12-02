@@ -33,6 +33,20 @@ describe("the form dialog", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("stays open on Escape and a click outside while a request is out", async () => {
+    const onClose = vi.fn();
+    render(FormDialog, {
+      props: { open: true, title: "Rename", children, onClose, busy: true },
+    } as never);
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    await fireEvent.pointerDown(document.body);
+    await fireEvent.pointerUp(document.body);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("puts focus on the element named by openFocus, not the first field", async () => {
     render(FormDialog, {
       props: {

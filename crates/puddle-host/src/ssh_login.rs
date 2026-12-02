@@ -6,7 +6,7 @@
 //! hands the runtime only the public line. The private file is written owner-only and is never
 //! logged or shown (the host reads it into memory only to sign in for a terminal): whether a pair exists is decided by its public half. A private
 //! file that is already there is made owner-only again if it was loosened (`ssh` refuses a key
-//! file others can read), and one that cannot be is replaced by a new pair.
+//! file others can read), and one that cannot be, or whose key is not the public half's, is replaced by a new pair.
 
 use std::fmt::{self, Write as _};
 use std::io;
@@ -54,6 +54,7 @@ impl LoginKey {
         if private.is_file()
             && let Ok(line) = std::fs::read_to_string(&public)
             && let Some(line) = public_line_of(&line)
+            && !halves_differ(&private, &line)
         {
             match puddle_fs::private::tighten_file(&private) {
                 Ok(was) => {
@@ -109,6 +110,40 @@ fn public_line_of(text: &str) -> Option<String> {
             .is_some_and(|blob| blob.starts_with(&ssh_string(ALGORITHM)))
         && !line.contains(['\n', '\r']);
     valid.then(|| line.to_owned())
+}
+
+/// Whether the private file names another public key than `line`. A file that is not the
+/// unencrypted `openssh-key-v1` form this module writes cannot be compared and is not called
+/// different: it may be a key the user put there.
+fn halves_differ(private: &Path, line: &str) -> bool {
+    let Some(in_line) = line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|blob| STANDARD.decode(blob).ok())
+    else {
+        return false;
+    };
+    private_file_public_blob(private).is_some_and(|in_file| in_file != in_line)
+}
+
+/// The public blob the private file at `path` carries after its cipher, kdf and key count.
+fn private_file_public_blob(path: &Path) -> Option<Vec<u8>> {
+    let text = Zeroizing::new(std::fs::read_to_string(path).ok()?);
+    let armor: String = text.lines().filter(|l| !l.starts_with("-----")).collect();
+    let body = Zeroizing::new(STANDARD.decode(armor.trim()).ok()?);
+    let mut rest = body.strip_prefix(b"openssh-key-v1\0")?;
+    for _ in 0..3 {
+        let (_, after) = split_ssh_string(rest)?;
+        rest = after;
+    }
+    rest = rest.get(4..)?;
+    split_ssh_string(rest).map(|(blob, _)| blob.to_vec())
+}
+
+fn split_ssh_string(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (len, rest) = bytes.split_first_chunk::<4>()?;
+    let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
+    rest.split_at_checked(len)
 }
 
 fn ssh_string(bytes: &[u8]) -> Vec<u8> {

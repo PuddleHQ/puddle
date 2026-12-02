@@ -60,6 +60,36 @@ describe("a kept forward that could not be opened", () => {
   });
 });
 
+describe("a port that began to listen", () => {
+  const listening = {
+    type: "workspace_port_listening",
+    workspace: "web",
+    guest_port: 3000,
+    host_port: 3000,
+  };
+
+  it("says where a forwarded port opened and links to the ports tab", () => {
+    expect(notices.handle(listening)).toBe(true);
+    expect(center.items[0]).toMatchObject({
+      key: "listening:web:3000",
+      title: "Port 3000 of web is open on this computer at 127.0.0.1:3000.",
+      link: { href: "/workspaces/web/settings/ports", label: "Open the ports" },
+    });
+  });
+
+  it("offers the forward when Puddle did not open one", () => {
+    expect(notices.handle({ ...listening, host_port: null })).toBe(true);
+    expect(center.items[0]).toMatchObject({
+      title: "Port 3000 of web started listening.",
+      link: { label: "Forward it" },
+    });
+  });
+
+  it("ignores an event with a missing field", () => {
+    expect(notices.handle({ ...listening, guest_port: "x" })).toBe(false);
+  });
+});
+
 describe("events that are neither", () => {
   it.each([
     null,

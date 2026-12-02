@@ -120,7 +120,8 @@ describe("TabNotifier", () => {
     for (let id = 1; id <= 52; id++) notifier.handle(notify({ id }));
     notifier.handle({ type: "pending_closed", id: 1 });
     notifier.handle({ type: "pending_closed", id: 52 });
-    expect(shown[0]?.n.closed).toBe(0);
+    expect(shown[0]?.n.closed).toBe(1);
+    expect(shown[1]?.n.closed).toBe(1);
     expect(shown[51]?.n.closed).toBe(1);
   });
 

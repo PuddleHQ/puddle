@@ -4,8 +4,11 @@ use super::*;
 fn restored() -> RestoredDatabase {
     // The backup's owner (1) is this machine's owner (7); its user 2 is this machine's user 9.
     RestoredDatabase {
-        user_map: vec![(1, 7), (2, 9)],
-        owner_id: 7,
+        user_map: vec![
+            (UserId::from_stored(1), UserId::from_stored(7)),
+            (UserId::from_stored(2), UserId::from_stored(9)),
+        ],
+        owner_id: UserId::from_stored(7),
         dropped_rows: 0,
     }
 }

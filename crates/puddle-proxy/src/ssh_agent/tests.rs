@@ -516,7 +516,9 @@ async fn a_silent_stream_is_closed_after_the_idle_limit() {
     closed(&mut guest, served).await;
 }
 
-#[tokio::test(start_paused = true)]
+// Real time: the filter runs on a lane thread, and paused time would jump past the stream's
+// limit while that thread still works.
+#[tokio::test]
 async fn a_guest_that_never_reads_its_answer_has_its_stream_closed_after_the_idle_limit() {
     let w = world();
     // A buffer smaller than the key list's answer: the write parks until the guest reads.
@@ -526,13 +528,13 @@ async fn a_guest_that_never_reads_its_answer_has_its_stream_closed_after_the_idl
         Some(w.terminations.clone()),
         workspace("box"),
         host_end,
-        Duration::from_secs(1),
+        Duration::from_millis(200),
     ));
     guest
         .write_all(&puddle_ssh_agent::wire::request_identities())
         .await
         .unwrap();
-    // Paused time runs ahead while every task waits: the write limit (1 s) ends the stream.
+    // The answer's write parks, and the idle limit (200 ms) ends the stream.
     tokio::time::timeout(WAIT, served).await.unwrap().unwrap();
 }
 
@@ -646,4 +648,30 @@ async fn a_workspace_holds_at_most_its_cap_of_blocking_threads_however_many_stre
     for ws in ["box", "other"] {
         assert_eq!(gate.peak.lock().unwrap()[&workspace(ws)], cap);
     }
+}
+
+#[test]
+fn a_workspace_nobody_holds_loses_its_slots_when_another_workspace_asks_and_a_held_one_keeps_them()
+{
+    let agents = SshAgents::new(
+        Arc::new(FakeAgent::default()),
+        Arc::new(HoldingGate::default()),
+    );
+    let held = agents.blocked_slots(&workspace("held"));
+    drop(agents.blocked_slots(&workspace("idle")));
+    assert_eq!(agents.blocked.lock().unwrap().len(), 2);
+
+    drop(agents.blocked_slots(&workspace("new")));
+
+    let map = agents.blocked.lock().unwrap();
+    assert!(
+        !map.contains_key(&workspace("idle")),
+        "the idle entry is dropped"
+    );
+    assert!(
+        map.get(&workspace("held"))
+            .is_some_and(|s| Arc::ptr_eq(s, &held)),
+        "the held entry stays the same semaphore"
+    );
+    assert!(map.contains_key(&workspace("new")));
 }

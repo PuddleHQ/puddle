@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import {
-  decidedPattern,
-  decidedSentence,
-  expiryPhrase,
-  type Decided,
-} from "./decided.ts";
+import { decidedSentence, expiryPhrase, type Decided } from "./decided.ts";
 
 const base: Decided = {
   ruleId: 1,
@@ -21,16 +16,6 @@ const base: Decided = {
 };
 
 describe("decided wording", () => {
-  it("shows an exact host as it is and a suffix rule as *.domain, with or without the dot", () => {
-    expect(decidedPattern(base)).toBe("example.com");
-    expect(
-      decidedPattern({ pattern: ".example.com", patternKind: "suffix" }),
-    ).toBe("*.example.com");
-    expect(
-      decidedPattern({ pattern: "example.com", patternKind: "suffix" }),
-    ).toBe("*.example.com");
-  });
-
   it("says permanently, or until the expiry", () => {
     expect(expiryPhrase(null)).toBe("permanently");
     expect(expiryPhrase(Date.UTC(2026, 9, 7, 12, 0), "en-GB")).toMatch(

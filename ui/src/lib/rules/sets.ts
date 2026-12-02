@@ -47,16 +47,6 @@ export function overridesLabel(set: RuleSet): string {
     .join("; ");
 }
 
-/** `*.example.com` for a suffix entry, the host for an exact one. */
-export function entryPattern(
-  entry: Pick<RuleSetEntry, "pattern" | "pattern_kind">,
-) {
-  if (entry.pattern_kind === "suffix" && !entry.pattern.startsWith("*")) {
-    return `*${entry.pattern.startsWith(".") ? "" : "."}${entry.pattern}`;
-  }
-  return entry.pattern;
-}
-
 /** The number of a set you made (`user:4` is 4), or `null` for a built-in one. */
 export function userSetNumber(set: Pick<RuleSet, "id">): number | null {
   const match = /^user:(\d+)$/.exec(set.id);

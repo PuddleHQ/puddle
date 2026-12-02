@@ -48,6 +48,9 @@ pub enum UsageError {
         /// What was given.
         value: String,
     },
+    /// An argument is not valid Unicode.
+    #[error("argument is not valid Unicode: {0:?}")]
+    NotUnicode(String),
     /// A command lacks its argument; holds the usage of that command.
     #[error("missing argument: {0}")]
     MissingArgument(&'static str),
@@ -60,6 +63,25 @@ pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--
 /// Usage text for `--help` and for usage errors. The v0.1 build leaves `serve` out.
 #[cfg(not(feature = "serve"))]
 pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--no-boot] [--config <path>] [--data-dir <path>] | user add|remove|reset [--config <path>] [--data-dir <path>] <name> | user list [--config <path>] [--data-dir <path>] | backup [--config <path>] [--data-dir <path>] <dest> | logs bundle [--output <path>] [--config <path>] [--data-dir <path>] | audit status|prune [--days <n>] [--config <path>] [--data-dir <path>] | secrets status|reset [--yes] [--config <path>] [--data-dir <path>] | secrets migrate --to os|file [--config <path>] [--data-dir <path>] | ssh-bridge <endpoint>]";
+
+/// Parse the raw operating-system arguments after the program name.
+///
+/// # Errors
+///
+/// [`UsageError::NotUnicode`] for an argument that is not valid Unicode, else as [`parse`].
+pub fn parse_os<I>(args: I) -> Result<Command, UsageError>
+where
+    I: IntoIterator<Item = std::ffi::OsString>,
+{
+    let args = args
+        .into_iter()
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|raw| UsageError::NotUnicode(raw.to_string_lossy().into_owned()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    parse(args)
+}
 
 /// Parse the arguments after the program name.
 ///

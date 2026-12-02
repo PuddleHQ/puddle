@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
@@ -10,9 +11,10 @@
   import RequestRow from "#lib/components/RequestRow.svelte";
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
-  import { decidedPattern, decidedSentence } from "#lib/decision/decided.ts";
+  import { decidedSentence } from "#lib/decision/decided.ts";
   import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
   import { narrowest, type Effect } from "#lib/decision/model.ts";
+  import { settled } from "#lib/decision/settled.ts";
   import { relativeTime } from "#lib/format/relative-time.ts";
   import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
   import { limitGroups, pending, slices } from "#lib/stores/pending.svelte.ts";
@@ -114,7 +116,6 @@
     if (wanted === null || pending.status !== "ready") return;
     const id = wanted;
     wanted = null;
-    pending.show(id);
     if (!flat.some((r) => r.request.id === id)) return;
     currentId = id;
     afterPaint(() => rowElement(id)?.focus());
@@ -142,6 +143,8 @@
       );
       return;
     }
+    // The key obeys the click guard of the row it acts on.
+    if (!settled(rowElement(row.request.id))) return;
     flow?.decide(row, narrowest(effect));
   }
 
@@ -172,12 +175,13 @@
       case "a":
       case "A":
         event.preventDefault();
-        quick("allow");
+        // A held key repeats: one press decides one row.
+        if (!event.repeat) quick("allow");
         return;
       case "d":
       case "D":
         event.preventDefault();
-        quick("deny");
+        if (!event.repeat) quick("deny");
         return;
       case "j":
       case "J":
@@ -288,12 +292,6 @@
   </p>
 {/each}
 
-{#if pending.held > 0}
-  <button type="button" class="new-requests" onclick={() => pending.showHeld()}>
-    {pending.held} new {pending.held === 1 ? "request" : "requests"}
-  </button>
-{/if}
-
 {#if pending.decided.length > 0}
   <section class="decided" aria-labelledby="decided-h">
     <h2 id="decided-h">Decided just now</h2>
@@ -304,7 +302,12 @@
             {d.effect === "allow" ? "allowed" : "denied"}
           </span>
           <span class="what">
-            <span class="mono">{decidedPattern(d)}</span>
+            <span class="mono">
+              {patternLabel({
+                pattern: d.pattern,
+                pattern_kind: d.patternKind,
+              })}
+            </span>
             for {d.workspace === null
               ? "every workspace"
               : `workspace ${workspaces.labelOf(d.workspace)}`},
@@ -357,22 +360,6 @@
     background: var(--color-surface-raised);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-md);
-  }
-  /* Out of the flow: the line that offers new requests must not move a row either. */
-  .new-requests {
-    position: fixed;
-    inset-block-end: var(--space-4);
-    inset-inline: 0;
-    margin-inline: auto;
-    width: max-content;
-    padding: var(--space-2) var(--space-4);
-    color: var(--color-text);
-    background: var(--color-surface-raised);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-pill);
-    box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-    cursor: pointer;
-    z-index: 5;
   }
   .group,
   .decided {

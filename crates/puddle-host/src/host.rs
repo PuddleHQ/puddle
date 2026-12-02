@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use puddle_api::{EventHub, RunningApi, SettingsRepo};
+use puddle_api::{EventHub, SettingsRepo};
 use puddle_compute::Runtime;
 use puddle_fs::DataLock;
 use puddle_lifecycle::{Lifecycle, ShutdownReport};
@@ -31,6 +31,7 @@ use crate::{HostError, HostWorkspaces, ProxyPasswords};
 
 mod background;
 mod egress;
+pub(crate) use egress::read_proxy_passwords;
 mod factory;
 mod options;
 mod phases;
@@ -44,7 +45,7 @@ use phases::{
     reconcile_phase, serve_background, workspace_parts,
 };
 use reconcile::adopt_holders;
-use serve::serve_api;
+use serve::{ServedHandle, serve_api};
 
 pub use factory::{MsbFactory, RuntimeFactory, RuntimeInputs};
 pub use options::HostOptions;
@@ -82,7 +83,7 @@ pub struct Host<R: Runtime + Clone> {
     editor_windows: puddle_front::Windows,
     lifecycle: Arc<Lifecycle<R>>,
     grace: std::time::Duration,
-    api: AsyncMutex<Option<RunningApi>>,
+    api: AsyncMutex<Option<ServedHandle>>,
     background: AsyncMutex<Option<Background>>,
     steps: Mutex<Vec<Step>>,
     reconcile: puddle_lifecycle::ReconcileReport,
@@ -185,11 +186,10 @@ impl<R: Runtime + Clone> Host<R> {
             pull,
         );
         steps.push(Step::UpstreamBuilt);
-
         let opened = open_runtime(&shared, &outbound, factory, &mut steps).await?;
 
         // Clean up after an earlier run, then rebuild what only lives in memory.
-        let reconciled = reconcile_phase(&opened.runtime, &config, &stored, &problems).await?;
+        let reconciled = reconcile_phase(&opened.runtime, &shared, &stored, &retired).await?;
         steps.push(Step::Reconciled);
         let workspaces = adopt_holders(&opened.runtime, &config, &stored).await?;
         steps.push(Step::WorkspacesAdopted);

@@ -467,6 +467,31 @@ describe("the settings tab", () => {
     );
   });
 
+  it("saves the automatic port forward switch, returns it to the default from the row's link, and puts it back when refused", async () => {
+    await open();
+    const label = "Forward new ports to this computer on their own";
+    const forward = screen.getByLabelText(label) as HTMLSelectElement;
+    expect(forward.value).toBe("on");
+    await fireEvent.change(forward, { target: { value: "off" } });
+    await screen.findByText("Automatic port forwarding saved.");
+    expect(api.ports["w-demo"]).toEqual({ auto_forward: false });
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: `Use the default again for ${label}`,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(api.ports["w-demo"]).toEqual({ auto_forward: null }),
+    );
+    api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
+      status: 500,
+      message: "no",
+    });
+    await fireEvent.change(forward, { target: { value: "off" } });
+    await screen.findByText("No.");
+    expect(forward.value).toBe("on");
+  });
+
   it("puts a tool switch back when the save is refused", async () => {
     await open();
     const mise = screen.getByLabelText(
@@ -477,7 +502,7 @@ describe("the settings tab", () => {
       message: "no",
     });
     await fireEvent.change(mise, { target: { value: "off" } });
-    await screen.findByText("no");
+    await screen.findByText("No.");
     expect(mise.value).toBe("on");
   });
 

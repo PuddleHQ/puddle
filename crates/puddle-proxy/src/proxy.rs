@@ -41,7 +41,7 @@ use crate::terminate::{self, TerminationSource};
 use crate::upstream::{Admitted, Upstream};
 
 mod admit;
-mod audit;
+pub(crate) mod audit;
 mod config;
 mod forward;
 mod plan;
@@ -50,7 +50,7 @@ mod relay;
 
 use admit::resolve_destination;
 pub(crate) use admit::{Unresolved, admit, refuse_not_running};
-use audit::AuditGuard;
+pub(crate) use audit::AuditGuard;
 pub use config::ProxyConfig;
 pub(crate) use forward::{connect_first, tunnel};
 pub(crate) use plan::Seen;

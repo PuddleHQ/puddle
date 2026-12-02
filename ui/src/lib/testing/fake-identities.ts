@@ -15,6 +15,7 @@ import type {
   RepoRow,
   WorkspaceGit,
 } from "#lib/stores/workspace-git.svelte.ts";
+import { copy } from "./copy.ts";
 
 export function ghSource(account = "me", host = "github.com"): Source {
   return { kind: "gh", host, account };
@@ -124,7 +125,7 @@ export class FakeIdentities {
 
   private reply(status: number, data?: unknown, error?: string) {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
     this.refuse = null;
     return {

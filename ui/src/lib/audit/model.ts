@@ -239,7 +239,9 @@ export function bytesLabel(bytes: number): string {
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  const rounded = (v: number) =>
+    v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+  while (rounded(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }

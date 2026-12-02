@@ -57,9 +57,7 @@ fn remove_pair(text: &str) -> (String, bool) {
     let mut lines = text.split_inclusive('\n').peekable();
     while let Some(line) = lines.next() {
         if line.trim_end_matches(['\r', '\n']) == MARKER
-            && lines.peek().is_some_and(|next| {
-                keyword(next).is_some_and(|k| k.eq_ignore_ascii_case("include"))
-            })
+            && lines.peek().is_some_and(|next| is_added_include(next))
         {
             lines.next();
             out.extend(lines);
@@ -69,6 +67,16 @@ fn remove_pair(text: &str) -> (String, bool) {
     }
     let empty = out.trim().is_empty();
     (out, empty)
+}
+
+/// Whether `line` is exactly what [`apply`] writes: `Include`, one space and one argument.
+/// Anything the user changed (extra arguments, another spelling, a trailing comment) is theirs.
+fn is_added_include(line: &str) -> bool {
+    line.trim_end_matches(['\r', '\n'])
+        .strip_prefix("Include ")
+        .is_some_and(|arg| {
+            !arg.is_empty() && !arg.contains(|c: char| c.is_whitespace() || c == '#')
+        })
 }
 
 /// The first word of a configuration line (`Key value` or `Key=value`); `None` for a blank line

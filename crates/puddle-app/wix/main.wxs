@@ -142,13 +142,14 @@
         <!-- The page order: PuddleSetupDlg first (in the place of WixUI's WelcomeDlg), the progress page, and
              after the install PuddleFinishDlg (a normal step after ExecuteAction, which a failed or cancelled run
              never reaches). A failed run ends on PuddleFailedDlg in the place of WixUI's FatalError. WixUI marks
-             its own Show rows overridable, so a row of the same dialog with a false condition replaces each. -->
+             its own Show rows overridable, so a row of the same dialog with a false condition replaces each;
+             the FatalError row also moves off the error exit (-3), which holds one row only (ICE82). -->
         <InstallUISequence>
             <Show Dialog="WelcomeDlg" Before="ProgressDlg">0</Show>
             <Show Dialog="PuddleSetupDlg" Before="ProgressDlg">NOT Installed OR PATCH</Show>
             <Show Dialog="ExitDialog" OnExit="success">0</Show>
             <Show Dialog="PuddleFinishDlg" After="ExecuteAction">1</Show>
-            <Show Dialog="FatalError" OnExit="error">0</Show>
+            <Show Dialog="FatalError" Sequence="1500">0</Show>
             <Show Dialog="PuddleFailedDlg" OnExit="error" />
         </InstallUISequence>
         <!-- The two dialogs below need to know whether Puddle runs, before the install starts: the

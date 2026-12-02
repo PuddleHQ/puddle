@@ -23,7 +23,9 @@
   let flow = $state<ReturnType<typeof DecisionFlow>>();
   let bulk = $state<Effect>("allow");
   let bulkOpen = $state(false);
-  let bulkCount = $state(0);
+  // The requests the dialog was opened on: the confirm decides these, never one that arrives
+  // while it is open (a guest picks when a request arrives).
+  let bulkIds = $state<number[]>([]);
   let working = $state(false);
 
   onMount(() => {
@@ -47,9 +49,15 @@
       ),
   );
 
+  // The dialog's count: the requests it opened on that are still waiting. One answered elsewhere
+  // while it is open is neither decided nor counted.
+  const bulkWaiting = $derived(
+    bulkIds.filter((id) => rows.some((r) => r.request.id === id)).length,
+  );
+
   function ask(effect: Effect) {
     bulk = effect;
-    bulkCount = rows.length;
+    bulkIds = rows.map((r) => r.request.id);
     bulkOpen = true;
   }
 
@@ -58,10 +66,15 @@
     working = true;
     let done = 0;
     let failed = 0;
-    for (const row of [...rows]) {
-      const result = await pending.decide(row, narrowest(effect), false);
-      if (result.ok) done += 1;
-      else failed += 1;
+    const shown = new Set(bulkIds);
+    for (const row of rows.filter((r) => shown.has(r.request.id))) {
+      try {
+        const result = await pending.decide(row, narrowest(effect), false);
+        if (result.ok) done += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
     }
     working = false;
     bulkOpen = false;
@@ -133,7 +146,7 @@
 <DecisionFlow bind:this={flow} heading={() => heading} />
 <ConfirmDialog
   bind:open={bulkOpen}
-  title="{bulk === 'deny' ? 'Deny' : 'Allow'} all {bulkCount} requests?"
+  title="{bulk === 'deny' ? 'Deny' : 'Allow'} all {bulkWaiting} requests?"
   summary="Each request of {name} gets its own rule: this workspace, that exact host, permanently."
   detail="You can take each one back on the Rules page."
   confirmLabel={bulk === "deny" ? "Deny all" : "Allow all"}

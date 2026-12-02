@@ -534,7 +534,7 @@ async fn an_srv_target_whose_request_cannot_be_recorded_makes_the_answer_unavail
         ) -> Result<Option<Decision>, PolicyError> {
             Ok(
                 (request.host == host("a.example")).then_some(Decision::Allow {
-                    rule_id: RuleId(1),
+                    rule_id: RuleId::from_stored(1),
                     pattern: PatternKind::Exact,
                 }),
             )
@@ -853,7 +853,7 @@ async fn a_policy_that_only_knows_decide_allows_nothing() {
     impl Policy for DecideOnly {
         fn decide(&self, _: &EgressRequest, _: SuffixAllows) -> Result<Decision, PolicyError> {
             Ok(Decision::Allow {
-                rule_id: RuleId(1),
+                rule_id: RuleId::from_stored(1),
                 pattern: PatternKind::Exact,
             })
         }

@@ -24,3 +24,9 @@ fn a_window_below_the_yamux_minimum_is_raised() {
         32 << 20
     );
 }
+
+#[test]
+fn the_host_holds_the_window_of_a_stream_the_guest_opened_until_it_is_classified() {
+    assert!(server_config().hold_inbound_recv_window);
+    assert!(!client_config().hold_inbound_recv_window);
+}

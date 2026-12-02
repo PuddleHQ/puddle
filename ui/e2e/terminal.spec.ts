@@ -115,7 +115,11 @@ test("the tab opens from the workspace's Overview under the app's prototype guar
     page.getByRole("heading", { level: 2, name: "Terminal" }),
   ).toBeVisible();
   await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
-  expect(errors).toEqual([]);
+  await staysEmpty(
+    page,
+    async () => errors,
+    "no page error while the tab opens",
+  );
 });
 
 test("a stopped workspace has one button, which starts it and opens a terminal", async ({
@@ -243,12 +247,14 @@ test("Ctrl+Shift+C copies the selection as plain text and does nothing without o
   await start(page);
   await run(page, "copy me");
   await page.keyboard.press("Control+Shift+C");
-  expect(
-    // eslint-disable-next-line no-restricted-syntax -- absence: nothing was selected, so one read after the key press shows the copy handler stayed quiet
-    await page.evaluate(
-      () => (window as unknown as { __copied: string[] }).__copied,
-    ),
-  ).toEqual([]);
+  await staysEmpty(
+    page,
+    () =>
+      page.evaluate(
+        () => (window as unknown as { __copied: string[] }).__copied,
+      ),
+    "nothing was selected, so the copy handler stays quiet",
+  );
   await page
     .getByRole("group", { name: "Terminal 1, web-shop" })
     .click({ button: "right" });
@@ -338,10 +344,17 @@ test("the bell marks a sub-tab that is not in view", async ({
   await page.getByRole("tab", { name: "Terminal 1" }).click();
   await expect(screen(page)).toContainText("$");
   await input(page).focus();
+  // The stand-in shell echoes the bell back; whether it lands before or after the switch, only
+  // selecting Terminal 1 clears it, so Terminal 1 carries the mark while Terminal 2 is in view.
   await paste(page, "\u0007");
-  await page.getByRole("tab", { name: "Terminal 2" }).click();
-  await page.getByRole("tab", { name: "Terminal 1" }).click();
-  await expect(page.getByText(/Bell rang\./)).toHaveCount(0);
+  const second = page.getByRole("tab", { name: "Terminal 2" });
+  await second.click();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  const first = page.getByRole("tab", { name: "Terminal 1" });
+  await expect(first).toContainText("Bell rang.");
+  await expect(second).not.toContainText("Bell rang.");
+  await first.click();
+  await expect(first).not.toContainText("Bell rang.");
 });
 
 test("a web address opens in the browser on Ctrl+click; a local one says to forward the port", async ({
@@ -521,7 +534,9 @@ test("colour escapes from the shell are drawn in distinct colours, bold and unde
   expect(new Set([...colours, plain]).size).toBe(5);
   expect(red.classes).toContain("xterm-fg-1");
   expect(green.classes).toContain("xterm-bold");
-  expect((await colourOf("underlined")).classes).toContain("xterm-underline");
+  await expect
+    .poll(async () => (await colourOf("underlined")).classes)
+    .toContain("xterm-underline");
 });
 
 test("dragging the mouse selects text that Ctrl+Shift+C copies, and the menu pastes the clipboard", async ({

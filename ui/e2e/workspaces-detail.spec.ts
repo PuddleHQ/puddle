@@ -7,7 +7,7 @@
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations } from "./support";
+import { expectNoAxeViolations, staysEqual } from "./support";
 import {
   auth,
   card,
@@ -16,6 +16,8 @@ import {
   openDetail,
   openList,
   pendingCount,
+  pendingFor,
+  scriptUntilShown,
   toast,
   workspaceList,
 } from "./workspaces-support";
@@ -51,11 +53,14 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted docs-site.")).toBeVisible();
     await expect(page).toHaveURL(/\/workspaces$/);
     await expect(page.getByRole("article")).toHaveCount(2);
-    expect(
-      (await workspaceList(request, backend)).some(
-        (w) => w.name === "docs-site",
-      ),
-    ).toBe(false);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "docs-site",
+        ),
+      )
+      .toBe(false);
   });
 
   test("Cancel deletes nothing and returns to the button", async ({
@@ -72,7 +77,52 @@ test.describe("deleting", () => {
       .click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(button).toBeFocused();
-    expect((await workspaceList(request, backend)).length).toBe(3);
+    await staysEqual(
+      page,
+      async () => (await workspaceList(request, backend)).length,
+      3,
+    );
+  });
+
+  test("work that changed after the check is shown again, and the delete waits for a new yes", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Delete docs-site?" });
+    await expect(dialog).toContainText("M content/intro.md");
+    const remove = dialog.getByRole("button", { name: "Delete workspace" });
+    const understood = dialog.getByRole("checkbox", {
+      name: /I understand this work will be lost/,
+    });
+    await understood.click();
+    await expect(remove).toBeEnabled();
+    // The unsaved work changes after the dialog listed it and before the confirmation.
+    await backend.control.step({
+      do: "change_unsaved_work",
+      workspace: "docs-site",
+      other: ["scratch", "notes/after-the-check.md"],
+    });
+    await remove.click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Docs-site has changed since it was checked; check it again.",
+    );
+    await expect(dialog).toContainText("notes/after-the-check.md");
+    await expect(understood).not.toBeChecked();
+    await expect(remove).toBeDisabled();
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "docs-site",
+        ),
+      )
+      .toBe(true);
+    // A yes to the new list deletes.
+    await understood.click();
+    await remove.click();
+    await expect(toast(page, "Deleted docs-site.")).toBeVisible();
   });
 
   test("a clean workspace says so, and still asks", async ({
@@ -122,11 +172,13 @@ test.describe("deleting", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "data-tools" }),
     ).toBeVisible();
-    expect(
-      (await workspaceList(request, backend)).some(
-        (w) => w.name === "data-tools",
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "data-tools",
+        ),
+      )
+      .toBe(true);
   });
 
   test("deleted from elsewhere takes the open page back to the list", async ({
@@ -138,11 +190,13 @@ test.describe("deleting", () => {
     const check = await request.get("/api/workspaces/data-tools/delete-check", {
       headers: auth(backend),
     });
+    expect(check.ok(), `delete-check answered ${check.status()}`).toBe(true);
     const { fingerprint } = (await check.json()) as { fingerprint: string };
-    await request.delete("/api/workspaces/data-tools", {
+    const removed = await request.delete("/api/workspaces/data-tools", {
       headers: auth(backend),
       data: { confirm: true, fingerprint },
     });
+    expect(removed.ok(), `delete answered ${removed.status()}`).toBe(true);
     // Only the event can do this: the list polls every 60 s. 15 s is the starved browser's ceiling; the
     // whole test took 5 to 10 s there.
     await expect(page).toHaveURL(/\/workspaces$/, { timeout: 15_000 });
@@ -211,10 +265,22 @@ test.describe("the detail page", () => {
       /Use the global/,
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
-    const box = await page
-      .getByLabel("Private networks", { exact: true })
-      .boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThan(90);
+    const select = page.getByLabel("Private networks", { exact: true });
+    await expect
+      .poll(() =>
+        select.evaluate((el) => {
+          const s = el as HTMLSelectElement;
+          const ctx = document.createElement("canvas").getContext("2d");
+          if (!ctx) return -1;
+          const style = getComputedStyle(s);
+          ctx.font = style.font;
+          const widest = Math.max(
+            ...[...s.options].map((o) => ctx.measureText(o.text).width),
+          );
+          return s.getBoundingClientRect().width - widest;
+        }),
+      )
+      .toBeGreaterThanOrEqual(0);
   });
 
   test("a kill by the out-of-memory killer shows a notice that links to the memory setting", async ({
@@ -222,8 +288,8 @@ test.describe("the detail page", () => {
     backend,
   }) => {
     await openDetail(page, backend, "web-shop");
-    await backend.control.script("oom");
     const notice = page.getByRole("alert");
+    await scriptUntilShown(backend, "oom", notice);
     await expect(notice).toContainText("Out of memory");
     await expect(notice).toContainText("node");
     await expect(notice).toContainText("process 4242");
@@ -237,8 +303,9 @@ test.describe("the detail page", () => {
 
   test("the card on the list flags the kill too", async ({ page, backend }) => {
     await openList(page, backend);
-    await backend.control.script("oom");
-    await expect(card(page, "web-shop")).toContainText("Out of memory");
+    const web = card(page, "web-shop");
+    await scriptUntilShown(backend, "oom", web.getByText("Out of memory"));
+    await expect(web).toContainText("Out of memory");
   });
 
   test("reclaim space runs and reports", async ({ page, backend }) => {
@@ -518,11 +585,15 @@ test.describe("renaming", () => {
 test.describe("the network tab", () => {
   test("shows this workspace's waiting requests and the rules that apply", async ({
     page,
+    request,
     backend,
   }) => {
     await openDetail(page, backend, "web-shop");
     const waiting = page.locator("li.req");
-    await expect(waiting.first()).toBeVisible();
+    const count = await pendingFor(request, backend, "web-shop");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
+    expect(count).toBeGreaterThan(0);
+    await expect(waiting).toHaveCount(count);
     for (const text of await waiting.allTextContents())
       expect(text).toContain("web-shop");
     await expect(
@@ -532,7 +603,7 @@ test.describe("the network tab", () => {
       page
         .getByRole("navigation", { name: "Workspace sections" })
         .getByRole("link", { name: /Overview/ }),
-    ).toContainText(String(await waiting.count()));
+    ).toContainText(new RegExp(`\\b${count}\\b`));
     await page
       .getByRole("navigation", { name: "Workspace sections" })
       .getByRole("link", { name: "Network" })
@@ -553,9 +624,10 @@ test.describe("the network tab", () => {
   }) => {
     await openDetail(page, backend, "docs-site");
     const rows = page.locator("li.req");
-    // The heading shows before the requests are read: count only once a row is there.
-    await expect(rows.first()).toBeVisible();
-    const n = await rows.count();
+    const n = await pendingFor(request, backend, "docs-site");
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
+    expect(n).toBeGreaterThan(0);
+    await expect(rows).toHaveCount(n);
     const total = await pendingCount(request, backend);
     await rows
       .first()
@@ -615,8 +687,6 @@ test.describe("the network tab", () => {
   });
 
   test("nothing waiting says so", async ({ page, backend }) => {
-    await backend.control.reset("empty");
-    await backend.control.reset("lived-in");
     await openDetail(page, backend, "data-tools");
     // data-tools has requests in this scenario; decide them all.
     const rows = page.locator("li.req");

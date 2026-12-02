@@ -24,11 +24,31 @@ type Outcome = { ok: true } | { ok: false; message: string };
 /** A saver whose changes succeed or are refused, and that records what each one set. */
 function saverWith(outcome: () => Outcome = () => ({ ok: true })) {
   const sent: unknown[] = [];
+  // Like the real store, a saved edit shows in the view afterwards.
+  const view = {
+    workspace_defaults: { local_toggles: {} },
+    vscode_server: {},
+    ui: {},
+    tools: {},
+    limits: {},
+  } as Record<string, Record<string, unknown>>;
   const store = {
-    view: {} as never,
-    save: vi.fn(async (patch: unknown) => {
+    view: view as never,
+    save: vi.fn(async (patch: Record<string, Record<string, unknown>>) => {
       sent.push(patch);
-      return outcome();
+      const result = outcome();
+      if (result.ok) {
+        Object.assign(view["ui"]!, patch["ui"]);
+        Object.assign(view["workspace_defaults"]!, patch["layer"]);
+        Object.assign(view["vscode_server"]!, patch["server"]);
+        Object.assign(view["tools"]!, patch["tools"]);
+        Object.assign(view["limits"]!, patch["limits"]);
+        Object.assign(
+          view["workspace_defaults"]!["local_toggles"] as object,
+          patch["toggles"],
+        );
+      }
+      return result;
     }),
   };
   return { saver: new SettingsSaver(store as never), store, sent };
@@ -207,5 +227,104 @@ describe("a typed value", () => {
       screen.getByLabelText("Grace").closest("form") as HTMLFormElement,
     );
     expect(onsave).not.toHaveBeenCalled();
+  });
+});
+
+describe("a change that throws", () => {
+  const props = { id: "set-x", label: "Grace" };
+
+  it("puts a switch back when onchange rejects", async () => {
+    const { saver } = saverWith();
+    const onchange = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    render(SwitchRow, {
+      props: { ...props, checked: false, onchange },
+      context: saverContext(saver),
+    });
+    const box = screen.getByRole("switch", { name: "Grace" });
+    await fireEvent.click(box);
+    await waitFor(() => expect(onchange).toHaveBeenCalled());
+    await waitFor(() => expect(box).not.toBeChecked());
+  });
+
+  it("puts a dropdown back when onchange rejects", async () => {
+    const { saver } = saverWith();
+    const onchange = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    render(SelectRow, {
+      props: {
+        ...props,
+        value: "a",
+        options: [
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+        ],
+        onchange,
+      },
+      context: saverContext(saver),
+    });
+    const select = screen.getByLabelText("Grace") as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: "b" } });
+    await waitFor(() => expect(onchange).toHaveBeenCalled());
+    await waitFor(() => expect(select.value).toBe("a"));
+  });
+
+  it("lets a typed value be saved again when onsave rejects", async () => {
+    const { saver } = saverWith();
+    const onsave = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    render(ValueRow<number>, {
+      props: {
+        ...props,
+        value: "60",
+        parse: (t: string) => ({ ok: true as const, value: Number(t) }),
+        onsave,
+      },
+      context: saverContext(saver),
+    });
+    await fireEvent.input(screen.getByLabelText("Grace"), {
+      target: { value: "61" },
+    });
+    const save = screen.getByRole("button", { name: "Save Grace" });
+    await fireEvent.click(save);
+    await waitFor(() => expect(onsave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(save).not.toBeDisabled());
+  });
+
+  it("keeps a half-typed draft when the stored value changes meanwhile", async () => {
+    const { saver } = saverWith();
+    const { rerender } = render(ValueRow<number>, {
+      props: {
+        ...props,
+        value: "60",
+        parse: (t: string) => ({ ok: true as const, value: Number(t) }),
+        onsave: async () => true,
+      },
+      context: saverContext(saver),
+    });
+    const field = screen.getByLabelText("Grace") as HTMLInputElement;
+    await fireEvent.input(field, { target: { value: "605" } });
+    await rerender({ value: "70" });
+    expect(field.value).toBe("605");
+  });
+
+  it("follows the stored value while nothing is typed", async () => {
+    const { saver } = saverWith();
+    const { rerender } = render(ValueRow<number>, {
+      props: {
+        ...props,
+        value: "60",
+        parse: (t: string) => ({ ok: true as const, value: Number(t) }),
+        onsave: async () => true,
+      },
+      context: saverContext(saver),
+    });
+    await rerender({ value: "70" });
+    expect((screen.getByLabelText("Grace") as HTMLInputElement).value).toBe(
+      "70",
+    );
   });
 });

@@ -26,6 +26,7 @@ struct Recorded {
     icons: Mutex<Vec<puddle_appicon::Icon>>,
     logins: Mutex<Vec<bool>>,
     told: AtomicUsize,
+    quits: AtomicUsize,
     in_front: AtomicBool,
 }
 
@@ -295,6 +296,12 @@ fn buttons(rig: &Rig, tray: TrayState) -> Buttons {
         tell: Arc::new(move |_| {
             told.told.fetch_add(1, Ordering::SeqCst);
         }),
+        quit: {
+            let quit = rig.recorded.clone();
+            Arc::new(move || {
+                quit.quits.fetch_add(1, Ordering::SeqCst);
+            })
+        },
     }
 }
 
@@ -314,6 +321,23 @@ fn the_close_button_quits_when_settings_say_so() {
     let buttons = buttons(&rig, TrayState::Shown);
     assert!(!buttons.on_close(&rig.window), "the window closes");
     assert_eq!(rig.recorded.told.load(Ordering::SeqCst), 0);
+    assert_eq!(rig.recorded.quits.load(Ordering::SeqCst), 1, "the app ends");
+}
+
+#[test]
+fn a_quit_close_ends_the_app_with_an_editor_window_open() {
+    let rig = rig(TrayState::Shown);
+    WebviewWindowBuilder::new(&rig.app, "vs-demo", WebviewUrl::App("index.html".into()))
+        .build()
+        .unwrap();
+    save(&rig, &json!({"close_behaviour": "quit"}));
+    let buttons = buttons(&rig, TrayState::Shown);
+    buttons.on_close(&rig.window);
+    assert_eq!(
+        rig.recorded.quits.load(Ordering::SeqCst),
+        1,
+        "the editor window must not keep Puddle running without a main window"
+    );
 }
 
 #[test]

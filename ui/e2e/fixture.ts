@@ -20,7 +20,7 @@ import { FIXTURE_BIN_ENV } from "./fixture-build.ts";
 import { loadFactor, MAX_LOAD_FACTOR } from "../scripts/load-budget.ts";
 import { navigateWithWatchdog } from "../scripts/navigation-watchdog.ts";
 import { WARM_UP_TIMEOUT_MS, within } from "./warm-up.ts";
-import { guardPrototype } from "./prototype-guard.ts";
+import { signInWithToken } from "./support.ts";
 
 export interface Control {
   state(): Promise<{
@@ -111,14 +111,7 @@ export function backendFromFile(connectionFile: string): Backend {
     url,
     token,
     control,
-    async signIn(page) {
-      await guardPrototype(page);
-      await page.addInitScript((t) => {
-        (window as unknown as { __PUDDLE__: { token: string } }).__PUDDLE__ = {
-          token: t,
-        };
-      }, token);
-    },
+    signIn: (page) => signInWithToken(page, token),
     async installClock(page, behindMs = 0) {
       await page.clock.install({
         time: (await control.state()).now_ms - behindMs,

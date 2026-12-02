@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
+import { slowdown } from "./cpu-throttle.ts";
 import {
   axeStops,
   boxSide,
@@ -14,6 +15,7 @@ import {
   insideBy,
   watchCsp,
   staysEmpty,
+  staysEqual,
 } from "./support";
 
 const auth = (backend: Backend) => ({
@@ -44,6 +46,25 @@ async function workspace(
   });
   return (await response.json()) as Made;
 }
+
+/** The names of every workspace the service lists. */
+async function workspaceNames(
+  request: APIRequestContext,
+  backend: Backend,
+): Promise<string[]> {
+  const response = await request.get("/api/workspaces", {
+    headers: auth(backend),
+  });
+  expect(response.ok()).toBe(true);
+  return (
+    (await response.json()) as { workspaces: { name: string }[] }
+  ).workspaces.map((w) => w.name);
+}
+
+/** What a read of the service shows beyond `known`: it must stay empty after a refused create. */
+const madeBeyond =
+  (request: APIRequestContext, backend: Backend, known: string[]) => async () =>
+    (await workspaceNames(request, backend)).filter((n) => !known.includes(n));
 
 test.beforeEach(async ({ backend }) => {
   await backend.control.reset("lived-in");
@@ -175,19 +196,23 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "shop")).toBeVisible();
-    expect(listed(await workspace(request, backend, "shop"))).toEqual([
-      {
-        url: "https://dev.azure.com/acme/shop/_git/shop-api",
-        directory: "shop-api",
-      },
-    ]);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "shop")))
+      .toEqual([
+        {
+          url: "https://dev.azure.com/acme/shop/_git/shop-api",
+          directory: "shop-api",
+        },
+      ]);
   });
 
   test("a password or token in the address is still refused, and the message names no secret", async ({
     page,
+    request,
     backend,
   }) => {
     await openList(page, backend);
+    const known = await workspaceNames(request, backend);
     const dialog = await openCreate(page);
     const refusal =
       "Remove the user name and password from the URL; Puddle supplies credentials itself.";
@@ -202,6 +227,7 @@ test.describe("the list of repositories", () => {
       await expect(dialog).toBeVisible();
       await expect(dialog).not.toContainText("s3cret-pat");
     }
+    await staysEmpty(page, madeBeyond(request, backend, known));
   });
 
   test("the address field reads owner/repo and a missing scheme, says what it will clone, and refuses a credential as it is typed", async ({
@@ -230,9 +256,9 @@ test.describe("the list of repositories", () => {
     await expect(dialog.getByLabel("Name")).toHaveValue("web");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
-    expect(listed(await workspace(request, backend, "web"))).toEqual([
-      { url: "https://github.com/acme/web", directory: "web" },
-    ]);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "web")))
+      .toEqual([{ url: "https://github.com/acme/web", directory: "web" }]);
   });
 
   test("an empty list makes an ordinary workspace, and the card says so", async ({
@@ -252,7 +278,11 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "scratch")).toContainText("No repository");
-    expect(listed(await workspace(request, backend, "scratch"))).toEqual([]);
+    await staysEqual(
+      page,
+      async () => listed(await workspace(request, backend, "scratch")),
+      [],
+    );
   });
 
   test("a directory two rows share is flagged before the submit, with a free name, and clears when one changes", async ({
@@ -293,20 +323,10 @@ test.describe("the list of repositories", () => {
     expect(colours.message).toBe(colours.bad);
 
     // Submitting changes nothing and puts focus on the first flagged field.
-    const before = (
-      await (
-        await request.get("/api/workspaces", { headers: auth(backend) })
-      ).json()
-    ).workspaces.length as number;
+    const known = await workspaceNames(request, backend);
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(rowOf(page, 1).getByLabel("Directory")).toBeFocused();
-    expect(
-      (
-        await (
-          await request.get("/api/workspaces", { headers: auth(backend) })
-        ).json()
-      ).workspaces.length,
-    ).toBe(before);
+    await staysEmpty(page, madeBeyond(request, backend, known));
 
     await rowOf(page, 2).getByLabel("Directory").fill("api-2");
     await expect(rowOf(page, 1).getByLabel("Directory")).not.toHaveAttribute(
@@ -325,9 +345,11 @@ test.describe("the list of repositories", () => {
 
   test("the same repository twice and a start folder that leaves the disk are refused before anything is made", async ({
     page,
+    request,
     backend,
   }) => {
     await openList(page, backend);
+    const known = await workspaceNames(request, backend);
     const dialog = await openCreate(page);
     await addrOf(page, 1).fill("https://github.com/Acme/API.git");
     await addButton(page).click();
@@ -347,6 +369,7 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog.getByLabel("Start folder")).toBeFocused();
     await expect(dialog).toBeVisible();
+    await staysEmpty(page, madeBeyond(request, backend, known));
   });
 
   test("the identity of a row, its switches and the start folder go to the service", async ({
@@ -372,6 +395,33 @@ test.describe("the list of repositories", () => {
     await expect(dialog).toHaveCount(0);
     const made = await workspace(request, backend, "ledger");
     expect(made.start_folder).toBe("ledger");
+    // The service holds what the form sent: both identities on the workspace in the row order,
+    // each repository's row, and the Push switch of the second row off.
+    const gitAnswer = await request.get("/api/workspaces/ledger/git", {
+      headers: auth(backend),
+    });
+    expect(gitAnswer.ok()).toBe(true);
+    const git = (await gitAnswer.json()) as {
+      identities: { label: string }[];
+      repos: {
+        host: string;
+        owner: string;
+        repo: string;
+        pull: boolean;
+        push: boolean;
+      }[];
+    };
+    expect(git.identities.map((i) => i.label)).toEqual(["Work", "Personal"]);
+    expect(
+      git.repos.map(({ host, owner, repo, pull, push }) => ({
+        repo: `${host}/${owner}/${repo}`,
+        pull,
+        push,
+      })),
+    ).toEqual([
+      { repo: "github.com/acme/ledger", pull: true, push: true },
+      { repo: "github.com/someone/notes", pull: true, push: false },
+    ]);
     await page.goto("/workspaces/ledger/git");
     await expect(
       page.getByRole("checkbox", { name: "Push github.com/someone/notes" }),
@@ -379,12 +429,6 @@ test.describe("the list of repositories", () => {
     await expect(
       page.getByRole("checkbox", { name: "Pull github.com/someone/notes" }),
     ).toBeChecked();
-    await expect(
-      page.getByRole("list", { name: "Identities of ledger, in order" }),
-    ).toContainText("Work");
-    await expect(
-      page.getByRole("list", { name: "Identities of ledger, in order" }),
-    ).toContainText("Personal");
   });
 
   test("the controls are big enough to hit (WCAG 2.5.8) and the row's fields do not overflow the dialog", async ({
@@ -618,11 +662,14 @@ test.describe("a checkout on this computer", () => {
         (r) => r.method() === "POST" && r.url().endsWith("/workspaces"),
       );
       await dialog.getByRole("button", { name: "Create workspace" }).click();
-      expect(
-        (await sent).postDataJSON() as { repositories: unknown[] },
-      ).toMatchObject({
-        repositories: [{ url: "", local_path: shop }],
-      });
+      await expect
+        .poll(
+          async () =>
+            (await sent).postDataJSON() as { repositories: unknown[] },
+        )
+        .toMatchObject({
+          repositories: [{ url: "", local_path: shop }],
+        });
       await expect(dialogOf(page)).toHaveCount(0);
       await expect(card(page, "shop")).toBeVisible();
       const made = await workspace(request, backend, "shop");
@@ -715,9 +762,10 @@ test.describe("a checkout on this computer", () => {
 test.describe("validation speed", () => {
   // The bars are wall-clock from the keystroke to the message in a real browser against the real
   // backend, so they include Playwright's own round trips: generous for one frame, tight enough to
-  // fail on a debounce timer (the old form waited 700 ms).
-  const LOCAL_MS = 250;
-  const HOST_MS = 400;
+  // fail on a debounce timer (the old form waited 700 ms). Scaled by the job's CPU slowdown, as
+  // every wall-clock bar is (support.ts: a loaded host asserts nothing about time).
+  const LOCAL_MS = 250 * slowdown();
+  const HOST_MS = 400 * slowdown();
 
   test("a refusal that needs no host shows at the keystroke, with no timer", async ({
     page,

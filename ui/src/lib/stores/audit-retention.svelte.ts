@@ -46,7 +46,8 @@ export class AuditRetentionStore {
 
   /** Keeps the log for `days`; the server's refusal, in its words, comes back as the message. */
   async save(days: number): Promise<Result> {
-    const ticket = ++this.#ticket;
+    // No bump yet: a refused save must not make a read still out drop its answer.
+    const ticket = this.#ticket;
     try {
       const { data, error } = await this.#api.PUT("/api/audit/retention", {
         body: { days },
@@ -58,6 +59,8 @@ export class AuditRetentionStore {
         };
       }
       if (ticket === this.#ticket) {
+        // The saved numbers are newer than any read begun before them.
+        this.#ticket++;
         this.size = data;
         this.status = "ready";
       }

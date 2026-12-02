@@ -74,9 +74,9 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
   await expect
     .poll(async () => (await globalEditor(request, backend)).extensions)
     .toEqual(["esbenp.prettier-vscode", "rust-lang.rust-analyzer"]);
-  expect((await globalEditor(request, backend)).colour_theme).toBe(
-    "Default Dark Modern",
-  );
+  await expect
+    .poll(async () => (await globalEditor(request, backend)).colour_theme)
+    .toBe("Default Dark Modern");
 
   // A value the API would refuse is held back with the reason.
   await field(page, "Font size (pixels)").fill("99");
@@ -112,10 +112,13 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
     .toMatchObject({ colour_theme: "Solarized Dark", font_size: null });
   await expect(row(page, "editor-theme")).toContainText("This workspace");
   await expect(row(page, "editor-font-size")).toContainText("Global setting");
-  expect(
-    (await workspaceEditor(request, backend)).effective.editor.colour_theme
-      .source,
-  ).toBe("workspace");
+  await expect
+    .poll(
+      async () =>
+        (await workspaceEditor(request, backend)).effective.editor.colour_theme
+          .source,
+    )
+    .toBe("workspace");
   await expectNoAxeViolations(page, "/workspaces/web-shop/settings");
 
   // An empty list overrides the global extensions with none.
@@ -123,6 +126,7 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
   await page
     .getByRole("button", { name: "Save Extensions to install" })
     .click();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(
       async () =>

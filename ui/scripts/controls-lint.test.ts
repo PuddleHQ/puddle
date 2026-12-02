@@ -65,4 +65,18 @@ describe("bareControlSelectors", () => {
       bareControlSelectors("input, .a select { x: y }").map((f) => f.selector),
     ).toEqual(["input", ".a select"]);
   });
+
+  it("looks inside :is and :where, reads tags in any case, splits only at top-level commas", () => {
+    const names = (css: string) =>
+      bareControlSelectors(css).map((f) => f.selector);
+    expect(names(".row :where(input) { x: y }")).toEqual([
+      ".row :where(input)",
+    ]);
+    expect(names(".row > BUTTON { x: y }")).toEqual([".row > BUTTON"]);
+    expect(names(".row :is(input, select) { x: y }")).toEqual([
+      ".row :is(input, select)",
+    ]);
+    expect(names(".a:not(.b, input) { x: y }")).toEqual([]);
+    expect(names(":is(.a, .b) { x: y }")).toEqual([]);
+  });
 });

@@ -136,6 +136,14 @@ enum BookError {
         /// What is wrong with it.
         source: puddle_types::ValidationError,
     },
+    /// The book holds a state no workspace can be in.
+    #[error("workspace {id:?} {what}")]
+    Impossible {
+        /// The id as stored.
+        id: String,
+        /// What is wrong with it.
+        what: &'static str,
+    },
     /// One workspace's entry is damaged.
     #[error("workspace {id:?} {what}: {source}")]
     Entry {
@@ -724,7 +732,7 @@ impl WorkspaceBook {
                 });
             }
         };
-        let workspaces = entries
+        let workspaces: Vec<Stored> = entries
             .into_iter()
             .map(|e| e.entry.check(UserId::from_stored(e.owner)))
             .collect::<Result<_, _>>()?;
@@ -737,6 +745,24 @@ impl WorkspaceBook {
                 })
             })
             .collect::<Result<_, _>>()?;
+        // Every save removes an entry before it retires the id, so no book this Puddle wrote
+        // holds these; refuse them rather than guess which half is true.
+        let mut seen = BTreeSet::new();
+        for w in &workspaces {
+            let impossible = |what| BookError::Impossible {
+                id: w.id.to_string(),
+                what,
+            };
+            if !seen.insert(&w.id) {
+                return Err(impossible("is listed twice"));
+            }
+            if retired.contains(&w.id) {
+                return Err(impossible("is listed and retired"));
+            }
+            if w.creating && w.deleting {
+                return Err(impossible("is being created and deleted"));
+            }
+        }
         // Only an id the book still retires; one that is not an id was never cleaned.
         let cleaned = cleaned
             .iter()

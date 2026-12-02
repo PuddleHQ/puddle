@@ -33,6 +33,27 @@ fn a_refused_link_names_the_scheme_only() {
 }
 
 #[test]
+fn a_burst_of_browser_launches_is_cut_to_the_budget_and_the_window_slides() {
+    use std::time::{Duration, Instant};
+    let throttle = Throttle::new(3, Duration::from_secs(60));
+    let t0 = Instant::now();
+    let at = |s| t0 + Duration::from_secs(s);
+    assert!([0, 1, 2].iter().all(|&s| throttle.allow(at(s))));
+    // A hostile page's loop gets nothing more, however often it asks.
+    assert!((3..30).all(|s| !throttle.allow(at(s))));
+    // A refused ask does not push the window out: when the first launch is a minute old, one is free.
+    assert!(throttle.allow(at(60)));
+    assert!(!throttle.allow(at(60)));
+}
+
+#[test]
+fn a_held_back_launch_is_one_notice_that_names_no_address() {
+    let p = launches_held_back();
+    assert_eq!(p.key, HELD_BACK_KEY);
+    assert!(p.title.contains("too many"), "{}", p.title);
+}
+
+#[test]
 fn an_address_without_a_host_is_named_by_its_scheme() {
     let p = open_failed(&url("http://[::1]:80/"), "x");
     assert!(p.title.contains("[::1]"), "{}", p.title);

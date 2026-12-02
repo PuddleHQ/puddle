@@ -9,6 +9,8 @@
 //!   clone;
 //! - a VMM kill in the middle of commits leaves git locks; the next boot's
 //!   `Workspaces::after_boot` clears them and `git commit` works again;
+//! - a stop and a start keep each checkout's branch, stash, unpushed commits and edits, and the
+//!   Repositories listing reads them back;
 //! - `fstrim` on stop and "reclaim space" (in the running holder and in a maintenance sandbox)
 //!   each return more than 80 % of a deleted 1 GiB to the host's disk image.
 //!
@@ -1224,6 +1226,190 @@ async fn vm_zero_filled_head_and_index_are_repaired_at_boot() {
         .await,
         " M f"
     );
+    w.stop(sb.ungated()).await.unwrap();
+    drop(sb);
+    rt.remove(&name).await.unwrap();
+    w.sandbox_removed(&name);
+    rt.remove_volume(&id.volume_name()).await.unwrap();
+}
+
+/// What a developer reads at the end of the day: status, stashes and the last commits of
+/// one checkout.
+async fn work_state<S: Sandbox>(sb: &S, mount: &str, dir: &str) -> String {
+    sh_ok(
+        sb,
+        &format!(
+            "cd '{mount}/{dir}' && git status -sb && echo '--stash' && git stash list && \
+             echo '--log' && git log --oneline -3"
+        ),
+    )
+    .await
+}
+
+/// The evening before: three checkouts, each with a different unfinished state.
+async fn leave_unfinished_work<S: Sandbox>(sb: &S, mount: &str) {
+    let init = |dir: &str| {
+        format!(
+            "set -e; cd '{mount}'; git init -q -b main {dir}; cd {dir}; \
+             git config user.email vm@example.org; git config user.name 'VM Test'; \
+             echo base > README.md; echo v1 > app.js; git add .; git commit -qm base; \
+             git remote add origin https://example.test/acme/{dir}.git"
+        )
+    };
+    sh_ok(
+        sb,
+        &format!(
+            "{}; git switch -qc feature/rate-limit; echo edit >> README.md; git stash -q; \
+             echo wip >> app.js; echo n > notes.txt",
+            init("api")
+        ),
+    )
+    .await;
+    sh_ok(
+        sb,
+        &format!(
+            "{}; git switch -qc feature/header; echo 1 > h1; git add h1; git commit -qm h1; \
+             echo 2 > h2; git add h2; git commit -qm h2",
+            init("web")
+        ),
+    )
+    .await;
+    sh_ok(
+        sb,
+        &format!(
+            "{}; git checkout -q --detach HEAD; echo edit >> app.js",
+            init("tools")
+        ),
+    )
+    .await;
+}
+
+/// Stops the workspace's VM and starts it again through the boot hook.
+async fn stop_and_start(
+    rt: &MsbRuntime,
+    w: &Workspaces,
+    boot: &Boot,
+    name: &SandboxName,
+    sb: GatedSandbox<puddle_compute_msb::MsbSandbox>,
+) -> GatedSandbox<puddle_compute_msb::MsbSandbox> {
+    w.stop(sb.ungated()).await.unwrap();
+    drop(sb);
+    wait_down(rt, name).await;
+    boot.hook
+        .start(rt, name, &boot.plan, &boot.gate)
+        .await
+        .expect("start after the stop")
+}
+
+/// A stop and a start of the workspace keep a checkout's branch, stash, unpushed commits, edits
+/// and untracked files byte for byte, and the listing the Repositories section reads (branch,
+/// "changes", short commit) reports them after the start and after a branch switch and a second
+/// stash.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vm_work_state_survives_a_stop_and_start_and_is_listed_for_repositories() {
+    let (rt, settings) = runtime().await;
+    let rt = &rt;
+    let (id, name) = names(&settings, "workstate");
+    let boot = Boot::new(rt, "workstate", &GuestEnv::new(), false).await;
+    let w = workspaces();
+    let mount = Layout::new().unwrap().mount().to_string();
+    let mut sb = boot.create(rt, &w, &id, base_spec(&name)).await;
+
+    leave_unfinished_work(sb.ungated(), &mount).await;
+
+    let mut evening = Vec::new();
+    for dir in ["api", "web", "tools"] {
+        evening.push(work_state(sb.ungated(), &mount, dir).await);
+    }
+    let mut heads_before = Vec::new();
+    for dir in ["api", "web", "tools"] {
+        heads_before.push(
+            sh_ok(
+                sb.ungated(),
+                &format!("git -C '{mount}/{dir}' rev-parse -q --verify --short HEAD"),
+            )
+            .await,
+        );
+    }
+
+    sb = stop_and_start(rt, &w, &boot, &name, sb).await;
+    w.after_boot(sb.ungated(), &id, SessionUser::Root)
+        .await
+        .unwrap()
+        .unwrap();
+
+    for (dir, before) in ["api", "web", "tools"].into_iter().zip(&evening) {
+        assert_eq!(
+            &work_state(sb.ungated(), &mount, dir).await,
+            before,
+            "{dir}: status, stash and log after the start"
+        );
+    }
+    // A Puddle that was restarted in between knows nothing of this workspace but the volume.
+    let list = workspaces()
+        .list_checkouts(sb.ungated(), &id)
+        .await
+        .unwrap();
+    let found = |dir: &str| {
+        list.checkouts
+            .iter()
+            .find(|c| c.dir == dir)
+            .unwrap_or_else(|| panic!("{dir} not listed: {list:?}"))
+    };
+    assert_eq!(list.checkouts.len(), 3, "{list:?}");
+    let (api, web, tools) = (found("api"), found("web"), found("tools"));
+    assert_eq!(api.branch.as_deref(), Some("feature/rate-limit"));
+    assert!(api.dirty, "{api:?}");
+    assert_eq!(web.branch.as_deref(), Some("feature/header"));
+    assert!(!web.dirty, "{web:?}");
+    assert_eq!(tools.branch, None, "detached");
+    assert!(tools.dirty, "{tools:?}");
+    for (c, head) in [api, web, tools].into_iter().zip(&heads_before) {
+        assert_eq!(c.head.as_deref(), Some(head.as_str()), "{c:?}");
+        assert_eq!(c.unreadable, None, "{c:?}");
+    }
+
+    // Switch branches and stash again, stop, start: nothing of the other branch is lost.
+    sh_ok(
+        sb.ungated(),
+        &format!(
+            "set -e; cd '{mount}/api'; git stash pop -q; git add -A; git commit -qm work; \
+             git switch -q main; git switch -qc feature/second; echo more >> app.js; git stash -q; \
+             sync"
+        ),
+    )
+    .await;
+    let second = work_state(sb.ungated(), &mount, "api").await;
+    sb = stop_and_start(rt, &w, &boot, &name, sb).await;
+    assert_eq!(work_state(sb.ungated(), &mount, "api").await, second);
+    let branches = sh_ok(
+        sb.ungated(),
+        &format!("git -C '{mount}/api' branch --format='%(refname:short)'"),
+    )
+    .await;
+    assert_eq!(
+        branches.lines().collect::<Vec<_>>(),
+        ["feature/rate-limit", "feature/second", "main"]
+    );
+    assert_eq!(
+        sh_ok(
+            sb.ungated(),
+            &format!("git -C '{mount}/api' log --format=%s feature/rate-limit -1")
+        )
+        .await,
+        "work"
+    );
+    let api = w
+        .list_checkouts(sb.ungated(), &id)
+        .await
+        .unwrap()
+        .checkouts
+        .into_iter()
+        .find(|c| c.dir == "api")
+        .unwrap();
+    assert_eq!(api.branch.as_deref(), Some("feature/second"));
+    assert!(!api.dirty, "the second stash took the edit: {api:?}");
+
     w.stop(sb.ungated()).await.unwrap();
     drop(sb);
     rt.remove(&name).await.unwrap();

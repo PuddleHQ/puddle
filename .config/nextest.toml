@@ -182,3 +182,15 @@ slow-timeout = { period = "15s", terminate-after = 1 }
 [[profile.ci.overrides]]
 filter = "package(puddle-types)"
 slow-timeout = { period = "15s", terminate-after = 1 }
+
+# The perf job's `api_latency::` tests measure API call CPU time over 5 million audit records and assert
+# nothing, so their length is the work they exist to do: 106 s on a good runner (nightly 2026-11-28), which
+# a 20 to 30 % slower runner pushed past the 120 s kill (issue #1746). 10 x 60 s leaves a 5x margin and still
+# ends a hung test. `--run-ignored only` in perf.yml is the only way these tests run.
+[[profile.default.overrides]]
+filter = "test(/^api_latency::/)"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[[profile.ci.overrides]]
+filter = "test(/^api_latency::/)"
+slow-timeout = { period = "60s", terminate-after = 10 }

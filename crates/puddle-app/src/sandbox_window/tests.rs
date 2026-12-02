@@ -308,7 +308,7 @@ fn the_settings_come_from_the_workspace_s_effective_values() {
         WindowSettings::from(&defaults),
         WindowSettings {
             zoom_hotkeys: true,
-            clipboard_read: ClipboardRead::Allow
+            clipboard_read: ClipboardRead::Ask
         }
     );
 }
@@ -588,6 +588,43 @@ fn a_new_window_request_creates_a_guarded_window_or_goes_to_the_browser_or_is_dr
     // Only a built window is reported, and as a success.
     assert_eq!(*ends.lock().unwrap(), ["demo:ok", "demo:ok"]);
     assert_eq!(app.webview_windows().len(), 2);
+}
+
+#[test]
+fn a_page_cannot_open_more_windows_of_its_workspace_than_the_cap() {
+    let app = tauri::test::mock_app();
+    let data = tempfile::tempdir().unwrap();
+    let (open_external, _) = recorder();
+    let (refused, _) = recorder();
+    let (new_window, ends) = window_recorder();
+    let windows = SandboxWindows::new(Hooks {
+        open_external,
+        refused,
+        new_window,
+        last_closed: Arc::new(|_| {}),
+    });
+    let t = mock_target("demo", data.path());
+    let ask = |url: &str| windows.new_window(app.handle(), &t, &Url::parse(url).unwrap(), None);
+    for _ in 0..MAX_WINDOWS_PER_WORKSPACE {
+        assert!(matches!(
+            ask("http://demo.localhost:4800/"),
+            NewWindowResponse::Create { .. }
+        ));
+    }
+    // The next one, of either kind, is refused and the user is told.
+    assert!(matches!(
+        ask("http://demo.localhost:4800/"),
+        NewWindowResponse::Deny
+    ));
+    assert!(matches!(
+        ask("http://demo.localhost:4800/proxy/3000/"),
+        NewWindowResponse::Deny
+    ));
+    assert_eq!(windows.open_count(&t.workspace), MAX_WINDOWS_PER_WORKSPACE);
+    assert_eq!(app.webview_windows().len(), MAX_WINDOWS_PER_WORKSPACE);
+    let ends = ends.lock().unwrap();
+    assert_eq!(ends.len(), MAX_WINDOWS_PER_WORKSPACE + 2);
+    assert!(ends.last().unwrap().starts_with("demo:err:"), "{ends:?}");
 }
 
 #[test]

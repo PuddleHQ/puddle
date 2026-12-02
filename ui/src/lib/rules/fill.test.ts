@@ -105,6 +105,13 @@ describe("contrast of a set's colour", () => {
     });
   }
 
+  it("never writes a colour that is not #rrggbb into the style", () => {
+    const bad = { kind: "solid", color: "red; background: url(x)" } as const;
+    expect(fillVars(bad)).toBe(
+      `--set-fill: ${SWATCHES[0]}; --set-ink: ${inkOn(SWATCHES[0]!)}`,
+    );
+  });
+
   it("hands the colour and its ink to the element as custom properties", () => {
     expect(fillVars(solid("#2f80c9"))).toBe(
       `--set-fill: #2f80c9; --set-ink: ${inkOn("#2f80c9")}`,

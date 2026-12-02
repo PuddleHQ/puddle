@@ -9,6 +9,8 @@ import {
   watchCsp,
   expectNoAxeViolations,
   staysEmpty,
+  watchWrites,
+  staysEqual,
   pickFromRowMenu,
   hostName,
 } from "./support";
@@ -267,12 +269,18 @@ test.describe("adding", () => {
       "true",
     );
     await expect(dialog.getByLabel("Host")).toHaveValue("*.com");
-    expect((await rules(request, backend)).length).toBe(before);
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
     // Correcting it works.
     await dialog.getByLabel("Host").fill("*.example.com");
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog).toHaveCount(0);
-    expect((await rules(request, backend)).length).toBe(before + 1);
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(before + 1);
   });
 
   test("a bad host is refused inline; empty fields never reach the server", async ({
@@ -281,6 +289,7 @@ test.describe("adding", () => {
   }) => {
     await openRules(page, backend);
     const dialog = await openAdd(page);
+    const writes = watchWrites(page, /^\/api\/rules(\/|$)/);
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(2);
     await dialog.getByLabel("Host").fill("not a host");
@@ -290,6 +299,7 @@ test.describe("adding", () => {
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(1);
     await expect(dialog).toBeVisible();
+    await staysEmpty(page, async () => writes());
   });
 
   test("a rule for every workspace asks first; Cancel returns to the form", async ({
@@ -307,7 +317,11 @@ test.describe("adding", () => {
       name: "Allow for every workspace?",
     });
     await expect(confirm).toContainText("everywhere.example.org");
-    expect((await rules(request, backend)).length).toBe(before);
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel("Host")).toHaveValue(
@@ -322,7 +336,9 @@ test.describe("adding", () => {
     await expect(rowFor(page, "everywhere.example.org")).toContainText(
       "Every workspace",
     );
-    expect((await rules(request, backend)).length).toBe(before + 1);
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(before + 1);
   });
 
   test("a new rule that decides a pending request closes it and the badge follows", async ({
@@ -425,11 +441,13 @@ test.describe("editing a rule in place", () => {
     await expect(dialog.getByRole("alert")).toContainText(/public suffix/i);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(rowFor(page, "stays.example.org")).toBeVisible();
-    expect(
-      (await rules(request, backend)).some(
-        (r) => r.pattern === "stays.example.org",
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "stays.example.org",
+        ),
+      )
+      .toBe(true);
   });
 });
 
@@ -455,11 +473,14 @@ test.describe("changing the expiry", () => {
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(expiring).toContainText("Never");
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "api.example.com",
-      )?.expires_at,
-    ).toBeNull();
+    await expect
+      .poll(
+        async () =>
+          (await rules(request, backend)).find(
+            (r) => r.pattern === "api.example.com",
+          )?.expires_at,
+      )
+      .toBeNull();
 
     const permanent = rowFor(page, "registry.npmjs.org");
     await pickFromRowMenu(permanent, /^Change expiry/);
@@ -522,11 +543,14 @@ test.describe("deleting", () => {
     await expect(page.getByRole("status")).toContainText(
       "Deleted: deny telemetry.example.net",
     );
-    expect(
-      (await rules(request, backend)).some(
-        (r) => r.pattern === "telemetry.example.net",
-      ),
-    ).toBe(false);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "telemetry.example.net",
+        ),
+      )
+      .toBe(false);
     // Focus did not fall to the page.
     await expect(page.locator("body")).not.toBeFocused();
     await expect
@@ -736,6 +760,7 @@ test.describe("accessibility", () => {
       .first()
       .getByRole("button")
       .all();
+    // eslint-disable-next-line e2e/awaited-read -- the buttons are listed after the heading asserted above, a snapshot of settled markup
     expect(buttons).toHaveLength(1);
     for (const button of [
       ...buttons,

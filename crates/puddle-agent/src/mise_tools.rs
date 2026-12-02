@@ -167,7 +167,9 @@ impl SystemMise {
 
 impl Mise for SystemMise {
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, MiseFailed> {
-        let output = std::process::Command::new(&self.binary)
+        let mut command = std::process::Command::new(&self.binary);
+        puddle_fd_limit::start_children_at_original_limit(&mut command);
+        let output = command
             .current_dir(dir)
             .args(args)
             .env("NO_COLOR", "1")

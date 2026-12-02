@@ -9,11 +9,59 @@
 const CONTROLS = ["input", "select", "textarea", "button"];
 
 /**
+ * Splits at `separator` where it sits outside every pair of parentheses, so the comma in
+ * `:is(input, select)` does not end the selector.
+ * @param {string} text
+ * @param {RegExp} separator one character
+ */
+function splitTopLevel(text, separator) {
+  const parts = [""];
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === "(") depth += 1;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && separator.test(ch)) {
+      if (parts[parts.length - 1] !== "") parts.push("");
+    } else parts[parts.length - 1] += ch;
+  }
+  return parts.filter((p) => p !== "");
+}
+
+/**
+ * The control tags a selector's last compound can match: its own leading tag (any case) and
+ * the alternatives inside `:is(...)` and `:where(...)`. `:not(...)` names what it leaves out,
+ * so it adds none.
+ * @param {string} selector
+ * @returns {string[]}
+ */
+function lastCompoundTags(selector) {
+  const unwrapped = selector.replace(/:global\(([^)]*)\)/g, "$1").trim();
+  const last = splitTopLevel(unwrapped, /[\s>+~]/).pop() ?? "";
+  /** @type {string[]} */
+  const tags = [];
+  const own = /^([a-zA-Z]+)(?![\w-])/.exec(last)?.[1];
+  if (own) tags.push(own.toLowerCase());
+  for (const match of last.matchAll(/:(?:is|where)\(/g)) {
+    let depth = 1;
+    let end = match.index + match[0].length;
+    while (end < last.length && depth > 0) {
+      if (last[end] === "(") depth += 1;
+      if (last[end] === ")") depth -= 1;
+      end += 1;
+    }
+    const inner = last.slice(match.index + match[0].length, end - 1);
+    for (const alternative of splitTopLevel(inner, /,/))
+      tags.push(...lastCompoundTags(alternative));
+  }
+  return tags.filter((t) => CONTROLS.includes(t));
+}
+
+/**
  * Selectors in a stylesheet whose last compound is a bare control tag.
  * @param {string} css
  */
 export function bareControlSelectors(css) {
-  /** @type {{ selector: string, line: number }[]} */
+  /** @type {{ selector: string, tag: string, line: number }[]} */
   const found = [];
   const stripped = css.replace(/\/\*[\s\S]*?\*\//g, (/** @type {string} */ m) =>
     m.replace(/[^\n]/g, " "),
@@ -21,16 +69,15 @@ export function bareControlSelectors(css) {
   for (const rule of stripped.matchAll(/([^{}]+)\{/g)) {
     const prelude = (rule[1] ?? "").trim();
     if (prelude.startsWith("@")) continue;
-    for (const selector of prelude.split(",")) {
-      const unwrapped = selector.replace(/:global\(([^)]*)\)/g, "$1").trim();
-      const last = unwrapped.split(/[\s>+~]+/).pop() ?? "";
-      const tag = /^([a-z]+)(?![\w-])/.exec(last)?.[1];
-      if (tag && CONTROLS.includes(tag)) {
+    for (const selector of splitTopLevel(prelude, /,/)) {
+      const tag = lastCompoundTags(selector)[0];
+      if (tag) {
         const lead =
           (rule[1] ?? "").length - (rule[1] ?? "").trimStart().length;
         const before = stripped.slice(0, rule.index + lead);
         found.push({
           selector: selector.trim(),
+          tag,
           line: before.split("\n").length,
         });
       }
@@ -56,14 +103,11 @@ const rule = {
           .map((/** @type {{ value?: string }} */ c) => c.value ?? "")
           .join("");
         const startLine = node.loc.start.line;
-        for (const { selector, line } of bareControlSelectors(css)) {
-          const tag = CONTROLS.find((t) =>
-            new RegExp(`(^|[\\s>+~(])${t}(?![\\w-])`).test(selector),
-          );
+        for (const { selector, tag, line } of bareControlSelectors(css)) {
           context.report({
             loc: { line: startLine + line - 1, column: 0 },
             messageId: "bare",
-            data: { selector, tag: tag ?? "control" },
+            data: { selector, tag },
           });
         }
       },

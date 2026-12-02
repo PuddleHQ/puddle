@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // One workspace's SSH agent switch for its tab: the hosts the workspace may use the user's SSH
 // agent for, with the keys each may use. Off for every host until the user turns it on for one.
+import { sentence } from "#lib/format/sentence.ts";
 import { api as defaultApi, type ApiClient } from "#lib/api/client.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import type { LiveSource } from "./live.svelte.ts";
@@ -84,7 +85,7 @@ export class WorkspaceSshAgentStore {
       if (!data) {
         return {
           ok: false,
-          message: error?.message ?? "Puddle refused the host.",
+          message: sentence(error?.message ?? "Puddle refused the host."),
         };
       }
       await this.load(this.#id, true);

@@ -62,6 +62,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title="Change expiry"
   description={rule ? `${ruleName(rule)}. ${current}` : ""}
 >
@@ -84,7 +85,12 @@
       {/if}
     </div>
     <div class="actions">
-      <button type="button" class="btn" onclick={() => (open = false)}>
+      <button
+        type="button"
+        class="btn"
+        disabled={busy}
+        onclick={() => (open = false)}
+      >
         Cancel
       </button>
       <button type="submit" class="btn primary" disabled={busy}>Save</button>

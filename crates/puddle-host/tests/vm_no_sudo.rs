@@ -2,6 +2,9 @@
 //! An image with no `sudo` on a real microVM (K on Linux KVM): the workspace starts as the session
 //! user `agent`, `agent` cannot become root, and the user is told so in a problem on the workspace,
 //! with the way out. Switching the session user to root and starting again ends the problem.
+//!
+//! Linux only for no technical reason that is known: the image has no `sudo` on either host. No
+//! Windows VM run has tried it; lifting the gate needs one.
 #![cfg(target_os = "linux")]
 
 use puddle_host_test_support::support;
@@ -12,7 +15,7 @@ use std::time::Duration;
 use puddle_types::WorkspaceId;
 use serde_json::json;
 use support::{Api, ended};
-use vm_support::{VmHost, guest, start_vm_host};
+use vm_support::{VmHost, guest, guest_as, start_vm_host};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_an_image_with_no_sudo_is_a_problem_and_a_switch_to_root_clears_it() {
@@ -72,6 +75,17 @@ async fn vm_an_image_with_no_sudo_is_a_problem_and_a_switch_to_root_clears_it() 
         "alive"
     );
 
+    // The proof the problem is true: `agent` really cannot become root.
+    let (sudo_code, sudo_out) = guest_as(
+        &runtime,
+        &sandbox,
+        "agent",
+        "sudo -n true",
+        Duration::from_secs(30),
+    )
+    .await;
+    assert_ne!(sudo_code, 0, "agent can use sudo: {sudo_out}");
+
     // Switched to root, the next start boots with no session user that needs sudo.
     let put = api
         .put(
@@ -90,6 +104,8 @@ async fn vm_an_image_with_no_sudo_is_a_problem_and_a_switch_to_root_clears_it() 
             .await;
         assert_eq!(end["step"], "done", "{end}");
     }
+    // A problem raised a moment after `done` would show on a second read, so wait before it.
+    tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(
         host.problems().list().iter().all(|p| p.key != key),
         "{:?}",

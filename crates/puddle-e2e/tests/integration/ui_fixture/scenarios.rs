@@ -5,11 +5,11 @@ use super::*;
 
 #[tokio::test]
 async fn every_built_in_scenario_starts_with_its_seeded_data() {
-    // What a scenario seeds beyond nothing: (name, pending requests, at least this many rules).
+    // What a scenario seeds beyond nothing: (name, pending requests, rules).
     // A built-in that is not listed must start with neither.
     let seeded = [
         ("default", 1, 0),
-        ("lived-in", 8, 6),
+        ("lived-in", 8, 7),
         ("company-network", 2, 0),
         ("environment", 0, 1),
         ("request-rules", 0, 1),
@@ -19,17 +19,18 @@ async fn every_built_in_scenario_starts_with_its_seeded_data() {
         assert!(names.contains(&name), "{name} is not a built-in scenario");
     }
     for name in names {
-        let (pending, rules_min) = seeded
+        let (pending, rules_count) = seeded
             .iter()
             .find(|(seeded_name, ..)| *seeded_name == name)
-            .map_or((0, 0), |&(_, pending, rules_min)| (pending, rules_min));
+            .map_or((0, 0), |&(_, pending, rules)| (pending, rules));
         let run = start(name).await;
         let state = run.state().await;
         assert_eq!(state["scenario"], name);
         assert_eq!(state["pending"], pending, "{name}");
         let rules = run.get("/api/rules").await.json();
-        assert!(
-            rules["rules"].as_array().unwrap().len() >= rules_min,
+        assert_eq!(
+            rules["rules"].as_array().unwrap().len(),
+            rules_count,
             "{name}: {rules}"
         );
         assert_eq!(run.get("/api/pending").await.status, 200);
@@ -142,6 +143,7 @@ async fn a_scenario_with_a_typo_or_a_bad_value_fails_to_start() {
         port: 0,
         connection_file: None,
         scenario: bad_host,
+        access_log_dir: None,
     })
     .await
     .err()
@@ -155,7 +157,8 @@ async fn a_scenario_with_a_typo_or_a_bad_value_fails_to_start() {
         Fixture::start(FixtureOptions {
             port: 0,
             connection_file: None,
-            scenario: bad_reason
+            scenario: bad_reason,
+            access_log_dir: None,
         })
         .await
         .err()
@@ -174,6 +177,7 @@ async fn the_connection_file_is_written_for_the_dev_proxy_and_playwright() {
         port: 0,
         connection_file: Some(file.clone()),
         scenario: load_scenario("empty").unwrap(),
+        access_log_dir: None,
     })
     .await
     .unwrap();

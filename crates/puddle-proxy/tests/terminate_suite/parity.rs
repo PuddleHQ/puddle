@@ -22,7 +22,7 @@ use puddle_proxy::{
     SecretValue, StandIn, StandInOrigin, StandIns, TerminationSet, Unauthorized, secret_stand_in,
 };
 use puddle_test_kit::{TokenKind, token};
-use puddle_types::{ConnectionDecision, Host, Methods, PathPattern, ReasonCode, RuleId};
+use puddle_types::{ConnectionDecision, Host, Methods, PathPattern, ReasonCode, RequestRuleId};
 use terminate_support::h2_rig::{H2Server, full};
 use terminate_support::{
     CANARY, FakeServer, Flaw, Pki, Reply, RigBuilder, TestInjector, inject, refuse,
@@ -79,7 +79,7 @@ struct Observed {
     upstream: Vec<Upstream>,
     decision: ConnectionDecision,
     reason: String,
-    request_rule: Option<RuleId>,
+    request_rule: Option<RequestRuleId>,
     injected: bool,
     binding_id: Option<String>,
     unswapped: Vec<String>,
@@ -382,7 +382,7 @@ async fn a_request_a_rule_refuses_never_reaches_the_server_and_is_recorded_alike
     let mut setup = Setup::new(ok());
     setup.rules = vec![
         RequestRule::new(
-            RuleId(7),
+            RequestRuleId::from_stored(7),
             "bound.test",
             Methods::parse(["POST"]).unwrap(),
             PathPattern::parse("/gists").unwrap(),
@@ -399,7 +399,7 @@ async fn a_request_a_rule_refuses_never_reaches_the_server_and_is_recorded_alike
     );
     assert_eq!(seen.upstream.len(), 0);
     assert_eq!(seen.decision, ConnectionDecision::Deny);
-    assert_eq!(seen.request_rule, Some(RuleId(7)));
+    assert_eq!(seen.request_rule, Some(RequestRuleId::from_stored(7)));
 
     let allowed = on_both(&setup, &Ask::get("/gists")).await;
     assert_eq!((allowed.status, allowed.upstream.len()), (200, 1));

@@ -41,6 +41,8 @@ const HOSTS: &[&str] = &[
     "download.docker.com",
     "*.docker.io",
     "*.docker.com",
+    // Docker Hub redirects blob downloads here (it was CloudFront until late 2026).
+    "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
     // Alpine's mirror, PyPI.
     "dl-cdn.alpinelinux.org",
     "pypi.org",

@@ -144,7 +144,14 @@ fn a_rule_set_made_by_an_unknown_actor_is_a_corrupt_row_not_text() {
     .unwrap();
     drop(conn);
     let err = store
-        .update_rule_set(UserId::OWNER, 1, "Odd", "", None, Actor::Ui)
+        .update_rule_set(
+            UserId::OWNER,
+            puddle_types::UserSetId::from_stored(1),
+            "Odd",
+            "",
+            None,
+            Actor::Ui,
+        )
         .unwrap_err();
     assert!(
         matches!(&err, StoreError::Corrupt { table: "rule_sets", reason, .. } if reason.contains("robot")),
@@ -181,7 +188,7 @@ fn corrupt_rows_are_reported_not_trusted() {
             .unwrap();
     }
     let err = store
-        .set_rule_expiry(RuleId(1), None, Actor::Cli)
+        .set_rule_expiry(RuleId::from_stored(1), None, Actor::Cli)
         .unwrap_err();
     assert!(
         matches!(
@@ -951,7 +958,13 @@ fn a_page_of_built_in_entries_is_searched_offset_and_counted() {
 fn built_in_entries_refuse_a_set_that_is_not_built_in() {
     let (_, store) = store();
     assert!(matches!(
-        store.built_in_entries(UserId::OWNER, puddle_types::RuleSetId::User(1), "", 0, 10),
+        store.built_in_entries(
+            UserId::OWNER,
+            puddle_types::RuleSetId::User(puddle_types::UserSetId::from_stored(1)),
+            "",
+            0,
+            10
+        ),
         Err(StoreError::UnknownRuleSet(_))
     ));
     assert!(matches!(

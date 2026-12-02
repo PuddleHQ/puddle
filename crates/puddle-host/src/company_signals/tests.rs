@@ -715,6 +715,45 @@ mod proxy_script {
         assert!(pac.direct("x.intranet.corp.example"));
     }
 
+    #[test]
+    fn an_expired_answer_is_served_while_it_is_read_again() {
+        let os = script(corporate);
+        let (spawn, jobs) = queued();
+        let pac = PacReader::with_spawn(
+            os,
+            PacTiming {
+                ttl: Duration::ZERO,
+                ..PacTiming::default()
+            },
+            spawn,
+        );
+        pac.direct("intranet.corp.example");
+        let first = jobs.lock().unwrap().pop().unwrap();
+        first();
+        assert!(
+            pac.direct("intranet.corp.example"),
+            "the answer past its lifetime is still the answer"
+        );
+        assert_eq!(jobs.lock().unwrap().len(), 1, "and it is read again");
+    }
+
+    #[test]
+    fn a_full_table_forgets_the_oldest_name_and_keeps_the_others() {
+        let os = script(corporate);
+        let pac = reader(&os, PacTiming::default());
+        pac.direct("first.intranet.corp.example");
+        pac.direct("second.intranet.corp.example");
+        for n in 0..(pac::MAX_NAMES - 2) {
+            pac.direct(&format!("host{n}.corp.example"));
+        }
+        // The table is full with the second name still in it; one more name makes room.
+        pac.direct("extra.corp.example");
+        assert!(
+            pac.direct("second.intranet.corp.example"),
+            "a name other than the oldest kept its answer"
+        );
+    }
+
     #[tokio::test]
     async fn the_default_reader_evaluates_on_a_thread_of_its_own() {
         let os = script(corporate);

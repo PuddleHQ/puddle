@@ -136,7 +136,7 @@ fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// The ids of the requests that wait now.
 fn open_requests(store: &Store) -> OpenRequests {
     match store.open_pending(UserId::OWNER, None) {
-        Ok(rows) => OpenRequests::of(rows.into_iter().map(|r| r.id.0)),
+        Ok(rows) => OpenRequests::of(rows.into_iter().map(|r| r.id.get())),
         Err(err) => {
             tracing::warn!(%err, "could not count the waiting requests");
             OpenRequests::default()
@@ -165,6 +165,8 @@ struct Buttons {
     told: AtomicBool,
     /// Shows the once-only notice that Puddle went to the tray.
     tell: Arc<dyn Fn(&Notice) + Send + Sync>,
+    /// Ends the app (the exit hook then runs the quit).
+    quit: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Buttons {
@@ -172,9 +174,14 @@ impl Buttons {
     fn on_close<R: Runtime>(&self, window: &WebviewWindow<R>) -> bool {
         let prefs = prefs_or_default(self.settings.as_ref());
         match tray::close_action(&prefs, self.tray) {
-            // The window closes, the last one ends the app and the exit hook runs the quit.
-            CloseAction::Quit => false,
+            // Not "the last window ends the app": an editor window open would keep Puddle running
+            // with no main window to open from the tray or a second launch.
+            CloseAction::Quit => {
+                (self.quit)();
+                false
+            }
             CloseAction::HideToTray => {
+                // a window that cannot hide stays visible, which the close button then simply did not do
                 let _ = window.hide();
                 tracing::info!("the close button hid the window in the tray");
                 if first_time(self.marker.as_deref(), &self.told) {
@@ -638,6 +645,10 @@ fn attach_with<R: Runtime>(
         marker: marker_folder,
         told: AtomicBool::new(false),
         tell,
+        quit: {
+            let app = window.app_handle().clone();
+            Arc::new(move || app.exit(0))
+        },
     };
     let button_window = window.clone();
     window.on_window_event(move |event| on_window_event(&button_window, event, &buttons));

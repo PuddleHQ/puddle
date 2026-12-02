@@ -6,7 +6,7 @@ use puddle_ca::CaBuilder;
 use puddle_netpolicy::normalise_host;
 use puddle_types::{
     ConnectionDecision, ConnectionReason, EgressRequest, Host, Methods, NullSink, PassThroughCode,
-    PathPattern, ProtocolHint, ReasonCode, RuleId, WorkspaceId,
+    PathPattern, ProtocolHint, ReasonCode, RequestRuleId, WorkspaceId,
 };
 
 use super::{Admitted, ConnectionPlan, GuestHints, Seen};
@@ -46,7 +46,7 @@ fn proxy(bound: &[&str], everything: bool) -> Proxy {
     let ca = Arc::new(CaBuilder::new("test").build().unwrap());
     let rules = RequestRules::new(vec![
         RequestRule::new(
-            RuleId(7),
+            RequestRuleId::from_stored(7),
             "ruled.example",
             Methods::parse(["POST"]).unwrap(),
             PathPattern::parse("/admin").unwrap(),

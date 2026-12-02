@@ -9,7 +9,7 @@
 //! workspace decrypts.
 
 use puddle_types::{
-    CanonicalPath, Host, HostPattern, Methods, PathPattern, RuleId, percent_decoded,
+    CanonicalPath, Host, HostPattern, Methods, PathPattern, RequestRuleId, percent_decoded,
 };
 
 use super::{PatternError, RequestView, TerminationSet};
@@ -34,7 +34,7 @@ const METHOD_OVERRIDES: [&str; 3] = [
 /// One rule on method and path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestRule {
-    id: RuleId,
+    id: RequestRuleId,
     hosts: TerminationSet,
     methods: Methods,
     path: PathPattern,
@@ -46,7 +46,7 @@ impl RequestRule {
     /// # Errors
     /// [`PatternError`] when `host` is not a name or is too wide.
     pub fn new(
-        id: RuleId,
+        id: RequestRuleId,
         host: &str,
         methods: Methods,
         path: PathPattern,
@@ -62,7 +62,7 @@ impl RequestRule {
     /// A rule for requests to the checked `host`. It cannot fail.
     #[must_use]
     pub fn for_pattern(
-        id: RuleId,
+        id: RequestRuleId,
         host: &HostPattern,
         methods: Methods,
         path: PathPattern,
@@ -124,7 +124,7 @@ impl RequestRules {
 
     /// The lowest-numbered rule that names `host`, or `None` when none does.
     #[must_use]
-    pub fn covering(&self, host: &Host) -> Option<RuleId> {
+    pub fn covering(&self, host: &Host) -> Option<RequestRuleId> {
         self.rules
             .iter()
             .find(|rule| rule.hosts.contains(host))
@@ -143,7 +143,7 @@ impl RequestRules {
     /// A path longer than `MAX_JUDGED_PATH` (2048 bytes) is not read; every rule on the host and method
     /// refuses it.
     #[must_use]
-    pub fn refusing(&self, host: &Host, request: &RequestView<'_>) -> Option<RuleId> {
+    pub fn refusing(&self, host: &Host, request: &RequestView<'_>) -> Option<RequestRuleId> {
         if !self.covers(host) {
             return None;
         }
@@ -184,14 +184,14 @@ impl RequestRules {
 /// The request a rule refused, for the connection's audit record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Refused {
-    pub(crate) rule: RuleId,
+    pub(crate) rule: RequestRuleId,
     pub(crate) line: puddle_types::HttpRequestLine,
 }
 
 /// The answer for a request the rule `id` refused: `403`, with the decision and the rule in
 /// headers a tool can read. The path is not repeated, so nothing of it lands in a log line the
 /// guest's tool prints.
-pub(crate) fn refusal(id: RuleId, method: &str, host: &Host) -> Refusal {
+pub(crate) fn refusal(id: RequestRuleId, method: &str, host: &Host) -> Refusal {
     let method: String = method
         .chars()
         .filter(char::is_ascii_graphic)

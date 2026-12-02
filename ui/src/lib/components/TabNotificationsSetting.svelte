@@ -18,7 +18,7 @@
       return;
     }
     const result = await tabNotifications.enable();
-    problem = result === "on" ? null : result;
+    problem = result === "on" || result === "off" ? null : result;
     // A refusal leaves the switch where it was, whatever the click did to the box.
     box.checked = tabNotifications.active;
   }

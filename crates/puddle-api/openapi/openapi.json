@@ -18540,6 +18540,43 @@
           },
           {
             "type": "object",
+            "description": "A port began to listen in a workspace and Puddle either forwarded it to this computer on\nits own (`host_port` is the number here) or only offers to (`host_port` is `null`: the\nworkspace's setting is off, or its automatic forwards are at the cap). The app raises a\nnotice that names the port; with `null` it carries a Forward button. Ports below 1024 and\nports of a host that never forwards on its own raise nothing.",
+            "required": [
+              "workspace",
+              "guest_port",
+              "host_port",
+              "type"
+            ],
+            "properties": {
+              "guest_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The port in the workspace.",
+                "minimum": 0
+              },
+              "host_port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "The port on this computer, when it was forwarded; `null` otherwise.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "workspace_port_listening"
+                ]
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "A tool in a workspace that decrypts every host refused Puddle's certificate for `host`, so\nPuddle stopped decrypting it and passes it through from now on (until the time is up or\nthe user decrypts it again). Refetch `GET /api/workspaces/{id}/interception/learned`.",
             "required": [
               "workspace",
@@ -18603,6 +18640,7 @@
               "host",
               "owner",
               "repo",
+              "shown",
               "access",
               "type"
             ],
@@ -18622,6 +18660,10 @@
               "repo": {
                 "type": "string",
                 "description": "`repo`, or `project/repo` on Azure DevOps."
+              },
+              "shown": {
+                "type": "string",
+                "description": "`repo` in the case the request spelled it, for the notice's text (`repo` is the\ntable's lower-case key)."
               },
               "type": {
                 "type": "string",
@@ -25321,6 +25363,23 @@
           "deleting"
         ]
       },
+      "WorkspacePortSwitches": {
+        "type": "object",
+        "description": "One workspace's port switches. `null` means Puddle's default.",
+        "required": [
+          "auto_forward"
+        ],
+        "properties": {
+          "auto_forward": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Forward each port that starts listening in the workspace to the same number on the\ncomputer Puddle runs on, on its own (default on; never below port 1024, at most 32 at\nonce). Off raises a notice with a Forward button instead. With remote serving on, Puddle\nforwards nothing on its own whatever this says."
+          }
+        },
+        "additionalProperties": false
+      },
       "WorkspacePorts": {
         "type": "object",
         "description": "What a workspace's Ports tab lists.",
@@ -25382,6 +25441,10 @@
             "$ref": "#/components/schemas/SettingsLayer",
             "description": "The overrides."
           },
+          "ports": {
+            "$ref": "#/components/schemas/WorkspacePortSwitches",
+            "description": "Its port switches."
+          },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",
             "description": "Its tool switches."
@@ -25396,6 +25459,7 @@
           "workspace",
           "overrides",
           "tools",
+          "ports",
           "effective",
           "unknown_fields"
         ],
@@ -25407,6 +25471,10 @@
           "overrides": {
             "$ref": "#/components/schemas/SettingsLayer",
             "description": "Its overrides; `null` inherits."
+          },
+          "ports": {
+            "$ref": "#/components/schemas/WorkspacePortSwitches",
+            "description": "Its own port switches; `null` is the default."
           },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",

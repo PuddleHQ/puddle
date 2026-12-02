@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use puddle_agent_proto::host::HostConfig;
 use puddle_netpolicy::LocalCategory;
-use puddle_types::{NullSink, PatternKind, PendingId, PendingOutcome, RuleId, RuleSetId};
+use puddle_types::{
+    NullSink, PatternKind, PendingId, PendingOutcome, RuleId, RuleSetId, UserSetId,
+};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::forward::abort;
@@ -223,8 +225,8 @@ async fn a_rule_set_deny_names_the_rule_and_the_set() {
     let p = proxy(
         FnPolicy::new(|_| {
             Ok(Decision::SetDeny {
-                set: RuleSetId::User(2),
-                rule_id: Some(RuleId(8)),
+                set: RuleSetId::User(UserSetId::from_stored(2)),
+                rule_id: Some(RuleId::from_stored(8)),
                 pattern: PatternKind::Exact,
             })
         }),
@@ -285,8 +287,8 @@ impl Policy for SetAllowsNameDeniesIp {
 
     fn lookup(&self, _: &EgressRequest, _: SuffixAllows) -> Result<Option<Decision>, PolicyError> {
         Ok(Some(Decision::SetDeny {
-            set: RuleSetId::User(3),
-            rule_id: Some(RuleId(5)),
+            set: RuleSetId::User(UserSetId::from_stored(3)),
+            rule_id: Some(RuleId::from_stored(5)),
             pattern: PatternKind::Exact,
         }))
     }
@@ -318,7 +320,9 @@ async fn a_rule_set_allow_reaches_public_addresses_but_counts_as_a_wildcard_for_
                 pattern: PatternKind::Exact,
             },
             // Asked again for a local address, the engine drops every set allow (R-42).
-            SuffixAllows::Ignore => Decision::Pending(PendingOutcome::New(PendingId(1))),
+            SuffixAllows::Ignore => {
+                Decision::Pending(PendingOutcome::New(PendingId::from_stored(1)))
+            }
         })
     });
     let resolver = || {
@@ -505,7 +509,7 @@ async fn a_toggled_local_address_needs_an_exact_allow() {
 async fn a_suffix_allow_reasked_without_suffixes_follows_the_second_answer() {
     let resolver = || StaticResolver::new().with("nas.example", &[ip("10.0.0.5")]);
     let suffix = Decision::Allow {
-        rule_id: RuleId(1),
+        rule_id: RuleId::from_stored(1),
         pattern: PatternKind::Suffix,
     };
     // The second answer is an exact allow: connect.
@@ -513,7 +517,7 @@ async fn a_suffix_allow_reasked_without_suffixes_follows_the_second_answer() {
         Ok(match mode {
             SuffixAllows::Count => suffix,
             SuffixAllows::Ignore => Decision::Allow {
-                rule_id: RuleId(2),
+                rule_id: RuleId::from_stored(2),
                 pattern: PatternKind::Exact,
             },
         })
@@ -583,7 +587,7 @@ async fn the_audit_event_follows_each_admit_path() {
     );
     // Re-asked and a suffix allow again: blocked, keeping the rule.
     let suffix = Decision::Allow {
-        rule_id: RuleId(1),
+        rule_id: RuleId::from_stored(1),
         pattern: PatternKind::Suffix,
     };
     let p =
@@ -594,7 +598,7 @@ async fn the_audit_event_follows_each_admit_path() {
         (
             ConnectionDecision::Blocked,
             ConnectionReason::Blocked(BlockReason::LocalAddress),
-            Some(RuleId(1)),
+            Some(RuleId::from_stored(1)),
             None
         )
     );
@@ -1107,7 +1111,7 @@ mod guard {
         fn decide(&self, r: &EgressRequest, mode: SuffixAllows) -> Result<Decision, PolicyError> {
             match mode {
                 SuffixAllows::Count => Ok(Decision::Allow {
-                    rule_id: RuleId(1),
+                    rule_id: RuleId::from_stored(1),
                     pattern: PatternKind::Suffix,
                 }),
                 SuffixAllows::Ignore => self.0.decide(r, mode),
@@ -1138,10 +1142,10 @@ mod guard {
         assert_eq!(broken.0.pending().len(), 0);
         // The trait's default `lookup` (no IP rules known): the same.
         let suffix = Decision::Allow {
-            rule_id: RuleId(1),
+            rule_id: RuleId::from_stored(1),
             pattern: PatternKind::Suffix,
         };
-        let pending = Decision::Pending(PendingOutcome::New(PendingId(7)));
+        let pending = Decision::Pending(PendingOutcome::New(PendingId::from_stored(7)));
         let policy = FnPolicy::new(move |mode| {
             Ok(match mode {
                 SuffixAllows::Count => suffix,
@@ -1319,7 +1323,7 @@ mod guard {
         impl Policy for ExactThenBroken {
             fn decide(&self, _: &EgressRequest, _: SuffixAllows) -> Result<Decision, PolicyError> {
                 Ok(Decision::Allow {
-                    rule_id: RuleId(1),
+                    rule_id: RuleId::from_stored(1),
                     pattern: PatternKind::Exact,
                 })
             }
@@ -1401,14 +1405,18 @@ mod guard {
         ];
 
         fn decision() -> impl Strategy<Value = Decision> {
-            let rule = (1i64..50).prop_map(RuleId);
+            let rule = (1i64..50).prop_map(RuleId::from_stored);
             let pattern = prop_oneof![Just(PatternKind::Exact), Just(PatternKind::Suffix)];
             prop_oneof![
                 (rule.clone(), pattern.clone())
                     .prop_map(|(rule_id, pattern)| Decision::Allow { rule_id, pattern }),
                 (rule, pattern).prop_map(|(rule_id, pattern)| Decision::Deny { rule_id, pattern }),
-                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::New(PendingId(id)))),
-                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::Repeat(PendingId(id)))),
+                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::New(
+                    PendingId::from_stored(id)
+                ))),
+                (1i64..50).prop_map(|id| Decision::Pending(PendingOutcome::Repeat(
+                    PendingId::from_stored(id)
+                ))),
                 Just(Decision::Pending(PendingOutcome::Unlisted)),
                 Just(Decision::Blocked {
                     reason: BlockReason::LocalAddress
@@ -1444,7 +1452,7 @@ mod guard {
                 let mut ip_rules = HashMap::new();
                 let mut denied = Vec::new();
                 for (index, (addr, kind)) in POOL.iter().zip(&kinds).enumerate() {
-                    let rule_id = RuleId(100 + i64::try_from(index).unwrap());
+                    let rule_id = RuleId::from_stored(100 + i64::try_from(index).unwrap());
                     let pattern = PatternKind::Exact;
                     match kind {
                         1 => { ip_rules.insert(ip(addr).to_canonical(), Decision::Allow { rule_id, pattern }); }

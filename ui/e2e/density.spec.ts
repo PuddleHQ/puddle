@@ -4,7 +4,7 @@
 // layout of each read from computed styles. Waits are on conditions, never on time.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEmpty } from "./support";
+import { expectNoAxeViolations, smallTargets, staysEmpty } from "./support";
 
 const DENSITIES = ["comfortable", "compact"] as const;
 const SCREENS = [
@@ -77,12 +77,14 @@ test.describe("the density setting", () => {
       "compact",
     );
 
-    const view = await request.get("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-    });
-    expect(
-      ((await view.json()) as { ui: { density: string } }).ui.density,
-    ).toBe("compact");
+    await expect
+      .poll(async () => {
+        const view = await request.get("/api/settings", {
+          headers: { Authorization: `Bearer ${backend.token}` },
+        });
+        return ((await view.json()) as { ui: { density: string } }).ui.density;
+      })
+      .toBe("compact");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.
     await page.evaluate(() => localStorage.clear());
@@ -199,22 +201,9 @@ test.describe("the density setting", () => {
         ).toBeVisible();
         await expectNoAxeViolations(page, path);
 
+        // Native checkboxes are left to axe's spacing rule: they are small in both densities.
         const small = () =>
-          page.evaluate(() => {
-            const out: string[] = [];
-            // Native checkboxes are left to axe's spacing rule: they are small in both densities.
-            const sel =
-              "button, select, input:not([type=hidden], [type=checkbox], [type=radio]), [role=radio]";
-            for (const el of document.querySelectorAll(sel)) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0 || r.height === 0) continue;
-              if (r.height < 24 || r.width < 24)
-                out.push(
-                  `${el.tagName} ${el.getAttribute("aria-label") ?? el.id} ${r.width}x${r.height}`,
-                );
-            }
-            return out;
-          });
+          smallTargets(page, "body", "[type=checkbox], [type=radio]");
         await staysEmpty(page, small, `${path} targets under 24px`);
       }
 
@@ -428,9 +417,11 @@ test.describe("layout by density", () => {
         expect(body.fontSize, "body text size").toBe(16);
         expect(body.lineHeight, "body line height").toBeCloseTo(16 * t.line, 1);
 
-        expect((await required(page, "h1")).fontSize, "heading size").toBe(
-          layout.h1,
-        );
+        await expect
+          .poll(async () => (await required(page, "h1")).fontSize, {
+            message: "heading size",
+          })
+          .toBe(layout.h1);
 
         const link = await required(page, "nav[aria-label=Main] a");
         expect([link.padTop, link.padLeft], "sidebar link padding").toEqual([

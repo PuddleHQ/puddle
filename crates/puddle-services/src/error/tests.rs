@@ -38,10 +38,13 @@ fn ports_refusals_map_to_the_status_a_client_can_act_on() {
 fn store_errors_map_to_client_statuses() {
     let cases = [
         (
-            StoreError::UnknownPending(PendingId(1)),
+            StoreError::UnknownPending(PendingId::from_stored(1)),
             StatusCode::NOT_FOUND,
         ),
-        (StoreError::UnknownRule(RuleId(1)), StatusCode::NOT_FOUND),
+        (
+            StoreError::UnknownRule(RuleId::from_stored(1)),
+            StatusCode::NOT_FOUND,
+        ),
         (StoreError::UnknownRequestRule(1), StatusCode::NOT_FOUND),
         (
             StoreError::RequestRuleInvalid("x".into()),
@@ -69,7 +72,7 @@ fn store_errors_map_to_client_statuses() {
         ),
         (
             StoreError::PendingNotOpen {
-                id: PendingId(1),
+                id: PendingId::from_stored(1),
                 state: puddle_store::PendingState::Allowed,
             },
             StatusCode::CONFLICT,

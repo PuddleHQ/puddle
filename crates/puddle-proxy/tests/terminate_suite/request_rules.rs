@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use puddle_proxy::{PassThrough, RequestRule, RequestRules};
-use puddle_types::{ConnectionDecision, Methods, PathPattern, RuleId};
+use puddle_types::{ConnectionDecision, Methods, PathPattern, RequestRuleId};
 use rustls::pki_types::ServerName;
 use terminate_support::h2_rig::{H2Server, Script, full, reply};
 use terminate_support::{
@@ -22,7 +22,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
     RequestRule::new(
-        RuleId(id),
+        RequestRuleId::from_stored(id),
         host,
         Methods::parse(methods.iter().copied()).unwrap(),
         PathPattern::parse(path).unwrap(),
@@ -109,7 +109,7 @@ async fn a_refused_request_is_a_403_that_names_the_rule_and_never_reaches_the_se
     let events = rig.events(1).await;
     assert_eq!(events[0].decision, ConnectionDecision::Deny);
     assert_eq!(events[0].reason.to_string(), "request_rule");
-    assert_eq!(events[0].request_rule, Some(RuleId(7)));
+    assert_eq!(events[0].request_rule, Some(RequestRuleId::from_stored(7)));
     let line = events[0].http.as_ref().expect("the refused request");
     assert_eq!((line.method(), line.path()), ("POST", "/gists"));
     assert!(
@@ -313,7 +313,7 @@ async fn a_method_asked_for_by_header_or_query_is_the_method_judged() {
     ] {
         let (status, upstream, events) = once("POST", target, extra, rule_for()).await;
         assert_eq!((status, upstream), (403, 0), "{extra:?} {target}");
-        assert_eq!(events[0].request_rule, Some(RuleId(5)));
+        assert_eq!(events[0].request_rule, Some(RequestRuleId::from_stored(5)));
         let line = events[0].http.as_ref().unwrap();
         assert_eq!(
             (line.method(), line.path()),
@@ -380,7 +380,7 @@ async fn a_host_with_a_rule_is_decrypted_and_judged_for_a_client_in_a_container_
     let events = rig.events(1).await;
     assert_eq!(events[0].decision, ConnectionDecision::Deny);
     assert_eq!(events[0].reason.to_string(), "request_rule");
-    assert_eq!(events[0].request_rule, Some(RuleId(4)));
+    assert_eq!(events[0].request_rule, Some(RequestRuleId::from_stored(4)));
     // The mark does not open a tunnel to another port of the host either.
     let (status, _) = container.connect_to("api.test:8443").await;
     assert_eq!(status, 403);
@@ -406,7 +406,11 @@ async fn a_tunnel_to_another_port_of_a_covered_host_is_refused_because_its_reque
     let events = rig.events(1).await;
     assert_eq!(events[0].decision, ConnectionDecision::Blocked);
     assert_eq!(events[0].reason.to_string(), "request_rule_port");
-    assert_eq!(events[0].request_rule, Some(RuleId(2)), "the rule is named");
+    assert_eq!(
+        events[0].request_rule,
+        Some(RequestRuleId::from_stored(2)),
+        "the rule is named"
+    );
     // A host with no rule keeps its tunnels.
     let (status, _) = guest.connect_to("other.test:8443").await;
     // The tunnel is opened (not the 403 of a covered host); the name does not resolve.
@@ -453,7 +457,7 @@ async fn a_plain_http_request_is_judged_like_one_on_a_decrypted_connection() {
     let events = rig.events(3).await;
     for event in &events {
         assert_eq!(event.reason.to_string(), "request_rule");
-        assert_eq!(event.request_rule, Some(RuleId(4)));
+        assert_eq!(event.request_rule, Some(RequestRuleId::from_stored(4)));
         assert_eq!(event.http.as_ref().unwrap().method(), "DELETE");
         assert!(!format!("{event:?}").contains("q=1"));
     }
@@ -532,7 +536,7 @@ async fn on_http_2_one_stream_is_refused_and_the_connection_goes_on() {
     );
     let events = rig.events(1).await;
     assert_eq!(events[0].reason.to_string(), "request_rule");
-    assert_eq!(events[0].request_rule, Some(RuleId(8)));
+    assert_eq!(events[0].request_rule, Some(RequestRuleId::from_stored(8)));
     assert_eq!(events[0].http.as_ref().unwrap().method(), "DELETE");
     assert!(!format!("{events:?}").contains("secret"));
 }
@@ -550,7 +554,7 @@ async fn the_lowest_numbered_rule_that_refuses_is_the_one_named() {
     )
     .await;
     assert_eq!(status, 403);
-    assert_eq!(events[0].request_rule, Some(RuleId(3)));
+    assert_eq!(events[0].request_rule, Some(RequestRuleId::from_stored(3)));
 }
 
 #[tokio::test]

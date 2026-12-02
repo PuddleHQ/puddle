@@ -149,11 +149,13 @@ export class RepoLists {
       if (ticket === this.#ticket) this.#stopWaiting();
       this.refreshing = false;
     }
+    if (ticket !== this.#ticket) return;
     await this.load(this.#query, true);
   }
 
-  /** Stops waiting and asking: the screen is gone. */
+  /** Stops waiting and asking: the screen is gone. A read it dropped leaves `idle`, so the next open reads again. */
   stop(): void {
+    if (this.status !== "ready") this.status = "idle";
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
     this.#ticket++;

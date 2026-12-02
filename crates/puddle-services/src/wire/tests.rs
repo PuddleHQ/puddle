@@ -375,7 +375,7 @@ fn a_decision_into_a_rule_set_needs_the_default_scope() {
     let parsed: DecisionRequest = serde_json::from_str(r#"{"rule_set":4}"#).unwrap();
     assert_eq!(
         parsed.into_resolution(Effect::Allow).unwrap().scope,
-        store::ScopeChoice::Set(4)
+        store::ScopeChoice::Set(puddle_types::UserSetId::from_stored(4))
     );
     let both: DecisionRequest = serde_json::from_str(r#"{"rule_set":4,"scope":"global"}"#).unwrap();
     assert!(both.into_resolution(Effect::Allow).is_err());
@@ -383,20 +383,24 @@ fn a_decision_into_a_rule_set_needs_the_default_scope() {
 
 #[test]
 fn set_scopes_map_both_ways() {
-    let wire = RuleScope::from_store(store::Scope::Set(3)).unwrap();
+    let wire =
+        RuleScope::from_store(store::Scope::Set(puddle_types::UserSetId::from_stored(3))).unwrap();
     assert_eq!(wire, RuleScope::Set { set: 3 });
     assert_eq!(
         serde_json::to_value(&wire).unwrap(),
         serde_json::json!({"type": "set", "set": 3})
     );
-    assert_eq!(store::Scope::from(wire), store::Scope::Set(3));
+    assert_eq!(
+        store::Scope::from(wire),
+        store::Scope::Set(puddle_types::UserSetId::from_stored(3))
+    );
 }
 
 #[test]
 fn rules_map_with_their_scope_and_pattern_kind() {
     let workspace = WorkspaceId::new("box").unwrap();
     let rule = store::Rule {
-        id: RuleId(3),
+        id: RuleId::from_stored(3),
         user: store::UserId::OWNER,
         scope: store::Scope::Workspace(workspace),
         pattern: store::Pattern::parse("*.example.com").unwrap(),
@@ -404,7 +408,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         expires_at: None,
         created_at: 5,
         created_by: store::Actor::Ui,
-        source_pending_id: Some(PendingId(9)),
+        source_pending_id: Some(PendingId::from_stored(9)),
         enabled: false,
         precedence: store::Precedence::new(7).unwrap(),
     };
@@ -479,7 +483,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
 #[test]
 fn pending_rows_always_carry_every_field() {
     let row = store::PendingRow {
-        id: PendingId(1),
+        id: PendingId::from_stored(1),
         workspace: WorkspaceId::new("box").unwrap(),
         host: Host::parse_normalised("example.com").unwrap(),
         port: 443,
@@ -1043,7 +1047,7 @@ fn a_session_grant_shows_its_user_and_device_and_never_the_token() {
         },
         device: DeviceView {
             id: 2,
-            name: "laptop".into(),
+            name: "browser".into(),
             created_at: 1,
             last_seen_at: 2,
             expires_at: 3,
@@ -1052,7 +1056,7 @@ fn a_session_grant_shows_its_user_and_device_and_never_the_token() {
     };
     let shown = format!("{grant:?}");
     assert!(shown.starts_with("SessionGrant {"), "{shown}");
-    assert!(shown.contains("ann") && shown.contains("laptop"), "{shown}");
+    assert!(shown.contains("ann") && shown.contains("browser"), "{shown}");
     assert!(!shown.contains("tok-secret-value"), "{shown}");
 }
 

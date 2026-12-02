@@ -116,7 +116,16 @@ describe("load", () => {
     api.release();
     await reading;
     expect(lists.listing).toBeNull();
-    expect(lists.status).toBe("loading");
+    expect(lists.status).toBe("idle");
+  });
+
+  it("goes back to idle when stopped during a failed first read, so the next open reads again", async () => {
+    const lists = make();
+    api.down = true;
+    await lists.load({});
+    expect(lists.status).toBe("failed");
+    lists.stop();
+    expect(lists.status).toBe("idle");
   });
 
   it("drops a failure that arrives after the screen is gone", async () => {
@@ -340,8 +349,12 @@ describe("refresh", () => {
     api.hold();
     const refreshing = lists.refresh();
     lists.stop();
+    const reads = api.queries.length;
     api.release();
     await refreshing;
     expect(lists.refreshing).toBe(false);
+    expect(api.queries).toHaveLength(reads);
+    expect(events.listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

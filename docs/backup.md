@@ -50,8 +50,8 @@ and not yet reflected in `puddle.db`, or the other way round.
   `account_sessions`), and the file is rebuilt so the removed rows are not left in it. After a
   restore the users are back and nobody has a password or a signed-in device: run
   `puddle user reset <name>` for each one and send them the invite link it prints.
-- **Credentials.** The database holds references to the operating system's credential store
-  and the stand-ins that workspaces see, never the real values. The credential store is not
+- **Credentials.** The database holds references to the secret store in use (the operating system's credential store or the vault file)
+  and the stand-ins that workspaces see, never the real values. The secret store is not
   read, so the backup holds no token, password or password hash, and the destination can be a shared disk or a
   backup service without extra protection for that reason. The audit log and rules do name hosts
   and workspaces, so keep the folder as private as the data folder.

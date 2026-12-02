@@ -32,6 +32,12 @@ export function allowed(expression: string): boolean {
   );
 }
 
+/** `licence` fills a missing `license` field; `textFrom` names a shipped package whose licence text stands in for one that ships none. */
+interface Override {
+  licence?: string;
+  textFrom?: string;
+}
+
 interface Manifest {
   name: string;
   version: string;
@@ -62,18 +68,23 @@ function licenceOf(pkg: Manifest): string | undefined {
   return undefined;
 }
 
+/** Licence and notice files of a package: `LICENSE`, `LICENSE-MIT`, `LICENCE.md`, `COPYING`, `NOTICE`; never SPDX tag files. */
+const TEXT_FILE = /^(licen[sc]e|copying|notice)([.-]|$)/i;
+
 function licenceText(dir: string): string | undefined {
-  const name = readdirSync(dir).find((f) =>
-    /^(licen[sc]e|copying)(\.|$)/i.test(f),
+  const names = readdirSync(dir)
+    .filter((f) => TEXT_FILE.test(f) && !/\.spdx$/i.test(f))
+    .sort((a, b) => a.localeCompare(b));
+  const texts = names.map((name) =>
+    readFileSync(join(dir, name), "utf8").replaceAll("\r\n", "\n").trim(),
   );
-  return name
-    ? readFileSync(join(dir, name), "utf8").replaceAll("\r\n", "\n").trim()
-    : undefined;
+  if (texts.length <= 1) return texts[0];
+  return texts.map((t, i) => `--- ${names[i]} ---\n\n${t}`).join("\n\n");
 }
 
 export function collect(
   shipped: string[],
-  overrides: Record<string, { licence?: string }> = {},
+  overrides: Record<string, Override> = {},
 ): { entries: Entry[]; problems: string[] } {
   const problems: string[] = [];
   const entries: Entry[] = [];
@@ -90,7 +101,7 @@ export function collect(
     else if (!allowed(licence))
       problems.push(`${label}: licence ${licence} is not on the allowlist`);
     const text = licenceText(dir);
-    if (!text)
+    if (!text && !overrides[label]?.textFrom)
       problems.push(`${label}: no licence file to include in the notices`);
     entries.push({
       name: pkg.name,
@@ -99,6 +110,15 @@ export function collect(
       text,
       repository: pkg.repository?.url ?? pkg.homepage ?? "",
     });
+  }
+  for (const e of entries) {
+    const from = overrides[`${e.name}@${e.version}`]?.textFrom;
+    if (e.text || !from) continue;
+    e.text = entries.find((o) => o.name === from)?.text;
+    if (!e.text)
+      problems.push(
+        `${e.name}@${e.version}: textFrom ${from} is not a shipped package with a licence file`,
+      );
   }
   entries.sort(
     (a, b) =>
@@ -129,7 +149,7 @@ export function main(argv: string[]): number {
   }
   const overrides = (
     JSON.parse(readFileSync(OVERRIDES, "utf8")) as {
-      overrides: Record<string, { licence?: string }>;
+      overrides: Record<string, Override>;
     }
   ).overrides;
   const { entries, problems } = collect(

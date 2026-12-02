@@ -264,7 +264,7 @@ async fn connections_land_in_the_store_audit() {
             Value::from("new.test"),
             Value::from("pending"),
             Value::from("no_rule"),
-            Value::from(row.0),
+            Value::from(row.get()),
         ) == fields(r)
     };
     assert!(pending_record(&records[0]), "{}", records[0]);
@@ -656,6 +656,16 @@ async fn ssh_is_refused_never_pending_and_audited_with_its_own_reason() {
             .len(),
         1
     );
+    // Control: the refusal is about SSH, not the host. The same allowed host with a plain
+    // `CONNECT` and no SSH on the wire still reaches its (loopback) server.
+    let echo = echo_server();
+    round_trip(
+        rig.agent.local_addr(),
+        &format!("github.com:{}", echo.port()),
+        0,
+    )
+    .await
+    .expect("a non-SSH connection to an allowed Git host still passes");
 }
 
 /// SSH to a name that is not a Git host is decided by the stored rules like any connection: with
@@ -673,6 +683,10 @@ async fn ssh_to_another_host_waits_in_the_inbox_with_its_port() {
     assert_eq!(exit, puddle_agent::connect::Exit::Failed);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(!stderr.contains("SSH is not supported"), "{stderr}");
+    assert!(
+        stderr.contains("nas.test is waiting for approval in Puddle"),
+        "{stderr}"
+    );
     let pending = rig
         .store
         .open_pending_every_user(&puddle_store::testing::all_users(), None)
@@ -754,6 +768,16 @@ async fn a_captured_raw_ssh_client_is_refused_before_the_rules_and_never_pending
             .len(),
         1
     );
+    // Control: the refusal is about SSH, not the host. The same allowed host with a plain
+    // `CONNECT` and no SSH on the wire still reaches its (loopback) server.
+    let echo = echo_server();
+    round_trip(
+        rig.agent.local_addr(),
+        &format!("github.com:{}", echo.port()),
+        0,
+    )
+    .await
+    .expect("a non-SSH connection to an allowed Git host still passes");
 }
 
 /// UDP the guest's capture rules refused is reported by the agent on its control stream and

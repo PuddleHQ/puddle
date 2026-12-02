@@ -5,18 +5,18 @@
 //! Tauri ends its loop on none of them, so without this the process ends the default way and
 //! the VMs are neither trimmed nor stopped until the next start reconciles them.
 
-use puddle_lifecycle::ShutdownSignals;
+use puddle_lifecycle::{ShutdownCause, ShutdownSignals};
 
-/// Waits for the first signal and calls `quit` (the app's own quit path, which stops the host), then
+/// Waits for the first signal and calls `quit` with its cause (the app's own quit path, which stops the host), then
 /// waits for a second one and calls `give_up`: a stop that hangs must not leave the user without a way out.
 pub(crate) async fn quit_on_signals(
     mut signals: ShutdownSignals,
-    quit: impl FnOnce(),
+    quit: impl FnOnce(ShutdownCause),
     give_up: impl FnOnce(),
 ) {
     let cause = signals.recv().await;
     tracing::info!(cause = cause.as_str(), "shutting down");
-    quit();
+    quit(cause);
     if let Err(cause) = signals.until_again(std::future::pending::<()>()).await {
         tracing::warn!(
             cause = cause.as_str(),

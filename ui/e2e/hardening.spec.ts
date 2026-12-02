@@ -9,34 +9,14 @@ import { type Backend, expect, test } from "./fixture";
 import {
   expectNoAxeViolations,
   lengthenUserStrings,
+  overflow,
+  openRoute,
+  routesFor,
+  smallTargets,
   staysEmpty,
 } from "./support";
 
-const ROUTES = [
-  "/workspaces",
-  "/workspaces/web-shop",
-  "/workspaces/web-shop/settings",
-  "/workspaces/web-shop/network",
-  "/workspaces/web-shop/settings/ports",
-  "/workspaces/web-shop/git",
-  "/workspaces/web-shop/settings/environment",
-  "/workspaces/web-shop/settings/shell-init",
-  "/inbox",
-  "/rules",
-  "/activity",
-  "/identities",
-  "/identities/1",
-  "/settings",
-  "/settings/network-health",
-  "/settings/app-errors",
-  "/welcome",
-  "/welcome/check",
-  "/welcome/certificates",
-  "/welcome/connect",
-  "/welcome/interception",
-  "/welcome/look",
-  "/welcome/done",
-] as const;
+const ROUTES = routesFor("hardening");
 
 async function open(
   page: Page,
@@ -54,55 +34,7 @@ async function open(
   }
   await backend.installClock(page);
   await backend.signIn(page);
-  await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-}
-
-/** A click or tap target is a control the user can point at; these are the ones that take input. */
-const TARGETS =
-  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [role="checkbox"], [role="radio"], [role="link"], [tabindex]:not([tabindex="-1"])';
-
-/**
- * The visible targets smaller than 24 x 24 CSS px, as `selector WxH`. Left out, as WCAG 2.5.8 does:
- * a link inside a sentence, and a control that is not drawn (display none, the skip link until it
- * has focus). A checkbox or radio is measured as drawn, so the native 13 px box fails.
- */
-function smallTargets(page: Page, within = "body"): Promise<string[]> {
-  return page.evaluate(
-    ([selector, scope]) => {
-      const MIN = 24;
-      const small: string[] = [];
-      const describe = (el: Element) => {
-        const id = el.id ? `#${el.id}` : "";
-        const name = (el.getAttribute("aria-label") ?? el.textContent ?? "")
-          .trim()
-          .replace(/\s+/g, " ")
-          .slice(0, 30);
-        return `${el.tagName.toLowerCase()}${id} "${name}"`;
-      };
-      for (const el of document.querySelectorAll(
-        `:is(${scope}) :is(${selector})`,
-      )) {
-        const style = getComputedStyle(el);
-        if (style.display === "none" || style.visibility === "hidden") continue;
-        const box = el.getBoundingClientRect();
-        // Not drawn: a closed region, or the skip link's one-pixel clip.
-        if (box.width <= 1 || box.height <= 1) continue;
-        if (el.tagName === "A" && style.display === "inline") {
-          const text = [...(el.parentElement?.childNodes ?? [])].some(
-            (n) => n !== el && n.nodeType === 3 && (n.textContent ?? "").trim(),
-          );
-          if (text) continue;
-        }
-        if (box.width < MIN - 0.5 || box.height < MIN - 0.5)
-          small.push(
-            `${describe(el)} ${Math.round(box.width)}x${Math.round(box.height)}`,
-          );
-      }
-      return small;
-    },
-    [TARGETS, within] as const,
-  );
+  await openRoute(page, path);
 }
 
 test.describe("target size", () => {
@@ -167,7 +99,16 @@ test.describe("target size", () => {
         await expect(dialog).toHaveCount(0);
       }
     }
-    // The walk must have reached dialogs, or it checked nothing.
+    // The walk must have reached dialogs, or it checked nothing. These buttons are known to open
+    // one (a FormDialog each); a button that stops opening its dialog would otherwise drop out
+    // of `opened` unseen.
+    for (const expected of [
+      "/workspaces/web-shop/settings/environment Add variable or secret",
+      "/rules Add rule",
+      "/identities Add identity",
+    ]) {
+      expect(opened, `${expected} opens no dialog`).toContain(expected);
+    }
     expect(opened.length, opened.join("; ")).toBeGreaterThan(5);
   });
 
@@ -185,23 +126,10 @@ test.describe("target size", () => {
   });
 });
 
-/** The page's overflow in px, and the elements whose right edge is past the window. */
-async function overflow(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const root = document.documentElement;
-    const width = root.clientWidth;
-    const culprits: string[] = [];
-    for (const el of document.body.querySelectorAll("*")) {
-      const right = el.getBoundingClientRect().right;
-      if (right > width + 0.5 && culprits.length < 8)
-        culprits.push(
-          `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""} right=${Math.round(right)}`,
-        );
-    }
-    return root.scrollWidth - width > 0.5
-      ? [`scrolls by ${root.scrollWidth - width}`, ...culprits]
-      : [];
-  });
+/** What `overflow` found, as strings: empty when the page does not scroll sideways. */
+async function sidewaysScroll(page: Page): Promise<string[]> {
+  const { by, culprits } = await overflow(page);
+  return by > 0.5 ? [`scrolls by ${by}`, ...culprits] : [];
 }
 
 test.describe("zoomed to 200 % on a 1280 px window", () => {
@@ -210,7 +138,7 @@ test.describe("zoomed to 200 % on a 1280 px window", () => {
   for (const route of ROUTES) {
     test(`${route} has no horizontal scroll bar`, async ({ page, backend }) => {
       await open(page, backend, route);
-      await staysEmpty(page, () => overflow(page), route);
+      await staysEmpty(page, () => sidewaysScroll(page), route);
     });
     test(`${route} has none with every host, URL and path 120 characters longer`, async ({
       page,
@@ -218,7 +146,7 @@ test.describe("zoomed to 200 % on a 1280 px window", () => {
     }) => {
       await lengthenUserStrings(page);
       await open(page, backend, route);
-      await staysEmpty(page, () => overflow(page), route);
+      await staysEmpty(page, () => sidewaysScroll(page), route);
     });
   }
 });
@@ -309,7 +237,9 @@ test.describe("reduced motion", () => {
     await backend.control.step({ do: "hold_workspaces" });
     await page.getByRole("button", { name: "Start docs-site" }).click();
     await expect(busyStatus(page)).toBeVisible();
-    expect((await moving(page)).join("\n")).toContain("spin");
+    await expect
+      .poll(async () => (await moving(page)).join("\n"))
+      .toContain("spin");
   });
 });
 
@@ -396,7 +326,9 @@ test.describe("an audit record type the app does not know", () => {
     await row.getByRole("button").click();
     await page.getByRole("button", { name: "Show raw record" }).click();
     const raw = page.locator("tbody tr.detail pre");
-    expect(JSON.parse((await raw.textContent()) ?? "{}")).toEqual(future);
+    await expect
+      .poll(async () => JSON.parse((await raw.textContent()) ?? "{}"))
+      .toEqual(future);
     await expectNoAxeViolations(page);
   });
 });

@@ -35,6 +35,20 @@ function mount(
 }
 
 describe("NeverDecryptEditor", () => {
+  it("keeps a draft when the same names arrive again as a new array", async () => {
+    const { rerender } = render(NeverDecryptEditor, {
+      label: "Never decrypt",
+      hint: "One name per line.",
+      names: ["a.io"],
+      save: vi.fn<Save>(async () => ({ ok: true })),
+    });
+    await fireEvent.input(box(), { target: { value: "a.io\ndraft.io" } });
+    await rerender({ names: ["a.io"] });
+    expect(box().value).toBe("a.io\ndraft.io");
+    await rerender({ names: ["a.io", "b.io"] });
+    expect(box().value).toBe("a.io\nb.io");
+  });
+
   it("shows the stored names one to a line and offers no Save until the text differs", async () => {
     mount(["a.io", "*.b.io"]);
     expect(box().value).toBe("a.io\n*.b.io");

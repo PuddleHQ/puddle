@@ -20,7 +20,8 @@ use puddle_types::{
 };
 
 use crate::error::{map, runtime};
-use crate::sandbox::{MsbSandbox, boot_id};
+use crate::locks::{KeyedLocks, sandbox_key, volume_key};
+use crate::sandbox::{MsbSandbox, STOP_TIMEOUT};
 use crate::volume::{Mounter, holders, info, mounted_volumes, mounter};
 use crate::{
     MsbConfig, OWNER_LABEL, OWNER_LABEL_VALUE, grow_orphans, image, logs, root_disk, spec,
@@ -31,6 +32,8 @@ struct Inner {
     backend: Arc<dyn Backend>,
     local: Arc<LocalBackend>,
     sandboxes_dir: PathBuf,
+    /// One lock per sandbox name and per volume name, held from a check to the act it guards.
+    locks: KeyedLocks,
 }
 
 /// The msb SDK as a [`Runtime`]. Cloning gives another handle to the same runtime.
@@ -160,6 +163,7 @@ impl MsbRuntime {
                 backend,
                 local,
                 sandboxes_dir,
+                locks: KeyedLocks::default(),
             }),
         })
     }
@@ -309,18 +313,60 @@ impl MsbRuntime {
             "msb's VM exited before its agent relay was up (known causes fixed in the fork by -puddle.9)");
     }
 
-    async fn handle_for(
+    /// The handle of the VM `sdk` just booted. When the record cannot be read the VM is stopped (and
+    /// a sandbox this call created is removed) before the error returns, so a failed call leaves
+    /// neither a running VM nor a record behind.
+    async fn hand_out(
         &self,
         name: &SandboxName,
         sdk: Sandbox,
+        created: bool,
     ) -> Result<MsbSandbox, ComputeError> {
-        let record = self.existing(name).await?;
-        Ok(MsbSandbox::new(
-            self.clone(),
-            name.clone(),
-            sdk,
-            boot_id(&record),
-        ))
+        match self.existing(name).await {
+            Ok(record) => Ok(MsbSandbox::new(
+                self.clone(),
+                name.clone(),
+                sdk,
+                self.boot_id(&record).await?,
+            )),
+            Err(e) => {
+                let stop = async {
+                    if let Err(stop_error) = self.sdk(sdk.stop_with_timeout(STOP_TIMEOUT)).await {
+                        tracing::warn!(sandbox = %name, error = %stop_error, "graceful stop got no answer; killing the VM");
+                        self.sdk(sdk.kill())
+                            .await
+                            .map_err(|e| map("kill", name.as_str(), e))?;
+                    }
+                    Ok(())
+                };
+                let remove = created.then_some(async {
+                    self.sdk(Sandbox::remove(name.as_str()))
+                        .await
+                        .map_err(|e| map("remove", name.as_str(), e))
+                });
+                unwind_boot(name.as_str(), stop, remove).await;
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Undoes a boot whose handle cannot be handed out: `stop`, then `remove` (a create only). A
+/// failed stop skips the removal, which msb refuses for a VM that is not down; the record stays for
+/// the next reconcile. Failures are logged, since the caller returns the error that caused this.
+async fn unwind_boot<S, R>(name: &str, stop: S, remove: Option<R>)
+where
+    S: Future<Output = Result<(), ComputeError>>,
+    R: Future<Output = Result<(), ComputeError>>,
+{
+    if let Err(e) = stop.await {
+        tracing::error!(sandbox = name, error = %e, "could not stop the VM of a boot that failed after it started");
+        return;
+    }
+    if let Some(remove) = remove
+        && let Err(e) = remove.await
+    {
+        tracing::error!(sandbox = name, error = %e, "could not remove the sandbox of a boot that failed after it started");
     }
 }
 
@@ -338,6 +384,8 @@ pub(crate) fn is_boot_race(error: &MicrosandboxError) -> bool {
 }
 
 /// The last `max` bytes of every file in `dir`, each under its name; empty if there are none.
+/// The files hold text the guest wrote, so control characters other than newline and tab are
+/// escaped before it reaches the host log. Only the tail of each file is read.
 pub(crate) fn log_tail(dir: &Path, max: usize) -> String {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return String::new();
@@ -346,20 +394,39 @@ pub(crate) fn log_tail(dir: &Path, max: usize) -> String {
     files.sort();
     let mut out = String::new();
     for file in files.iter().filter(|f| f.is_file()) {
-        let Ok(bytes) = std::fs::read(file) else {
+        let Ok(bytes) = read_tail(file, max) else {
             continue;
         };
-        let tail = bytes
-            .get(bytes.len().saturating_sub(max)..)
-            .unwrap_or_default();
         let name = file
             .file_name()
             .map(|n| n.to_string_lossy())
             .unwrap_or_default();
+        let text: String = String::from_utf8_lossy(&bytes)
+            .chars()
+            .flat_map(|c| {
+                if c.is_control() && c != '\n' && c != '\t' {
+                    c.escape_default().collect::<Vec<_>>()
+                } else {
+                    vec![c]
+                }
+            })
+            .collect();
         // writing into a `String` cannot fail
-        let _ = writeln!(out, "--- {name}\n{}", String::from_utf8_lossy(tail));
+        let _ = writeln!(out, "--- {name}\n{text}");
     }
     out
+}
+
+/// The last `max` bytes of `file`, read by seeking to them.
+fn read_tail(file: &Path, max: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file)?;
+    let len = f.metadata()?.len();
+    let want = u64::try_from(max).unwrap_or(u64::MAX).min(len);
+    f.seek(SeekFrom::Start(len - want))?;
+    let mut out = Vec::new();
+    f.take(want).read_to_end(&mut out)?;
+    Ok(out)
 }
 
 /// `(volume, ensure size)` for every named volume in `spec`.
@@ -438,6 +505,18 @@ impl Runtime for MsbRuntime {
             spec.validate()?;
             self.check_mounts(&spec)?;
             let name = spec.name.clone();
+            let mounts = spec_mounts(&spec);
+            // Held to the end: the holder check below and the boot that takes the volume must not
+            // interleave with another create, start or removal of the same name or volume, or the
+            // loser gets msb's refusal instead of `VolumeInUse`.
+            let _held = self
+                .inner
+                .locks
+                .lock(
+                    std::iter::once(sandbox_key(name.as_str()))
+                        .chain(mounts.iter().map(|(v, _)| volume_key(v))),
+                )
+                .await;
             if self.record(name.as_str()).await?.is_some() {
                 return Err(ComputeError::AlreadyExists {
                     sandbox: name.to_string(),
@@ -448,18 +527,16 @@ impl Runtime for MsbRuntime {
                     sandbox: name.to_string(),
                 });
             }
-            self.check_volumes(name.as_str(), &spec_mounts(&spec))
-                .await?;
+            self.check_volumes(name.as_str(), &mounts).await?;
             self.pull_image(&spec.image).await?;
             // Checked again right before msb opens them: a pull can take minutes, and a checkout
             // is a folder the user's own programs may change meanwhile, and another sandbox may
             // have taken a volume (msb would only refuse that at boot, without naming the holder).
             self.check_mounts(&spec)?;
-            self.check_volumes(name.as_str(), &spec_mounts(&spec))
-                .await?;
+            self.check_volumes(name.as_str(), &mounts).await?;
             let created = self.sdk(spec::builder(&spec).create()).await;
             match created {
-                Ok(sdk) => self.handle_for(&name, sdk).await,
+                Ok(sdk) => Box::pin(self.hand_out(&name, sdk, true)).await,
                 Err(e) => {
                     if is_boot_race(&e) {
                         self.log_boot_race("create", &name, &e);
@@ -480,6 +557,7 @@ impl Runtime for MsbRuntime {
         name: &SandboxName,
     ) -> impl Future<Output = Result<MsbSandbox, ComputeError>> + Send {
         Box::pin(async move {
+            let _name_held = self.inner.locks.lock([sandbox_key(name.as_str())]).await;
             let record = self.existing(name).await?;
             let current = status(record.status_snapshot());
             if !current.is_down() {
@@ -495,11 +573,16 @@ impl Runtime for MsbRuntime {
                     .into_iter()
                     .map(|v| (v, None))
                     .collect();
+            let _volumes_held = self
+                .inner
+                .locks
+                .lock(mounts.iter().map(|(v, _)| volume_key(v)))
+                .await;
             self.check_volumes(name.as_str(), &mounts).await?;
             self.prune_grow_orphans(name.as_str());
             let started = self.sdk(Sandbox::start(name.as_str())).await;
             match started {
-                Ok(sdk) => self.handle_for(name, sdk).await,
+                Ok(sdk) => Box::pin(self.hand_out(name, sdk, false)).await,
                 Err(e) => {
                     if is_boot_race(&e) {
                         self.log_boot_race("start", name, &e);
@@ -532,7 +615,7 @@ impl Runtime for MsbRuntime {
                 self.clone(),
                 name.clone(),
                 sdk,
-                boot_id(&record),
+                self.boot_id(&record).await?,
             ))
         })
     }
@@ -660,6 +743,7 @@ impl Runtime for MsbRuntime {
 
     fn remove(&self, name: &SandboxName) -> impl Future<Output = Result<(), ComputeError>> + Send {
         Box::pin(async move {
+            let _held = self.inner.locks.lock([sandbox_key(name.as_str())]).await;
             let record = self.existing(name).await?;
             let current = status(record.status_snapshot());
             if !current.is_down() {
@@ -714,6 +798,7 @@ impl Runtime for MsbRuntime {
         name: &SandboxName,
     ) -> impl Future<Output = Result<(), ComputeError>> + Send {
         Box::pin(async move {
+            let _held = self.inner.locks.lock([sandbox_key(name.as_str())]).await;
             let dir = self.sandbox_dir(name.as_str());
             let not_found = || ComputeError::NotFound {
                 sandbox: name.to_string(),
@@ -792,6 +877,7 @@ impl Runtime for MsbRuntime {
     ) -> impl Future<Output = Result<(), ComputeError>> + Send {
         Box::pin(async move {
             let volume = name.as_str();
+            let _held = self.inner.locks.lock([volume_key(volume)]).await;
             match self.sdk(Volume::get(volume)).await {
                 Ok(_) => {}
                 Err(MicrosandboxError::VolumeNotFound(_)) => {

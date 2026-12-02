@@ -507,7 +507,7 @@ describe("the settings tab, logins and certificates", () => {
     });
     await fireEvent.change(memory, { target: { value: "4096" } });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "memory is too small",
+      "Memory is too small.",
     );
     await vi.waitFor(() => expect(memory.value).toBe("8192"));
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
@@ -525,7 +525,7 @@ describe("the settings tab, logins and certificates", () => {
       "Pages reading the clipboard",
     ) as HTMLSelectElement;
     await fireEvent.change(clipboard, { target: { value: "deny" } });
-    await vi.waitFor(() => expect(clipboard.value).toBe("allow"));
+    await vi.waitFor(() => expect(clipboard.value).toBe("ask"));
   });
 
   it("says when the settings can't be read, and while they load", async () => {

@@ -16,12 +16,13 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 puddle-ipc = { workspace = true, optional = true }
 russh = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 
 [features]
 # FakeRuntime: an in-memory msb for unit tests of the crates above the compute plane.
 fake = ["tokio/io-util", "tokio/time", "dep:russh", "dep:puddle-ipc"]
 # The contract suite every Runtime implementation runs (contract::run_all, contract_tests!).
-contract = ["tokio/io-util", "tokio/macros", "tokio/rt", "tokio/sync", "tokio/time", "dep:puddle-ipc"]
+contract = ["tokio/io-util", "tokio/macros", "tokio/net", "tokio/rt", "tokio/sync", "tokio/time", "dep:puddle-ipc", "dep:tempfile"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "rt-multi-thread", "test-util", "time"] }

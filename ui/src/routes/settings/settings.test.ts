@@ -203,7 +203,7 @@ describe("appearance and notifications", () => {
       message: "x",
     });
     await choose("Theme", "dark");
-    expect(await screen.findByRole("alert")).toHaveTextContent("x");
+    expect(await screen.findByRole("alert")).toHaveTextContent("X.");
     await waitFor(() =>
       expect(document.documentElement.dataset["theme"]).toBeUndefined(),
     );
@@ -214,7 +214,7 @@ describe("appearance and notifications", () => {
       message: "y",
     });
     await choose("Density", "compact");
-    await waitFor(() => expect(screen.getByText("y")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Y.")).toBeVisible());
     expect(document.documentElement.dataset["density"]).toBeUndefined();
     expect(api.ui.density).toBeNull();
   });

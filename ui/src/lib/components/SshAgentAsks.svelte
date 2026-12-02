@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { guarded, settled } from "#lib/decision/settled.ts";
+  import RefusedClick from "./RefusedClick.svelte";
   import { relativeTime } from "#lib/format/relative-time.ts";
   import type {
     SshAgentAnswer,
@@ -19,6 +21,15 @@
     onAnswer: (ask: SshAgentAsk, answer: SshAgentAnswer) => void;
   } = $props();
 
+  // Each question counts a click only after it has stood still for half a second.
+  const refused = $state<Record<number, number>>({});
+  const answer = (event: MouseEvent, ask: SshAgentAsk, a: SshAgentAnswer) => {
+    const item = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+      "li.ask",
+    );
+    if (settled(item)) onAnswer(ask, a);
+  };
+
   const label = (ask: SshAgentAsk) => workspaces.labelOf(ask.workspace);
 </script>
 
@@ -34,7 +45,13 @@
   </p>
   <ul>
     {#each asks as ask (ask.id)}
-      <li class="ask" data-ask-id={ask.id}>
+      <li
+        class="ask"
+        data-ask-id={ask.id}
+        use:guarded={{
+          onRefuse: () => (refused[ask.id] = (refused[ask.id] ?? 0) + 1),
+        }}
+      >
         <p class="what">
           Workspace <b class="mono">{label(ask)}</b> wants to log in to
           <b class="mono host">{ask.host}</b> with
@@ -53,7 +70,7 @@
             type="button"
             class="btn allow"
             aria-label="Allow once: {label(ask)} to log in to {ask.host}"
-            onclick={() => onAnswer(ask, "once")}
+            onclick={(e) => answer(e, ask, "once")}
           >
             Allow once
           </button>
@@ -63,7 +80,7 @@
             aria-label="Allow for this run: {label(
               ask,
             )} to log in to {ask.host} until the workspace stops"
-            onclick={() => onAnswer(ask, "run")}
+            onclick={(e) => answer(e, ask, "run")}
           >
             Allow for this run
           </button>
@@ -73,7 +90,7 @@
             aria-label="Always allow: {label(
               ask,
             )} to log in to {ask.host} with this key"
-            onclick={() => onAnswer(ask, "always")}
+            onclick={(e) => answer(e, ask, "always")}
           >
             Always allow
           </button>
@@ -81,11 +98,12 @@
             type="button"
             class="btn deny"
             aria-label="Deny: {label(ask)} to log in to {ask.host}"
-            onclick={() => onAnswer(ask, "deny")}
+            onclick={(e) => answer(e, ask, "deny")}
           >
             Deny
           </button>
         </div>
+        <RefusedClick count={refused[ask.id] ?? 0} />
       </li>
     {/each}
   </ul>

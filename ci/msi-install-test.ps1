@@ -711,6 +711,13 @@ if ($SelfTest) {
     Check 'the Custom setup run passes the wizard check' (@(Find-WizardProblems @($first, $customPage, $copying, $done) 'custom').Count -eq 0)
     Check 'a Custom setup run that skipped its page is named' ((@(Find-WizardProblems $pages 'custom') -join ';') -match 'never showed its page')
     Check 'a Default setup run that shows the Custom setup page is named' ((@(Find-WizardProblems @($first, $customPage, $copying, $done) 'default') -join ';') -match 'showed the Custom setup page')
+    $prepare = Dlg 'Puddle Setup' @('Please wait while the Setup Wizard prepares to guide you through the installation.', 'Welcome to the Puddle Setup Wizard') @((Btn 'Cancel'), (Btn '&Back' $false), (Btn '&Next' $false))
+    Check 'the preparing page before the first page is not the first page' (@(Find-WizardProblems @($prepare, $first, $copying, $done) 'default').Count -eq 0)
+    $installerPrepare = Dlg 'Windows Installer' @('Preparing to install...') @((Btn 'Cancel'))
+    Check "Windows Installer's own preparing box before the first page is not the first page" (@(Find-WizardProblems @($installerPrepare, $first, $copying, $done) 'default').Count -eq 0)
+    $logFile = [pscustomobject]@{ Name = 'MSI42a8b.LOG'; FullName = 'C:\Users\runneradmin\AppData\Local\Temp\MSI42a8b.LOG' }
+    Check 'a finish page that prints the log path in its short form names the log' (@(Find-NamedLogs @($logFile) 'The setup log is saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSI42a8b.LOG / x').Count -eq 1)
+    Check 'a finish page that names another log does not name this one' (@(Find-NamedLogs @($logFile) 'saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSIffff0.LOG').Count -eq 0)
     Check 'a first page without Custom setup is named' ((@(Find-WizardProblems @((Dlg 'Puddle Setup' @('Install Puddle') @((Btn '&Install'))), $copying, $done) 'default') -join ';') -match 'does not offer Install and Custom setup')
     Check "WixUI's own folder page is named" ((@(Find-WizardProblems ($pages + (Dlg 'Puddle Setup' @('Destination Folder'))) 'default') -join ';') -match "WixUI's own page")
     Check 'a run that never says installed is named' ((@(Find-WizardProblems @($first, $copying) 'default') -join ';') -match "Puddle is installed")

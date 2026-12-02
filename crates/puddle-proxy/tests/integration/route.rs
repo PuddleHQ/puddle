@@ -43,8 +43,8 @@ fn workspace(name: &str) -> WorkspaceId {
 /// A proxy serving one route, its policy and IPC root.
 pub(crate) struct Rig {
     pub(crate) policy: Arc<StaticPolicy>,
-    log: Arc<CollectingConnectionLog>,
-    proxy: Arc<Proxy>,
+    pub(crate) log: Arc<CollectingConnectionLog>,
+    pub(crate) proxy: Arc<Proxy>,
     root: IpcRoot,
     route: Route,
 }
@@ -137,7 +137,7 @@ impl Drop for Guest {
 }
 
 impl Guest {
-    async fn connect(route: &Route) -> Self {
+    pub(crate) async fn connect(route: &Route) -> Self {
         let conn = puddle_ipc::connect(route.endpoint().path()).await.unwrap();
         let mut session = Session::new_client(conn, client_config());
         let control = session.control();
@@ -557,7 +557,7 @@ async fn refusals_carry_decision_headers_and_end_cleanly() {
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(rig.policy.pending()[0].id, PendingId(id));
+    assert_eq!(rig.policy.pending()[0].id, PendingId::from_stored(id));
 }
 
 /// The program the agent names on a `CONNECT` reaches the policy with the request; a copy that

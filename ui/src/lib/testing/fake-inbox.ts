@@ -3,6 +3,7 @@
 // the inbox store makes in the shape openapi-fetch returns them. Not shipped (tests import it).
 import type { components } from "#lib/api/schema.d.ts";
 import type { LiveListener, LiveSource } from "#lib/stores/live.svelte.ts";
+import { copy } from "./copy.ts";
 
 type Req = components["schemas"]["PendingRequest"];
 
@@ -56,7 +57,7 @@ export class FakeInbox {
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : {
           error: {
             error: status === 409 ? "conflict" : "internal",

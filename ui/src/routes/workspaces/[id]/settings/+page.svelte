@@ -153,6 +153,15 @@
     return ok;
   }
 
+  async function savePorts(value: boolean | null) {
+    saved = null;
+    problem = null;
+    const result = await settings.changePorts({ auto_forward: value });
+    if (result.ok) saved = "Automatic port forwarding saved.";
+    else problem = result.message;
+    return result.ok;
+  }
+
   async function saveTool(
     key: "mise" | "repo_code",
     value: boolean | null,
@@ -323,6 +332,24 @@
               save({ warn_foreign_credentials: value }, "Credential warning"),
             "A notice and a flag in the Activity log name the website and the kind of token, never the token. Applies to the next request.",
           ),
+        ],
+      },
+      {
+        anchor: "port-forwarding",
+        title: "Ports",
+        rows: [
+          {
+            key: "ports-auto-forward",
+            label: "Forward new ports to this computer on their own",
+            hint: "A port that starts listening in the workspace opens on the same number here (never below 1024, at most 32 at once) and a notice says so. Off, the notice has a Forward button instead. Puddle forwards nothing on its own while it is served to other computers.",
+            value: onOff(settings.ports.auto_forward ?? true),
+            options: SWITCH_OPTIONS,
+            source:
+              settings.ports.auto_forward === null ? "default" : "workspace",
+            pick: (choice) => savePorts(fromOnOff(choice)),
+            reset: () => savePorts(null),
+            resetLabel: "Use the default",
+          },
         ],
       },
     ];

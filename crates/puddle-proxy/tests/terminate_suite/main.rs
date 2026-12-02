@@ -10,6 +10,7 @@ mod basic;
 mod body;
 mod chain;
 mod copilot_session;
+mod cut_audit;
 mod docker_login;
 mod entra_logins;
 mod everything;

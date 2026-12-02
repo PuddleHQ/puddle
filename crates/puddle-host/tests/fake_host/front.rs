@@ -216,3 +216,53 @@ async fn the_front_serves_code_server_without_the_key_cookie_and_closes_with_the
         "the front's listener is gone after shutdown: {after:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_workspaces_origin_reaches_only_its_own_editor() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    create(&api, &mut events, "beta").await;
+    let acme = editor_stand_in(&rig, "acme").await;
+    let beta = editor_stand_in(&rig, "beta").await;
+    let acme_origin = browser_origin(&rig, &api, "acme").await;
+    let beta_origin = browser_origin(&rig, &api, "beta").await;
+    assert_ne!(acme_origin, beta_origin);
+
+    let got = puddle_test_kit::eventually_async(
+        "the front carries a request to acme's editor",
+        Duration::from_secs(20),
+        || async {
+            let answer = window_gets(&acme_origin).await;
+            answer.starts_with("HTTP/1.1 200").then_some(answer)
+        },
+    )
+    .await;
+    assert!(got.ends_with("hello"), "{got}");
+    assert_eq!(acme.accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        beta.accepted.load(Ordering::SeqCst),
+        0,
+        "acme's origin reached beta's editor"
+    );
+
+    let got = puddle_test_kit::eventually_async(
+        "the front carries a request to beta's editor",
+        Duration::from_secs(20),
+        || async {
+            let answer = window_gets(&beta_origin).await;
+            answer.starts_with("HTTP/1.1 200").then_some(answer)
+        },
+    )
+    .await;
+    assert!(got.ends_with("hello"), "{got}");
+    assert_eq!(beta.accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        acme.accepted.load(Ordering::SeqCst),
+        1,
+        "beta's origin reached acme's editor"
+    );
+    host.shutdown().await;
+}

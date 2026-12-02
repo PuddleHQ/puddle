@@ -9,9 +9,11 @@ import { cpuLabel, CPUS_MIN } from "../src/lib/settings/cpus.ts";
 import { expect, test } from "./fixture";
 import {
   axeStops,
+  contentShown,
   cpuLimits,
   watchCsp,
   expectNoAxeViolations,
+  overflow,
   staysEmpty,
 } from "./support";
 import {
@@ -21,6 +23,7 @@ import {
   nameLink,
   openDetail,
   openList,
+  scriptUntilShown,
   toast,
 } from "./workspaces-support";
 
@@ -70,10 +73,13 @@ test.describe("the settings tab", () => {
     const again = await request.get("/api/settings/workspaces/web-shop", {
       headers: auth(backend),
     });
-    expect(
-      ((await again.json()) as { overrides: { memory: unknown } }).overrides
-        .memory,
-    ).toBeNull();
+    await expect
+      .poll(
+        async () =>
+          ((await again.json()) as { overrides: { memory: unknown } }).overrides
+            .memory,
+      )
+      .toBeNull();
   });
 
   test("cpus: choose a count from the keyboard, it is kept, says a running workspace keeps its count, and the API takes 1 up to the computer's cores only", async ({
@@ -110,7 +116,7 @@ test.describe("the settings tab", () => {
       (await (await request.get(url, { headers: auth(backend) })).json()) as {
         overrides: { cpus: number | null };
       };
-    expect((await read()).overrides.cpus).toBe(chosen);
+    await expect.poll(async () => (await read()).overrides.cpus).toBe(chosen);
     await expect(page.locator('[data-setting="cpus"] .meta')).toHaveText(
       "This workspace",
     );
@@ -123,7 +129,7 @@ test.describe("the settings tab", () => {
       .getByRole("button", { name: "Use the global setting again for CPUs" })
       .click();
     await expect(page.getByText("CPUs saved.")).toBeVisible();
-    expect((await read()).overrides.cpus).toBeNull();
+    await expect.poll(async () => (await read()).overrides.cpus).toBeNull();
 
     // The limits the page offers are the ones the API enforces.
     const { overrides } = await read();
@@ -170,7 +176,7 @@ test.describe("the settings tab", () => {
     const clipboard = page.getByLabel("Pages reading the clipboard", {
       exact: true,
     });
-    await expect(clipboard).toHaveValue("allow");
+    await expect(clipboard).toHaveValue("ask");
     await clipboard.selectOption("deny");
     await expect(page.getByText("Clipboard saved.")).toBeVisible();
     const stored = (await (
@@ -261,17 +267,31 @@ test.describe("the settings tab", () => {
     await expect(notice).toBeVisible();
     await page.getByRole("button", { name: "Keep it as it is" }).click();
     await expect(notice).toHaveCount(0);
+    // The notice needs the interception read, the heading does not: wait for the answer, then look.
+    const read = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/interception" &&
+        r.request().method() === "GET",
+    );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(notice).toHaveCount(0);
+    // eslint-disable-next-line no-restricted-syntax -- the await is one response promise, not a page read, so a poll has nothing to retry
+    expect((await read).ok()).toBe(true);
+    await staysEmpty(page, async () =>
+      (await notice.count()) === 0 ? [] : ["the notice is offered again"],
+    );
 
     await page.goto("/settings/network");
     const mode = page.getByLabel("Which hosts to decrypt");
     await expect(mode).toHaveValue("known_only");
     await mode.selectOption("all_except_curated");
-    await expect(page.getByText("Saved.")).toBeVisible();
+    const saved = (label: string) =>
+      page
+        .locator(".row", { has: page.getByLabel(label) })
+        .getByText("Saved.", { exact: true });
+    await expect(saved("Which hosts to decrypt")).toBeVisible();
     await page.getByLabel("Learn from rejections").uncheck();
-    await expect(page.getByText("Saved.")).toHaveCount(2);
+    await expect(saved("Learn from rejections")).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Which hosts to decrypt")).toHaveValue(
       "all_except_curated",
@@ -329,7 +349,11 @@ test.describe("the settings tab", () => {
     }).toPass();
     await expect(group).toContainText("refused once");
     await expect(group).toContainText("in 10 minutes");
-    await expect(notice).not.toContainText("pinned.example");
+    await staysEmpty(page, async () =>
+      (await notice.textContent())?.includes("pinned.example")
+        ? ["the notice names pinned.example"]
+        : [],
+    );
     await expect(async () => {
       await backend.control.step({
         do: "learned",
@@ -409,9 +433,10 @@ test.describe("the settings tab", () => {
       } else await route.continue();
     });
     const memory = page.getByLabel("Memory", { exact: true });
+    await expect(memory).not.toHaveValue("");
     const before = await memory.inputValue();
     await memory.selectOption({ label: "4 GiB" });
-    await expect(page.getByRole("alert")).toContainText("memory is too small");
+    await expect(page.getByRole("alert")).toContainText("Memory is too small.");
     await expect(memory).toHaveValue(before);
   });
 });
@@ -552,8 +577,7 @@ test.describe("accessibility", () => {
       await page.emulateMedia({ colorScheme: scheme });
       const csp = await watchCsp(page);
       await openDetail(page, backend, "web-shop");
-      await backend.control.script("oom");
-      await expect(page.getByRole("alert")).toBeVisible();
+      await scriptUntilShown(backend, "oom", page.getByRole("alert"));
       await expectNoAxeViolations(page, "overview with the notice");
 
       await page.goto("/workspaces/data-tools/settings");
@@ -571,10 +595,10 @@ test.describe("accessibility", () => {
     for (const tab of [
       "network",
       "git",
-      "environment",
-      "shell-init",
-      "ssh-agent",
-      "ports",
+      "settings/environment",
+      "settings/shell-init",
+      "settings/ssh-agent",
+      "settings/ports",
       "settings",
     ]) {
       test(`axe finds nothing in ${scheme}: the ${tab} tab`, async ({
@@ -585,13 +609,12 @@ test.describe("accessibility", () => {
         const csp = await watchCsp(page);
         // The notice is up when the tab opens, as it is in use.
         await openDetail(page, backend, "web-shop");
-        await backend.control.script("oom");
-        await expect(page.getByRole("alert")).toBeVisible();
+        await scriptUntilShown(backend, "oom", page.getByRole("alert"));
         await page.goto(`/workspaces/web-shop/${tab}`);
         await expect(
           page.getByRole("heading", { level: 1, name: "web-shop" }),
         ).toBeVisible();
-        await expect(page.getByText("Loading")).toHaveCount(0);
+        await contentShown(page, `/workspaces/web-shop/${tab}`);
         await expectNoAxeViolations(page, tab);
         await staysEmpty(page, csp);
       });
@@ -712,30 +735,20 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
     }) => {
       await backend.control.reset("disks-full");
       await openDetail(page, backend, "full-root");
-      const overflow = () =>
-        page.evaluate(() => {
-          const width = document.documentElement.clientWidth;
-          const culprits = [...document.body.querySelectorAll("*")]
-            .filter((el) => el.getBoundingClientRect().right > width + 0.5)
-            .slice(0, 6)
-            .map(
-              (el) =>
-                `${el.tagName.toLowerCase()}.${String(el.className)} right=${Math.round(el.getBoundingClientRect().right)}`,
-            );
-          return {
-            by: document.documentElement.scrollWidth - width,
-            culprits,
-          };
-        });
-      const before = await overflow();
-      expect(before.by, before.culprits.join(", ")).toBe(0);
+      await expect(page.getByTestId("disk-warning-root")).toBeVisible();
+      await staysEmpty(page, async () => {
+        const o = await overflow(page);
+        return o.by === 0 ? [] : o.culprits;
+      });
       await page
         .getByTestId("disk-warning-root")
         .getByRole("button", { name: "Make root disk bigger…" })
         .click();
       await expect(page.getByRole("dialog")).toBeVisible();
-      const during = await overflow();
-      expect(during.by, during.culprits.join(", ")).toBe(0);
+      await staysEmpty(page, async () => {
+        const o = await overflow(page);
+        return o.by === 0 ? [] : o.culprits;
+      });
       await expectNoAxeViolations(page, "grow dialog at 390 px");
     });
   });

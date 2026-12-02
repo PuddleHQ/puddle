@@ -13,13 +13,13 @@ use crate::terminate_support;
 use std::sync::Arc;
 
 use puddle_proxy::{RequestRule, RequestRules};
-use puddle_types::{ConnectionDecision, Methods, PathPattern, RuleId};
+use puddle_types::{ConnectionDecision, Methods, PathPattern, RequestRuleId};
 use terminate_support::h2_rig::{H2Server, Script, reply};
 use terminate_support::{FakeServer, Flaw, Pki, Reply, RigBuilder};
 
 fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
     RequestRule::new(
-        RuleId(id),
+        RequestRuleId::from_stored(id),
         host,
         Methods::parse(methods.iter().copied()).unwrap(),
         PathPattern::parse(path).unwrap(),

@@ -92,5 +92,6 @@ pub use values::{
     LogLevelChoice, PaletteChoice, ReconnectionGrace, ServerChoice, ThemeChoice,
 };
 pub use workspace::{
-    MiseMode, WORKSPACE_SCHEMA_VERSION, WorkspaceSettings, WorkspaceTools, mise_mode,
+    MiseMode, WORKSPACE_SCHEMA_VERSION, WorkspacePorts, WorkspaceSettings, WorkspaceTools,
+    mise_mode,
 };

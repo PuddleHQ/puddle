@@ -77,3 +77,9 @@ describe("endLine", () => {
     expect(BROKE.action).toBe("new");
   });
 });
+
+describe("cleanTitle hidden characters", () => {
+  it("drops soft hyphens, line separators, fillers and tag characters", () => {
+    expect(cleanTitle("a b­c\u{e0041}dㅤeﾠf᠎g")).toBe("abcdefg");
+  });
+});

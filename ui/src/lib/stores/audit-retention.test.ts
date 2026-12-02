@@ -127,3 +127,42 @@ describe("the audit retention store", () => {
     expect(store.size?.retention_days).toBe(90);
   });
 });
+
+describe("a failed save while a read is out", () => {
+  it("leaves the read to finish instead of stranding the card on its spinner", async () => {
+    let answerGet!: (v: unknown) => void;
+    const size = { retention_days: 90 };
+    const api = {
+      GET: () => new Promise((resolve) => (answerGet = resolve)),
+      PUT: async () => ({
+        error: { message: "no" },
+        response: { status: 422 },
+      }),
+    };
+    const store = new AuditRetentionStore(api as never);
+    const reading = store.load();
+    expect(await store.save(0)).toEqual({ ok: false, message: "No." });
+    answerGet({ data: size, response: { status: 200 } });
+    await reading;
+    expect(store.status).toBe("ready");
+    expect(store.size).toEqual(size);
+  });
+});
+
+describe("a save while a read is out", () => {
+  it("keeps the saved numbers over a read begun before the save that answers after it", async () => {
+    let answerGet!: (v: unknown) => void;
+    const store = new AuditRetentionStore({
+      GET: () => new Promise((r) => (answerGet = r)),
+      PUT: async () => ({
+        data: { retention_days: 7 },
+        response: { status: 200 },
+      }),
+    } as never);
+    const reading = store.load();
+    expect(await store.save(7)).toEqual({ ok: true });
+    answerGet({ data: { retention_days: 90 }, response: { status: 200 } });
+    await reading;
+    expect(store.size).toEqual({ retention_days: 7 });
+  });
+});

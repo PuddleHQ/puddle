@@ -133,3 +133,15 @@ async fn endless_trailers_are_cut_off() {
     }
     assert!(decode(&input, Body::Chunked).await.is_err());
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_to_an_upstream_that_stops_reading_times_out() {
+    // A channel of one that nobody drains: the second piece has nowhere to go.
+    let (tx, _rx) = mpsc::channel::<Bytes>(1);
+    let input = b"3\r\nabc\r\n3\r\ndef\r\n3\r\nghi\r\n0\r\n\r\n";
+    let mut reader = BufReader::new(&input[..]);
+    let err = pump(&mut reader, Body::Chunked, tx, Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+}

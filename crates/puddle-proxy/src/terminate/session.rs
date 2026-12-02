@@ -696,7 +696,11 @@ where
         if let Some(up) = self.upstream.as_mut() {
             // `ready` waits until the connection has settled after the last response, so a
             // connection the server closed (or fed stray bytes) is seen as closed here.
-            if up.sender.ready().await.is_ok() {
+            // A connection that does not settle is as good as closed.
+            if matches!(
+                tokio::time::timeout(leg::READY_WAIT, up.sender.ready()).await,
+                Ok(Ok(()))
+            ) {
                 return Ok(());
             }
         }

@@ -10,7 +10,7 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_multi_root_file_on_the
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let attach = || async {
         let reply = api
             .post(
@@ -57,7 +57,7 @@ async fn a_desktop_attach_on_an_image_without_git_opens_the_folder_and_raises_no
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let reply = api
         .post(
             "/api/workspaces/acme/attach",
@@ -88,7 +88,7 @@ async fn a_desktop_attach_on_an_image_without_git_with_two_checkouts_opens_the_m
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest
@@ -153,7 +153,7 @@ async fn a_launcher_that_fails_says_why_in_the_answer() {
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     *rig.launcher.fail_with.lock().unwrap() = Some("VS Code is not installed".into());
     let reply = api
         .post(
@@ -176,7 +176,7 @@ async fn an_endpoint_that_cannot_open_is_reported_and_ends_when_it_can() {
     let api = api(&host);
     let mut events = api.events().await;
     let name = WorkspaceId::new("acme").unwrap();
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let endpoint = host.workspaces().ssh_endpoint(&name).await.unwrap();
     let folder = endpoint.parent().unwrap().to_path_buf();
     allow_direct_ssh(&api, "acme", false).await;

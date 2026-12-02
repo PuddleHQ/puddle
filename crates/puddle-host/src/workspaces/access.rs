@@ -15,7 +15,7 @@ use puddle_settings::{Effective, ReconnectionGrace, ServerChoice, resolve};
 use puddle_ssh::SshEndpoint;
 use puddle_types::{GuestFile, Problem, SessionUser, WorkspaceId, guest_path};
 
-use crate::op_error::OpError;
+use crate::op_error::{MissingPart, OpError};
 use crate::settings_read::SettingsReadError;
 use crate::ssh_config::ssh_host;
 use crate::ssh_target::{ReportingTarget, report_no_endpoint};
@@ -78,20 +78,24 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         let entry = live.get(name);
         // A running workspace with direct SSH on has both; the entry has neither before its start
         // finished or after its stop began, and then there is nothing to name.
-        let (Some(endpoint), Some(guest)) = (
-            entry
-                .and_then(|e| e.ssh.as_ref())
-                .map(|ssh| ssh.endpoint().path().to_path_buf()),
-            entry.and_then(|e| e.guest.as_ref()),
-        ) else {
-            return Err(OpError::NoEndpoint(name.clone()));
+        let endpoint = entry
+            .and_then(|e| e.ssh.as_ref())
+            .map(|ssh| ssh.endpoint().path().to_path_buf());
+        let guest = entry.and_then(|e| e.guest.as_ref());
+        let (Some(endpoint), Some(guest)) = (endpoint.as_ref(), guest) else {
+            let missing = match (endpoint.is_some(), guest.is_some()) {
+                (false, true) => MissingPart::Ssh,
+                (true, false) => MissingPart::Guest,
+                _ => MissingPart::Both,
+            };
+            return Err(OpError::NoEndpoint(name.clone(), missing));
         };
         let user = guest.session_user;
         let open = Self::open_target(record, guest);
         let key = problem_key("ssh", name);
         self.inner
             .ssh
-            .publish(name, &endpoint, user)
+            .publish(name, endpoint, user)
             .map_err(|reason| {
                 self.ssh_not_usable(name, &reason);
                 OpError::SshEntry(reason)

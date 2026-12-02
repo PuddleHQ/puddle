@@ -10,7 +10,14 @@
 //!
 //! On Windows there is nothing to raise: handles and sockets are not capped by a per-process
 //! descriptor table the way POSIX file descriptors are, so every field is `None` (unlimited).
-#![forbid(unsafe_code)]
+#![cfg_attr(
+    unix,
+    expect(
+        unsafe_code,
+        reason = "pre_exec runs in the forked child; one setrlimit system call"
+    )
+)]
+#![cfg_attr(not(unix), forbid(unsafe_code))]
 
 use std::fmt;
 
@@ -103,6 +110,8 @@ pub fn raise_open_file_limit(reach: Reach) -> OpenFileLimit {
 
     let mut before = getrlimit(Resource::Nofile);
     let started = before;
+    // The first call sees the limit the process was started with; a later call sees its own raise.
+    let _ = STARTED_AT.set(started);
     if reach == Reach::HardToo && before.maximum.is_some_and(|hard| hard < FALLBACK[0]) {
         let wanted = Rlimit {
             current: before.current,
@@ -131,6 +140,43 @@ pub fn raise_open_file_limit(reach: Reach) -> OpenFileLimit {
         hard: now.maximum,
     }
 }
+
+/// The limit the process started with, as the first [`raise_open_file_limit`] saw it.
+#[cfg(unix)]
+static STARTED_AT: std::sync::OnceLock<rustix::process::Rlimit> = std::sync::OnceLock::new();
+
+/// Makes `command`'s child start with the soft open-file limit the process started with, not the
+/// one [`raise_open_file_limit`] lifted it to: the raise is for the process's own connections, and
+/// a very high soft limit slows or breaks programs that close or size things by the limit. The
+/// hard limit stays, so a program that wants more can still ask. Does nothing when the limit was
+/// never raised or the child cannot lower it.
+#[cfg(unix)]
+pub fn start_children_at_original_limit(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+
+    let Some(started) = STARTED_AT.get().copied() else {
+        return;
+    };
+    // SAFETY: the closure runs between fork and exec, so it may only make async-signal-safe calls:
+    // it makes one system call on a value prepared before the fork and allocates nothing.
+    unsafe {
+        command.pre_exec(move || {
+            use rustix::process::{Resource, getrlimit, setrlimit};
+            let now = getrlimit(Resource::Nofile);
+            let wanted = rustix::process::Rlimit {
+                current: started.current,
+                maximum: now.maximum,
+            };
+            // Best effort: a child that keeps the raised limit is what happened before.
+            let _ = setrlimit(Resource::Nofile, wanted);
+            Ok(())
+        });
+    }
+}
+
+/// Nothing to lower: see the crate docs.
+#[cfg(not(unix))]
+pub fn start_children_at_original_limit(_command: &mut std::process::Command) {}
 
 /// Nothing to raise: see the crate docs.
 #[cfg(not(unix))]

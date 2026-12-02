@@ -715,6 +715,9 @@ if ($SelfTest) {
     Check 'the preparing page before the first page is not the first page' (@(Find-WizardProblems @($prepare, $first, $copying, $done) 'default').Count -eq 0)
     $installerPrepare = Dlg 'Windows Installer' @('Preparing to install...') @((Btn 'Cancel'))
     Check "Windows Installer's own preparing box before the first page is not the first page" (@(Find-WizardProblems @($installerPrepare, $first, $copying, $done) 'default').Count -eq 0)
+    $logFile = [pscustomobject]@{ Name = 'MSI42a8b.LOG'; FullName = 'C:\Users\runneradmin\AppData\Local\Temp\MSI42a8b.LOG' }
+    Check 'a finish page that prints the log path in its short form names the log' (@(Find-NamedLogs @($logFile) 'The setup log is saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSI42a8b.LOG / x').Count -eq 1)
+    Check 'a finish page that names another log does not name this one' (@(Find-NamedLogs @($logFile) 'saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSIffff0.LOG').Count -eq 0)
     Check 'a first page without Custom setup is named' ((@(Find-WizardProblems @((Dlg 'Puddle Setup' @('Install Puddle') @((Btn '&Install'))), $copying, $done) 'default') -join ';') -match 'does not offer Install and Custom setup')
     Check "WixUI's own folder page is named" ((@(Find-WizardProblems ($pages + (Dlg 'Puddle Setup' @('Destination Folder'))) 'default') -join ';') -match "WixUI's own page")
     Check 'a run that never says installed is named' ((@(Find-WizardProblems @($first, $copying) 'default') -join ';') -match "Puddle is installed")

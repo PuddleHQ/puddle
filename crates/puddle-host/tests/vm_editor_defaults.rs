@@ -21,9 +21,7 @@ const EDITOR_UP: &str = "for i in $(seq 1 100); do curl -sf -o /dev/null http://
 #[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_editor_defaults_are_merged_before_the_server_starts_and_a_users_own_key_is_never_overwritten()
  {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,

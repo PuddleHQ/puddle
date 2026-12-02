@@ -107,6 +107,31 @@ describe("PresenceReporter", () => {
     stop();
   });
 
+  it("counts a page brought forward without input as in use from that moment", async () => {
+    const t = setup();
+    t.reporter.start();
+    await vi.advanceTimersByTimeAsync(0);
+    t.doc.visibilityState = "hidden";
+    t.doc.fire("visibilitychange");
+    t.advance(600_000);
+    t.doc.visibilityState = "visible";
+    t.doc.fire("visibilitychange");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.sent.at(-1)?.body).toMatchObject({ visible: true, idle_ms: 0 });
+  });
+
+  it("sends nothing after the page said it is going away, until it comes back", async () => {
+    const t = setup();
+    t.reporter.start();
+    await vi.advanceTimersByTimeAsync(0);
+    t.win.fire("pagehide");
+    await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS * 2);
+    expect(t.sent.map((s) => s.body.visible)).toEqual([true, false]);
+    t.win.fire("pageshow");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.sent.at(-1)?.body.visible).toBe(true);
+  });
+
   it("reports when the switch changes", async () => {
     let on = false;
     const t = setup({ notify: () => on });

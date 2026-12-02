@@ -5,6 +5,7 @@
 import type { components } from "#lib/api/schema.d.ts";
 import { FakeInterception } from "./fake-interception.ts";
 import { needsMicrosoftConsent } from "#lib/settings/model.ts";
+import { copy } from "./copy.ts";
 
 type S = components["schemas"];
 type Body = S["GlobalSettingsRequest"];
@@ -124,6 +125,20 @@ export class FakeSettings {
     { status: number; error: string; message: string }
   >();
   version = "0.1.0";
+  #hold: Promise<void> | null = null;
+  #release: (() => void) | null = null;
+
+  /** Keeps `PUT /api/settings` waiting until `release`, so a test can overlap two saves. */
+  hold(): void {
+    this.#hold = new Promise((resolve) => {
+      this.#release = resolve;
+    });
+  }
+
+  release(): void {
+    this.#release?.();
+    this.#hold = null;
+  }
 
   /** Back to a fresh backend, keeping the object (a module mock holds on to it). */
   /** The global interception setting, answered on `/api/interception`. */
@@ -162,7 +177,7 @@ export class FakeSettings {
   ) {
     const response = { status, ok: status < 400 } as Response;
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : { error: { error, message }, response };
   }
 
@@ -324,6 +339,7 @@ export class FakeSettings {
   ) => {
     this.calls.push(`PUT ${path}`);
     this.bodies.push(init.body);
+    if (path === "/api/settings" && this.#hold) await this.#hold;
     if (this.down) throw new TypeError("down");
     const refused = this.refusal(`PUT ${path}`);
     if (refused) return refused;

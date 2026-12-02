@@ -130,21 +130,34 @@ async fn remote_serving_gives_the_host_a_network_listener_with_its_own_certifica
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
-    let rig = Rig::new();
+    let rig = Rig::named_ids();
     let first = rig.start().await;
-    // Another data folder, so only the port is shared.
+    let api = api(&first);
+    let mut events = api.events().await;
+    create(&api, &mut events, "keep").await;
+    after_boot_listing(&rig).await;
+    let calls_before = rig.runtime.calls();
+
+    // Another data folder, so only the port is shared, and another runtime: the second host
+    // reconciles the runtime it is given, which must not be the first host's.
     let mut config = rig.config();
     config.paths = HostPaths::new(rig.dir.path().join("other-data"));
     config.api.port = first.url().port().unwrap();
+    let second_runtime = FakeRuntime::new();
     let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
     let err = Host::start(
         prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
+        &FakeFactory::new(&second_runtime, &rig.log),
         hermetic_options(),
     )
     .await
     .unwrap_err();
     assert!(matches!(err, HostError::Api(_)), "{err}");
+
+    assert_eq!(rig.runtime.calls(), calls_before);
+    let still = rig.runtime.list().await.unwrap();
+    assert_eq!(still.iter().filter(|s| !s.status.is_down()).count(), 1);
+    assert_eq!(api.get("/api/health").await.status, 200);
     first.shutdown().await;
 }
 

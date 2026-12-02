@@ -87,7 +87,7 @@ describe("reading", () => {
     source.emit({ type: "something_else" });
     source.emit("not an event");
     source.emit(null);
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 30));
     expect(store.asks).toHaveLength(0);
     source.emit({ type: "ssh_agent_asks_changed", workspace: "demo" });
     await vi.waitFor(() => expect(store.asks).toHaveLength(1));
@@ -98,7 +98,7 @@ describe("reading", () => {
     api.asks = [];
     source.emit({ type: "ssh_agent_asks_changed", workspace: "demo" });
     source.resync();
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 30));
     expect(store.asks).toHaveLength(2);
   });
 });

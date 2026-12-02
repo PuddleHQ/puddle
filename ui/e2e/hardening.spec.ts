@@ -7,6 +7,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import {
+  contentShown,
   expectNoAxeViolations,
   lengthenUserStrings,
   routesFor,
@@ -33,6 +34,7 @@ async function open(
   await backend.signIn(page);
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await contentShown(page, path);
 }
 
 /** A click or tap target is a control the user can point at; these are the ones that take input. */
@@ -144,7 +146,16 @@ test.describe("target size", () => {
         await expect(dialog).toHaveCount(0);
       }
     }
-    // The walk must have reached dialogs, or it checked nothing.
+    // The walk must have reached dialogs, or it checked nothing. These buttons are known to open
+    // one (a FormDialog each); a button that stops opening its dialog would otherwise drop out
+    // of `opened` unseen.
+    for (const expected of [
+      "/workspaces/web-shop/settings/environment Add variable or secret",
+      "/rules Add rule",
+      "/identities Add identity",
+    ]) {
+      expect(opened, `${expected} opens no dialog`).toContain(expected);
+    }
     expect(opened.length, opened.join("; ")).toBeGreaterThan(5);
   });
 

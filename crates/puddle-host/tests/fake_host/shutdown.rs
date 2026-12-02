@@ -65,19 +65,22 @@ async fn shutdown_runs_the_steps_in_order_and_trims_then_stops_every_sandbox() {
         "{down:?}"
     );
     // Each sandbox: the trim command ran before its stop.
-    let commands = rig.guest.commands();
+    let calls = rig.runtime.calls();
     for name in ["acme", "beta"] {
-        let trim = commands
+        let target = Some(name.to_owned());
+        let trim = calls
             .iter()
-            .position(|c| c == &format!("{name} shutdown-trim"))
-            .unwrap();
-        let stop = rig
-            .runtime
-            .calls()
+            .position(|c| {
+                c.op == Op::Exec
+                    && c.target == target
+                    && c.detail.as_deref().is_some_and(|d| d.contains("fstrim"))
+            })
+            .unwrap_or_else(|| panic!("no trim command ran in {name}"));
+        let stop = calls
             .iter()
-            .position(|c| format!("{:?}", c.op) == "Stop" && c.target.as_deref() == Some(name))
-            .unwrap();
-        assert!(trim < commands.len() && stop > 0);
+            .position(|c| c.op == Op::Stop && c.target == target)
+            .unwrap_or_else(|| panic!("{name} was never stopped"));
+        assert!(trim < stop, "{name}: trim at {trim}, stop at {stop}");
     }
     for info in rig.runtime.list().await.unwrap() {
         assert!(info.status.is_down(), "{info:?}");

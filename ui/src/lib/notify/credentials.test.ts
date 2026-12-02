@@ -120,6 +120,32 @@ describe("a credential that cannot be read", () => {
     expect(only().link?.href).toBe("/identities");
   });
 
+  it("raises nothing when the credential reads again while the identities load", async () => {
+    const listeners: ((source: string) => void)[] = [];
+    let finish: () => void = () => {};
+    const loaded = new Promise<void>((resolve) => (finish = resolve));
+    const lookup = new CredentialNotices({
+      notifier: new InAppNotifier(center),
+      identities: {
+        bySource: () => undefined,
+        ensureLoaded: () => loaded,
+        markSignedOut: () => {},
+        onReadable: (listener) => {
+          listeners.push(listener);
+          return () => listeners.splice(listeners.indexOf(listener), 1);
+        },
+      },
+      api: api as never,
+    });
+    lookup.handle(signIn);
+    for (const listener of listeners) listener("another source");
+    for (const listener of listeners) listener(signIn.source);
+    finish();
+    await vi.waitFor(() => expect(listeners).toHaveLength(0));
+    await Promise.resolve();
+    expect(center.items).toEqual([]);
+  });
+
   it("goes away when the credential reads again", async () => {
     const stop = notices.start();
     notices.handle(signIn);

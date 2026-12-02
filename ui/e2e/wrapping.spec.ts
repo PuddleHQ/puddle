@@ -4,7 +4,13 @@
 // while the page scrolls. The checks read text boxes, not pixels: each word's client rects must
 // share one line, and a button's or header's text must sit on one line.
 import { expect, test } from "./fixture";
-import { contentShown, routesFor, staysEmpty, wraps } from "./support";
+import {
+  contentShown,
+  routesFor,
+  scenarioFor,
+  staysEmpty,
+  wraps,
+} from "./support";
 
 const ROUTES = routesFor("wrapping");
 
@@ -32,6 +38,7 @@ for (const size of SIZES) {
         page,
         backend,
       }) => {
+        await backend.control.reset(scenarioFor(route));
         await backend.installClock(page);
         await backend.signIn(page);
         await page.goto(route);

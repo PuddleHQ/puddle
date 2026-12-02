@@ -16,9 +16,7 @@ use vm_support::{VmHost, guest, start_vm_host_config};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_editor_on_an_alpine_image_says_why_it_is_unavailable_and_the_workspace_still_works() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,

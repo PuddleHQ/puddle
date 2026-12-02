@@ -263,8 +263,8 @@ async fn a_restore_never_overwrites_a_list_entry_or_takes_a_disk_a_sandbox_holds
         .iter()
         .map(|w| w["name"].as_str().unwrap().to_owned())
         .collect();
-    // The disk's first checkout names the entry (this fake guest lists one set for every disk).
-    assert_eq!(names, ["acme", "api"]);
+    // The disk holds no checkout (each sandbox's volume is its own), so its id names the entry.
+    assert_eq!(names, ["acme", "twice"]);
 
     // No such disk.
     let none = api1.post("/api/orphan-volumes/nothing/restore", "{}").await;

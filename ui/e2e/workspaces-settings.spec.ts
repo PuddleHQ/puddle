@@ -595,10 +595,10 @@ test.describe("accessibility", () => {
     for (const tab of [
       "network",
       "git",
-      "environment",
-      "shell-init",
-      "ssh-agent",
-      "ports",
+      "settings/environment",
+      "settings/shell-init",
+      "settings/ssh-agent",
+      "settings/ports",
       "settings",
     ]) {
       test(`axe finds nothing in ${scheme}: the ${tab} tab`, async ({
@@ -736,7 +736,7 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
     }) => {
       await backend.control.reset("disks-full");
       await openDetail(page, backend, "full-root");
-      await expect(card(page, "full-root")).toBeVisible();
+      await expect(page.getByTestId("disk-warning-root")).toBeVisible();
       await staysEmpty(page, async () => {
         const o = await overflow(page);
         return o.by === 0 ? [] : o.culprits;

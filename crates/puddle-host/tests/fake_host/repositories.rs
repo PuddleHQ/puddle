@@ -1254,3 +1254,59 @@ async fn the_workspaces_list_shows_each_checkouts_branch_from_the_listing_made_a
     );
     host.shutdown().await;
 }
+
+/// Creates `name` with one repository at `url`.
+async fn create_with_repository(
+    api: &Api,
+    events: &mut support::Events,
+    name: &'static str,
+    url: &str,
+) {
+    let body = json!({"name": name, "repositories": [{"url": url}]}).to_string();
+    let reply = api.post("/api/workspaces", &body).await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    events.until(ended(name), Duration::from_secs(20)).await;
+}
+
+fn directories(list: &serde_json::Value) -> Vec<String> {
+    list["checkouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["directory"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_workspaces_checkout_listing_comes_from_its_own_sandbox() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create_with_repository(
+        &api,
+        &mut events,
+        "acme",
+        "https://example.org/acme/api.git",
+    )
+    .await;
+    create_with_repository(
+        &api,
+        &mut events,
+        "beta",
+        "https://example.org/beta/site.git",
+    )
+    .await;
+    rig.guest.put_checkout_in(
+        WorkspaceId::new("beta").unwrap().sandbox_name().as_ref(),
+        "notes",
+        "https://example.org/beta/notes.git",
+    );
+
+    assert_eq!(directories(&checkouts_of(&api, "acme").await), ["api"]);
+    assert_eq!(
+        directories(&checkouts_of(&api, "beta").await),
+        ["notes", "site"]
+    );
+    host.shutdown().await;
+}

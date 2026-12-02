@@ -12,7 +12,7 @@ use std::time::Duration;
 use puddle_boot::{BootHook, GatedError, GatedSandbox};
 use puddle_compute::{Sandbox, SshStream};
 use puddle_ipc::{Connection, Endpoint, IpcError, Listener};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::{info, warn};
@@ -26,6 +26,10 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// How long writing the hello or a refusal line may take; a client that doesn't read is
 /// dropped.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
+
+/// The most bytes read from a client while it waits to be admitted. An SSH client sends its
+/// identification line at once; those bytes are handed to the server after the admission.
+const EARLY_LIMIT: usize = 4096;
 
 /// What an [`SshEndpoint`] serves its clients with.
 ///
@@ -231,7 +235,15 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
         info!(sandbox = %label, session = id, "ssh client left before the hello");
         return;
     }
-    if let Err(reason) = target.admit().await {
+    let mut early = Vec::new();
+    let admitted = tokio::select! {
+        admitted = target.admit() => admitted,
+        () = client_left(&mut conn, &mut early) => {
+            info!(sandbox = %label, session = id, "ssh client left while waiting to be admitted");
+            return;
+        }
+    };
+    if let Err(reason) = admitted {
         let reason = reason.to_string();
         info!(sandbox = %label, session = id, reason, "ssh client refused");
         let line = refusal_line(&reason);
@@ -248,7 +260,7 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
         return;
     }
     info!(sandbox = %label, session = id, "ssh session started");
-    let (conn, client_closed) = ClientWatch::new(conn);
+    let (conn, client_closed) = ClientWatch::new(conn, early);
     match target.serve(conn).await {
         Ok(()) => info!(sandbox = %label, session = id, "ssh session ended"),
         // A client that stops at a host key prompt or after a refused login, or that is killed,
@@ -266,17 +278,33 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
     }
 }
 
+/// Completes when the client's side of `conn` ends or fails. What it sends meanwhile, up to
+/// [`EARLY_LIMIT`] bytes, is kept in `early`; after that it reads no more and never completes.
+async fn client_left(conn: &mut Connection, early: &mut Vec<u8>) {
+    let mut chunk = [0_u8; 512];
+    while early.len() < EARLY_LIMIT {
+        match conn.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => early.extend_from_slice(chunk.get(..n).unwrap_or_default()),
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
 /// A client's stream that notes when the client closed its side: a read that ends the stream.
 struct ClientWatch<S> {
     inner: S,
+    /// Bytes the client sent before the stream was handed over: read first.
+    early: io::Cursor<Vec<u8>>,
     closed: Arc<AtomicBool>,
 }
 
 impl<S> ClientWatch<S> {
-    fn new(inner: S) -> (Self, Arc<AtomicBool>) {
+    fn new(inner: S, early: Vec<u8>) -> (Self, Arc<AtomicBool>) {
         let closed = Arc::new(AtomicBool::new(false));
         let watch = Self {
             inner,
+            early: io::Cursor::new(early),
             closed: Arc::clone(&closed),
         };
         (watch, closed)
@@ -289,6 +317,11 @@ impl<S: AsyncRead + Unpin> AsyncRead for ClientWatch<S> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        let taken = io::Read::read(&mut self.early, buf.initialize_unfilled())?;
+        if taken > 0 {
+            buf.advance(taken);
+            return Poll::Ready(Ok(()));
+        }
         let before = buf.filled().len();
         let polled = Pin::new(&mut self.inner).poll_read(cx, buf);
         // Ready with nothing added to a buffer that had room is the end of the stream.

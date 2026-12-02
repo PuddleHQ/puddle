@@ -732,3 +732,114 @@ async fn close_returns_after_the_listener_is_gone() {
         "{err}"
     );
 }
+
+/// Waits to admit for ever; notes when the wait is dropped and what `serve` read first.
+struct NeverAdmits {
+    waiting: AtomicBool,
+    dropped: Arc<AtomicBool>,
+}
+
+struct NoteDrop(Arc<AtomicBool>);
+
+impl Drop for NoteDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl SshTarget for NeverAdmits {
+    type Error = std::io::Error;
+    type Refusal = String;
+
+    fn label(&self) -> String {
+        "never".into()
+    }
+
+    async fn admit(&self) -> Result<(), String> {
+        let _note = NoteDrop(Arc::clone(&self.dropped));
+        self.waiting.store(true, Ordering::SeqCst);
+        std::future::pending().await
+    }
+
+    fn serve<S: SshStream>(&self, _stream: S) -> impl Future<Output = Result<(), std::io::Error>> {
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_leaves_while_waiting_to_be_admitted_ends_the_wait() {
+    let target = Arc::new(NeverAdmits {
+        waiting: AtomicBool::new(false),
+        dropped: Arc::new(AtomicBool::new(false)),
+    });
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), target.clone()).unwrap();
+    let client = puddle_ipc::connect(endpoint.endpoint().path())
+        .await
+        .unwrap();
+    eventually("the wait never began", WAIT, || {
+        target.waiting.load(Ordering::SeqCst)
+    })
+    .await;
+    drop(client);
+    eventually("the wait outlived the client", WAIT, || {
+        target.dropped.load(Ordering::SeqCst)
+    })
+    .await;
+    endpoint.close().await;
+}
+
+/// Admits after the test says so; `serve` echoes what the client sent before that.
+struct LateAdmit {
+    admit: Semaphore,
+}
+
+impl SshTarget for LateAdmit {
+    type Error = std::io::Error;
+    type Refusal = String;
+
+    fn label(&self) -> String {
+        "late".into()
+    }
+
+    async fn admit(&self) -> Result<(), String> {
+        self.admit.acquire().await.unwrap().forget();
+        Ok(())
+    }
+
+    async fn serve<S: SshStream>(&self, mut stream: S) -> Result<(), std::io::Error> {
+        let mut first = [0_u8; 6];
+        stream.read_exact(&mut first).await?;
+        stream.write_all(&first).await?;
+        stream.flush().await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
+    let target = Arc::new(LateAdmit {
+        admit: Semaphore::new(0),
+    });
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), target.clone()).unwrap();
+    let mut client = puddle_ipc::connect(endpoint.endpoint().path())
+        .await
+        .unwrap();
+    client.write_all(b"SSH-2.").await.unwrap();
+    client.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    target.admit.add_permits(1);
+    let mut back = Vec::new();
+    timeout(WAIT, async {
+        let mut chunk = [0_u8; 64];
+        while back.len() < 6 + puddle_ssh::HELLO.len() {
+            let n = client.read(&mut chunk).await.unwrap();
+            assert_ne!(n, 0, "closed early: {back:?}");
+            back.extend_from_slice(&chunk[..n]);
+        }
+    })
+    .await
+    .unwrap();
+    assert!(back.ends_with(b"SSH-2."), "{back:?}");
+    endpoint.close().await;
+}

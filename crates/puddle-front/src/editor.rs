@@ -31,8 +31,9 @@ pub trait Editor: Send + Sync {
     /// Opens a connection to the server.
     fn connect(&self) -> BoxFuture<'_, Result<Io, Unreachable>>;
 
-    /// Opens a connection to `port` on the guest's loopback: Puddle's forward of that port. The
-    /// way in is the one the Ports tab's forwards use, so the agent's own ports are refused there.
+    /// Opens a connection to `port` on the guest's loopback: a port the caller has checked with
+    /// [`Guests::serves_port`]. The way in is the one the Ports tab's forwards use, so the agent's
+    /// own ports are refused there.
     fn connect_port(&self, port: u16) -> BoxFuture<'_, Result<Io, Unreachable>>;
 
     /// The server's password for this boot of the sandbox.
@@ -93,6 +94,21 @@ impl std::fmt::Debug for Target {
 pub trait Guests: Send + Sync {
     /// The editor of `workspace`, `None` while the workspace is not running.
     fn target(&self, workspace: &WorkspaceId) -> Option<Target>;
+
+    /// Whether `port` of `workspace` may be reached through the front's port route: the agent
+    /// reports a process listening on it, or a forward to it is open. Any other port of the
+    /// guest's loopback is not the front's to open.
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool;
+}
+
+/// Whether `ports` lists `port` of `workspace` as listening or forwarded.
+#[must_use]
+pub fn port_is_served(ports: &Ports, workspace: &WorkspaceId, port: u16) -> bool {
+    ports.view(workspace).is_ok_and(|view| {
+        view.ports
+            .iter()
+            .any(|row| row.guest_port == port && (row.listening || row.forwarded))
+    })
 }
 
 /// The workspaces [`Ports`] holds an agent link for: a workspace is served while its agent is
@@ -123,5 +139,9 @@ impl Guests for PortsGuests {
             editor: Arc::new(link),
             flavour: (self.flavour)(workspace),
         })
+    }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        port_is_served(&self.ports, workspace, port)
     }
 }

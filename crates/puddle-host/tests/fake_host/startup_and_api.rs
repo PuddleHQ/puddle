@@ -70,14 +70,7 @@ async fn a_missing_agent_stops_the_start_before_anything_is_reconciled() {
     let rig = Rig::new();
     let mut config = rig.config();
     config.guest = GuestSettings::new(rig.dir.path().join("no-agent"));
-    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(config, |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::AgentMissing { .. }), "{err}");
     assert!(!rig.calls().contains(&"open_runtime".to_owned()));
     assert!(rig.runtime.calls().is_empty());

@@ -1357,5 +1357,9 @@ fn a_wiped_append_grows_geometrically_so_many_small_writes_stay_linear() {
         }
     }
     assert_eq!(buf.len(), 8 * DECODE_STEP);
-    assert!(moves <= 8, "{moves} moves for {} one-byte writes", buf.len());
+    assert!(
+        moves <= 8,
+        "{moves} moves for {} one-byte writes",
+        buf.len()
+    );
 }

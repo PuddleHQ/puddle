@@ -6576,6 +6576,16 @@
               }
             }
           },
+          "408": {
+            "description": "no part of the file arrived for a minute; nothing is staged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "413": {
             "description": "the file is larger than a backup can be; nothing is staged",
             "content": {

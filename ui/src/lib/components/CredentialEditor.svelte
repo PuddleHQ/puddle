@@ -78,6 +78,10 @@
     | { state: "ready"; profile: AccountProfile }
   >({ state: "idle" });
   let lookups = 0;
+  /** Numbers each Azure CLI check; an answer that is not the latest belongs to a tenant or organisation since edited. */
+  let azChecks = 0;
+  /** Set once the editor is gone: a token kept after that has no one to use it. */
+  let destroyed = false;
   /** A pasted token kept so the account could be asked about it; reused by Add credential. */
   let kept: { key: string; source: Source; used: boolean } | null = null;
 
@@ -96,6 +100,7 @@
   );
 
   onDestroy(() => {
+    destroyed = true;
     if (kept && !kept.used) void store.forgetToken(kept.source);
   });
 
@@ -141,13 +146,14 @@
           token,
         );
         if (!answer.ok) return fail("token", answer.message);
+        if (destroyed) return void store.forgetToken(answer.value);
         if (kept) void store.forgetToken(kept.source);
         kept = { key, source: answer.value, used: false };
       } finally {
         busy = false;
       }
     }
-    if (kept) await look(kept.source);
+    if (kept && mode === "paste") await look(kept.source);
   }
 
   onMount(() => {
@@ -165,6 +171,7 @@
 
   /** Names the organisation; an Azure CLI credential for one covers only that organisation. */
   function azOrgChanged() {
+    azChecks++;
     azCheck = null;
     const named = azOrg.trim();
     ownersText = named;
@@ -186,8 +193,10 @@
     problem = null;
     const wrong = azFieldsProblem();
     if (wrong) return fail(wrong.field, wrong.message);
+    const mine = ++azChecks;
     azCheck = { state: "checking" };
-    azCheck = await store.checkSource(azSource(tenant, azOrg));
+    const answer = await store.checkSource(azSource(tenant, azOrg));
+    if (mine === azChecks) azCheck = answer;
   }
 
   /** A pasted Azure DevOps token belongs to one organisation, so it covers that one by default. */
@@ -270,6 +279,7 @@
           token,
         );
         if (!answer.ok) return fail("token", answer.message);
+        if (destroyed) return void store.forgetToken(answer.value);
         source = answer.value;
         stored = answer.value;
         token = "";
@@ -371,7 +381,10 @@
         spellcheck="false"
         placeholder="contoso.onmicrosoft.com"
         bind:value={tenant}
-        oninput={() => (azCheck = null)}
+        oninput={() => {
+          azChecks++;
+          azCheck = null;
+        }}
         aria-invalid={problem?.field === "tenant" ? "true" : undefined}
         aria-describedby={problem?.field === "tenant"
           ? `${id}-error`

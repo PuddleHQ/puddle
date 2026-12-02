@@ -147,6 +147,14 @@
       document.getElementById(`${id}-${found.field}`)?.focus();
       return;
     }
+    if (adding) {
+      problem = {
+        field: "form",
+        message:
+          "Add or cancel the credential you are adding first, or Save leaves it out.",
+      };
+      return;
+    }
     busy = true;
     try {
       const request = {
@@ -252,7 +260,7 @@
               type="button"
               class="btn"
               aria-label="Change coverage of {credentialChip(credential)}"
-              disabled={changing === credential}
+              disabled={busy || changing === credential}
               onclick={() => (changing = credential)}
             >
               Change coverage
@@ -261,6 +269,7 @@
               type="button"
               class="btn"
               aria-label="Remove {credentialChip(credential)}"
+              disabled={busy}
               onclick={() => remove(credential)}
             >
               <Trash2 aria-hidden="true" size={14} />Remove
@@ -287,7 +296,12 @@
       />
     {:else}
       <div>
-        <button type="button" class="btn" onclick={() => (adding = true)}>
+        <button
+          type="button"
+          class="btn"
+          disabled={busy}
+          onclick={() => (adding = true)}
+        >
           Add a credential
         </button>
       </div>

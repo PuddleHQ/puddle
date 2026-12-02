@@ -439,6 +439,56 @@ fn a_docker_squid_the_host_cannot_reach_fails_at_once_and_names_host_networking(
 
 #[cfg(unix)]
 #[test]
+fn a_self_test_stopped_by_a_signal_stops_the_native_squid_it_started() {
+    for signal in ["-TERM", "-INT"] {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("squid.pid");
+        let squid = dir.path().join("squid");
+        puddle_test_kit::write_executable(
+            &squid,
+            &format!(
+                "#!/bin/sh\necho $$ > '{}'\nexec sleep 301\n",
+                pid_file.display()
+            ),
+        );
+        let mut child = ProcessGuard::new(
+            lab()
+                .args(["--self-test", "--squid"])
+                .env("PUDDLE_SQUID_BIN", &squid)
+                .env_remove("PUDDLE_SQUID_DOCKER")
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            None,
+        );
+        let pid = eventually_blocking("the fake Squid starts", MAX_WAIT, || {
+            std::fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+        });
+        let alive = |pid: u32| {
+            Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(alive(pid));
+        let sent = Command::new("kill")
+            .args([signal, &child.child().id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        assert!(!child.wait().unwrap().success());
+        eventually_blocking("the fake Squid is gone", MAX_WAIT, || {
+            (!alive(pid)).then_some(())
+        });
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_self_test_stopped_by_a_signal_removes_the_containers_it_started() {
     for signal in ["-TERM", "-INT"] {
         let dir = tempfile::tempdir().unwrap();

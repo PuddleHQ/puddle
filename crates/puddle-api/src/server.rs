@@ -56,6 +56,10 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long shutdown waits for open requests before ending them.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
+/// How long shutdown waits for each of the API's tasks (the server's own 5 s grace for open
+/// requests comes first) before it aborts the task.
+const TASK_END_LIMIT: Duration = Duration::from_secs(15);
+
 /// Pause after a failed `accept` (e.g. out of file descriptors) before trying again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
@@ -698,14 +702,28 @@ impl RunningApi {
     pub async fn shutdown(mut self) {
         // Receivers live in the server task; if it already ended there is nobody to tell.
         let _ = self.stop.send(true);
-        for task in &mut self.tasks {
-            if let Err(err) = task.await {
-                tracing::error!(error = %err, "api server task failed");
-            }
+        for task in self.tasks.drain(..) {
+            join_within(task, TASK_END_LIMIT).await;
         }
         // The serving tasks are done, so no new socket can start; the open ones end on the stop
         // signal (a terminal says so to its page, then waits for the page's close).
         self.sockets.drain().await;
+    }
+}
+
+/// Waits for a task of the API to end, and aborts it when it has not within `limit`: the user
+/// delete reaper may be in the middle of a long workspace delete, which it finishes on its next
+/// start, so shutdown does not wait for it.
+async fn join_within(mut task: JoinHandle<()>, limit: Duration) {
+    match tokio::time::timeout(limit, &mut task).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::error!(error = %err, "api server task failed"),
+        Err(_) => {
+            tracing::warn!("an api task did not end in time; aborting it");
+            task.abort();
+            // An aborted task ends at its next await point.
+            let _ = task.await;
+        }
     }
 }
 

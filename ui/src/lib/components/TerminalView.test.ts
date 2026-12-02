@@ -135,6 +135,36 @@ describe("TerminalView", () => {
       return made;
     }
 
+    it("keeps the menu inside the box when opened near its far corner", async () => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(
+        100,
+      );
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+        80,
+      );
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 300,
+        right: 400,
+        bottom: 300,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      make();
+      await fireEvent.contextMenu(
+        screen.getByRole("group", { name: "Terminal 2, web" }),
+        { clientX: 395, clientY: 295 },
+      );
+      const menu = await screen.findByRole("menu", {
+        name: "Terminal actions",
+      });
+      await waitFor(() => expect(menu.style.left).toBe("300px"));
+      expect(menu.style.top).toBe("220px");
+    });
+
     it("offers Copy, Paste, Select all and Clear, and focuses the first that works", async () => {
       await open(true);
       const menu = screen.getByRole("menu", { name: "Terminal actions" });

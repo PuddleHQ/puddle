@@ -422,4 +422,26 @@ describe("RestoreCard, the rest of its states", () => {
         .checked,
     ).toBe(true);
   });
+
+  it("sends one delete for a double click and disables the confirm while it runs", async () => {
+    svc.copies.mockResolvedValue({
+      ok: true,
+      value: [{ name: "20261115T225500Z", size_bytes: 2048 }],
+    });
+    let finish: (v: { ok: true; value: null }) => void = () => {};
+    svc.remove.mockReturnValue(new Promise((r) => (finish = r)));
+    render(RestoreCard);
+    await screen.findByTestId("safety-copy-20261115T225500Z");
+    await fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = await screen.findByRole("button", {
+      name: "Delete the copy",
+    });
+    await fireEvent.click(confirm);
+    await fireEvent.click(confirm);
+    expect(svc.remove).toHaveBeenCalledTimes(1);
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    svc.copies.mockResolvedValue({ ok: true, value: [] });
+    finish({ ok: true, value: null });
+    expect(await screen.findByTestId("safety-copies-empty")).toBeTruthy();
+  });
 });

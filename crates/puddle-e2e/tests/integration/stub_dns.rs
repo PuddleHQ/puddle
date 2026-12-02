@@ -13,7 +13,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -756,22 +756,43 @@ async fn a_burst_of_five_hundred_distinct_names_all_resolve_for_a_client_with_gl
 
 #[tokio::test]
 async fn a_guest_that_floods_lookups_of_an_allowed_name_over_a_stuck_resolver_hits_the_caps() {
-    // A resolver that never answers: the workspace's lookup cap (32) and the session cap (64) hold.
-    struct Stuck;
-    impl puddle_proxy::Resolver for Stuck {
+    // A resolver that never answers: at most 32 lookups (the workspace's cap) run at once, however
+    // many names the guest asks for. Every answer is `Unavailable` with or without a cap (the 2 s
+    // lookup timeout ends each one), so the cap shows only in how many lookups ran together.
+    #[derive(Default)]
+    struct Stuck {
+        running: AtomicUsize,
+        peak: AtomicUsize,
+    }
+    struct Running(Arc<Stuck>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            self.0.running.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    struct Probe(Arc<Stuck>);
+    impl puddle_proxy::Resolver for Probe {
         fn resolve<'a>(
             &'a self,
             _name: &'a puddle_types::DomainName,
             _port: u16,
         ) -> puddle_proxy::BoxFuture<'a, std::io::Result<Vec<SocketAddr>>> {
-            Box::pin(std::future::pending())
+            let stuck = &self.0;
+            let now = stuck.running.fetch_add(1, Ordering::SeqCst) + 1;
+            stuck.peak.fetch_max(now, Ordering::SeqCst);
+            let running = Running(Arc::clone(stuck));
+            Box::pin(async move {
+                let _running = running;
+                std::future::pending().await
+            })
         }
     }
+    let stuck = Arc::new(Stuck::default());
     let store = Arc::new(Store::open_in_memory(Arc::new(SystemClock), Limits::default()).unwrap());
     puddle_store::testing::own(&store, &workspace());
     allow(&store, ".example.com");
     let proxy = Proxy::new(store.clone(), Arc::new(NullSink))
-        .with_resolver(Arc::new(Stuck))
+        .with_resolver(Arc::new(Probe(Arc::clone(&stuck))))
         .with_address_check(Arc::new(AnyAddress))
         .with_config(ProxyConfig::default().with_lookup_limits(Duration::from_secs(2), 32));
     let root = IpcRoot::new().unwrap();
@@ -797,7 +818,13 @@ async fn a_guest_that_floods_lookups_of_an_allowed_name_over_a_stuck_resolver_hi
             unavailable += 1;
         }
     }
-    // All 200 are refused or time out: none hangs the host, and every one gets an answer.
+    // All 200 time out: none hangs the host, and every one gets an answer.
     assert_eq!(unavailable, 200);
+    // The flood filled every slot the cap allows and never passed it.
+    assert_eq!(
+        stuck.peak.load(Ordering::SeqCst),
+        32,
+        "lookups running at once against a resolver that never answers"
+    );
     driver.abort();
 }

@@ -510,6 +510,59 @@ async fn dns_to_any_resolver_is_answered_by_the_stub_with_a_stand_in() {
 }
 
 #[tokio::test]
+async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
+    // flake-ok: the rule under test is about port 53, and the namespace is private to this test
+    const DNS_PORT: &str = "53";
+    if !enter("dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub").await {
+        // skip-ok: the outer run re-ran this test in a namespace and asserted that it passed
+        return;
+    }
+    let w = redirect_world().await;
+
+    // A DNS server inside the guest (dnsmasq or CoreDNS in a container, on the bridge) answers
+    // its own queries: a one-record UDP server stands in for it.
+    let server = r#"
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("172.17.0.1", int(sys.argv[1])))
+while True:
+    q, a = s.recvfrom(512)
+    end = q.index(b"\0", 12) + 5
+    r = q[:2] + b"\x81\x80" + q[4:6] + b"\0\x01\0\0\0\0" + q[12:end]
+    r += b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04" + bytes([10, 9, 8, 7])
+    s.sendto(r, a)
+"#;
+    let mut child = Command::new("python3")
+        .args(["-c", server, DNS_PORT])
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    eventually_async("the bridge DNS server to answer", WAIT, || async {
+        let (_, out) = attempt(
+            "dig",
+            &["+short", "+time=1", "+tries=1", "@172.17.0.1", "web.test"],
+        )
+        .await;
+        if out.trim() == "10.9.8.7" {
+            Ok(())
+        } else {
+            Err(format!("answer {out:?}"))
+        }
+    })
+    .await;
+    child.kill().await.unwrap();
+
+    // The stub still answers a resolver that is out of the guest.
+    let answer = ok(
+        "dig",
+        &["+short", "+time=1", "+tries=1", "@8.8.8.8", "web.test"],
+    )
+    .await;
+    assert!(answer.starts_with("198.18."), "{answer}");
+    drop(w);
+}
+
+#[tokio::test]
 async fn a_tool_with_an_empty_environment_reaches_the_proxy_by_name() {
     if !enter("a_tool_with_an_empty_environment_reaches_the_proxy_by_name").await {
         // skip-ok: the outer run re-ran this test in a namespace and asserted that it passed

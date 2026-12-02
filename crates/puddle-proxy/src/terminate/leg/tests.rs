@@ -32,6 +32,7 @@ async fn dropping_an_h1_connection_closes_its_socket_even_with_a_request_in_flig
         sender,
         driver,
         slot: None,
+        watch: None,
     };
     drop(conn);
     let mut rest = Vec::new();

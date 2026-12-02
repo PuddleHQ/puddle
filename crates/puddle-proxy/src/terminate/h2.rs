@@ -169,7 +169,9 @@ impl Shared {
 
     fn usable(&self) -> Option<Usable> {
         match &*self.leg.lock().unwrap_or_else(PoisonError::into_inner) {
-            LegState::H2(conn) if !conn.sender.is_closed() => Some(Usable::H2(conn.sender.clone())),
+            LegState::H2(conn) if !conn.sender.is_closed() && !conn.route_moved() => {
+                Some(Usable::H2(conn.sender.clone()))
+            }
             LegState::H1(pool) => Some(Usable::Pool(pool.clone())),
             LegState::None | LegState::H2(_) => None,
         }

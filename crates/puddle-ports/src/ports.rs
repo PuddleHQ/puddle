@@ -340,7 +340,9 @@ impl Ports {
             self.stopped_set().remove(workspace);
             let entry = entries.entry(workspace.clone()).or_default();
             entry.running = true;
-            std::mem::take(&mut entry.began_in_boot).into_iter().collect()
+            std::mem::take(&mut entry.began_in_boot)
+                .into_iter()
+                .collect()
         };
         match self.inner.pins.pinned(workspace) {
             Ok(pins) => {

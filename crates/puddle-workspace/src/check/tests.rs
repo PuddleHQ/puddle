@@ -164,3 +164,10 @@ fn terminal_controls_in_guest_text_are_replaced_in_every_record() {
     assert_eq!(f.other.items, [format!("other{shown}")]);
     assert_eq!(f.errors, [format!("lib{shown}: msg{shown}")]);
 }
+
+#[test]
+fn a_refused_line_is_cut_to_80_characters() {
+    assert_eq!(truncate("short"), "short");
+    assert_eq!(truncate(&"a".repeat(80)), "a".repeat(80));
+    assert_eq!(truncate(&"a".repeat(81)), "a".repeat(80));
+}

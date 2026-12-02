@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Sending an HTTP/1.1 request while the guest's body is pumped into it.
 
-use super::*;
+use super::{Abort, AsyncBufReadExt, Bytes, ProxyConfig, SendRequest, UpBody, http, io, pin, pump};
 
 /// Polls the guest's read side for as long as it is dropped. A yamux stream only learns that
 /// the peer opened its window again by being read, so a writer that is stuck on a full window

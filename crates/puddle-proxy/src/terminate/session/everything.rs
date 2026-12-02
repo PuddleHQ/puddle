@@ -2,7 +2,11 @@
 //! Decrypt-every-host mode: the hello is read first, and a connection that is not TLS or names
 //! another host is passed through.
 
-use super::*;
+use super::{
+    AsyncRead, AsyncWrite, AsyncWriteExt, ConnectError, Connected, ConnectionOutcome, Context,
+    EgressRequest, FirstBytes, Hello, Made, Opened, PassThroughCode, Prefixed, Refusal, Scan,
+    SharedOutcome, capture_first_record, connect_out, leg, parse_hello, scan_hello,
+};
 
 /// How long a host decrypted only because the workspace decrypts every host may stay silent
 /// before it is taken for a protocol where the server speaks first (SSH on port 443, say) and

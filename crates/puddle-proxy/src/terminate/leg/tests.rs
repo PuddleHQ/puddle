@@ -98,8 +98,7 @@ mod pool {
         let (pool, _server) = pool(&cx).await;
         let mut lease = checkout(&pool, &cx)
             .await
-            .ok()
-            .expect("the first connection");
+            .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status));
         assert!(lease.sender().is_some());
         lease.mark_reusable();
         drop(lease);
@@ -116,8 +115,7 @@ mod pool {
         drop(
             checkout(&pool, &cx)
                 .await
-                .ok()
-                .expect("the first connection"),
+                .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status)),
         );
         let refusal = checkout(&pool, &cx).await.err().expect("nothing is idle");
         assert_eq!(refusal.status, "503 Service Unavailable");
@@ -157,8 +155,7 @@ mod pool {
         let (pool, _server) = pool(&cx).await;
         let first = checkout(&pool, &cx)
             .await
-            .ok()
-            .expect("the first connection");
+            .unwrap_or_else(|refusal| panic!("the first connection: {}", refusal.status));
         let refusal = checkout(&pool, &cx).await.err().expect("the limit is 0");
         assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
         assert_eq!(cx.connections.available_permits(), 0);

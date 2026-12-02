@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What a terminated connection did, for the audit record.
 
-use super::*;
+use super::{
+    ANSWER_WITHHELD, AnswerReport, ConnectionOutcome, Context, ForeignCredentialKind, Host,
+    HttpRequestLine, LimitCode, PassThroughCode, ReasonCode, Refused, ScrubNotes, Swapped,
+};
 
 /// Most stand-in ids one connection record carries; a workspace has few secrets, and a record
 /// stays small however many a guest names.

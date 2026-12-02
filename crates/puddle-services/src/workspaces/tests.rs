@@ -1258,6 +1258,7 @@ fn the_default_sizes_and_the_phrases_a_service_offers_are_as_documented() {
 fn the_editor_links_percent_encode_the_path_and_keep_its_safe_characters() {
     let target = DesktopTarget {
         ssh_host: "puddle-shop".into(),
+        // flake-ok: only turned into a link and compared as a value, never opened as a path
         path: "/home/me/my project/a-b_c.d~e/ü".into(),
         is_workspace_file: false,
     };

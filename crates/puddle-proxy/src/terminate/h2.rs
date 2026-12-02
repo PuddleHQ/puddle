@@ -69,6 +69,24 @@ const MAX_LOCAL_ERROR_RESETS: usize = 128;
 const GUEST_STREAM_WINDOW: u32 = 512 * 1024;
 const GUEST_CONNECTION_WINDOW: u32 = 2 * 1024 * 1024;
 
+/// The most [`serve`] waits for an HTTP/2 server's SETTINGS. The server sends them right after its
+/// connection preface, so they are normally in by the time the guest's own handshake is done and
+/// the wait ends at once; the limit only covers a server that sends nothing.
+const SETTINGS_WAIT: Duration = Duration::from_secs(1);
+
+/// Whether the guest is told it may open a WebSocket as an extended `CONNECT` (RFC 8441). An
+/// HTTP/1.1 server gets the `Upgrade` handshake of RFC 6455 instead, so it is always yes; an
+/// HTTP/2 server must offer it itself, or a guest that opens one anyway fails where it would have
+/// fallen back to HTTP/1.1 without Puddle.
+async fn guest_may_extend_connect(first: Option<&Connected>) -> bool {
+    let Some(Connected::H2(conn)) = first else {
+        return true;
+    };
+    let mut offered = conn.connect_protocol.clone();
+    let seen = tokio::time::timeout(SETTINGS_WAIT, offered.wait_for(Option::is_some)).await;
+    matches!(seen, Ok(Ok(ref value)) if **value == Some(true))
+}
+
 /// What an HTTP/1.1 pool checkout may wait for a free connection.
 const POOL_WAIT: Duration = Duration::from_secs(30);
 
@@ -244,6 +262,7 @@ pub(crate) async fn serve<IO>(
     IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let config = cx.proxy.config;
+    let extended_connect = guest_may_extend_connect(first.as_ref()).await;
     let leg = match first {
         Some(Connected::H2(conn)) => LegState::H2(conn),
         Some(Connected::H1(conn)) => LegState::H1(H1Pool::new(conn, Arc::clone(&cx.connections))),
@@ -281,8 +300,10 @@ pub(crate) async fn serve<IO>(
         .max_pending_accept_reset_streams(MAX_PENDING_ACCEPT_RESETS)
         .max_local_error_reset_streams(MAX_LOCAL_ERROR_RESETS)
         .keep_alive_interval(leg::PING_INTERVAL)
-        .keep_alive_timeout(leg::PING_TIMEOUT)
-        .enable_connect_protocol();
+        .keep_alive_timeout(leg::PING_TIMEOUT);
+    if extended_connect {
+        builder.enable_connect_protocol();
+    }
     let watched = Watch::new(io, config.head_timeout, Arc::clone(&limit_hit));
     let connection = builder.serve_connection(TokioIo::new(watched), service);
     tokio::pin!(connection);

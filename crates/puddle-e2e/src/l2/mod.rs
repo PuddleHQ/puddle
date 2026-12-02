@@ -149,6 +149,7 @@ pub fn echo_server() -> SocketAddr {
     let listener = puddle_agent::serve::listen(SocketAddr::new(LOCAL, 0)).unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
+        // flake-ok: an accept loop backing off 10 ms after a transient error, not a wait for a condition.
         loop {
             // An `EMFILE` near the descriptor limit is transient: a panic here would end the
             // server and the test would blame the proxy.

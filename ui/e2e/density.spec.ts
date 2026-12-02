@@ -77,14 +77,13 @@ test.describe("the density setting", () => {
       "compact",
     );
 
-    const view = await request.get("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-    });
     await expect
-      .poll(
-        async () =>
-          ((await view.json()) as { ui: { density: string } }).ui.density,
-      )
+      .poll(async () => {
+        const view = await request.get("/api/settings", {
+          headers: { Authorization: `Bearer ${backend.token}` },
+        });
+        return ((await view.json()) as { ui: { density: string } }).ui.density;
+      })
       .toBe("compact");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.

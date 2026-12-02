@@ -360,10 +360,11 @@ test("the certificates step counts the company roots Puddle will add", async ({
   request,
 }) => {
   await backend.control.reset("corporate-network");
-  await request.put("/api/first-run", {
+  const reopened = await request.put("/api/first-run", {
     headers: auth(backend),
     data: { completed: false },
   });
+  expect(reopened.ok()).toBe(true);
   await backend.signIn(page);
   await page.goto("/welcome/certificates");
   await expect(

@@ -51,7 +51,16 @@ export async function cpuLimits(
   const r = await request.get("/api/settings", {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return ((await r.json()) as { effective_limits: never }).effective_limits;
+  expect(r.ok()).toBe(true);
+  return (
+    (await r.json()) as {
+      effective_limits: {
+        max_cpus: number;
+        host_cpus: number;
+        default_cpus: number;
+      };
+    }
+  ).effective_limits;
 }
 
 export async function signIn(page: Page): Promise<void> {
@@ -386,14 +395,15 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
     ) {
       return rest.continue();
     }
-    // A request the page abandoned (it navigated away) has nothing left to answer.
+    // A failed fetch or parse lets the request through unchanged, so the page never hangs on it;
+    // a request the page abandoned (it navigated away) has nothing left to answer.
     await (async () => {
       const response = await rest.fetch();
       const type = response.headers()["content-type"] ?? "";
       if (!type.includes("json")) return rest.fulfill({ response });
       const body: unknown = await response.json();
       return rest.fulfill({ response, json: lengthened(body) });
-    })().catch(() => undefined);
+    })().catch(() => rest.continue().catch(() => undefined));
   });
 }
 

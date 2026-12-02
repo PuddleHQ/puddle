@@ -223,13 +223,16 @@ describe("changing identities", () => {
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     const put = api.PUT;
-    api.PUT = async (path: string, init: never) => {
+    vi.spyOn(api, "PUT").mockImplementation((async (
+      path: string,
+      init: never,
+    ) => {
       if (path === "/api/identities/order") {
         bodies.push([...(init as { body: { ids: number[] } }).body.ids]);
         if (bodies.length === 1) await held;
       }
       return put(path, init);
-    };
+    }) as never);
     const first = store.move(2, -1);
     const second = store.move(3, -1);
     await Promise.resolve();

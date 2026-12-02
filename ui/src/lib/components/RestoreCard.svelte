@@ -3,7 +3,7 @@
   // The Restore part of Settings: choose a backup file, read what a restore would do on this
   // machine, choose the mode, confirm twice, and see what happened after the restart. The safety
   // copies a restore makes are listed here with their sizes; only the user removes one.
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
   import RestorePreviewFacts from "#lib/components/RestorePreviewFacts.svelte";
   import { sizeText } from "#lib/settings/backup.ts";
@@ -51,6 +51,48 @@
 
   onMount(() => void refresh());
 
+  // After a confirmed apply the service restarts and writes what the restore did. The page does
+  // not reload, so ask again until a result that was not already shown turns up (the service is
+  // unreachable while it restarts: those reads fail and the next one tries again).
+  const RESULT_POLL_MS = 2000;
+  let shownBeforeApply: string | null = null;
+  let poll: ReturnType<typeof setInterval> | null = null;
+  let polling = false;
+
+  function stopPolling() {
+    if (poll) clearInterval(poll);
+    poll = null;
+  }
+
+  function startPolling() {
+    shownBeforeApply = JSON.stringify(result);
+    stopPolling();
+    poll = setInterval(() => void pollResult(), RESULT_POLL_MS);
+  }
+
+  async function pollResult() {
+    if (polling) return;
+    polling = true;
+    try {
+      const found = await loadResult();
+      if (
+        waiting &&
+        found.ok &&
+        found.value &&
+        JSON.stringify(found.value) !== shownBeforeApply
+      ) {
+        result = found.value;
+        waiting = null;
+        stopPolling();
+        await refresh();
+      }
+    } finally {
+      polling = false;
+    }
+  }
+
+  onDestroy(stopPolling);
+
   async function choose(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -60,6 +102,7 @@
     problem = null;
     preview = null;
     waiting = null;
+    stopPolling();
     const read = await previewRestore(file);
     reading = false;
     if (read.ok) {
@@ -83,6 +126,7 @@
       confirming = false;
       waiting = done.value.safetyCopy;
       preview = null;
+      startPolling();
     } else applyError = done.reason;
   }
 

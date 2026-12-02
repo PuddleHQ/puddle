@@ -27,8 +27,23 @@ fn the_settings_page_assumes_the_smallest_count_and_default_the_host_has() {
 
 #[test]
 fn the_settings_page_has_no_fixed_upper_bound() {
-    assert!(
-        !PAGE_LIMITS.contains("export const CPUS_MAX"),
-        "the maximum comes from the host (`effective_limits.max_cpus`)"
+    // Any number constant other than the two the host owns would be a bound under some name
+    // (`CPUS_MAX`, `MAX_CPUS`, `CPU_CEILING`), so the set is pinned, not one spelling.
+    let numeric: Vec<&str> = PAGE_LIMITS
+        .lines()
+        .filter_map(|line| line.strip_prefix("export const "))
+        .filter_map(|rest| {
+            let (name, value) = rest.split_once(" = ")?;
+            value
+                .trim_end_matches(';')
+                .parse::<u32>()
+                .ok()
+                .map(|_| name)
+        })
+        .collect();
+    assert_eq!(
+        numeric,
+        ["CPUS_MIN", "CPUS_DEFAULT"],
+        "the maximum comes from the host (`effective_limits.max_cpus`), not a constant in the page"
     );
 }

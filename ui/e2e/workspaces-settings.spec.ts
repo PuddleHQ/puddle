@@ -272,6 +272,7 @@ test.describe("the settings tab", () => {
     );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // eslint-disable-next-line no-restricted-syntax -- the await is one response promise, not a page read, so a poll has nothing to retry
     expect((await read).ok()).toBe(true);
     await staysEmpty(page, async () =>
       (await notice.count()) === 0 ? [] : ["the notice is offered again"],

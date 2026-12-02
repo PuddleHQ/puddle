@@ -428,13 +428,26 @@ const WAIT: Duration = Duration::from_secs(15);
 /// the wait and drops, and so kills, the attempt that is still running at the end of it.
 async fn ready() {
     eventually_async("the capture table and the stub", WAIT, || async {
-        let (_, answer) = attempt(
+        let (code, answer) = attempt(
             "dig",
             &["+short", "+time=1", "+tries=1", "@198.18.0.1", "ready.test"],
         )
         .await;
-        answer.starts_with("198.18.")
-            && puddle_agent::capture::nft::read().is_ok_and(|t| t.is_some())
+        let table = puddle_agent::capture::nft::read();
+        if answer.starts_with("198.18.") && table.as_ref().is_ok_and(Option::is_some) {
+            return Ok(());
+        }
+        // A failed wait names which half was missing, so a log from a loaded lane says whether the
+        // stub or the table is the one that never came.
+        Err(format!(
+            "dig exit {code:?} answered {:?}; table {}",
+            answer.trim(),
+            match &table {
+                Ok(Some(_)) => "present".to_owned(),
+                Ok(None) => "absent".to_owned(),
+                Err(e) => format!("unreadable: {e}"),
+            }
+        ))
     })
     .await;
 }

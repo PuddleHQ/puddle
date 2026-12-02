@@ -174,15 +174,13 @@ async fn a_command_past_its_limit_is_killed_and_reported() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_guest_round_that_sleeps_ends_as_a_timeout() {
-    use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let runtime = dir.path().join("runtime");
     let scripts = dir.path().join("scripts");
     std::fs::create_dir_all(&runtime).unwrap();
     std::fs::create_dir_all(&scripts).unwrap();
     let msb = runtime.join("msb");
-    std::fs::write(&msb, "#!/bin/sh\nsleep 30\n").unwrap();
-    std::fs::set_permissions(&msb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    puddle_test_kit::write_executable(&msb, "#!/bin/sh\nsleep 30\n");
     std::fs::write(scripts.join("round.sh"), "true\n").unwrap();
     let opts = Options {
         puddle: dir.path().join("no-program"),

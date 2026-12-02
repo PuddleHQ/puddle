@@ -6999,6 +6999,7 @@ dependencies = [
  "puddle-test-kit",
  "puddle-types",
  "rcgen",
+ "rustix",
  "serde_json",
  "sha2 0.11.1",
  "tempfile",

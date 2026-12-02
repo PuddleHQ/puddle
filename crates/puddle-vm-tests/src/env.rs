@@ -135,7 +135,7 @@ impl Settings {
 
     /// Where [`VmEnv::cleanup`] keeps the logs of the sandboxes it removes:
     /// `<root>/<prefix>-kept/<sandbox>/logs/`. A sibling of [`Self::home`], so a later passing
-    /// test's [`VmEnv::remove_home`] doesn't delete a failed test's evidence.
+    /// test's [`VmEnv::remove_home`] doesn't delete a failed test's evidence (and doesn't touch this folder either).
     #[must_use]
     pub fn kept_logs(&self) -> PathBuf {
         self.root.join(format!("{}-kept", self.prefix.as_str()))
@@ -282,7 +282,7 @@ impl VmEnv {
     /// Stops and removes every sandbox of this run, including ones a failed test left behind.
     /// Returns the names it removed. Each sandbox's msb logs are copied to
     /// [`Settings::kept_logs`] first, so a boot that failed keeps its evidence for the CI
-    /// artefact; [`VmEnv::remove_home`] deletes them after a passing test.
+    /// artefact; [`VmEnv::remove_home`] leaves them.
     ///
     /// # Errors
     ///
@@ -321,7 +321,9 @@ impl VmEnv {
     }
 
     /// Deletes the private home (image cache, database, logs). Call it only after a passing
-    /// test, so a failure keeps msb's logs for the CI artefact.
+    /// test, so a failure keeps msb's logs for the CI artefact. The kept-logs folder
+    /// ([`Settings::kept_logs`]) stays: a run's tests share it, and it may hold a failed test's
+    /// evidence.
     ///
     /// Takes the environment by value: the backend's database must be closed first, because
     /// Windows refuses to delete an open file ("being used by another process"). Files
@@ -332,11 +334,9 @@ impl VmEnv {
     /// [`HarnessError::Io`] when the directory still can't be removed.
     pub async fn remove_home(self) -> Result<(), HarnessError> {
         let home = self.settings.home();
-        let kept = self.settings.kept_logs();
         drop(self);
         remove_metrics_segments(&home);
-        remove_dir_retrying(&home, REMOVE_ATTEMPTS, REMOVE_BACKOFF).await?;
-        remove_dir_retrying(&kept, REMOVE_ATTEMPTS, REMOVE_BACKOFF).await
+        remove_dir_retrying(&home, REMOVE_ATTEMPTS, REMOVE_BACKOFF).await
     }
 }
 

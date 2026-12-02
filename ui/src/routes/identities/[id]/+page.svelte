@@ -38,6 +38,7 @@
   let deleteOpen = $state(false);
   let signInOpen = $state(false);
   let signingIn = $state<Credential | null>(null);
+  let signInTicket = 0;
   let started = $state<SignInStart | null>(null);
   let startError = $state<string | null>(null);
   const repos = new RepoLists();
@@ -49,7 +50,17 @@
     else if (seen && store.status === "ready") void goto("/identities");
   });
 
-  onMount(() => store.start());
+  let now = $state(Date.now());
+  onMount(() => {
+    const stop = store.start();
+    const clock = setInterval(() => {
+      now = Date.now();
+    }, 30_000);
+    return () => {
+      stop();
+      clearInterval(clock);
+    };
+  });
 
   async function test(credential: Credential) {
     await store.check(credential, identity ?? undefined);
@@ -57,11 +68,14 @@
 
   // The click on Sign in is what starts it; nothing else does.
   async function signIn(credential: Credential) {
+    const ticket = (signInTicket += 1);
     signingIn = credential;
     started = null;
     startError = null;
     signInOpen = true;
     const result = await store.signIn(credential.source);
+    // An answer for a credential the dialog was closed on, or moved from, is not shown.
+    if (ticket !== signInTicket || !signInOpen) return;
     if (result.ok) started = result.value;
     else startError = result.message;
   }
@@ -153,7 +167,7 @@
       <ul class="creds">
         {#each identity.credentials as credential (describeSource(credential.source))}
           {@const check = store.checkOf(credential)}
-          {@const seen = seenText(check, Date.now())}
+          {@const seen = seenText(check, now)}
           <li class="cred" data-credential={describeSource(credential.source)}>
             <div class="what">
               <p class="line">

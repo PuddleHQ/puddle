@@ -52,6 +52,9 @@ const MARKER: &str = ".puddle-installed";
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
 /// The most bytes an unpacked server may take together (the real ones are under 1 GB).
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+/// Most entries (files and folders) a server tarball may hold; empty ones cost no bytes, so the
+/// byte limit alone does not bound them.
+const MAX_ENTRIES: u64 = 1_000_000;
 /// The file in the builds folder that names the build to start.
 const CURRENT: &str = "current";
 /// Names the build that ran before the current one and is kept until the current one is confirmed.
@@ -517,7 +520,7 @@ async fn fetch_and_unpack(
         }
         // Staging left by a dead attempt goes; usually there is none.
         let _ = std::fs::remove_dir_all(&out);
-        unpack(&tar, &out, MAX_UNPACKED)?;
+        unpack(&tar, &out, MAX_UNPACKED, MAX_ENTRIES)?;
         if !out.join(PROGRAM).is_file() {
             return Err(InstallError::Archive(format!("no {PROGRAM}")));
         }
@@ -570,17 +573,30 @@ fn below_top(path: &Path) -> Result<Option<PathBuf>, InstallError> {
 /// Unpacks the server tarball at `tarball` into `dest`, without its top folder. Only files and
 /// folders are unpacked (Microsoft's tarball has no links; one in it is an error, since a link is
 /// how a later entry could write outside `dest`). The files together may not exceed `max_total`
-/// bytes: a small tarball can expand to fill the volume.
+/// bytes and the tarball at most `max_entries` entries: a small tarball can expand to fill the
+/// volume, and empty files and folders cost no bytes.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "tar's EntryType has a hidden catch-all variant, so the kinds cannot be listed; every kind not unpacked is an error"
 )]
-fn unpack(tarball: &Path, dest: &Path, max_total: u64) -> Result<(), InstallError> {
+fn unpack(
+    tarball: &Path,
+    dest: &Path,
+    max_total: u64,
+    max_entries: u64,
+) -> Result<(), InstallError> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(tarball)?));
     std::fs::create_dir_all(dest)?;
     let mut total = 0_u64;
+    let mut entries = 0_u64;
     for entry in archive.entries()? {
         let mut entry = entry?;
+        entries += 1;
+        if entries > max_entries {
+            return Err(InstallError::Archive(format!(
+                "more than {max_entries} entries"
+            )));
+        }
         let path = entry.path()?.into_owned();
         let Some(name) = below_top(&path)? else {
             continue;

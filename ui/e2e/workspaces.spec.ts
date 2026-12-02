@@ -34,6 +34,7 @@ test.describe("the list and the start screen", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/workspaces$/);
     const waiting = await pendingCount(request, backend);
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(waiting).toBeGreaterThan(3);
     await expect(page.getByTestId("pending-badge")).toContainText(
       String(waiting),
@@ -372,6 +373,7 @@ test.describe("creating", () => {
       toast(page, /Creating missing failed: repository not found/),
     ).toBeVisible();
     await expect(card(page, "missing")).toHaveCount(0);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await workspaceList(request, backend)).some(
@@ -716,6 +718,7 @@ test.describe("connecting", () => {
     await expect(
       step.getByRole("checkbox", { name: "Allow direct SSH" }),
     ).not.toBeChecked();
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(
         async () =>
@@ -758,6 +761,7 @@ test.describe("connecting", () => {
     await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(toast(page, "Direct SSH is off for web-shop.")).toBeVisible();
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(
         async () =>

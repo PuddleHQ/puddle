@@ -126,6 +126,26 @@ mod commands {
             .unwrap();
     }
 
+    #[test]
+    fn a_command_that_outlives_the_wait_does_not_hold_the_runtime_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = script(dir.path(), "exec sleep 4").with_patience(Duration::from_millis(100));
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime
+            .block_on(launcher.open_desktop(&record(), &target("/w", false)))
+            .unwrap();
+        let started = std::time::Instant::now();
+        drop(runtime);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "dropping the runtime waited {:?} for the command",
+            started.elapsed()
+        );
+    }
+
     #[tokio::test]
     async fn a_missing_command_names_the_fix_and_the_host_to_open_by_hand() {
         let launcher = VsCodeLauncher::with_program("/nonexistent/code");

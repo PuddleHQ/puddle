@@ -182,6 +182,7 @@ isolated.describe("the theme choice is kept by Puddle, not by the page", () => {
       await page.getByLabel("Theme", { exact: true }).selectOption("light");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
       const lightBg = await bg();
+      // eslint-disable-next-line e2e/awaited-read -- the data-theme attribute is asserted above, so the background has settled
       expect(lightBg).not.toBe(darkBg);
 
       await storedTheme;

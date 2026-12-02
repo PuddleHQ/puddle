@@ -11,6 +11,7 @@ import {
   watchCsp,
   expectNoAxeViolations,
   staysEmpty,
+  staysEqual,
   showArrived,
 } from "./support";
 
@@ -318,6 +319,7 @@ test("a change can be undone from the row", async ({
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(page.getByText("Undone.")).toBeVisible();
   await expect(page.getByLabel("Sound")).not.toBeChecked();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui["sound"])
     .toBe(false);
@@ -371,6 +373,7 @@ test("the global mise switch is on, is kept after Save, and takes the tool switc
   await expect(global).toBeChecked();
   await global.uncheck();
   await pressSave(page);
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).tools.mise)
     .toBe(false);
@@ -548,6 +551,7 @@ test("the notification and inbox switches start at Puddle's defaults, are each s
     await page.getByLabel(label).uncheck();
   }
   for (const key of Object.keys(labels)) {
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () => (await stored(request, backend)).ui[key], key)
       .toBe(false);
@@ -578,6 +582,7 @@ test("the start-at-sign-in switch is off at first, is saved and survives a reloa
   await expect(box).toBeChecked();
   await box.uncheck();
   await pressSave(page);
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui.start_at_login)
     .toBe(false);
@@ -653,8 +658,7 @@ test("the inbox keys are on by default; switched off from the shortcuts list the
         await request.get("/api/rules", { headers: auth(backend) })
       ).json()) as { rules: unknown[] }
     ).rules.length;
-  // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
-  expect(await open()).toBe(0);
+  await staysEqual(page, open, 0);
 
   await keysButton.click();
   await expect(keys.locator('[data-shortcut="allow"]')).toHaveCount(0);
@@ -688,14 +692,12 @@ test("a reconnection grace outside the range is refused before anything is sent"
   await expect(
     page.getByRole("button", { name: "Save Reconnection grace (seconds)" }),
   ).toBeDisabled();
-  await expect
-    .poll(
-      async () =>
-        (await stored(request, backend)).workspace_defaults[
-          "reconnection_grace"
-        ],
-    )
-    .toBeNull();
+  await staysEqual(
+    page,
+    async () =>
+      (await stored(request, backend)).workspace_defaults["reconnection_grace"],
+    null,
+  );
   await grace.fill("900");
   await saveField(page, "Reconnection grace (seconds)");
   await expect
@@ -731,12 +733,16 @@ test.describe("Microsoft's VS Code server", () => {
     await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
       "code_server",
     );
-    await expect
-      .poll(async () => (await consent(request, backend)).state)
-      .toBe("not_asked");
-    await expect
-      .poll(async () => (await stored(request, backend)).vscode_server.server)
-      .toBeNull();
+    await staysEqual(
+      page,
+      async () => (await consent(request, backend)).state,
+      "not_asked",
+    );
+    await staysEqual(
+      page,
+      async () => (await stored(request, backend)).vscode_server.server,
+      null,
+    );
   });
 
   test("Escape closes the popup and gives focus back to the choice", async ({
@@ -877,6 +883,7 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   );
   await expect(notice).toBeChecked();
   await notice.uncheck();
+  // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
   await expect
     .poll(async () => (await stored(request, backend)).ui.notify_low_disk_space)
     .toBe(false);

@@ -449,6 +449,34 @@ export async function staysEmpty(
   }
 }
 
+/**
+ * Asserts that a read of something that must not change keeps returning `expected` over several
+ * reads once the page has settled: nothing was written, no second request, no reload. A poll that
+ * ends at its first match passes on the one read taken before the write the test fears arrives.
+ */
+export async function staysEqual<T>(
+  page: Page,
+  read: () => Promise<T>,
+  expected: T,
+  message?: string,
+): Promise<void> {
+  await settled(page);
+  for (let i = 0; i < EMPTY_READS; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, EMPTY_GAP_MS));
+    // eslint-disable-next-line no-restricted-syntax -- a window of reads on a settled page, not a poll that ends at its first match
+    expect((await read()) as unknown, message).toEqual(expected);
+  }
+}
+
+/** `staysEqual` for a flag that must stay false (a rule that was not written, a dialog that did not open). */
+export function staysFalse(
+  page: Page,
+  read: () => Promise<boolean>,
+  message?: string,
+): Promise<void> {
+  return staysEqual(page, read, false, message);
+}
+
 /** A poll of one side of a locator's box (0 while it has none): a box read once can be the one before layout settles. */
 export function boxSide(loc: Locator, side: "width" | "height") {
   return expect.poll(async () => (await loc.boundingBox())?.[side] ?? 0);

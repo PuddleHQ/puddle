@@ -1498,9 +1498,6 @@ fn sees(owner: Option<&String>, sandbox: &str) -> bool {
     owner.is_none_or(|o| o == sandbox)
 }
 
-// flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
-// condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
-// here instead of hanging.
 /// The volume a command works on, named by its workspace's sandbox: a maintenance sandbox
 /// (`m--<id>`) mounts the volume of the sandbox it is for.
 fn volume_key(ctx: &ExecContext<'_>) -> String {
@@ -1511,6 +1508,9 @@ fn volume_key(ctx: &ExecContext<'_>) -> String {
     }
 }
 
+// flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
+// condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
+// here instead of hanging.
 fn wait_for(hold: &std::sync::mpsc::Receiver<()>) {
     tokio::task::block_in_place(|| {
         let _ = hold.recv_timeout(Duration::from_secs(20));

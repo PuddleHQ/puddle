@@ -151,7 +151,12 @@ async fn the_watch_hands_over_the_early_bytes_before_the_stream() {
     let (_client_read, mut client_write) = tokio::io::split(client);
     client_write.write_all(b"late").await.unwrap();
     let mut got = [0_u8; 9];
-    watched.read_exact(&mut got).await.unwrap();
+    // Bounded: a watch that skips the early bytes waits for 5 more that never come, and a hang
+    // is a timeout to the mutation run, not a caught mutant.
+    tokio::time::timeout(Duration::from_secs(2), watched.read_exact(&mut got))
+        .await
+        .expect("the early bytes are handed over first")
+        .unwrap();
     assert_eq!(&got, b"earlylate");
     assert!(!closed.load(Ordering::Acquire));
 }

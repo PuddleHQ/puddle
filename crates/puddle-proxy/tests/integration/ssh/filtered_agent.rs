@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The filtered SSH agent end to end: a spliced SSH connection to a host the agent is on for
 //! shows its key exchange, and an `ssh-agent` stream of the same workspace binds to that
 //! session and gets a login signed. A Git host's key is refused however the session looks.

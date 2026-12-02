@@ -19,6 +19,7 @@
     now,
     onDelete,
     onEnabled,
+    pending,
     selected,
   }: {
     rules: RequestRule[];
@@ -27,6 +28,8 @@
     onDelete?: ((rule: RequestRule) => void) | undefined;
     /** Left out, the table has no switch column. */
     onEnabled?: ((rule: RequestRule, enabled: boolean) => void) | undefined;
+    /** Rules whose switch call is out: their switch waits for the answer. */
+    pending?: ReadonlySet<number> | undefined;
     /** The rule a link named (from the Activity screen): marked, scrolled to and given focus. */
     selected?: number | undefined;
   } = $props();
@@ -103,6 +106,7 @@
                 type="checkbox"
                 role="switch"
                 checked={rule.enabled}
+                disabled={pending?.has(rule.id)}
                 aria-label="Rule on: {requestRuleName(rule)}"
                 onchange={(e) => {
                   const next = e.currentTarget.checked;

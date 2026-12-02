@@ -128,6 +128,7 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   request,
   backend,
 }) => {
+  // skip-ok: a known gap, named in MISE_FIXME; the off-half above runs
   test.fixme(true, MISE_FIXME);
   await openRules(page, backend);
   const mise = page.getByRole("article", { name: "mise tools" });

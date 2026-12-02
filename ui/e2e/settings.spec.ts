@@ -375,6 +375,7 @@ test("with the mise layer built in, the global mise switch is on, is kept after 
   backend,
   request,
 }) => {
+  // skip-ok: a known gap, named below; the off-half above runs
   test.fixme(
     true,
     "the e2e backend is built without the mise feature (puddle-settings Tools::AVAILABLE), so this half needs a mise build of the fixture",

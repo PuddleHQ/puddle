@@ -18,7 +18,7 @@ use puddle_services::{
     workspaces::WorkspaceService, workspaces::admit_delete_fingerprint,
     workspaces::admit_grow_size,
 };
-use puddle_store::{WorkspaceOpKind, WorkspaceOpOutcome};
+use puddle_store::{AllUsers, UserId, WorkspaceOpKind, WorkspaceOpOutcome};
 use puddle_types::{EntryId, SessionUser, WorkspaceId, WorkspaceStatus, WorkspaceStep};
 
 use puddle_workspace::{Import, LocalCheckout};
@@ -102,7 +102,23 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
         })
     }
 
-    fn list(&self) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+    fn list(&self, user: UserId) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+        Box::pin(async move {
+            self.refresh_disk_use().await;
+            Ok(self
+                .state()
+                .slots
+                .values()
+                .filter(|s| s.record.owner == user)
+                .map(|s| s.record.clone())
+                .collect())
+        })
+    }
+
+    fn list_every_user(
+        &self,
+        _: &AllUsers,
+    ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
         Box::pin(async move {
             self.refresh_disk_use().await;
             Ok(self
@@ -698,7 +714,7 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
     fn restore_orphan<'a>(
         &'a self,
         id: &'a WorkspaceId,
-        owner: puddle_store::UserId,
+        owner: UserId,
         repository: Option<puddle_services::workspaces::RepoUrl>,
         git: &'a dyn GitSetup,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {

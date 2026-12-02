@@ -90,7 +90,10 @@ async fn the_first_visitor_becomes_the_owner_and_is_signed_in() {
         .await
         .unwrap();
     assert_eq!(granted.grant.user.name, "Tijs");
-    assert_eq!(granted.grant.user.role, "owner");
+    assert_eq!(
+        granted.grant.user.role,
+        puddle_services::wire::UserRole::Owner
+    );
     assert_eq!(granted.grant.user.id, UserId::OWNER.get());
     assert_eq!(granted.grant.device.name, "desktop");
     assert!(granted.grant.device.current);
@@ -268,7 +271,10 @@ async fn other_users_cannot_sign_in_while_several_users_are_off() {
         .set_password_hash(ann, &password::hash(password()).unwrap())
         .unwrap();
     let granted = on.sign_in.sign_in("ann", password(), None).await.unwrap();
-    assert_eq!(granted.grant.user.role, "user");
+    assert_eq!(
+        granted.grant.user.role,
+        puddle_services::wire::UserRole::User
+    );
     let principal = on
         .sign_in
         .principal_for(&granted.grant.access_token)

@@ -107,8 +107,7 @@ pub struct RuleSetOverride {
 /// One entry of a rule set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RuleSetEntry {
-    /// `example.com`, or `.example.com` for every name under it (a built-in entry is written
-    /// `*.example.com`).
+    /// `example.com`, or `*.example.com` for every name under it.
     pub pattern: String,
     /// Exact or suffix.
     pub pattern_kind: PatternKind,
@@ -225,7 +224,7 @@ impl RuleSetEntry {
             } else {
                 PatternKind::Exact
             },
-            pattern,
+            pattern: super::rules::wire_pattern(&pattern),
             effect: effect.into(),
             note,
             enabled,

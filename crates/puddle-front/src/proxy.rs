@@ -36,7 +36,7 @@ pub(crate) struct Shared {
     pub(crate) sockets: Arc<tokio::sync::Semaphore>,
 }
 
-/// How long a server may take to answer with its first response head.
+/// How long the editor may take to answer with its first response head.
 const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 type Body = BoxBody<Bytes, hyper::Error>;
@@ -403,6 +403,17 @@ fn editor_unreachable(
     }
 }
 
+/// Only the editor is held to the answer limit: a forwarded port is the guest's own app, which may
+/// read a large upload or think for minutes, and its plain forward has no limit either. `None`
+/// means the editor did not answer in time.
+async fn answer_within_limit<F: Future>(editor: bool, sent: F) -> Option<F::Output> {
+    if editor {
+        tokio::time::timeout(ANSWER_TIMEOUT, sent).await.ok()
+    } else {
+        Some(sent.await)
+    }
+}
+
 async fn forward(
     shared: &Shared,
     workspace: &WorkspaceId,
@@ -463,17 +474,16 @@ async fn forward(
     };
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut request));
     prepare_request(&mut request, upgrade, editor_flavour);
-    let mut response =
-        match tokio::time::timeout(ANSWER_TIMEOUT, sender.send_request(request)).await {
-            Ok(Ok(response)) => response,
-            Ok(Err(err)) => {
-                let why = format!("it did not answer ({err})");
-                return trouble(Trouble::Broken, &why);
-            }
-            Err(_) => {
-                return trouble(Trouble::Silent, "it did not answer in time");
-            }
-        };
+    let Some(answered) = answer_within_limit(editor, sender.send_request(request)).await else {
+        return trouble(Trouble::Silent, "it did not answer in time");
+    };
+    let mut response = match answered {
+        Ok(response) => response,
+        Err(err) => {
+            let why = format!("it did not answer ({err})");
+            return trouble(Trouble::Broken, &why);
+        }
+    };
 
     if upgrade && response.status() == StatusCode::SWITCHING_PROTOCOLS {
         if let Some(client_upgrade) = client_upgrade {

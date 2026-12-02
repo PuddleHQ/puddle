@@ -45,6 +45,21 @@ printf '1.0.0 other %s\n' "$sum" >"$pins"
 if "$tmp/ci/fetch-code-server.sh" "$tmp/none" 9.9.9 2>"$tmp/err"; then fail "an unpinned version was accepted"; fi
 grep -q "nothing pinned" "$tmp/err" || fail "the missing pin is not named"
 
+# Two tarballs the bundle build refuses (crates/xtask/src/code_server.rs): a link outside
+# node_modules/.bin, and names that differ only in case. The script refuses them too.
+bad_release() { # bad_release <name> <setup command run in the top folder> <word the refusal names>
+    cp -R "$tmp/src" "$tmp/badsrc-$1"
+    (cd "$tmp/badsrc-$1/$top" && eval "$2")
+    tar -czf "$tmp/site/v9.9.9/$asset" -C "$tmp/badsrc-$1" "$top"
+    printf '9.9.9 %s %s\n' "$asset" "$(sha256sum <"$tmp/site/v9.9.9/$asset" | cut -d' ' -f1)" >"$pins"
+    if "$tmp/ci/fetch-code-server.sh" "$tmp/refused-$1" 2>"$tmp/err"; then fail "$1: a tarball the bundle build refuses was accepted"; fi
+    grep -q "fetch-code-server: .*$3" "$tmp/err" || fail "$1: the refusal is not named: $(cat "$tmp/err")"
+}
+bad_release link 'ln -s /etc/passwd lib/escape' "link"
+bad_release case 'printf x >LICENSE.md; printf y >license.md' "case"
+tar -czf "$tmp/site/v9.9.9/$asset" -C "$tmp/src" "$top"
+printf '9.9.9 %s %s\n' "$asset" "$sum" >"$pins"
+
 # A release server that fails its first N requests, then serves the folder (ci/flaky-server.py).
 serve() { # serve <fails> <name>: starts the server, sets $port and $srv_pid
     : >"$tmp/$2.log"

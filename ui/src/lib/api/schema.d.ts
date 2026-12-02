@@ -2800,8 +2800,8 @@ export interface components {
             last_sign_in: number | null;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
             /** @description Invited, active or being deleted. */
             state: components["schemas"]["AdminUserState"];
             /**
@@ -3187,7 +3187,7 @@ export interface components {
             type: "rule_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The rule before. */
             before: components["schemas"]["AuditRule"];
             /** @description The rule after. */
@@ -3201,7 +3201,7 @@ export interface components {
             type: "rule_updated";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The new state. */
             enabled: boolean;
             /**
@@ -3226,7 +3226,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3260,7 +3260,7 @@ export interface components {
             type: "request_rule_created";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3274,7 +3274,7 @@ export interface components {
             type: "request_rule_deleted";
         } | {
             /** @description Who made it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3286,7 +3286,7 @@ export interface components {
             type: "rule_set_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set before. */
             before: components["schemas"]["AuditRuleSet"];
             /** @description The set after. */
@@ -3300,7 +3300,7 @@ export interface components {
             type: "rule_set_updated";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set as it was. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3312,7 +3312,7 @@ export interface components {
             type: "rule_set_deleted";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description On, off, or `null` to follow the next level. */
             enabled: boolean | null;
             /** @description `builtin:<slug>` or `user:<id>`. */
@@ -3356,7 +3356,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who asked: `cli`, `ui`, `api` or `system`. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why it failed, or what the operation touched; `null` when there is nothing to add. */
             detail: string | null;
             /** @description What was done. */
@@ -3903,7 +3903,7 @@ export interface components {
             /** @description This workspace (default) or every workspace. */
             scope?: components["schemas"]["ScopeChoice"];
             /**
-             * @description A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every
+             * @description A suffix of the host (`example.com` or `*.example.com`) to cover every
              *     name under it; left out or `null` means the exact host. A public suffix is refused.
              */
             suffix?: string | null;
@@ -5326,7 +5326,7 @@ export interface components {
              */
             expires_at?: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -5999,8 +5999,8 @@ export interface components {
              * @description Epoch ms.
              */
             created_at: number;
-            /** @description `cli`, `ui` or `api`. */
-            created_by: string;
+            /** @description Who made it. */
+            created_by: components["schemas"]["Actor"];
             /** @description Whether the rule refuses anything. A rule that is off is kept and checks nothing. */
             enabled: boolean;
             /** @description The host pattern: `example.com` or `*.example.com`. */
@@ -6325,7 +6325,7 @@ export interface components {
              * @description Row id, never reused.
              */
             id: number;
-            /** @description `example.com` (exact) or `.example.com` (suffix). */
+            /** @description `example.com` (exact) or `*.example.com` (suffix). */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6401,10 +6401,7 @@ export interface components {
             expires_at: number | null;
             /** @description What it is for (built-in sets); empty for your own entries. */
             note: string;
-            /**
-             * @description `example.com`, or `.example.com` for every name under it (a built-in entry is written
-             *     `*.example.com`).
-             */
+            /** @description `example.com`, or `*.example.com` for every name under it. */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -7278,7 +7275,7 @@ export interface components {
              */
             expires_at: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -7290,6 +7287,11 @@ export interface components {
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
         };
+        /**
+         * @description What an account is.
+         * @enum {string}
+         */
+        UserRole: "owner" | "user";
         /** @description Whose session it is. */
         UserView: {
             /**
@@ -7299,8 +7301,8 @@ export interface components {
             id: number;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
         };
         /** @description Options for the VS Code server in the guest. `null` means Puddle's default. */
         VsCodeServer: {
@@ -13202,6 +13204,15 @@ export interface operations {
             };
             /** @description only the owner may restore */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no part of the file arrived for a minute; nothing is staged */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };

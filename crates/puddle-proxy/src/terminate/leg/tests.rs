@@ -32,6 +32,7 @@ async fn dropping_an_h1_connection_closes_its_socket_even_with_a_request_in_flig
         sender,
         driver,
         slot: None,
+        watch: None,
     };
     drop(conn);
     let mut rest = Vec::new();
@@ -66,4 +67,49 @@ fn only_server_side_tls_failures_are_passed_through() {
         Some(PassThroughCode::ServerTls)
     );
     assert_eq!(tls_pass_through(&E::InvalidName("x".into())), None);
+}
+
+fn settings_frame(settings: &[(u16, u32)]) -> Vec<u8> {
+    let mut frame = vec![
+        0,
+        0,
+        u8::try_from(settings.len() * 6).unwrap(),
+        0x4,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
+    for (id, value) in settings {
+        frame.extend_from_slice(&id.to_be_bytes());
+        frame.extend_from_slice(&value.to_be_bytes());
+    }
+    frame
+}
+
+#[test]
+fn a_settings_frame_offers_extended_connect_only_when_it_sets_the_flag_to_one() {
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(3, 100), (8, 1)])),
+        Some(true)
+    );
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(3, 100)])),
+        Some(false)
+    );
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(8, 0)])),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_settings_frame_that_is_not_all_in_is_not_judged_and_other_frames_offer_nothing() {
+    let frame = settings_frame(&[(8, 1)]);
+    assert_eq!(offers_connect_protocol(&frame[..5]), None);
+    assert_eq!(offers_connect_protocol(&frame[..frame.len() - 1]), None);
+    let mut headers = frame;
+    headers[3] = 0x1;
+    assert_eq!(offers_connect_protocol(&headers), Some(false));
 }

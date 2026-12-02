@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{AllUsers, Store, append_for, lock, users};
 use crate::audit::{
-    AuditRecord, RequestRuleWire, RequestRuleWireScope, RuleDeleteReason, RuleSwitchKind, actor_str,
+    ActorWire, AuditRecord, RequestRuleWire, RequestRuleWireScope, RuleDeleteReason, RuleSwitchKind,
 };
 use crate::error::StoreError;
 use crate::rule::{Actor, Precedence};
@@ -177,7 +177,7 @@ pub(super) fn delete_workspace_rows(
                 ts: now,
                 rule: rule.wire(),
                 reason: RuleDeleteReason::WorkspaceDeleted,
-                actor: actor_str(Actor::System),
+                actor: ActorWire::from(Actor::System),
             },
             rule.user,
         )?;
@@ -360,7 +360,7 @@ impl Store {
                     pattern: rule.host.to_string(),
                     workspace_id: rule.workspace.as_ref().map(ToString::to_string),
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;
@@ -394,7 +394,7 @@ impl Store {
                     ts: now,
                     rule: rule.wire(),
                     reason: RuleDeleteReason::User,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;

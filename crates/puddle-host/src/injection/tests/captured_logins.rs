@@ -60,7 +60,7 @@ async fn with_capture_on_a_workspace_decrypts_every_login_host_and_reads_its_tok
     assert!(!decrypts(&terminations, &on, "example.com"));
     // The login hosts stay decrypted when the workspace's identities change.
     attach(&store, &on, "ada", "gitlab.com");
-    assert!(injection.resync(&on).unwrap().is_some());
+    assert!(injection.resync(&on).await.unwrap().is_some());
     assert!(decrypts(&terminations, &on, "platform.claude.com"));
     assert!(decrypts(&terminations, &on, "gitlab.com"));
     // Capture off reads nothing: the token endpoint is an ordinary request.
@@ -110,7 +110,7 @@ async fn a_captured_login_shares_the_registry_with_secrets_and_outlives_a_restar
     assert_eq!(login_ids(&terminations, &ws).len(), 2);
 
     // The next start finds the login again, before the guest could use it.
-    injection.end(&ws);
+    injection.end(&ws).await;
     assert!(terminations.termination(&ws).is_none());
     injection.begin(&ws, true).await.unwrap();
     assert_eq!(login_ids(&terminations, &ws).len(), 2);
@@ -133,7 +133,7 @@ async fn with_capture_off_the_logins_kept_before_are_not_used_and_the_user_is_to
     let ws = workspace("alpha");
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
     assert!(events.0.lock().unwrap().is_empty());
 
     injection.begin(&ws, false).await.unwrap();
@@ -148,7 +148,7 @@ async fn with_capture_off_the_logins_kept_before_are_not_used_and_the_user_is_to
     );
 
     // A store that does not answer is not a reason to say anything with capture off.
-    injection.end(&ws);
+    injection.end(&ws).await;
     vault.break_it();
     injection.begin(&ws, false).await.unwrap();
     assert_eq!(events.0.lock().unwrap().len(), 1);
@@ -162,7 +162,7 @@ async fn with_capture_off_the_marker_answers_and_the_credential_store_is_not_ask
     let ws = workspace("alpha");
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
 
     // A store that hangs or refuses would make a start without the marker say nothing, or wait.
     vault.break_it();
@@ -186,7 +186,7 @@ async fn forgetting_a_login_ends_its_notice_and_in_a_running_workspace_its_stand
     assert_eq!(injection.forget_login(&ws, "azure").await, Ok(false));
     assert_eq!(injection.forget_login(&ws, "Claude Code").await, Ok(true));
     assert_eq!(login_ids(&terminations, &ws).len(), 0);
-    injection.end(&ws);
+    injection.end(&ws).await;
 
     // Nothing is kept now, so capture off has nothing to say, and asks nobody.
     vault.break_it();
@@ -259,7 +259,7 @@ async fn a_forget_that_arrives_while_a_start_reads_the_kept_logins_ends_with_the
     let ws = workspace("alpha");
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
 
     // The next start has read a kept token and waits on the store.
     vault.hold();
@@ -302,7 +302,7 @@ async fn the_list_of_kept_logins_follows_a_capture_and_a_forget_in_a_running_or_
     assert_eq!(running.logins.len(), 1);
     assert_eq!(running.logins[0].profile, "claude");
     assert!(running.logins[0].since_ms.is_some());
-    injection.end(&ws);
+    injection.end(&ws).await;
 
     // Stopped, with a store that does not answer: the marker still says what is kept.
     vault.break_it();
@@ -320,13 +320,13 @@ async fn a_stopped_workspace_forgets_a_login_kept_for_it_and_a_refusing_store_is
     let ws = workspace("alpha");
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
     vault.break_it();
     assert!(injection.forget_login(&ws, "claude").await.is_err());
     // The notice stays: the login is still kept.
     injection.begin(&ws, false).await.unwrap();
     assert_eq!(events.0.lock().unwrap().len(), 1);
-    injection.end(&ws);
+    injection.end(&ws).await;
     vault.heal();
     assert_eq!(injection.forget_login(&ws, "claude").await, Ok(true));
     injection.begin(&ws, false).await.unwrap();
@@ -342,7 +342,7 @@ async fn deleting_a_workspace_deletes_its_marker_too() {
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-    injection.end(&ws);
+    injection.end(&ws).await;
     injection.forget(&ws).await;
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
@@ -387,7 +387,7 @@ async fn deleting_a_workspace_deletes_the_logins_kept_for_it() {
     let ws = workspace("alpha");
     injection.begin(&ws, true).await.unwrap();
     claude_answer(&terminations, &ws).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
     injection.forget(&ws).await;
     injection.begin(&ws, true).await.unwrap();
     assert_eq!(login_ids(&terminations, &ws).len(), 0);

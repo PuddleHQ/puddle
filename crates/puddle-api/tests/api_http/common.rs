@@ -309,10 +309,22 @@ impl Api {
     }
 
     /// [`Self::send_exact`], except that a settings save is topped up with the keys the route
-    /// requires (as `null`), so a test of anything else names only the field it sets. A test of
-    /// what the route requires uses `send_exact`.
+    /// requires (as `null`) and, on the global route, the `revision` of a read made now, so a
+    /// test of anything else names only the field it sets. A test of what the route requires
+    /// uses `send_exact`.
     pub(crate) async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
-        let filled = body.map(|b| fill_settings_keys(method, path, b));
+        let mut filled = body.map(|b| fill_settings_keys(method, path, b));
+        if let Some(Value::Object(object)) = filled.as_mut()
+            && method == "PUT"
+            && path == "/api/settings"
+            && !object.contains_key("revision")
+        {
+            let read = self.send_exact("GET", path, None).await.json();
+            // Settings that cannot be read have no revision; the save is refused for that
+            // before the revision is looked at.
+            let revision = read["revision"].as_str().unwrap_or_default();
+            object.insert("revision".to_owned(), revision.into());
+        }
         self.send_exact(method, path, filled.as_ref()).await
     }
 

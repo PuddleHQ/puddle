@@ -297,7 +297,7 @@ fn global_request_sets_vscode_options() {
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
-        revision: None,
+        revision: String::new(),
     }
     .apply_to(&mut g)
     .unwrap();
@@ -1003,13 +1003,214 @@ fn a_global_save_is_current_only_while_the_covered_settings_are_unchanged() {
     };
     let revision = load(&g).revision;
     assert_eq!(revision, load(&g).revision);
-    let save = |revision: Option<String>| GlobalSettingsRequest {
+    let save = |revision: String| GlobalSettingsRequest {
         revision,
         ..GlobalSettingsRequest::default()
     };
-    assert!(save(Some(revision.clone())).matches(&g));
-    assert!(save(None).matches(&g));
+    assert!(save(revision.clone()).matches(&g));
+    assert!(!save(String::new()).matches(&g));
     g.tools.mise = Some(false);
-    assert!(!save(Some(revision)).matches(&g));
-    assert!(save(Some(load(&g).revision)).matches(&g));
+    assert!(!save(revision).matches(&g));
+    assert!(save(load(&g).revision).matches(&g));
+}
+
+#[test]
+fn every_connection_decision_origin_and_protocol_reaches_the_wire_as_itself() {
+    use puddle_types::{ConnectionDecision as D, ConnectionOrigin as O, ConnectionProtocol as P};
+    assert_eq!(
+        ConnectionDecision::from(D::Allow),
+        ConnectionDecision::Allow
+    );
+    assert_eq!(ConnectionDecision::from(D::Deny), ConnectionDecision::Deny);
+    assert_eq!(
+        ConnectionDecision::from(D::Pending),
+        ConnectionDecision::Pending
+    );
+    assert_eq!(ConnectionOrigin::from(O::Puddle), ConnectionOrigin::Puddle);
+    assert_eq!(
+        ConnectionOrigin::from(O::Workspace),
+        ConnectionOrigin::Workspace
+    );
+    assert_eq!(O::from(ConnectionOrigin::Puddle), O::Puddle);
+    assert_eq!(O::from(ConnectionOrigin::Workspace), O::Workspace);
+    assert_eq!(ConnectionProtocol::from(P::Ssh), ConnectionProtocol::Ssh);
+    assert_eq!(ConnectionProtocol::from(P::Http), ConnectionProtocol::Http);
+}
+
+#[test]
+fn a_session_grant_shows_its_user_and_device_and_never_the_token() {
+    let grant = SessionGrant {
+        access_token: "tok-secret-value".into(),
+        expires_at: 5,
+        user: UserView {
+            id: 1,
+            name: "ann".into(),
+            role: UserRole::Owner,
+        },
+        device: DeviceView {
+            id: 2,
+            name: "browser".into(),
+            created_at: 1,
+            last_seen_at: 2,
+            expires_at: 3,
+            current: true,
+        },
+    };
+    let shown = format!("{grant:?}");
+    assert!(shown.starts_with("SessionGrant {"), "{shown}");
+    assert!(
+        shown.contains("ann") && shown.contains("browser"),
+        "{shown}"
+    );
+    assert!(!shown.contains("tok-secret-value"), "{shown}");
+}
+
+#[test]
+fn every_listing_a_found_account_came_from_has_its_wire_name() {
+    use puddle_secrets::Listing;
+    assert_eq!(FoundVia::from_listing(Listing::GhAuthStatus), FoundVia::Gh);
+    assert_eq!(
+        FoundVia::from_listing(Listing::GcmGithub),
+        FoundVia::GcmGithub
+    );
+    assert_eq!(
+        FoundVia::from_listing(Listing::GcmAzureRepos),
+        FoundVia::GcmAzureRepos
+    );
+}
+
+#[test]
+fn a_secret_place_keeps_the_stored_one_only_when_none_is_given() {
+    use store::SecretPlace as Stored;
+    let into = |place, stored| SecretPlace::into_store(place, stored).unwrap();
+    assert_eq!(into(None, Some(Stored::Path)), Stored::Path);
+    assert_eq!(
+        into(Some(SecretPlace::Header {}), Some(Stored::Path)),
+        Stored::Header
+    );
+    assert_eq!(into(Some(SecretPlace::Path {}), None), Stored::Path);
+    assert!(matches!(
+        into(Some(SecretPlace::Query { name: "key".into() }), None),
+        Stored::Query(name) if name.as_str() == "key"
+    ));
+    assert!(
+        SecretPlace::into_store(Some(SecretPlace::Query { name: "a&b".into() }), None).is_err()
+    );
+}
+
+#[test]
+fn every_first_run_step_keeps_the_id_the_ui_uses() {
+    for (step, id) in [
+        (FirstRunStep::Welcome, "welcome"),
+        (FirstRunStep::Check, "check"),
+        (FirstRunStep::Certificates, "certificates"),
+        (FirstRunStep::Connect, "connect"),
+        (FirstRunStep::Interception, "interception"),
+        (FirstRunStep::Look, "look"),
+        (FirstRunStep::Done, "done"),
+    ] {
+        assert_eq!(step.id(), id);
+        assert_eq!(serde_json::to_value(step).unwrap(), id);
+    }
+}
+
+#[test]
+fn a_workspace_interception_choice_stands_for_its_override() {
+    use puddle_types::InterceptionMode as M;
+    assert_eq!(WorkspaceMode::Inherit.own(), None);
+    assert_eq!(WorkspaceMode::All.own(), Some(M::All));
+    assert_eq!(
+        WorkspaceMode::AllExceptCurated.own(),
+        Some(M::AllExceptCurated)
+    );
+    assert_eq!(WorkspaceMode::KnownOnly.own(), Some(M::KnownOnly));
+}
+
+#[test]
+fn a_host_that_is_not_a_url_is_refused_whichever_url_character_it_holds() {
+    for input in ["a.com/x", "u@a.com", "a.com?x", "a.com#x"] {
+        let err = normalise_pattern("host", input).unwrap_err();
+        assert_eq!(
+            err.message(),
+            "host: give a host name, not a URL",
+            "{input}"
+        );
+    }
+    assert_eq!(
+        normalise_pattern("host", "a.com").unwrap(),
+        (false, "a.com".into())
+    );
+}
+
+#[test]
+fn the_editor_extension_list_may_hold_the_most_and_no_more() {
+    let apply = |count: usize| {
+        let ids = (0..count).map(|i| format!("pub.ext{i}")).collect();
+        let layer = SettingsLayer {
+            editor: EditorSettings {
+                extensions: Some(ids),
+                ..EditorSettings::default()
+            },
+            ..SettingsLayer::default()
+        };
+        layer.apply_to(&mut settings::WorkspaceLayer::default())
+    };
+    assert!(apply(settings::MAX_EXTENSIONS).is_ok());
+    assert!(apply(settings::MAX_EXTENSIONS + 1).is_err());
+}
+
+#[test]
+fn the_tool_switches_and_the_ui_preferences_keep_their_values_on_the_wire() {
+    let mut tools = settings::WorkspaceTools::default();
+    tools.mise = Some(false);
+    tools.repo_code = Some(true);
+    let wire = WorkspaceTools::from(&tools);
+    assert_eq!((wire.mise, wire.repo_code), (Some(false), Some(true)));
+
+    let mut prefs = settings::UiPrefs::default();
+    prefs.notifications = Some(true);
+    prefs.sound = Some(false);
+    let wire = UiPrefs::from(&prefs);
+    assert_eq!((wire.notifications, wire.sound), (Some(true), Some(false)));
+}
+
+#[test]
+fn a_start_folder_request_with_a_path_gives_that_folder() {
+    let set = StartFolderRequest {
+        path: Some("src/app".into()),
+    }
+    .into_start_folder()
+    .unwrap();
+    assert_eq!(set.unwrap().to_string(), "src/app");
+    assert_eq!(
+        StartFolderRequest { path: None }
+            .into_start_folder()
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_new_workspace_request_lists_the_local_paths_of_its_repositories() {
+    let request: NewWorkspaceRequest = serde_json::from_value(json!({
+        "name": "shop",
+        "repositories": [
+            {"url": "https://github.com/acme/api", "local_path": "C:/src/api"},
+            {"url": "https://github.com/acme/web"},
+            {"url": "https://github.com/acme/ops", "local_path": "C:/src/ops"},
+        ],
+    }))
+    .unwrap();
+    assert_eq!(request.local_paths(), ["C:/src/api", "C:/src/ops"]);
+}
+
+#[test]
+fn a_retired_field_is_still_read_whatever_it_holds() {
+    for value in [json!(null), json!("https://github.com/acme/api"), json!(7)] {
+        let request: NewWorkspaceRequest =
+            serde_json::from_value(json!({"name": "shop", "repo_url": value})).unwrap();
+        assert_eq!(request.repo_url, Some(workspaces::Retired));
+    }
+    let request: NewWorkspaceRequest = serde_json::from_value(json!({"name": "shop"})).unwrap();
+    assert_eq!(request.repo_url, None);
 }

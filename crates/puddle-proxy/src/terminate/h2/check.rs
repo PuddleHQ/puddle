@@ -79,6 +79,13 @@ pub(crate) fn check<B>(
             return Err(bad("TE other than trailers does not exist in HTTP/2"));
         }
     }
+    // The rules and the injector read header values as text; the upstream would get the raw
+    // bytes. A value that is not UTF-8 would be judged on a lossy copy of what is sent.
+    for (name, value) in headers {
+        if std::str::from_utf8(value.as_bytes()).is_err() {
+            return Err(bad(format!("the {name} header is not UTF-8")));
+        }
+    }
     let mut lengths = headers.get_all(header::CONTENT_LENGTH).iter().map(|value| {
         value
             .to_str()

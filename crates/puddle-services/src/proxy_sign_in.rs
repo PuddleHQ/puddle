@@ -154,3 +154,6 @@ impl ProxySignInService for FakeProxySignIns {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

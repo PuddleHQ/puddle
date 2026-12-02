@@ -590,7 +590,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
+        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
         "operationId": "put_custom_icon",
         "requestBody": {
           "description": "the image file",
@@ -19381,7 +19381,8 @@
         "type": "object",
         "description": "New global settings. Replaces every value listed here; unknown stored fields are kept.",
         "required": [
-          "workspace_defaults"
+          "workspace_defaults",
+          "revision"
         ],
         "properties": {
           "limits": {
@@ -19389,11 +19390,8 @@
             "description": "The limits; omitted or `null` falls back to the computer's cores."
           },
           "revision": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The `revision` of the settings this save was made from. When it no longer matches, nothing\nis written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored."
+            "type": "string",
+            "description": "The `revision` of the settings this save was made from. Required: when it no longer\nmatches, nothing is written and the answer is 409 `settings_changed`."
           },
           "tools": {
             "$ref": "#/components/schemas/GlobalTools",

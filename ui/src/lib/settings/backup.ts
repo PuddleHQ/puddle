@@ -41,17 +41,24 @@ export function save(blob: Blob, name: string): void {
 
 /** Makes a backup and starts its download. */
 export async function backUpNow(): Promise<BackupResult> {
+  let made;
   try {
-    const { data, error, response } = await api.POST("/api/backup", {
-      parseAs: "blob",
-    });
-    if (!data) {
-      return { ok: false, reason: readFailure(error, response) };
-    }
-    const name = fileNameFrom(response.headers.get("content-disposition"));
-    save(data, name);
-    return { ok: true, name, bytes: data.size };
+    made = await api.POST("/api/backup", { parseAs: "blob" });
   } catch {
     return { ok: false, reason: "Puddle's service isn't answering." };
   }
+  const { data, error, response } = made;
+  if (!data) {
+    return { ok: false, reason: readFailure(error, response) };
+  }
+  const name = fileNameFrom(response.headers.get("content-disposition"));
+  try {
+    save(data, name);
+  } catch {
+    return {
+      ok: false,
+      reason: "The backup was made, but this browser could not save the file.",
+    };
+  }
+  return { ok: true, name, bytes: data.size };
 }

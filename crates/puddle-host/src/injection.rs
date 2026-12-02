@@ -77,6 +77,15 @@ pub(crate) enum InjectionError {
         #[source]
         source: Box<puddle_store::StoreError>,
     },
+    /// The task that reads a workspace's settings from the store did not finish.
+    #[error("cannot read {workspace}'s settings: {source}")]
+    StoreReadTask {
+        /// The workspace.
+        workspace: WorkspaceId,
+        /// What went wrong.
+        #[source]
+        source: tokio::task::JoinError,
+    },
     /// The SSH host keys' task did not finish.
     #[error("cannot make {workspace}'s SSH host keys: {source}")]
     HostKeysTask {
@@ -134,6 +143,11 @@ impl InjectionError {
     fn environment_task(workspace: &WorkspaceId) -> impl FnOnce(tokio::task::JoinError) -> Self {
         let workspace = workspace.clone();
         move |source| Self::EnvironmentTask { workspace, source }
+    }
+
+    fn store_read_task(workspace: &WorkspaceId) -> impl FnOnce(tokio::task::JoinError) -> Self {
+        let workspace = workspace.clone();
+        move |source| Self::StoreReadTask { workspace, source }
     }
 
     fn host_keys_task(workspace: &WorkspaceId) -> impl FnOnce(tokio::task::JoinError) -> Self {
@@ -277,6 +291,114 @@ fn decrypted(git: &WorkspaceGit, stand_ins: &StandIns, logins: &Logins) -> Termi
 /// waits for the user to unlock it; past this the start fails and says so, instead of hanging.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What a workspace's decrypting reads from the store, all read together so that the reads can
+/// happen off the async threads and before any lock is taken for the map updates.
+struct StoreReads {
+    git: WorkspaceGit,
+    interception: InterceptionRows,
+    request_rules: RequestRules,
+    ssh_agent_hosts: HashMap<Host, AllowedKeys>,
+}
+
+impl StoreReads {
+    fn read(store: &Store, workspace: &WorkspaceId) -> Result<Self, InjectionError> {
+        let git = store
+            .workspace_git(workspace)
+            .map_err(InjectionError::settings(format!(
+                "{workspace}'s Git settings"
+            )))?;
+        let interception = InterceptionRows::read(store, workspace)?;
+        let rules = store
+            .request_rules_for(workspace)
+            .map_err(InjectionError::settings("the rules on method and path"))?;
+        // A stored host that is not a valid pattern is an error of the read, not a rule that
+        // checks nothing.
+        let request_rules = RequestRules::new(
+            rules
+                .into_iter()
+                .map(|row| RequestRule::for_pattern(row.id, &row.host, row.methods, row.path))
+                .collect(),
+        );
+        let hosts = store
+            .ssh_agent_hosts(workspace)
+            .map_err(InjectionError::settings(format!(
+                "the hosts {workspace} may use the SSH agent for"
+            )))?;
+        Ok(Self {
+            git,
+            interception,
+            request_rules,
+            ssh_agent_hosts: crate::ssh_agent::allowed_hosts(hosts),
+        })
+    }
+}
+
+/// How `workspace` decrypts beyond its credential hosts, as stored: its switch and the
+/// never-decrypt names (its own and the global ones).
+struct InterceptionRows {
+    own: puddle_store::WorkspaceInterception,
+    global: Vec<puddle_types::HostPattern>,
+    limits: puddle_store::LearnedLimits,
+    settings: puddle_store::InterceptionSettings,
+}
+
+impl InterceptionRows {
+    fn read(store: &Store, workspace: &WorkspaceId) -> Result<Self, InjectionError> {
+        let own = store
+            .workspace_interception(workspace)
+            .map_err(InjectionError::settings(format!(
+                "what {workspace} decrypts"
+            )))?;
+        let global = store
+            .global_never_decrypt()
+            .map_err(InjectionError::settings("the never-decrypt names"))?;
+        let limits = store
+            .learned_limits()
+            .map_err(InjectionError::settings("the learned-host limits"))?;
+        let settings = store
+            .interception_settings()
+            .map_err(InjectionError::settings("the interception setting"))?;
+        Ok(Self {
+            own,
+            global,
+            limits,
+            settings,
+        })
+    }
+
+    /// The interception over `learned`, whose limits it sets. A name that does not parse is left
+    /// out; the settings API refuses such names, so this only meets old rows.
+    fn build(self, learned: &Arc<PassThrough>) -> Interception {
+        let Self {
+            own,
+            global,
+            limits,
+            settings,
+        } = self;
+        learned.set_limits(
+            Duration::from_secs(u64::from(limits.ttl_secs)),
+            usize::try_from(limits.cap).unwrap_or(usize::MAX),
+        );
+        let mode = own.mode.unwrap_or_else(|| settings.effective_mode());
+        let mut curated = TerminationSet::new();
+        if mode == InterceptionMode::AllExceptCurated {
+            // The list is built in and checked by a test; a bad entry is a bug, not user input.
+            if let Ok(set) = TerminationSet::parse(CURATED_PASS_THROUGH.iter().copied()) {
+                curated = set;
+            }
+        }
+        let mut never = TerminationSet::new();
+        for pattern in own.never_decrypt.iter().chain(&global) {
+            never.insert_pattern(pattern);
+        }
+        Interception::new(Arc::clone(learned))
+            .decrypt_all(mode.decrypts_unknown_hosts())
+            .curated(curated)
+            .learn_from_rejections(settings.learn_from_rejections)
+            .never_decrypt(never)
+    }
+}
+
 pub(crate) struct Injection {
     terminations: Arc<Terminations>,
     inputs: InjectorInputs,
@@ -289,7 +411,7 @@ pub(crate) struct Injection {
     running: Mutex<BTreeMap<WorkspaceId, Running>>,
     /// Held while a workspace's settings are read and what it decrypts is changed to match, so
     /// the last change to run is the last one to read: a slow reader never puts back an old set.
-    syncing: Mutex<()>,
+    syncing: tokio::sync::Mutex<()>,
     /// One lock for each workspace, held while its environment is read (the credential store can
     /// take a while) and applied or registered, so a start and a change to the environment never
     /// cross: whichever comes second reads what the first left. Per workspace, so a credential
@@ -316,7 +438,7 @@ impl Injection {
             factory,
             vault,
             running: Mutex::new(BTreeMap::new()),
-            syncing: Mutex::new(()),
+            syncing: tokio::sync::Mutex::new(()),
             environment: Mutex::new(BTreeMap::new()),
             vault_timeout: VAULT_TIMEOUT,
             git_ssh: false,
@@ -427,7 +549,19 @@ impl Injection {
             .logins(workspace, capture, Arc::clone(&stand_ins));
         logins.load().await;
         let ssh_keys = self.host_keys_for(workspace).await?;
-        self.register(workspace, resolved, stand_ins, logins, ssh_keys)
+        let _one_at_a_time = self.syncing.lock().await;
+        let reads = self.store_reads(workspace).await?;
+        self.register(workspace, resolved, stand_ins, logins, ssh_keys, reads)
+    }
+
+    /// Everything `workspace`'s decrypting reads from the store, read off the async threads: the
+    /// store is one write connection that a backup or a long write can hold for seconds. The
+    /// caller holds `syncing`, so the last change to run is the last one to read.
+    async fn store_reads(&self, workspace: &WorkspaceId) -> Result<StoreReads, InjectionError> {
+        let (store, name) = (Arc::clone(&self.inputs.store), workspace.clone());
+        tokio::task::spawn_blocking(move || StoreReads::read(&store, &name))
+            .await
+            .map_err(InjectionError::store_read_task(workspace))?
     }
 
     /// This start's SSH host keys, when Git over SSH is on. The RSA key takes a moment, so it is
@@ -452,9 +586,14 @@ impl Injection {
         stand_ins: Arc<StandIns>,
         logins: Logins,
         ssh_keys: Option<Arc<GitSshHostKeys>>,
+        reads: StoreReads,
     ) -> Result<Began, InjectionError> {
-        let _one_at_a_time = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
-        let git = self.git(workspace)?;
+        let StoreReads {
+            git,
+            interception,
+            request_rules,
+            ssh_agent_hosts,
+        } = reads;
         // The common name shows in the guest's trust store and in a tool's error message.
         let name: String = format!("Puddle CA for {workspace}")
             .chars()
@@ -481,7 +620,6 @@ impl Injection {
         // `resync` or an `end` never sees one without the other.
         let mut running = self.running();
         let now_keys = ssh_keys.clone();
-        let ssh_agent_hosts = self.ssh_agent_hosts(workspace)?;
         let ssh_agent = !ssh_agent_hosts.is_empty();
         let now = Running {
             ca,
@@ -497,8 +635,8 @@ impl Injection {
             now.termination(
                 &git,
                 decrypted(&git, &now.stand_ins, &now.logins),
-                self.interception(workspace, &now.learned)?,
-                self.request_rules(workspace)?,
+                interception.build(&now.learned),
+                request_rules,
                 ssh_agent_hosts,
             ),
         );
@@ -535,7 +673,9 @@ impl Injection {
         let applied = match self.environment_of(workspace).await {
             Ok(resolved) => {
                 let guest = resolved.guest.clone();
-                self.apply_environment(workspace, resolved).map(|()| guest)
+                self.apply_environment(workspace, resolved)
+                    .await
+                    .map(|()| guest)
             }
             Err(reason) => Err(reason),
         };
@@ -560,7 +700,7 @@ impl Injection {
     /// Makes the registry of the running `workspace` hold `resolved`'s entries, then makes what it
     /// decrypts follow the registry. Not an error when the workspace stopped meanwhile: its next
     /// start reads its secrets itself.
-    fn apply_environment(
+    async fn apply_environment(
         &self,
         workspace: &WorkspaceId,
         resolved: Resolved,
@@ -569,26 +709,32 @@ impl Injection {
             .running()
             .get(workspace)
             .map(|r| Arc::clone(&r.stand_ins));
-        registry.map_or(Ok(()), |stand_ins| {
-            stand_ins
-                .replace_origin(StandInOrigin::Secret, resolved.entries)
-                .map_err(|source| InjectionError::Registry {
-                    workspace: workspace.clone(),
-                    source,
-                })?;
-            self.resync(workspace).map(|_| ())
-        })
+        let Some(stand_ins) = registry else {
+            return Ok(());
+        };
+        stand_ins
+            .replace_origin(StandInOrigin::Secret, resolved.entries)
+            .map_err(|source| InjectionError::Registry {
+                workspace: workspace.clone(),
+                source,
+            })?;
+        self.resync(workspace).await.map(|_| ())
     }
 
     /// Reads the running `workspace`'s settings again and changes what it decrypts to match, with
     /// the CA it has. `Ok(None)` when it has no CA (it is not running, so the next start reads the
     /// settings itself); the settings otherwise.
-    pub(crate) fn resync(
+    pub(crate) async fn resync(
         &self,
         workspace: &WorkspaceId,
     ) -> Result<Option<WorkspaceGit>, InjectionError> {
-        let _one_at_a_time = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
-        let git = self.git(workspace)?;
+        let _one_at_a_time = self.syncing.lock().await;
+        let StoreReads {
+            git,
+            interception,
+            request_rules,
+            ssh_agent_hosts,
+        } = self.store_reads(workspace).await?;
         // Held until the registry is changed: an `end` in between would otherwise leave a CA
         // registered for a sandbox that is gone.
         let running = self.running();
@@ -600,9 +746,9 @@ impl Injection {
             now.termination(
                 &git,
                 decrypted(&git, &now.stand_ins, &now.logins),
-                self.interception(workspace, &now.learned)?,
-                self.request_rules(workspace)?,
-                self.ssh_agent_hosts(workspace)?,
+                interception.build(&now.learned),
+                request_rules,
+                ssh_agent_hosts,
             ),
         );
         drop(running);
@@ -633,89 +779,25 @@ impl Injection {
         })
     }
 
-    /// How `workspace` decrypts beyond its credential hosts, read from the store: its switch and
-    /// the never-decrypt names (its own and the global ones). A name that does not parse is left
-    /// out and logged; the settings API refuses such names, so this only meets old rows.
-    fn interception(
-        &self,
-        workspace: &WorkspaceId,
-        learned: &Arc<PassThrough>,
-    ) -> Result<Interception, InjectionError> {
-        let store = &self.inputs.store;
-        let decrypts = format!("what {workspace} decrypts");
-        let own = store
-            .workspace_interception(workspace)
-            .map_err(InjectionError::settings(decrypts))?;
-        let global = store
-            .global_never_decrypt()
-            .map_err(InjectionError::settings("the never-decrypt names"))?;
-        let limits = store
-            .learned_limits()
-            .map_err(InjectionError::settings("the learned-host limits"))?;
-        learned.set_limits(
-            Duration::from_secs(u64::from(limits.ttl_secs)),
-            usize::try_from(limits.cap).unwrap_or(usize::MAX),
-        );
-        let settings = store
-            .interception_settings()
-            .map_err(InjectionError::settings("the interception setting"))?;
-        let mode = own.mode.unwrap_or_else(|| settings.effective_mode());
-        let mut curated = TerminationSet::new();
-        if mode == InterceptionMode::AllExceptCurated {
-            // The list is built in and checked by a test; a bad entry is a bug, not user input.
-            if let Ok(set) = TerminationSet::parse(CURATED_PASS_THROUGH.iter().copied()) {
-                curated = set;
-            }
-        }
-        let mut never = TerminationSet::new();
-        for pattern in own.never_decrypt.iter().chain(&global) {
-            never.insert_pattern(pattern);
-        }
-        Ok(Interception::new(Arc::clone(learned))
-            .decrypt_all(mode.decrypts_unknown_hosts())
-            .curated(curated)
-            .learn_from_rejections(settings.learn_from_rejections)
-            .never_decrypt(never))
-    }
-
-    /// The hosts `workspace` may use the user's SSH agent for, read from the store.
-    fn ssh_agent_hosts(
-        &self,
-        workspace: &WorkspaceId,
-    ) -> Result<HashMap<Host, AllowedKeys>, InjectionError> {
-        let what = format!("the hosts {workspace} may use the SSH agent for");
-        let rows = self
-            .inputs
-            .store
-            .ssh_agent_hosts(workspace)
-            .map_err(InjectionError::settings(what))?;
-        Ok(crate::ssh_agent::allowed_hosts(rows))
-    }
-
-    /// The rules on method and path that apply to `workspace`, global and its own. A stored
-    /// host that is not a valid pattern is an error of the read, not a rule that checks nothing.
-    fn request_rules(&self, workspace: &WorkspaceId) -> Result<RequestRules, InjectionError> {
-        let rows = self
-            .inputs
-            .store
-            .request_rules_for(workspace)
-            .map_err(InjectionError::settings("the rules on method and path"))?;
-        let rules = rows
-            .into_iter()
-            .map(|row| RequestRule::for_pattern(row.id, &row.host, row.methods, row.path))
-            .collect();
-        Ok(RequestRules::new(rules))
-    }
-
     /// Drops `workspace`'s CA and what it decrypts. Connections already open keep what they have;
     /// the key is gone with the last of them.
-    pub(crate) fn end(&self, workspace: &WorkspaceId) {
-        let mut running = self.running();
-        self.terminations.remove(workspace);
-        running.remove(workspace);
-        // The run is over: its "for this run" answers go with it, and so do the questions.
-        if let Err(error) = self.inputs.store.end_ssh_agent_run(Some(workspace)) {
-            tracing::warn!(workspace = %workspace, %error, "SSH agent run grants were not cleared");
+    pub(crate) async fn end(&self, workspace: &WorkspaceId) {
+        {
+            let mut running = self.running();
+            self.terminations.remove(workspace);
+            running.remove(workspace);
+        }
+        // The run is over: its "for this run" answers go with it, and so do the questions. The
+        // write waits for the store off the async threads and holds no lock.
+        let (store, name) = (Arc::clone(&self.inputs.store), workspace.clone());
+        match tokio::task::spawn_blocking(move || store.end_ssh_agent_run(Some(&name))).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(workspace = %workspace, %error, "SSH agent run grants were not cleared");
+            }
+            Err(error) => {
+                tracing::warn!(workspace = %workspace, %error, "the task that clears SSH agent run grants did not finish");
+            }
         }
     }
 

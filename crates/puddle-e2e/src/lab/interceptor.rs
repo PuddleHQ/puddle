@@ -339,7 +339,7 @@ pub enum NtlmLeg {
         /// `DOMAIN\user` from the Type 3 message.
         user: String,
         /// Whether the response was NTLMv2-sized.
-        ntlmv2: bool,
+        long_response: bool,
     },
 }
 
@@ -432,7 +432,7 @@ fn parse_leg(line: &str) -> Option<NtlmLeg> {
             Some(NtlmLeg::Accepted {
                 conn,
                 user,
-                ntlmv2: rest.contains("ntlmv2=True"),
+                long_response: rest.contains("long_response=True"),
             })
         }
         "407" => Some(NtlmLeg::Demand { conn }),

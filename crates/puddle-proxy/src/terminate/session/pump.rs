@@ -32,13 +32,20 @@ where
     let has_body = !matches!(body, http::Body::None | http::Body::Length(0));
     let sending = sender.send_request(request);
     let mut sending = pin!(sending);
+    let pump_abort = abort.clone();
     let pump_fut = async move {
-        if has_body {
-            pump(reader, body, tx, config.body_idle_timeout).await
+        let result = if has_body {
+            pump(reader, body, &tx, config.body_idle_timeout).await
         } else {
-            drop(tx);
             Ok(())
+        };
+        // Cut the body off before the sender goes away: a receiver that sees the channel close
+        // with the flag still clear takes a half-sent upload for a complete one.
+        if result.is_err() {
+            pump_abort.abort();
         }
+        drop(tx);
+        result
     };
     let mut pump_fut = pin!(pump_fut);
     let mut pumped: Option<io::Result<()>> = None;

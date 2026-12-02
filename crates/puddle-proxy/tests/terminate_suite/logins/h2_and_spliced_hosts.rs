@@ -345,3 +345,67 @@ async fn a_host_decrypted_only_because_everything_is_asks_for_the_token_endpoint
     assert_eq!(event.decision, puddle_types::ConnectionDecision::Blocked);
     assert_eq!(free.accepted(), 0);
 }
+
+/// A hello that reaches the proxy in two TLS records cannot be parsed from the first one, so the
+/// connection is passed through; the token endpoint named in it is refused all the same.
+#[tokio::test]
+async fn a_hello_split_over_two_records_that_asks_for_the_token_endpoint_is_refused() {
+    use rustls::pki_types::ServerName;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let pki = Pki::new();
+    let token = server(&pki, TOKEN_HOST, claude_token_server()).await;
+    let free = server(&pki, "free.test", Arc::new(|_| Reply::ok("free"))).await;
+    let registry = Arc::new(StandIns::new());
+    let (logins, _) = logins_on(&registry, &Arc::new(MemoryStore::new()), true);
+    logins.load().await;
+    let rig = RigBuilder::new(&pki)
+        .bound(vec![TOKEN_HOST, API_HOST])
+        .allow(vec![TOKEN_HOST, API_HOST, "free.test"])
+        .name(TOKEN_HOST, token.addr)
+        .name("free.test", free.addr)
+        .injector(TestInjector::new(|_| InjectDecision::PassThrough))
+        .stand_ins(&registry)
+        .exchanges(Arc::new(logins))
+        .decrypting_all(true, &[])
+        .build();
+    let config = terminate_support::Guest::client_config(std::slice::from_ref(&pki.root), &[]);
+    let mut client = rustls::ClientConnection::new(
+        Arc::new(config),
+        ServerName::try_from(TOKEN_HOST.to_owned()).unwrap(),
+    )
+    .unwrap();
+    let mut record = Vec::new();
+    client.write_tls(&mut record).unwrap();
+    // One handshake record, cut into two.
+    let (header, payload) = record.split_at(5);
+    let (first, second) = payload.split_at(20);
+    let records: Vec<Vec<u8>> = [first, second]
+        .iter()
+        .map(|part| {
+            let mut wire = header[..3].to_vec();
+            wire.extend_from_slice(&u16::try_from(part.len()).unwrap().to_be_bytes());
+            wire.extend_from_slice(part);
+            wire
+        })
+        .collect();
+    let mut guest = rig.guest();
+    let (code, mut reader) = guest.connect_to("free.test:443").await;
+    assert_eq!(code, 200);
+    // The second record follows once the proxy has read the first on its own.
+    reader.get_mut().write_all(&records[0]).await.unwrap();
+    reader.get_mut().flush().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    reader.get_mut().write_all(&records[1]).await.unwrap();
+    let mut answer = Vec::new();
+    // An alert or a reset: either way the hello never reaches the server.
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        reader.read_to_end(&mut answer),
+    )
+    .await;
+    let event = rig.events(1).await.remove(0);
+    assert_eq!(event.reason.to_string(), "token_endpoint_spliced");
+    assert_eq!(event.decision, puddle_types::ConnectionDecision::Blocked);
+    assert!(free.recorded().is_empty());
+}

@@ -459,7 +459,13 @@ async fn exchange(
     let activity = guard.activity();
     let sent = Arc::new(Sent::default());
     let body = request_body(body, prefetched, injection.as_ref(), &activity, &sent);
-    let upstream_request = build_request(cx, version, checked.method, path, headers, body)?;
+    let upstream_request = match build_request(cx, version, checked.method, path, headers, body) {
+        Ok(request) => request,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let response = send(shared, &mut route, upstream_request, &sent).await?;
     if let Some(refusal) = pipeline::replaced_401(cx, response.status(), unauthorized.as_ref()) {
         return Err(refusal);
@@ -665,20 +671,15 @@ enum Late {
     Silent,
 }
 
-/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
-/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
-/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
-async fn websocket(
-    shared: &Arc<Shared>,
-    guest_upgrade: hyper::upgrade::OnUpgrade,
+/// The upstream request of a WebSocket, and the key of the proxy's own that an HTTP/1.1 server
+/// must answer.
+fn websocket_request(
+    cx: &Context,
+    version: UpstreamVersion,
     checked: &Checked,
     path: &str,
-    mut route: Route,
     mut headers: HeaderMap,
-    guard: StreamGuard,
-) -> Result<Response<RespBody>, Refusal> {
-    let cx = &shared.cx;
-    let version = route.version();
+) -> Result<(Request<UpBody>, Option<String>), Refusal> {
     let mut key = None;
     let method = match version {
         UpstreamVersion::H2 => Method::CONNECT,
@@ -700,12 +701,37 @@ async fn websocket(
     let empty: UpBody = http_body_util::Empty::<Bytes>::new()
         .map_err(|never| match never {})
         .boxed_unsync();
-    let mut upstream_request = build_request(cx, version, method, path, headers, empty)?;
+    let mut request = build_request(cx, version, method, path, headers, empty)?;
     if version == UpstreamVersion::H2
         && let Some(protocol) = &checked.protocol
     {
-        upstream_request.extensions_mut().insert(protocol.clone());
+        request.extensions_mut().insert(protocol.clone());
     }
+    Ok((request, key))
+}
+
+/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
+/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
+/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
+async fn websocket(
+    shared: &Arc<Shared>,
+    guest_upgrade: hyper::upgrade::OnUpgrade,
+    checked: &Checked,
+    path: &str,
+    mut route: Route,
+    headers: HeaderMap,
+    guard: StreamGuard,
+) -> Result<Response<RespBody>, Refusal> {
+    let cx = &shared.cx;
+    let version = route.version();
+    // Nothing is sent before the request is built: a refusal up to here gives the lease back.
+    let (upstream_request, key) = match websocket_request(cx, version, checked, path, headers) {
+        Ok(built) => built,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let finished = Sent::default();
     finished.finish();
     let mut response = send(shared, &mut route, upstream_request, &finished).await?;

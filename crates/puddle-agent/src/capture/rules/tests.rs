@@ -86,6 +86,26 @@ fn loopback_and_the_stub_are_left_alone_before_anything_is_rewritten() {
 }
 
 #[test]
+fn dns_goes_to_the_stub_only_when_the_destination_routes_out_of_the_wan() {
+    let plan = Plan::capture(&settings());
+    for (name, route) in [
+        ("nat_out", "oifname \"eth0\""),
+        ("nat_pre", "fib daddr oifname \"eth0\""),
+    ] {
+        for l4 in ["udp", "tcp"] {
+            let want = format!("{route} meta l4proto {l4} th dport 53 dnat ip to 198.18.0.1:53");
+            assert!(
+                chain(&plan, name)
+                    .rules
+                    .iter()
+                    .any(|r| r.to_string().contains(&want)),
+                "{name} {l4}: no rule contains {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn tcp_to_a_stand_in_or_out_of_the_wan_goes_to_the_listener() {
     let plan = Plan::capture(&settings());
     let text = plan.to_string();

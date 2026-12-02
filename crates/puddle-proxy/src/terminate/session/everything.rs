@@ -188,6 +188,21 @@ pub(super) async fn pass_through<S>(
         early: replay,
         answered: true,
     };
-    let end = crate::proxy::tunnel(guest, out.stream, ssh_for, out.watch, None, None).await;
-    outcome.with(|o| o.ssh = end.ssh);
+    // The gate also reads a hello that arrives in pieces, which the checks made before the pass
+    // through could not parse: a token endpoint is refused here too.
+    let end = crate::proxy::tunnel(
+        guest,
+        out.stream,
+        ssh_for,
+        out.watch,
+        Some(std::sync::Arc::clone(&cx.termination)),
+        None,
+    )
+    .await;
+    outcome.with(|o| {
+        o.ssh = end.ssh;
+        if end.token_endpoint {
+            o.refused = Some(crate::token_gate::CODE);
+        }
+    });
 }

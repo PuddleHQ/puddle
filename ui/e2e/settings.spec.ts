@@ -904,7 +904,7 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   await fail.fill("30");
   await expect(
     page.getByText(
-      "The failure line (30 GB) cannot be above the warning line (20 GB).",
+      "The failure line (30 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
     ),
   ).toBeVisible();
   await expect(

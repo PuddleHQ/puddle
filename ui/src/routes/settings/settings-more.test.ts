@@ -108,7 +108,7 @@ describe("disk space lines", () => {
     await type(fail(), "25");
     expect(
       await screen.findByText(
-        "The failure line (25 GB) cannot be above the warning line (20 GB).",
+        "The failure line (25 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
       ),
     ).toBeVisible();
     expect(

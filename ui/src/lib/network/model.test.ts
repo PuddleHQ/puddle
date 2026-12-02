@@ -343,7 +343,7 @@ describe("words", () => {
     });
     it("shows the image downloads section beside its own note", () => {
       const r = direct();
-      r.proxy.detected = "system";
+      r.proxy.detected = "pac";
       r.pull_proxy.active = true;
       r.pull_proxy.via_upstream = false;
       expect(ids(r)).toContain("pull-direct");

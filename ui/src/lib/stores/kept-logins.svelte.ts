@@ -62,14 +62,17 @@ export class KeptLogins {
 
   /** Forgets one service's login; the row leaves the list only once the API says it is gone. */
   async forget(service: string): Promise<ForgetResult> {
+    const id = this.#id;
     try {
-      await forgetKeptLogin(this.#api, this.#id, service);
+      await forgetKeptLogin(this.#api, id, service);
     } catch (error) {
       return {
         ok: false,
         message: error instanceof Error ? error.message : String(error),
       };
     }
+    // The page moved to another workspace meanwhile: its list is not this one's to filter.
+    if (id !== this.#id) return { ok: true };
     // A read that began before the deletion must not bring the row back.
     this.#ticket++;
     this.logins = this.logins.filter((login) => login.service !== service);

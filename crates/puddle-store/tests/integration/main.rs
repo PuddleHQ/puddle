@@ -8,5 +8,6 @@ mod golden_database;
 mod identities_spec;
 mod rule_sets_spec;
 mod rules_spec;
+mod second_day_activity;
 mod users_spec;
 mod workspace_create_allow_spec;

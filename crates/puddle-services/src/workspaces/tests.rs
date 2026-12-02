@@ -160,6 +160,8 @@ fn https_urls_pass() {
         "HTTPS://GitHub.com/acme/api",
         "https://dev.azure.com/org/proj/_git/repo",
         "https://git.example.com:8443/a/b",
+        "https://[::1]:8443/a/b",
+        "https://[::1]/a/b",
         "  https://github.com/acme/api  ",
     ] {
         assert_eq!(RepoUrl::parse(ok).unwrap().as_str(), ok.trim());
@@ -237,6 +239,22 @@ fn other_urls_say_what_to_change() {
         ("https://org@notgithub.com/a/b", "user name and password"),
         ("https://github.com/a b", "spaces"),
         ("https://github.com/a\nb", "control"),
+        (
+            "https://me:abc#123@host.test/org/repo",
+            "user name and password",
+        ),
+        (
+            "https://me:abc?x@host.test/org/repo",
+            "user name and password",
+        ),
+        ("https://host.test/org/repo?ref=main", "?query or #fragment"),
+        ("https://host.test/org/repo#readme", "?query or #fragment"),
+        ("https://host.test?x=1", "?query or #fragment"),
+        ("https://host.test#x", "?query or #fragment"),
+        ("https://host.test:abc/org/repo", "port"),
+        ("https://host.test:/org/repo", "port"),
+        ("https://host.test:80a/org/repo", "port"),
+        ("https://host.test:99999/org/repo", "port"),
     ];
     for (url, wants) in cases {
         let err = RepoUrl::parse(url).unwrap_err().to_string();
@@ -1036,6 +1054,15 @@ fn a_refused_address_is_named_without_its_credentials() {
         assert!(!err.contains("SECRETVALUE"), "{typed}: {err}");
         assert!(err.contains("(***@"), "{typed}: {err}");
     }
+    // A `#` or `?` inside the password does not end the authority.
+    assert_eq!(
+        shown("https://me:abc#123@host.test/org/repo"),
+        "https://***@host.test/org/repo"
+    );
+    assert_eq!(
+        shown("https://me:abc?x@host.test/org/repo"),
+        "https://***@host.test/org/repo"
+    );
     let long = format!("https://github.com/{}", "a".repeat(3000));
     let err = check_repositories(&[draft(&long)], |_| false)
         .unwrap_err()

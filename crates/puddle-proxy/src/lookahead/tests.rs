@@ -55,7 +55,7 @@ async fn reading_ahead_goes_quiet_once_the_guest_closed() {
     );
     let mut rest = Vec::new();
     reader.read_to_end(&mut rest).await.unwrap();
-    assert!(rest.is_empty());
+    assert_eq!(rest, Vec::<u8>::new());
 }
 
 #[tokio::test]
@@ -70,5 +70,25 @@ async fn reading_ahead_stops_at_the_cap() {
             break;
         }
     }
-    assert!(reader.held.len() >= AHEAD_CAP && reader.held.len() < AHEAD_CAP + CHUNK);
+    // Literal sizes: the constants themselves cannot vouch for their own values.
+    assert_eq!(reader.held.len(), 64 * 1024);
+}
+
+#[tokio::test]
+async fn reading_ahead_resumes_once_the_consumer_made_room_in_a_full_buffer() {
+    let (mut guest, host) = tokio::io::duplex(4 * AHEAD_CAP);
+    let mut reader = Lookahead::new(host);
+    guest.write_all(&vec![7_u8; 2 * AHEAD_CAP]).await.unwrap();
+    while tokio::time::timeout(std::time::Duration::from_millis(100), ahead(&mut reader))
+        .await
+        .is_ok()
+    {}
+    assert_eq!(reader.held.len(), 64 * 1024);
+    let mut some = [0_u8; 100];
+    reader.read_exact(&mut some).await.unwrap();
+    // 100 bytes are free again: the read must go on, which a full-looking buffer would refuse.
+    tokio::time::timeout(std::time::Duration::from_secs(5), ahead(&mut reader))
+        .await
+        .unwrap();
+    assert!(reader.held.len() > 64 * 1024);
 }

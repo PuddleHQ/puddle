@@ -67,7 +67,7 @@ impl<R: AsyncRead + Unpin> AsyncBufRead for Lookahead<R> {
         if !this.inner.buffer().is_empty() || this.pos >= this.held.len() {
             return Pin::new(&mut this.inner).poll_fill_buf(cx);
         }
-        Poll::Ready(Ok(&this.held[this.pos..]))
+        Poll::Ready(Ok(this.held.get(this.pos..).unwrap_or_default()))
     }
 
     fn consume(self: Pin<&mut Self>, amt: usize) {
@@ -92,7 +92,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Lookahead<R> {
     ) -> Poll<io::Result<()>> {
         let filled = ready!(self.as_mut().poll_fill_buf(cx))?;
         let n = filled.len().min(out.remaining());
-        out.put_slice(&filled[..n]);
+        out.put_slice(filled.get(..n).unwrap_or_default());
         self.consume(n);
         Poll::Ready(Ok(()))
     }

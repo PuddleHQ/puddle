@@ -254,14 +254,16 @@ fn spawn_process(bin: &std::ffi::OsStr, dir: &Path, port: u16) -> Child {
     let log = fs::File::create(dir.join("squid.stderr")).unwrap();
     let name = instance_name(port);
     remove_shared_memory(&name);
-    Command::new(bin)
-        .arg("-f")
-        .arg(dir.join("squid.conf"))
-        .args(["-N", "-Y", "-C", "-n", &name])
-        .stdout(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap()
+    super::track(
+        Command::new(bin)
+            .arg("-f")
+            .arg(dir.join("squid.conf"))
+            .args(["-N", "-Y", "-C", "-n", &name])
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// The path of the request that [`squid_answers`] sends; Squid does not log it.

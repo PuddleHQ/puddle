@@ -182,7 +182,7 @@ impl Mitm {
             command.arg("-s").arg(path);
         }
         let log = fs::File::create(dir.path().join("mitm.log")).unwrap();
-        let mut child = KillOnDrop::new(
+        let mut child = KillOnDrop::new(super::track(
             command
                 .args(extra)
                 .stdout(log.try_clone().unwrap())
@@ -190,7 +190,7 @@ impl Mitm {
                 .stdin(Stdio::null())
                 .spawn()
                 .unwrap(),
-        );
+        ));
         let log_path = dir.path().join("mitm.log");
         let port = wait_listening(child.child(), &log_path, READY);
         drop(slot);

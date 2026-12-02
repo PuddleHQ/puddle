@@ -572,7 +572,7 @@ impl Forgejo {
         .to_owned();
         let root_pem = root_dir.join("root.pem");
         let log = root_dir.join("forgejo.log");
-        let mut child = KillOnDrop::new(
+        let mut child = KillOnDrop::new(super::track(
             Command::new(bin)
                 .arg("--config")
                 .arg(root_dir.join("app.ini"))
@@ -586,7 +586,7 @@ impl Forgejo {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
-        );
+        ));
         let ports = Ports {
             http: http_port,
             ssh: ssh_port,

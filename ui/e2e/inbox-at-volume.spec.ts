@@ -8,7 +8,13 @@ import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import { availableParallelism, loadavg } from "node:os";
 import { loadFactor } from "../scripts/load-budget.ts";
-import { contentShown, hostName, pickFromRowMenu, staysEmpty } from "./support";
+import {
+  contentShown,
+  hostName,
+  pickFromRowMenu,
+  staysEmpty,
+  staysFalse,
+} from "./support";
 import {
   INBOX_SHORTCUTS,
   type InboxShortcutId,
@@ -104,13 +110,11 @@ test.describe("Allow and Deny, and the keys they name", () => {
       "Allow ctrlallow.example.com for every workspace, permanently",
     );
     // Nothing is written before the confirm.
-    await expect
-      .poll(async () =>
-        (await rules(request, backend)).some(
-          (r) => r.pattern === "ctrlallow.example.com",
-        ),
-      )
-      .toBe(false);
+    await staysFalse(page, async () =>
+      (await rules(request, backend)).some(
+        (r) => r.pattern === "ctrlallow.example.com",
+      ),
+    );
     await confirm
       .getByRole("button", { name: "Allow in every workspace" })
       .click();

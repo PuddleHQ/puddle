@@ -343,3 +343,18 @@ describe("LiveState.reopenStream", () => {
     vi.useRealTimers();
   });
 });
+
+describe("LiveState.setPending while a read is out", () => {
+  it("is not overwritten by the older answer", async () => {
+    let answer!: (v: unknown) => void;
+    const api = {
+      GET: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+    };
+    const live = new LiveState({ api: api as never });
+    const reading = live.refresh();
+    live.setPending(1);
+    answer(ok(2));
+    await reading;
+    expect(live.pending).toBe(1);
+  });
+});

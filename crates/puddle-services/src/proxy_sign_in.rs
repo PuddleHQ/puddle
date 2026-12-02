@@ -78,10 +78,17 @@ fn unavailable() -> ProxySignInError {
 #[cfg(any(test, feature = "testing"))]
 /// An in-memory service for tests and the UI fixture. It applies the same value rules as the
 /// host and keeps the password, which a test reads back through [`FakeProxySignIns::password`].
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FakeProxySignIns {
     state: Mutex<BTreeMap<ProxyAddr, (String, String)>>,
     failing: Mutex<bool>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl std::fmt::Debug for FakeProxySignIns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeProxySignIns").finish_non_exhaustive()
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -152,5 +159,19 @@ impl ProxySignInService for FakeProxySignIns {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(proxy);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fake_never_prints_a_stored_password() {
+        let fake = FakeProxySignIns::new();
+        let proxy = ProxyAddr::new("proxy.corp.example", 8080);
+        fake.set(&proxy, "ann", "hunter2-password").unwrap();
+        let shown = format!("{fake:?}");
+        assert!(!shown.contains("hunter2-password"), "{shown}");
     }
 }

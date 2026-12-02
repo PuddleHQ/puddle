@@ -82,7 +82,7 @@ pub struct CreateUserRequest {
 /// A new invite, shown once: the account and the secret that goes after `#` in the link
 /// `<this address>/invite#<secret>`. It works once and for 24 hours, and nothing can read it
 /// back afterwards.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InviteIssued {
     /// The account the invite is for.
     pub user: AdminUser,
@@ -90,6 +90,16 @@ pub struct InviteIssued {
     pub invite_secret: String,
     /// When the invite stops working, epoch ms.
     pub expires_at: u64,
+}
+
+impl std::fmt::Debug for InviteIssued {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InviteIssued")
+            .field("user", &self.user)
+            .field("invite_secret", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// What the owner did to an account.

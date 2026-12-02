@@ -1011,3 +1011,20 @@ fn a_global_save_is_current_only_while_the_covered_settings_are_unchanged() {
     assert!(!save(Some(revision)).matches(&g));
     assert!(save(Some(load(&g).revision)).matches(&g));
 }
+
+#[test]
+fn an_invite_never_prints_its_secret() {
+    let invite: InviteIssued = serde_json::from_value(serde_json::json!({
+        "user": {
+            "id": 2, "name": "Ann", "role": "user", "state": "invited", "created_at": 1,
+            "last_sign_in": null, "devices": 0, "workspaces_running": 0,
+            "workspaces_stopped": 0, "disk_used_mib": 0
+        },
+        "invite_secret": "s3cret-invite-value",
+        "expires_at": 2
+    }))
+    .unwrap();
+    let shown = format!("{invite:?}");
+    assert!(!shown.contains("s3cret-invite-value"), "{shown}");
+    assert!(shown.contains("Ann"), "{shown}");
+}

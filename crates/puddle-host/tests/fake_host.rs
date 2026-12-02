@@ -260,6 +260,9 @@ impl RuntimeFactory for FakeFactory {
 #[derive(Default)]
 struct Guest {
     commands: Mutex<Vec<String>>,
+    /// Everything every command the guest was shown carried, handled or not: program, arguments,
+    /// environment and standard input, as text. What `guest_has` searches.
+    exec_material: Mutex<Vec<String>>,
     /// Who each command ran as, `<kind> <user>` (`-` when it named none), in order.
     users: Mutex<Vec<String>>,
     /// The boot plan (stdin) of every run of the boot hook, with the sandbox it ran in.
@@ -402,6 +405,7 @@ impl Guest {
     }
 
     fn answer(&self, ctx: &mut ExecContext<'_>, r: &ExecRequest) -> Option<ExecOutput> {
+        self.keep_material(r);
         let second = r.args.get(1).map(String::as_str);
         if let Some(answer) = self
             .answer_volume_question(r)
@@ -854,6 +858,15 @@ impl Guest {
     fn boot_ok(&self) -> ExecOutput {
         let said = std::mem::take(&mut *self.boot_says.lock().unwrap());
         ExecOutput::new(0, format!("{said}puddle-boot: ready\n"), "")
+    }
+
+    fn keep_material(&self, r: &ExecRequest) {
+        let mut text = format!("{} {}", r.program, r.args.join(" "));
+        for (k, v) in r.env.iter() {
+            write!(text, " {k}={v}").unwrap();
+        }
+        write!(text, " {}", String::from_utf8_lossy(&r.stdin)).unwrap();
+        self.exec_material.lock().unwrap().push(text);
     }
 
     /// Notes that `r` ran in `ctx`'s sandbox as a command of `kind`, and as whom.
@@ -1937,7 +1950,7 @@ fn stand_in_of(host: &Host<FakeRuntime>, workspace: &str, var: &str) -> String {
 }
 
 /// Whether `needle` is anywhere in what the guest was sent or made with: every boot plan, every
-/// sandbox environment and every command.
+/// sandbox environment and every command with its arguments, environment and standard input.
 fn guest_has(rig: &Rig, needle: &str) -> bool {
     let plans = rig.guest.plans.lock().unwrap();
     let in_plans = plans
@@ -1948,7 +1961,14 @@ fn guest_has(rig: &Rig, needle: &str) -> bool {
             .any(|(k, v)| k.contains(needle) || v.contains(needle))
     });
     let in_commands = rig.guest.commands().iter().any(|c| c.contains(needle));
-    in_plans || in_envs || in_commands
+    let in_exec_material = rig
+        .guest
+        .exec_material
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|text| text.contains(needle));
+    in_plans || in_envs || in_commands || in_exec_material
 }
 
 // ---- follow-up failures reach the user, not only the host's log -------------------------------

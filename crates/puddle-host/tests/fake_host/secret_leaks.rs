@@ -136,6 +136,32 @@ async fn api_answers(api: &Api) -> String {
     text
 }
 
+/// The positive control of `guest_has`: a canary that only a command's argument carries (the
+/// address of a clone) is found, so the guard looks at what the guest commands were given and not
+/// only at the names of the commands.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guest_leak_guard_finds_a_canary_in_a_command_argument() {
+    let canary = random_canary();
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    let body = json!({
+        "name": "acme",
+        "repositories": [{"url": format!("https://example.org/{canary}/api.git")}],
+    })
+    .to_string();
+    let reply = api.post("/api/workspaces", &body).await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert!(
+        guest_has(&rig, &canary),
+        "the canary in a clone's address is not seen by the guard"
+    );
+    assert!(!guest_has(&rig, &random_canary()), "an unplanted canary is found");
+    host.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_clear() {
     let logs = support::capture_logs();

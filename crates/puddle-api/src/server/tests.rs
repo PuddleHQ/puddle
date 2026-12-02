@@ -111,9 +111,13 @@ async fn two_listeners_share_one_connection_budget() {
 #[tokio::test]
 async fn a_task_that_outlasts_its_limit_is_aborted_and_one_that_ends_is_awaited() {
     let stuck = tokio::spawn(std::future::pending::<()>());
-    let started = std::time::Instant::now();
-    join_within(stuck, Duration::from_millis(50)).await;
-    assert!(started.elapsed() < Duration::from_secs(5));
+    // A hang here is a failure: the stuck task never ends on its own.
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        join_within(stuck, Duration::from_millis(50)),
+    )
+    .await
+    .expect("the stuck task was aborted at its limit");
 
     let done = tokio::spawn(async { tokio::time::sleep(Duration::from_millis(20)).await });
     join_within(done, Duration::from_secs(5)).await;

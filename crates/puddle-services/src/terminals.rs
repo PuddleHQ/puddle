@@ -224,7 +224,10 @@ impl FakeTerminals {
 impl FakeTerminals {
     /// Makes the next `open` wait for ever, as a workspace that never finishes starting does.
     pub fn hang_next_open(&self) {
-        *self.hang_next.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        *self
+            .hang_next
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = true;
     }
 }
 
@@ -260,7 +263,10 @@ impl TerminalService for FakeTerminals {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         let hang = std::mem::take(
-            &mut *self.hang_next.lock().unwrap_or_else(PoisonError::into_inner),
+            &mut *self
+                .hang_next
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
         );
         Box::pin(async move {
             checked.await?;

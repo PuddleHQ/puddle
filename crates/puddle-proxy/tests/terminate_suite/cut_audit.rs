@@ -13,7 +13,7 @@ use std::sync::Arc;
 use puddle_proxy::{RequestRule, RequestRules};
 use puddle_types::{
     ConnectionDecision, ConnectionEvent, ConnectionOutcome, ConnectionReason, Methods, PathPattern,
-    RuleId,
+    RequestRuleId,
 };
 use terminate_support::h2_rig::{H2Server, Script, full, reply};
 use terminate_support::{Client, FakeServer, Flaw, Pki, Reply, RigBuilder};
@@ -21,7 +21,7 @@ use terminate_support::{Client, FakeServer, Flaw, Pki, Reply, RigBuilder};
 fn refuse_posts(id: i64) -> RequestRules {
     RequestRules::new(vec![
         RequestRule::new(
-            RuleId(id),
+            RequestRuleId::from_stored(id),
             "api.test",
             Methods::parse(["POST"]).unwrap(),
             PathPattern::parse("/gists").unwrap(),
@@ -36,7 +36,11 @@ fn assert_refusal_survived(events: &[ConnectionEvent], id: i64) {
     let event = events.first().unwrap();
     assert_eq!(event.decision, ConnectionDecision::Deny, "{event:?}");
     assert_eq!(event.reason, ConnectionReason::RequestRule, "{event:?}");
-    assert_eq!(event.request_rule, Some(RuleId(id)), "{event:?}");
+    assert_eq!(
+        event.request_rule,
+        Some(RequestRuleId::from_stored(id)),
+        "{event:?}"
+    );
     assert_eq!(
         event.outcome,
         Some(ConnectionOutcome::Connected),

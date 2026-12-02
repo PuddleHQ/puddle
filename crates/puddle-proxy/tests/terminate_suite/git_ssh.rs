@@ -1495,7 +1495,7 @@ async fn a_push_a_rule_on_method_and_path_refuses_inside_the_https_leg_is_record
 async fn a_git_ssh_connection_cut_after_a_rule_refused_a_push_keeps_the_refusal() {
     let rules = puddle_proxy::RequestRules::new(vec![
         puddle_proxy::RequestRule::new(
-            puddle_types::RuleId(7),
+            puddle_types::RequestRuleId::from_stored(7),
             "bound.test",
             puddle_types::Methods::parse(["POST"]).unwrap(),
             puddle_types::PathPattern::parse("/acme/web.git/git-receive-pack").unwrap(),
@@ -1533,7 +1533,10 @@ async fn a_git_ssh_connection_cut_after_a_rule_refused_a_push_keeps_the_refusal(
     let event = &events[0];
     assert_eq!(event.decision, ConnectionDecision::Deny, "{event:?}");
     assert_eq!(event.reason, ConnectionReason::RequestRule, "{event:?}");
-    assert_eq!(event.request_rule, Some(puddle_types::RuleId(7)));
+    assert_eq!(
+        event.request_rule,
+        Some(puddle_types::RequestRuleId::from_stored(7))
+    );
     assert_eq!(event.http.as_ref().unwrap().method(), "git-receive-pack");
 }
 

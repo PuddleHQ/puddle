@@ -218,7 +218,7 @@ async fn a_burst_of_requests_overflowing_the_hub_buffer_still_tells_every_owner(
     let (_stop, shutdown) = watch::channel(false);
     let _picker = spawn_picker(&hub, store, Arc::default(), clock, shutdown);
     for id in 0..20 {
-        puddle_types::EventSink::emit(
+        EventSink::emit(
             &*hub,
             Event::PendingOpened {
                 request: PendingSummary {

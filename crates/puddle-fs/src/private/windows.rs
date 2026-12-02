@@ -41,6 +41,12 @@ pub(super) fn create_new_dir(dir: &Path) -> io::Result<()> {
     win::create_owner_only_dir(dir)
 }
 
+/// NTFS journals the rename itself; there is no portable folder flush to call.
+#[expect(clippy::unnecessary_wraps, reason = "same signature as the Unix flush")]
+pub(super) fn sync_dir(_dir: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     win::replace_file(from, to)
 }

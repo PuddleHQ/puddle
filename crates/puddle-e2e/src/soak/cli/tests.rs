@@ -34,6 +34,7 @@ fn quiet() -> String {
     let mut s = Series::default();
     for i in 0..=(12 * 12) {
         s.push(5000 + i * 300, "proc.w.1.rss_kb", 100_000.0);
+        s.push(5000 + i * 300, "api.health.ms", 20.0);
     }
     s.render()
 }

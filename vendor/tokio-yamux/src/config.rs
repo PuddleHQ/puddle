@@ -46,6 +46,11 @@ pub struct Config {
     /// streams: bytes the streams wrote that the socket has not yet taken. A stream's write waits
     /// once it is reached. Streams x window is the bound without it.
     pub max_send_budget: usize,
+
+    /// puddle: grant a stream the peer opened only the initial 256 KiB window until its owner
+    /// calls `StreamHandle::open_recv_window`. A stream nobody has classified yet then pins at
+    /// most 256 KiB, not `max_stream_window_size`. Streams this side opens are not held.
+    pub hold_inbound_recv_window: bool,
 }
 
 impl Default for Config {
@@ -58,6 +63,7 @@ impl Default for Config {
             max_stream_count: DEFAULT_MAX_STREAM_COUNT,
             max_stream_window_size: INITIAL_STREAM_WINDOW,
             max_send_budget: usize::MAX,
+            hold_inbound_recv_window: false,
         }
     }
 }

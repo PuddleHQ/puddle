@@ -301,6 +301,28 @@ fn oid(last: u8) -> [u8; 5] {
     [0x06, 0x03, 0x55, 0x1d, last]
 }
 
+/// The length byte of the leaf's subject common name (`06 03 55 04 03`, a string tag, a length).
+fn common_name_len(der: &[u8]) -> Option<u8> {
+    let cn = [0x06, 0x03, 0x55, 0x04, 0x03];
+    der.windows(7).find(|w| w[..5] == cn).map(|w| w[6])
+}
+
+#[test]
+fn a_leaf_for_a_long_host_keeps_its_common_name_within_64_bytes() {
+    let ca = ca();
+    let host = format!(
+        "{}.{}.{}.example.com",
+        "a".repeat(60),
+        "b".repeat(60),
+        "c".repeat(60)
+    );
+    assert!(host.len() > 64);
+    let leaf = ca.leaf(&host).unwrap();
+    let der = leaf.end_entity_cert().unwrap();
+    assert!(common_name_len(der).is_some_and(|n| usize::from(n) <= MAX_COMMON_NAME));
+    verify(ca.certificate(), der, &host, OffsetDateTime::now_utc()).unwrap();
+}
+
 #[test]
 fn the_ca_certificate_is_a_critical_ca_with_path_length_0_and_no_name_constraint() {
     // Checked in the DER: rustls-webpki reads the name constraints of a trust anchor but not

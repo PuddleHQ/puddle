@@ -14,6 +14,7 @@
   import type { OomEvent, Progress } from "#lib/stores/workspaces.svelte.ts";
   import {
     allows,
+    canRename,
     diskPercent,
     formatMib,
     isDown,
@@ -148,6 +149,7 @@
             </DropdownMenu.Item>
             <DropdownMenu.Item
               class="row-menu-item"
+              disabled={!canRename(workspace)}
               onSelect={() => onRename(workspace)}
             >
               Rename <span class="visually-hidden">{workspace.name}</span>
@@ -163,6 +165,7 @@
             {/if}
             <DropdownMenu.Item
               class="row-menu-item"
+              disabled={workspace.busy === "deleting"}
               onSelect={() => onDelete(workspace)}
             >
               Delete <span class="visually-hidden">{workspace.name}</span>

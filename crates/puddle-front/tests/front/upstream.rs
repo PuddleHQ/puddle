@@ -62,6 +62,21 @@ async fn an_editor_that_never_answers_is_a_502_that_says_it_did_not_answer_in_ti
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_forwarded_port_app_that_answers_after_the_editor_limit_still_gets_its_answer_through() {
+    let rig = rig();
+    start_editor(&rig, "a", SlowApp);
+    rig.running.listens("a", 5173);
+    let h = forward_host(&rig, 5173, "a");
+    let answer = ask_within(
+        &rig.front,
+        &get(&rig, &h, "/", ""),
+        Duration::from_secs(300),
+    )
+    .await;
+    assert_eq!((answer.status, answer.text().as_str()), (200, "slow"));
+}
+
 #[tokio::test]
 async fn a_client_that_sends_bytes_that_are_not_http_is_answered_and_its_connection_logged() {
     let (log, _guard) = capture_logs();

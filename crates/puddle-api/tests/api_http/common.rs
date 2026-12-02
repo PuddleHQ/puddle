@@ -229,7 +229,8 @@ async fn start_inner(options: Options) -> Api {
         events.clone(),
         clock.clone(),
     )
-    .with_front_resolver(Arc::new(NoNames));
+    .with_front_resolver(Arc::new(NoNames))
+    .with_all_users(Arc::new(puddle_store::testing::all_users()));
     let services = if with_workspaces {
         services.with_workspaces(Arc::new(workspaces.clone()))
     } else {

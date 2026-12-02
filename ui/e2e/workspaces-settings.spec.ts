@@ -9,6 +9,7 @@ import { cpuLabel, CPUS_MIN } from "../src/lib/settings/cpus.ts";
 import { expect, test } from "./fixture";
 import {
   axeStops,
+  boxSide,
   contentShown,
   cpuLimits,
   watchCsp,
@@ -69,15 +70,14 @@ test.describe("the settings tab", () => {
       .getByRole("button", { name: "Use the global setting again for Memory" })
       .click();
     await expect(page.getByText("Memory saved.")).toBeVisible();
-    const again = await request.get("/api/settings/workspaces/web-shop", {
-      headers: auth(backend),
-    });
     await expect
-      .poll(
-        async () =>
-          ((await again.json()) as { overrides: { memory: unknown } }).overrides
-            .memory,
-      )
+      .poll(async () => {
+        const again = await request.get("/api/settings/workspaces/web-shop", {
+          headers: auth(backend),
+        });
+        return ((await again.json()) as { overrides: { memory: unknown } })
+          .overrides.memory;
+      })
       .toBeNull();
   });
 
@@ -203,9 +203,18 @@ test.describe("the settings tab", () => {
         name: "Use the global setting again for This computer (loopback)",
       })
       .click();
-    await expect(
-      page.getByText("This computer (loopback) saved."),
-    ).toBeVisible();
+    await expect
+      .poll(async () => {
+        const again = (await (
+          await request.get("/api/settings/workspaces/web-shop", {
+            headers: auth(backend),
+          })
+        ).json()) as {
+          overrides: { local_toggles: { loopback: boolean | null } };
+        };
+        return again.overrides.local_toggles.loopback;
+      })
+      .toBeNull();
   });
 
   test("login capture is on by default, can be turned off for the workspace and goes back to the global default", async ({
@@ -244,6 +253,16 @@ test.describe("the settings tab", () => {
       })
       .click();
     await expect(page.getByText("Login capture saved.")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const again = (await (
+          await request.get("/api/settings/workspaces/web-shop", {
+            headers: auth(backend),
+          })
+        ).json()) as { overrides: { capture_logins: boolean | null } };
+        return again.overrides.capture_logins;
+      })
+      .toBeNull();
   });
 
   test("an install that never chose is offered the choice once, and Settings keeps the global mode and learning", async ({
@@ -651,9 +670,8 @@ test.describe("accessibility", () => {
       ...buttons,
       ...(await page.getByRole("button", { name: "New workspace" }).all()),
     ]) {
-      const box = await button.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      await boxSide(button, "width").toBeGreaterThanOrEqual(24);
+      await boxSide(button, "height").toBeGreaterThanOrEqual(24);
     }
   });
 });
@@ -789,5 +807,10 @@ test.describe("a workspace whose disk is nearly full", () => {
     await expectNoAxeViolations(page, "reset dialog");
     await confirm.getByRole("button", { name: "Reset root disk" }).click();
     await expect(page.getByTestId("disk-warning-root")).toHaveCount(0);
+    // Only the root disk: the other workspace's volume warning is still there.
+    await openDetail(page, backend, "full-volume");
+    await expect(page.getByTestId("disk-warning-volume")).toContainText(
+      "Volume nearly full",
+    );
   });
 });

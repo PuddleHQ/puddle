@@ -8,6 +8,8 @@ import {
   axeStops,
   expectFocused,
   staysEmpty,
+  settled,
+  staysEqual,
   watchCsp,
   watchFocus,
 } from "./support";
@@ -304,6 +306,9 @@ test("paste puts the clipboard's text in as typed, and Escape closes the menu", 
   await page
     .getByRole("group", { name: "Terminal 1, web-shop" })
     .click({ button: "right" });
+  await expect(
+    page.getByRole("menu", { name: "Terminal actions" }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 });
@@ -316,7 +321,7 @@ test("a long paste goes through in pieces and the screen keeps up", async ({
   await start(page);
   await paste(page, "x".repeat(150_000));
   await run(page, "done");
-  await expect(screen(page)).toContainText("done", { timeout: 30_000 });
+  await expect(screen(page)).toContainText("done", { timeout: 30_000 * slowdown() });
 });
 
 test("a program's title becomes the sub-tab's label and a screen reader still hears Terminal N", async ({
@@ -583,7 +588,7 @@ test("the terminal's colours follow the theme", async ({ page, backend }) => {
   // Read each scheme's colour only once the emulator shows one that differs from the other: the
   // first read after a switch can still be the page's default white, which equals the light theme.
   await page.emulateMedia({ colorScheme: "light" });
-  await expect.poll(background).not.toBe("");
+  await settled(page);
   const light = await background();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(background).not.toBe(light);
@@ -599,15 +604,18 @@ test("at 390 px the page scrolls only up and down", async ({
   await open(page, backend);
   await start(page);
   await run(page, "size");
-  await expect
-    .poll(() =>
+  await expect(screen(page)).toContainText("size");
+  await staysEqual(
+    page,
+    () =>
       page.evaluate(
         () =>
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
       ),
-    )
-    .toBeLessThanOrEqual(0);
+    0,
+    "the page scrolls sideways",
+  );
 });
 
 const stops = axeStops([["live terminal"], ["ended terminal", "menu"]]);

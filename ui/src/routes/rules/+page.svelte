@@ -3,6 +3,7 @@
   import { patternLabel } from "#lib/rules/pattern.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { settleFocus } from "#lib/focus.ts";
   import Plus from "@lucide/svelte/icons/plus";
   import AddRuleDialog from "#lib/components/AddRuleDialog.svelte";
@@ -259,8 +260,13 @@
     return null;
   }
 
+  // Rules whose switch call is out: the switch waits for the answer.
+  const switching = new SvelteSet<number>();
+
   async function switchRule(rule: Rule, enabled: boolean) {
+    switching.add(rule.id);
     const result = await store.setEnabled(rule.id, enabled);
+    switching.delete(rule.id);
     toasts.push(
       result.ok
         ? `${patternLabel(rule)} is ${enabled ? "on" : "off"}.`
@@ -407,6 +413,7 @@
       onEdit={editRule}
       onExpiry={changeExpiry}
       onDelete={askDelete}
+      pending={switching}
       onEnabled={(rule, enabled) => void switchRule(rule, enabled)}
     />
   {/if}

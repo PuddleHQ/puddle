@@ -26,6 +26,7 @@
     onDelete,
     onEdit,
     onEnabled,
+    pending,
   }: {
     rules: Rule[];
     sort: Sort;
@@ -39,6 +40,8 @@
     onEdit?: (rule: Rule, anchor: HTMLElement) => void;
     /** Left out, the table has no switch column. The page changes the rule and the row follows. */
     onEnabled?: (rule: Rule, enabled: boolean) => void;
+    /** Rules whose switch call is out: their switch waits for the answer. */
+    pending?: ReadonlySet<number>;
   } = $props();
 
   // Drawing 1000 rows in one go blocks WebKit for about 3 s. The first slice is drawn at once and the
@@ -172,6 +175,7 @@
                   type="checkbox"
                   role="switch"
                   checked={rule.enabled}
+                  disabled={pending?.has(rule.id)}
                   aria-label="Rule on: {ruleName(rule)}"
                   onchange={(e) => {
                     const next = e.currentTarget.checked;

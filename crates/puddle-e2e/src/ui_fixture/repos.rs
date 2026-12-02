@@ -65,7 +65,7 @@ impl HeldRepos {
         Ok(())
     }
 
-    /// Keeps every answer from now on waiting.
+    /// Keeps every `lists` answer from now on waiting; `profile` answers at once.
     pub(super) fn hold(&self) {
         self.held.send_replace(true);
     }

@@ -4,6 +4,7 @@
 // Notification that opens the request. The page's `Notification` is replaced by a recorder, so
 // what is asserted is exactly what the page asked the browser to show.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import { contentShown, staysEmpty } from "./support";
 
@@ -62,7 +63,9 @@ test("a new request shows one notification in the tab the service picked, and a 
     host: "registry.example.org",
   });
   await expect
-    .poll(async () => (await shownOn(page)).length, { timeout: 15_000 })
+    .poll(async () => (await shownOn(page)).length, {
+      timeout: 15_000 * slowdown(),
+    })
     .toBe(1);
   const [notice] = await shownOn(page);
   expect(notice?.title).toMatch(/ is asking for access$/);

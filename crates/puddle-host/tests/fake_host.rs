@@ -267,6 +267,9 @@ struct Guest {
     /// The environment the sandbox was made with, at every run of the boot hook.
     boot_envs: Mutex<Vec<GuestEnv>>,
     dirty: AtomicBool,
+    /// Workspaces (by id) whose delete check reports unsaved work, whatever `dirty` says. The
+    /// check runs in the workspace's maintenance sandbox, `m--<id>`.
+    dirty_workspaces: Mutex<Vec<String>>,
     /// Clones of this address fail the way git does for a repository it cannot reach.
     fail_clone_of: Mutex<Option<String>>,
     /// The `sync` after the clones fails.
@@ -335,9 +338,11 @@ struct Guest {
     /// When set, the clone turns this path into a folder, so the next save of the workspace
     /// list fails (a stand-in for a full disk or a locked file).
     break_list_on_clone: Mutex<Option<PathBuf>>,
-    /// The checkouts on the volume as (directory, remote address): every successful clone adds
-    /// one, a test may add or change one by hand. The listing script prints them.
-    volume: Mutex<Vec<(String, String)>>,
+    /// The checkouts on the volumes as (workspace sandbox, directory, remote address): every successful
+    /// clone adds one under the sandbox it ran in, a test may add or change one by hand. A
+    /// sandbox's listing prints its own, and the ones put by hand under no sandbox
+    /// ([`Guest::put_checkout`]), which every sandbox sees.
+    volume: Mutex<Vec<(Option<String>, String, String)>>,
     /// How many times the listing script ran, for all checkouts or for one.
     listings: Mutex<Vec<Option<String>>>,
     /// Each import's arguments, with what the guest read at its mounted source's `HEAD`,
@@ -359,7 +364,7 @@ struct Guest {
     hold: Mutex<Option<(&'static [&'static str], HeldCommand)>>,
     /// Guest paths a clone has begun to write and not finished: git makes its target folder
     /// first, so a clone that dies part way leaves it behind.
-    partial: Mutex<Vec<String>>,
+    partial: Mutex<Vec<(String, String)>>,
 }
 
 /// The guest's side of a hold: it says when it is reached and waits for the test's word.
@@ -404,7 +409,7 @@ impl Guest {
     fn answer(&self, ctx: &mut ExecContext<'_>, r: &ExecRequest) -> Option<ExecOutput> {
         let second = r.args.get(1).map(String::as_str);
         if let Some(answer) = self
-            .answer_volume_question(r)
+            .answer_volume_question(ctx, r)
             .or_else(|| self.answer_tools(r))
         {
             return Some(answer);
@@ -428,7 +433,7 @@ impl Guest {
         };
         self.record(ctx, kind, r);
         if kind == "clone" {
-            self.clone_begins(r);
+            self.clone_begins(ctx, r);
         }
         self.wait_if_held(kind);
         if kind == "boot" {
@@ -454,7 +459,10 @@ impl Guest {
             "finish-import" => {
                 let (dest, url) = (&r.args[3], &r.args[5]);
                 let dir = dest.rsplit('/').next().unwrap_or_default().to_owned();
-                self.volume.lock().unwrap().push((dir, url.clone()));
+                self.volume
+                    .lock()
+                    .unwrap()
+                    .push((Some(volume_key(ctx)), dir, url.clone()));
                 ExecOutput::new(0, "", "")
             }
             "shell-init-check" => self.answer_shell_init_check(ctx, r),
@@ -471,12 +479,14 @@ impl Guest {
             "trim" | "shutdown-trim" if self.fail_trim.load(Ordering::SeqCst) => {
                 ExecOutput::new(1, "", "fstrim: the discard operation is not supported")
             }
-            "check" if self.dirty.load(Ordering::SeqCst) => {
+            "check"
+                if self.dirty.load(Ordering::SeqCst) || self.dirty_here(ctx.sandbox().as_str()) =>
+            {
                 ExecOutput::new(0, "R\tapi\nU\t?? notes.txt\nD\n", "")
             }
             "check" => ExecOutput::new(0, "R\tapi\nD\n", ""),
             "trim" | "shutdown-trim" => ExecOutput::new(0, "/workspace: 4096 bytes trimmed\n", ""),
-            "clone" => self.answer_clone(r),
+            "clone" => self.answer_clone(ctx, r),
             "sync" if self.fail_sync.load(Ordering::SeqCst) => {
                 ExecOutput::new(1, "", "sync: I/O error")
             }
@@ -672,15 +682,15 @@ impl Guest {
     }
 
     /// The two commands that look at the volume: the checkouts listing and the existence check.
-    fn answer_volume_question(&self, r: &ExecRequest) -> Option<ExecOutput> {
+    fn answer_volume_question(&self, ctx: &ExecContext<'_>, r: &ExecRequest) -> Option<ExecOutput> {
         if r.program != "sh" {
             return None;
         }
         match r.args.get(2).map(String::as_str) {
             Some("puddle-checkouts") if r.args.get(4).map(String::as_str) == Some("--names") => {
-                Some(self.list_volume_names())
+                Some(self.list_volume_names(ctx))
             }
-            Some("puddle-checkouts") => Some(self.list_volume(r.args.get(4).cloned())),
+            Some("puddle-checkouts") => Some(self.list_volume(ctx, r.args.get(4).cloned())),
             Some("puddle-exists") => {
                 let dir = r
                     .args
@@ -688,8 +698,19 @@ impl Guest {
                     .and_then(|p| p.rsplit('/').next())
                     .unwrap_or("");
                 let path = r.args.get(3).map_or("", String::as_str);
-                let there = self.volume.lock().unwrap().iter().any(|(d, _)| d == dir)
-                    || self.partial.lock().unwrap().iter().any(|p| p == path);
+                let sandbox = volume_key(ctx);
+                let there = self
+                    .volume
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(s, d, _)| d == dir && sees(s.as_ref(), &sandbox))
+                    || self
+                        .partial
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|(s, p)| *s == sandbox && p == path);
                 Some(ExecOutput::new(i32::from(!there), "", ""))
             }
             _ => None,
@@ -697,7 +718,7 @@ impl Guest {
     }
 
     /// What the listing script prints for the volume, all checkouts or only `only`.
-    fn list_volume(&self, only: Option<String>) -> ExecOutput {
+    fn list_volume(&self, ctx: &ExecContext<'_>, only: Option<String>) -> ExecOutput {
         let hold = self.listing_hold.lock().unwrap().take();
         if let Some(hold) = hold {
             self.listing_waits.store(true, Ordering::SeqCst);
@@ -713,7 +734,14 @@ impl Guest {
         for (dir, why) in self.unreadable.lock().unwrap().iter() {
             lines.push((dir.clone(), format!("E\t{dir}\t{why}\n")));
         }
-        for (dir, remote) in self.volume.lock().unwrap().iter() {
+        let sandbox = volume_key(ctx);
+        for (_, dir, remote) in self
+            .volume
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(s, ..)| sees(s.as_ref(), &sandbox))
+        {
             lines.push((
                 dir.clone(),
                 format!("C\t{dir}\t{remote}\tmain\tabc1234\t0\n"),
@@ -739,13 +767,15 @@ impl Guest {
 
     /// What the listing script prints with `--names`: the checkout directories alone, from any
     /// image (it runs no git).
-    fn list_volume_names(&self) -> ExecOutput {
+    fn list_volume_names(&self, ctx: &ExecContext<'_>) -> ExecOutput {
+        let sandbox = volume_key(ctx);
         let mut dirs: Vec<String> = self
             .volume
             .lock()
             .unwrap()
             .iter()
-            .map(|(d, _)| d.clone())
+            .filter(|(s, ..)| sees(s.as_ref(), &sandbox))
+            .map(|(_, d, _)| d.clone())
             .collect();
         dirs.sort();
         let mut out = String::new();
@@ -758,7 +788,7 @@ impl Guest {
 
     /// `sh -c CLONE_SH puddle-clone <url> <stage> <checkout>`: kept as the git clone it runs
     /// into the checkout, with what that leaves on the volume.
-    fn answer_clone(&self, r: &ExecRequest) -> ExecOutput {
+    fn answer_clone(&self, ctx: &ExecContext<'_>, r: &ExecRequest) -> ExecOutput {
         let taken = self.break_list_on_clone.lock().unwrap().take();
         if let Some(list) = taken {
             make_unwritable(&list);
@@ -776,7 +806,11 @@ impl Guest {
             look(&url);
         }
         // Git removes its folder again when it fails by itself; only a death leaves it.
-        self.partial.lock().unwrap().retain(|p| *p != stage);
+        let sandbox = volume_key(ctx);
+        self.partial
+            .lock()
+            .unwrap()
+            .retain(|(s, p)| *s != sandbox || *p != stage);
         if self.fail_clone_of.lock().unwrap().as_deref() == Some(url.as_str()) {
             ExecOutput::new(
                 128,
@@ -785,10 +819,11 @@ impl Guest {
             )
         } else {
             let dir = checkout.rsplit('/').next();
-            self.volume
-                .lock()
-                .unwrap()
-                .push((dir.unwrap_or_default().to_owned(), url));
+            self.volume.lock().unwrap().push((
+                Some(sandbox),
+                dir.unwrap_or_default().to_owned(),
+                url,
+            ));
             ExecOutput::new(0, "", "")
         }
     }
@@ -836,19 +871,39 @@ impl Guest {
     /// The clone script removes what an earlier clone of the checkout left in its stage, and git
     /// makes the stage before it fetches anything: from here until the clone ends, the stage holds
     /// a half-written repository.
-    fn clone_begins(&self, r: &ExecRequest) {
+    fn clone_begins(&self, ctx: &ExecContext<'_>, r: &ExecRequest) {
         if let Some(stage) = r.args.get(4) {
             let mut partial = self.partial.lock().unwrap();
-            partial.retain(|p| p != stage);
-            partial.push(stage.clone());
+            let sandbox = volume_key(ctx);
+            partial.retain(|(s, p)| *s != sandbox || p != stage);
+            partial.push((sandbox, stage.clone()));
         }
     }
 
-    /// A checkout that is on the volume without Puddle having cloned it.
+    /// A checkout that is on every sandbox's volume without Puddle having cloned it; it replaces
+    /// any checkout of the same directory.
     fn put_checkout(&self, dir: &str, remote: &str) {
         let mut volume = self.volume.lock().unwrap();
-        volume.retain(|(d, _)| d != dir);
-        volume.push((dir.to_owned(), remote.to_owned()));
+        volume.retain(|(_, d, _)| d != dir);
+        volume.push((None, dir.to_owned(), remote.to_owned()));
+    }
+
+    /// Whether a workspace marked in `dirty_workspaces` owns `sandbox` (its own or its
+    /// maintenance one).
+    fn dirty_here(&self, sandbox: &str) -> bool {
+        let id = sandbox.strip_prefix("m--").unwrap_or(sandbox);
+        self.dirty_workspaces
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|d| d == id)
+    }
+
+    /// A checkout that is on one sandbox's volume only.
+    fn put_checkout_in(&self, sandbox: &str, dir: &str, remote: &str) {
+        let mut volume = self.volume.lock().unwrap();
+        volume.retain(|(s, d, _)| s.as_deref() != Some(sandbox) || d != dir);
+        volume.push((Some(sandbox.to_owned()), dir.to_owned(), remote.to_owned()));
     }
 
     fn boot_ok(&self) -> ExecOutput {
@@ -1441,6 +1496,21 @@ async fn checkouts_of(api: &Api, name: &str) -> serde_json::Value {
 // flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
 // condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
 // here instead of hanging.
+/// The volume a command works on, named by its workspace's sandbox: a maintenance sandbox
+/// (`m--<id>`) mounts the volume of the sandbox it is for.
+fn volume_key(ctx: &ExecContext<'_>) -> String {
+    let name = ctx.sandbox().to_string();
+    match name.strip_prefix("m--") {
+        Some(id) => id.to_owned(),
+        None => name,
+    }
+}
+
+/// Whether `sandbox` sees a checkout put under `owner` (`None` is every sandbox's).
+fn sees(owner: Option<&String>, sandbox: &str) -> bool {
+    owner.is_none_or(|o| o == sandbox)
+}
+
 fn wait_for(hold: &std::sync::mpsc::Receiver<()>) {
     tokio::task::block_in_place(|| {
         let _ = hold.recv_timeout(Duration::from_secs(20));

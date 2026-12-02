@@ -20,6 +20,7 @@ use crate::launcher::AppLauncher;
 use puddle_settings::ClipboardRead;
 use puddle_types::WorkspaceId;
 
+use crate::quit::{Phase, Quit, extension_host_wait, session_ending};
 use crate::sandbox_window::{self, Hooks, NewWindowReport, SandboxWindows, Target, WindowSettings};
 use crate::signals::quit_on_signals;
 use crate::window::{MAIN_LABEL, OpenExternal, Refused, open_main};
@@ -363,7 +364,13 @@ where
             let give_up = || std::process::exit(1);
             tauri::async_runtime::spawn(quit_on_signals(
                 signals,
-                move || quitting.exit(0),
+                move |_cause| {
+                    // A signal's quit has the system's patience, not the user's: no extension-host wait.
+                    if let Some(quit) = quitting.try_state::<Quit>() {
+                        quit.hurry();
+                    }
+                    quitting.exit(0);
+                },
                 give_up,
             ));
         }
@@ -378,7 +385,11 @@ where
         launcher.install(windows.clone());
         app.manage(windows);
     }
-    open(app, options, backend)
+    open(app, options, backend)?;
+    if let Some(quit) = app.try_state::<Quit>() {
+        quit.set_phase(Phase::Running);
+    }
+    Ok(())
 }
 
 /// The DevTools port of the workspaces' editor windows: the one after the main window's, because
@@ -576,16 +587,19 @@ fn open_probe<R: Runtime>(
     Ok(())
 }
 
-/// How long the quit waits for the guests to end their extension hosts: the agent answers within
-/// about 4 s, and a guest that does not must not hold up the stop.
-const QUIT_CLEANUP_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// The exit hook, the quit sequence: close every window but the main one (the workspaces'
 /// editor windows), have the guest of each workspace that had one end its extension hosts, then
 /// stop the backend, which trims and stops every workspace before its API ends.
 /// Says what the backend's shutdown did; `None` when there was no backend or it had stopped
 /// already, so the hook is safe to run twice.
 pub fn stop<R: Runtime>(app: &AppHandle<R>) -> Option<HostShutdown> {
+    // A second launch from here on is told the app is quitting; a signal or the end of the user's
+    // session (Windows runs this inside `WM_ENDSESSION`) leaves seconds, so the guests'
+    // extension hosts are not waited for.
+    let hurried = app.try_state::<Quit>().is_some_and(|quit| {
+        quit.set_phase(Phase::Quitting);
+        quit.is_hurried()
+    }) || session_ending();
     // Before the windows go: their ends must not each ask the guest, the quit asks once below.
     let with_editor = app
         .try_state::<SandboxWindows>()
@@ -601,7 +615,7 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>) -> Option<HostShutdown> {
     tauri::async_runtime::block_on(end_extension_hosts(
         &backend.extension_hosts(),
         with_editor,
-        QUIT_CLEANUP_WAIT,
+        extension_host_wait(hurried),
     ));
     let shutdown = tauri::async_runtime::block_on(backend.shutdown())?;
     for warning in quit_warnings(&shutdown) {
@@ -671,7 +685,17 @@ fn on_second_start<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
         app.exit(0);
         return;
     }
-    bring_forward_unless_sign_in(args, || focus_main(app));
+    bring_forward_unless_sign_in(args, || {
+        if app.get_webview_window(MAIN_LABEL).is_some() {
+            focus_main(app);
+        } else if let Some(notice) = app
+            .try_state::<Quit>()
+            .and_then(|quit| quit.phase().second_start_notice())
+        {
+            // No window to bring forward while starting or quitting: say why nothing appears.
+            crate::notify::show(app, &notice, false);
+        }
+    });
 }
 
 /// Calls `bring_forward` unless `args` carry the sign-in entry's flag. A seam of its own because
@@ -748,10 +772,13 @@ pub fn run(options: &Options) -> Result<(), ShellError> {
     init_logging_from_env();
     // Before the host reads a credential; `PUDDLE_ALLOW_DUMPS=1` keeps native dumps for diagnosis.
     puddle_no_dump::harden_from_env().log();
-    // Every panic after this writes a crash file into the data folder (nothing is sent).
+    // Every panic after this writes a crash file into the data folder, or into a private folder
+    // under the temp folder when there is none (nothing is sent).
     if let Some(folder) = data_folder(options) {
         attach_log_file(&folder);
         crash::install(folder.join(crash::FOLDER));
+    } else {
+        crash::install_fallback_only();
     }
     // Before the runtime starts any machine: if the shell dies, Windows ends them with it.
     puddle_lifecycle::job::contain_this_process()?;
@@ -773,6 +800,7 @@ pub fn run(options: &Options) -> Result<(), ShellError> {
             on_second_start(app, &args);
         }));
     let app = with_plugins(builder)
+        .manage(Quit::default())
         .setup(move |app| {
             // Only the first start gets here (a second one ended inside the single-instance
             // plugin). A quit request with nothing running has nothing to quit: it must not start

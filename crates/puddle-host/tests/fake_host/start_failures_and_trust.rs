@@ -30,6 +30,60 @@ async fn a_start_that_fails_after_the_ca_was_made_leaves_no_ca_behind() {
     host.shutdown().await;
 }
 
+/// A code-server release whose background copy fails on this rig's next host start: a file sits
+/// where the copy wants its working folder.
+fn code_server_whose_copy_fails(rig: &Rig) -> HostConfig {
+    let release = rig.dir.path().join("code-server-release");
+    std::fs::create_dir_all(release.join("bin")).unwrap();
+    std::fs::write(release.join("bin/code-server"), "#!/bin/sh\n").unwrap();
+    std::fs::write(release.join("code-server.json"), r#"{"version": "4.1.0"}"#).unwrap();
+    let share = HostPaths::new(rig.dir.path().join("data"))
+        .guest_share()
+        .join("puddle");
+    std::fs::create_dir_all(&share).unwrap();
+    std::fs::write(share.join("code-server.partial"), "in the way").unwrap();
+    let mut config = rig.config();
+    config.guest.code_server = Some(release);
+    config
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_sandbox_does_not_start_before_the_code_server_copy_ended_and_a_failed_copy_leaves_no_ca()
+ {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let first = api(&host);
+    let mut events = first.events().await;
+    create(&first, &mut events, "beta").await;
+    first.post("/api/workspaces/beta/stop", "").await;
+    events.until(ended("beta"), Duration::from_secs(20)).await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+
+    // The next run's copy of the code-server folder fails. The sandbox mounts that folder, so the
+    // start in place waits for the copy, fails with it, and begins nothing it must undo.
+    let again = rig.start_with(code_server_whose_copy_fails(&rig)).await;
+    let api = api(&again);
+    let mut events = api.events().await;
+    api.post("/api/workspaces/beta/start", "").await;
+    let end = events.until(ended("beta"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "failed", "{end}");
+    assert!(
+        end.to_string().contains("install code-server"),
+        "the failure names the copy: {end}"
+    );
+    assert!(again.workspaces().termination(&name("beta")).is_none());
+
+    // A create fails at the same wait and must not leave its CA registered either.
+    let reply = api.post("/api/workspaces", &new_workspace("acme")).await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "failed", "{end}");
+    assert!(again.workspaces().termination(&name("acme")).is_none());
+    again.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_the_runtime_refuses_raises_a_problem_about_the_workspace_until_it_starts() {
     let rig = Rig::named_ids();

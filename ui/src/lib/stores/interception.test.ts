@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { components } from "#lib/api/schema.d.ts";
 import {
+  GlobalInterception,
   GlobalNeverDecrypt,
   WorkspaceInterception,
 } from "./interception.svelte.ts";
@@ -265,5 +266,32 @@ describe("GlobalNeverDecrypt", () => {
     expect(store.names).toEqual(["new.io"]);
     expect(store.status).toBe("ready");
     expect(store.reason).toBeNull();
+  });
+});
+
+describe("GlobalInterception saves", () => {
+  it("keeps the later save when the earlier one is answered last", async () => {
+    const view = (mode: string, learn: boolean) => ({
+      data: {
+        mode,
+        chosen: true,
+        learn_from_rejections: learn,
+        curated: [],
+        notice_seen: true,
+      },
+      response: { ok: true, status: 200 },
+    });
+    const releases: ((v: unknown) => void)[] = [];
+    const g = new GlobalInterception({
+      GET: async () => view("known_only", true),
+      PUT: () => new Promise((r) => releases.push(r)),
+    } as never);
+    const first = g.setMode("all");
+    const second = g.setLearning(false);
+    releases[1]!(view("all", false));
+    await second;
+    releases[0]!(view("all", true));
+    await first;
+    expect(g.learn).toBe(false);
   });
 });

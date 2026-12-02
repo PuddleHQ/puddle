@@ -3,6 +3,7 @@
 // "use the global setting" choices name. A change is saved at once and replaces the overrides
 // (the API replaces, so every save sends the whole layer).
 import { api as defaultApi, type ApiClient } from "#lib/api/client.ts";
+import { sentence } from "#lib/format/sentence.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import { unreadableReason } from "#lib/settings/model.ts";
 import { readFailure, SERVICE_DOWN } from "./read-failure.ts";
@@ -140,7 +141,7 @@ export class WorkspaceSettings {
       if (!data) {
         return {
           ok: false,
-          message: error?.message ?? "Puddle couldn't save that.",
+          message: sentence(error?.message ?? "Puddle couldn't save that."),
         };
       }
       if (ticket === this.#ticket) {

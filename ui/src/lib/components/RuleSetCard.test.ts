@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtIn, mine, trackerEntries } from "#lib/testing/fake-rule-sets.ts";
-import type { RuleSet } from "#lib/rules/sets.ts";
+import type { RuleSet, RuleSetEntry } from "#lib/rules/sets.ts";
 import RuleSetCard from "./RuleSetCard.svelte";
 import { within } from "@testing-library/svelte";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
@@ -322,6 +322,55 @@ describe("a big built-in set", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     await screen.findByText("Showing 250 of 450 matches.");
     expect(loadEntries).toHaveBeenCalledWith(expect.anything(), "", 200);
+  });
+
+  it("keeps the newest search when answers arrive out of order", async () => {
+    type Page = { entries: RuleSetEntry[]; total: number };
+    const held: Record<string, (v: Page) => void> = {};
+    const loadEntries = vi.fn(
+      (_set: RuleSet, text: string) =>
+        new Promise<Page>((resolve) => {
+          held[text] = resolve;
+        }),
+    );
+    render(RuleSetCard, {
+      props: { ...baseProps(), set: big(), loadEntries },
+    } as never);
+    const box = screen.getByLabelText("Search entries");
+    const search = screen.getByRole("button", { name: "Search" });
+    await fireEvent.input(box, { target: { value: "a" } });
+    await fireEvent.click(search);
+    await fireEvent.input(box, { target: { value: "b" } });
+    await fireEvent.click(search);
+    held["b"]!({ entries: trackerEntries(2), total: 2 });
+    await screen.findByText("Showing 2 of 2 matches.");
+    held["a"]!({ entries: trackerEntries(5), total: 5 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText("Showing 2 of 2 matches.")).toBeInTheDocument();
+    expect(screen.getAllByText(/tracker\.example/)).toHaveLength(2);
+  });
+
+  it("asks for a page once when Show more is clicked twice", async () => {
+    type Page = { entries: RuleSetEntry[]; total: number };
+    let answer: (v: Page) => void = () => {};
+    const loadEntries = vi.fn(
+      () =>
+        new Promise<Page>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    render(RuleSetCard, {
+      props: { ...baseProps(), set: big(), loadEntries },
+    } as never);
+    const more = screen.getByRole("button", { name: "Show more" });
+    await fireEvent.click(more);
+    await fireEvent.click(more);
+    expect(loadEntries).toHaveBeenCalledTimes(1);
+    expect(more).toBeDisabled();
+    answer({ entries: trackerEntries(250).slice(200), total: 450 });
+    await screen.findByText("Showing 250 of 450 matches.");
+    expect(screen.getAllByText(/tracker\.example/)).toHaveLength(250);
+    expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled();
   });
 
   it("says when the entries can't be read", async () => {

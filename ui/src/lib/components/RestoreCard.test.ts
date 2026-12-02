@@ -444,4 +444,50 @@ describe("RestoreCard, the rest of its states", () => {
     finish({ ok: true, value: null });
     expect(await screen.findByTestId("safety-copies-empty")).toBeTruthy();
   });
+
+  it.each(["the result", "the safety copy list"])(
+    "ignores an older refresh that finishes late while it waits for %s",
+    async (stalled) => {
+      const a = { name: "20261115T225500Z", size_bytes: 2048 };
+      const b = { name: "20261116T225500Z", size_bytes: 1024 };
+      svc.copies.mockResolvedValue({ ok: true, value: [a, b] });
+      svc.remove.mockResolvedValue({ ok: true, value: null });
+      render(RestoreCard);
+      await screen.findByTestId(`safety-copy-${b.name}`);
+      let release: (v: { ok: true; value: never }) => void = () => {};
+      const late = new Promise<{ ok: true; value: never }>(
+        (r) => (release = r),
+      );
+      const stale = { ok: true, value: [a, b] } as const;
+      if (stalled === "the result") svc.result.mockReturnValueOnce(late);
+      else svc.copies.mockReturnValueOnce(late);
+      svc.copies.mockResolvedValue({ ok: true, value: [b] });
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Delete" })[0]!,
+      );
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Delete the copy" }),
+      );
+      await waitFor(() => expect(svc.remove).toHaveBeenCalledWith(a.name));
+      svc.copies.mockResolvedValue({ ok: true, value: [] });
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Delete" })[0]!,
+      );
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Delete the copy" }),
+      );
+      expect(await screen.findByTestId("safety-copies-empty")).toBeTruthy();
+      release(
+        stalled === "the result"
+          ? ({
+              ok: true,
+              value: { applied: false, message: "An older answer." },
+            } as never)
+          : (stale as never),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByTestId("safety-copies-empty")).toBeTruthy();
+      expect(screen.queryByTestId("restore-result")).toBeNull();
+    },
+  );
 });

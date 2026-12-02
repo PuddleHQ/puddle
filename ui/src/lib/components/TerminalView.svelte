@@ -84,13 +84,15 @@
 
   // Keeps the whole menu inside the part of the terminal box that is on screen.
   function clampMenu(box: DOMRect) {
-    if (!menu || !menuEl) return;
     const right = Math.min(box.width, window.innerWidth - box.left);
     const bottom = Math.min(box.height, window.innerHeight - box.top);
-    menu = {
-      x: Math.max(0, Math.min(menu.x, right - menuEl.offsetWidth)),
-      y: Math.max(0, Math.min(menu.y, bottom - menuEl.offsetHeight)),
-    };
+    menu =
+      menu && menuEl
+        ? {
+            x: Math.max(0, Math.min(menu.x, right - menuEl.offsetWidth)),
+            y: Math.max(0, Math.min(menu.y, bottom - menuEl.offsetHeight)),
+          }
+        : menu;
   }
 
   function closeMenu(refocus = true) {

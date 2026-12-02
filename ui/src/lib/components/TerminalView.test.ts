@@ -165,6 +165,17 @@ describe("TerminalView", () => {
       expect(menu.style.top).toBe("220px");
     });
 
+    it("keeps focus on the menu's current item when the pointer goes down on it", async () => {
+      await open(true);
+      const menu = screen.getByRole("menu", { name: "Terminal actions" });
+      const down = new Event("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+      });
+      menu.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+    });
+
     it("offers Copy, Paste, Select all and Clear, and focuses the first that works", async () => {
       await open(true);
       const menu = screen.getByRole("menu", { name: "Terminal actions" });

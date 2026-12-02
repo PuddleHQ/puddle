@@ -200,7 +200,7 @@ async fn allowing_a_host_the_install_waited_on_runs_it_once_more_and_a_denial_do
 
 /// Shows that no further install starts: the count of installs stays at `installs`.
 async fn no_install_for(rig: &Rig, installs: usize) {
-    // An absence window: nothing signals an install that never starts.
+    // flake-ok: an absence window; nothing signals an install that never starts.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(rig.guest.tool_installs(), installs);
 }
@@ -306,7 +306,7 @@ async fn with_the_layer_off_nothing_is_installed() {
     let api = api(&host);
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
-    // An absence window: an install that never starts sends nothing.
+    // flake-ok: an absence window; an install that never starts sends nothing to wait for.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(rig.guest.tools_runs.lock().unwrap().is_empty());
     assert!(

@@ -68,3 +68,138 @@ fn only_server_side_tls_failures_are_passed_through() {
     );
     assert_eq!(tls_pass_through(&E::InvalidName("x".into())), None);
 }
+
+fn settings_frame(settings: &[(u16, u32)]) -> Vec<u8> {
+    let mut frame = vec![
+        0,
+        0,
+        u8::try_from(settings.len() * 6).unwrap(),
+        0x4,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
+    for (id, value) in settings {
+        frame.extend_from_slice(&id.to_be_bytes());
+        frame.extend_from_slice(&value.to_be_bytes());
+    }
+    frame
+}
+
+#[test]
+fn a_settings_frame_offers_extended_connect_only_when_it_sets_the_flag_to_one() {
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(3, 100), (8, 1)])),
+        Some(true)
+    );
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(3, 100)])),
+        Some(false)
+    );
+    assert_eq!(
+        offers_connect_protocol(&settings_frame(&[(8, 0)])),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_settings_frame_that_is_not_all_in_is_not_judged_and_other_frames_offer_nothing() {
+    let frame = settings_frame(&[(8, 1)]);
+    assert_eq!(offers_connect_protocol(&frame[..5]), None);
+    assert_eq!(offers_connect_protocol(&frame[..frame.len() - 1]), None);
+    let mut headers = frame;
+    headers[3] = 0x1;
+    assert_eq!(offers_connect_protocol(&headers), Some(false));
+}
+
+/// A SETTINGS frame of `length` bytes (the header's length field) whose payload is `payload`.
+fn frame_with_length(length: u32, payload: &[u8]) -> Vec<u8> {
+    let [_, hi, mid, lo] = length.to_be_bytes();
+    let mut frame = vec![hi, mid, lo, 0x4, 0, 0, 0, 0, 0];
+    frame.extend_from_slice(payload);
+    frame
+}
+
+#[test]
+fn a_settings_frame_length_is_read_from_all_three_bytes_and_capped_at_one_kib() {
+    // 43 settings: the length needs the middle byte (258), and the flag is the last one.
+    let mut payload = [0_u8, 3, 0, 0, 0, 100].repeat(42);
+    payload.extend_from_slice(&[0, 8, 0, 0, 0, 1]);
+    assert_eq!(
+        offers_connect_protocol(&frame_with_length(258, &payload)),
+        Some(true)
+    );
+    // The high byte counts: 65542 is over the cap even though its low bytes are a valid length.
+    assert_eq!(
+        offers_connect_protocol(&frame_with_length(0x01_0006, &[0, 8, 0, 0, 0, 1])),
+        Some(false)
+    );
+    // Exactly the cap is read; one more is refused before waiting for the payload.
+    let mut at_cap = vec![0, 8, 0, 0, 0, 1];
+    at_cap.resize(MAX_SETTINGS_PAYLOAD, 0);
+    assert_eq!(
+        offers_connect_protocol(&frame_with_length(1024, &at_cap)),
+        Some(true)
+    );
+    assert_eq!(
+        offers_connect_protocol(&frame_with_length(1025, &[])),
+        Some(false)
+    );
+}
+
+/// A stream that records which write-side calls reached it.
+#[derive(Default)]
+struct Calls {
+    flushed: bool,
+    shut_down: bool,
+}
+
+impl AsyncRead for Calls {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut TaskContext<'_>,
+        _: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for Calls {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut TaskContext<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+        self.flushed = true;
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        _: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        self.shut_down = true;
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn the_settings_reader_passes_flush_and_shutdown_to_the_stream_it_wraps() {
+    use tokio::io::AsyncWriteExt as _;
+    let mut stream = NoteSettings {
+        inner: Calls::default(),
+        head: Vec::new(),
+        offered: None,
+    };
+    stream.flush().await.unwrap();
+    assert!(stream.inner.flushed);
+    assert!(!stream.inner.shut_down);
+    stream.shutdown().await.unwrap();
+    assert!(stream.inner.shut_down);
+}

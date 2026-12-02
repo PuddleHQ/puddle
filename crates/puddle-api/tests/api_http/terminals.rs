@@ -5,7 +5,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use puddle_api::ApiConfig;
 use puddle_api::{PublicHost, Remote, RemoteServing};
 use puddle_services::{
-    terminals::EndReason, terminals::MAX_IN_ALL, terminals::MAX_MESSAGE_BYTES,
+    terminals::EndReason, terminals::MAX_MESSAGE_BYTES, terminals::MAX_PER_USER,
     terminals::MAX_PER_WORKSPACE, terminals::SUBPROTOCOL, terminals::TerminalEnd,
     terminals::TerminalError,
 };
@@ -350,10 +350,10 @@ async fn a_ticket_runs_out_after_thirty_seconds() {
 }
 
 #[tokio::test]
-async fn the_limits_are_eight_for_a_workspace_and_thirty_two_in_all_and_a_closed_socket_frees_its_place()
+async fn the_limits_are_eight_for_a_workspace_and_sixteen_for_a_user_and_a_closed_socket_frees_its_place()
  {
     let api = start().await;
-    let names = ["a", "b", "c", "d", "e"];
+    let names = ["a", "b", "c"];
     for name in names {
         workspace(&api, name).await;
     }
@@ -382,19 +382,18 @@ async fn the_limits_are_eight_for_a_workspace_and_thirty_two_in_all_and_a_closed
     })
     .await;
 
-    for name in &names[1..4] {
-        for _ in 0..MAX_PER_WORKSPACE {
-            ticket(&api, name).await;
-        }
+    // The install token's workspaces all belong to one user, so that user's share is the limit that
+    // bites before the install-wide thirty-two, which `puddle-services` covers with several users.
+    for _ in 0..MAX_PER_USER - MAX_PER_WORKSPACE {
+        ticket(&api, "b").await;
     }
-    assert_eq!(MAX_IN_ALL, 4 * MAX_PER_WORKSPACE);
-    let all = ask(&api, "e").await;
-    assert_eq!(all.status, 409, "{}", all.body);
+    let user = ask(&api, "c").await;
+    assert_eq!(user.status, 409, "{}", user.body);
     assert!(
-        all.json()["message"]
+        user.json()["message"]
             .as_str()
             .unwrap()
-            .contains(&MAX_IN_ALL.to_string())
+            .contains(&MAX_PER_USER.to_string())
     );
 }
 

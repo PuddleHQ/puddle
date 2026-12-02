@@ -4,7 +4,7 @@
 use std::fmt;
 
 use futures_util::future::BoxFuture;
-use puddle_store::UserId;
+use puddle_store::{AllUsers, UserId};
 use puddle_types::{EntryId, SessionUser, ToolName, ToolVersion, ToolsFileHash, WorkspaceId};
 
 use crate::checkouts::{AddRepository, Checkouts};
@@ -107,8 +107,16 @@ pub struct KeptLogins {
 /// - [`WorkspaceError::Conflict`] when the workspace is busy or already in the wanted state.
 /// - [`WorkspaceService::delete`] never removes work the user hasn't seen: see its docs.
 pub trait WorkspaceService: Send + Sync {
-    /// Every workspace, ordered by id.
-    fn list(&self) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>>;
+    /// The workspaces of `user`, ordered by id.
+    fn list(&self, user: UserId) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>>;
+
+    /// Every user's workspaces, ordered by id, for the server's own jobs (the admin screen, the
+    /// system-managed plan, the restore preview). The [`AllUsers`] it takes is what a request
+    /// handler for one user does not have.
+    fn list_every_user(
+        &self,
+        all: &AllUsers,
+    ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>>;
 
     /// One line from the default image's own labels that says what it is, or `None` while they
     /// are not known (the image is still being downloaded, or says nothing). It never waits for
@@ -471,7 +479,13 @@ pub(super) fn unavailable<T: Send + 'static>() -> BoxFuture<'static, Result<T, W
 }
 
 impl WorkspaceService for NoWorkspaces {
-    fn list(&self) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+    fn list(&self, _: UserId) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+        unavailable()
+    }
+    fn list_every_user(
+        &self,
+        _: &AllUsers,
+    ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
         unavailable()
     }
     fn names(&self) -> Vec<(WorkspaceId, String)> {

@@ -77,6 +77,9 @@ pub struct HostOptions {
     /// the process's `PATH`; tests give an empty one, so the check never runs the machine's real
     /// `az`, which waits on the network.
     pub az_search_path: Option<std::ffi::OsString>,
+    /// The clock the store, the audit log and the host's time windows read. Without one, the
+    /// host's wall clock; tests give a manual one, so a window of minutes needs no sleeping.
+    pub clock: Option<Arc<dyn puddle_store::Clock>>,
 }
 
 impl Default for HostOptions {
@@ -98,11 +101,19 @@ impl Default for HostOptions {
             host_lookup: None,
             front_resolver: None,
             az_search_path: None,
+            clock: None,
         }
     }
 }
 
 impl HostOptions {
+    /// The clock to run on: the one given, else the wall clock.
+    pub(super) fn clock_or_system(&self) -> Arc<dyn puddle_store::Clock> {
+        self.clock
+            .clone()
+            .unwrap_or_else(|| Arc::new(puddle_store::SystemClock))
+    }
+
     /// The options of the shipped host: the defaults, plus the company-network signals the
     /// machine itself gives ([`crate::HostSignals::system`]; none on a platform without readers).
     /// Tests start from [`HostOptions::default`], so a test never depends on the machine's network.

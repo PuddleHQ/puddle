@@ -4,7 +4,7 @@
 use puddle_types::{Decision, Event, Host, RuleId, SuffixAllows, UserSetId, WorkspaceId};
 use rusqlite::{Transaction, params};
 
-use crate::audit::{AuditRecord, RuleSwitchKind, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleSwitchKind, RuleWire};
 use crate::engine::Hit;
 use crate::error::StoreError;
 use crate::pattern::Pattern;
@@ -182,7 +182,7 @@ impl Store {
                     ts: now,
                     before: RuleWire::from(&before),
                     rule: RuleWire::from(&after),
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 after.user,
             )?;
@@ -258,7 +258,7 @@ impl Store {
                     ts: now,
                     before: RuleWire::from(&before),
                     rule: RuleWire::from(&rule),
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;
@@ -306,7 +306,7 @@ impl Store {
                     pattern: rule.pattern.to_string(),
                     workspace_id: rule.scope.workspace().map(ToString::to_string),
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;

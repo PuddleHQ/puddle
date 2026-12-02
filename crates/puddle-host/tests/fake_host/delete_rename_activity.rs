@@ -811,14 +811,7 @@ async fn a_workspace_list_with_a_bad_name_stops_the_start() {
         "image": FakeRuntime::DEBIAN, "memory_mib": 1024, "created_at": 1, "disk_size_mib": 1024
     }]});
     std::fs::write(data.join("workspaces.json"), book.to_string()).unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::State { .. }), "{err}");
     assert!(err.to_string().contains("bad name"), "{err}");
     // The workspace's volume is safe: nothing was reconciled.
@@ -1040,8 +1033,19 @@ async fn a_delete_waits_for_a_settings_change_in_flight_so_it_cannot_bring_the_f
     )
     .await
     .unwrap();
-    // Everything but the settings file goes; that waits on the change in flight.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Everything but the settings file goes; that waits on the change in flight. The sandbox's
+    // removal is the signal that the delete got past the steps before the file.
+    eventually(
+        "the delete removed the sandbox",
+        Duration::from_secs(10),
+        || {
+            rig.runtime
+                .calls()
+                .iter()
+                .any(|c| matches!(c.op, Op::Remove) && c.target.as_deref() == Some("acme"))
+        },
+    )
+    .await;
     assert!(
         file.is_file(),
         "the delete took the file while a change was in flight"

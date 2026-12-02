@@ -6,7 +6,9 @@
 //! connection that carries every stream, or HTTP/1.1 connections that carry one request at a time
 //! (one for an HTTP/1.1 guest, a small pool for an HTTP/2 guest talking to an HTTP/1.1 server).
 
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -15,7 +17,8 @@ use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use puddle_types::{ConnectionOutcome, PassThroughCode, ReasonCode};
 use puddle_upstream::RouteWatch;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch as signal};
 use tokio::task::JoinHandle;
 
 use super::guest::{ALPN_HTTP11, Proto};
@@ -89,8 +92,90 @@ impl Drop for H1Conn {
 /// every stream is gone, so dropping this does not cut streams that are still running.
 pub(crate) struct H2Conn {
     pub(crate) sender: http2::SendRequest<UpBody>,
+    /// Whether the server's SETTINGS offer extended `CONNECT` (RFC 8441); `None` until they are in.
+    pub(crate) connect_protocol: signal::Receiver<Option<bool>>,
     /// As [`H1Conn::watch`].
     watch: Option<RouteWatch>,
+}
+
+/// `SETTINGS_ENABLE_CONNECT_PROTOCOL` (RFC 8441 section 3).
+const SETTINGS_ENABLE_CONNECT_PROTOCOL: u16 = 0x8;
+/// The largest SETTINGS payload read for it; a server's own is a few bytes.
+const MAX_SETTINGS_PAYLOAD: usize = 1024;
+
+/// The server's connection preface is a SETTINGS frame (RFC 9113 section 3.4): reads it from the
+/// first bytes of the stream and says whether it sets `SETTINGS_ENABLE_CONNECT_PROTOCOL` to 1. `None`
+/// while the frame is not all in, and `Some(false)` for anything that is not a plain SETTINGS frame.
+fn offers_connect_protocol(head: &[u8]) -> Option<bool> {
+    let (header, rest) = head.split_at_checked(9)?;
+    let &[len_hi, len_mid, len_lo, kind, ..] = header else {
+        return None;
+    };
+    let length = usize::try_from(u32::from_be_bytes([0, len_hi, len_mid, len_lo])).ok()?;
+    if kind != 0x4 || length > MAX_SETTINGS_PAYLOAD {
+        return Some(false);
+    }
+    let payload = rest.get(..length)?;
+    Some(payload.as_chunks::<6>().0.iter().any(|setting| {
+        matches!(
+            *setting,
+            [id_hi, id_lo, 0, 0, 0, 1]
+                if u16::from_be_bytes([id_hi, id_lo]) == SETTINGS_ENABLE_CONNECT_PROTOCOL
+        )
+    }))
+}
+
+/// An upstream stream that reads the server's SETTINGS as they go by.
+struct NoteSettings<S> {
+    inner: S,
+    head: Vec<u8>,
+    offered: Option<signal::Sender<Option<bool>>>,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for NoteSettings<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(task, buf);
+        if self.offered.is_some() {
+            let fresh = buf.filled().get(before..).unwrap_or_default().to_vec();
+            self.head.extend_from_slice(&fresh);
+            if let Some(answer) = offers_connect_protocol(&self.head)
+                && let Some(offered) = self.offered.take()
+            {
+                offered.send_replace(Some(answer));
+                self.head = Vec::new();
+            }
+        }
+        polled
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for NoteSettings<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(task, buf)
+    }
+
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(task)
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(task)
+    }
 }
 
 impl H2Conn {
@@ -254,6 +339,12 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
             Connected::H1(conn)
         }
         Proto::H2 => {
+            let (offered, connect_protocol) = signal::channel(None);
+            let io = TokioIo::new(NoteSettings {
+                inner: io.into_inner(),
+                head: Vec::new(),
+                offered: Some(offered),
+            });
             let (sender, connection) = http2::Builder::new(TokioExecutor::new())
                 .timer(TokioTimer::new())
                 .initial_stream_window_size(UPSTREAM_STREAM_WINDOW)
@@ -272,7 +363,11 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
                 }
                 ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             });
-            Connected::H2(H2Conn { sender, watch })
+            Connected::H2(H2Conn {
+                sender,
+                connect_protocol,
+                watch,
+            })
         }
     };
     Ok(Made {

@@ -12,6 +12,8 @@ use puddle_secrets::{MemoryStore, Secret, SecretStore, StoreError, StoredId};
 use puddle_services::error::ErrorCode;
 use puddle_services::restore::{FAKE_RESTORE_MAGIC, FakeRestore, IdentityTokenRef, SecretRef};
 
+const IDLE: Duration = Duration::from_secs(60);
+
 /// A body that arrives as pieces of the given sizes, the first starting like a fake backup.
 fn pieces(sizes: &[usize]) -> Body {
     let mut first = true;
@@ -35,7 +37,7 @@ fn pieces(sizes: &[usize]) -> Body {
 async fn an_upload_of_exactly_the_limit_is_staged_in_full() {
     let fake = FakeRestore::new();
     let first = FAKE_RESTORE_MAGIC.len() + 3;
-    let facts = stage_upload(&fake, pieces(&[first, 7, 5]), first + 12).await;
+    let facts = stage_upload(&fake, pieces(&[first, 7, 5]), first + 12, IDLE).await;
     assert!(facts.is_ok(), "{:?}", facts.err());
     assert_eq!(fake.last_upload_bytes(), first + 12);
 }
@@ -44,7 +46,7 @@ async fn an_upload_of_exactly_the_limit_is_staged_in_full() {
 async fn an_upload_one_byte_over_the_limit_is_a_413_and_nothing_is_staged() {
     let fake = FakeRestore::new();
     let first = FAKE_RESTORE_MAGIC.len() + 3;
-    let error = stage_upload(&fake, pieces(&[first, 7, 6]), first + 12)
+    let error = stage_upload(&fake, pieces(&[first, 7, 6]), first + 12, IDLE)
         .await
         .expect_err("one byte over");
     assert_eq!(error.status(), StatusCode::PAYLOAD_TOO_LARGE);
@@ -56,7 +58,7 @@ async fn an_upload_one_byte_over_the_limit_is_a_413_and_nothing_is_staged() {
 async fn a_single_piece_over_the_limit_is_a_413_too() {
     let fake = FakeRestore::new();
     let size = FAKE_RESTORE_MAGIC.len() + 4;
-    let error = stage_upload(&fake, pieces(&[size]), size - 1)
+    let error = stage_upload(&fake, pieces(&[size]), size - 1, IDLE)
         .await
         .expect_err("over");
     assert_eq!(error.status(), StatusCode::PAYLOAD_TOO_LARGE);
@@ -70,10 +72,57 @@ async fn an_upload_that_fails_for_another_reason_is_not_a_413() {
         &fake,
         Body::from_stream(futures_util::stream::iter(broken)),
         100,
+        IDLE,
     )
     .await
     .expect_err("reset");
     assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// A body whose pieces arrive `gap` apart, the first starting like a fake backup.
+fn trickle(pieces: usize, gap: Duration) -> Body {
+    Body::from_stream(futures_util::stream::unfold(
+        0usize,
+        move |sent| async move {
+            if sent == pieces {
+                return None;
+            }
+            // The gap between pieces is the thing under test (paused clock, no real wait).
+            tokio::time::sleep(gap).await;
+            let mut piece = if sent == 0 {
+                FAKE_RESTORE_MAGIC.to_vec()
+            } else {
+                Vec::new()
+            };
+            piece.push(b'.');
+            Some((Ok::<_, io::Error>(piece), sent + 1))
+        },
+    ))
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_that_takes_longer_than_the_slow_limit_in_all_but_never_stalls_is_staged() {
+    let fake = FakeRestore::new();
+    // Four pieces 50 s apart: 200 s in all, past the slow routes' 150 s, none waited 60 s.
+    let facts = stage_upload(&fake, trickle(4, Duration::from_secs(50)), 1000, IDLE).await;
+    facts.expect("a slow but steady upload is staged");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_that_stalls_is_a_408_and_nothing_is_staged() {
+    let fake = FakeRestore::new();
+    let error = stage_upload(&fake, trickle(2, Duration::from_secs(61)), 1000, IDLE)
+        .await
+        .expect_err("stalled");
+    assert_eq!(error.status(), StatusCode::REQUEST_TIMEOUT);
+}
+
+#[test]
+fn the_restore_upload_is_not_a_slow_route() {
+    let in_slow = crate::routes::slow_router().into_openapi().paths.paths;
+    let in_upload = crate::routes::upload_router().into_openapi().paths.paths;
+    assert!(!in_slow.contains_key("/api/restore/preview"));
+    assert!(in_upload.contains_key("/api/restore/preview"));
 }
 
 fn secret_ref(id: &str) -> SecretRef {

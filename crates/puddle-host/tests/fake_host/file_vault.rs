@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The headless host's file vault.
 
-#[cfg(target_os = "linux")]
 use super::secret_leaks::files_holding;
 use super::*;
 
-#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_headless_host_keeps_an_environment_secret_a_pasted_token_and_a_proxy_sign_in_in_the_file_vault()
  {
@@ -77,7 +75,6 @@ async fn a_headless_host_keeps_an_environment_secret_a_pasted_token_and_a_proxy_
     keyless.shutdown().await;
 }
 
-#[cfg(target_os = "linux")]
 /// Every value in the vault at `file`, opened with the key the rig's host kept in its config
 /// folder: what a restart of the host would read.
 async fn open_the_vault(rig: &Rig, file: &std::path::Path) -> Vec<String> {

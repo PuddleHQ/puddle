@@ -63,6 +63,7 @@ mod editor_attach;
 mod editor_problems;
 #[path = "fake_host/environment_and_secrets.rs"]
 mod environment_and_secrets;
+#[cfg(target_os = "linux")]
 #[path = "fake_host/file_vault.rs"]
 mod file_vault;
 #[path = "fake_host/forwards_and_local_checkout.rs"]

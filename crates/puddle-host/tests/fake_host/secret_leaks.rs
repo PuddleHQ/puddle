@@ -158,7 +158,10 @@ async fn the_guest_leak_guard_finds_a_canary_in_a_command_argument() {
         guest_has(&rig, &canary),
         "the canary in a clone's address is not seen by the guard"
     );
-    assert!(!guest_has(&rig, &random_canary()), "an unplanted canary is found");
+    assert!(
+        !guest_has(&rig, &random_canary()),
+        "an unplanted canary is found"
+    );
     host.shutdown().await;
 }
 

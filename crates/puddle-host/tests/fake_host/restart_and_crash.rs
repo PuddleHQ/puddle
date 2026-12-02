@@ -439,8 +439,18 @@ async fn a_vm_left_running_by_a_dead_puddle_is_stopped_at_the_next_start() {
 
     // It died: its hold on the data folder ended with it, and the VM kept running.
     drop(host);
-    // Let whatever the drop ends finish before the VM is made to outlive it.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The drop of the host's last handle stops the fake VM; wait for that, so no late drop
+    // undoes the `outlive_owner` below. (`await_dead_host` is not enough: it passes when the data
+    // folder is free, before the host's tasks have dropped their handles.)
+    puddle_test_kit::eventually_async(
+        "the dead host's handle drop stops the fake VM",
+        Duration::from_secs(20),
+        || async {
+            let listed = rig.runtime.list().await.unwrap();
+            listed[0].status.is_down().then_some(()).ok_or("still up")
+        },
+    )
+    .await;
     assert!(
         rig.runtime
             .outlive_owner(&SandboxName::new("acme").unwrap())

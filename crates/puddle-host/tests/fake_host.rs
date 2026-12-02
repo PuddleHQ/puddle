@@ -2,6 +2,23 @@
 //! The whole host on fakes: the sandbox runtime is `FakeRuntime` with a scripted guest, the
 //! machine is a fake that records what it was asked, and everything else (store, proxies, the
 //! workspace service, the API, the UI route, the event stream) is the real code.
+//!
+//! What a green run does not prove, because the fake makes it true (each needs the VM tier or a
+//! test of its own):
+//! - No guest script runs: a command is matched by the identity of its script constant and
+//!   answered with canned text, so a script that is broken or whose output drifts from its parser
+//!   passes.
+//! - The boot plan is read back by a second decoder in this file, never executed by a shell.
+//! - No TLS connection is terminated and no credential is injected; `decrypts` and `stand_ins`
+//!   read the host's registry.
+//! - A sandbox is `Running` the moment `create` or `start` returns; `Starting`, `Draining` and
+//!   `Paused` exist only where a test sets them.
+//! - Dropping the owning handle stops the fake VM, a killed process does not; a kill is a panic
+//!   in one host task and a restart is a second `Host` in the same process, so a static survives
+//!   it unseen.
+//! - Image pulls are instant, trim reports 4,096 bytes, and the terminal's `whoami` and
+//!   `hostname` are the fake shell's.
+//! - `Rig::start_with` writes `settings/global.json` with mise off before every start.
 #![expect(
     clippy::assert_is_empty,
     clippy::indexing_slicing,
@@ -798,7 +815,7 @@ impl Guest {
     }
 
     /// Holds the next command of one of `kinds` (see [`Guest::answer`]) until the test kills the
-    /// host there (or 20 s pass, and it goes on).
+    /// host there or lets it go (or 20 s pass, and the held command panics).
     fn hold_next(&self, kinds: &'static [&'static str]) -> Held {
         let (reached_tx, reached) = std::sync::mpsc::channel();
         let (died, died_rx) = std::sync::mpsc::channel();
@@ -831,6 +848,11 @@ impl Guest {
         // flake-ok: a fake guest command that blocks until the test gives its word, not a test
         // waiting for a condition; the 20 s cap is below nextest's kill.
         let died = tokio::task::block_in_place(|| held.died.recv_timeout(Duration::from_secs(20)));
+        assert_ne!(
+            died,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a held command was neither released nor killed within 20 s"
+        );
         if died.is_ok() {
             // Unwinds this host task only; the test's own task goes on.
             std::panic::resume_unwind(Box::new("the host process died at this guest command"));
@@ -1405,7 +1427,11 @@ async fn create_as(api: &Api, events: &mut support::Events, name: &str, id: &str
     let reply = api.post("/api/workspaces", &new_workspace(name)).await;
     assert_eq!(reply.status, 202, "{}", reply.body);
     assert_eq!(reply.json()["id"], id, "{}", reply.body);
-    events.until(ended(id), Duration::from_secs(20)).await;
+    let end = events.until(ended(id), Duration::from_secs(20)).await;
+    assert_eq!(
+        end["step"], "done",
+        "the create of {id} did not finish: {end}"
+    );
 }
 
 /// Turns the file at `path` into a non-empty folder: replacing it then fails on every OS.
@@ -1449,14 +1475,19 @@ async fn checkouts_of(api: &Api, name: &str) -> serde_json::Value {
     reply.json()
 }
 
-/// Holds the calling guest command until the test sends or 20 seconds pass, without keeping the
+/// Holds the calling guest command until the test sends or lets go, and panics after 20 seconds, without keeping the
 /// runtime's thread from running the rest of the test.
 // flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
 // condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
 // here instead of hanging.
 fn wait_for(hold: &std::sync::mpsc::Receiver<()>) {
     tokio::task::block_in_place(|| {
-        let _ = hold.recv_timeout(Duration::from_secs(20));
+        let word = hold.recv_timeout(Duration::from_secs(20));
+        assert_ne!(
+            word,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a held command was not released within 20 s"
+        );
     });
 }
 
@@ -1607,11 +1638,14 @@ async fn browser_origin(rig: &Rig, api: &Api, workspace: &str) -> String {
 
 /// Stops `workspace` and waits for it to end.
 async fn stop_and_wait(api: &Api, events: &mut support::Events, workspace: &'static str) {
-    api.post(&format!("/api/workspaces/{workspace}/stop"), "")
+    let reply = api
+        .post(&format!("/api/workspaces/{workspace}/stop"), "")
         .await;
-    events
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
         .until(ended(workspace), Duration::from_secs(20))
         .await;
+    assert_eq!(end["step"], "done", "the stop of {workspace} failed: {end}");
 }
 
 /// Deletes the stopped, clean `workspace` and waits for it to end.
@@ -2133,10 +2167,12 @@ async fn wait_for_problem(host: &Host<FakeRuntime>, key: &str) -> puddle_types::
 
 #[cfg(feature = "mise")]
 async fn restart(api: &Api, events: &mut support::Events, id: &'static str) {
-    api.post(&format!("/api/workspaces/{id}/stop"), "").await;
-    events.until(ended(id), Duration::from_secs(20)).await;
-    api.post(&format!("/api/workspaces/{id}/start"), "").await;
-    events.until(ended(id), Duration::from_secs(20)).await;
+    for verb in ["stop", "start"] {
+        let reply = api.post(&format!("/api/workspaces/{id}/{verb}"), "").await;
+        assert_eq!(reply.status, 202, "{verb} {id}: {}", reply.body);
+        let end = events.until(ended(id), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "the {verb} of {id} failed: {end}");
+    }
 }
 
 // ---- mise after a start -----------------------------------------------------------------------

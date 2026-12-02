@@ -76,8 +76,6 @@ const MAX_REFUSED_WAIT: Duration = Duration::from_hours(1);
 /// pass before the user is told.
 const TRIES_BEFORE_REPORT: u32 = 5;
 
-/// How long a server is given to accept its first connection before it counts as not started.
-const STARTUP: Duration = Duration::from_secs(120);
 /// How long a server gets to end after `TERM` before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 
@@ -609,19 +607,17 @@ async fn serve_forever(config: &EditorConfig, fetch: &impl Fetch, control: &Arc<
 }
 
 /// Waits for the server on `port` to accept a connection (it is then a build worth keeping) and
-/// records that. Gives up after [`STARTUP`].
+/// records that. Has no time limit: a slow build that listens late must still be confirmed, or a
+/// later exit of it would roll back to the previous build and reject this one for good. The
+/// caller aborts it when the server exits.
 async fn confirm_when_listening(control: Arc<Control>, port: u16, commit: String) {
-    let deadline = Instant::now() + STARTUP;
-    while Instant::now() < deadline {
-        if port_taken(port).await {
-            let _work = control.work.lock().await;
-            let _pointers = control.pointers_lock();
-            if let Err(err) = microsoft::confirm(&control.builds, &commit) {
-                tracing::warn!(%err, "could not record that the editor server build started");
-            }
-            return;
-        }
+    while !port_taken(port).await {
         tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let _work = control.work.lock().await;
+    let _pointers = control.pointers_lock();
+    if let Err(err) = microsoft::confirm(&control.builds, &commit) {
+        tracing::warn!(%err, "could not record that the editor server build started");
     }
 }
 

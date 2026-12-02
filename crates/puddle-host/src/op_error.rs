@@ -142,13 +142,4 @@ pub(crate) enum OpError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::MissingPart;
-
-    #[test]
-    fn the_missing_part_is_named_from_the_parts_the_entry_has() {
-        assert_eq!(MissingPart::of(false, true), MissingPart::Ssh);
-        assert_eq!(MissingPart::of(true, false), MissingPart::Guest);
-        assert_eq!(MissingPart::of(false, false), MissingPart::Both);
-    }
-}
+mod tests;

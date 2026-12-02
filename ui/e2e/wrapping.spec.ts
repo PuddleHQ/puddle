@@ -3,9 +3,14 @@
 // width, at phone width and at the largest text size; and the main sidebar stays in the window
 // while the page scrolls. The checks read text boxes, not pixels: each word's client rects must
 // share one line, and a button's or header's text must sit on one line.
-import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { contentShown, routesFor, staysEmpty } from "./support";
+import {
+  contentShown,
+  routesFor,
+  scenarioFor,
+  staysEmpty,
+  wraps,
+} from "./support";
 
 const ROUTES = routesFor("wrapping");
 
@@ -24,71 +29,6 @@ const SIZES = [
   },
 ] as const;
 
-/** Words split over two lines, and buttons or column headers whose text takes more than one. */
-async function wraps(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const found: string[] = [];
-    const lines = (range: Range) =>
-      new Set(
-        Array.from(range.getClientRects())
-          .filter((r) => r.width > 0)
-          .map((r) => Math.round(r.top / 4)),
-      ).size;
-    const visible = (el: Element) => {
-      const box = el.getBoundingClientRect();
-      return box.width > 0 && box.height > 0;
-    };
-    const walker = document.createTreeWalker(
-      document.body,
-      NodeFilter.SHOW_TEXT,
-    );
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      if (
-        !parent ||
-        !visible(parent) ||
-        parent.closest("script,style,pre,code")
-      )
-        continue;
-      const text = node.textContent ?? "";
-      // A hyphen is a legal place to break a line, so "sign-in" is the words "sign-" and "in".
-      for (const word of text.matchAll(/[^\s-]+-?|-+/g)) {
-        const range = document.createRange();
-        range.setStart(node, word.index);
-        range.setEnd(node, word.index + word[0].length);
-        if (lines(range) > 1)
-          found.push(
-            `word "${word[0]}" breaks in <${parent.tagName.toLowerCase()}>`,
-          );
-      }
-    }
-    const single = "button,[role=button],.btn,th";
-    for (const el of document.body.querySelectorAll(single)) {
-      if (!visible(el)) continue;
-      // Only the label's own text counts: an icon sits at its own height, and screen-reader-only
-      // text is positioned out of the line.
-      const tops = new Set<number>();
-      const own = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let node = own.nextNode(); node; node = own.nextNode()) {
-        if (
-          !node.textContent?.trim() ||
-          node.parentElement?.closest(".visually-hidden")
-        )
-          continue;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        for (const r of range.getClientRects())
-          if (r.width > 0) tops.add(Math.round((r.top + r.height / 2) / 4));
-      }
-      if (tops.size > 1)
-        found.push(
-          `<${el.tagName.toLowerCase()}> "${(el.textContent ?? "").trim().slice(0, 40)}" takes several lines`,
-        );
-    }
-    return found.slice(0, 10);
-  });
-}
-
 for (const size of SIZES) {
   test.describe(`at ${size.name}`, () => {
     test.use({ viewport: { width: size.width, height: 900 } });
@@ -98,6 +38,7 @@ for (const size of SIZES) {
         page,
         backend,
       }) => {
+        await backend.control.reset(scenarioFor(route));
         await backend.installClock(page);
         await backend.signIn(page);
         await page.goto(route);

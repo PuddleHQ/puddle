@@ -20,6 +20,8 @@ export class ProblemNotices {
    * withdrawn, and one that comes back or says something new is raised afresh.
    */
   #raised = new Map<string, string>();
+  /** Counts reads as they start; only the latest read's answer is applied. */
+  #reads = 0;
 
   constructor(notifier: Notifier, api: Pick<ApiClient, "GET"> = defaultApi) {
     this.#notifier = notifier;
@@ -41,6 +43,7 @@ export class ProblemNotices {
 
   /** Makes the notices match the host's list; never throws. A failed read leaves them as they are. */
   async refresh(): Promise<void> {
+    const read = ++this.#reads;
     let problems: Problem[];
     try {
       const { data } = await this.#api.GET("/api/problems");
@@ -49,6 +52,8 @@ export class ProblemNotices {
     } catch {
       return;
     }
+    // A newer read started while this one waited: its answer is the later truth.
+    if (read !== this.#reads) return;
     const now = new Map<string, string>();
     for (const problem of problems) {
       const said = JSON.stringify([

@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { absoluteTime } from "#lib/format/relative-time.ts";
   import {
     EXPIRY_OPTIONS,
     PRECEDENCES,
     PRECEDENCE_FIELD_SHOWN,
     expiryFrom,
-    patternLabel,
     workspaceNameError,
     type Rule,
   } from "#lib/rules/model.ts";
@@ -162,6 +162,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title={editing ? "Edit rule" : "Add a rule"}
   description={editing
     ? "Change what this rule decides. The change applies to the next request and closes any waiting request the rule now decides."
@@ -304,6 +305,7 @@
       <button
         type="button"
         class="btn"
+        disabled={busy}
         onclick={() => {
           open = false;
           reset();

@@ -98,6 +98,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title="Add a method and path rule"
   description="The rule refuses the methods and paths you name on one host. Nothing else changes: it never allows anything."
 >
@@ -216,6 +217,7 @@
       <button
         type="button"
         class="btn"
+        disabled={busy}
         onclick={() => {
           open = false;
           reset();

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it } from "vitest";
 import type { components } from "#lib/api/schema.d.ts";
+import { INTERCEPTION_NOTICE_KEY } from "#lib/notify/interception.ts";
+import { notices } from "#lib/notify/notices.svelte.ts";
 import {
   GlobalInterception,
   GlobalNeverDecrypt,
+  takeRecommendedMode,
   WorkspaceInterception,
 } from "./interception.svelte.ts";
 
@@ -293,5 +296,129 @@ describe("GlobalInterception saves", () => {
     releases[0]!(view("all", true));
     await first;
     expect(g.learn).toBe(false);
+  });
+});
+
+const settings = (over: Record<string, unknown> = {}) => ({
+  mode: "known_only",
+  chosen: false,
+  learn_from_rejections: true,
+  curated: ["a.example"],
+  notice_seen: false,
+  ...over,
+});
+const ok = (data: unknown) => ({ data, response: { status: 200 } });
+
+describe("GlobalInterception reads", () => {
+  it("shows what the API answers", async () => {
+    const g = new GlobalInterception({
+      GET: async () =>
+        ok(
+          settings({ mode: "all", chosen: true, learn_from_rejections: false }),
+        ),
+    } as never);
+    expect(g.status).toBe("loading");
+    await g.load();
+    expect(g.status).toBe("ready");
+    expect(g.mode).toBe("all");
+    expect(g.chosen).toBe(true);
+    expect(g.learn).toBe(false);
+    expect(g.curated).toEqual(["a.example"]);
+    expect(g.reason).toBeNull();
+  });
+
+  it("fails with the API's words when the read is refused, and says the service is down when it throws", async () => {
+    const refused = new GlobalInterception({
+      GET: async () => ({
+        error: { message: "only the owner may do that" },
+        response: { status: 403 },
+      }),
+    } as never);
+    await refused.load();
+    expect(refused.status).toBe("failed");
+    expect(refused.reason).toBe("Only the owner may do that.");
+
+    const down = new GlobalInterception({
+      GET: async () => {
+        throw new TypeError("fetch failed");
+      },
+    } as never);
+    await down.load();
+    expect(down.status).toBe("failed");
+    expect(down.reason).toBe("Puddle's service isn't answering.");
+  });
+
+  it("does not show the answer of a refused save", async () => {
+    const g = new GlobalInterception({
+      GET: async () => ok(settings()),
+      PUT: async () => ({
+        error: { message: "no" },
+        response: { status: 400 },
+      }),
+    } as never);
+    await g.load();
+    expect(await g.setMode("all")).toEqual({ ok: false, message: "No." });
+    expect(g.mode).toBe("known_only");
+  });
+
+  it("says the service is down when a save does not arrive", async () => {
+    const g = new GlobalInterception({
+      GET: async () => ok(settings()),
+      PUT: async () => {
+        throw new TypeError("fetch failed");
+      },
+    } as never);
+    expect(await g.setLearning(false)).toEqual({
+      ok: false,
+      message: "Puddle's service isn't answering.",
+    });
+  });
+
+  it("settles the one-time notice when a save answers chosen, and leaves it when neither flag is set", async () => {
+    notices.add({ key: INTERCEPTION_NOTICE_KEY, tone: "info", title: "New" });
+    let answer = settings();
+    const g = new GlobalInterception({
+      GET: async () => ok(settings()),
+      PUT: async () => ok(answer),
+    } as never);
+    await g.setLearning(false);
+    expect(notices.items.map((n) => n.key)).toEqual([INTERCEPTION_NOTICE_KEY]);
+    answer = settings({ chosen: true });
+    await g.setMode("all");
+    expect(notices.items).toEqual([]);
+  });
+});
+
+describe("takeRecommendedMode", () => {
+  const stub = (answer: unknown) => {
+    const puts: unknown[] = [];
+    return {
+      puts,
+      api: {
+        GET: async () => answer,
+        PUT: async (_p: string, init: { body: unknown }) => {
+          puts.push(init.body);
+          return ok(settings({ chosen: true }));
+        },
+      } as never,
+    };
+  };
+
+  it("saves the recommended mode on an install that has not chosen", async () => {
+    const { puts, api } = stub(ok(settings()));
+    await takeRecommendedMode(api);
+    expect(puts).toEqual([{ mode: "all_except_curated" }]);
+  });
+
+  it("leaves a chosen install alone", async () => {
+    const { puts, api } = stub(ok(settings({ chosen: true, mode: "all" })));
+    await takeRecommendedMode(api);
+    expect(puts).toEqual([]);
+  });
+
+  it("saves nothing when the read failed", async () => {
+    const { puts, api } = stub({ error: {}, response: { status: 500 } });
+    await takeRecommendedMode(api);
+    expect(puts).toEqual([]);
   });
 });

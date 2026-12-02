@@ -5,6 +5,7 @@ import type { components } from "#lib/api/schema.d.ts";
 import type { DeleteCheck, Workspace } from "#lib/workspaces/model.ts";
 import type { Checkout, CheckoutListing } from "#lib/workspaces/checkouts.ts";
 import { actionsFor, withActions } from "./workspace-actions.ts";
+import { copy } from "./copy.ts";
 
 type Layer = components["schemas"]["SettingsLayer"];
 
@@ -262,7 +263,7 @@ export class FakeWorkspaces {
     // A workspace an operation answers with carries what its new state admits.
     if (isWorkspace(data)) data = withActions(data);
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : {
           error: {
             error:

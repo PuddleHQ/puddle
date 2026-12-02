@@ -47,6 +47,10 @@
   <AlertDialog.Portal>
     <AlertDialog.Overlay class="confirm-overlay" />
     <AlertDialog.Content
+      onEscapeKeydown={(event) => {
+        // The request is out: closing now would hide a failure nobody sees.
+        if (working) event.preventDefault();
+      }}
       class="confirm-content delete-dialog"
       onOpenAutoFocus={(event) => {
         // The safe choice first: Enter right after opening cancels.
@@ -143,7 +147,11 @@
       </label>
 
       <div class="confirm-actions">
-        <AlertDialog.Cancel class="btn" bind:ref={cancelButton}>
+        <AlertDialog.Cancel
+          class="btn"
+          disabled={working}
+          bind:ref={cancelButton}
+        >
           Cancel
         </AlertDialog.Cancel>
         <button

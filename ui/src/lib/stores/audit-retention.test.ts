@@ -148,3 +148,21 @@ describe("a failed save while a read is out", () => {
     expect(store.size).toEqual(size);
   });
 });
+
+describe("a save while a read is out", () => {
+  it("keeps the saved numbers over a read begun before the save that answers after it", async () => {
+    let answerGet!: (v: unknown) => void;
+    const store = new AuditRetentionStore({
+      GET: () => new Promise((r) => (answerGet = r)),
+      PUT: async () => ({
+        data: { retention_days: 7 },
+        response: { status: 200 },
+      }),
+    } as never);
+    const reading = store.load();
+    expect(await store.save(7)).toEqual({ ok: true });
+    answerGet({ data: { retention_days: 90 }, response: { status: 200 } });
+    await reading;
+    expect(store.size).toEqual({ retention_days: 7 });
+  });
+});

@@ -38,6 +38,21 @@ export async function pendingCount(
   return ((await response.json()) as { requests: unknown[] }).requests.length;
 }
 
+/** How many requests wait for one workspace, as the API says: the count the page must come to. */
+export async function pendingFor(
+  request: APIRequestContext,
+  backend: Backend,
+  workspace: string,
+): Promise<number> {
+  const response = await request.get("/api/pending", {
+    headers: auth(backend),
+  });
+  const { requests } = (await response.json()) as {
+    requests: { workspace?: string }[];
+  };
+  return requests.filter((r) => r.workspace === workspace).length;
+}
+
 /** Every test starts from the `lived-in` scenario on its worker's own backend. */
 export function installReset() {
   test.beforeEach(async ({ backend }) => {

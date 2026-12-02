@@ -608,6 +608,20 @@ describe("switching a rule", () => {
     await waitFor(() => expect(toggle).toBeChecked());
     expect(toasts.items.at(-1)?.message).toBe("registry.npmjs.org is on.");
   });
+  it("disables the switch while its call is out", async () => {
+    seed();
+    await loaded();
+    const toggle = screen.getByRole("switch", {
+      name: "Rule on: allow registry.npmjs.org for every workspace",
+    });
+    let release!: () => void;
+    api.hold = new Promise((resolve) => (release = resolve));
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeDisabled());
+    release();
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(api.calls.filter((c) => c.startsWith("PUT"))).toHaveLength(1);
+  });
   it("says why when Puddle refuses, and leaves the switch as it was", async () => {
     seed();
     await loaded();

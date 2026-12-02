@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import Plus from "@lucide/svelte/icons/plus";
   import { settleFocus } from "#lib/focus.ts";
   import {
@@ -53,6 +54,9 @@
   let addDialog = $state<{ clear: () => void }>();
   let draft = $state<NewRequestRule | null>(null);
   let confirmGlobalOpen = $state(false);
+  let globalWorking = $state(false);
+  // Rules whose switch call is out: the switch waits for the answer.
+  const switching = new SvelteSet<number>();
   let deleting = $state<RequestRule | null>(null);
   let deleteOpen = $state(false);
 
@@ -91,8 +95,11 @@
   }
 
   async function confirmGlobal(rule: NewRequestRule) {
-    draft = null;
+    globalWorking = true;
     const refusal = await finishAdd(rule);
+    globalWorking = false;
+    draft = null;
+    confirmGlobalOpen = false;
     if (refusal) {
       addError = refusal;
       addOpen = true;
@@ -105,7 +112,9 @@
   }
 
   async function switchRule(rule: RequestRule, enabled: boolean) {
+    switching.add(rule.id);
     const result = await store.setEnabled(rule.id, enabled);
+    switching.delete(rule.id);
     toasts.push(
       result.ok
         ? `${requestRuleName(rule)} is ${enabled ? "on" : "off"}.`
@@ -194,6 +203,7 @@
       rules={shown}
       {now}
       {selected}
+      pending={switching}
       onEnabled={editable
         ? (rule, enabled) => void switchRule(rule, enabled)
         : undefined}
@@ -243,6 +253,8 @@
     detail="This covers every workspace you have now and any you create later, and Puddle decrypts the host for all of them. You can delete the rule here."
     confirmLabel="Refuse in every workspace"
     tone="deny"
+    holdOpen
+    working={globalWorking}
     onConfirm={() => {
       if (draft) void confirmGlobal(draft);
     }}

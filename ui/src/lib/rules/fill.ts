@@ -34,7 +34,7 @@ export function solid(hex: string): Fill {
 
 /** The one colour a dot or a chip is drawn from (a gradient would give its first stop). */
 export function primaryColour(fill: Fill): string {
-  return fill.color;
+  return isHexColour(fill.color) ? fill.color : SWATCHES[0]!;
 }
 
 /**

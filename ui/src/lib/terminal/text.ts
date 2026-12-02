@@ -3,25 +3,30 @@
 // when a terminal is over.
 import type { Ended } from "./wire.ts";
 
-// Control characters, bidi controls and zero-width characters: they can reorder or hide text.
+// Bidi controls, zero-width characters, soft hyphen, line and paragraph separators and filler
+// characters: they can reorder, hide or blank text. Format (Cf, which holds the tag characters),
+// Zl, Zp and control characters are matched by property in `hidden`.
 const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
   [0x061c, 0x061c],
   [0x200b, 0x200f],
   [0x202a, 0x202e],
   [0x2060, 0x2064],
   [0x2066, 0x2069],
+  [0x180e, 0x180e],
+  [0x3164, 0x3164],
   [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
 ];
 
 function hidden(char: string): boolean {
   const code = char.codePointAt(0) ?? 0;
   return (
-    /\p{Cc}/u.test(char) ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(char) ||
     HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to)
   );
 }
 
-/** `text` without control, bidi and zero-width characters. */
+/** `text` without control, bidi, zero-width, separator, filler and tag characters. */
 export function cleanText(text: string): string {
   return Array.from(text)
     .filter((char) => !hidden(char))

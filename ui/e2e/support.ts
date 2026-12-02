@@ -51,7 +51,16 @@ export async function cpuLimits(
   const r = await request.get("/api/settings", {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return ((await r.json()) as { effective_limits: never }).effective_limits;
+  expect(r.ok()).toBe(true);
+  return (
+    (await r.json()) as {
+      effective_limits: {
+        max_cpus: number;
+        host_cpus: number;
+        default_cpus: number;
+      };
+    }
+  ).effective_limits;
 }
 
 export async function signIn(page: Page): Promise<void> {
@@ -239,6 +248,74 @@ export async function axeViolations(page: Page) {
 }
 
 /**
+ * Words split over two lines, and buttons or column headers whose text takes more than one, in the
+ * first element `within` (a CSS selector) matches: the whole page by default, a dialog or menu to
+ * leave the page behind it out.
+ */
+export async function wraps(page: Page, within = "body"): Promise<string[]> {
+  return page.evaluate((within) => {
+    const scope = document.querySelector(within);
+    if (!scope) return [`nothing matches ${within}`];
+    const found: string[] = [];
+    const lines = (range: Range) =>
+      new Set(
+        Array.from(range.getClientRects())
+          .filter((r) => r.width > 0)
+          .map((r) => Math.round(r.top / 4)),
+      ).size;
+    const visible = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (
+        !parent ||
+        !visible(parent) ||
+        parent.closest("script,style,pre,code")
+      )
+        continue;
+      const text = node.textContent ?? "";
+      // A hyphen is a legal place to break a line, so "sign-in" is the words "sign-" and "in".
+      for (const word of text.matchAll(/[^\s-]+-?|-+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        if (lines(range) > 1)
+          found.push(
+            `word "${word[0]}" breaks in <${parent.tagName.toLowerCase()}>`,
+          );
+      }
+    }
+    const single = "button,[role=button],.btn,th,nav a,[role=columnheader]";
+    for (const el of scope.querySelectorAll(single)) {
+      if (!visible(el)) continue;
+      // Only the label's own text counts: an icon sits at its own height, and screen-reader-only
+      // text is positioned out of the line.
+      const tops = new Set<number>();
+      const own = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = own.nextNode(); node; node = own.nextNode()) {
+        if (
+          !node.textContent?.trim() ||
+          node.parentElement?.closest(".visually-hidden")
+        )
+          continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects())
+          if (r.width > 0) tops.add(Math.round((r.top + r.height / 2) / 4));
+      }
+      if (tops.size > 1)
+        found.push(
+          `<${el.tagName.toLowerCase()}> "${(el.textContent ?? "").trim().slice(0, 40)}" takes several lines`,
+        );
+    }
+    return found.slice(0, 10);
+  }, within);
+}
+
+/**
  * Waits, with positive signals, for the page to stop changing on its own: fonts loaded and every
  * finite animation or transition finished (a looping one never ends, so it is left alone). Call it
  * after the wait for the thing under test, before a read of what must be absent.
@@ -318,14 +395,15 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
     ) {
       return rest.continue();
     }
-    // A request the page abandoned (it navigated away) has nothing left to answer.
+    // A failed fetch or parse lets the request through unchanged, so the page never hangs on it;
+    // a request the page abandoned (it navigated away) has nothing left to answer.
     await (async () => {
       const response = await rest.fetch();
       const type = response.headers()["content-type"] ?? "";
       if (!type.includes("json")) return rest.fulfill({ response });
       const body: unknown = await response.json();
       return rest.fulfill({ response, json: lengthened(body) });
-    })().catch(() => undefined);
+    })().catch(() => rest.continue().catch(() => undefined));
   });
 }
 
@@ -334,9 +412,17 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
  * content its entry in `PAGES` names. `h1` shows before either, so a gate that reads boxes after
  * the heading alone reads the loading text of a page that fetches.
  */
+/** The fixture scenario that has the data the page at `path` shows. */
+export function scenarioFor(path: string): string {
+  return pageAt(path).scenario ?? "lived-in";
+}
+
 export async function contentShown(page: Page, path: string): Promise<void> {
   const main = page.locator("#main");
-  await expect(main.getByText(/^Loading/)).toHaveCount(0);
+  // Only what shows: a closed `<details>` on this-computer keeps a "Loading" line that is not on screen.
+  await expect(main.getByText(/^Loading/).locator("visible=true")).toHaveCount(
+    0,
+  );
   const content = pageAt(path).content?.(main);
   if (content) await expect(content.first()).toBeVisible();
 }

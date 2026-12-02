@@ -239,7 +239,13 @@ fn word(m: &[u8], at: usize) -> usize {
     usize::from(u16::from_be_bytes([m[at], m[at + 1]]))
 }
 
-fn parse(m: &[u8]) -> Reply {
+fn parse(m: &[u8], id: u16) -> Reply {
+    assert_eq!(
+        word(m, 0),
+        usize::from(id),
+        "the reply carries another query's id"
+    );
+    assert_ne!(word(m, 2) & 0x8000, 0, "the datagram is not a response");
     let mut at = 12;
     while m[at] != 0 {
         at += 1 + usize::from(m[at]);
@@ -272,7 +278,7 @@ async fn dns(server: SocketAddr, name: &str, qtype: u16) -> Reply {
         if let Ok(Ok((n, _))) =
             tokio::time::timeout(Duration::from_secs(2), socket.recv_from(&mut buf)).await
         {
-            return parse(&buf[..n]);
+            return parse(&buf[..n], 7);
         }
         assert!(attempt < 4, "no answer for {name}");
     }
@@ -317,6 +323,21 @@ async fn a_wildcard_rule_allows_the_names_below_it() {
     let reply = dns(udp, "wild.example.org", TYPE_A).await;
     assert_eq!((reply.rcode, reply.answers), (0, 1));
     assert_eq!(rig.counted.resolver.lookups(), 1);
+    // The pattern is a suffix on a label boundary: neither of these is below `example.org`.
+    for name in ["example.org.evil.test", "evilexample.org"] {
+        let reply = dns(udp, name, TYPE_A).await;
+        assert_eq!((reply.rcode, reply.answers), (0, 1), "{name}");
+        let table = rig.agent.stand_ins().unwrap();
+        assert!(
+            table.name_for(ip_of(&reply)).as_deref() == Some(name),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        rig.counted.resolver.lookups(),
+        1,
+        "a denied name caused a host lookup"
+    );
 }
 
 #[tokio::test]
@@ -387,15 +408,31 @@ async fn a_hundred_thousand_random_denied_names_cause_no_host_lookup_and_no_rows
                     i.wrapping_mul(2_654_435_761)
                 );
                 let qtype = [TYPE_A, TYPE_AAAA, TYPE_TXT][usize::try_from(i % 3).unwrap()];
-                loop {
-                    socket.send_to(&query(1, &name, qtype), udp).await.unwrap();
-                    if let Ok(Ok(_)) =
+                let id = u16::try_from(i & 0xFFFF).unwrap();
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+                let reply = loop {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "no answer for {name} within 30 s"
+                    );
+                    socket.send_to(&query(id, &name, qtype), udp).await.unwrap();
+                    if let Ok(Ok((n, _))) =
                         tokio::time::timeout(Duration::from_millis(500), socket.recv_from(&mut buf))
                             .await
                     {
-                        break;
+                        // A late duplicate of the previous name's retry is not this answer.
+                        if word(&buf, 0) == usize::from(id) {
+                            break parse(&buf[..n], id);
+                        }
                     }
-                }
+                };
+                // A answers with a stand-in; AAAA and TXT with an empty NOERROR.
+                let expected = u16::from(qtype == TYPE_A);
+                assert_eq!(
+                    (reply.rcode, reply.answers),
+                    (0, expected),
+                    "{name} type {qtype}"
+                );
                 answered.fetch_add(1, Ordering::SeqCst);
             }
         }));
@@ -440,7 +477,7 @@ async fn srv_and_txt_are_forwarded_for_an_allowed_name_with_a_stand_in_for_each_
     stream.read_exact(&mut len).await.unwrap();
     let mut answer = vec![0u8; usize::from(u16::from_be_bytes(len))];
     stream.read_exact(&mut answer).await.unwrap();
-    assert_eq!(parse(&answer).answers, 1);
+    assert_eq!(parse(&answer, 3).answers, 1);
     // The service name is decided as the cluster's name: an unallowed one gets no records.
     let none = dns(udp, "_mongodb._tcp.other.example.net", TYPE_SRV).await;
     assert_eq!((none.rcode, none.answers), (0, 0));
@@ -664,7 +701,13 @@ async fn a_guest_that_speaks_to_the_route_directly_gets_the_same_answers_and_no_
         // The host stops reading after the bad line.
         let _ = tokio::time::timeout(Duration::from_secs(10), stream.write_all(&bytes)).await;
         let mut back = Vec::new();
-        let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        // A reset counts as ended; only a stream the host holds open runs out the timeout.
+        let ended =
+            tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        assert!(
+            ended.is_ok(),
+            "the host must end a stream that sent garbage"
+        );
         assert_eq!(back, Vec::<u8>::new());
     }
     assert!(ask("api.example.com", RecordType::A).await.is_ok());
@@ -732,7 +775,7 @@ async fn a_burst_of_five_hundred_distinct_names_all_resolve_for_a_client_with_gl
                 if let Ok(Ok((n, _))) =
                     tokio::time::timeout(Duration::from_secs(5), socket.recv_from(&mut buf)).await
                 {
-                    return Some(parse(&buf[..n]));
+                    return Some(parse(&buf[..n], 1));
                 }
             }
             None

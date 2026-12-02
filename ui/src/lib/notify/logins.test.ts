@@ -167,6 +167,17 @@ describe("forgetting a kept login from its notice", () => {
     expect(center.items).toEqual([]);
   });
 
+  it("ends the other kept-login notice for the same service too", async () => {
+    const { login } = forgetting(() =>
+      Promise.resolve({ response: { status: 204 } }),
+    );
+    login.handle(problem("capture_off"));
+    login.handle(problem("unreadable"));
+    expect(center.items).toHaveLength(2);
+    await center.items[0]!.action!.run();
+    expect(center.items).toEqual([]);
+  });
+
   it("rejects with the API's own words as a sentence and keeps the notice when the store refuses", async () => {
     const { login } = forgetting(() =>
       Promise.resolve({

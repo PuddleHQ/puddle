@@ -14,6 +14,7 @@ import {
   savePatch,
   type Draft,
 } from "./draft.ts";
+import type { GlobalView } from "./model.ts";
 
 /** What a change reports: the settings' own answer. */
 type Outcome = { ok: true } | { ok: false; message: string };
@@ -35,10 +36,37 @@ export const edits = (part: Partial<Draft>): Draft => ({
   ...part,
 });
 
+/** Whether the stored settings hold every value of `change`. */
+function holds(view: GlobalView, change: Partial<Draft>): boolean {
+  const same = (shown: object | undefined, want: object | undefined) =>
+    Object.entries(want ?? {}).every(
+      ([key, value]) =>
+        ((shown as Record<string, unknown> | undefined)?.[key] ?? null) ===
+        (value ?? null),
+    );
+  return (
+    same(view.workspace_defaults, change.layer) &&
+    same(view.workspace_defaults.local_toggles, change.toggles) &&
+    same(view.vscode_server, change.server) &&
+    same(view.ui, change.ui) &&
+    same(view.tools, change.tools) &&
+    same(view.limits, change.limits)
+  );
+}
+
+const CHANGED_SINCE = {
+  ok: false as const,
+  message:
+    "That setting was changed again since, so Undo would overwrite the newer value.",
+};
+
 export class SettingsSaver {
   /** The state of each row, by the id of its control. */
   rows = $state<Record<string, RowState>>({});
   readonly #store: Pick<GlobalSettings, "view" | "save">;
+  /** The newest edit started on each row: an older edit's answer must not overwrite the row. */
+  readonly #latest: Record<string, number> = {};
+  #started = 0;
 
   constructor(store: Pick<GlobalSettings, "view" | "save"> = globalSettings) {
     this.#store = store;
@@ -54,20 +82,33 @@ export class SettingsSaver {
     options: {
       undo?: (() => Promise<Outcome>) | null;
       note?: string | null;
+      /** Whether the change is still what the setting holds; Undo is offered only while it is. */
+      current?: () => boolean;
     } = {},
   ): Promise<boolean> {
+    const mine = ++this.#started;
+    this.#latest[id] = mine;
     this.rows[id] = { kind: "saving" };
     const result = await run();
+    if (this.#latest[id] !== mine) return result.ok;
     if (!result.ok) {
       this.rows[id] = { kind: "failed", message: result.message };
       return false;
     }
-    const back = options.undo ?? null;
+    const stale = options.current && !options.current();
+    const back = stale ? null : (options.undo ?? null);
     this.rows[id] = {
       kind: "saved",
       note: options.note ?? null,
       undo: back
         ? async () => {
+            if (options.current && !options.current()) {
+              this.rows[id] = {
+                kind: "failed",
+                message: CHANGED_SINCE.message,
+              };
+              return CHANGED_SINCE;
+            }
             const undone = await back();
             this.rows[id] = undone.ok
               ? { kind: "saved", note: "Undone.", undo: null }
@@ -100,6 +141,10 @@ export class SettingsSaver {
     const sent = edits(change);
     return this.track(id, () => send(change), {
       undo: undo ? () => send(undo) : null,
+      current: () => {
+        const view = this.#store.view;
+        return view ? holds(view, change) : false;
+      },
       note: restartNames(sent).length > 0 ? RESTART_NOTE : null,
     });
   }
@@ -125,6 +170,7 @@ export async function tracked(
   options: {
     undo?: (() => Promise<Outcome>) | null;
     note?: string | null;
+    current?: () => boolean;
   } = {},
 ): Promise<boolean> {
   if (saver) return saver.track(id, run, options);

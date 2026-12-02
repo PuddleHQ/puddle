@@ -190,6 +190,7 @@ fn command(
     account: Option<&Account>,
 ) -> Command {
     let mut command = Command::new(&launch.program);
+    puddle_fd_limit::start_children_at_original_limit(command.as_std_mut());
     command
         .args(&launch.args)
         .stdin(Stdio::null())

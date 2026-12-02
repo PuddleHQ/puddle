@@ -18,14 +18,16 @@
 //! This binary is its own `ProxyCommand`, as `vm_desktop_attach` is, and runs on Windows only: Linux
 //! has no desktop VS Code in the VM tier. It is not in any partition (`ci/vm-filter.sh`); one job of
 //! `vm-windows.yml` runs it on the nightly and on a dispatch.
-#![expect(
-    clippy::print_stdout,
-    reason = "a plain test program for a VM: a failed step fails the run; nothing else prints"
+#![cfg_attr(
+    windows,
+    expect(
+        clippy::print_stdout,
+        reason = "a plain test program for a VM: a failed step fails the run; nothing else prints"
+    )
 )]
 
 #[cfg(windows)]
 use puddle_host_test_support::support;
-#[cfg(windows)]
 use puddle_host_test_support::vm_support;
 
 use std::process::ExitCode;
@@ -42,27 +44,7 @@ const CASES: &[Case] = &[(
 const CASES: &[Case] = &[];
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(windows)]
-    if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return vm_support::ssh_bridge(args.get(1).map(String::as_str));
-    }
-    if args.iter().any(|a| a == "--list") {
-        if !args.iter().any(|a| a == "--ignored") {
-            for (name, _) in CASES {
-                println!("{name}: test");
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
-    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    for (name, body) in CASES {
-        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str())) {
-            body();
-            println!("test {name} ... ok");
-        }
-    }
-    ExitCode::SUCCESS
+    vm_support::run_cases(CASES)
 }
 
 #[cfg(windows)]

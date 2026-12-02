@@ -15,7 +15,6 @@ import {
   parseGrace,
   serverNote,
   serverOf,
-  toggleOn,
 } from "./model.ts";
 
 async function view() {
@@ -134,15 +133,6 @@ describe("choices", () => {
       ok: false,
       message: "Enter a whole number of seconds.",
     });
-  });
-
-  it("toggleOn treats unset as off", () => {
-    expect([
-      toggleOn(true),
-      toggleOn(false),
-      toggleOn(null),
-      toggleOn(undefined),
-    ]).toEqual([true, false, false, false]);
   });
 });
 

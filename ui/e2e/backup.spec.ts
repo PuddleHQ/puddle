@@ -68,5 +68,5 @@ test("the backup card has no accessibility violations, with a result showing", a
   await page.getByTestId("back-up-now").click();
   await download;
   await expect(page.getByTestId("backup-done")).toBeVisible();
-  await expectNoAxeViolations(page, "#s-backup");
+  await expectNoAxeViolations(page);
 });

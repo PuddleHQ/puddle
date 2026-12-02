@@ -120,6 +120,7 @@ impl SystemMise {
 
     fn command(&self, folder: &Path) -> Command {
         let mut command = Command::new(&self.binary);
+        puddle_fd_limit::start_children_at_original_limit(&mut command);
         command
             .current_dir(folder)
             // Plain lines: the host quotes the last one.

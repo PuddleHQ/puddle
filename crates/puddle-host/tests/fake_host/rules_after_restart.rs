@@ -330,3 +330,53 @@ fn without_expired(mut list: serde_json::Value) -> serde_json::Value {
         .retain(|rule| rule["pattern"] != "soon.test");
     list
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_that_may_reach_loopback_still_cannot_reach_puddles_own_listeners() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let toggles = json!({"overrides": {"local_toggles": {
+        "loopback": true, "private": null, "link_local": null,
+        "metadata": null, "special": null, "company_network": null,
+    }}});
+    let saved = api
+        .put("/api/settings/workspaces/acme", &toggles.to_string())
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    created(
+        &api,
+        "/api/rules",
+        json!({"scope": {"type": "global"}, "pattern": "127.0.0.1", "effect": "allow"}),
+    )
+    .await;
+
+    // The control: an ordinary loopback listener is allowed, so the refusals below come from
+    // Puddle's own endpoint list and not from the loopback toggle or a missing rule.
+    let ordinary = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ordinary_port = ordinary.local_addr().unwrap().port();
+    assert_eq!(
+        connect(&rig, "acme", &format!("127.0.0.1:{ordinary_port}")).await,
+        Meets::Allowed
+    );
+
+    let own: Vec<_> = host.endpoints().list();
+    for kind in [
+        EndpointKind::Api,
+        EndpointKind::PullProxy,
+        EndpointKind::BrowserFront,
+    ] {
+        let (addr, _) = own
+            .iter()
+            .find(|(_, k)| *k == kind)
+            .unwrap_or_else(|| panic!("no {kind:?} endpoint registered: {own:?}"));
+        let met = connect(&rig, "acme", &format!("127.0.0.1:{}", addr.port())).await;
+        assert!(
+            matches!(met, Meets::Blocked(_)),
+            "{kind:?} at {addr}: {met:?}"
+        );
+    }
+    host.shutdown().await;
+}

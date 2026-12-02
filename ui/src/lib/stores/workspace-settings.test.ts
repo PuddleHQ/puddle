@@ -134,11 +134,11 @@ describe("saving", () => {
     await settings.load("demo");
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
       status: 422,
-      message: "memory is too small",
+      message: "Memory is too small.",
     });
     expect(await settings.change({ memory: 1 })).toEqual({
       ok: false,
-      message: "memory is too small",
+      message: "Memory is too small.",
     });
     expect(settings.overrides?.memory).toBeNull();
   });
@@ -213,5 +213,19 @@ describe("the port switches", () => {
     expect(settings.ports.auto_forward).toBe(false);
     await settings.changeTools({ mise: false });
     expect(api.ports["demo"]).toEqual({ auto_forward: false });
+  });
+});
+
+describe("a refusal's words", () => {
+  it("read as a sentence", async () => {
+    await settings.load("demo");
+    api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
+      status: 500,
+      message: "no save",
+    });
+    expect(await settings.changeTools({ mise: false })).toEqual({
+      ok: false,
+      message: "No save.",
+    });
   });
 });

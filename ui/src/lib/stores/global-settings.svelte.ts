@@ -3,6 +3,7 @@
 // the API port changes on every launch). Every change replaces the whole settings document, so
 // saves run one after another, each built from the answer to the one before.
 import { api as defaultApi, type ApiClient } from "#lib/api/client.ts";
+import { sentence } from "#lib/format/sentence.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import {
   bodyFrom,
@@ -161,7 +162,7 @@ export class GlobalSettings {
 
 const refused = (message?: string): SaveResult => ({
   ok: false,
-  message: message ?? "Puddle couldn't save that.",
+  message: sentence(message ?? "Puddle couldn't save that."),
 });
 const unreachable = (): SaveResult => ({
   ok: false,

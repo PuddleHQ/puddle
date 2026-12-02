@@ -507,7 +507,7 @@ describe("the settings tab, logins and certificates", () => {
     });
     await fireEvent.change(memory, { target: { value: "4096" } });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "memory is too small",
+      "Memory is too small.",
     );
     await vi.waitFor(() => expect(memory.value).toBe("8192"));
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {

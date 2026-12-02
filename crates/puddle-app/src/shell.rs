@@ -795,12 +795,12 @@ pub fn run(options: &Options) -> Result<(), ShellError> {
     tauri::async_runtime::set(runtime.handle().clone());
     // Single-instance first: a second launch hands over to the running app and ends here, before
     // the error of its unlocked data folder could show.
-    let builder = tauri::Builder::default().manage(Quit::default()).plugin(
-        tauri_plugin_single_instance::init(|app, args, _cwd| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             on_second_start(app, &args);
-        }),
-    );
+        }));
     let app = with_plugins(builder)
+        .manage(Quit::default())
         .setup(move |app| {
             // Only the first start gets here (a second one ended inside the single-instance
             // plugin). A quit request with nothing running has nothing to quit: it must not start

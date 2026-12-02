@@ -101,7 +101,7 @@ async fn an_over_long_control_line_ends_the_control_stream() {
 #[tokio::test(start_paused = true)]
 async fn control_messages_over_the_rate_limit_are_dropped() {
     let mut h = start_with(HostConfig {
-        control_burst: 5,
+        control_burst: 6,
         control_per_second: 1,
         ..HostConfig::default()
     });
@@ -115,7 +115,10 @@ async fn control_messages_over_the_rate_limit_are_dropped() {
     {
         got += 1;
     }
-    assert_eq!(got, 5, "the burst, and nothing at the same instant");
+    assert_eq!(
+        got, 5,
+        "the burst less the hello, and nothing at the same instant"
+    );
     h.close().await.unwrap();
 }
 
@@ -124,7 +127,7 @@ async fn drops_still_pending_when_the_control_stream_closes_are_logged() {
     Logs::capture();
     // No refill, so nothing gets through after the burst and no later message reports the count.
     let mut h = start_with(HostConfig {
-        control_burst: 5,
+        control_burst: 6,
         control_per_second: 0,
         ..HostConfig::default()
     });

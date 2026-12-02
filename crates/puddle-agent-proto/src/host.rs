@@ -64,6 +64,9 @@ pub const UNKNOWN_PROCESS: &str = "unknown";
 
 /// Longest agent version string kept for the log and a protocol mismatch report.
 const MAX_VERSION_CHARS: usize = 64;
+/// The most characters of a guest's process name or of a parse error that reach a log line.
+const MAX_PROCESS_CHARS: usize = 64;
+const MAX_ERROR_CHARS: usize = 200;
 
 /// Limits for one session. The defaults suit a real guest; tests shorten them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -511,6 +514,16 @@ async fn serve_stream<H: StreamHandler>(mut stream: StreamHandle, shared: Arc<Sh
         }
         Ok((StreamKind::Resolve, 1)) => serve_resolve(reader, &shared).await,
         Ok((StreamKind::SshAgent, 1)) => shared.handler.ssh_agent(AgentStream(reader)).await,
+        Ok((StreamKind::Control, version)) => {
+            tracing::warn!(workspace = %shared.workspace, version, "control stream at another preamble version; the agent is newer or older than this host");
+            shared
+                .handler
+                .agent_report(AgentReport::ProtocolMismatch {
+                    agent_version: UNKNOWN_PROCESS.to_owned(),
+                    protocol: version,
+                })
+                .await;
+        }
         Ok((kind, version)) => {
             tracing::warn!(workspace = %shared.workspace, kind = kind.name(), version, "stream kind not served by this host, closed");
         }
@@ -582,9 +595,10 @@ async fn serve_control<H: StreamHandler>(
         Instant::now(),
     );
     let mut line = Vec::with_capacity(256);
-    // Set by a hello on another protocol: what such an agent sends may mean something else here,
-    // so nothing after it counts. The stream stays open, so the agent does not reopen it in a loop.
-    let mut refused = false;
+    // The stream's first message must be a hello. One on another protocol refuses the stream:
+    // what such an agent sends may mean something else here, so nothing after it counts. The stream
+    // stays open, so the agent does not reopen it in a loop.
+    let mut state = ControlState::AwaitingHello;
     loop {
         match control::read_line(&mut reader, &mut line, MAX_LINE).await {
             Ok(true) => {}
@@ -602,17 +616,44 @@ async fn serve_control<H: StreamHandler>(
             limit.suppressed = 0;
         }
         match AgentMessage::from_line(&line) {
-            Ok(_) if refused => {
+            Ok(_) if state == ControlState::Refused => {
                 tracing::debug!(%workspace, "control message from an agent on another protocol ignored");
             }
-            Ok(msg) => refused = on_message(msg, shared).await.is_break(),
-            Err(err) => tracing::warn!(%workspace, error = %err, "invalid control message ignored"),
+            Ok(AgentMessage::Hello { .. }) if state == ControlState::Accepted => {
+                tracing::debug!(%workspace, "a second hello on one control stream ignored: the first one stands");
+            }
+            Ok(msg @ AgentMessage::Hello { .. }) => {
+                state = if on_message(msg, shared).await.is_break() {
+                    ControlState::Refused
+                } else {
+                    ControlState::Accepted
+                };
+            }
+            Ok(_) if state == ControlState::AwaitingHello => {
+                tracing::debug!(%workspace, "control message before the hello ignored");
+            }
+            // Only a hello can break the stream, and it is matched above.
+            Ok(msg) => drop(on_message(msg, shared).await),
+            Err(err) => {
+                tracing::warn!(%workspace, error = %clean(&err.to_string(), MAX_ERROR_CHARS), "invalid control message ignored");
+            }
         }
     }
     // A flood that stops never gets a later message through to report its count.
     if limit.suppressed > 0 {
         tracing::warn!(%workspace, dropped = limit.suppressed, "control messages over the rate limit were dropped");
     }
+}
+
+/// Where a control stream stands in its hello.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlState {
+    /// No hello yet: every other message is ignored.
+    AwaitingHello,
+    /// A hello on this protocol came first.
+    Accepted,
+    /// A hello on another protocol came first.
+    Refused,
 }
 
 /// Acts on one control message. `Break` when the agent speaks another protocol: the caller ignores
@@ -647,6 +688,7 @@ async fn on_message<H: StreamHandler>(msg: AgentMessage, shared: &Shared<H>) -> 
             shared.handler.guest_ports(listening).await;
         }
         AgentMessage::OomKill { pid, process } => {
+            let process = process.map(|p| clean(&p, MAX_PROCESS_CHARS));
             let event = Event::oom_kill(
                 workspace.clone(),
                 pid.unwrap_or(0),

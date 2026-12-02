@@ -56,3 +56,9 @@ async fn a_line_is_read_without_taking_what_follows() {
         io::ErrorKind::UnexpectedEof
     );
 }
+
+#[test]
+fn a_refusal_reason_loses_text_hiding_characters() {
+    let refused = Answer::refused("a\u{202e}b\u{200b}c");
+    assert_eq!(refused, Answer::Refused("abc".to_owned()));
+}

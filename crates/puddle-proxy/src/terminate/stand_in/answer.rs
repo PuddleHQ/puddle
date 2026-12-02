@@ -405,7 +405,9 @@ fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Zeroizing<Vec<u8>> {
 fn append_wiped(buf: &mut Zeroizing<Vec<u8>>, data: &[u8]) {
     if buf.capacity() - buf.len() < data.len() {
         let mut bigger = Zeroizing::new(Vec::with_capacity(
-            (buf.len() + data.len()).max(DECODE_STEP),
+            (buf.len() + data.len())
+                .max(buf.capacity().saturating_mul(2))
+                .max(DECODE_STEP),
         ));
         bigger.extend_from_slice(buf);
         *buf = bigger;

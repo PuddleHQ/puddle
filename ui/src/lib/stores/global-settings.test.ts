@@ -273,3 +273,18 @@ describe("Microsoft's server", () => {
     expect(api.consent.state).toBe("not_asked");
   });
 });
+
+describe("withdrawing Microsoft's terms", () => {
+  it("says so when the settings can't be read again, as the page would show the old server", async () => {
+    await store.load();
+    await store.grantMicrosoft(false);
+    api.refuse.set("GET /api/settings", {
+      status: 500,
+      error: "failed",
+      message: "boom",
+    });
+    const result = await store.withdrawMicrosoft();
+    expect(result.ok).toBe(false);
+    expect(store.view?.vscode_server.server).toBe("microsoft");
+  });
+});

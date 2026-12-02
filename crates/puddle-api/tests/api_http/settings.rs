@@ -872,6 +872,24 @@ async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
     api.running.shutdown().await;
 }
 
+/// The key bindings limit is the number the contract states, so a text of exactly that size is
+/// saved and one byte more is refused by the field, not by the request body limit.
+#[tokio::test]
+async fn key_bindings_at_the_documented_limit_are_saved() {
+    let api = start().await;
+    api.own("mine");
+    let limit = puddle_settings::Keybindings::MAX_BYTES;
+    let entry = r#"[{"key":"a","command":"b"}]"#;
+    let at_limit = format!("{entry}{}", " ".repeat(limit - entry.len()));
+    let put = |text: String| json!({"workspace_defaults": {"editor": {"keybindings": text}}});
+    let reply = api.send("PUT", "/api/settings", Some(&put(at_limit))).await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let over = format!("{entry}{}", " ".repeat(limit - entry.len() + 1));
+    let reply = api.send("PUT", "/api/settings", Some(&put(over))).await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    api.running.shutdown().await;
+}
+
 #[tokio::test]
 async fn editor_defaults_resolve_field_by_field_with_their_source() {
     let api = start().await;

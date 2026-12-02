@@ -139,5 +139,7 @@ describe("the file name and size", () => {
     expect(sizeText(40)).toBe("40 bytes");
     expect(sizeText(312 * 1024)).toBe("312 KB");
     expect(sizeText(1.5 * 1024 * 1024)).toBe("1.5 MB");
+    expect(sizeText(1024 * 1024 - 1)).toBe("1.0 MB");
+    expect(sizeText(1024 * 1024 - 1024)).toBe("1023 KB");
   });
 });

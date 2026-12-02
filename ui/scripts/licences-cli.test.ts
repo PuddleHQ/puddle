@@ -158,6 +158,24 @@ describe("ui-licences main", () => {
     expect(get(NOTICES)?.split("MIT permission text")).toHaveLength(3);
   });
 
+  it("reports an override whose textFrom names no shipped package with a licence file", () => {
+    put(
+      "/p/plug/package.json",
+      JSON.stringify({ name: "plug", version: "1.0.0", license: "MIT" }),
+    );
+    put("/p/plug/LICENSE.spdx", "SPDXVersion: SPDX-2.1");
+    put(
+      OVERRIDES,
+      JSON.stringify({ overrides: { "plug@1.0.0": { textFrom: "api" } } }),
+    );
+    ship("/p/plug");
+    expect(main([])).toBe(1);
+    expect(err[0]).toContain(
+      "plug@1.0.0: textFrom api is not a shipped package with a licence file",
+    );
+    expect(has(NOTICES)).toBe(false);
+  });
+
   it("writes the notices and says how many packages", () => {
     addPackage("/p/a", { name: "a", version: "1.0.0", license: "MIT" });
     ship("/p/a");

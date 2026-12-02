@@ -19,6 +19,11 @@ export type IdentityRequest = components["schemas"]["IdentityRequest"];
 export type AccountProfile = components["schemas"]["AccountProfile"];
 export type CheckResult = components["schemas"]["CheckResult"];
 
+/** The kind a newer host sent that this build has no case for: shown as it came, never `undefined`. */
+function unknownKind(source: never): string {
+  return String((source as { kind?: unknown }).kind);
+}
+
 /**
  * One line naming a source, as the host words it (`SourceSpec::describe`): the sign-in notice
  * carries this text, and a credential is matched to it by this text.
@@ -37,6 +42,8 @@ export function describeSource(source: Source): string {
       return source.org === null
         ? `Azure CLI account in tenant ${source.tenant}`
         : `Azure CLI account in tenant ${source.tenant} for ${source.org}`;
+    default:
+      return `${unknownKind(source)} source`;
   }
 }
 
@@ -53,6 +60,8 @@ export function sourceLabel(source: Source): string {
         : `Pasted token · ${source.org}`;
     case "az_cli":
       return `Azure CLI · ${source.tenant}`;
+    default:
+      return unknownKind(source);
   }
 }
 
@@ -208,7 +217,7 @@ const BY: Record<LastCheck["by"], string> = {
 export function seenText(check: Check, now: number): string {
   if (check.state !== "ok" && check.state !== "problem") return "";
   if (!check.seen) return "";
-  return `Checked ${relativeTime(check.seen.at, now)} by ${BY[check.seen.by]}`;
+  return `Checked ${relativeTime(check.seen.at, now)} by ${Object.hasOwn(BY, check.seen.by) ? BY[check.seen.by] : check.seen.by}`;
 }
 
 export function statusWord(check: Check): string {
@@ -280,7 +289,7 @@ const VIA: Record<FoundAccount["via"], string> = {
 /** A found account in a list: `tijs-work on github.com (GitHub CLI)`. */
 export function foundLabel(found: FoundAccount): string {
   const where = found.org === null ? found.host : `${found.host}/${found.org}`;
-  return `${found.account} on ${where} (${VIA[found.via]})`;
+  return `${found.account} on ${where} (${Object.hasOwn(VIA, found.via) ? VIA[found.via] : found.via})`;
 }
 
 const OWNER = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;

@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { absoluteTime } from "#lib/format/relative-time.ts";
   import {
     EXPIRY_OPTIONS,
     PRECEDENCES,
     PRECEDENCE_FIELD_SHOWN,
     expiryFrom,
-    patternLabel,
     workspaceNameError,
     type Rule,
   } from "#lib/rules/model.ts";

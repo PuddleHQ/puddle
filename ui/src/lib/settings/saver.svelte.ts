@@ -38,12 +38,18 @@ export const edits = (part: Partial<Draft>): Draft => ({
 
 /** Whether the stored settings hold every value of `change`. */
 function holds(view: GlobalView, change: Partial<Draft>): boolean {
-  const same = (shown: object | undefined, want: object | undefined) =>
-    Object.entries(want ?? {}).every(
-      ([key, value]) =>
-        ((shown as Record<string, unknown> | undefined)?.[key] ?? null) ===
-        (value ?? null),
-    );
+  // A nested object (the editor group) holds when each field it names does.
+  const same = (shown: object | undefined, want: object | undefined): boolean =>
+    Object.entries(want ?? {}).every(([key, value]) => {
+      const now = (shown as Record<string, unknown> | undefined)?.[key] ?? null;
+      return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        now !== null &&
+        typeof now === "object"
+        ? same(now, value)
+        : now === (value ?? null);
+    });
   return (
     same(view.workspace_defaults, change.layer) &&
     same(view.workspace_defaults.local_toggles, change.toggles) &&

@@ -162,6 +162,10 @@ impl Guests for PortsGuests {
             flavour: Flavour::CodeServer,
         })
     }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        puddle_front::editor::port_is_served(&self.0, workspace, port)
+    }
 }
 
 fn front_for(rig: &Rig, endpoints: &PuddleEndpoints) -> (Front, tempfile::TempDir) {

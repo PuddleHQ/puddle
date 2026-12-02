@@ -6442,6 +6442,7 @@ dependencies = [
  "puddle-fs",
  "puddle-ipc",
  "puddle-netpolicy",
+ "puddle-ports",
  "puddle-test-kit",
  "puddle-types",
  "sha2 0.11.1",

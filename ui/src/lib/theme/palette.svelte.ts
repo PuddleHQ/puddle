@@ -40,7 +40,7 @@ class PaletteStore {
     if (!view) return; // not readable: the hint stays
     if (this.#changed !== changed) return; // changed meanwhile: newer than what was read
     const stored = view.ui.palette ?? "pond";
-    this.#apply(
+    this.remember(
       isPaletteChoice(stored) ? stored : "pond",
       customFrom({
         accent: view.ui.custom_accent,
@@ -62,21 +62,26 @@ class PaletteStore {
       };
     }
     const result = await globalSettings.save({ ui: { palette: choice } });
-    return result.ok
-      ? result
-      : { ok: false, message: sentence(result.message) };
+    if (!result.ok) return { ok: false, message: sentence(result.message) };
+    this.remember(choice, this.custom);
+    return result;
   }
 
-  /** Applies a palette without storing it: the Settings screen shows it until Save or Discard. */
+  /** Applies a palette without storing it, hint included: the Settings screen shows it until Save or Discard. */
   preview(choice: PaletteChoice, custom: Custom): void {
     this.#changed++;
     this.#apply(choice, custom);
   }
 
+  /** Applies a palette that the settings hold (read or saved) and keeps the hint for the next load. */
+  remember(choice: PaletteChoice, custom: Custom): void {
+    this.#apply(choice, custom);
+    savePalette(browserStorage(), { choice, custom });
+  }
+
   #apply(choice: PaletteChoice, custom: Custom): void {
     this.choice = choice;
     this.custom = custom;
-    savePalette(browserStorage(), { choice, custom });
     applyPalette(document.documentElement, choice, custom);
   }
 }

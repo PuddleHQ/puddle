@@ -39,11 +39,23 @@ pub fn contain_this_process() -> Result<Containment, LifecycleError> {
     }
 }
 
-/// Lets the processes in the job outlive its handle: the front calls it on a console close, so
-/// the worker can finish stopping the VMs after Windows ends the front.
-#[cfg(windows)]
-pub(crate) fn release_kill_on_close() -> Result<(), LifecycleError> {
-    crate::windows::job::release_kill_on_close()
+/// Lets the processes in the job outlive its handle. The front calls it on a console close, so
+/// the worker can finish stopping the VMs after Windows ends the front; the desktop app calls it
+/// before a restart, so the new instance (spawned from inside the job) isn't killed with the old
+/// one. Does nothing when this process holds no job, and on Linux and macOS.
+///
+/// # Errors
+///
+/// [`LifecycleError::Job`] when Windows refuses the change.
+pub fn release_kill_on_close() -> Result<(), LifecycleError> {
+    #[cfg(windows)]
+    {
+        crate::windows::job::release_kill_on_close()
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(())
+    }
 }
 
 #[cfg(all(test, not(windows)))]

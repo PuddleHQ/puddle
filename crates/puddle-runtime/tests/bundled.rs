@@ -119,9 +119,11 @@ fn a_directory_named_msb_is_missing_not_unreadable() {
 fn the_dev_override_accepts_a_mismatch_only_when_compiled_in() {
     let dir = TempDir::new("override");
     let layout = layout_with(&dir, Some(&fake_msb(Some("0.9.0"))));
-    let got = BundledRuntime::open(
+    let digests = digests_of(&layout);
+    let got = BundledRuntime::open_with(
         layout,
         &RuntimeVersion::built_for(),
+        &digests,
         DevOverride::requested(),
     );
     if puddle_runtime::DEV_OVERRIDE_COMPILED {

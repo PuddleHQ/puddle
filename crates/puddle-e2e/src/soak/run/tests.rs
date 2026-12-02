@@ -151,3 +151,66 @@ async fn a_task_that_finished_before_the_run_did_is_a_major_note() {
     assert!(ended_early(&live, "sampler").is_none());
     live.abort();
 }
+
+#[tokio::test]
+async fn a_command_past_its_limit_is_killed_and_reported() {
+    let started = Instant::now();
+    let out = limited_output(
+        Command::new("sh").args(["-c", "sleep 30"]),
+        Duration::from_millis(200),
+    )
+    .await
+    .unwrap();
+    assert!(out.is_none());
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let out = limited_output(
+        Command::new("sh").args(["-c", "echo hi"]),
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hi\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_guest_round_that_sleeps_ends_as_a_timeout() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    let scripts = dir.path().join("scripts");
+    std::fs::create_dir_all(&runtime).unwrap();
+    std::fs::create_dir_all(&scripts).unwrap();
+    let msb = runtime.join("msb");
+    std::fs::write(&msb, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&msb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(scripts.join("round.sh"), "true\n").unwrap();
+    let opts = Options {
+        puddle: dir.path().join("no-program"),
+        runtime: Some(runtime),
+        agent: None,
+        out: dir.path().to_owned(),
+        profile: super::super::plan::SMOKE,
+        scripts: Some(scripts),
+        ui: None,
+        port: 0,
+        min_ram_gib: 0,
+        min_disk_gib: 0,
+    };
+    let space = Space {
+        name: "qa-soak-build",
+        id: "x".to_owned(),
+    };
+    let (code, text) = guest(
+        &opts,
+        dir.path(),
+        &space,
+        "round.sh",
+        &[],
+        Duration::from_millis(300),
+    )
+    .await;
+    assert_eq!(code, GUEST_TIMEOUT_CODE);
+    assert!(text.contains("timed out"), "{text}");
+}

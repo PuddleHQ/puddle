@@ -6,7 +6,7 @@
 //!
 //! | Name | Meaning |
 //! |---|---|
-//! | `host.free_ram_kb`, `host.cpu_pct`, `host.free_disk_kb`, `host.commit_pct` | the host |
+//! | `host.free_ram_kb`, `host.cpu_pct`, `host.free_disk_kb`, `host.commit_kb`, `host.commit_limit_kb` | the host |
 //! | `proc.<label>.<pid>.rss_kb`, `.threads`, `.handles` | one process (handles are file descriptors on Linux) |
 //! | `file.<name>.bytes` | a data file; `db`, `db_wal`, plus one per volume and root disk |
 //! | `api.<call>.ms` | latency of one call: `health`, `workspaces`, `pending`, `audit` |

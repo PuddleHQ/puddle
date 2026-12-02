@@ -8,7 +8,8 @@
 //! - **stable**: a name keeps its address for the sandbox's life (clients cache addresses for as
 //!   long as they like), also across an agent restart (the table is kept in a file);
 //! - **bounded**: `/15` has about 131,000 addresses; when all are taken, the least recently used
-//!   one is given to the new name. An address with a live connection on it ([`Hold`]) is never
+//!   one is given to the new name, unless it was used within [`MIN_AGE`] (a client may still
+//!   hold the address in its cache). An address with a live connection on it ([`Hold`]) is never
 //!   given away.
 
 use std::collections::{BTreeMap, HashMap};
@@ -17,6 +18,7 @@ use std::io::{self, Write as _};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The first address of the stand-in range, `198.18.0.0/15` (the benchmarking block, which no
 /// real network routes).
@@ -32,6 +34,11 @@ const LAST: u32 = POOL_SIZE - 2;
 pub const CAPACITY: usize = (LAST - FIRST + 1) as usize;
 /// Longest table file read at start.
 const MAX_FILE: u64 = 16 << 20;
+/// How long an address is kept for its name after its last use: the longest time a guest may
+/// cache an answer (`GUEST_TTL_CAP` in `dns.rs`, 60 s) plus a margin.
+pub const MIN_AGE: Duration = Duration::from_secs(120);
+/// Shortest wait before a lost table file is opened again.
+const REOPEN_AFTER: Duration = Duration::from_secs(30);
 
 /// Whether `ip` is in the stand-in range (including the stub's own address): what the capture
 /// rules redirect.
@@ -40,15 +47,17 @@ pub fn in_range(ip: Ipv4Addr) -> bool {
     u32::from(ip) & !(POOL_SIZE - 1) == POOL_BASE
 }
 
-/// Every address is taken and has a live connection, so none can be reused.
+/// Every address is taken and has a live connection or was used too recently, so none can be
+/// reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("every stand-in address is in use by a live connection")]
+#[error("every stand-in address is in use by a live connection or was used recently")]
 pub struct Exhausted;
 
 #[derive(Debug)]
 struct Entry {
     name: Arc<str>,
     tick: u64,
+    used: Instant,
     holds: u32,
 }
 
@@ -58,11 +67,14 @@ struct Inner {
     slots: Vec<Option<Entry>>,
     /// Entries by last use, oldest first.
     lru: BTreeMap<u64, u32>,
-    /// Offsets below `next` with no entry.
-    free: Vec<u32>,
-    next: u32,
+    /// Where the search for an unused offset starts.
+    cursor: u32,
     tick: u64,
     limit: u32,
+    min_age: Duration,
+    /// The table file, and when it may be opened again after it was lost.
+    path: Option<PathBuf>,
+    reopen_at: Instant,
     log: Option<Log>,
     /// Set while the file is being compacted off the lock: what was appended since the snapshot.
     pending: Option<Pending>,
@@ -133,38 +145,54 @@ impl StandIns {
     /// A table with no file: nothing survives a restart.
     #[must_use]
     pub fn in_memory() -> Self {
-        Self::build(None, CAPACITY)
+        Self::build(None, CAPACITY, MIN_AGE)
     }
 
     /// A table kept in `path`: its lines are read now, and each new mapping is appended. A file
     /// that can't be read or written costs only persistence, never the lookups.
     #[must_use]
     pub fn open(path: &Path) -> Self {
-        Self::build(Some(path), CAPACITY)
+        Self::build(Some(path), CAPACITY, MIN_AGE)
     }
 
-    /// [`StandIns::open`] with room for `limit` names (tests).
+    /// [`StandIns::open`] with room for `limit` names, whose addresses may be reused at once
+    /// (tests).
     #[must_use]
     pub fn open_with_capacity(path: Option<&Path>, limit: usize) -> Self {
-        Self::build(path, limit.min(CAPACITY))
+        Self::build(path, limit.min(CAPACITY), Duration::ZERO)
     }
 
-    fn build(path: Option<&Path>, limit: usize) -> Self {
+    /// [`StandIns::open_with_capacity`] with an address kept for `min_age` after its last use
+    /// (tests).
+    #[must_use]
+    pub fn open_with_min_age(path: Option<&Path>, limit: usize, min_age: Duration) -> Self {
+        Self::build(path, limit.min(CAPACITY), min_age)
+    }
+
+    fn build(path: Option<&Path>, limit: usize, min_age: Duration) -> Self {
         let mut inner = Inner {
             by_name: HashMap::new(),
             slots: Vec::new(),
             lru: BTreeMap::new(),
-            free: Vec::new(),
-            next: FIRST,
+            cursor: FIRST,
             tick: 0,
             limit: u32::try_from(limit).unwrap_or(u32::MAX),
+            min_age,
+            path: path.map(Path::to_owned),
+            reopen_at: Instant::now(),
             log: None,
             pending: None,
             job: None,
         };
         if let Some(path) = path {
-            let long = inner.load(path);
-            inner.open_log(path, long);
+            let compact = inner.load(path);
+            if inner.by_name.is_empty() {
+                // Nothing came back (no file, an unreadable one or a lost one), but clients of a
+                // restarted agent may still hold addresses from the old table: start somewhere
+                // else, so they are not given to other names at once.
+                inner.cursor = random_start(inner.limit);
+            }
+            inner.open_log(path, compact);
         }
         Self {
             inner: Arc::new(Mutex::new(inner)),
@@ -180,7 +208,8 @@ impl StandIns {
     ///
     /// # Errors
     ///
-    /// [`Exhausted`] when every address is held by a live connection.
+    /// [`Exhausted`] when every address is held by a live connection or was used within
+    /// [`MIN_AGE`].
     pub fn address_for(&self, name: &str) -> Result<Ipv4Addr, Exhausted> {
         let (offset, job) = {
             let mut inner = self.lock();
@@ -256,6 +285,7 @@ impl Inner {
         if let Some(Some(entry)) = self.slots.get_mut(slot(offset)) {
             self.lru.remove(&entry.tick);
             entry.tick = tick;
+            entry.used = Instant::now();
             self.lru.insert(tick, offset);
         }
     }
@@ -272,15 +302,16 @@ impl Inner {
         Ok(offset)
     }
 
-    /// An offset for a new name: a freed one, a never-used one, else the least recently used
-    /// entry that has no live connection (its name is forgotten).
+    /// An offset for a new name: an unused one, else the least recently used entry that has no
+    /// live connection and is older than `min_age` (its name is forgotten).
     fn take_offset(&mut self) -> Result<u32, Exhausted> {
-        if let Some(offset) = self.free.pop() {
-            return Ok(offset);
-        }
-        if self.next < FIRST + self.limit && self.next <= LAST {
-            let offset = self.next;
-            self.next += 1;
+        if self.by_name.len() < slot(self.limit) {
+            // Some offset of the ring `FIRST..FIRST + limit` is unused.
+            let mut offset = self.cursor;
+            while matches!(self.slots.get(slot(offset)), Some(Some(_))) {
+                offset = self.step(offset);
+            }
+            self.cursor = self.step(offset);
             return Ok(offset);
         }
         let victim = self
@@ -289,8 +320,22 @@ impl Inner {
             .copied()
             .find(|&o| matches!(self.slots.get(slot(o)), Some(Some(e)) if e.holds == 0))
             .ok_or(Exhausted)?;
+        // The oldest entry without a hold is too fresh, so every other one is too.
+        if matches!(self.slots.get(slot(victim)), Some(Some(e)) if e.used.elapsed() < self.min_age)
+        {
+            return Err(Exhausted);
+        }
         self.clear(victim);
         Ok(victim)
+    }
+
+    fn step(&self, offset: u32) -> u32 {
+        let next = offset + 1;
+        if next >= FIRST + self.limit || next > LAST {
+            FIRST
+        } else {
+            next
+        }
     }
 
     /// Empties `offset`, forgetting its name.
@@ -311,6 +356,7 @@ impl Inner {
             *cell = Some(Entry {
                 name: name.clone(),
                 tick,
+                used: Instant::now(),
                 holds: 0,
             });
         }
@@ -318,29 +364,39 @@ impl Inner {
         self.by_name.insert(name, offset);
     }
 
-    /// Reads a table file: later lines override earlier ones; bad lines are skipped. Returns
-    /// whether the file is long enough to be worth rewriting.
+    /// Reads a table file: later lines override earlier ones; bad lines are skipped, and so is a
+    /// last line without a newline (a torn append reads as another name). A file over the size
+    /// cap is not read at all. Returns whether the file should be rewritten (it is long, torn or
+    /// over the cap).
     fn load(&mut self, path: &Path) -> bool {
-        let (text, over_cap) = match File::open(path).and_then(|f| {
+        let text = match File::open(path).and_then(|f| {
             use std::io::Read as _;
-            let over_cap = f.metadata()?.len() > MAX_FILE;
+            if f.metadata()?.len() > MAX_FILE {
+                return Ok(None);
+            }
             let mut text = String::new();
             f.take(MAX_FILE).read_to_string(&mut text)?;
-            Ok((text, over_cap))
+            Ok(Some(text))
         }) {
-            Ok(read) => read,
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                tracing::warn!(path = %path.display(), cap = MAX_FILE, "stand-in table is over its size cap and is not loaded; starting empty, and the next rewrite replaces it");
+                return true;
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => return false,
             Err(err) => {
                 tracing::warn!(path = %path.display(), error = %err, "stand-in table not read; starting empty");
                 return false;
             }
         };
-        if over_cap {
-            tracing::warn!(path = %path.display(), cap = MAX_FILE, "stand-in table is over its size cap: entries past the cap are not loaded, and the next rewrite drops them");
-        }
         let mut lines = 0;
-        for line in text.lines() {
+        let mut torn = false;
+        for line in text.split_inclusive('\n') {
             lines += 1;
+            let Some(line) = line.strip_suffix('\n') else {
+                torn = true;
+                continue;
+            };
             let Some((ip, name)) = line.split_once(' ') else {
                 continue;
             };
@@ -355,14 +411,9 @@ impl Inner {
                 self.clear(old);
             }
             self.place(offset, Arc::from(name));
-            self.next = self.next.max(offset + 1);
         }
-        self.free = (FIRST..self.next)
-            .filter(|&o| matches!(self.slots.get(slot(o)), None | Some(None)))
-            .rev()
-            .collect();
         tracing::info!(path = %path.display(), names = self.by_name.len(), "stand-in table loaded");
-        lines > 2 * self.by_name.len() + 1024
+        torn || lines > 2 * self.by_name.len() + 1024
     }
 
     /// Opens the file for appending (after rewriting it first when `compact`).
@@ -433,10 +484,38 @@ impl Inner {
         }
     }
 
+    /// Opens a lost table file again, at most once per [`REOPEN_AFTER`]: the file is rewritten
+    /// from memory first (off the lock, like any compaction), so it holds the names given out
+    /// while it was lost.
+    fn reopen_log(&mut self) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        if Instant::now() < self.reopen_at {
+            return;
+        }
+        self.reopen_at = Instant::now() + REOPEN_AFTER;
+        self.start_compaction(path);
+    }
+
+    /// Takes the snapshot for a compaction; the caller of [`Inner::address_for`] writes it.
+    fn start_compaction(&mut self, path: PathBuf) {
+        self.log = None;
+        self.pending = Some(Pending {
+            path: path.clone(),
+            since: String::new(),
+        });
+        self.job = Some((path, self.snapshot()));
+    }
+
     fn append(&mut self, offset: u32, name: &str) {
         let line = format!("{} {name}\n", address(offset));
         if let Some(pending) = self.pending.as_mut() {
             pending.since.push_str(&line);
+            return;
+        }
+        if self.log.is_none() {
+            self.reopen_log();
             return;
         }
         let Some(log) = self.log.as_mut() else {
@@ -445,17 +524,13 @@ impl Inner {
         if let Err(err) = log.file.write_all(line.as_bytes()) {
             tracing::warn!(path = %log.path.display(), error = %err, "stand-in table not written; names are not kept across restarts");
             self.log = None;
+            self.reopen_at = Instant::now() + REOPEN_AFTER;
             return;
         }
         log.lines += 1;
         if log.lines > 2 * self.by_name.len() + 1024 {
             let path = log.path.clone();
-            self.log = None;
-            self.pending = Some(Pending {
-                path: path.clone(),
-                since: String::new(),
-            });
-            self.job = Some((path, self.snapshot()));
+            self.start_compaction(path);
         }
     }
 }
@@ -465,6 +540,9 @@ impl Inner {
 /// Not synced: the table is a cache (its appended lines are not synced either), so a crash that
 /// loses it costs only the old names.
 fn write_table(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -475,6 +553,17 @@ fn write_table(path: &Path, text: &str) -> io::Result<()> {
         .and_then(|mut file| file.write_all(text.as_bytes()))
         .and_then(|()| fs::rename(&tmp, path))
 }
+
+/// A random offset of the ring (the first one when the system has no randomness).
+fn random_start(limit: u32) -> u32 {
+    let mut bytes = [0u8; 4];
+    if getrandom::fill(&mut bytes).is_err() {
+        return FIRST;
+    }
+    FIRST + u32::from_ne_bytes(bytes) % limit.clamp(1, CAPACITY_U32)
+}
+
+const CAPACITY_U32: u32 = LAST - FIRST + 1;
 
 #[cfg(test)]
 mod tests;

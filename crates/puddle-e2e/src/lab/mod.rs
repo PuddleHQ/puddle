@@ -316,6 +316,7 @@ impl Requirement {
 ///
 /// # Panics
 /// When `requirement` is `Required` and the program is not `configured`.
+#[must_use]
 pub fn configured_or_skip(
     configured: bool,
     requirement: Requirement,

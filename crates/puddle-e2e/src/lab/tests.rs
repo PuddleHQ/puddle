@@ -86,7 +86,7 @@ fn a_configured_program_runs_and_a_missing_one_skips() {
 #[test]
 #[should_panic(expected = "V is set but the fixture's program is not configured: set X")]
 fn a_required_but_missing_program_fails() {
-    configured_or_skip(false, Requirement::Required, "V", "set X");
+    let _ = configured_or_skip(false, Requirement::Required, "V", "set X");
 }
 
 #[test]

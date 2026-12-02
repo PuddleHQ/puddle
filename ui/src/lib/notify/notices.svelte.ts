@@ -54,13 +54,17 @@ export interface Notice extends NoticeInput {
 
 /** The most notices kept; a workspace chooses what raises one, so the list must not grow with it. */
 const MAX_NOTICES = 200;
+/** The most notices of one family (see `family`): one workspace cannot push the rest out. */
+const MAX_PER_FAMILY = 20;
 const MAX_TITLE = 300;
 const MAX_DETAIL = 1000;
 const MAX_LABEL = 120;
 
-/** Control characters (but not a newline or tab), direction overrides and zero-width marks. */
-const UNSAFE =
-  /[\p{Cc}\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+/**
+ * Control and format characters (but not a newline or tab: direction overrides, zero-width marks,
+ * soft hyphens, tag characters), line and paragraph separators, and the blank Hangul fillers.
+ */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/gu;
 
 function scrub(text: string, max: number): string {
   const clean = text.replace(UNSAFE, (c) =>
@@ -82,12 +86,47 @@ function safe(input: NoticeInput): NoticeInput {
       ...input.action,
       label: scrub(input.action.label, MAX_LABEL),
     };
+    const confirm = input.action.confirm;
+    if (confirm) {
+      out.action.confirm = {
+        title: scrub(confirm.title, MAX_TITLE),
+        summary: scrub(confirm.summary, MAX_TITLE),
+        confirmLabel: scrub(confirm.confirmLabel, MAX_LABEL),
+      };
+      if (confirm.detail !== undefined) {
+        out.action.confirm.detail = scrub(confirm.detail, MAX_DETAIL);
+      }
+    }
   }
   return out;
 }
 
-/** Past the limit the oldest info notices go first, then the oldest of any kind. */
-function capped(items: Notice[]): Notice[] {
+/**
+ * What a key is about: its first two parts (`unknown-token:<workspace>`, `port:<workspace>`).
+ * A workspace names the hosts and ports that complete a key, so it fills only its own family.
+ */
+function family(key: string): string {
+  return key.split(":", 2).join(":");
+}
+
+/** Each family keeps its newest `MAX_PER_FAMILY`; the rest of the order is kept. */
+function perFamily(items: Notice[]): Notice[] {
+  const seen: Record<string, number> = Object.create(null);
+  const keep = items.map(() => true);
+  for (let i = items.length - 1; i >= 0; i--) {
+    const f = family(items[i]!.key);
+    seen[f] = (seen[f] ?? 0) + 1;
+    if (seen[f] > MAX_PER_FAMILY) keep[i] = false;
+  }
+  return keep.every(Boolean) ? items : items.filter((_, i) => keep[i]);
+}
+
+/**
+ * Past the limit the oldest info notices go first, then the oldest of any kind. A family over
+ * its own limit loses its oldest first, so a flood cannot evict another family's notice.
+ */
+function capped(all: Notice[]): Notice[] {
+  const items = perFamily(all);
   let extra = items.length - MAX_NOTICES;
   if (extra <= 0) return items;
   const dropInfo: number[] = [];

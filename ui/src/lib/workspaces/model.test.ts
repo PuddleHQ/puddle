@@ -664,3 +664,25 @@ describe("what a delete would lose", () => {
     ]);
   });
 });
+
+describe("create-form address and memory checks", () => {
+  it("reads an address with a port that is not a number as an https address, and refuses it", () => {
+    expect(resolveRepoAddress("https://github.com:abc/a/b")).toHaveProperty(
+      "message",
+    );
+    expect(repoUrlProblem("https://github.com:99999/a/b")).not.toBeNull();
+    expect(repoUrlProblem("https://git.example.com:8443/a/b")).toBeNull();
+    expect(resolveRepoAddress("httpgit.example.com:owner/repo.git")).toEqual(
+      resolveRepoAddress("git.example.com:owner/repo.git"),
+    );
+  });
+
+  it("refuses memory spelled in hex or exponent form", () => {
+    for (const text of ["0x10", "1e1", "-4", "1."]) {
+      expect(parseMemoryGib(text)).toEqual({
+        ok: false,
+        message: "Enter a number of GiB.",
+      });
+    }
+  });
+});

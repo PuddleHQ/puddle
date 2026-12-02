@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyDensity, DENSITY_KEY, loadDensity } from "./density.ts";
+import { applyTheme, loadTheme, THEME_KEY } from "./theme.ts";
 
 const page = readFileSync(
   join(import.meta.dirname, "..", "..", "app.html"),
@@ -18,6 +19,10 @@ type Storage = { getItem: (key: string) => string | null };
 
 function stored(value: string | undefined): Storage {
   return { getItem: (key) => (key === DENSITY_KEY ? (value ?? null) : null) };
+}
+
+function storedTheme(value: string | undefined): Storage {
+  return { getItem: (key) => (key === THEME_KEY ? (value ?? null) : null) };
 }
 
 const unreadable: Storage = {
@@ -60,5 +65,30 @@ describe("the density hint in app.html", () => {
 
   it("marks compact", () => {
     expect(runHint(stored("compact")).dataset["density"]).toBe("compact");
+  });
+});
+
+describe("the theme hint in app.html", () => {
+  function expectedTheme(storage: Storage): HTMLElement {
+    const root = document.createElement("html");
+    applyTheme(root, loadTheme(storage as globalThis.Storage));
+    return root;
+  }
+
+  it.each([
+    ["dark", storedTheme("dark")],
+    ["light", storedTheme("light")],
+    ["system", storedTheme("system")],
+    ["an unknown value", storedTheme("sepia")],
+    ["no hint", storedTheme(undefined)],
+    ["unreadable storage", unreadable],
+  ])("with %s, marks <html> as the app does once it starts", (_, storage) => {
+    expect(runHint(storage).dataset["theme"]).toBe(
+      expectedTheme(storage).dataset["theme"],
+    );
+  });
+
+  it("marks dark", () => {
+    expect(runHint(storedTheme("dark")).dataset["theme"]).toBe("dark");
   });
 });

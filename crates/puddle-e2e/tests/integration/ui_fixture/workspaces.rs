@@ -215,6 +215,37 @@ async fn scripted_steps_hold_and_fail_workspace_operations() {
 }
 
 #[tokio::test]
+async fn a_step_that_changes_unsaved_work_makes_a_delete_on_the_old_check_conflict() {
+    let run = start("lived-in").await;
+    let check = run
+        .get("/api/workspaces/docs-site/delete-check")
+        .await
+        .json();
+    let old = check["fingerprint"].as_str().unwrap().to_owned();
+    let changed = run
+        .control(
+            "POST",
+            "/control/step",
+            Some(&json!({"do": "change_unsaved_work", "workspace": "docs-site", "other": ["notes.txt"]})),
+        )
+        .await;
+    assert_eq!(changed.status, 204);
+    let again = run
+        .get("/api/workspaces/docs-site/delete-check")
+        .await
+        .json();
+    assert_ne!(again["fingerprint"], old.as_str());
+    let refused = run
+        .api(
+            "DELETE",
+            "/api/workspaces/docs-site",
+            Some(&json!({"confirm": true, "fingerprint": old})),
+        )
+        .await;
+    assert_eq!(refused.status, 409);
+}
+
+#[tokio::test]
 async fn scripted_steps_raise_and_end_background_problems() {
     let run = start("lived-in").await;
     let mut stream = run.events().await;

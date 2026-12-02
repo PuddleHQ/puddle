@@ -80,6 +80,47 @@ test.describe("deleting", () => {
       .toBe(3);
   });
 
+  test("work that changed after the check is shown again, and the delete waits for a new yes", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Delete docs-site?" });
+    await expect(dialog).toContainText("M content/intro.md");
+    const remove = dialog.getByRole("button", { name: "Delete workspace" });
+    const understood = dialog.getByRole("checkbox", {
+      name: /I understand this work will be lost/,
+    });
+    await understood.click();
+    await expect(remove).toBeEnabled();
+    // The unsaved work changes after the dialog listed it and before the confirmation.
+    await backend.control.step({
+      do: "change_unsaved_work",
+      workspace: "docs-site",
+      other: ["scratch", "notes/after-the-check.md"],
+    });
+    await remove.click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Docs-site has changed since it was checked; check it again.",
+    );
+    await expect(dialog).toContainText("notes/after-the-check.md");
+    await expect(understood).not.toBeChecked();
+    await expect(remove).toBeDisabled();
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "docs-site",
+        ),
+      )
+      .toBe(true);
+    // A yes to the new list deletes.
+    await understood.click();
+    await remove.click();
+    await expect(toast(page, "Deleted docs-site.")).toBeVisible();
+  });
+
   test("a clean workspace says so, and still asks", async ({
     page,
     backend,

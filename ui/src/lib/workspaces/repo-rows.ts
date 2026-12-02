@@ -3,6 +3,7 @@
 // rows clash, how a start folder is checked, and which row a refusal of the service is about.
 // The service checks all of this again; these checks only tell the user sooner, in the same words.
 import type { PushBlock } from "#lib/repos/model.ts";
+import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
 import { resolveRepoAddress } from "./model.ts";
 
 /** The most repositories one workspace lists (the service refuses more). */
@@ -133,18 +134,12 @@ export function freeDirectory(dir: string, taken: readonly string[]): string {
   }
 }
 
-/** An address reduced to how the repository table spells it: host and path, no `.git`, any case. */
+/** An address reduced to the repository the table lists: host, owner and name as `parseRepoUrl` spells them. */
 export function sameRepositoryKey(url: string): string | null {
   const resolved = resolveRepoAddress(url);
   if ("message" in resolved) return null;
-  try {
-    // The address is https://; a port out of range still fails to parse.
-    const parsed = new URL(resolved.url);
-    const path = parsed.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
-    return `${parsed.host}${path}`.toLowerCase();
-  } catch {
-    return null;
-  }
+  const parsed = parseRepoUrl(resolved.url);
+  return parsed.ok ? repoName(parsed) : null;
 }
 
 export interface RowProblems {
@@ -245,8 +240,7 @@ export function startFolderProblem(text: string): string | null {
   if (path === "") return null;
   if (new TextEncoder().encode(path).length > START_FOLDER_MAX_BYTES)
     return `Use at most ${START_FOLDER_MAX_BYTES} bytes.`;
-  // eslint-disable-next-line no-control-regex -- a control character is what is refused
-  if (/[\u0000-\u001f\u007f\\]/.test(path))
+  if (/[\p{Cc}\\]/u.test(path))
     return "Use / between folders, with no backslash or control character.";
   if (path.startsWith("/"))
     return "Give a path under the workspace root, without a leading /.";

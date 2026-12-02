@@ -13,6 +13,41 @@ fn every_kind_round_trips_through_its_preamble() {
     }
 }
 
+/// The doc comments are the registry's reference, so they must name every kind and call only
+/// `connect` reserved.
+#[test]
+fn docs_name_every_kind_and_reserve_only_connect() {
+    let kind_rs = include_str!("../kind.rs");
+    let lib_rs = include_str!("../lib.rs");
+    for kind in StreamKind::ALL {
+        let row = format!("//! | `{}`", kind.name());
+        assert!(
+            kind_rs.contains(&row),
+            "kind.rs table lacks {}",
+            kind.name()
+        );
+        let route = format!("\\0puddle-{}/", kind.name());
+        assert!(
+            lib_rs.contains(&route) || lib_rs.contains(&format!("(`{}`", kind.name())),
+            "lib.rs table lacks {}",
+            kind.name()
+        );
+    }
+    let reserved: Vec<&str> = kind_rs
+        .lines()
+        .filter(|l| l.trim_start().starts_with("/// Reserved"))
+        .collect();
+    assert_eq!(
+        reserved.len(),
+        1,
+        "only `connect` is reserved: {reserved:?}"
+    );
+    assert!(
+        !lib_rs.contains("`ssh-agent`: reserved"),
+        "lib.rs calls ssh-agent reserved"
+    );
+}
+
 #[test]
 fn unknown_kinds_and_bad_shapes_are_errors() {
     assert_eq!(

@@ -37,6 +37,7 @@ function watchAnswers(page: Page) {
   return async (...secrets: string[]) => {
     const all = (await Promise.all(bodies)).join("\n");
     expect(bodies.length, "no JSON answer was seen").toBeGreaterThan(0);
+    // flake-ok: the answers are held data, read after the page showed the state they belong to
     for (const secret of secrets) expect(all).not.toContain(secret);
   };
 }

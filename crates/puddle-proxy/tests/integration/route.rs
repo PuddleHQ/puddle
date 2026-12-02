@@ -557,7 +557,7 @@ async fn refusals_carry_decision_headers_and_end_cleanly() {
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(rig.policy.pending()[0].id, PendingId(id));
+    assert_eq!(rig.policy.pending()[0].id, PendingId::from_stored(id));
 }
 
 /// The program the agent names on a `CONNECT` reaches the policy with the request; a copy that

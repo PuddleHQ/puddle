@@ -469,7 +469,7 @@ fn the_first_program_to_ask_stays_on_the_row_and_in_its_audit_record() {
     let program_of = |id: PendingId| {
         created
             .iter()
-            .find(|r| r["pending"]["id"] == id.0)
+            .find(|r| r["pending"]["id"] == id.get())
             .map(|r| r["pending"]["program"].clone())
     };
     assert_eq!(program_of(named), Some(json!("node")));
@@ -882,7 +882,7 @@ fn r14_a_row_that_needs_an_exact_allow_is_never_closed_by_a_suffix_allow() {
     assert!(
         audit_of(&store, "pending_decided")
             .iter()
-            .all(|r| r["pending"]["id"] != row.0),
+            .all(|r| r["pending"]["id"] != row.get()),
         "{:?}",
         audit_of(&store, "pending_decided")
     );
@@ -1306,9 +1306,13 @@ fn r17_stale_ids_are_refused_and_nothing_changes() {
     assert!(err.to_string().contains("already allowed"), "{err}");
     let err = store
         .as_user(puddle_store::UserId::OWNER)
-        .resolve_pending(PendingId(999), &Resolution::allow(), Actor::Cli)
+        .resolve_pending(
+            PendingId::from_stored(999),
+            &Resolution::allow(),
+            Actor::Cli,
+        )
         .unwrap_err();
-    assert!(matches!(err, StoreError::UnknownPending(PendingId(999))));
+    assert!(matches!(err, StoreError::UnknownPending(id) if id == PendingId::from_stored(999)));
     assert_eq!(
         (
             store.rules_every_user(&puddle_store::testing::all_users()),

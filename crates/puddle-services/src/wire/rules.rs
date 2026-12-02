@@ -183,7 +183,7 @@ impl PendingRequest {
             exact_only,
         } = row;
         Ok(Self {
-            id: id.0,
+            id: id.get(),
             workspace,
             host: host.to_string(),
             port,
@@ -354,7 +354,7 @@ impl Rule {
             expires_at,
             created_at,
             created_by: Actor::from_store(created_by)?,
-            source_pending_id: source_pending_id.map(|p| p.0),
+            source_pending_id: source_pending_id.map(puddle_types::PendingId::get),
             enabled,
             precedence: precedence.get(),
         })
@@ -467,7 +467,10 @@ impl DecisionOutcome {
         Ok(Self {
             request: PendingRequest::from_store(row)?,
             rule: Rule::from_store(rule)?,
-            also_closed: also_closed.into_iter().map(|p| p.0).collect(),
+            also_closed: also_closed
+                .into_iter()
+                .map(puddle_types::PendingId::get)
+                .collect(),
         })
     }
 }

@@ -175,7 +175,7 @@ impl Policy for StaticPolicy {
             return Ok(Decision::Pending(PendingOutcome::Repeat(item.id)));
         }
         state.next_id += 1;
-        let id = PendingId(state.next_id);
+        let id = PendingId::from_stored(state.next_id);
         state.pending.push(PendingItem {
             id,
             workspace: request.workspace.clone(),

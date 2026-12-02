@@ -329,7 +329,7 @@ fn a_users_resources_are_theirs_alone_and_the_owner_has_no_way_in() {
         Err(Denial::NotFound(_))
     ));
     assert!(matches!(
-        check(&ann, ResourceRef::Pending(PendingId(9_999))),
+        check(&ann, ResourceRef::Pending(PendingId::from_stored(9_999))),
         Err(Denial::NotFound(_))
     ));
     // An id nobody has, and a workspace with no recorded user, are nobody's: the owner gets no
@@ -337,7 +337,7 @@ fn a_users_resources_are_theirs_alone_and_the_owner_has_no_way_in() {
     for principal in [&owner, &ann] {
         for resource in [
             ResourceRef::Workspace(ws("nobodys")),
-            ResourceRef::Pending(PendingId(9_999)),
+            ResourceRef::Pending(PendingId::from_stored(9_999)),
             ResourceRef::Rule(RuleId::from_stored(9_999)),
             ResourceRef::RequestRule(RequestRuleId::from_stored(9_999)),
         ] {
@@ -555,7 +555,7 @@ async fn owners_things(pair: &Pair) -> OwnersThings {
         443,
     );
     let pending = match pair.store.decide(&request, SuffixAllows::Count).unwrap() {
-        puddle_types::Decision::Pending(outcome) => outcome.pending_id().unwrap().0,
+        puddle_types::Decision::Pending(outcome) => outcome.pending_id().unwrap().get(),
         other => panic!("{other:?}"),
     };
     let rule = json!({"scope": {"type": "workspace", "workspace": workspace}, "pattern": "b.example", "effect": "allow"});
@@ -1211,7 +1211,7 @@ async fn a_user_decides_for_their_own_workspace_only() {
         )
         .unwrap()
     {
-        puddle_types::Decision::Pending(outcome) => outcome.pending_id().unwrap().0,
+        puddle_types::Decision::Pending(outcome) => outcome.pending_id().unwrap().get(),
         other => panic!("{other:?}"),
     };
     let first = ask("a.example");

@@ -540,11 +540,11 @@ impl ConnectionEvent {
     /// );
     /// let event = ConnectionEvent::decided(
     ///     &request,
-    ///     &Decision::Pending(PendingOutcome::New(PendingId(7))),
+    ///     &Decision::Pending(PendingOutcome::New(PendingId::from_stored(7))),
     /// );
     /// assert_eq!(event.decision, ConnectionDecision::Pending);
     /// assert_eq!(event.reason, ConnectionReason::NoRule);
-    /// assert_eq!(event.pending_id, Some(PendingId(7)));
+    /// assert_eq!(event.pending_id, Some(PendingId::from_stored(7)));
     /// ```
     #[must_use]
     pub fn decided(request: &EgressRequest, decision: &Decision) -> Self {

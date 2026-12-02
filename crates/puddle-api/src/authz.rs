@@ -575,7 +575,7 @@ fn resource(target: Target, params: &RawPathParams) -> Option<ResourceRef> {
         Target::Install => ResourceRef::Install,
         Target::Own => ResourceRef::Own,
         Target::Workspace(name) => ResourceRef::Workspace(WorkspaceId::new(param(name)?).ok()?),
-        Target::Pending => ResourceRef::Pending(PendingId(id()?)),
+        Target::Pending => ResourceRef::Pending(PendingId::from_stored(id()?)),
         Target::Rule => ResourceRef::Rule(RuleId::from_stored(id()?)),
         Target::RequestRule => ResourceRef::RequestRule(RequestRuleId::from_stored(id()?)),
     })

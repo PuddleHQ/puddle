@@ -408,7 +408,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         expires_at: None,
         created_at: 5,
         created_by: store::Actor::Ui,
-        source_pending_id: Some(PendingId(9)),
+        source_pending_id: Some(PendingId::from_stored(9)),
         enabled: false,
         precedence: store::Precedence::new(7).unwrap(),
     };
@@ -483,7 +483,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
 #[test]
 fn pending_rows_always_carry_every_field() {
     let row = store::PendingRow {
-        id: PendingId(1),
+        id: PendingId::from_stored(1),
         workspace: WorkspaceId::new("box").unwrap(),
         host: Host::parse_normalised("example.com").unwrap(),
         port: 443,

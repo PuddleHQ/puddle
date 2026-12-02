@@ -177,7 +177,12 @@ pub(crate) async fn get_pending(
     Path(id): Path<i64>,
 ) -> Result<Json<PendingRequest>, ApiError> {
     let store = state.store.clone();
-    let row = blocking(move || Ok(store.as_user(principal.user).pending(PendingId(id))?)).await?;
+    let row = blocking(move || {
+        Ok(store
+            .as_user(principal.user)
+            .pending(PendingId::from_stored(id))?)
+    })
+    .await?;
     Ok(Json(present(&state, vec![row]).await?.remove(0)))
 }
 
@@ -251,7 +256,7 @@ async fn decide(
     }
     let decided = blocking(move || {
         Ok(state.store.as_user(principal.user).resolve_pending(
-            PendingId(id),
+            PendingId::from_stored(id),
             &resolution,
             Actor::Api,
         )?)

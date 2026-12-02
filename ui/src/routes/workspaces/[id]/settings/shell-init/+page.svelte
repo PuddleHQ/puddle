@@ -45,13 +45,15 @@
     busy = true;
     problem = null;
     outcome = null;
-    const result = await store.save(text);
+    const sent = text;
+    const result = await store.save(sent);
     busy = false;
     if (!result.ok) {
       problem = result.message;
       return;
     }
-    edit = null;
+    // Text typed while the PUT was out stays in the box.
+    if (edit?.text === sent) edit = null;
     outcome = result.value.checked
       ? "Saved. Puddle ran it once in the workspace and it printed nothing."
       : `Saved. ${result.value.unchecked_reason ?? "The workspace is not running, so Puddle checks the script when it starts."}`;

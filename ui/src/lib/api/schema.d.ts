@@ -3000,7 +3000,9 @@ export interface components {
         /**
          * @description One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
          *     from the guest, so escape them when rendering. Records written by an older Puddle lack the
-         *     fields added since, which read as `null`.
+         *     fields added since, which read as `null`. A value from a newer Puddle that this version has no
+         *     name for reads as the field's default: left out of a list, `null` in an optional field,
+         *     `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
          */
         AuditRecord: {
             /**

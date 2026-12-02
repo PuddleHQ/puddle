@@ -521,6 +521,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .delete(&inner.runtime, &record.id, &report.confirm())
             .await?;
         self.quiesce(&record.id, true).await;
+        // The workspace never starts again: the stopped set drops its id.
+        self.inner.ports.forgotten(&record.id).await;
         self.inner.reports.forget(&record.id);
         inner.kit.shell_init().forget(&record.id);
         inner

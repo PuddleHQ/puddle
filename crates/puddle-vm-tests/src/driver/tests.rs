@@ -31,3 +31,101 @@ fn an_unreadable_answer_is_an_error_not_a_pass() {
     let err = parse_reply("{not json").expect_err("bad json");
     assert!(err.to_string().contains("unreadable"), "{err}");
 }
+
+/// Unix only: the stand-in for node is a shell script that ignores node's arguments.
+#[cfg(unix)]
+mod process {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::super::Driver;
+    use crate::browser::Node;
+    use crate::env::tests::TempDir;
+
+    fn spawn(script: &str, grace: Duration) -> (TempDir, Driver) {
+        let dir = TempDir::new("driver");
+        let program = dir.path().join("fake-node.sh");
+        puddle_test_kit::write_executable(&program, script);
+        let driver = Driver::spawn(
+            &Node::new(&program),
+            "",
+            &[],
+            grace,
+            "test client",
+            "closing",
+        )
+        .expect("spawn");
+        (dir, driver)
+    }
+
+    const SEQ_OF: &str = "seq=$(printf '%s' \"$line\" | sed 's/.*\"seq\":\\([0-9]*\\).*/\\1/')";
+
+    #[tokio::test]
+    async fn a_late_answer_does_not_answer_the_next_call() {
+        // The first answer comes a second late; the second command is answered at once after it.
+        let script = format!(
+            "#!/bin/sh\nn=0\nwhile read line; do\n{SEQ_OF}\nn=$((n+1))\n[ $n -eq 1 ] && sleep 1\necho \"{{\\\"ok\\\":true,\\\"seq\\\":$seq,\\\"result\\\":$n}}\"\ndone\n"
+        );
+        let (_dir, mut driver) = spawn(&script, Duration::from_millis(100));
+        let err = driver
+            .call(&json!({"op": "first"}), Duration::from_millis(100))
+            .await
+            .expect_err("times out");
+        assert!(err.to_string().contains("test client"), "{err}");
+        let second = driver
+            .call(&json!({"op": "second"}), Duration::from_secs(5))
+            .await
+            .expect("second answer");
+        assert_eq!(second.result, json!(2));
+    }
+
+    #[tokio::test]
+    async fn a_driver_that_fills_its_stderr_is_not_blocked() {
+        let script = format!(
+            "#!/bin/sh\nwhile read line; do\n{SEQ_OF}\nhead -c 1048576 /dev/zero | tr '\\0' x >&2\necho \"{{\\\"ok\\\":true,\\\"seq\\\":$seq,\\\"result\\\":1}}\"\ndone\n"
+        );
+        let (_dir, mut driver) = spawn(&script, Duration::from_secs(2));
+        let outcome = driver
+            .call(&json!({"op": "noisy"}), Duration::from_secs(5))
+            .await
+            .expect("answer after a megabyte of stderr");
+        assert_eq!(outcome.result, json!(1));
+    }
+
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[tokio::test]
+    async fn dropping_a_driver_ends_the_processes_it_started() {
+        let dir = TempDir::new("group");
+        let pidfile = dir.path().join("child.pid");
+        let script = format!(
+            "#!/bin/sh\nsleep 300 &\necho $! > '{}'\nwait\n",
+            pidfile.display()
+        );
+        let (_keep, driver) = spawn(&script, Duration::from_secs(1));
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&pidfile)
+                && !text.trim().is_empty()
+            {
+                break text.trim().to_owned();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(alive(&pid));
+        drop(driver);
+        for _ in 0..100 {
+            if !alive(&pid) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the driver's child {pid} outlived the driver");
+    }
+}

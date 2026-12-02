@@ -30,11 +30,14 @@ use super::request_rules::Refused;
 use super::stand_in::{ANSWER_WITHHELD, AnswerReport, ScrubNotes, Swapped};
 use super::streams::Activity;
 use super::{Mode, Termination, h2, response, ws};
+
+mod shared;
 use crate::http::{self, HeadError};
 use crate::opened::Opened;
 use crate::proxy::{Proxy, ProxyConfig, Refusal, refuse};
 use crate::request_target::Target;
 use crate::upstream::{Admitted, connect_out};
+pub(crate) use shared::SharedOutcome;
 
 /// The upstream client's read buffer cap, which bounds a response head: heads up to this size are
 /// always accepted and heads over twice this size never are (the client library may read a
@@ -220,16 +223,16 @@ fn note_handshake_failure(
     cx: &Context,
     gate: &super::guest::GateFlags,
     err: &io::Error,
-    outcome: &mut Outcome,
+    outcome: &SharedOutcome,
 ) {
     if gate.leaf_failed.load(Ordering::Relaxed) {
-        outcome.certificate_unavailable = true;
+        outcome.with(|o| o.certificate_unavailable = true);
         tracing::warn!(workspace = %cx.workspace, host = %cx.target.host, error = %err, "the guest's TLS handshake failed because Puddle could not make a certificate for the host");
     } else if let Some(alert) = super::handshake::rejected_certificate(err) {
-        outcome.certificate_refused = true;
+        outcome.with(|o| o.certificate_refused = true);
         tracing::info!(workspace = %cx.workspace, host = %cx.target.host, alert, "the client in the workspace did not accept Puddle's certificate for this host");
         if cx.mode == Mode::Everything && cx.termination.interception().is_learning() {
-            outcome.learned = true;
+            outcome.with(|o| o.learned = true);
             cx.termination
                 .interception()
                 .learned()
@@ -244,14 +247,13 @@ fn note_handshake_failure(
 /// Terminates `guest`'s connection (a `CONNECT` whose head was read). The guest's
 /// `ClientHello` is read first and its name checked; then the real server is connected to, offering
 /// the protocols the guest offered, and the guest is offered what the server chose.
-pub(crate) async fn run<S>(cx: Arc<Context>, mut guest: Opened<S>) -> Outcome
+pub(crate) async fn run<S>(cx: Arc<Context>, mut guest: Opened<S>, outcome: &SharedOutcome)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let mut outcome = Outcome::default();
     if let Err(err) = guest.answer().await {
         tracing::debug!(error = %err, "guest went away before the TLS handshake");
-        return outcome;
+        return;
     }
     let Opened { stream, early, .. } = guest;
     let config = cx.proxy.config;
@@ -266,28 +268,26 @@ where
                 Ok(Ok(read)) => read,
                 Ok(Err(err)) => {
                     tracing::debug!(host = %cx.target.host, error = %err, "guest TLS hello not read");
-                    return outcome;
+                    return;
                 }
                 Err(_) => {
                     tracing::debug!(host = %cx.target.host, "guest TLS hello timed out");
-                    return outcome;
+                    return;
                 }
             };
             if !hello.name_matches {
                 refuse_name(&cx, start).await;
-                outcome.sni_mismatch = true;
-                return outcome;
+                outcome.with(|o| o.sni_mismatch = true);
+                return;
             }
             // Upstream first: what the real server speaks decides what the guest is offered.
-            let (first, deferred) = split_connect(
-                leg::connect(&cx, &hello.upstream_offer()).await,
-                &mut outcome,
-            );
+            let (first, deferred) =
+                split_connect(leg::connect(&cx, &hello.upstream_offer()).await, outcome);
             (start, hello, first, deferred)
         }
-        Mode::Everything => match everything_first(&cx, stream, early, &mut outcome).await {
+        Mode::Everything => match everything_first(&cx, stream, early, outcome).await {
             Some(ready) => ready,
-            None => return outcome,
+            None => return,
         },
     };
     let guest_proto = match &first {
@@ -302,7 +302,7 @@ where
             |err| tracing::error!(error = %err, "could not build the guest TLS configuration"),
         );
     let Ok((server_config, gate)) = built else {
-        return outcome; // the CA cannot sign for a name it was checked to permit
+        return; // the CA cannot sign for a name it was checked to permit
     };
     let tls = match tokio::time::timeout(
         config.guest_handshake_timeout,
@@ -312,16 +312,16 @@ where
     {
         Ok(Ok(tls)) => tls,
         Ok(Err(err)) => {
-            note_handshake_failure(&cx, &gate, &err, &mut outcome);
-            return outcome;
+            note_handshake_failure(&cx, &gate, &err, outcome);
+            return;
         }
         Err(_) => {
             tracing::debug!(host = %cx.target.host, "guest TLS handshake timed out");
-            return outcome;
+            return;
         }
     };
     match guest_proto {
-        Proto::H2 => h2::serve(cx, tls, first, deferred, outcome).await,
+        Proto::H2 => h2::serve(cx, tls, first, deferred, outcome.clone()).await,
         Proto::H1 => {
             let upstream = match first {
                 Some(Connected::H1(conn)) => Some(conn),
@@ -334,12 +334,14 @@ where
                 writer: write,
                 upstream,
                 deferred,
-                outcome,
+                outcome: outcome.clone(),
+                scrubbed: Arc::default(),
                 unknown_tokens: Arc::new(AnswerReport::of(&cx)),
                 first: true,
             };
-            conn.serve().await;
             conn.outcome
+                .attach_notes(Arc::clone(&conn.scrubbed), Arc::clone(&conn.unknown_tokens));
+            conn.serve().await;
         }
     }
 }
@@ -362,17 +364,19 @@ type Ready<S> = (
 /// refusal the first request will get.
 fn split_connect(
     made: Result<Made, Refusal>,
-    outcome: &mut Outcome,
+    outcome: &SharedOutcome,
 ) -> (Option<Connected>, Option<Refusal>) {
     match made {
         Ok(made) => {
-            outcome.hop = made.hop;
-            outcome.resolved_ip = made.ip;
-            outcome.connect = Some(ConnectionOutcome::Connected);
+            outcome.with(|o| {
+                o.hop = made.hop;
+                o.resolved_ip = made.ip;
+                o.connect = Some(ConnectionOutcome::Connected);
+            });
             (Some(made.conn), None)
         }
         Err(refusal) => {
-            outcome.connect = refusal.outcome;
+            outcome.with(|o| o.connect = refusal.outcome);
             (None, Some(refusal))
         }
     }
@@ -386,7 +390,7 @@ async fn everything_first<S>(
     cx: &Context,
     mut stream: S,
     early: Vec<u8>,
-    outcome: &mut Outcome,
+    outcome: &SharedOutcome,
 ) -> Option<Ready<S>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -426,7 +430,7 @@ where
             // best effort: the peer may already have closed, and nothing else depends on this write
             let _ = stream.write_all(&crate::token_gate::ALERT).await;
             let _ = stream.shutdown().await;
-            outcome.refused = Some(crate::token_gate::CODE);
+            outcome.with(|o| o.refused = Some(crate::token_gate::CODE));
             return None;
         }
         pass_through(cx, stream, captured, PassThroughCode::SniMismatch, outcome).await;
@@ -484,12 +488,12 @@ async fn pass_through<S>(
     guest: S,
     replay: Vec<u8>,
     code: PassThroughCode,
-    outcome: &mut Outcome,
+    outcome: &SharedOutcome,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     tracing::info!(workspace = %cx.workspace, host = %cx.target.host, %code, "connection passed through undecrypted");
-    outcome.passed_through = Some(code);
+    outcome.with(|o| o.passed_through = Some(code));
     let out = match connect_out(
         cx.proxy.upstream(),
         &cx.target,
@@ -503,13 +507,15 @@ async fn pass_through<S>(
         Err(refusal) => {
             // The guest was told the tunnel is open and speaks TLS (or something else) to
             // us: there is no HTTP answer to give, the connection just ends.
-            outcome.connect = refusal.outcome;
+            outcome.with(|o| o.connect = refusal.outcome);
             return;
         }
     };
-    outcome.connect = Some(ConnectionOutcome::Connected);
-    outcome.resolved_ip = out.addr.map(|addr| addr.ip());
-    outcome.hop = out.hop;
+    outcome.with(|o| {
+        o.connect = Some(ConnectionOutcome::Connected);
+        o.resolved_ip = out.addr.map(|addr| addr.ip());
+        o.hop = out.hop;
+    });
     // SSH to a Git host's name is refused here as in any tunnel: what is not TLS on port 443 of
     // such a name (`ssh.github.com`) is passed through only when it is not SSH.
     let request = EgressRequest::new(cx.workspace.clone(), cx.target.host.clone(), cx.target.port);
@@ -521,7 +527,7 @@ async fn pass_through<S>(
         answered: true,
     };
     let end = crate::proxy::tunnel(guest, out.stream, ssh_for, out.watch, None, None).await;
-    outcome.ssh = end.ssh;
+    outcome.with(|o| o.ssh = end.ssh);
 }
 
 /// Whether a connection goes on after a request.
@@ -541,7 +547,9 @@ struct Conn<'a, R, W> {
     upstream: Option<H1Conn>,
     /// Why the real server could not be used at the handshake; answered by the first request.
     deferred: Option<Refusal>,
-    outcome: Outcome,
+    outcome: SharedOutcome,
+    /// What the scrub of the answers did; it is part of the outcome whenever that is read.
+    scrubbed: Arc<ScrubNotes>,
     /// The tokens the answers held that Puddle does not hold; they join the outcome too.
     unknown_tokens: Arc<AnswerReport>,
     first: bool,
@@ -569,7 +577,9 @@ where
 
     async fn refuse(&mut self, refusal: &Refusal) -> Flow {
         if let Some(code) = refusal.code {
-            self.outcome.refused.get_or_insert(code);
+            self.outcome.with(|o| {
+                o.refused.get_or_insert(code);
+            });
         }
         refuse(&mut self.writer, refusal).await;
         Flow::Abort
@@ -651,7 +661,7 @@ where
         };
         let mut audit = RequestAudit::default();
         let prepared = self.prepare(&parsed, &req, &mut audit).await;
-        self.outcome.absorb(self.cx, audit);
+        self.outcome.with(|o| o.absorb(self.cx, audit));
         match prepared {
             Ok(prepared) => self.exchange(&parsed, prepared).await,
             Err(Stop::Refuse(refusal)) => self.refuse(&refusal).await,
@@ -726,13 +736,11 @@ where
         response: &mut ::http::Response<hyper::body::Incoming>,
     ) -> Flow {
         let upgraded = hyper::upgrade::on(&mut *response);
-        let notes = ScrubNotes::default();
         self.cx.termination.stand_ins().scrub_answer_headers(
             response.headers_mut(),
             &self.cx.target.host,
-            &notes,
+            &self.scrubbed,
         );
-        self.outcome.record_scrubbed(&notes);
         let mut head =
             b"HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\n"
                 .to_vec();
@@ -759,7 +767,9 @@ where
             let mut guest = tokio::io::join(&mut self.reader, &mut self.writer);
             let activity = Arc::new(Activity::new(idle, Arc::default()));
             if ws::splice(&mut guest, upgraded, &activity, idle).await {
-                self.outcome.ended.get_or_insert(super::streams::ended::WEBSOCKET_IDLE);
+                self.outcome.with(|o| {
+                    o.ended.get_or_insert(super::streams::ended::WEBSOCKET_IDLE);
+                });
             }
             Some(())
         }
@@ -871,13 +881,12 @@ where
             return self.splice_websocket(&mut response).await;
         }
         let head_only = parsed.method.eq_ignore_ascii_case("HEAD");
-        let notes = Arc::new(ScrubNotes::default());
         let answered = pipeline::answer(
             self.cx,
             exchange.as_mut(),
             response,
             head_only,
-            &notes,
+            &self.scrubbed,
             &self.unknown_tokens,
         )
         .await;
@@ -888,8 +897,6 @@ where
                 return self.refuse(&refusal).await;
             }
         };
-        self.outcome.record_scrubbed(&notes);
-        self.outcome.record_unknown_tokens(&self.unknown_tokens);
         match written {
             Ok(response::Written::KeepOpen) if body_complete || !has_body => Flow::Continue,
             Ok(_) => {

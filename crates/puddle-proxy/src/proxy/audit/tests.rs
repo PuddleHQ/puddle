@@ -130,6 +130,38 @@ async fn finish_without_a_snapshot_still_records() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_cut_records_the_snapshot_completed_by_what_the_session_reached() {
+    let (proxy, log) = proxy();
+    let guard = AuditGuard::new(&proxy, &counts().await);
+    guard.snapshot(&event(ConnectionDecision::Allow));
+    guard.on_cut(|cut| {
+        cut.decision = ConnectionDecision::Deny;
+        cut.reason = ConnectionReason::RequestRule;
+    });
+    drop(guard);
+    let events = recorded(&log, 1).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        (events[0].decision, events[0].reason),
+        (ConnectionDecision::Deny, ConnectionReason::RequestRule)
+    );
+    assert_eq!((events[0].bytes_up, events[0].bytes_down), (5, 3));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_connection_ignores_the_cut_fill() {
+    let (proxy, log) = proxy();
+    let guard = AuditGuard::new(&proxy, &counts().await);
+    guard.snapshot(&event(ConnectionDecision::Blocked));
+    guard.on_cut(|cut| cut.decision = ConnectionDecision::Deny);
+    guard.finish(event(ConnectionDecision::Allow)).await;
+    drop(guard);
+    let events = recorded(&log, 1).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].decision, ConnectionDecision::Allow);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_guard_that_starts_at_a_mark_records_only_the_bytes_after_it() {
     let (proxy, log) = proxy();
     let counts = counts().await;

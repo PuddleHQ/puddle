@@ -45,6 +45,8 @@ const NF_ACCEPT: u32 = 1;
 const NFT_RETURN: u32 = 0xFFFF_FFFB;
 /// `IPS_DST_NAT`.
 const IPS_DST_NAT: u32 = 1 << 5;
+/// `NF_CT_STATE_BIT(IP_CT_ESTABLISHED) | NF_CT_STATE_BIT(IP_CT_RELATED)`.
+const CT_STATE_ESTABLISHED_RELATED: u32 = (1 << 1) | (1 << 2);
 /// Length of an interface name field.
 const IFNAMSIZ: usize = 16;
 
@@ -167,6 +169,14 @@ fn encode_match(w: &mut Writer, m: &Match) {
             bitwise(w, &IPS_DST_NAT.to_ne_bytes());
             cmp(w, NEQ, &[0; 4]);
         }
+        Match::CtEstablished => {
+            expr(w, "ct", |w| {
+                w.be32(1, REG1);
+                w.be32(2, 0);
+            });
+            bitwise(w, &CT_STATE_ESTABLISHED_RELATED.to_ne_bytes());
+            cmp(w, NEQ, &[0; 4]);
+        }
     }
 }
 
@@ -284,10 +294,26 @@ fn encode(plan: &Plan) -> (Vec<u8>, usize) {
 /// Rule handles are left out: they differ between installs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fingerprint {
-    /// `(name, hook and priority and type)` per chain, sorted by name.
+    /// `(name, hook and priority and policy and type)` per chain, sorted by name.
     chains: Vec<(String, Vec<u8>)>,
     /// `(chain, expressions)` per rule, in the kernel's order.
     rules: Vec<(String, Vec<u8>)>,
+}
+
+impl Fingerprint {
+    /// Whether the kernel's table has the chains and the number of rules per chain the plan
+    /// installed. A table that differs was changed between the batch and the read-back, so it
+    /// must not become the baseline the next pass compares with.
+    fn agrees_with(&self, plan: &Plan) -> bool {
+        let mut chains: Vec<&str> = self.chains.iter().map(|(name, _)| name.as_str()).collect();
+        let mut planned: Vec<&str> = plan.chains.iter().map(|c| c.name).collect();
+        chains.sort_unstable();
+        planned.sort_unstable();
+        chains == planned
+            && plan.chains.iter().all(|c| {
+                self.rules.iter().filter(|(name, _)| name == c.name).count() == c.rules.len()
+            })
+    }
 }
 
 fn string(payload: &[u8]) -> String {
@@ -328,7 +354,9 @@ fn ours(body: &[u8], table_attr: u16) -> Option<Vec<(u16, &[u8])>> {
 pub fn install(plan: &Plan) -> io::Result<Option<Fingerprint>> {
     let (batch, acks) = encode(plan);
     Socket::netfilter()?.transact(&batch, acks)?;
-    read()
+    // The baseline is what was installed. A table that does not match the plan was edited after
+    // the batch: no baseline, so the next pass sees it as changed and installs the plan again.
+    Ok(read()?.filter(|now| now.agrees_with(plan)))
 }
 
 /// The three requests `read` makes, so a test can change the kernel's state between them.
@@ -389,7 +417,7 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
         for (ty, payload) in all {
             match ty {
                 3 => name = string(payload),
-                4 | 7 => {
+                4 | 5 | 7 => {
                     identity.extend_from_slice(&ty.to_ne_bytes());
                     identity.extend_from_slice(payload);
                 }

@@ -130,3 +130,91 @@ fn a_logged_packet_gives_its_destination_for_both_ip_versions() {
     assert_eq!(destination(&[]), None);
     assert_eq!(destination(&[0x10; 40]), None, "not IP");
 }
+
+/// A kernel that holds the given chain and rule bodies.
+struct Fixed {
+    chains: Vec<Vec<u8>>,
+    rules: Vec<Vec<u8>>,
+}
+
+impl Kernel for Fixed {
+    fn table_exists(&self) -> io::Result<bool> {
+        Ok(true)
+    }
+    fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>> {
+        Ok(self.chains.clone())
+    }
+    fn dump_rules(&self) -> io::Result<Vec<Vec<u8>>> {
+        Ok(self.rules.clone())
+    }
+}
+
+/// The body of a dumped chain: `inet`, table, name, and the policy when given.
+fn chain_body(name: &str, policy: Option<u32>) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.nfgen(INET, 0);
+    w.string(1, TABLE);
+    w.string(3, name);
+    if let Some(policy) = policy {
+        w.be32(5, policy);
+    }
+    w.finish()
+}
+
+#[test]
+fn a_chain_whose_policy_changed_reads_as_another_table() {
+    let read = |policy| {
+        read_from(&Fixed {
+            chains: vec![chain_body("filter_out", Some(policy))],
+            rules: Vec::new(),
+        })
+        .unwrap()
+    };
+    assert_eq!(read(NF_ACCEPT), read(NF_ACCEPT));
+    assert_ne!(read(NF_ACCEPT), read(0));
+}
+
+#[test]
+fn a_table_that_lacks_a_chain_of_the_plan_is_not_the_plan() {
+    let plan = plan();
+    let mut kernel = Fixed {
+        chains: plan
+            .chains
+            .iter()
+            .map(|c| chain_body(c.name, Some(NF_ACCEPT)))
+            .collect(),
+        rules: Vec::new(),
+    };
+    let rule_body = |chain: &str| {
+        let mut w = Writer::default();
+        w.nfgen(INET, 0);
+        w.string(1, TABLE);
+        w.string(2, chain);
+        w.nested(4, |_| {});
+        w.finish()
+    };
+    for c in &plan.chains {
+        kernel
+            .rules
+            .extend(c.rules.iter().map(|_| rule_body(c.name)));
+    }
+    let whole = read_from(&kernel).unwrap().unwrap();
+    assert!(whole.agrees_with(&plan));
+    kernel.rules.pop();
+    assert!(!read_from(&kernel).unwrap().unwrap().agrees_with(&plan));
+    kernel.chains.pop();
+    assert!(!read_from(&kernel).unwrap().unwrap().agrees_with(&plan));
+}
+
+#[test]
+fn replies_to_inbound_flows_are_matched_on_the_established_and_related_bits() {
+    let mut w = Writer::default();
+    encode_match(&mut w, &Match::CtEstablished);
+    let bytes = w.finish();
+    assert!(
+        bytes
+            .windows(4)
+            .any(|win| win == CT_STATE_ESTABLISHED_RELATED.to_ne_bytes()),
+        "{bytes:?}"
+    );
+}

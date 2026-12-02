@@ -74,3 +74,20 @@ fn acknowledgements_and_errors_are_told_apart() {
     };
     assert_eq!(ack(&short), Some(Err((71, 5))));
 }
+
+#[test]
+fn an_interrupted_call_is_run_again_and_any_other_error_is_returned() {
+    let mut calls = 0;
+    let got = retry_interrupted(|| {
+        calls += 1;
+        if calls < 3 {
+            Err(std::io::Error::from_raw_os_error(4))
+        } else {
+            Ok(calls)
+        }
+    });
+    assert_eq!(got.unwrap(), 3);
+    let timed_out: std::io::Result<()> =
+        retry_interrupted(|| Err(std::io::Error::from_raw_os_error(11)));
+    assert_eq!(timed_out.unwrap_err().raw_os_error(), Some(11));
+}

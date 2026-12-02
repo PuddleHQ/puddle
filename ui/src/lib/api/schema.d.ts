@@ -13203,6 +13203,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description no part of the file arrived for a minute; nothing is staged */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description the file is larger than a backup can be; nothing is staged */
             413: {
                 headers: {

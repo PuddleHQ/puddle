@@ -131,7 +131,7 @@ pub fn pip_index(host: &'static str, project: &'static str) -> Responder {
     pip_index_with_data(host, project, 0)
 }
 
-/// [`pip_index`] whose wheel also carries `data_bytes` bytes of data (see [`wheel_with_data`]).
+/// [`pip_index`] whose wheel also carries `data_bytes` bytes of data (see `wheel_with_data`).
 #[must_use]
 pub fn pip_index_with_data(
     host: &'static str,

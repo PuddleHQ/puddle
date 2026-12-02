@@ -177,13 +177,10 @@ fn the_distribution_points_come_from_the_synced_roots_and_only_from_them() {
 fn sandboxes_ended_by_force_at_start_are_a_problem_that_names_them() {
     let sandbox = |n: &str| puddle_types::SandboxName::new(n).unwrap();
     let mut report = puddle_lifecycle::ReconcileReport::default();
-    assert_eq!(
-        reconcile_problems(&report, &std::collections::BTreeSet::new()),
-        []
-    );
+    assert_eq!(reconcile_problems(&report, &BTreeSet::new()), []);
 
     report.forced = vec![sandbox("acme")];
-    let problems = reconcile_problems(&report, &std::collections::BTreeSet::new());
+    let problems = reconcile_problems(&report, &BTreeSet::new());
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].key, "reconcile-forced-sandboxes");
     assert_eq!(
@@ -194,7 +191,7 @@ fn sandboxes_ended_by_force_at_start_are_a_problem_that_names_them() {
     assert!(problems[0].detail.contains("may be lost"), "{problems:?}");
 
     report.forced = vec![sandbox("acme"), sandbox("beta")];
-    let problems = reconcile_problems(&report, &std::collections::BTreeSet::new());
+    let problems = reconcile_problems(&report, &BTreeSet::new());
     assert_eq!(
         problems[0].title,
         "Puddle had to end 2 sandboxes by force that an earlier run left running"

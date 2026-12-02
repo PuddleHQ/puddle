@@ -717,7 +717,7 @@ fn a_book_with_an_impossible_state_is_refused_naming_the_entry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("workspaces.json");
     let book = WorkspaceBook::new(&path);
-    let entry = |id: &str, extra: serde_json::Value| {
+    let entry = |id: &str, extra: Value| {
         let mut e = json!({
             "id": id, "owner": 2, "name": id, "repositories": [], "start_folder": null,
             "image": "i", "memory_mib": 512, "created_at": 0, "disk_size_mib": 1

@@ -414,14 +414,14 @@ pub(super) struct Reconciled {
 /// Cleans up after an earlier run, then reads what only lives in memory back in.
 pub(super) async fn reconcile_phase<R: Runtime>(
     runtime: &R,
-    config: &HostConfig,
+    shared: &Shared<'_>,
     stored: &[crate::state_files::Stored],
     retired: &BTreeSet<WorkspaceId>,
-    problems: &Problems,
 ) -> Result<Reconciled, HostError> {
+    let config = shared.config;
     let (report, status) = reconcile_with(runtime, config, stored).await?;
     for problem in reconcile_problems(&report, retired) {
-        problems.raise(problem);
+        shared.problems.raise(problem);
     }
     // A trim that failed when the last run quit is told now, to a user who can read it.
     let quit_trims = QuitTrims::new(config.paths.quit_trims());
@@ -432,7 +432,9 @@ pub(super) async fn reconcile_phase<R: Runtime>(
         .collect();
     for (id, why) in &carried {
         if let Some(stored) = stored.iter().find(|s| &s.id == id) {
-            problems.raise(crate::quit_trims::problem(id, stored.name.as_str(), why));
+            shared
+                .problems
+                .raise(crate::quit_trims::problem(id, stored.name.as_str(), why));
         }
     }
     Ok(Reconciled {

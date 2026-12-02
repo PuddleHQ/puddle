@@ -109,7 +109,7 @@ pub(super) async fn reconcile_with<R: Runtime>(
 /// things and what happened to them. None when it found nothing to say.
 pub(super) fn reconcile_problems(
     report: &puddle_lifecycle::ReconcileReport,
-    retired: &std::collections::BTreeSet<WorkspaceId>,
+    retired: &BTreeSet<WorkspaceId>,
 ) -> Vec<Problem> {
     let mut problems = Vec::new();
     let unknown: Vec<WorkspaceId> = report

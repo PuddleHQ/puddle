@@ -121,6 +121,7 @@ struct Attempt {
 /// A client that fetches once every `every` until `stop`.
 async fn client(rig: Arc<Rig>, port: u16, every: Duration, stop: Arc<AtomicBool>) -> Vec<Attempt> {
     let mut attempts = Vec::new();
+    // flake-ok: a client that fetches at its own pace, as a shell loop with `sleep 1` does; no state is awaited.
     while !stop.load(Ordering::SeqCst) {
         let start = Instant::now();
         let result = fetch(&rig, port).await;
@@ -129,6 +130,7 @@ async fn client(rig: Arc<Rig>, port: u16, every: Duration, stop: Arc<AtomicBool>
             end: Instant::now(),
             result,
         });
+        // flake-ok: the pause between two fetches of the client loop.
         sleep(every).await;
     }
     attempts
@@ -154,9 +156,11 @@ async fn a_link_that_comes_and_goes_leaves_no_stuck_connection_no_problem_and_on
         Arc::clone(&stop),
     ));
 
+    // flake-ok: the link stays steady for a fixed time by design; nothing signals "long enough".
     sleep(STEADY).await;
     let mut down = Vec::new();
     let mut open_at_cycle_end = Vec::new();
+    // flake-ok: three scripted down and steady cycles, not a wait for a condition.
     for cycle in 0..3 {
         let from = Instant::now();
         if cycle == 1 {
@@ -164,9 +168,11 @@ async fn a_link_that_comes_and_goes_leaves_no_stuck_connection_no_problem_and_on
         } else {
             link.blackhole().await;
         }
+        // flake-ok: the link stays down for a fixed time by design.
         sleep(DOWN).await;
         link.restore().await;
         down.push((from, Instant::now()));
+        // flake-ok: the link stays steady for a fixed time by design.
         sleep(STEADY).await;
         open_at_cycle_end.push(a.proxy.open_guest_streams() + b.proxy.open_guest_streams());
     }

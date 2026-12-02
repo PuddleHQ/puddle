@@ -191,10 +191,12 @@ impl WebHost {
 }
 
 async fn serve_plain(listener: TcpListener, state: Arc<State>) {
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let (tcp, _) = listener.accept().await.unwrap();
+        let tcp = super::accepted(&listener).await;
+        while connections.try_join_next().is_some() {}
         let state = state.clone();
-        tokio::spawn(async move {
+        connections.spawn(async move {
             let service = service_fn(move |request| {
                 let state = state.clone();
                 async move {
@@ -211,10 +213,12 @@ async fn serve_plain(listener: TcpListener, state: Arc<State>) {
 }
 
 async fn serve_tls(listener: TcpListener, acceptor: TlsAcceptor, state: Arc<State>) {
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let (tcp, _) = listener.accept().await.unwrap();
+        let tcp = super::accepted(&listener).await;
+        while connections.try_join_next().is_some() {}
         let (acceptor, state) = (acceptor.clone(), state.clone());
-        tokio::spawn(async move {
+        connections.spawn(async move {
             let Ok(tls) = acceptor.accept(tcp).await else {
                 state.failed_handshakes.fetch_add(1, Ordering::SeqCst);
                 return;

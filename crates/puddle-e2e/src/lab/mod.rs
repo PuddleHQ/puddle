@@ -486,5 +486,56 @@ fn stop(child: &mut Child) {
     started_processes().retain(|started| *started != id);
 }
 
+/// The next connection of `listener`. A failed accept (out of file descriptors, a connection
+/// reset before it was taken) is logged and tried again: a server that stops for it leaves every
+/// client of the test waiting on a port nobody answers.
+async fn accepted(listener: &tokio::net::TcpListener) -> tokio::net::TcpStream {
+    // flake-ok: an accept loop that serves until aborted, not a wait for a condition
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => return stream,
+            Err(error) => {
+                eprintln!("lab: accept failed, trying again: {error}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+}
+
+/// A started program that is killed when this drops, until [`Self::release`] hands it to the
+/// fixture that owns it. `std::process::Child` does not kill on drop, so a panic between the
+/// spawn and that hand-over (a failed readiness check) would leave the program running.
+struct KillOnDrop(Option<Child>);
+
+impl KillOnDrop {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the child is Some until release consumes the guard"
+    )]
+    fn child(&mut self) -> &mut Child {
+        self.0.as_mut().expect("released")
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the child is Some until release consumes the guard"
+    )]
+    fn release(mut self) -> Child {
+        self.0.take().expect("released")
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            stop(child);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

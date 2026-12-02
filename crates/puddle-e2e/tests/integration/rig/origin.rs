@@ -8,9 +8,13 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+/// How long a test waits for the proxy's answer head before it fails naming the address.
+pub(crate) const PROXY_ANSWER: Duration = Duration::from_secs(60);
 
 pub(crate) const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 

@@ -119,6 +119,6 @@ async fn a_task_that_outlasts_its_limit_is_aborted_and_one_that_ends_is_awaited(
     .await
     .expect("the stuck task was aborted at its limit");
 
-    let done = tokio::spawn(async { tokio::time::sleep(Duration::from_millis(20)).await });
+    let done = tokio::spawn(async { tokio::task::yield_now().await });
     join_within(done, Duration::from_secs(5)).await;
 }

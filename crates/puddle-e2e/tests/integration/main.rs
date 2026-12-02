@@ -21,6 +21,7 @@ mod image_pull_intercepting_proxy;
 mod image_pull_layer_connections;
 mod image_pull_resume;
 mod ip_deny;
+mod large_transfers;
 mod lossy_links;
 mod name_proxy;
 mod node_fetch;

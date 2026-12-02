@@ -47,9 +47,9 @@ fn run_reports_failures_and_missing_programs() {
 #[test]
 fn run_with_stdin_reports_input_a_succeeding_tool_never_read() {
     let input = vec![b'x'; 1 << 20];
-    let err = run_with_stdin(&mut Command::new("sh").args(["-c", "exit 0"]), &input)
-        .unwrap_err()
-        .to_string();
+    let mut sh = Command::new("sh");
+    sh.args(["-c", "exit 0"]);
+    let err = run_with_stdin(&mut sh, &input).unwrap_err().to_string();
     assert!(err.contains("cannot write its input"), "{err}");
     let ok = run_with_stdin(&mut Command::new("cat"), b"hello").unwrap();
     assert_eq!(ok, "hello");

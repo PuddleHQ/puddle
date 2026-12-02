@@ -7,14 +7,16 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{
-    AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision, ConnectionOrigin,
-    ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason, RuleDeleteReason,
-    RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
+    Actor, AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision,
+    ConnectionOrigin, ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason,
+    RuleDeleteReason, RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
 };
 
 /// One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
 /// from the guest, so escape them when rendering. Records written by an older Puddle lack the
-/// fields added since, which read as `null`.
+/// fields added since, which read as `null`. A value from a newer Puddle that this version has no
+/// name for reads as the field's default: left out of a list, `null` in an optional field,
+/// `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuditRecord {
@@ -205,7 +207,7 @@ pub enum AuditRecord {
         /// The rule after.
         rule: AuditRule,
         /// Who changed it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule, a rule on method and path, or a built-in entry switched on or off.
     RuleSwitched {
@@ -227,7 +229,7 @@ pub enum AuditRecord {
         /// The new state.
         enabled: bool,
         /// Who switched it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule deleted.
     RuleDeleted {
@@ -238,7 +240,7 @@ pub enum AuditRecord {
         /// Why.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule removed after it expired.
     RuleExpired {
@@ -263,7 +265,7 @@ pub enum AuditRecord {
         /// Why.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set made.
     RuleSetCreated {
@@ -272,7 +274,7 @@ pub enum AuditRecord {
         /// The set.
         rule_set: AuditRuleSet,
         /// Who made it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set renamed or described anew.
     RuleSetUpdated {
@@ -283,7 +285,7 @@ pub enum AuditRecord {
         /// The set after.
         rule_set: AuditRuleSet,
         /// Who changed it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set deleted with its entries (each also has a `rule_deleted`).
     RuleSetDeleted {
@@ -292,7 +294,7 @@ pub enum AuditRecord {
         /// The set as it was.
         rule_set: AuditRuleSet,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set switched on or off, or back to following the next level.
     RuleSetSwitched {
@@ -307,7 +309,7 @@ pub enum AuditRecord {
         #[schema(required = true)]
         enabled: Option<bool>,
         /// Who switched it.
-        actor: String,
+        actor: Actor,
     },
     /// A Puddle update changed a built-in set's entries.
     RuleSetChanged {
@@ -345,7 +347,7 @@ pub enum AuditRecord {
         /// How it ended.
         outcome: WorkspaceOpOutcome,
         /// Who asked: `cli`, `ui`, `api` or `system`.
-        actor: String,
+        actor: Actor,
         /// Why it failed, or what the operation touched; `null` when there is nothing to add.
         #[schema(required = true)]
         detail: Option<String>,
@@ -360,6 +362,20 @@ pub enum AuditRecord {
         #[schema(required = true)]
         oldest_ts_kept: Option<u64>,
     },
+}
+
+/// Whether `name` is one of the names `T` serializes to.
+fn is_known<T: serde::de::DeserializeOwned>(name: &str) -> bool {
+    serde_json::from_value::<T>(serde_json::Value::String(name.to_owned())).is_ok()
+}
+
+/// The names `T` knows, so a kind from a newer version never reaches a contract that lists the
+/// kinds of this one.
+fn known_names<T: serde::de::DeserializeOwned>(names: Vec<String>) -> Vec<String> {
+    names
+        .into_iter()
+        .filter(|name| is_known::<T>(name))
+        .collect()
 }
 
 impl From<store::ConnectionRecord> for AuditRecord {
@@ -414,15 +430,17 @@ impl From<store::ConnectionRecord> for AuditRecord {
             rule_set,
             refused_address,
             refused_reason,
-            category,
-            signal,
+            category: category.filter(|name| is_known::<LocalCategory>(name)),
+            signal: signal.filter(|name| is_known::<CompanySignal>(name)),
             pending_id,
             binding_id,
             injected,
             unswapped_stand_ins: Box::new(unswapped_stand_ins),
             scrubbed_stand_ins: Box::new(scrubbed_stand_ins),
-            foreign_credentials: Box::new(foreign_credentials),
-            answer_credentials: Box::new(answer_credentials),
+            foreign_credentials: Box::new(known_names::<ForeignCredentialKind>(
+                foreign_credentials,
+            )),
+            answer_credentials: Box::new(known_names::<UnknownTokenKind>(answer_credentials)),
             // A record written before the field existed names an HTTP request when it has a method.
             protocol: protocol
                 .map(Into::into)
@@ -491,7 +509,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 before: before.into(),
                 rule: rule.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSwitched {
                 ts,
@@ -510,7 +528,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 pattern,
                 workspace_id,
                 enabled,
-                actor,
+                actor: actor.into(),
             },
             R::RuleDeleted {
                 ts,
@@ -521,7 +539,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 rule: rule.into(),
                 reason: reason.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleExpired { ts, rule } => Self::RuleExpired {
                 ts,
@@ -540,7 +558,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 rule: rule.into(),
                 reason: reason.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetCreated {
                 ts,
@@ -549,7 +567,7 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::RuleSetCreated {
                 ts,
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetUpdated {
                 ts,
@@ -560,7 +578,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 before: before.into(),
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetDeleted {
                 ts,
@@ -569,7 +587,7 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::RuleSetDeleted {
                 ts,
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetSwitched {
                 ts,
@@ -582,7 +600,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 set_id,
                 workspace_id,
                 enabled,
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetChanged {
                 ts,
@@ -618,7 +636,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 op: op.into(),
                 workspace_id,
                 outcome: outcome.into(),
-                actor,
+                actor: actor.into(),
                 detail,
             },
             R::AuditTrimmed {

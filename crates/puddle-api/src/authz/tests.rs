@@ -142,11 +142,14 @@ fn every_route_that_names_a_resource_declares_it_and_no_other_does() {
 }
 
 /// The reads across every user's data take the install's `AllUsers`, which the host takes before
-/// it serves and never hands to the API. This crate's own code (its request handlers, the route
-/// layer, the event stream) names none of it, so a handler cannot read past its principal's
-/// workspaces by accident: it would have to take the capability on purpose, here, in review.
+/// it serves. The server's own jobs (the admin screen, the restore preview) hold it through the
+/// files in `PLUMBING`; no other code in this crate (the request handlers, the event stream)
+/// names it, so a handler cannot read past its principal's workspaces by accident: it would
+/// have to take the capability on purpose, here, in review.
 #[test]
 fn no_request_handler_can_reach_the_reads_across_every_user() {
+    /// The files that carry the capability from the host to the jobs that use it.
+    const PLUMBING: [&str; 3] = ["server/services.rs", "routes/mod.rs", "admin.rs"];
     fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -167,6 +170,14 @@ fn no_request_handler_can_reach_the_reads_across_every_user() {
     assert!(files.len() > 50, "the walk found {} files", files.len());
     let mut found = Vec::new();
     for file in &files {
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if PLUMBING.contains(&rel.as_str()) {
+            continue;
+        }
         let text = std::fs::read_to_string(file).unwrap();
         for (n, line) in text.lines().enumerate() {
             for word in [

@@ -57,6 +57,34 @@ describe("a change that answers after a switch to another workspace", () => {
   });
 });
 
+describe("two quick moves of the identity order", () => {
+  it("builds the second order from the answer to the first", async () => {
+    api.git["web"] = { ids: [1, 2, 3], repos: [], push: null, pull: null };
+    api.identities[2] = identity(3, {
+      label: "Other",
+      credentials: [credential({ owners: ["beta"], rest: false })],
+    });
+    const store = make();
+    await store.load("web");
+    const real = api.PUT;
+    const releases: (() => void)[] = [];
+    api.PUT = (async (...args: Parameters<typeof real>) => {
+      await new Promise<void>((done) => releases.push(done));
+      return real(...args);
+    }) as typeof real;
+    const first = store.moveIdentity(1, 1);
+    const second = store.moveIdentity(3, -1);
+    // The second write waits for the first answer.
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    releases[0]!();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]!();
+    expect([(await first).ok, (await second).ok]).toEqual([true, true]);
+    expect(api.git["web"]!.ids).toEqual([2, 3, 1]);
+    expect(store.git?.identities.map((i) => i.id)).toEqual([2, 3, 1]);
+  });
+});
+
 describe("reading", () => {
   it("loads a workspace's identities, table and switches", async () => {
     const store = make();

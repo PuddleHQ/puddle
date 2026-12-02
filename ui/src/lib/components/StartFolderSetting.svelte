@@ -24,6 +24,8 @@
   let saved = $state<string | null>(null);
   /** Whether the folder exists, as the last save or the host's problem list says; `null` unknown. */
   let exists = $state<boolean | null>(null);
+  /** A save's answer about `exists` stands until the host next says its problems changed. */
+  let answered = false;
 
   // Follows the stored value until the user starts typing: another client's change shows here.
   let seen = untrack(() => stored);
@@ -34,7 +36,9 @@
     if (!untrack(() => touched)) text = now;
   });
 
-  async function readProblem() {
+  async function readProblem(force = false) {
+    if (force) answered = false;
+    else if (answered) return;
     try {
       const { data } = await api.GET("/api/problems");
       if (!data) return;
@@ -59,9 +63,9 @@
     live.subscribe({
       event: (event) => {
         if ((event as { type?: unknown }).type === "problems_changed")
-          void readProblem();
+          void readProblem(true);
       },
-      resync: () => void readProblem(),
+      resync: () => void readProblem(true),
     }),
   );
 
@@ -79,6 +83,7 @@
       return;
     }
     saving = true;
+    const sent = text;
     try {
       const { data, error } = await api.PUT(
         "/api/workspaces/{id}/start-folder",
@@ -95,8 +100,10 @@
         return;
       }
       exists = data.exists;
+      answered = true;
       saved = "Start folder saved.";
-      touched = false;
+      // Text typed while the save was out is still unsaved.
+      if (text === sent) touched = false;
       await workspaces.refresh();
     } catch {
       refusal = "Puddle's service isn't answering.";

@@ -29,11 +29,10 @@ pub struct SettingsLayer {
     #[schema(required = true, minimum = 1, maximum = 255)]
     pub cpus: Option<u8>,
     /// Which local destination categories may be approved (all off by default).
-    #[serde(default)]
     #[schema(required = true)]
     pub local_toggles: LocalToggles,
     /// Whether a suffix rule may reach local addresses.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub wildcards_reach_local: Option<bool>,
     /// Seconds a browser VS Code session survives a disconnect (30 to 86 400).
@@ -45,25 +44,25 @@ pub struct SettingsLayer {
     #[schema(required = true)]
     pub zoom_hotkeys: Option<bool>,
     /// What a programmatic clipboard read does.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub clipboard_read: Option<ClipboardRead>,
     /// Whether Puddle opens an SSH way into the workspace for the user's own tools (desktop
     /// VS Code, a terminal `ssh`). Off by default; while off there is no SSH endpoint and no ssh
     /// config entry. Turning it on marks the workspace trusted.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub direct_ssh: Option<bool>,
     /// Whether a login made inside the workspace (Claude Code, `gh`, Copilot CLI) is captured:
     /// Puddle keeps the real token on the host and the workspace holds a stand-in that works
     /// only through Puddle. On by default; applies at the workspace's next start.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub capture_logins: Option<bool>,
     /// Whether Puddle warns when a request carries a credential it did not add (a token the
     /// workspace holds itself). The request goes out either way; this only switches the notice
     /// and the flag in the activity log. On by default.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub warn_foreign_credentials: Option<bool>,
     /// The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,
@@ -239,27 +238,27 @@ impl SettingsLayer {
 #[serde(deny_unknown_fields)]
 pub struct LocalToggles {
     /// The host's loopback addresses.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub loopback: Option<bool>,
     /// Private networks (RFC 1918, ULA).
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub private: Option<bool>,
     /// Link-local addresses.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub link_local: Option<bool>,
     /// Cloud metadata endpoints.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub metadata: Option<bool>,
     /// Other special-purpose ranges.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub special: Option<bool>,
     /// The company network. Off by default; on only makes those destinations approvable.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub company_network: Option<bool>,
 }
@@ -1138,8 +1137,7 @@ pub struct GlobalSettingsView {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GlobalSettingsRequest {
-    /// Defaults for every workspace.
-    #[serde(default)]
+    /// Defaults for every workspace. Required, so an empty body never clears them.
     pub workspace_defaults: SettingsLayer,
     /// VS Code server options.
     #[serde(default)]
@@ -1305,14 +1303,16 @@ pub struct WorkspaceSettingsView {
     pub effective: EffectiveSettings,
     /// Unknown fields in its stored document (kept).
     pub unknown_fields: Vec<String>,
+    /// Names the values above that a save replaces. Send it back as `revision` in the save: if
+    /// another client changed them in between, the save is refused (409 `settings_changed`).
+    pub revision: String,
 }
 
 /// New overrides for one workspace. Replaces every value listed; `null` inherits.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceSettingsRequest {
-    /// The overrides.
-    #[serde(default)]
+    /// The overrides. Required, so an empty body never clears them.
     pub overrides: SettingsLayer,
     /// Its tool switches.
     #[serde(default)]
@@ -1320,4 +1320,58 @@ pub struct WorkspaceSettingsRequest {
     /// Its port switches.
     #[serde(default)]
     pub ports: WorkspacePortSwitches,
+    /// The `revision` of the settings this save was made from. When it no longer matches, nothing
+    /// is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+    #[serde(default)]
+    pub revision: Option<String>,
+}
+
+/// Names the values of a workspace's settings that a save replaces, so a save made from a stale
+/// read is caught.
+fn workspace_revision_of(workspace: &settings::WorkspaceSettings) -> String {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let covered = (
+        SettingsLayer::from(&workspace.overrides),
+        WorkspaceTools::from(&workspace.tools),
+        WorkspacePortSwitches::from(&workspace.ports),
+    );
+    let bytes = serde_json::to_vec(&covered).unwrap_or_default();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(bytes))
+}
+
+impl WorkspaceSettingsRequest {
+    /// Whether the save was made from the settings now stored; a save without a revision always
+    /// was.
+    #[must_use]
+    pub fn matches(&self, workspace: &settings::WorkspaceSettings) -> bool {
+        self.revision
+            .as_deref()
+            .is_none_or(|revision| revision == workspace_revision_of(workspace))
+    }
+}
+
+impl WorkspaceSettingsView {
+    /// Builds the wire form from its source values.
+    #[must_use]
+    pub fn new(
+        workspace: WorkspaceId,
+        global: &settings::GlobalSettings,
+        loaded: &settings::Loaded<settings::WorkspaceSettings>,
+    ) -> Self {
+        Self {
+            workspace,
+            revision: workspace_revision_of(&loaded.settings),
+            overrides: SettingsLayer::from(&loaded.settings.overrides),
+            tools: (&loaded.settings.tools).into(),
+            ports: (&loaded.settings.ports).into(),
+            effective: settings::resolve_on_host(
+                global,
+                Some(&loaded.settings),
+                settings::host_cpu_count(),
+            )
+            .into(),
+            unknown_fields: loaded.unknown_fields.clone(),
+        }
+    }
 }

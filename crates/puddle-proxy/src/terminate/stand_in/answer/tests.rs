@@ -155,7 +155,7 @@ fn the_value_inside_longer_base64_cuts_the_answer_off_before_it() {
         }
         let body = format!("{{\"authorization\":\"Basic {blob}\"}}");
         let notes = ScrubNotes::default();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let cut = scrubber.run(body.as_bytes(), true, &mut out, &notes);
         assert!(cut.is_err(), "{lead:?}");
         assert!(notes.withheld());
@@ -1015,7 +1015,7 @@ fn a_frame_that_inflates_past_the_limit_stops_decoding_there() {
     for (encoding, packed) in bombs(48 * LIMIT) {
         assert!(packed.len() < LIMIT, "{encoding}: {}", packed.len());
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let pushed = decoder.push(&packed, &mut out, LIMIT).unwrap();
         assert_eq!(pushed, Pushed::Full, "{encoding}");
         // The decoder's own write size is all it may run over by.
@@ -1037,12 +1037,12 @@ fn no_room_left_stops_before_a_piece_that_would_add_nothing() {
     // A gzip header decodes to no bytes, so only the room check can say `Full` for it.
     let packed = gzip(b"payload");
     let mut decoder = Decoder::for_codings("gzip").unwrap().unwrap();
-    let mut out = Vec::new();
+    let mut out = Zeroizing::new(Vec::new());
     assert_eq!(
         decoder.push(&packed[..10], &mut out, 0).unwrap(),
         Pushed::Full
     );
-    assert_eq!(out, Vec::<u8>::new());
+    assert!(out.is_empty());
 }
 
 #[test]
@@ -1057,13 +1057,17 @@ fn a_frame_under_the_limit_decodes_whole_in_every_coding() {
         ("zstd", zstd),
     ] {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         assert_eq!(
             decoder.push(&packed, &mut out, 1 << 20).unwrap(),
             Pushed::All
         );
         decoder.finish(&mut out).unwrap();
-        assert_eq!(String::from_utf8(out).unwrap(), plain, "{encoding}");
+        assert_eq!(
+            String::from_utf8(out.to_vec()).unwrap(),
+            plain,
+            "{encoding}"
+        );
     }
 }
 
@@ -1136,7 +1140,7 @@ fn the_limit_counts_what_this_call_adds_not_what_the_caller_already_holds() {
     const LIMIT: usize = 1024 * 1024;
     for (encoding, packed) in bombs(8 * LIMIT) {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = vec![1_u8; 4 * LIMIT];
+        let mut out = Zeroizing::new(vec![1_u8; 4 * LIMIT]);
         assert_eq!(
             decoder.push(&packed, &mut out, LIMIT).unwrap(),
             Pushed::Full,
@@ -1159,15 +1163,15 @@ fn a_body_that_stops_short_fails_at_its_end_in_the_codings_that_can_tell() {
         ("deflate", raw_deflate(&plain)),
     ] {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let cut = whole.len() - 4;
         decoder.push(&whole[..cut], &mut out, 1 << 20).unwrap();
         assert!(decoder.finish(&mut out).is_err(), "{encoding} cut short");
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         decoder.push(&whole, &mut out, 1 << 20).unwrap();
         decoder.finish(&mut out).unwrap();
-        assert_eq!(out, plain, "{encoding}");
+        assert_eq!(*out, plain, "{encoding}");
     }
 }
 

@@ -30,7 +30,7 @@ use puddle_agent::config::Target;
 use puddle_agent::editor::EditorConfig;
 use puddle_agent::{Agent, Config};
 use puddle_agent_proto::editor::EditorServer;
-use puddle_front::{FileHalves, Flavour, Front, PortsGuests};
+use puddle_front::{FileHalves, Flavour, Front, Guests, Target as FrontTarget};
 use puddle_ipc::IpcRoot;
 use puddle_netpolicy::{LocalAccess, NetPolicy, PuddleEndpoints};
 use puddle_ports::{MemoryPins, Ports};
@@ -151,12 +151,29 @@ async fn ports_started(ports: &Ports, workspace: &WorkspaceId) {
     .await;
 }
 
+/// Serves the workspaces the rig's ports hold an agent link for, with the code-server flavour.
+struct PortsGuests(Ports);
+
+impl Guests for PortsGuests {
+    fn target(&self, workspace: &WorkspaceId) -> Option<FrontTarget> {
+        let link = self.0.guest_link(workspace)?;
+        Some(FrontTarget {
+            editor: Arc::new(link),
+            flavour: Flavour::CodeServer,
+        })
+    }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        puddle_front::editor::port_is_served(&self.0, workspace, port)
+    }
+}
+
 fn front_for(rig: &Rig, endpoints: &PuddleEndpoints) -> (Front, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let front = Front::bind(
         None,
         endpoints,
-        Arc::new(PortsGuests::new(rig.ports.clone(), |_| Flavour::CodeServer)),
+        Arc::new(PortsGuests(rig.ports.clone())),
         Arc::new(FileHalves::new(dir.path())),
     )
     .unwrap();

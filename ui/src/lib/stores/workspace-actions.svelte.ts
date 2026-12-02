@@ -272,15 +272,19 @@ export class WorkspaceActions {
     if (this.checking !== null) return;
     this.checking = w.id;
     const result = await this.#store.checkDelete(w.id);
-    this.checking = null;
+    // `checking` stays set until the dialog state is complete: a second ask meanwhile would
+    // otherwise start, and the later answer would replace this workspace's dialog.
     if (!result.ok) {
+      this.checking = null;
       this.#fail(result.message);
       return;
     }
+    const removes = await this.#removed(w.id);
+    this.checking = null;
     this.deleting = {
       workspace: w,
       check: result.value,
-      removes: await this.#removed(w.id),
+      removes,
       working: false,
       error: null,
     };

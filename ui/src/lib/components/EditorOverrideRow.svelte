@@ -37,15 +37,17 @@
 
   let text = $state("");
   let seen = $state<string | null>(null);
-  $effect.pre(() => {
-    if (seen !== value) {
-      seen = value;
-      text = value;
-    }
-  });
   let busy = $state(false);
 
   const changed = $derived(text.trim() !== value.trim());
+  // A new value replaces the box unless the user has typed something else in it.
+  $effect.pre(() => {
+    if (seen !== value) {
+      const typing = seen !== null && text.trim() !== seen.trim();
+      seen = value;
+      if (!typing) text = value;
+    }
+  });
   const parsed = $derived(parse(text));
   const problem = $derived(changed && !parsed.ok ? parsed.message : null);
   $effect(() => holdReload(() => changed));

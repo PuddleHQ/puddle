@@ -5,7 +5,12 @@
 // (it shows on the Activity screen). Waits are on conditions, never on time.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEmpty, watchCsp } from "./support";
+import {
+  expectNoAxeViolations,
+  staysEmpty,
+  watchCsp,
+  boxSide,
+} from "./support";
 
 interface RequestRule {
   id: number;
@@ -589,9 +594,8 @@ test.describe("accessibility", () => {
     ];
     expect(buttons.length).toBeGreaterThanOrEqual(3);
     for (const button of buttons) {
-      const box = await button.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      await boxSide(button, "width").toBeGreaterThanOrEqual(24);
+      await boxSide(button, "height").toBeGreaterThanOrEqual(24);
     }
   });
 });

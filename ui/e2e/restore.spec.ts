@@ -137,5 +137,5 @@ test("the restore part has no accessibility violations with a preview showing", 
   });
   await page.getByTestId("restore-file").setInputFiles(backupFile);
   await expect(page.getByTestId("restore-preview")).toBeVisible();
-  await expectNoAxeViolations(page, "#s-backup");
+  await expectNoAxeViolations(page, "the restore part, with a preview showing");
 });

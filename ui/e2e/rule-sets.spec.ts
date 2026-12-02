@@ -97,7 +97,10 @@ test("a built-in set ships off, and switches for one workspace", async ({
   ).not.toBeChecked();
 });
 
-test("the mise tools set ships off, and is gone while the global tools switch is off (or never shows in a build without the layer)", async ({
+const MISE_FIXME =
+  "the e2e backend is built without the mise feature (puddle-settings Tools::AVAILABLE), so this half needs a mise build of the fixture";
+
+test("the v0.1 build leaves the mise layer out: no mise tools set on the rule screen or in Settings", async ({
   page,
   request,
   backend,
@@ -105,23 +108,28 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   const settings = await request.get("/api/settings", {
     headers: auth(backend),
   });
-  const layer = (await settings.json()).mise_available as boolean;
+  // eslint-disable-next-line no-restricted-syntax -- a build-time fact of the fixture backend, fixed for the run
+  expect((await settings.json()).mise_available).toBe(false);
   await openRules(page, backend);
-  if (!layer) {
-    // The v0.1 build leaves the mise layer out: nothing of it shows, on the rule screen or
-    // in Settings, and no stored switch brings it back.
-    await expect(page.getByRole("article", { name: "GitHub" })).toBeVisible();
-    await expect(page.getByRole("article", { name: "mise tools" })).toHaveCount(
-      0,
-    );
-    await expect(page.locator("main")).not.toContainText(/mise/i);
-    await page.goto("/settings/workspaces");
-    await expect(
-      page.getByRole("heading", { level: 2, name: "New workspaces" }),
-    ).toBeVisible();
-    await expect(page.locator("main")).not.toContainText(/mise/i);
-    return;
-  }
+  await expect(page.getByRole("article", { name: "GitHub" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "mise tools" })).toHaveCount(
+    0,
+  );
+  await expect(page.locator("main")).not.toContainText(/mise/i);
+  await page.goto("/settings/workspaces");
+  await expect(
+    page.getByRole("heading", { level: 2, name: "New workspaces" }),
+  ).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(/mise/i);
+});
+
+test("the mise tools set ships off, and is gone while the global tools switch is off", async ({
+  page,
+  request,
+  backend,
+}) => {
+  test.fixme(true, MISE_FIXME);
+  await openRules(page, backend);
   const mise = page.getByRole("article", { name: "mise tools" });
   await expect(
     mise.getByRole("switch", { name: "On for every workspace" }),

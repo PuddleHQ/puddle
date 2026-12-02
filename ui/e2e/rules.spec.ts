@@ -9,6 +9,7 @@ import {
   watchCsp,
   expectNoAxeViolations,
   staysEmpty,
+  watchWrites,
   pickFromRowMenu,
   hostName,
 } from "./support";
@@ -285,6 +286,7 @@ test.describe("adding", () => {
   }) => {
     await openRules(page, backend);
     const dialog = await openAdd(page);
+    const writes = watchWrites(page, /^\/api\/rules(\/|$)/);
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(2);
     await dialog.getByLabel("Host").fill("not a host");
@@ -294,6 +296,7 @@ test.describe("adding", () => {
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(1);
     await expect(dialog).toBeVisible();
+    await staysEmpty(page, async () => writes());
   });
 
   test("a rule for every workspace asks first; Cancel returns to the form", async ({

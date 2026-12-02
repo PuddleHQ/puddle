@@ -449,6 +449,23 @@ export async function staysEmpty(
   }
 }
 
+/**
+ * Records the writes (anything but GET and HEAD) the page sends to `/api/` paths that match
+ * `path`, from now on. Install it before the step that must send nothing, and read it with
+ * `staysEmpty(page, writes)` once the page shows the step was refused: a refusal the test can only
+ * see on screen proves the dialog, not that nothing reached the server.
+ */
+export function watchWrites(page: Page, path: RegExp): () => string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (["GET", "HEAD"].includes(request.method())) return;
+    if (url.pathname.startsWith("/api/") && path.test(url.pathname))
+      seen.push(`${request.method()} ${url.pathname}`);
+  });
+  return () => [...seen];
+}
+
 /** A poll of one side of a locator's box (0 while it has none): a box read once can be the one before layout settles. */
 export function boxSide(loc: Locator, side: "width" | "height") {
   return expect.poll(async () => (await loc.boundingBox())?.[side] ?? 0);

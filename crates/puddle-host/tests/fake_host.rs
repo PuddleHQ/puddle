@@ -63,6 +63,8 @@ mod editor_attach;
 mod editor_problems;
 #[path = "fake_host/environment_and_secrets.rs"]
 mod environment_and_secrets;
+#[path = "fake_host/file_vault.rs"]
+mod file_vault;
 #[path = "fake_host/forwards_and_local_checkout.rs"]
 mod forwards_and_local_checkout;
 #[path = "fake_host/front.rs"]
@@ -79,6 +81,9 @@ mod kill_points;
 mod lifecycle_refusals;
 #[path = "fake_host/live_settings_changes.rs"]
 mod live_settings_changes;
+#[cfg(feature = "mise")] // needs the managed mise layer, dormant in the shipped build
+#[path = "fake_host/managed_tools.rs"]
+mod managed_tools;
 #[path = "fake_host/missing_volume_and_ids.rs"]
 mod missing_volume_and_ids;
 #[path = "fake_host/proxy_sign_ins_and_audit.rs"]
@@ -108,9 +113,8 @@ mod start_failures_and_trust;
 mod start_folder_and_dev_cert;
 #[path = "fake_host/startup_and_api.rs"]
 mod startup_and_api;
-#[cfg(feature = "mise")] // needs the managed mise layer, dormant in the shipped build
-#[path = "fake_host/terminals_and_mise.rs"]
-mod terminals_and_mise;
+#[path = "fake_host/terminals.rs"]
+mod terminals;
 #[cfg(feature = "mise")] // needs the managed mise layer, dormant in the shipped build
 #[path = "fake_host/tools_edit.rs"]
 mod tools_edit;

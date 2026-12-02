@@ -1040,8 +1040,19 @@ async fn a_delete_waits_for_a_settings_change_in_flight_so_it_cannot_bring_the_f
     )
     .await
     .unwrap();
-    // Everything but the settings file goes; that waits on the change in flight.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Everything but the settings file goes; that waits on the change in flight. The sandbox's
+    // removal is the signal that the delete got past the steps before the file.
+    eventually(
+        "the delete removed the sandbox",
+        Duration::from_secs(10),
+        || {
+            rig.runtime
+                .calls()
+                .iter()
+                .any(|c| matches!(c.op, Op::Remove) && c.target.as_deref() == Some("acme"))
+        },
+    )
+    .await;
     assert!(
         file.is_file(),
         "the delete took the file while a change was in flight"

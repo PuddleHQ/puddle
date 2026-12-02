@@ -129,6 +129,11 @@ async fn api_answers(api: &Api) -> String {
         "/api/credentials",
         "/api/rules",
         "/api/audit",
+        "/api/network-health",
+        "/api/settings",
+        "/api/workspaces/acme",
+        // A read that fails: an error text could quote what the call carried.
+        "/api/workspaces/missing",
     ] {
         let reply = api.get(path).await;
         writeln!(text, "{path} {}\n{}", reply.status, reply.body).unwrap();
@@ -190,9 +195,29 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
     )
     .await;
     add_github_identity(&first, &login_token).await;
-    host.proxy_passwords()
-        .set(&proxy, "svc", &proxy_password)
-        .unwrap();
+    // The proxy password goes in through the API, and the API's own answers to that write and to
+    // a write that fails are read like every other answer.
+    let signed_in = first
+        .put(
+            "/api/proxy-sign-ins",
+            &json!({"proxy": proxy.to_string(), "user": "svc", "password": proxy_password})
+                .to_string(),
+        )
+        .await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+    let refused = first
+        .put(
+            "/api/env/BAD NAME",
+            &secret_body(Some(&env_secret), &["api.example.org"]).to_string(),
+        )
+        .await;
+    assert!(refused.status >= 400, "{}", refused.body);
+    writeln!(
+        seen,
+        "{}\n{}\n{}\n{}",
+        signed_in.status, signed_in.body, refused.status, refused.body
+    )
+    .unwrap();
     create(&first, &mut events, "acme").await;
     first.post("/api/workspaces/acme/stop", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
@@ -235,8 +260,18 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
     let again = rig.start().await;
     proxy_sign_ins_loaded(&again, 1).await;
     let second = api(&again);
+    let mut second_events = second.events().await;
     seen.push_str(&api_answers(&second).await);
     assert!(problems_of(&second).await.is_empty());
+    // An operation of the second host, whose events are read up to its end, and one that fails.
+    second.post("/api/workspaces/acme/start", "").await;
+    second_events
+        .until(ended("acme"), Duration::from_secs(20))
+        .await;
+    let failed = second.post("/api/workspaces/missing/start", "").await;
+    assert!(failed.status >= 400, "{}", failed.body);
+    write!(seen, "{}", failed.body).unwrap();
+    seen.push_str(&serde_json::to_string(&second_events.seen).unwrap());
     again.shutdown().await;
     drop(again);
 
@@ -250,7 +285,15 @@ async fn no_secret_reaches_a_log_an_event_an_answer_a_backup_or_a_file_in_the_cl
             .all(|n| !n.contains("secrets") && !n.contains("vault") && !n.contains("store.json")),
         "{names:?}"
     );
-    assert!(puddle_host::backup_archive(&paths).is_ok());
+    // The archive the API streams, unpacked: every member is held to the same rules.
+    let archive = puddle_host::backup_archive(&paths).unwrap();
+    let unpacked = rig.dir.path().join("unpacked");
+    tar::Archive::new(flate2::read::GzDecoder::new(archive.file))
+        .unpack(&unpacked)
+        .unwrap();
+    let members = backup_names(&unpacked);
+    assert!(!members.is_empty(), "the archive holds nothing");
+    assert_eq!(members, names, "the archive and the folder backup differ");
 
     // The doctor, as text and as JSON.
     let report = doctor_report(&rig, &data);

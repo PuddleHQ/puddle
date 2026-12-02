@@ -37,6 +37,25 @@ fn a_missing_private_half_or_a_damaged_public_half_makes_a_new_pair() {
 }
 
 #[test]
+fn a_private_file_beside_another_keys_public_half_makes_a_new_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = LoginKey::open(dir.path()).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let stranger = LoginKey::open(other.path()).unwrap();
+    // The pair a crash between the two writes of a new pair leaves: a new private file, the old
+    // public line.
+    std::fs::copy(stranger.private_path(), first.private_path()).unwrap();
+    let second = LoginKey::open(dir.path()).unwrap();
+    assert_ne!(second.public_line(), first.public_line());
+    assert_ne!(
+        second.public_line(),
+        stranger.public_line(),
+        "a mismatch makes a new pair, it does not adopt either half"
+    );
+    assert_eq!(LoginKey::open(dir.path()).unwrap(), second, "and it holds");
+}
+
+#[test]
 fn debug_never_shows_key_material() {
     let dir = tempfile::tempdir().unwrap();
     let key = LoginKey::open(dir.path()).unwrap();

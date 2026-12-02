@@ -31,6 +31,7 @@ use crate::{HostError, HostWorkspaces, ProxyPasswords};
 
 mod background;
 mod egress;
+pub(crate) use egress::read_proxy_passwords;
 mod factory;
 mod options;
 mod phases;

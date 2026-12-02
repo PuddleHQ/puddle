@@ -70,6 +70,9 @@ const STATUS_WORDS: Record<Status, string> = {
   volume_missing: "Volume missing",
 };
 
+export const isStatus = (value: string): value is Status =>
+  value in STATUS_WORDS;
+
 export const statusLabel = (status: Status): string => STATUS_WORDS[status];
 
 /** The tone a status chip takes; never the only carrier of the meaning (the label says it too). */
@@ -119,6 +122,8 @@ const STEP_WORDS: Record<Step, string> = {
   failed: "Failed",
 };
 
+export const isStep = (value: string): value is Step => value in STEP_WORDS;
+
 export const stepLabel = (step: Step): string => STEP_WORDS[step];
 
 /** How much of an image is done, as the card prints it: "120 MB of 480 MB, 25 %", or just "120 MB"
@@ -166,7 +171,9 @@ const SCRIPTS: Record<Operation, readonly Step[]> = {
 /**
  * The operation a step belongs to, for when the page hears the step before it knows what the
  * workspace is doing (events can beat the answer to the request). `null` where the step says
- * nothing: `done`, `failed`.
+ * nothing: `done`, `failed`. `cloning` is a step of both `creating` and `cloning`; seen alone it
+ * is taken as `creating` (the first operation that lists it), so a clone heard before its answer
+ * is labelled "Creating" until the workspace list arrives.
  */
 export function operationOfStep(step: Step): Operation | null {
   // Only a create reports it, and it is not one of the numbered steps ("step 2 of 3").

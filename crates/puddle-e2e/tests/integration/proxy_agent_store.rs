@@ -853,6 +853,9 @@ async fn refused_udp_is_audited_with_its_own_reason_and_never_pending() {
     );
 }
 
+/// The store's limit on connection records per second (see the audit assertions below).
+const MOST_CONNECTION_RECORDS_PER_SECOND: usize = 200;
+
 /// A guest that asks for 100 000 names nobody allowed is answered "waiting for approval" every
 /// time, none of them is denied for the volume, the store lists no more than its cap, and the
 /// request that was there first is still waiting and still answerable. Through the real agent,
@@ -871,6 +874,7 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         .unwrap()[0]
         .id;
 
+    let flood_started = std::time::Instant::now();
     let mut workers = Vec::new();
     for worker in 0..WORKERS {
         workers.push(tokio::spawn(async move {
@@ -897,6 +901,7 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         }
     }
     assert_eq!(refused, WORKERS * PER_WORKER);
+    let flood_took = flood_started.elapsed();
 
     let cap = usize::try_from(Limits::default().max_open_rows).unwrap();
     let (open, cpu) = cpu_time(|| {
@@ -919,4 +924,39 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         .as_user(puddle_store::UserId::OWNER)
         .resolve_pending(first, &Resolution::allow(), Actor::Cli)
         .unwrap();
+
+    // The flood bounds the audit log too, not only the open rows. This rig runs on the real
+    // clock, so the limit of 200 connection records per second rolls over: a flood that lasted
+    // `t` seconds touches at most `t + 2` such windows. One `pending_created` line is written per
+    // row the store keeps. A log that grew with the 100 000 names fails here.
+    let windows = usize::try_from(flood_took.as_secs()).unwrap() + 2;
+    let audit: Vec<String> = rig
+        .store
+        .audit_lines(0, 1_000_000)
+        .unwrap()
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    for line in &audit {
+        serde_json::from_str::<Value>(line).unwrap();
+    }
+    let connections = audit.iter().filter(|l| l.contains("\"no_rule\"")).count();
+    assert!(
+        connections <= MOST_CONNECTION_RECORDS_PER_SECOND * windows,
+        "{connections} connection records in {flood_took:?}"
+    );
+    let created = audit
+        .iter()
+        .filter(|l| l.contains("\"pending_created\""))
+        .count();
+    assert!(
+        created <= cap + 2,
+        "{created} rows created for a cap of {cap} open rows"
+    );
+    assert!(
+        audit.len() <= cap + MOST_CONNECTION_RECORDS_PER_SECOND * windows + 10,
+        "{} audit lines for {} names in {flood_took:?}",
+        audit.len(),
+        WORKERS * PER_WORKER
+    );
 }

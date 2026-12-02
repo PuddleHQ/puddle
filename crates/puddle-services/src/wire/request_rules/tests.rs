@@ -24,7 +24,7 @@ fn patterns_overlap_when_they_name_a_host_in_common() {
 
 fn rule(workspace: Option<&str>, host: &str) -> puddle_store::RequestRule {
     puddle_store::RequestRule {
-        id: 9,
+        id: puddle_types::RequestRuleId::from_stored(9),
         user: UserId::OWNER,
         workspace: workspace.map(|w| WorkspaceId::new(w).unwrap()),
         host: HostPattern::parse_normalised(host).unwrap(),
@@ -123,18 +123,21 @@ fn the_wire_rule_carries_its_fields_and_the_warning() {
     let wire = RequestRule::new(
         rule(Some("w1"), "example.com"),
         &[never(None, "example.com")],
-    );
+    )
+    .unwrap();
     assert_eq!(wire.id, 9);
     assert_eq!(wire.workspace, Some(WorkspaceId::new("w1").unwrap()));
     assert_eq!(wire.host, "example.com");
     assert_eq!(wire.methods, ["GET", "POST"]);
     assert_eq!(wire.path, "/a/*");
     assert_eq!(wire.created_at, 1_234);
-    assert_eq!(wire.created_by, "ui");
+    assert_eq!(wire.created_by, crate::wire::rules::Actor::Ui);
     assert!(wire.enabled);
     assert!(wire.warning.is_some());
     assert_eq!(
-        RequestRule::new(rule(None, "example.com"), &[]).warning,
+        RequestRule::new(rule(None, "example.com"), &[])
+            .unwrap()
+            .warning,
         None
     );
 }

@@ -77,7 +77,9 @@ fn info(id: RuleSetId) -> store::RuleSetInfo {
 
 #[test]
 fn a_set_made_by_the_user_is_told_from_one_that_ships_with_puddle() {
-    let user = RuleSetView::from_store(info(RuleSetId::User(3)));
+    let user = RuleSetView::from_store(info(RuleSetId::User(
+        puddle_types::UserSetId::from_stored(3),
+    )));
     assert_eq!((user.kind, user.id.as_str()), (RuleSetKind::User, "user:3"));
     let built_in = RuleSetView::from_store(info(RuleSetId::BuiltIn("npm")));
     assert_eq!(

@@ -7,22 +7,23 @@ fn the_checksum_is_the_zip_formats() {
 }
 
 #[test]
-fn the_wheel_is_a_zip_of_three_stored_files_ending_in_a_directory() {
+fn the_wheel_is_a_zip_of_four_stored_files_ending_in_a_directory() {
     let wheel = wheel("puddle-probe");
     assert!(wheel.starts_with(b"PK\x03\x04"));
     let end = &wheel[wheel.len() - 22..];
     assert_eq!(&end[..4], b"PK\x05\x06");
-    assert_eq!(&end[10..12], 3u16.to_le_bytes(), "entries in the directory");
+    assert_eq!(&end[10..12], 4u16.to_le_bytes(), "entries in the directory");
     let text = String::from_utf8_lossy(&wheel);
     for name in [
         "puddle_probe/__init__.py",
         "puddle_probe-1.0.0.dist-info/METADATA",
         "puddle_probe-1.0.0.dist-info/WHEEL",
+        "puddle_probe-1.0.0.dist-info/RECORD",
     ] {
         assert_eq!(
             text.matches(name).count(),
-            2,
-            "{name} in header and directory"
+            3,
+            "{name} in header, directory and the RECORD listing"
         );
     }
 }

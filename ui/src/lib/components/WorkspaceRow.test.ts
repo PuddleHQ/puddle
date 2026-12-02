@@ -144,6 +144,31 @@ describe("WorkspaceRow", () => {
     }
   });
 
+  it("greys Rename while the workspace is being created and Delete while it is being deleted", async () => {
+    for (const [busy, item, greyed] of [
+      ["creating", "Rename demo", true],
+      ["creating", "Delete demo", false],
+      ["deleting", "Rename demo", true],
+      ["deleting", "Delete demo", true],
+    ] as const) {
+      const calls = mount({}, workspace("demo", { busy }));
+      await fireEvent.keyDown(
+        screen.getByRole("button", { name: "More about demo" }),
+        { key: "Enter" },
+      );
+      const entry = await screen.findByRole("menuitem", { name: item });
+      expect(entry.hasAttribute("data-disabled"), `${busy} ${item}`).toBe(
+        greyed,
+      );
+      await fireEvent.click(entry);
+      expect(calls.rename).not.toHaveBeenCalled();
+      expect(calls.remove).toHaveBeenCalledTimes(
+        greyed || item.startsWith("Rename") ? 0 : 1,
+      );
+      cleanup();
+    }
+  });
+
   it("shows the branch after the repository, and nothing before one is known", () => {
     const w = workspace("demo");
     const withBranch = (branch: string | null) => ({

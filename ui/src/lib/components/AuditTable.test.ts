@@ -238,6 +238,31 @@ describe("AuditTable", () => {
       screen.queryByRole("link", { name: "Make a rule from this" }),
     ).toBeNull();
   });
+  it("does not toggle a row when the click ends a text selection", async () => {
+    render(AuditTable, { entries: many(3), now: NOW });
+    const spy = vi
+      .spyOn(window, "getSelection")
+      .mockReturnValue({ isCollapsed: false } as Selection);
+    await fireEvent.click(body()[0] as HTMLElement);
+    expect(document.querySelectorAll("tr.detail")).toHaveLength(0);
+    spy.mockRestore();
+    await fireEvent.click(body()[0] as HTMLElement);
+    expect(document.querySelectorAll("tr.detail")).toHaveLength(1);
+  });
+  it("names the opened details only while open and gives the detail row no row index", async () => {
+    render(AuditTable, { entries: many(3), now: NOW });
+    const button = screen.getAllByRole("button", {
+      name: /^Show the details/,
+    })[0] as HTMLElement;
+    expect(button).not.toHaveAttribute("aria-controls");
+    await fireEvent.click(button);
+    expect(
+      screen.getByRole("button", { name: /^Hide the details/ }),
+    ).toHaveAttribute("aria-controls", "raw-3");
+    expect(document.querySelector("tr.detail")).not.toHaveAttribute(
+      "aria-rowindex",
+    );
+  });
   it("opens one row at a time, from a click anywhere on the row too", async () => {
     render(AuditTable, { entries: many(3), now: NOW });
     await fireEvent.click(body()[0] as HTMLElement);

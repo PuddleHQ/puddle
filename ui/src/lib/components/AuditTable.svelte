@@ -104,6 +104,8 @@
   }
 
   function toggle(id: number) {
+    // A click that ends a text selection (copying a host or a detail) is not a toggle.
+    if (!getSelection()?.isCollapsed) return;
     openId = openId === id ? null : id;
     rawOpen = false;
   }
@@ -167,7 +169,7 @@
               type="button"
               class="toggle"
               aria-expanded={open}
-              aria-controls="raw-{entry.id}"
+              aria-controls={open ? `raw-${entry.id}` : undefined}
               aria-label="{open
                 ? 'Hide'
                 : 'Show'} the details of {row.type} at {clockTime(
@@ -230,7 +232,7 @@
           </td>
         </tr>
         {#if open}
-          <tr class="detail" aria-rowindex={range.start + i + 2}>
+          <tr class="detail">
             <td colspan="6">
               <div class="raw" id="raw-{entry.id}">
                 <p class="said">{sentence(row)}</p>

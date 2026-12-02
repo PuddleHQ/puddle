@@ -1635,7 +1635,10 @@ export interface paths {
          *     overrides.
          */
         get: operations["get_workspace_settings"];
-        /** Replaces one workspace's overrides; `null` inherits the global value. */
+        /**
+         * Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of
+         *     the read the save was made from, a save over settings that changed since is refused.
+         */
         put: operations["put_workspace_settings"];
         post?: never;
         delete?: never;
@@ -2797,8 +2800,8 @@ export interface components {
             last_sign_in: number | null;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
             /** @description Invited, active or being deleted. */
             state: components["schemas"]["AdminUserState"];
             /**
@@ -2997,7 +3000,9 @@ export interface components {
         /**
          * @description One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
          *     from the guest, so escape them when rendering. Records written by an older Puddle lack the
-         *     fields added since, which read as `null`.
+         *     fields added since, which read as `null`. A value from a newer Puddle that this version has no
+         *     name for reads as the field's default: left out of a list, `null` in an optional field,
+         *     `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
          */
         AuditRecord: {
             /**
@@ -3184,7 +3189,7 @@ export interface components {
             type: "rule_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The rule before. */
             before: components["schemas"]["AuditRule"];
             /** @description The rule after. */
@@ -3198,7 +3203,7 @@ export interface components {
             type: "rule_updated";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The new state. */
             enabled: boolean;
             /**
@@ -3223,7 +3228,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3257,7 +3262,7 @@ export interface components {
             type: "request_rule_created";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3271,7 +3276,7 @@ export interface components {
             type: "request_rule_deleted";
         } | {
             /** @description Who made it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3283,7 +3288,7 @@ export interface components {
             type: "rule_set_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set before. */
             before: components["schemas"]["AuditRuleSet"];
             /** @description The set after. */
@@ -3297,7 +3302,7 @@ export interface components {
             type: "rule_set_updated";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set as it was. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3309,7 +3314,7 @@ export interface components {
             type: "rule_set_deleted";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description On, off, or `null` to follow the next level. */
             enabled: boolean | null;
             /** @description `builtin:<slug>` or `user:<id>`. */
@@ -3353,7 +3358,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who asked: `cli`, `ui`, `api` or `system`. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why it failed, or what the operation touched; `null` when there is nothing to add. */
             detail: string | null;
             /** @description What was done. */
@@ -3900,7 +3905,7 @@ export interface components {
             /** @description This workspace (default) or every workspace. */
             scope?: components["schemas"]["ScopeChoice"];
             /**
-             * @description A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every
+             * @description A suffix of the host (`example.com` or `*.example.com`) to cover every
              *     name under it; left out or `null` means the exact host. A public suffix is refused.
              */
             suffix?: string | null;
@@ -4789,8 +4794,8 @@ export interface components {
             ui?: components["schemas"]["UiPrefs"];
             /** @description VS Code server options. */
             vscode_server?: components["schemas"]["VsCodeServer"];
-            /** @description Defaults for every workspace. */
-            workspace_defaults?: components["schemas"]["SettingsLayer"];
+            /** @description Defaults for every workspace. Required, so an empty body never clears them. */
+            workspace_defaults: components["schemas"]["SettingsLayer"];
         };
         /** @description The global settings, and what a workspace without overrides gets. */
         GlobalSettingsView: {
@@ -5323,7 +5328,7 @@ export interface components {
              */
             expires_at?: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -5996,8 +6001,8 @@ export interface components {
              * @description Epoch ms.
              */
             created_at: number;
-            /** @description `cli`, `ui` or `api`. */
-            created_by: string;
+            /** @description Who made it. */
+            created_by: components["schemas"]["Actor"];
             /** @description Whether the rule refuses anything. A rule that is off is kept and checks nothing. */
             enabled: boolean;
             /** @description The host pattern: `example.com` or `*.example.com`. */
@@ -6322,7 +6327,7 @@ export interface components {
              * @description Row id, never reused.
              */
             id: number;
-            /** @description `example.com` (exact) or `.example.com` (suffix). */
+            /** @description `example.com` (exact) or `*.example.com` (suffix). */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6398,10 +6403,7 @@ export interface components {
             expires_at: number | null;
             /** @description What it is for (built-in sets); empty for your own entries. */
             note: string;
-            /**
-             * @description `example.com`, or `.example.com` for every name under it (a built-in entry is written
-             *     `*.example.com`).
-             */
+            /** @description `example.com`, or `*.example.com` for every name under it. */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6859,10 +6861,10 @@ export interface components {
         /** @description Which keys a host may use. */
         SshAgentHostRequest: {
             /**
-             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or
-             *     `null` for every key the agent holds.
+             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for
+             *     every key the agent holds. Required, so an empty body never widens a restricted list.
              */
-            keys?: string[] | null;
+            keys: string[] | null;
         };
         /** @description One host a workspace may use the user's SSH agent for. */
         SshAgentHostView: {
@@ -7275,7 +7277,7 @@ export interface components {
              */
             expires_at: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -7287,6 +7289,11 @@ export interface components {
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
         };
+        /**
+         * @description What an account is.
+         * @enum {string}
+         */
+        UserRole: "owner" | "user";
         /** @description Whose session it is. */
         UserView: {
             /**
@@ -7296,8 +7303,8 @@ export interface components {
             id: number;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
         };
         /** @description Options for the VS Code server in the guest. `null` means Puddle's default. */
         VsCodeServer: {
@@ -7546,10 +7553,15 @@ export interface components {
         };
         /** @description New overrides for one workspace. Replaces every value listed; `null` inherits. */
         WorkspaceSettingsRequest: {
-            /** @description The overrides. */
-            overrides?: components["schemas"]["SettingsLayer"];
+            /** @description The overrides. Required, so an empty body never clears them. */
+            overrides: components["schemas"]["SettingsLayer"];
             /** @description Its port switches. */
             ports?: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
+             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             */
+            revision?: string | null;
             /** @description Its tool switches. */
             tools?: components["schemas"]["WorkspaceTools"];
         };
@@ -7561,6 +7573,11 @@ export interface components {
             overrides: components["schemas"]["SettingsLayer"];
             /** @description Its own port switches; `null` is the default. */
             ports: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description Names the values above that a save replaces. Send it back as `revision` in the save: if
+             *     another client changed them in between, the save is refused (409 `settings_changed`).
+             */
+            revision: string;
             /** @description Its own tool switches; `null` is the default. */
             tools: components["schemas"]["WorkspaceTools"];
             /** @description Unknown fields in its stored document (kept). */
@@ -10349,6 +10366,15 @@ export interface operations {
             };
             /** @description Host is not the API's own address */
             421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the user already has 16 event streams open */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13187,6 +13213,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description no part of the file arrived for a minute; nothing is staged */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description the file is larger than a backup can be; nothing is staged */
             413: {
                 headers: {
@@ -14753,7 +14788,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description forbidden origin */
+            /** @description a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14771,7 +14806,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            /** @description written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed) */
             409: {
                 headers: {
                     [name: string]: unknown;

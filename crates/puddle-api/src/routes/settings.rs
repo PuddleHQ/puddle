@@ -5,21 +5,24 @@
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use puddle_settings::{
     GLOBAL_SCHEMA_VERSION, GlobalSettings, Loaded, SettingsError, WORKSPACE_SCHEMA_VERSION,
-    WorkspaceSettings, host_cpu_count, resolve_on_host,
+    WorkspaceSettings, host_cpu_count,
 };
+use puddle_store::Role;
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 
+use crate::authz::Principal;
 use crate::extract::Path;
 use crate::routes::AppState;
 use crate::settings::SettingsRepo;
 use puddle_services::error::ApiErrorBody;
-use puddle_services::error::{ApiError, blocking};
+use puddle_services::error::{ApiError, ErrorCode, blocking};
 use puddle_services::wire::{
     ConsentKind, ConsentRequest, Consents, GlobalSettingsRequest, GlobalSettingsView,
-    SettingsLayer, WorkspaceSettingsRequest, WorkspaceSettingsView,
+    WorkspaceSettingsRequest, WorkspaceSettingsView,
 };
 
 /// The document of a kind that was never saved: current, so reading it migrates and writes nothing.
@@ -117,21 +120,6 @@ fn check_cpus_within(
             "{field}: {count} is more than the most CPUs a workspace may have ({max})"
         ))),
         _ => Ok(()),
-    }
-}
-
-fn workspace_view(
-    workspace: WorkspaceId,
-    global: &GlobalSettings,
-    loaded: &Loaded<WorkspaceSettings>,
-) -> WorkspaceSettingsView {
-    WorkspaceSettingsView {
-        workspace,
-        overrides: SettingsLayer::from(&loaded.settings.overrides),
-        tools: (&loaded.settings.tools).into(),
-        ports: (&loaded.settings.ports).into(),
-        effective: resolve_on_host(global, Some(&loaded.settings), host_cpu_count()).into(),
-        unknown_fields: loaded.unknown_fields.clone(),
     }
 }
 
@@ -238,13 +226,40 @@ pub(crate) async fn get_workspace_settings(
         let repo = state.settings.as_ref();
         let global = load_global(repo)?;
         let loaded = load_workspace(repo, &workspace)?;
-        Ok(workspace_view(workspace, &global.settings, &loaded))
+        Ok(WorkspaceSettingsView::new(
+            workspace,
+            &global.settings,
+            &loaded,
+        ))
     })
     .await?;
     Ok(Json(view))
 }
 
-/// Replaces one workspace's overrides; `null` inherits the global value.
+/// The overrides that open the computer Puddle runs on to a workspace: the local-destination
+/// toggles, wildcards reaching local names and the direct SSH way in. Under `serve` a plain user
+/// owns a workspace but not that computer, so only the install's owner may change them.
+fn refuse_local_reach_change(
+    principal: Principal,
+    before: &puddle_settings::WorkspaceLayer,
+    after: &puddle_settings::WorkspaceLayer,
+) -> Result<(), ApiError> {
+    let unchanged = before.local_toggles == after.local_toggles
+        && before.wildcards_reach_local == after.wildcards_reach_local
+        && before.direct_ssh == after.direct_ssh;
+    if principal.role == Role::Owner || unchanged {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        ErrorCode::Forbidden,
+        "the local-network toggles, wildcards reaching local names and direct SSH open the \
+         computer Puddle runs on to a workspace, so only its owner can change them",
+    ))
+}
+
+/// Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of
+/// the read the save was made from, a save over settings that changed since is refused.
 #[utoipa::path(
     put,
     path = "/api/settings/workspaces/{workspace}",
@@ -254,13 +269,15 @@ pub(crate) async fn get_workspace_settings(
     responses(
         (status = OK, description = "the workspace's new settings", body = WorkspaceSettingsView),
         (status = BAD_REQUEST, description = "invalid workspace name", body = ApiErrorBody),
+        (status = FORBIDDEN, description = "a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace", body = ApiErrorBody),
         (status = NOT_FOUND, description = "no such workspace; settings are never stored ahead of a create", body = ApiErrorBody),
-        (status = CONFLICT, description = "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)", body = ApiErrorBody),
+        (status = CONFLICT, description = "written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed)", body = ApiErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "a value out of range", body = ApiErrorBody)
     )
 )]
 pub(crate) async fn put_workspace_settings(
     State(state): State<AppState>,
+    principal: Principal,
     Path(workspace): Path<WorkspaceId>,
     crate::extract::Json(body): crate::extract::Json<WorkspaceSettingsRequest>,
 ) -> Result<Json<WorkspaceSettingsView>, ApiError> {
@@ -271,7 +288,12 @@ pub(crate) async fn put_workspace_settings(
         let repo = state.settings.as_ref();
         let global = load_global(repo)?;
         let mut loaded = load_workspace(repo, &workspace)?;
+        if !body.matches(&loaded.settings) {
+            return Err(ApiError::settings_changed());
+        }
+        let before = loaded.settings.overrides.clone();
         body.overrides.apply_to(&mut loaded.settings.overrides)?;
+        refuse_local_reach_change(principal, &before, &loaded.settings.overrides)?;
         check_cpus_within(
             loaded.settings.overrides.cpus,
             &global.settings.limits,
@@ -282,7 +304,11 @@ pub(crate) async fn put_workspace_settings(
         loaded.settings.ports.auto_forward = body.ports.auto_forward;
         repo.save_workspace(&workspace, loaded.settings.to_document()?)?;
         tracing::info!(%workspace, "workspace settings changed");
-        Ok(workspace_view(workspace, &global.settings, &loaded))
+        Ok(WorkspaceSettingsView::new(
+            workspace,
+            &global.settings,
+            &loaded,
+        ))
     })
     .await?;
     workspaces.settings_changed().await;

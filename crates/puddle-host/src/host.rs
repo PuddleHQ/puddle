@@ -21,7 +21,7 @@ use puddle_fs::DataLock;
 use puddle_lifecycle::{Lifecycle, ShutdownReport};
 use puddle_netpolicy::{LocalAccess, PuddleEndpoints};
 use puddle_settings::resolve;
-use puddle_store::{Store, SystemClock};
+use puddle_store::Store;
 use puddle_types::{Problems, WorkspaceId};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
@@ -88,10 +88,17 @@ pub struct Host<R: Runtime + Clone> {
     steps: Mutex<Vec<Step>>,
     reconcile: puddle_lifecycle::ReconcileReport,
     stopped: OnceCell<HostShutdown>,
+    /// What a shutdown that was given up on had finished, so the next call goes on from there.
+    shutdown_progress: Mutex<ShutdownProgress>,
     /// Told when a restore is confirmed.
     restore_requested: Arc<tokio::sync::Notify>,
     // Held until the host is dropped, after shutdown has stopped the sandboxes.
     _lock: DataLock,
+}
+
+#[derive(Default)]
+struct ShutdownProgress {
+    operations_ended: Option<usize>,
 }
 
 impl<R: Runtime + Clone> std::fmt::Debug for Host<R> {
@@ -154,7 +161,7 @@ impl<R: Runtime + Clone> Host<R> {
         let events = Arc::new(EventHub::default());
         let problems = Arc::new(Problems::new(events.clone()));
         let restore_requested = Arc::new(tokio::sync::Notify::new());
-        let clock = Arc::new(SystemClock);
+        let clock = options.clock_or_system();
         let State {
             store,
             all_users,
@@ -219,6 +226,7 @@ impl<R: Runtime + Clone> Host<R> {
         let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
         let served = serve_api(&config, services, &mut steps).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
+        let background = Background::new(serving, watchers, credentials.vault_sweep);
 
         Ok(Self {
             info: served.info,
@@ -238,14 +246,11 @@ impl<R: Runtime + Clone> Host<R> {
             lifecycle,
             grace: config.operations_grace,
             api: AsyncMutex::new(Some(served.api)),
-            background: AsyncMutex::new(Some(Background::new(
-                serving,
-                watchers,
-                credentials.vault_sweep,
-            ))),
+            background: AsyncMutex::new(Some(background)),
             steps: Mutex::new(steps),
             reconcile: reconciled.report,
             stopped: OnceCell::new(),
+            shutdown_progress: Mutex::new(ShutdownProgress::default()),
             restore_requested,
             _lock: lock,
         })
@@ -364,11 +369,20 @@ impl<R: Runtime + Clone> Host<R> {
             .clone()
     }
 
-    fn step(&self, step: Step) {
-        self.steps
+    /// What a shutdown given up on had finished.
+    fn progress(&self) -> std::sync::MutexGuard<'_, ShutdownProgress> {
+        self.shutdown_progress
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(step);
+    }
+
+    /// Records `step` unless it is recorded: a shutdown called again after its first call was
+    /// given up on goes through the steps it had reached once more.
+    fn step(&self, step: Step) {
+        let mut steps = self.steps.lock().unwrap_or_else(PoisonError::into_inner);
+        if !steps.contains(&step) {
+            steps.push(step);
+        }
     }
 
     /// Writes the workspaces whose disk is still untrimmed: this quit's failed trims, and the
@@ -399,14 +413,26 @@ impl<R: Runtime + Clone> Host<R> {
 
     /// Stops the host: refuse new operations, let running ones finish (up to the grace period),
     /// trim and stop every sandbox, close the routes, stop the API, stop the background tasks.
-    /// Calling it again returns the first result.
+    /// Calling it again after it ended returns the first result.
+    ///
+    /// A caller may bound it with its own timeout. The count of operations the first call ended
+    /// is kept, so a second call does not wait out the grace period again, and each step is
+    /// recorded once. Stopping the sandboxes and the later steps run again from the start; a
+    /// sandbox the first call already stopped is not in the second call's report.
     pub async fn shutdown(&self) -> HostShutdown {
         self.stopped
             .get_or_init(|| async {
-                self.workspaces.close();
-                self.step(Step::WorkspacesClosed);
-                let operations_ended = self.workspaces.finish_operations(self.grace).await;
-                self.step(Step::OperationsFinished);
+                let done_operations = self.progress().operations_ended;
+                let operations_ended = if let Some(ended) = done_operations {
+                    ended
+                } else {
+                    self.workspaces.close();
+                    self.step(Step::WorkspacesClosed);
+                    let ended = self.workspaces.finish_operations(self.grace).await;
+                    self.step(Step::OperationsFinished);
+                    self.progress().operations_ended = Some(ended);
+                    ended
+                };
                 let sandboxes = self.lifecycle.shutdown().await;
                 self.step(Step::WorkspacesStopped);
                 self.save_quit_trims(&sandboxes);
@@ -423,7 +449,7 @@ impl<R: Runtime + Clone> Host<R> {
                     background.pull.shutdown().await;
                     background.front.close().await;
                     crate::vault::finish_sweep(
-                        background.vault_sweep,
+                        background.vault_sweep.task(),
                         crate::vault::SWEEP_SHUTDOWN_WAIT,
                     )
                     .await;

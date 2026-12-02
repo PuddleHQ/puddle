@@ -33,6 +33,7 @@
 
 <FormDialog
   bind:open
+  busy={working}
   title="Add a user"
   description="You give the person a link; they open it and choose their own password. You never see it."
 >
@@ -54,7 +55,12 @@
     </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="actions">
-      <button type="button" class="btn" onclick={() => (open = false)}>
+      <button
+        type="button"
+        class="btn"
+        disabled={working}
+        onclick={() => (open = false)}
+      >
         Cancel
       </button>
       <button

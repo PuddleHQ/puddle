@@ -520,11 +520,31 @@ fn authenticate(state: &State, authorization: Option<&str>) -> Option<String> {
 fn split_repo(path: &str) -> Option<(String, &str)> {
     let rest = path.strip_prefix('/')?;
     let (owner, rest) = rest.split_once('/')?;
-    let (name, tail) = rest.split_once(".git")?;
+    let end = rest
+        .find(".git/")
+        .or_else(|| rest.strip_suffix(".git").map(str::len))?;
+    let (name, tail) = (&rest[..end], &rest[end + ".git".len()..]);
     if owner.is_empty() || name.is_empty() || name.contains('/') {
         return None;
     }
     Some((format!("{owner}/{name}"), tail))
+}
+
+/// `git http-backend` with the host's own `HOME` and global config, so the developer's `~/.gitconfig`
+/// (`uploadpack.hideRefs`, `core.hooksPath`, ...) does not configure the fake server.
+fn http_backend_command(repos: &Path) -> Command {
+    let home = repos.parent().unwrap_or(repos).join("home");
+    let mut command = Command::new("git");
+    for key in REPOSITORY_VARIABLES {
+        command.env_remove(key);
+    }
+    command
+        .arg("http-backend")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"));
+    command
 }
 
 async fn answer(
@@ -653,13 +673,8 @@ async fn backend(
         }
         body = plain;
     }
-    let mut command = Command::new("git");
-    for key in REPOSITORY_VARIABLES {
-        command.env_remove(key);
-    }
+    let mut command = http_backend_command(&state.repos);
     command
-        .arg("http-backend")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_PROJECT_ROOT", &state.repos)
         .env("GIT_HTTP_EXPORT_ALL", "1")
         .env("REQUEST_METHOD", method)

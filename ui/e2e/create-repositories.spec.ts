@@ -15,6 +15,7 @@ import {
   insideBy,
   watchCsp,
   staysEmpty,
+  staysEqual,
 } from "./support";
 
 const auth = (backend: Backend) => ({
@@ -277,9 +278,11 @@ test.describe("the list of repositories", () => {
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "scratch")).toContainText("No repository");
-    await expect
-      .poll(async () => listed(await workspace(request, backend, "scratch")))
-      .toEqual([]);
+    await staysEqual(
+      page,
+      async () => listed(await workspace(request, backend, "scratch")),
+      [],
+    );
   });
 
   test("a directory two rows share is flagged before the submit, with a free name, and clears when one changes", async ({

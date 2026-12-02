@@ -65,4 +65,15 @@ describe("the delete-user dialog", () => {
     );
     expect(onCancel).toHaveBeenCalled();
   });
+
+  it("keeps Cancel disabled and ignores Escape while the delete is running", async () => {
+    const { onCancel } = open({ working: true });
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    await fireEvent.keyDown(screen.getByRole("alertdialog"), {
+      key: "Escape",
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
 });

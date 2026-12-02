@@ -439,7 +439,7 @@ async fn a_bad_device_name_on_an_invite_leaves_the_invite_unused() {
             "POST",
             "/api/auth/invite",
             &Req::page(),
-            Some(&body("laptop")),
+            Some(&body("my phone")),
         )
         .await;
     assert_eq!(used.status, 200, "{used:?}");

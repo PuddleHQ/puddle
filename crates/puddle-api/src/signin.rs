@@ -272,6 +272,12 @@ impl SignIn {
         device_name: Option<&str>,
     ) -> Result<Granted, ApiError> {
         self.require_password_login().await?;
+        // A name no account can have is the same 401 as an unknown one, and gets no limiter
+        // entry: the table would otherwise hold whatever an anonymous caller sends.
+        if UserName::new(name).is_err() {
+            self.admit_any()?;
+            return Err(wrong_credentials());
+        }
         let attempt = self.attempt(name.to_ascii_lowercase())?;
         let this = self.clone();
         let name = name.to_owned();

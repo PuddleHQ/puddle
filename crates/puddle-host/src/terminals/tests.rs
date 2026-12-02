@@ -525,7 +525,9 @@ async fn a_guest_that_stops_reading_input_does_not_hold_the_stop_or_the_page_lea
     // More than the SSH window the guest grants, written to a guest that reads no more.
     for _ in 0..8 {
         // The pump stops taking input at its cap, so a full channel is the point of the test.
-        let _ = link.input.try_send(TerminalInput::Bytes(vec![b'x'; 1 << 20]));
+        let _ = link
+            .input
+            .try_send(TerminalInput::Bytes(vec![b'x'; 1 << 20]));
     }
     hub.end(&workspace(), EndReason::Stopped);
     assert_eq!(

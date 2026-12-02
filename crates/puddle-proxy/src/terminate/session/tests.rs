@@ -210,7 +210,7 @@ mod stream_failures {
             close: false,
             upgrade: false,
         };
-        let mut reader = BufReader::new(Builder::new().build());
+        let mut reader = Lookahead::new(Builder::new().build());
         let mut writer = Builder::new().write_error(reset()).build();
         let mut wire = H1Wire {
             cx: &cx,

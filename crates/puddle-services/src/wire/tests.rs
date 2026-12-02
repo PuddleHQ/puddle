@@ -417,7 +417,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         serde_json::to_value(&wire).unwrap(),
         json!({
             "id": 3, "scope": {"type": "workspace", "workspace": "box"},
-            "pattern": ".example.com", "pattern_kind": "suffix", "effect": "deny",
+            "pattern": "*.example.com", "pattern_kind": "suffix", "effect": "deny",
             "expires_at": null, "created_at": 5, "created_by": "ui",
             "source_pending_id": 9, "enabled": false, "precedence": 7
         })
@@ -600,7 +600,6 @@ fn patterns_are_normalised_with_the_proxy_normaliser() {
     for (input, want) in [
         ("example.com", (false, "example.com")),
         ("EXAMPLE.com.", (false, "example.com")),
-        (".example.com", (true, "example.com")),
         ("*.Example.Com", (true, "example.com")),
         ("Bücher.example", (false, "xn--bcher-kva.example")),
         ("\t10.0.0.1\n", (false, "10.0.0.1")),
@@ -624,6 +623,7 @@ fn patterns_that_are_not_hosts_are_refused_naming_the_field() {
         ("example.com/path", "not a URL"),
         ("example.com:443", "leave the port out"),
         ("*.example.com:8080", "leave the port out"),
+        (".example.com", "write a suffix as"),
         ("a b.example", "invalid host"),
         ("127.1", "canonical"),
         ("exa*mple.com", "invalid host"),
@@ -779,7 +779,7 @@ fn rule_set_records_serialise_as_stored() {
             pattern: "api.github.com".into(),
             workspace_id: None,
             enabled: false,
-            actor: "ui".into(),
+            actor: store::ActorWire::Ui,
         };
         assert_eq!(
             serde_json::to_value(AuditRecord::from(record)).unwrap(),
@@ -963,16 +963,17 @@ fn every_theme_and_close_behaviour_converts_both_ways() {
     }
 }
 
-/// Kinds, reasons and signals this version has no name for still reach the wire as stored: the
-/// schema lists the names this version knows, the record keeps what another version wrote.
+/// A name this version has no word for reads as the field's default, so the record never
+/// carries a value the contract's enums do not list; `reason` is free text and stays.
 #[test]
-fn a_name_from_another_version_reaches_the_wire_as_stored() {
+fn a_name_from_another_version_reads_as_the_default() {
     let stored = serde_json::json!({
         "type": "connection", "ts": 5, "workspace_id": "box", "origin": "workspace", "host": "example.com",
         "port": 443, "resolved_ip": null, "decision": "allow", "reason": "limit:from_the_future", "rule_id": 4,
         "pending_id": null, "binding_id": null, "injected": false, "method": null, "path": null,
-        "foreign_credentials": ["a_new_kind"], "answer_credentials": ["another_new_kind"],
-        "category": "company_network", "signal": "a_new_signal",
+        "foreign_credentials": ["a_new_kind", "github_token"],
+        "answer_credentials": ["another_new_kind", "jwt_with_refresh_token"],
+        "category": "a_new_category", "signal": "a_new_signal",
         "path_truncated": false, "bytes_up": 0, "bytes_down": 0, "count": null
     });
     let record: store::AuditRecord = serde_json::from_value(stored).unwrap();
@@ -980,13 +981,14 @@ fn a_name_from_another_version_reaches_the_wire_as_stored() {
     assert_eq!(wire["reason"], "limit:from_the_future");
     assert_eq!(
         wire["foreign_credentials"],
-        serde_json::json!(["a_new_kind"])
+        serde_json::json!(["github_token"])
     );
     assert_eq!(
         wire["answer_credentials"],
-        serde_json::json!(["another_new_kind"])
+        serde_json::json!(["jwt_with_refresh_token"])
     );
-    assert_eq!(wire["signal"], "a_new_signal");
+    assert_eq!(wire["category"], Value::Null);
+    assert_eq!(wire["signal"], Value::Null);
 }
 
 #[test]

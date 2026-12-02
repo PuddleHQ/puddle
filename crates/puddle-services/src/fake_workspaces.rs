@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use puddle_store::{Clock, UserId};
+use puddle_store::{AllUsers, Clock, UserId};
 use puddle_types::{
     CheckoutDir, EntryId, Event, EventSink, OriginRefusal, SessionUser, ToolName, ToolVersion,
     ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
@@ -779,7 +779,21 @@ impl WorkspaceService for FakeWorkspaces {
         fake_local_checkout(path)
     }
 
-    fn list(&self) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+    fn list(&self, user: UserId) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+        Box::pin(async move {
+            Ok(lock(&self.inner.state)
+                .entries
+                .values()
+                .filter(|e| e.record.owner == user)
+                .map(|e| e.record.clone())
+                .collect())
+        })
+    }
+
+    fn list_every_user(
+        &self,
+        _: &AllUsers,
+    ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
         Box::pin(async move {
             Ok(lock(&self.inner.state)
                 .entries

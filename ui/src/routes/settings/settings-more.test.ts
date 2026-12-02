@@ -549,6 +549,47 @@ describe("the editor defaults", () => {
     expect(api.layer.editor.extensions).toBeNull();
   });
 
+  it("keeps the first of two quick saves when the second goes out before the first answers", async () => {
+    await open();
+    api.hold();
+    await fireEvent.input(screen.getByLabelText("Editor colour theme"), {
+      target: { value: "Solarized" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save Editor colour theme" }),
+    );
+    await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
+      target: { value: "16" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save Font size (pixels)" }),
+    );
+    api.release();
+    await waitFor(() => expect(screen.queryByText(/^Saving/)).toBeNull());
+    expect(api.layer.editor).toMatchObject({
+      colour_theme: "Solarized",
+      font_size: 16,
+    });
+  });
+
+  it("undoes only the field whose Undo is pressed", async () => {
+    await open();
+    await fireEvent.input(screen.getByLabelText("Editor colour theme"), {
+      target: { value: "Solarized" },
+    });
+    await save();
+    await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
+      target: { value: "16" },
+    });
+    await save();
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Undo\s*Editor colour theme/ }),
+    );
+    await screen.findByText("Undone.");
+    expect(api.layer.editor.colour_theme).toBeNull();
+    expect(api.layer.editor.font_size).toBe(16);
+  });
+
   it("says why a value cannot be saved and sends nothing", async () => {
     await open();
     await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {

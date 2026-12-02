@@ -109,6 +109,12 @@ impl Limiter {
         Ok(())
     }
 
+    /// How many accounts the table holds.
+    #[cfg(test)]
+    pub(crate) fn tracked(&self) -> usize {
+        self.accounts.len()
+    }
+
     /// The per-minute limit alone (an attempt that has no account to blame, like an invite).
     pub(crate) fn admit_any(&mut self, now: u64) -> Result<(), TryLater> {
         while self

@@ -763,7 +763,8 @@ async fn git_over_http2_on_a_decrypted_host_gets_the_credential_on_every_request
         .await;
     assert!(ran.ok, "{}", ran.stderr);
     assert!(
-        ran.stderr.contains("HTTP/2") || ran.stderr.contains("h2"),
+        // curl's ALPN offer prints "h2" whatever happens; these two lines say it was negotiated.
+        ran.stderr.contains("using HTTP/2") || ran.stderr.contains("server accepted h2"),
         "git must have spoken HTTP/2 to the proxy:\n{}",
         ran.stderr
             .lines()

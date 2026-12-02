@@ -4,10 +4,13 @@
 // with "<rows> <cols>" and ends on `exit N`. Waits are on conditions (the screen's text, a focus).
 import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
+import { slowdown } from "./cpu-throttle.ts";
 import {
   axeStops,
   expectFocused,
   staysEmpty,
+  settled,
+  staysEqual,
   watchCsp,
   watchFocus,
 } from "./support";
@@ -115,7 +118,11 @@ test("the tab opens from the workspace's Overview under the app's prototype guar
     page.getByRole("heading", { level: 2, name: "Terminal" }),
   ).toBeVisible();
   await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
-  expect(errors).toEqual([]);
+  await staysEmpty(
+    page,
+    async () => errors,
+    "no page error while the tab opens",
+  );
 });
 
 test("a stopped workspace has one button, which starts it and opens a terminal", async ({
@@ -243,12 +250,14 @@ test("Ctrl+Shift+C copies the selection as plain text and does nothing without o
   await start(page);
   await run(page, "copy me");
   await page.keyboard.press("Control+Shift+C");
-  expect(
-    // eslint-disable-next-line no-restricted-syntax -- absence: nothing was selected, so one read after the key press shows the copy handler stayed quiet
-    await page.evaluate(
-      () => (window as unknown as { __copied: string[] }).__copied,
-    ),
-  ).toEqual([]);
+  await staysEmpty(
+    page,
+    () =>
+      page.evaluate(
+        () => (window as unknown as { __copied: string[] }).__copied,
+      ),
+    "nothing was selected, so the copy handler stays quiet",
+  );
   await page
     .getByRole("group", { name: "Terminal 1, web-shop" })
     .click({ button: "right" });
@@ -298,6 +307,9 @@ test("paste puts the clipboard's text in as typed, and Escape closes the menu", 
   await page
     .getByRole("group", { name: "Terminal 1, web-shop" })
     .click({ button: "right" });
+  await expect(
+    page.getByRole("menu", { name: "Terminal actions" }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 });
@@ -310,7 +322,9 @@ test("a long paste goes through in pieces and the screen keeps up", async ({
   await start(page);
   await paste(page, "x".repeat(150_000));
   await run(page, "done");
-  await expect(screen(page)).toContainText("done", { timeout: 30_000 });
+  await expect(screen(page)).toContainText("done", {
+    timeout: 30_000 * slowdown(),
+  });
 });
 
 test("a program's title becomes the sub-tab's label and a screen reader still hears Terminal N", async ({
@@ -338,10 +352,17 @@ test("the bell marks a sub-tab that is not in view", async ({
   await page.getByRole("tab", { name: "Terminal 1" }).click();
   await expect(screen(page)).toContainText("$");
   await input(page).focus();
+  // The stand-in shell echoes the bell back; whether it lands before or after the switch, only
+  // selecting Terminal 1 clears it, so Terminal 1 carries the mark while Terminal 2 is in view.
   await paste(page, "\u0007");
-  await page.getByRole("tab", { name: "Terminal 2" }).click();
-  await page.getByRole("tab", { name: "Terminal 1" }).click();
-  await expect(page.getByText(/Bell rang\./)).toHaveCount(0);
+  const second = page.getByRole("tab", { name: "Terminal 2" });
+  await second.click();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  const first = page.getByRole("tab", { name: "Terminal 1" });
+  await expect(first).toContainText("Bell rang.");
+  await expect(second).not.toContainText("Bell rang.");
+  await first.click();
+  await expect(first).not.toContainText("Bell rang.");
 });
 
 test("a web address opens in the browser on Ctrl+click; a local one says to forward the port", async ({
@@ -577,7 +598,7 @@ test("the terminal's colours follow the theme", async ({ page, backend }) => {
   // Read each scheme's colour only once the emulator shows one that differs from the other: the
   // first read after a switch can still be the page's default white, which equals the light theme.
   await page.emulateMedia({ colorScheme: "light" });
-  await expect.poll(background).not.toBe("");
+  await settled(page);
   const light = await background();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(background).not.toBe(light);
@@ -593,15 +614,18 @@ test("at 390 px the page scrolls only up and down", async ({
   await open(page, backend);
   await start(page);
   await run(page, "size");
-  await expect
-    .poll(() =>
+  await expect(screen(page)).toContainText("size");
+  await staysEqual(
+    page,
+    () =>
       page.evaluate(
         () =>
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
       ),
-    )
-    .toBeLessThanOrEqual(0);
+    0,
+    "the page scrolls sideways",
+  );
 });
 
 const stops = axeStops([["live terminal"], ["ended terminal", "menu"]]);

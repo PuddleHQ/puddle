@@ -57,9 +57,21 @@ pub fn sanitize_reason(reason: &str) -> String {
 }
 
 /// Characters that change how text displays without being visible: zero-width marks, bidi
-/// embeddings, overrides and isolates, the BOM.
+/// embeddings, overrides and isolates, the BOM, the Arabic letter mark, the soft hyphen, the
+/// Mongolian vowel separator, the interlinear annotation marks and the tag block.
 fn is_invisible_format(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
 }
 
 /// The line the endpoint writes to a refused client.

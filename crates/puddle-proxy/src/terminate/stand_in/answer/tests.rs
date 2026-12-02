@@ -73,6 +73,20 @@ fn whole(scrubber: &Scrubber, input: &[u8]) -> Vec<u8> {
     stream(scrubber, &[input]).unwrap()
 }
 
+/// `text` as two hex digits per byte, in upper or lower case.
+fn hex(text: &str, upper: bool) -> String {
+    text.bytes()
+        .map(|b| {
+            if upper {
+                format!("{b:02X}")
+            } else {
+                format!("{b:02x}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -108,6 +122,9 @@ fn every_form_of_a_real_value_comes_back_as_the_stand_in_in_the_same_form() {
             URL_SAFE_NO_PAD.encode(ODD),
         ),
         (STANDARD.encode(REAL_GH), STANDARD.encode(GH)),
+        // The bytes in hex, either case.
+        (hex(REAL_GH, false), hex(GH, false)),
+        (hex(REAL_GH, true), hex(GH, true)),
     ];
     for (form, expected) in cases {
         let body = format!("<p>echo: {form} end</p>");
@@ -138,7 +155,7 @@ fn the_value_inside_longer_base64_cuts_the_answer_off_before_it() {
         }
         let body = format!("{{\"authorization\":\"Basic {blob}\"}}");
         let notes = ScrubNotes::default();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let cut = scrubber.run(body.as_bytes(), true, &mut out, &notes);
         assert!(cut.is_err(), "{lead:?}");
         assert!(notes.withheld());
@@ -998,7 +1015,7 @@ fn a_frame_that_inflates_past_the_limit_stops_decoding_there() {
     for (encoding, packed) in bombs(48 * LIMIT) {
         assert!(packed.len() < LIMIT, "{encoding}: {}", packed.len());
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let pushed = decoder.push(&packed, &mut out, LIMIT).unwrap();
         assert_eq!(pushed, Pushed::Full, "{encoding}");
         // The decoder's own write size is all it may run over by.
@@ -1020,12 +1037,12 @@ fn no_room_left_stops_before_a_piece_that_would_add_nothing() {
     // A gzip header decodes to no bytes, so only the room check can say `Full` for it.
     let packed = gzip(b"payload");
     let mut decoder = Decoder::for_codings("gzip").unwrap().unwrap();
-    let mut out = Vec::new();
+    let mut out = Zeroizing::new(Vec::new());
     assert_eq!(
         decoder.push(&packed[..10], &mut out, 0).unwrap(),
         Pushed::Full
     );
-    assert_eq!(out, Vec::<u8>::new());
+    assert!(out.is_empty());
 }
 
 #[test]
@@ -1040,13 +1057,17 @@ fn a_frame_under_the_limit_decodes_whole_in_every_coding() {
         ("zstd", zstd),
     ] {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         assert_eq!(
             decoder.push(&packed, &mut out, 1 << 20).unwrap(),
             Pushed::All
         );
         decoder.finish(&mut out).unwrap();
-        assert_eq!(String::from_utf8(out).unwrap(), plain, "{encoding}");
+        assert_eq!(
+            String::from_utf8(out.to_vec()).unwrap(),
+            plain,
+            "{encoding}"
+        );
     }
 }
 
@@ -1119,7 +1140,7 @@ fn the_limit_counts_what_this_call_adds_not_what_the_caller_already_holds() {
     const LIMIT: usize = 1024 * 1024;
     for (encoding, packed) in bombs(8 * LIMIT) {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = vec![1_u8; 4 * LIMIT];
+        let mut out = Zeroizing::new(vec![1_u8; 4 * LIMIT]);
         assert_eq!(
             decoder.push(&packed, &mut out, LIMIT).unwrap(),
             Pushed::Full,
@@ -1142,15 +1163,15 @@ fn a_body_that_stops_short_fails_at_its_end_in_the_codings_that_can_tell() {
         ("deflate", raw_deflate(&plain)),
     ] {
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let cut = whole.len() - 4;
         decoder.push(&whole[..cut], &mut out, 1 << 20).unwrap();
         assert!(decoder.finish(&mut out).is_err(), "{encoding} cut short");
         let mut decoder = Decoder::for_codings(encoding).unwrap().unwrap();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         decoder.push(&whole, &mut out, 1 << 20).unwrap();
         decoder.finish(&mut out).unwrap();
-        assert_eq!(out, plain, "{encoding}");
+        assert_eq!(*out, plain, "{encoding}");
     }
 }
 
@@ -1279,4 +1300,50 @@ fn a_refreshed_value_keeps_exactly_the_last_eight_old_ones_scrubbed() {
     for n in 0..9 {
         assert_eq!(text(&whole(&scrubber, old(n).as_bytes())), GH, "{n}");
     }
+}
+
+#[test]
+fn a_value_echoed_as_utf16_comes_back_as_the_stand_in_in_utf16() {
+    let scrubber = scrubber();
+    for order in [u16::to_le_bytes, u16::to_be_bytes] {
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(order).collect() };
+        let mut body = b"head".to_vec();
+        body.extend(wide(REAL_ODD));
+        body.extend(b"tail");
+        let mut expected = b"head".to_vec();
+        expected.extend(wide(ODD));
+        expected.extend(b"tail");
+        assert_eq!(whole(&scrubber, &body), expected);
+    }
+}
+
+#[test]
+fn a_wiped_append_keeps_every_byte_across_growth() {
+    let mut buf = Zeroizing::new(Vec::new());
+    let mut expected = Vec::new();
+    for round in 0..50_u8 {
+        let piece = vec![round; 1000];
+        append_wiped(&mut buf, &piece);
+        expected.extend_from_slice(&piece);
+    }
+    assert_eq!(*buf, expected);
+}
+
+#[test]
+fn a_wiped_append_that_exactly_fills_the_room_does_not_move_the_bytes() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(16));
+    buf.extend_from_slice(b"abcd");
+    let before = buf.as_ptr();
+    append_wiped(&mut buf, &[b'x'; 12]);
+    assert_eq!(buf.as_ptr(), before);
+    assert_eq!(buf.len(), 16);
+}
+
+#[test]
+fn a_wiped_append_without_room_moves_to_a_buffer_of_at_least_one_decode_step() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(10));
+    buf.extend_from_slice(b"0123456789");
+    append_wiped(&mut buf, b"a");
+    assert_eq!(&buf[..], b"0123456789a");
+    assert!(buf.capacity() >= DECODE_STEP);
 }

@@ -211,6 +211,29 @@ fn only_the_most_recent_are_kept_newest_first() {
 }
 
 #[test]
+fn one_users_reports_never_push_out_another_users_errors() {
+    let book = UiErrors::default();
+    let quiet = UserId::OWNER;
+    let noisy = UserId::from_stored(2);
+    assert!(matches!(
+        book.report(quiet, &report("mine"), 0),
+        Outcome::Kept(_)
+    ));
+    let total = u64::try_from(KEEP).unwrap() + 5;
+    for i in 1..=total {
+        let at = i * WINDOW_MS;
+        assert!(matches!(
+            book.report(noisy, &report(&format!("n{i}")), at),
+            Outcome::Kept(_)
+        ));
+    }
+    assert_eq!(book.list(noisy).errors.len(), KEEP);
+    let mine = book.list(quiet).errors;
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].message, "mine");
+}
+
+#[test]
 fn a_url_after_a_character_of_several_bytes_is_scrubbed_without_a_panic() {
     assert_eq!(
         scrub_line("failed “https://u:p@x.example/y?k=v” and →https://x.example/z#f"),

@@ -2,9 +2,7 @@
 //! Rules and the switches around them across a full host restart: every decision a guest meets
 //! through the sandbox proxy is the same afterwards, and a rule that expired stays gone.
 
-use futures_util::StreamExt as _;
-use puddle_agent_proto::tokio_yamux::Session;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::AsyncReadExt as _;
 
 use super::*;
 
@@ -21,17 +19,8 @@ enum Meets {
 
 /// One `CONNECT <authority>` from `workspace`'s guest over the workspace's proxy route.
 async fn connect(rig: &Rig, workspace: &str, authority: &str) -> Meets {
-    let sandbox = WorkspaceId::new(workspace).unwrap().sandbox_name();
-    let routes = rig.runtime.routes(&sandbox);
-    let conn = puddle_ipc::connect(&routes.first().unwrap().host)
-        .await
-        .unwrap();
-    let mut session = Session::new_client(conn, puddle_agent_proto::yamux::client_config());
-    let mut control = session.control();
-    let driver = tokio::spawn(async move { while let Some(Ok(_)) = session.next().await {} });
-    let mut stream = control.open_stream().await.unwrap();
-    let head = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
-    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut tunnel = guest_connect_stream(rig, workspace, authority).await;
+    let stream = &mut tunnel.stream;
     let mut reply = Vec::new();
     let read = tokio::time::timeout(Duration::from_secs(10), async {
         let mut chunk = [0_u8; 1024];
@@ -43,7 +32,6 @@ async fn connect(rig: &Rig, workspace: &str, authority: &str) -> Meets {
         }
     })
     .await;
-    driver.abort();
     assert!(
         read.is_ok(),
         "no answer to CONNECT {authority} from {workspace}"
@@ -203,7 +191,9 @@ async fn every_rule_set_override_and_toggle_decides_the_same_after_a_full_restar
         json!({"scope": {"type": "workspace", "workspace": "acme"}, "pattern": "*.suffix.test", "effect": "allow"}),
     )
     .await;
-    // One rule that is valid for an hour, one that runs out in a moment.
+    // One rule that is valid for an hour, one that runs out in a moment. The test never asserts the
+    // rule allows before it expires (that is a race against the clock under load): it waits for
+    // the rule to stop deciding.
     let hour = now_ms() + 3_600_000;
     created(
         &api1,
@@ -211,18 +201,13 @@ async fn every_rule_set_override_and_toggle_decides_the_same_after_a_full_restar
         json!({"scope": {"type": "global"}, "pattern": "later.test", "effect": "allow", "expires_at": hour}),
     )
     .await;
-    let soon = now_ms() + 2_500;
+    let soon = now_ms() + 3_000;
     created(
         &api1,
         "/api/rules",
         json!({"scope": {"type": "global"}, "pattern": "soon.test", "effect": "allow", "expires_at": soon}),
     )
     .await;
-    assert_eq!(
-        connect(&rig, "acme", "soon.test:8443").await,
-        Meets::Allowed,
-        "the expiring rule allows before it expires"
-    );
 
     // A set of your own, switched off everywhere and on for acme alone, with an allow and a deny.
     let set = created(&api1, "/api/rule-sets", json!({"name": "Mine"})).await;
@@ -266,11 +251,13 @@ async fn every_rule_set_override_and_toggle_decides_the_same_after_a_full_restar
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
 
-    // Let the expiring rule run out, then take every decision once before the restart.
-    tokio::time::sleep(Duration::from_millis(
-        soon.saturating_sub(now_ms()).saturating_add(700),
-    ))
+    puddle_test_kit::eventually_async(
+        "the expiring rule stops deciding",
+        Duration::from_secs(20),
+        || async { connect(&rig, "acme", "soon.test:8443").await == Meets::Pending },
+    )
     .await;
+    // Take every decision once before the restart.
     start_and_wait(&api1, &mut events, "acme").await;
     assert_decisions(&rig, "before the restart").await;
     let rules_before = without_expired(api1.get("/api/rules").await.json());

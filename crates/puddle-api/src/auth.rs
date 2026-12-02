@@ -118,7 +118,7 @@ impl From<Refusal> for ApiError {
             Refusal::Host => Self::new(
                 StatusCode::MISDIRECTED_REQUEST,
                 ErrorCode::MisdirectedHost,
-                "the Host header must be 127.0.0.1:<port> or localhost:<port>",
+                "the Host header must be this server's own address",
             ),
             Refusal::Origin | Refusal::FetchSite => Self::new(
                 StatusCode::FORBIDDEN,

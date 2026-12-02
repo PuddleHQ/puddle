@@ -354,7 +354,7 @@ fn the_median_and_the_p95_of_a_few_values() {
     assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
     assert_eq!(median(vec![]), None);
     assert_eq!(p95(vec![]), None);
-    assert_eq!(p95((1..=20).map(f64::from).collect()), Some(19.0));
+    assert_eq!(p95((1..=20).map(f64::from).collect()), Some(19.05));
     assert_eq!(p95(vec![7.0]), Some(7.0));
 }
 
@@ -604,4 +604,41 @@ fn far_fewer_samples_than_the_pace_gives_are_major() {
     }
     let f = found_only_by(&s, Check::Coverage, Severity::Major);
     assert!(f.detail.contains("sample times"), "{f}");
+}
+
+#[test]
+fn a_dead_api_with_climbing_reconnects_fails_coverage() {
+    let mut s = Series::default();
+    for i in 0..=(12 * 3600 / STEP) {
+        let t = START + i * STEP;
+        s.push(t, "proc.worker.100.rss_kb", 100_000.0);
+        s.push(t, "sse.age_s", 1.0);
+        #[expect(clippy::cast_precision_loss, reason = "small test numbers")]
+        s.push(t, "sse.reconnects", i as f64);
+    }
+    let f = found_only_by(&s, Check::Coverage, Severity::Major);
+    assert!(f.detail.contains("health calls"), "{f}");
+}
+
+#[test]
+fn w4_failures_after_the_night_are_not_the_nights() {
+    let base = run(|_, _, _| {});
+    let mut s = base;
+    s.push(START + 12 * 3600 + 10, "w4.fail_share", 0.5);
+    assert_eq!(rules_only(&s, sched()), []);
+}
+
+#[test]
+fn one_slow_call_among_twelve_samples_is_not_a_p95_over_the_line() {
+    let s = run(|s, t, h| {
+        let slow = h >= 4.0 && t == START + 5 * 3600 + 11 * STEP;
+        s.push(t, "api.workspaces.ms", if slow { 600.0 } else { 10.0 });
+    });
+    assert_eq!(rules_only(&s, sched()), []);
+}
+
+#[test]
+fn a_smoke_window_of_two_samples_is_measured() {
+    let pts = [(0, 1.0), (7, 3.0)];
+    assert_eq!(level(&pts, 0, 15), Some(2.0));
 }

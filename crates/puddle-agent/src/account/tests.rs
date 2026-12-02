@@ -64,3 +64,35 @@ fn this_systems_root_is_read_and_a_user_it_lacks_is_not_found() {
         "{missing}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn owning_a_link_changes_the_link_and_does_not_follow_it() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    std::fs::write(&target, "x").unwrap();
+    let before = std::fs::metadata(&target).unwrap();
+    let account = Account {
+        name: "me".to_owned(),
+        uid: before.uid(),
+        gid: before.gid(),
+        groups: vec![before.gid()],
+        home: "/".to_owned(),
+        shell: "/bin/sh".to_owned(),
+    };
+
+    // A link to nothing: `chown` would fail on it, `lchown` owns the link itself.
+    let dangling = dir.path().join("dangling");
+    std::os::unix::fs::symlink(dir.path().join("missing"), &dangling).unwrap();
+    account.own(&dangling).unwrap();
+
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    account.own(&link).unwrap();
+    assert_eq!(
+        std::fs::symlink_metadata(&link).unwrap().uid(),
+        before.uid()
+    );
+}

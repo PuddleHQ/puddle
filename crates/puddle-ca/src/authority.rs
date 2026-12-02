@@ -265,9 +265,12 @@ impl WorkspaceCa {
 
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
+        // X.520 caps a common name at 64 bytes; a longer host name is cut here and in full in the SAN below.
+        let host_name = host.to_string();
+        let common_name = host_name.get(..MAX_COMMON_NAME).unwrap_or(&host_name);
         params
             .distinguished_name
-            .push(DnType::CommonName, host.to_string());
+            .push(DnType::CommonName, common_name);
         params.subject_alt_names = vec![SanType::DnsName(
             host.as_str().try_into().map_err(CaError::Generate)?,
         )];

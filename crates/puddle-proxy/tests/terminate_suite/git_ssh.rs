@@ -1492,6 +1492,55 @@ async fn a_push_a_rule_on_method_and_path_refuses_inside_the_https_leg_is_record
 }
 
 #[tokio::test]
+async fn a_git_ssh_connection_cut_after_a_rule_refused_a_push_keeps_the_refusal() {
+    let rules = puddle_proxy::RequestRules::new(vec![
+        puddle_proxy::RequestRule::new(
+            puddle_types::RequestRuleId::from_stored(7),
+            "bound.test",
+            puddle_types::Methods::parse(["POST"]).unwrap(),
+            puddle_types::PathPattern::parse("/acme/web.git/git-receive-pack").unwrap(),
+        )
+        .unwrap(),
+    ]);
+    let keys = vec![host_key()];
+    let accounts = Arc::new(Accounts {
+        account: GitSshAccount::Unnamed,
+        asked: Mutex::new(Vec::new()),
+    });
+    let upstream = GitSshHttps::new(accounts);
+    let t = SshRig::serving_ruled(
+        GitSsh::new(Arc::new(upstream), keys.clone()),
+        &keys,
+        smart_host(),
+        &[],
+        Arc::default(),
+        rules,
+    )
+    .await;
+    let mut guest = t.git.rig.guest();
+    let mut ssh = t.client(&mut guest, "bound.test:22").await;
+    login(&mut ssh).await;
+    let update =
+        format!("{SHA} 2222222222222222222222222222222222222222 refs/heads/main\0report-status\n");
+    let input = format!("{:04x}{update}0000", update.len() + 4).into_bytes();
+    let ran = exec(&ssh, &[], "git-receive-pack 'acme/web.git'", &input).await;
+    assert_ne!(ran.exit, Some(0), "the rule refused the push: {ran:?}");
+
+    // The session ends with the SSH connection still open.
+    drop(guest);
+    let events = t.git.rig.events_exactly(1).await;
+    drop(ssh);
+    let event = &events[0];
+    assert_eq!(event.decision, ConnectionDecision::Deny, "{event:?}");
+    assert_eq!(event.reason, ConnectionReason::RequestRule, "{event:?}");
+    assert_eq!(
+        event.request_rule,
+        Some(puddle_types::RequestRuleId::from_stored(7))
+    );
+    assert_eq!(event.http.as_ref().unwrap().method(), "git-receive-pack");
+}
+
+#[tokio::test]
 async fn the_https_leg_streams_a_push_and_returns_the_hosts_report() {
     let (t, _) = SshRig::https(smart_host(), GitSshAccount::Unnamed, &[]).await;
     let mut guest = t.git.rig.guest();

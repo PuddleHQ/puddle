@@ -108,6 +108,7 @@ pub(super) async fn site_wired(
         clock.clone(),
     )
     .with_front_resolver(Arc::new(NoNames))
+    .with_all_users(Arc::new(puddle_store::testing::all_users()))
     .with_account_secrets(store.take_account_secrets().unwrap());
     if let Some(made) = made {
         services = services.with_workspaces(made);

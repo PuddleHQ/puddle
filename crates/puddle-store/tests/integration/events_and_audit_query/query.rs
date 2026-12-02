@@ -228,7 +228,7 @@ fn any_record() -> impl Strategy<Value = AuditRecord> {
                 ts,
                 rule: rule_wire(None, &format!(".{host}")),
                 reason: RuleDeleteReason::User,
-                actor: "cli".into(),
+                actor: ActorWire::Cli,
             },
             _ => AuditRecord::PendingSuppressed {
                 ts,

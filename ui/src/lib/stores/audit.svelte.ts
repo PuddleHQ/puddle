@@ -90,7 +90,7 @@ export class AuditStore {
   /** Reads the newest page for a filter; never throws. A range is measured from now. */
   async load(filter: Filter): Promise<void> {
     const generation = (this.#generation += 1);
-    this.#filter = filter;
+    this.#filter = { ...filter };
     this.#from = toQuery(filter, this.#now()).from;
     this.held = [];
     this.hasMore = false;
@@ -124,6 +124,11 @@ export class AuditStore {
         this.status = "failed";
       }
     }
+  }
+
+  /** The filter the list on screen was read with (a copy; the page's own object may be mid-edit). */
+  get applied(): Filter | null {
+    return this.#filter;
   }
 
   #query() {
@@ -218,9 +223,10 @@ export class AuditStore {
         this.loadError = null;
         fresh.push(...data.entries);
         cursor = data.next_after;
+        // Per page: a later page that throws must not make the next catch-up read this one again.
+        this.#cursor = cursor;
         if (data.entries.length < EXPORT_PAGE_SIZE) break;
       }
-      this.#cursor = cursor;
     } catch {
       // The next event or resync tries again from the same place; the screen says it is behind.
       if (generation === this.#generation) this.loadError = SERVICE_DOWN;

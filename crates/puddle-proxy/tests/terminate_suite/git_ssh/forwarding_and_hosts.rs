@@ -214,6 +214,25 @@ async fn a_connection_with_no_open_channel_is_closed_after_the_idle_limit() {
 }
 
 #[tokio::test]
+async fn a_connection_whose_only_channel_never_runs_a_command_is_closed_after_the_idle_limit() {
+    let limits = GitSshLimits {
+        idle: Duration::from_millis(300),
+        ..GitSshLimits::default()
+    };
+    let t = SshRig::with(Recording::default(), limits).await;
+    let mut guest = t.git.rig.guest();
+    let mut ssh = t.client(&mut guest, "bound.test:22").await;
+    login(&mut ssh).await;
+    let _channel = ssh.channel_open_session().await.unwrap();
+    puddle_test_kit::eventually(
+        "the connection with a bare channel is closed",
+        Duration::from_secs(5),
+        || ssh.is_closed(),
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn an_idle_close_cuts_the_stream_without_an_ssh_disconnect_message() {
     let limits = GitSshLimits {
         idle: Duration::from_millis(300),

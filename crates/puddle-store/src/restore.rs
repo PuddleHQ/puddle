@@ -804,10 +804,8 @@ fn merge_into(
         })?
         .collect::<Result<Vec<(UserId, UserId)>, _>>()?
     };
-    let owner_id = UserId::from_stored(scalar(
-        &tx,
-        "SELECT id FROM main.users WHERE role = 'owner'",
-    )?);
+    let owner_row = scalar(&tx, "SELECT id FROM main.users WHERE role = 'owner'")?;
+    let owner_id = UserId::from_stored(owner_row);
     tx.commit()?;
     conn.execute("DETACH DATABASE backup", [])?;
     let check: String = scalar(&conn, "PRAGMA integrity_check")?;

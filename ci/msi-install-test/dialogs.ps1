@@ -195,7 +195,9 @@ function Find-DialogProblems($Dialogs) {
 # appear (Default setup has three pages), and the last page says Puddle is installed. $Flow is 'default' or 'custom'.
 function Find-WizardProblems($Dialogs, [string]$Flow) {
     $all = @($Dialogs)
-    $first = $all | Select-Object -First 1
+    # Windows Installer first shows WixUI's PrepareDlg ("Please wait while the Setup Wizard prepares to guide
+    # you", Cancel only) while it computes space; the first page a person acts on is the one after it.
+    $first = $all | Where-Object { ($_.Texts -join ' ') -notmatch 'prepares to guide you' } | Select-Object -First 1
     $names = if ($first) { @($first.Buttons | ForEach-Object { $_.Name }) } else { @() }
     if (-not ($names -match '^&?Install$') -or -not ($names -match '^&?Custom setup$')) {
         "the first page does not offer Install and Custom setup; its buttons: $($names -join ', ')"

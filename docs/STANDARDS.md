@@ -336,7 +336,8 @@ the code behind one of them is verified by the pull request's required checks, n
 A pull request that puts back the old text of a commit already on develop, without saying so, fails
 `scripts/check.sh silent-revert` (CI, pull requests only): a rebuilt branch or a conflict resolved to the old side did
 this once and the installed-app walk stayed red for five days. A deliberate revert names the commit in the pull
-request (`Reverts #<number>` or the commit's 8-character SHA).
+request (`Reverts #<number>` or the commit's 8-character SHA). A `package-lock.json` or `Cargo.lock` whose
+change touches only version, resolved, integrity and checksum lines is a dependency bump and is skipped.
 
 ### Rules
 

@@ -403,13 +403,20 @@ async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
     let id = WorkspaceId::new("acme").unwrap();
 
     // The agent restarting ends a session too: the VM is up, so nothing changes.
+    let reads_before = sandbox_reads(&rig);
     puddle_agent_proto::host::GuestWatcher::session_ended(
         host.workspaces().ports(),
         &id,
         puddle_agent_proto::host::SessionId::next(),
     );
-    // An absence window: nothing signals that the status stayed as it was.
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // The host reads the sandboxes after the session ends; that read is what could have changed
+    // the status, so the status is asserted once it has happened.
+    eventually(
+        "the host re-read the sandboxes after the session ended",
+        Duration::from_secs(15),
+        || sandbox_reads(&rig) > reads_before,
+    )
+    .await;
     assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "running");
 
     // The VM dies and its session ends: the host reads the sandboxes by itself, no list asked.
@@ -426,9 +433,16 @@ async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
         )
         .await;
     assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "crashed");
-    // The re-reads stop at the next gap, now that the workspace no longer shows Running.
-    tokio::time::sleep(Duration::from_secs(3)).await;
     host.shutdown().await;
+}
+
+/// How many times the host has listed or read the fake runtime's sandboxes.
+fn sandbox_reads(rig: &Rig) -> usize {
+    rig.runtime
+        .calls()
+        .iter()
+        .filter(|c| matches!(c.op, Op::List | Op::Get))
+        .count()
 }
 
 #[tokio::test(flavor = "multi_thread")]

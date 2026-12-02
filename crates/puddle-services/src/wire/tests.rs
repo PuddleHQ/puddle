@@ -1056,7 +1056,10 @@ fn a_session_grant_shows_its_user_and_device_and_never_the_token() {
     };
     let shown = format!("{grant:?}");
     assert!(shown.starts_with("SessionGrant {"), "{shown}");
-    assert!(shown.contains("ann") && shown.contains("browser"), "{shown}");
+    assert!(
+        shown.contains("ann") && shown.contains("browser"),
+        "{shown}"
+    );
     assert!(!shown.contains("tok-secret-value"), "{shown}");
 }
 

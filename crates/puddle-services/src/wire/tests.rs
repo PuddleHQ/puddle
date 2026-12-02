@@ -963,16 +963,17 @@ fn every_theme_and_close_behaviour_converts_both_ways() {
     }
 }
 
-/// Kinds, reasons and signals this version has no name for still reach the wire as stored: the
-/// schema lists the names this version knows, the record keeps what another version wrote.
+/// A name this version has no word for reads as the field's default, so the record never
+/// carries a value the contract's enums do not list; `reason` is free text and stays.
 #[test]
-fn a_name_from_another_version_reaches_the_wire_as_stored() {
+fn a_name_from_another_version_reads_as_the_default() {
     let stored = serde_json::json!({
         "type": "connection", "ts": 5, "workspace_id": "box", "origin": "workspace", "host": "example.com",
         "port": 443, "resolved_ip": null, "decision": "allow", "reason": "limit:from_the_future", "rule_id": 4,
         "pending_id": null, "binding_id": null, "injected": false, "method": null, "path": null,
-        "foreign_credentials": ["a_new_kind"], "answer_credentials": ["another_new_kind"],
-        "category": "company_network", "signal": "a_new_signal",
+        "foreign_credentials": ["a_new_kind", "github_token"],
+        "answer_credentials": ["another_new_kind", "jwt_with_refresh_token"],
+        "category": "a_new_category", "signal": "a_new_signal",
         "path_truncated": false, "bytes_up": 0, "bytes_down": 0, "count": null
     });
     let record: store::AuditRecord = serde_json::from_value(stored).unwrap();
@@ -980,13 +981,14 @@ fn a_name_from_another_version_reaches_the_wire_as_stored() {
     assert_eq!(wire["reason"], "limit:from_the_future");
     assert_eq!(
         wire["foreign_credentials"],
-        serde_json::json!(["a_new_kind"])
+        serde_json::json!(["github_token"])
     );
     assert_eq!(
         wire["answer_credentials"],
-        serde_json::json!(["another_new_kind"])
+        serde_json::json!(["jwt_with_refresh_token"])
     );
-    assert_eq!(wire["signal"], "a_new_signal");
+    assert_eq!(wire["category"], Value::Null);
+    assert_eq!(wire["signal"], Value::Null);
 }
 
 #[test]

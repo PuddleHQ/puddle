@@ -718,3 +718,56 @@ async fn a_stop_waits_for_the_author_rewrite_that_holds_the_guest() {
     );
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_is_refused_while_the_teardown_of_a_dead_vm_runs() {
+    let rig = Rig::named_ids();
+    let held = Arc::new(HeldRewrite::default());
+    *rig.rewrite_gate.lock().unwrap() = Some(held.gate());
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let identity = make_identity(&api, "Ada", "github.com", &[]).await;
+    let id = WorkspaceId::new("acme").unwrap();
+
+    // An author rewrite holds the guest, so the teardown of the VM that dies next waits behind it.
+    held.armed.store(true, Ordering::SeqCst);
+    host.store()
+        .attach_identity(&name("acme"), puddle_store::IdentityId(identity), None)
+        .unwrap();
+    eventually("the attach rewrite waits", APPLY, || {
+        held.arrived.load(Ordering::SeqCst)
+    })
+    .await;
+    assert!(rig.runtime.crash(&SandboxName::new("acme").unwrap()));
+    puddle_agent_proto::host::GuestWatcher::session_ended(
+        host.workspaces().ports(),
+        &id,
+        puddle_agent_proto::host::SessionId::next(),
+    );
+    events
+        .until(
+            |e| e["type"] == "status_changed" && e["status"] == "crashed",
+            Duration::from_secs(15),
+        )
+        .await;
+
+    // The workspace shows crashed, but what the dead VM held is not released yet: a start now
+    // would boot and register its terminals and endpoints, and the teardown would then end them.
+    let refused = api.post("/api/workspaces/acme/start", "").await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+
+    held.release.notify_one();
+    let api_ref = &api;
+    puddle_test_kit::eventually_async(
+        "the teardown ended and a start is taken",
+        APPLY,
+        || async move { api_ref.post("/api/workspaces/acme/start", "").await.status != 409 },
+    )
+    .await;
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "running");
+    host.shutdown().await;
+}

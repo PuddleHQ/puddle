@@ -33,6 +33,12 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             ));
         }
         let slot = state.slots.get_mut(id).ok_or_else(|| not_found(id))?;
+        if slot.tearing_down {
+            return Err(WorkspaceError::Conflict(
+                "the workspace's VM ended and Puddle is still cleaning up after it; try again in a moment"
+                    .to_owned(),
+            ));
+        }
         begin(&mut slot.record, op)?;
         Ok(self.ticket(slot.record.clone(), op))
     }

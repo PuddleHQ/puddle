@@ -173,6 +173,10 @@ pub(crate) struct Parts<R: Runtime + Clone> {
     pub(crate) space: Arc<dyn crate::Space>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent marks of different operations, each cleared by its own"
+)]
 struct Slot {
     record: WorkspaceRecord,
     creating: bool,
@@ -180,6 +184,11 @@ struct Slot {
     /// a restart in the middle of it can tell what happened from the volume: gone, the delete
     /// went through and the next start finishes the cleanup; still there, the workspace stays.
     deleting: bool,
+    /// The monitor is releasing what a VM that died held (terminals, forwards, the CA, the SSH
+    /// endpoint). The workspace shows crashed and holds no busy mark, so [`HostWorkspaces::accept`]
+    /// refuses every operation until the release is done: a start that interleaved would boot,
+    /// register those things again and have the release end them.
+    tearing_down: bool,
     /// The start that is running was refused because the volume is gone; `conclude` turns it
     /// into the `volume_missing` state instead of `crashed`.
     volume_missing: bool,
@@ -206,6 +215,7 @@ impl Slot {
             record,
             creating,
             deleting: false,
+            tearing_down: false,
             volume_missing: false,
             delete_note: None,
             leftovers: Leftovers::Unknown,

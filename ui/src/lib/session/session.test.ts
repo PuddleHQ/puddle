@@ -128,6 +128,31 @@ describe("start", () => {
     expect(session.ready).toBe(false);
   });
 
+  it("does not load the app with no token when the status answer is a 502", async () => {
+    answers["GET /api/auth/status"] = [refused(502, "bad gateway")];
+    const session = make();
+    await session.start();
+    expect(session.mode).toBe("unavailable");
+    expect(session.ready).toBe(false);
+  });
+
+  it("shows no sign-in form when the refresh at page load gets no answer, and starts again soon", async () => {
+    answers["GET /api/auth/status"] = [status(false), status(false)];
+    answers["POST /api/auth/refresh"] = [
+      refused(502, "bad gateway"),
+      ok(grant("back")),
+    ];
+    const session = make();
+    await session.start();
+    expect(session.mode).toBe("unavailable");
+    const retry = timers.filter((t) => !t.cleared && !t.fired);
+    expect(retry).toHaveLength(1);
+    expect(retry[0]?.ms).toBe(RETRY_MS);
+    retry[0]?.run();
+    await vi.waitFor(() => expect(session.mode).toBe("signed-in"));
+    expect(session.token()).toBe("back");
+  });
+
   it("goes to setup for the first visitor without trying to refresh", async () => {
     answers["GET /api/auth/status"] = [status(true)];
     const session = make();
@@ -161,13 +186,15 @@ describe("start", () => {
     expect(timers).toHaveLength(0);
   });
 
-  it("retries a refresh the service did not answer, and stays signed out meanwhile", async () => {
+  it("shows no sign-in form when the refresh throws at page load", async () => {
     answers["GET /api/auth/status"] = [status(false)];
     answers["POST /api/auth/refresh"] = ["throw"];
     const session = make();
     await session.start();
-    expect(session.mode).toBe("signed-out");
-    expect(timers.map((t) => t.ms)).toEqual([RETRY_MS]);
+    expect(session.mode).toBe("unavailable");
+    expect(timers.filter((t) => !t.cleared).map((t) => t.ms)).toEqual([
+      RETRY_MS,
+    ]);
   });
 
   it("finds an invite link's secret, keeps it in memory and removes it from the address", async () => {
@@ -364,6 +391,26 @@ describe("staying signed in", () => {
     expect(session.mode).toBe("signed-out");
     // Not signed in: nothing to recover.
     expect(await session.recover()).toBe(false);
+  });
+
+  it("ignores a refresh that began before the user signed out", async () => {
+    const session = await signedIn();
+    let release: (a: Answer) => void = () => {};
+    answers["POST /api/auth/refresh"] = [
+      new Promise<Answer>((resolve) => {
+        release = resolve;
+      }) as never,
+    ];
+    const recovering = session.recover();
+    answers["POST /api/auth/sign-out"] = [
+      { data: undefined, response: { status: 204, ok: true } },
+    ];
+    await session.signOut();
+    release(ok(grant("late")));
+    expect(await recovering).toBe(false);
+    expect(session.mode).toBe("signed-out");
+    expect(session.token()).toBeUndefined();
+    expect(session.user).toBeNull();
   });
 
   it("never schedules sooner than a few seconds, whatever the clock says", async () => {

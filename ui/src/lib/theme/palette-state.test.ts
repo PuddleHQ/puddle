@@ -87,4 +87,17 @@ describe("the palette and the settings", () => {
     await palette.sync();
     expect(palette.choice).toBe("pond");
   });
+
+  it("a preview is not remembered for the next load, a saved choice is", async () => {
+    palette.preview("graphite", NO_CUSTOM);
+    expect(localStorage.getItem(PALETTE_KEY)).toBeNull();
+    api.down = true;
+    await palette.set("dusk");
+    expect(localStorage.getItem(PALETTE_KEY)).toBeNull();
+    api.down = false;
+    await palette.set("meadow");
+    expect(JSON.parse(localStorage.getItem(PALETTE_KEY) ?? "{}").choice).toBe(
+      "meadow",
+    );
+  });
 });

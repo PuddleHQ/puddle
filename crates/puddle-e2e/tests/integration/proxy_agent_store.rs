@@ -673,6 +673,10 @@ async fn ssh_to_another_host_waits_in_the_inbox_with_its_port() {
     assert_eq!(exit, puddle_agent::connect::Exit::Failed);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(!stderr.contains("SSH is not supported"), "{stderr}");
+    assert!(
+        stderr.contains("nas.test is waiting for approval in Puddle"),
+        "{stderr}"
+    );
     let pending = rig
         .store
         .open_pending_every_user(&puddle_store::testing::all_users(), None)

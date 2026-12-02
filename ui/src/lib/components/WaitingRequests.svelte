@@ -68,9 +68,13 @@
     let failed = 0;
     const shown = new Set(bulkIds);
     for (const row of rows.filter((r) => shown.has(r.request.id))) {
-      const result = await pending.decide(row, narrowest(effect), false);
-      if (result.ok) done += 1;
-      else failed += 1;
+      try {
+        const result = await pending.decide(row, narrowest(effect), false);
+        if (result.ok) done += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
     }
     working = false;
     bulkOpen = false;

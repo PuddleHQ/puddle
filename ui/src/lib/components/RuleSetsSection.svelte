@@ -36,7 +36,9 @@
   let dialogOpen = $state(false);
   let dialogMode = $state<"create" | "rename">("create");
   let renaming = $state<RuleSet | null>(null);
-  let switching = $state<RuleSet | null>(null);
+  let switching = $state<{ set: RuleSet; enabled: boolean | null } | null>(
+    null,
+  );
   let switchOpen = $state(false);
   let deleting = $state<RuleSet | null>(null);
   let deleteOpen = $state(false);
@@ -73,17 +75,24 @@
       workspace === null &&
       (enabled === true || (enabled === null && set.default_on));
     if (widens) {
-      switching = set;
+      switching = { set, enabled };
       switchOpen = true;
       return;
     }
     void doSwitch(set, workspace, enabled);
   }
 
+  /** What turning the set on does to its entries: only deny entries block, only allow entries allow. */
+  function verb(set: RuleSet) {
+    const effects = new Set(set.entries.map((entry) => entry.effect));
+    if (effects.has("deny")) return effects.has("allow") ? "apply" : "block";
+    return "allow";
+  }
+
   function confirmSwitch() {
-    const set = switching;
+    const pending = switching;
     switching = null;
-    if (set) void doSwitch(set, null, true);
+    if (pending) void doSwitch(pending.set, null, pending.enabled);
   }
 
   async function submitDialog(
@@ -193,7 +202,7 @@
   bind:open={switchOpen}
   title="Turn on for every workspace?"
   summary={switching
-    ? `${switching.name}: allow its ${switching.entries.length} ${switching.entries.length === 1 ? "entry" : "entries"} in every workspace`
+    ? `${switching.set.name}: ${verb(switching.set)} its ${switching.set.entries.length} ${switching.set.entries.length === 1 ? "entry" : "entries"} in every workspace`
     : ""}
   detail="This covers every workspace you have now and any you create later, except those you switch off. Your own rules still decide first."
   confirmLabel="Turn on everywhere"

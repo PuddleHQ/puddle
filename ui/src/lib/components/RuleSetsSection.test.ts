@@ -107,6 +107,40 @@ describe("switching", () => {
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("clears the override when the user confirms going back to a default that is on", async () => {
+    store.sets = [mine(4, { name: "Work", global: false })];
+    mount();
+    await fireEvent.click(
+      within(card("Work")).getByRole("button", {
+        name: "Back to the default (on)",
+      }),
+    );
+    await fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Turn on everywhere",
+      }),
+    );
+    await waitFor(() =>
+      expect(api.bodies.at(-1)).toMatchObject({ enabled: null }),
+    );
+  });
+
+  it("says a set that only blocks blocks its entries, not that it allows them", async () => {
+    store.sets = [
+      builtIn("trackers", { name: "Trackers", entries: trackerEntries(2) }),
+    ];
+    mount();
+    await fireEvent.click(
+      within(card("Trackers")).getByRole("switch", {
+        name: "On for every workspace",
+      }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent(
+      "Trackers: block its 2 entries in every workspace",
+    );
+  });
+
   it("shows a refused switch as an error", async () => {
     mount();
     api.refuse = { status: 422, message: "nope" };

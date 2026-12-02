@@ -152,6 +152,7 @@ async fn a_task_that_finished_before_the_run_did_is_a_major_note() {
     live.abort();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_command_past_its_limit_is_killed_and_reported() {
     let out = limited_output(

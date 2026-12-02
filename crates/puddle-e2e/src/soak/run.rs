@@ -32,9 +32,9 @@ use super::series::Series;
 /// The exit code a guest round gets when it hit its limit (the one of `timeout(1)`).
 const GUEST_TIMEOUT_CODE: i32 = 124;
 /// The limit of a setup, a probe or a baseline round.
-const SETUP_LIMIT: Duration = Duration::from_secs(30 * 60);
+const SETUP_LIMIT: Duration = Duration::from_mins(30);
 /// The limit of one `--ui` command.
-const UI_LIMIT: Duration = Duration::from_secs(10 * 60);
+const UI_LIMIT: Duration = Duration::from_mins(10);
 /// Rounds of a workload skipped in a row that make a MAJOR note.
 const SKIPS_MAJOR: u32 = 3;
 

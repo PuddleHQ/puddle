@@ -434,6 +434,16 @@ export async function contentShown(page: Page, path: string): Promise<void> {
   if (content) await expect(content.first()).toBeVisible();
 }
 
+/**
+ * Opens the page at `path` and waits until it shows its data: the heading, then `contentShown`.
+ * A gate that reads boxes, a scan or a height right after the heading reads the loading text.
+ */
+export async function openRoute(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.locator("h1").first()).toBeVisible();
+  await contentShown(page, path);
+}
+
 const EMPTY_READS = 5;
 const EMPTY_GAP_MS = 100;
 
@@ -454,6 +464,34 @@ export async function staysEmpty(
     // eslint-disable-next-line no-restricted-syntax -- absence read over a window of reads on a settled page, not a poll that ends at its first empty read
     expect(await read(), message).toEqual([]);
   }
+}
+
+/**
+ * Asserts that a read of something that must not change keeps returning `expected` over several
+ * reads once the page has settled: nothing was written, no second request, no reload. A poll that
+ * ends at its first match passes on the one read taken before the write the test fears arrives.
+ */
+export async function staysEqual<T>(
+  page: Page,
+  read: () => Promise<T>,
+  expected: T,
+  message?: string,
+): Promise<void> {
+  await settled(page);
+  for (let i = 0; i < EMPTY_READS; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, EMPTY_GAP_MS));
+    // eslint-disable-next-line no-restricted-syntax -- a window of reads on a settled page, not a poll that ends at its first match
+    expect((await read()) as unknown, message).toEqual(expected);
+  }
+}
+
+/** `staysEqual` for a flag that must stay false (a rule that was not written, a dialog that did not open). */
+export function staysFalse(
+  page: Page,
+  read: () => Promise<boolean>,
+  message?: string,
+): Promise<void> {
+  return staysEqual(page, read, false, message);
 }
 
 /** A poll of one side of a locator's box (0 while it has none): a box read once can be the one before layout settles. */

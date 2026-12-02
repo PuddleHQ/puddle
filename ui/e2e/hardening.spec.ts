@@ -7,10 +7,10 @@
 import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import {
-  contentShown,
   expectNoAxeViolations,
   lengthenUserStrings,
   overflow,
+  openRoute,
   routesFor,
   smallTargets,
   staysEmpty,
@@ -34,9 +34,7 @@ async function open(
   }
   await backend.installClock(page);
   await backend.signIn(page);
-  await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await contentShown(page, path);
+  await openRoute(page, path);
 }
 
 test.describe("target size", () => {

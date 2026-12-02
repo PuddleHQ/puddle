@@ -341,10 +341,15 @@ pub enum DataPathFacts {
 pub enum AzCliFacts {
     /// No `az` (`az.cmd` on Windows) is on the search path.
     NotFound,
-    /// `az --version` ran and named its version.
+    /// `az version` ran and named its version.
     Found {
         /// The version, as `az` prints it (`2.64.0`).
         version: String,
+    },
+    /// `az` did not answer within the limit: slow (a cold start, a busy disk), not known to be broken.
+    Slow {
+        /// How long it was given.
+        after: Duration,
     },
     /// `az` is there but its answer is not one: it failed, hung or printed no version.
     Unknown {

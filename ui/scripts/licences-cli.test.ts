@@ -102,6 +102,62 @@ describe("ui-licences main", () => {
     expect(get(NOTICES)).toContain("b 2.0.0 (MIT)");
   });
 
+  it("includes every licence and notice file of a package and skips the SPDX tag file", () => {
+    put(
+      "/p/t/package.json",
+      JSON.stringify({
+        name: "t",
+        version: "2.0.0",
+        license: "MIT OR Apache-2.0",
+      }),
+    );
+    put("/p/t/LICENSE-MIT", "MIT permission text");
+    put("/p/t/LICENSE-APACHE-2.0", "Apache text");
+    put("/p/t/LICENSE.spdx", "SPDXVersion: SPDX-2.1");
+    put("/p/t/NOTICE", "Notice text");
+    ship("/p/t");
+    expect(main([])).toBe(0);
+    const notices = get(NOTICES) ?? "";
+    expect(notices).toContain("--- LICENSE-APACHE-2.0 ---\n\nApache text");
+    expect(notices).toContain("--- LICENSE-MIT ---\n\nMIT permission text");
+    expect(notices).toContain("--- NOTICE ---\n\nNotice text");
+    expect(notices).not.toContain("SPDXVersion");
+  });
+
+  it("treats a package with only an SPDX tag file as having no licence file", () => {
+    put(
+      "/p/t/package.json",
+      JSON.stringify({ name: "t", version: "2.0.0", license: "MIT" }),
+    );
+    put("/p/t/LICENSE.spdx", "SPDXVersion: SPDX-2.1");
+    ship("/p/t");
+    expect(main([])).toBe(1);
+    expect(err[0]).toContain(
+      "t@2.0.0: no licence file to include in the notices",
+    );
+  });
+
+  it("takes the licence text of another shipped package when an override names one", () => {
+    put(
+      "/p/api/package.json",
+      JSON.stringify({ name: "api", version: "1.0.0", license: "MIT" }),
+    );
+    put("/p/api/LICENSE-MIT", "MIT permission text");
+    put("/p/api/LICENSE.spdx", "SPDXVersion: SPDX-2.1");
+    put(
+      "/p/plug/package.json",
+      JSON.stringify({ name: "plug", version: "1.0.0", license: "MIT" }),
+    );
+    put("/p/plug/LICENSE.spdx", "SPDXVersion: SPDX-2.1");
+    put(
+      OVERRIDES,
+      JSON.stringify({ overrides: { "plug@1.0.0": { textFrom: "api" } } }),
+    );
+    ship("/p/api", "/p/plug");
+    expect(main([])).toBe(0);
+    expect(get(NOTICES)?.split("MIT permission text")).toHaveLength(3);
+  });
+
   it("writes the notices and says how many packages", () => {
     addPackage("/p/a", { name: "a", version: "1.0.0", license: "MIT" });
     ship("/p/a");

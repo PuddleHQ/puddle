@@ -21,7 +21,7 @@ use crate::users::UserId;
 ///
 /// ```
 /// use puddle_store::parse_rule_set;
-/// use puddle_types::RuleSetId;
+/// use puddle_types::{RuleSetId, UserSetId};
 /// assert_eq!(parse_rule_set("user:3"), Some(RuleSetId::User(UserSetId::from_stored(3))));
 /// assert_eq!(parse_rule_set("builtin:github"), Some(RuleSetId::BuiltIn("github")));
 /// assert_eq!(parse_rule_set("system"), Some(RuleSetId::System));

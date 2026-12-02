@@ -400,7 +400,7 @@ run_gate() {
         rc=0
         DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories || rc=1
         DENY="$cargo deny" DENY_FETCH=0 ci/deny-fresh.sh --manifest-path fuzz/Cargo.toml --locked check advisories || rc=1
-        exit $rc
+        return $rc
         ;;
     notices)
         # Every shipped dependency has a licence entry in the third-party notices (cargo-about).

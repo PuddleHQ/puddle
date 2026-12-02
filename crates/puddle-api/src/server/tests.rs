@@ -81,6 +81,7 @@ async fn two_listeners_share_one_connection_budget() {
                 editor: None,
             },
             open.clone(),
+            None,
             shutdown.clone(),
         ))
     });
@@ -121,4 +122,12 @@ async fn a_task_that_outlasts_its_limit_is_aborted_and_one_that_ends_is_awaited(
 
     let done = tokio::spawn(async { tokio::task::yield_now().await });
     join_within(done, Duration::from_secs(5)).await;
+}
+
+#[test]
+fn the_network_listener_leaves_an_eighth_of_the_connections_to_loopback() {
+    assert_eq!(network_share(256), 224);
+    assert_eq!(network_share(1), 1);
+    assert_eq!(network_share(7), 7);
+    assert!(network_share(8) < 8);
 }

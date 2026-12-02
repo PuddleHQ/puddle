@@ -25,6 +25,8 @@ use crate::owned::OwnedWorkspace;
 pub const TICKET_LIFETIME: Duration = Duration::from_secs(30);
 /// Terminals one workspace can have open.
 pub const MAX_PER_WORKSPACE: usize = 8;
+/// Terminals one user can have open, so one user cannot take the whole install-wide budget.
+pub const MAX_PER_USER: usize = 16;
 /// Terminals Puddle can have open in all.
 pub const MAX_IN_ALL: usize = 32;
 /// The most output the host holds that the page has not acknowledged.
@@ -374,6 +376,8 @@ fn fake_shell(workspace: WorkspaceId, mut size: TerminalSize) -> TerminalLink {
 pub enum Limit {
     /// The `Workspace` case.
     Workspace,
+    /// The `User` case.
+    User,
     /// The `All` case.
     All,
 }
@@ -384,6 +388,10 @@ impl fmt::Display for Limit {
             Self::Workspace => write!(
                 f,
                 "this workspace has {MAX_PER_WORKSPACE} terminals open, the most one can have; close one first"
+            ),
+            Self::User => write!(
+                f,
+                "you have {MAX_PER_USER} terminals open, the most one user can have; close one first"
             ),
             Self::All => write!(
                 f,
@@ -442,6 +450,15 @@ impl Registry {
             >= MAX_PER_WORKSPACE
         {
             return Err(Limit::Workspace);
+        }
+        if inner
+            .entries
+            .values()
+            .filter(|e| e.workspace.user() == workspace.user())
+            .count()
+            >= MAX_PER_USER
+        {
+            return Err(Limit::User);
         }
         inner.next += 1;
         let id = inner.next;

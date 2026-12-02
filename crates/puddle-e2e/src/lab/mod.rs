@@ -60,7 +60,7 @@ pub use forgejo::{Forgejo, OWNER as FORGEJO_OWNER, SshLogin};
 pub use git_host::{GitHost, GitHostOptions, NameProxy, Seen, Versions, clean_git, git_available};
 pub use interceptor::{Interceptor, NtlmLeg, NtlmProxy, Root};
 pub use pac::{PacServer, failover_pac};
-pub use pip_index::pip_index;
+pub use pip_index::{pip_index, pip_index_with_data};
 pub use placement_feeds::{
     CARGO_CRATE, GO_MODULE, PlacementHosts, QUERY_PARAMETER, placement_feeds, wheel_file,
 };

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use puddle_store::{AdminAction, Role, Store, UserFacts, UserId};
+use puddle_store::{AdminAction, Role, Store, StoreError, UserFacts, UserId};
 use puddle_types::{WorkspaceId, WorkspaceStatus};
 use tokio::sync::{Notify, watch};
 
@@ -240,9 +240,12 @@ impl AdminService {
             return Err(conflict("you can't delete your own account"));
         }
         let store = self.store.clone();
-        let user = blocking(move || Ok(store.user(target)?))
-            .await
-            .map_err(|_| ApiError::not_found(format!("no user {}", target.get())))?;
+        let user = blocking(move || {
+            store
+                .user(target)
+                .map_err(|err| user_lookup_error(err, target))
+        })
+        .await?;
         if confirm != user.name {
             return Err(ApiError::invalid(
                 "type the user's name exactly to confirm the deletion",
@@ -347,6 +350,14 @@ impl AdminService {
                 _ = shutdown.changed() => return,
             }
         }
+    }
+}
+
+/// A missing user is a 404; any other store failure keeps its own answer instead of posing as one.
+fn user_lookup_error(err: StoreError, target: UserId) -> ApiError {
+    match err {
+        StoreError::UnknownUser(_) => ApiError::not_found(format!("no user {}", target.get())),
+        other => ApiError::from(other),
     }
 }
 

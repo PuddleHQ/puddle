@@ -11,6 +11,7 @@ use puddle_compute::{ComputeError, ExecOutput, ExecRequest, Sandbox, SshStream};
 use puddle_types::{SandboxName, WorkspaceStatus};
 use tokio::sync::OnceCell;
 
+use crate::boot::BootId;
 use crate::error::{map, runtime};
 use crate::runtime::{MsbRuntime, status};
 
@@ -26,11 +27,6 @@ fn exec_deadline(timeout: Duration) -> Duration {
     timeout.saturating_add(EXEC_GRACE)
 }
 
-/// Which boot a handle belongs to: the VM process id msb recorded for it.
-pub(crate) fn boot_id(record: &SandboxHandle) -> Option<i32> {
-    record.local().and_then(|l| l.pid)
-}
-
 /// A handle to one msb sandbox. Handles from [`puddle_compute::Runtime::create`] and
 /// [`puddle_compute::Runtime::start`] own the VM (dropping them kills it); handles from
 /// [`puddle_compute::Runtime::get`] don't. A handle belongs to the boot it was made for: after a
@@ -39,7 +35,7 @@ pub struct MsbSandbox {
     runtime: MsbRuntime,
     name: SandboxName,
     sdk: SdkSandbox,
-    boot: Option<i32>,
+    boot: Option<BootId>,
     /// Set when a stop ended the VM by force.
     forced: AtomicBool,
     /// The SSH server every connection of this boot is served with, set up by the first one:
@@ -97,7 +93,7 @@ impl MsbSandbox {
         runtime: MsbRuntime,
         name: SandboxName,
         sdk: SdkSandbox,
-        boot: Option<i32>,
+        boot: Option<BootId>,
     ) -> Self {
         Self {
             runtime,
@@ -126,7 +122,7 @@ impl MsbSandbox {
                 status: current,
             });
         }
-        if boot_id(&record) != self.boot {
+        if self.runtime.boot_id(&record).await? != self.boot {
             return Err(ComputeError::StaleHandle {
                 sandbox: self.name.to_string(),
             });
@@ -175,7 +171,7 @@ impl Sandbox for MsbSandbox {
             if status(record.status_snapshot()).is_down() {
                 return Ok(());
             }
-            if boot_id(&record) != self.boot {
+            if self.runtime.boot_id(&record).await? != self.boot {
                 return Err(ComputeError::StaleHandle {
                     sandbox: self.name.to_string(),
                 });

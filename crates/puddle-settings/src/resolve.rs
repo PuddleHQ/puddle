@@ -100,7 +100,7 @@ impl EffectiveToggles {
 impl Effective {
     /// Puddle's built-in defaults: 8 GiB, four vCPUs (see [`resolve_on_host`] for small computers), every local toggle off, wildcards don't reach
     /// local addresses, 300 s grace, zoom hotkeys on, clipboard reads
-    /// ask.
+    /// allowed.
     pub const DEFAULTS: Self = Self {
         memory: default(MemoryMib::DEFAULT),
         cpus: default(CpuCount::DEFAULT),

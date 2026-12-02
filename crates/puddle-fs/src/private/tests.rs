@@ -360,3 +360,11 @@ fn check_refuses_a_file_others_can_read() {
         "{err}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_can_be_synced_and_a_missing_one_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    platform::sync_dir(dir.path()).unwrap();
+    assert!(platform::sync_dir(&dir.path().join("missing")).is_err());
+}

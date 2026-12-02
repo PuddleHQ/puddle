@@ -38,7 +38,7 @@ pub enum PortsServiceError {
     Failed(String),
 }
 
-/// What the Ports tab asks the host. Workspaces are named by their stored name.
+/// What the Ports tab asks the host. Workspaces are named by their id.
 pub trait PortsService: Send + Sync {
     /// The workspace's ports now.
     fn list(

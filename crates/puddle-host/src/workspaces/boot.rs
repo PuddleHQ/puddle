@@ -87,6 +87,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         };
         // The guests mount the code-server folder, which the host copies in the background.
         if let Err(e) = inner.kit.code_server_ready().await {
+            inner.injection.end(name);
             route.shutdown().await;
             return Err(self.abort_attachment(attachment, e.into()).await);
         }

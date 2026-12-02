@@ -10,8 +10,10 @@ use crate::{
     RuntimeVersion, VersionStatus, check_version, read_embedded_version,
 };
 
-/// A bundled runtime that exists and passed the version and hash checks. Only this type hands out the
-/// environment, so code can't run msb without the check.
+/// A bundled runtime that exists and passed the version and hash checks. The app starts msb only
+/// through this type, so it can't run msb without the check. [`RuntimeEnv::plan`] is public as
+/// well, for callers that run msb on a layout of their own (the doctor's throwaway test boot);
+/// it does not make the check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundledRuntime {
     layout: RuntimeLayout,

@@ -772,10 +772,13 @@ pub fn run(options: &Options) -> Result<(), ShellError> {
     init_logging_from_env();
     // Before the host reads a credential; `PUDDLE_ALLOW_DUMPS=1` keeps native dumps for diagnosis.
     puddle_no_dump::harden_from_env().log();
-    // Every panic after this writes a crash file into the data folder (nothing is sent).
+    // Every panic after this writes a crash file into the data folder, or into a private folder
+    // under the temp folder when there is none (nothing is sent).
     if let Some(folder) = data_folder(options) {
         attach_log_file(&folder);
         crash::install(folder.join(crash::FOLDER));
+    } else {
+        crash::install_fallback_only();
     }
     // Before the runtime starts any machine: if the shell dies, Windows ends them with it.
     puddle_lifecycle::job::contain_this_process()?;

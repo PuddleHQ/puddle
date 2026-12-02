@@ -451,7 +451,11 @@ fn a_retry_that_finds_the_store_working_reads_the_proxy_sign_ins_again() {
     let store = Arc::new(MemoryStore::new());
     let proxy = puddle_upstream::ProxyAddr::new("proxy.corp", 8080);
     crate::ProxyPasswords::new(store.clone())
-        .set(&proxy, "alice", "pw")
+        .set(
+            &proxy,
+            "alice",
+            &puddle_types::fixture::canary("proxy-password"),
+        )
         .unwrap();
     // The next start finds the store locked: the sign-ins stay unread.
     store.break_it();

@@ -350,6 +350,34 @@ describe("a big built-in set", () => {
     expect(screen.getAllByText(/tracker\.example/)).toHaveLength(2);
   });
 
+  it("ignores a failed read that a newer search has replaced", async () => {
+    type Page = { entries: RuleSetEntry[]; total: number };
+    const held: Record<
+      string,
+      { ok: (v: Page) => void; fail: (e: Error) => void }
+    > = {};
+    const loadEntries = vi.fn(
+      (_set: RuleSet, text: string) =>
+        new Promise<Page>((ok, fail) => {
+          held[text] = { ok, fail };
+        }),
+    );
+    render(RuleSetCard, {
+      props: { ...baseProps(), set: big(), loadEntries },
+    } as never);
+    const box = screen.getByLabelText("Search entries");
+    const search = screen.getByRole("button", { name: "Search" });
+    await fireEvent.input(box, { target: { value: "a" } });
+    await fireEvent.click(search);
+    await fireEvent.input(box, { target: { value: "b" } });
+    await fireEvent.click(search);
+    held["b"]!.ok({ entries: trackerEntries(2), total: 2 });
+    await screen.findByText("Showing 2 of 2 matches.");
+    held["a"]!.fail(new Error("down"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("asks for a page once when Show more is clicked twice", async () => {
     type Page = { entries: RuleSetEntry[]; total: number };
     let answer: (v: Page) => void = () => {};

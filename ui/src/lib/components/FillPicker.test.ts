@@ -8,12 +8,16 @@ afterEach(cleanup);
 
 describe("FillPicker hint", () => {
   it("prints the contrast for a #rrggbb colour", () => {
-    render(FillPicker, { props: { value: { kind: "solid", color: "#336699" } } } as never);
+    render(FillPicker, {
+      props: { value: { kind: "solid", color: "#336699" } },
+    } as never);
     expect(screen.getByText(/#336699, text contrast \d+\.\d:1/)).toBeTruthy();
   });
 
   it("prints only the colour when it is not #rrggbb", () => {
-    render(FillPicker, { props: { value: { kind: "solid", color: "teal" } } } as never);
+    render(FillPicker, {
+      props: { value: { kind: "solid", color: "teal" } },
+    } as never);
     const hint = screen.getByText("teal");
     expect(hint.textContent?.trim()).toBe("teal");
   });

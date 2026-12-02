@@ -4,8 +4,10 @@
 //! The guard blocks the front's names, but a guest can name the same machine in other ways: its
 //! address, or any name whose record points at it. So the operator's front is also blocked by
 //! address: the proxies Puddle admits, a public host written as an address, and what each public
-//! name and the workspace base domain resolve to. The addresses go in the endpoint registry on
-//! the front's ports, where the proxy checks every address a guest would connect to.
+//! name and the workspace base domain resolve to. A resolved address in the public class is not
+//! registered: the network rules decide it like any other public destination. The rest go in the
+//! endpoint registry on the front's ports, where the proxy checks every address a guest would
+//! connect to.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

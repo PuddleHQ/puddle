@@ -4,7 +4,7 @@
 //! with the real server runs inside that tunnel and is verified exactly as without a proxy.
 use crate::terminate_support;
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use puddle_proxy::Upstream;
@@ -13,6 +13,7 @@ use puddle_upstream::{
     AuthError, AuthSession, AuthStep, BasicAuth, Behaviour, Chain, ChainConfig, Config,
     Credentials, Discovery, FakeOs, FakeProxy, Hop, ProxyAddr, ProxyAuth, ProxyConfig,
 };
+use terminate_support::h2_rig::{H2Server, Script, reply};
 use terminate_support::{CANARY, FakeServer, Flaw, Pki, Reply, RigBuilder};
 
 fn through(proxy: &FakeProxy, user: &str, password: &str) -> Upstream {
@@ -292,5 +293,114 @@ async fn an_h2_guest_over_an_http11_server_behind_a_company_proxy_uses_a_few_tun
     assert!(
         (2..=8).contains(&tunnels),
         "{tunnels} tunnels for 40 streams"
+    );
+}
+
+/// A company-proxy route that a test can change: `flip` starts a new network epoch the way the
+/// OS watcher does after its quiet period.
+struct Network {
+    discovery: Arc<Discovery>,
+    answer: Arc<std::sync::Mutex<Vec<Hop>>>,
+}
+
+impl Network {
+    fn through(proxy: &FakeProxy) -> (Self, Upstream) {
+        let os = FakeOs::new(ProxyConfig {
+            pac_url: Some("http://pac.corp/p.pac".into()),
+            ..ProxyConfig::default()
+        });
+        let answer = Arc::new(std::sync::Mutex::new(vec![Hop::Proxy(proxy.proxy_addr())]));
+        let current = Arc::clone(&answer);
+        os.set_pac(move |_| {
+            Ok(current
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone())
+        });
+        let discovery = Discovery::new(os, Config::default());
+        let config = ChainConfig::default()
+            .with_timeouts(Duration::from_millis(500), Duration::from_millis(400));
+        let chain = Chain::with_config(Arc::clone(&discovery), Arc::new(BasicAuth::new()), config);
+        (Self { discovery, answer }, Upstream::new(chain))
+    }
+
+    fn flip(&self, hops: Vec<Hop>) {
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = hops;
+        self.discovery.bump_epoch();
+    }
+}
+
+fn connects(proxy: &FakeProxy) -> usize {
+    proxy
+        .seen()
+        .iter()
+        .filter(|s| s.method == "CONNECT")
+        .count()
+}
+
+#[tokio::test]
+async fn a_kept_http11_connection_is_not_reused_after_the_company_proxy_leaves_the_route() {
+    let pki = Pki::new();
+    let server = FakeServer::tls(
+        pki.server_config("bound.test", Flaw::None),
+        Arc::new(|_| Reply::ok("hello")),
+    )
+    .await;
+    let proxy = FakeProxy::start(Behaviour::Open).await;
+    proxy.resolve_name("bound.test", server.addr);
+    let (network, up) = Network::through(&proxy);
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .via(up)
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.tls("bound.test:443", None).await.unwrap();
+    assert_eq!(client.get("bound.test", "/1").await.status, 200);
+    assert_eq!(client.get("bound.test", "/2").await.status, 200);
+    assert_eq!(connects(&proxy), 1, "both on the one proxy tunnel");
+
+    // The machine leaves the company network: the route is DIRECT now.
+    network.flip(vec![Hop::Direct]);
+    assert_eq!(client.get("bound.test", "/3").await.status, 200);
+    assert_eq!(
+        connects(&proxy),
+        1,
+        "the third request did not use the company proxy"
+    );
+    assert_eq!(
+        server.accepted(),
+        2,
+        "the third went out on a new direct connection"
+    );
+}
+
+#[tokio::test]
+async fn an_h2_connection_is_not_reused_after_the_company_proxy_leaves_the_route() {
+    let pki = Pki::new();
+    let script: Script = Arc::new(|_| reply(200, "hello"));
+    let server = H2Server::recording(&pki, "bound.test", script).await;
+    let proxy = FakeProxy::start(Behaviour::Open).await;
+    proxy.resolve_name("bound.test", server.addr);
+    let (network, up) = Network::through(&proxy);
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .via(up)
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    assert_eq!(client.get("bound.test", "/1").await.status, 200);
+    assert_eq!(connects(&proxy), 1);
+
+    network.flip(vec![Hop::Direct]);
+    assert_eq!(client.get("bound.test", "/2").await.status, 200);
+    assert_eq!(
+        connects(&proxy),
+        1,
+        "the second request did not use the company proxy"
+    );
+    assert_eq!(
+        server.accepted.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "the second went out on a new direct connection"
     );
 }

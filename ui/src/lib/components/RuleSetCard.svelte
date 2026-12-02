@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import {
-    entryPattern,
     globalState,
     isOn,
     type RuleSet,
@@ -226,13 +226,13 @@
             <span class="chip {entry.effect}">
               {entry.effect === "allow" ? "Allow" : "Deny"}
             </span>
-            <HostName host={entryPattern(entry)} />
+            <HostName host={patternLabel(entry)} />
             {#if entry.note !== ""}<span class="muted">{entry.note}</span>{/if}
             {#if mine}
               <button
                 type="button"
                 class="btn"
-                aria-label="Delete {entryPattern(entry)} from {set.name}"
+                aria-label="Delete {patternLabel(entry)} from {set.name}"
                 onclick={() => onDeleteEntry(set, entry)}
               >
                 Delete

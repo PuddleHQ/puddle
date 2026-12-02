@@ -10,13 +10,13 @@ import {
   isExpired,
   isOwn,
   matches,
-  patternLabel,
   ruleName,
   scopeLabel,
   view,
   workspaceNameError,
   workspacesIn,
 } from "./model.ts";
+import { patternLabel } from "./pattern.ts";
 
 const NOW = 10_000_000;
 
@@ -43,6 +43,9 @@ describe("reading a rule", () => {
     expect(patternLabel(set[0]!)).toBe("a.example.com");
     expect(patternLabel(set[1]!)).toBe("*.example.org");
     expect(patternLabel({ pattern: "x.org", pattern_kind: "suffix" })).toBe(
+      "*.x.org",
+    );
+    expect(patternLabel({ pattern: "*.x.org", pattern_kind: "suffix" })).toBe(
       "*.x.org",
     );
     expect(scopeLabel(set[0]!)).toBe("Every workspace");
@@ -72,6 +75,10 @@ describe("filtering", () => {
 
   it("keeps everything with no filter", () => {
     expect(keep({})).toEqual([1, 2, 3]);
+  });
+  it("matches what the table shows for a suffix rule", () => {
+    expect(keep({ host: "*.example.org" })).toEqual([2]);
+    expect(keep({ host: ".example.org" })).toEqual([2]);
   });
   it("matches the host as a case-insensitive substring of the pattern", () => {
     expect(keep({ host: "EXAMPLE.o" })).toEqual([2]);

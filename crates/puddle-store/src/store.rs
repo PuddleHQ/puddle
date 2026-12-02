@@ -309,34 +309,21 @@ impl Store {
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release, released) = std::sync::mpsc::channel::<()>();
         let conn = Arc::clone(&self.conn);
-        let thread = std::thread::spawn(move || {
+        std::thread::spawn(move || {
             let _held = lock(&conn);
             let _ = locked_tx.send(());
             let _ = released.recv();
         });
         let _ = locked_rx.recv();
-        ConnectionHold {
-            release: Some(release),
-            thread: Some(thread),
-        }
+        ConnectionHold { _release: release }
     }
 }
 
-/// The store's connection, held by another thread; released on drop.
+/// The store's connection, held by another thread; released when this is dropped (the thread
+/// wakes as the channel closes).
 #[cfg(feature = "testing")]
 pub struct ConnectionHold {
-    release: Option<std::sync::mpsc::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-#[cfg(feature = "testing")]
-impl Drop for ConnectionHold {
-    fn drop(&mut self) {
-        drop(self.release.take());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
+    _release: std::sync::mpsc::Sender<()>,
 }
 
 /// A finished second's excess of `connection` records that [`Store::flush_limits`] took out of

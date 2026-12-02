@@ -129,3 +129,19 @@ fn closing_keeps_an_http_1_0_guest_and_marks_an_http_1_1_guest_as_asking_to_clos
         }
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_guest_that_stops_reading_the_answer_times_out() {
+    // A pipe with room for ten bytes whose far end is never read.
+    let (mut guest, _held) = tokio::io::duplex(10);
+    let response = Response::builder()
+        .status(StatusCode::OK)
+        .body(AnswerBody::Buffered(Some(Bytes::from_static(
+            &[b'x'; 4096],
+        ))))
+        .unwrap();
+    let err = write(&mut guest, response, "GET", HTTP11, Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+}

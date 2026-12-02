@@ -147,7 +147,7 @@ pub(crate) struct Parts<R: Runtime + Clone> {
     pub(crate) store: Arc<Store>,
     /// The reach across every user's data, for recording the owner of the workspaces made before
     /// every create recorded its user.
-    pub(crate) all_users: AllUsers,
+    pub(crate) all_users: Arc<AllUsers>,
     pub(crate) launcher: Arc<dyn Launcher>,
     /// The login key and ssh config of direct SSH.
     pub(crate) ssh: Arc<SshSetup>,
@@ -360,7 +360,7 @@ struct Inner<R: Runtime + Clone> {
     store: Arc<Store>,
     /// The install's reach across every user's data, for the tool install's look at a
     /// workspace's pending requests whoever owns it.
-    all_users: AllUsers,
+    all_users: Arc<AllUsers>,
     launcher: Arc<dyn Launcher>,
     ssh: Arc<SshSetup>,
     /// The terminals open now, ended with their reason when the workspace stops.
@@ -442,6 +442,13 @@ impl<R: Runtime + Clone> Clone for HostWorkspaces<R> {
         Self {
             inner: Arc::clone(&self.inner),
         }
+    }
+}
+
+impl<R: Runtime + Clone> HostWorkspaces<R> {
+    /// The install's reach across every user, which the API's server jobs share with the host.
+    pub(crate) fn all_users(&self) -> Arc<AllUsers> {
+        Arc::clone(&self.inner.all_users)
     }
 }
 

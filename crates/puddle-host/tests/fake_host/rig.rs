@@ -155,6 +155,8 @@ pub(super) struct Rig {
     /// The route discovery and the names the host resolves itself, when a test sets them; else
     /// the config's direct mode and no names.
     pub(super) network: Mutex<Option<(Arc<Discovery>, Arc<puddle_proxy::testing::StaticResolver>)>>,
+    /// The clock the host reads, when a test sets one to move time by hand; else the wall clock.
+    pub(super) clock: Mutex<Option<Arc<puddle_store::ManualClock>>>,
 }
 
 impl Rig {
@@ -164,6 +166,17 @@ impl Rig {
         let rig = Self::new();
         *rig.ids.lock().unwrap() = Some(Arc::new(puddle_services::workspaces::NameIds));
         rig
+    }
+
+    /// Gives the host a manual clock that reads the wall clock now and moves only when the test
+    /// moves it, for a window of minutes that a test must not sleep through.
+    pub(super) fn manual_clock(&self) -> Arc<puddle_store::ManualClock> {
+        use puddle_store::Clock as _;
+        let clock = Arc::new(puddle_store::ManualClock::new(
+            puddle_store::SystemClock.now_ms(),
+        ));
+        *self.clock.lock().unwrap() = Some(clock.clone());
+        clock
     }
 
     pub(super) fn new() -> Self {
@@ -195,6 +208,7 @@ impl Rig {
             deletes: Arc::default(),
             free_space: Mutex::new(None),
             network: Mutex::new(None),
+            clock: Mutex::new(None),
         };
         // A host that restarts reuses the port its front stored. A port the first run took from
         // port 0 is free again the moment it quits, and a parallel test's port 0 or source port can
@@ -319,6 +333,10 @@ impl Rig {
         if let Some((discovery, resolver)) = taken {
             options.discovery = Some(discovery);
             options.resolver = Some(resolver);
+        }
+        let taken = self.clock.lock().unwrap().clone();
+        if let Some(clock) = taken {
+            options.clock = Some(clock);
         }
         adjust(&mut options);
         Host::start(

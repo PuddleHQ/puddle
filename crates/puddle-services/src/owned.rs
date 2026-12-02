@@ -11,7 +11,7 @@
 use puddle_store::{Store, StoreError, UserId, WorkspaceOwners};
 use puddle_types::WorkspaceId;
 
-use crate::workspaces::WorkspaceError;
+use crate::workspaces::{WorkspaceError, WorkspaceRecord};
 
 /// Who owns a workspace. The store is the one real answer; a test can give another.
 pub trait WorkspaceOwnership {
@@ -66,6 +66,16 @@ impl OwnedWorkspace {
             }),
             _ => Err(ResolveError::NotOwned(NotOwned)),
         }
+    }
+
+    /// The handle for a listed `record`, if it is `user`'s: the record carries its owner, so a
+    /// list that came from `WorkspaceService::list` needs no second lookup.
+    #[must_use]
+    pub fn of_record(user: UserId, record: &WorkspaceRecord) -> Option<Self> {
+        (record.owner == user).then(|| Self {
+            id: record.id.clone(),
+            user,
+        })
     }
 
     /// A handle with no lookup, for a test that has no store: `workspace` is `user`'s.

@@ -471,6 +471,26 @@ describe("deleting", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps ignoring a second ask while the first is still counting what it removes", async () => {
+    let finish: (v: null) => void = () => {};
+    actions = new WorkspaceActions(
+      store,
+      toasts,
+      () => new Promise((r) => (finish = r)),
+    );
+    api.check = cleanCheck("down");
+    const first = actions.askDelete(w("down"));
+    await expect.poll(() => api.calls.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(actions.checking).toBe("w-down"));
+    await actions.askDelete(w("up"));
+    finish(null);
+    await first;
+    expect(actions.deleting?.workspace.id).toBe("w-down");
+    expect(
+      api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check"),
+    ).toHaveLength(1);
+  });
+
   it("says so when the check can't be read", async () => {
     api.refuse.set("GET /api/workspaces/{id}/delete-check", {
       status: 409,

@@ -74,6 +74,20 @@ fn whole(scrubber: &Scrubber, input: &[u8]) -> Vec<u8> {
     stream(scrubber, &[input]).unwrap()
 }
 
+/// `text` as two hex digits per byte, in upper or lower case.
+fn hex(text: &str, upper: bool) -> String {
+    text.bytes()
+        .map(|b| {
+            if upper {
+                format!("{b:02X}")
+            } else {
+                format!("{b:02x}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }

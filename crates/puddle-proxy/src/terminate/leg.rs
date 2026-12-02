@@ -112,7 +112,7 @@ fn offers_connect_protocol(head: &[u8]) -> Option<bool> {
     let &[len_hi, len_mid, len_lo, kind, ..] = header else {
         return None;
     };
-    let length = usize::from(len_hi) << 16 | usize::from(len_mid) << 8 | usize::from(len_lo);
+    let length = usize::try_from(u32::from_be_bytes([0, len_hi, len_mid, len_lo])).ok()?;
     if kind != 0x4 || length > MAX_SETTINGS_PAYLOAD {
         return Some(false);
     }

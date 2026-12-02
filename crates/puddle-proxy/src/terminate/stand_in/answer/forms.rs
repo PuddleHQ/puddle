@@ -8,7 +8,7 @@ pub(super) type Encoding<'a> = &'a dyn Fn(&str) -> Zeroizing<Vec<u8>>;
 
 /// Every form of `real` looked for, each with `stand_in` in the same form.
 pub(super) fn forms(real: &str, stand_in: &str) -> Vec<(Zeroizing<Vec<u8>>, Vec<u8>)> {
-    let encodings: [Encoding<'_>; 15] = [
+    let encodings: [Encoding<'_>; 19] = [
         &|text| Zeroizing::new(text.as_bytes().to_vec()),
         &|text| percent(text, Hex::Upper, Space::Percent),
         &|text| percent(text, Hex::Lower, Space::Percent),
@@ -57,6 +57,10 @@ pub(super) fn forms(real: &str, stand_in: &str) -> Vec<(Zeroizing<Vec<u8>>, Vec<
         &|text| Zeroizing::new(STANDARD_NO_PAD.encode(text).into_bytes()),
         &|text| Zeroizing::new(URL_SAFE.encode(text).into_bytes()),
         &|text| Zeroizing::new(URL_SAFE_NO_PAD.encode(text).into_bytes()),
+        &|text| hex(text, Hex::Lower),
+        &|text| hex(text, Hex::Upper),
+        &|text| utf16(text, u16::to_le_bytes),
+        &|text| utf16(text, u16::to_be_bytes),
     ];
     let mut out: Vec<(Zeroizing<Vec<u8>>, Vec<u8>)> = Vec::new();
     for encode in encodings {
@@ -108,6 +112,34 @@ pub(super) fn percent(text: &str, case: Hex, space: Space) -> Zeroizing<Vec<u8>>
     out
 }
 
+/// The bytes of `text` as two hex digits each, in the case `case`.
+fn hex(text: &str, case: Hex) -> Zeroizing<Vec<u8>> {
+    let digits: &[u8; 16] = match case {
+        Hex::Lower => b"0123456789abcdef",
+        Hex::Upper => b"0123456789ABCDEF",
+    };
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() * 2));
+    for &byte in text.as_bytes() {
+        for nibble in [byte >> 4, byte & 0xf] {
+            out.push(digits.get(usize::from(nibble)).copied().unwrap_or(b'0'));
+        }
+    }
+    out
+}
+
+/// `text` as UTF-16 code units, each written by `order` (little or big endian), no byte order mark.
+fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Zeroizing<Vec<u8>> {
+    // a code unit takes two bytes and a char gives at most two units for at most four bytes
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() * 2));
+    let mut units = [0_u16; 2];
+    for ch in text.chars() {
+        for unit in ch.encode_utf16(&mut units) {
+            out.extend_from_slice(&order(*unit));
+        }
+    }
+    out
+}
+
 /// How a JSON encoder escapes a string beyond what it must.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Json {
@@ -121,7 +153,9 @@ pub(super) struct Json {
 
 /// `text` as it appears inside a JSON string written with `style`.
 pub(super) fn json(text: &str, style: Json) -> Zeroizing<Vec<u8>> {
-    let mut out = Zeroizing::new(String::with_capacity(text.len() + 8));
+    // at most six output bytes per input byte (`\\u00e9`; a four-byte char is twelve for four),
+    // so the string never grows and leaves an unwiped copy
+    let mut out = Zeroizing::new(String::with_capacity(text.len() * 6));
     let unit = |code: u16, out: &mut String| {
         use std::fmt::Write as _;
         // writing into a `String` cannot fail

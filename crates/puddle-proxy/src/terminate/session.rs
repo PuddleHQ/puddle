@@ -14,7 +14,7 @@ use puddle_types::{
     PassThroughCode, ReasonCode, WorkspaceId,
 };
 use puddle_upstream::TlsClient;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::body::{Abort, BodyReader, ChannelBody, pump};
 use super::exchange::AnswerBody;
@@ -37,6 +37,7 @@ mod outcome;
 mod pump;
 mod shared;
 use crate::http::{self, HeadError};
+use crate::lookahead::{Lookahead, ReadAhead};
 use crate::opened::Opened;
 use crate::proxy::{Proxy, ProxyConfig, Refusal, refuse};
 use crate::request_target::Target;
@@ -198,7 +199,7 @@ where
             let (read, write) = tokio::io::split(tls);
             let mut conn = Conn {
                 cx: &cx,
-                reader: BufReader::new(read),
+                reader: Lookahead::new(read),
                 writer: write,
                 upstream,
                 deferred,

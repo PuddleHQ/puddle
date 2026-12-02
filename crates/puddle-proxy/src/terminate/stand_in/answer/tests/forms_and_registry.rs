@@ -33,6 +33,9 @@ fn every_form_of_a_real_value_comes_back_as_the_stand_in_in_the_same_form() {
             URL_SAFE_NO_PAD.encode(ODD),
         ),
         (STANDARD.encode(REAL_GH), STANDARD.encode(GH)),
+        // The bytes in hex, either case.
+        (hex(REAL_GH, false), hex(GH, false)),
+        (hex(REAL_GH, true), hex(GH, true)),
     ];
     for (form, expected) in cases {
         let body = format!("<p>echo: {form} end</p>");
@@ -63,7 +66,7 @@ fn the_value_inside_longer_base64_cuts_the_answer_off_before_it() {
         }
         let body = format!("{{\"authorization\":\"Basic {blob}\"}}");
         let notes = ScrubNotes::default();
-        let mut out = Vec::new();
+        let mut out = Zeroizing::new(Vec::new());
         let cut = scrubber.run(body.as_bytes(), true, &mut out, &notes);
         assert!(cut.is_err(), "{lead:?}");
         assert!(notes.withheld());
@@ -227,4 +230,50 @@ fn answer_headers_get_the_stand_in_back_also_in_cookies_redirects_and_basic() {
     assert_eq!(headers["x-plain"], "nothing");
     assert_eq!(notes.ids(), ["stand-in:secret:GH_TOKEN"]);
     assert!(notes.withheld());
+}
+
+#[test]
+fn a_value_echoed_as_utf16_comes_back_as_the_stand_in_in_utf16() {
+    let scrubber = scrubber();
+    for order in [u16::to_le_bytes, u16::to_be_bytes] {
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(order).collect() };
+        let mut body = b"head".to_vec();
+        body.extend(wide(REAL_ODD));
+        body.extend(b"tail");
+        let mut expected = b"head".to_vec();
+        expected.extend(wide(ODD));
+        expected.extend(b"tail");
+        assert_eq!(whole(&scrubber, &body), expected);
+    }
+}
+
+#[test]
+fn a_wiped_append_keeps_every_byte_across_growth() {
+    let mut buf = Zeroizing::new(Vec::new());
+    let mut expected = Vec::new();
+    for round in 0..50_u8 {
+        let piece = vec![round; 1000];
+        append_wiped(&mut buf, &piece);
+        expected.extend_from_slice(&piece);
+    }
+    assert_eq!(*buf, expected);
+}
+
+#[test]
+fn a_wiped_append_that_exactly_fills_the_room_does_not_move_the_bytes() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(16));
+    buf.extend_from_slice(b"abcd");
+    let before = buf.as_ptr();
+    append_wiped(&mut buf, &[b'x'; 12]);
+    assert_eq!(buf.as_ptr(), before);
+    assert_eq!(buf.len(), 16);
+}
+
+#[test]
+fn a_wiped_append_without_room_moves_to_a_buffer_of_at_least_one_decode_step() {
+    let mut buf = Zeroizing::new(Vec::with_capacity(10));
+    buf.extend_from_slice(b"0123456789");
+    append_wiped(&mut buf, b"a");
+    assert_eq!(&buf[..], b"0123456789a");
+    assert!(buf.capacity() >= DECODE_STEP);
 }

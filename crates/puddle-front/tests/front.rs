@@ -970,6 +970,45 @@ impl Editor for Silent {
     }
 }
 
+/// A guest app that thinks for 90 s before it answers any request.
+struct SlowApp;
+
+impl Editor for SlowApp {
+    fn connect(&self) -> puddle_front::editor::BoxFuture<'_, Result<Io, Unreachable>> {
+        Box::pin(async {
+            let (ours, mut theirs) = tokio::io::duplex(1 << 16);
+            tokio::spawn(async move {
+                let mut seen = Vec::new();
+                let mut buf = [0_u8; 512];
+                while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match theirs.read(&mut buf).await {
+                        Ok(n) if n > 0 => seen.extend_from_slice(&buf[..n]),
+                        _ => return,
+                    }
+                }
+                // Simulated think time, longer than the editor's answer limit (paused clock).
+                tokio::time::sleep(Duration::from_secs(90)).await;
+                let _ = theirs
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nslow")
+                    .await;
+            });
+            let io: Io = Box::new(ours);
+            Ok(io)
+        })
+    }
+
+    fn connect_port(
+        &self,
+        _port: u16,
+    ) -> puddle_front::editor::BoxFuture<'_, Result<Io, Unreachable>> {
+        self.connect()
+    }
+
+    fn password(&self) -> puddle_front::editor::BoxFuture<'_, Result<String, Unreachable>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
 fn start_editor(rig: &Rig, name: &str, editor: impl Editor + 'static) {
     rig.running.0.lock().unwrap().insert(
         name.to_owned(),

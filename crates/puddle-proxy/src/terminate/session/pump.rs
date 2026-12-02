@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Sending an HTTP/1.1 request while the guest's body is pumped into it.
 
-use super::{Abort, AsyncBufReadExt, Bytes, ProxyConfig, SendRequest, UpBody, http, io, pin, pump};
+use super::{Abort, Bytes, ProxyConfig, ReadAhead, SendRequest, UpBody, http, io, pin, pump};
 
 /// Polls the guest's read side for as long as it is dropped. A yamux stream only learns that
 /// the peer opened its window again by being read, so a writer that is stuck on a full window
 /// while nobody reads (the guest is waiting for the response) never wakes: a download of more
-/// than one window would stall. Anything the guest does send stays buffered for the next request.
-pub(crate) async fn keep_reading<R: tokio::io::AsyncBufRead + Unpin>(
-    reader: &mut R,
-) -> std::convert::Infallible {
-    // An empty read is the guest closing its side: the response may still go out.
-    let _ = reader.fill_buf().await;
-    std::future::pending().await
+/// than one window would stall. Anything the guest sends meanwhile is read into a bounded buffer
+/// and stays in order for the next request.
+pub(crate) async fn keep_reading<R: ReadAhead>(reader: &mut R) -> std::convert::Infallible {
+    loop {
+        std::future::poll_fn(|cx| reader.poll_ahead(cx)).await;
+    }
 }
 
 /// Sends `request` while pumping the guest's body into it. `None` as the first answer: the

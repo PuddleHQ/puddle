@@ -427,7 +427,7 @@ pub enum AuditRecord {
         /// The rule after.
         rule: RuleWire,
         /// Who changed it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule, a rule on method and path, or a built-in entry switched on or off (R-65).
     RuleSwitched {
@@ -447,7 +447,7 @@ pub enum AuditRecord {
         /// The new state.
         enabled: bool,
         /// Who switched it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule deleted.
     RuleDeleted {
@@ -458,7 +458,7 @@ pub enum AuditRecord {
         /// User or workspace deletion.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule removed by the sweeper after it expired (R-19).
     RuleExpired {
@@ -483,7 +483,7 @@ pub enum AuditRecord {
         /// User or workspace deletion.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set made by the user (R-43).
     RuleSetCreated {
@@ -492,7 +492,7 @@ pub enum AuditRecord {
         /// The set.
         rule_set: RuleSetWire,
         /// Who made it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set renamed or described anew.
     RuleSetUpdated {
@@ -503,7 +503,7 @@ pub enum AuditRecord {
         /// The set after.
         rule_set: RuleSetWire,
         /// Who changed it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set deleted, with its entries (each also gets a `rule_deleted`).
     RuleSetDeleted {
@@ -512,7 +512,7 @@ pub enum AuditRecord {
         /// The set as it was.
         rule_set: RuleSetWire,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set switched on or off, or back to following the next level (R-37).
     RuleSetSwitched {
@@ -526,7 +526,7 @@ pub enum AuditRecord {
         /// On, off, or `null` to follow the next level.
         enabled: Option<bool>,
         /// Who switched it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A Puddle update changed a built-in set's entries (R-36).
     RuleSetChanged {
@@ -564,7 +564,7 @@ pub enum AuditRecord {
         /// How it ended.
         outcome: WorkspaceOpOutcome,
         /// Who asked: `cli`, `ui`, `api` or `system`.
-        actor: String,
+        actor: ActorWire,
         /// A short plain sentence: why it failed, or what the operation touched (the new name,
         /// the repository, the identity's label). Never a secret. Absent when there is nothing
         /// to add.
@@ -919,11 +919,6 @@ fn capped_field(mut text: String) -> String {
     let keep = text.floor_char_boundary(MAX_FIELD_BYTES);
     text.truncate(keep);
     text
-}
-
-/// Maps a stored actor to the wire string.
-pub(crate) fn actor_str(actor: Actor) -> String {
-    actor.as_str().to_owned()
 }
 
 #[cfg(test)]

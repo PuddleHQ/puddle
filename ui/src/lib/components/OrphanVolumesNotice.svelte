@@ -36,8 +36,14 @@
       address = "";
       done = `Restored ${result.name} as a workspace. It is stopped; start it to use it.`;
       // The row and its button are gone: focus goes to the notice, not to the top of the page.
+      // After the last disk the notice is gone too, so the page heading takes it.
       await tick();
-      document.getElementById(headingId)?.focus();
+      const target =
+        document.getElementById(headingId) ?? document.querySelector("h1");
+      if (target instanceof HTMLElement) {
+        if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus();
+      }
       return;
     }
     failure = { id: volume.id, message: result.message };

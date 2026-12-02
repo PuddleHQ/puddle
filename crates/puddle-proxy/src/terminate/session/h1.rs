@@ -15,7 +15,7 @@ pub(super) enum Flow {
 
 pub(super) struct Conn<'a, R, W> {
     pub(super) cx: &'a Context,
-    pub(super) reader: BufReader<R>,
+    pub(super) reader: Lookahead<R>,
     pub(super) writer: W,
     pub(super) upstream: Option<H1Conn>,
     /// Why the real server could not be used at the handshake; answered by the first request.
@@ -424,7 +424,7 @@ impl From<Refusal> for Stop {
 /// The guest's HTTP/1.1 connection, as the pipeline reads a request body from it.
 pub(super) struct H1Wire<'a, R, W> {
     pub(super) cx: &'a Context,
-    pub(super) reader: &'a mut BufReader<R>,
+    pub(super) reader: &'a mut Lookahead<R>,
     pub(super) writer: &'a mut W,
     pub(super) parsed: &'a Parsed,
 }

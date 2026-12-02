@@ -215,4 +215,24 @@ describe("a big built-in set", () => {
       message: "Puddle's service isn't answering.",
     });
   });
+
+  it("keeps a deleted set gone when a read begun before the delete answers after it", async () => {
+    let release!: (v: unknown) => void;
+    const held = new Promise((r) => (release = r));
+    let reads = 0;
+    const store = new RuleSetsStore({
+      api: {
+        GET: () =>
+          reads++ === 0
+            ? held
+            : Promise.resolve({ data: { sets: [], system_managed: [] } }),
+        DELETE: async () => ({ response: { ok: true, status: 204 } }),
+      } as never,
+    });
+    const reading = store.refresh();
+    await store.remove("s1");
+    release({ data: { sets: [{ id: "s1", name: "x" }], system_managed: [] } });
+    await reading;
+    expect(store.sets.map((s) => s.id)).toEqual([]);
+  });
 });

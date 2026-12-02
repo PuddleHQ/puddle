@@ -332,15 +332,15 @@ async fn a_lookup_in_a_runtime_compacts_on_the_blocking_pool() {
     for i in 0..1500 {
         t.address_for(&format!("n{i}.example")).unwrap();
     }
-    let mut lines = usize::MAX;
-    for _ in 0..200 {
-        lines = fs::read_to_string(&path).unwrap().lines().count();
-        if lines < 1100 && t.lock().pending.is_none() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    assert!(lines < 1100, "{lines} lines");
+    puddle_test_kit::eventually(
+        "the table file is compacted",
+        std::time::Duration::from_secs(5),
+        || {
+            let lines = fs::read_to_string(&path).unwrap().lines().count();
+            (lines < 1100 && t.lock().pending.is_none()).then_some(())
+        },
+    )
+    .await;
     assert!(t.address_for("n1499.example").is_ok());
 }
 

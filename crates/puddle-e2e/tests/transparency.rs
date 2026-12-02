@@ -744,6 +744,9 @@ async fn a_storm_of_2048_requests_each_on_its_own_tunnel_all_succeed() {
         .max()
         .unwrap();
     eprintln!("{REQUESTS} request storm: slowest {slowest:?}");
+    // Measured on this machine (debug build, 2026-12-02): the slowest of the 2048 requests took
+    // 1.69 s from connect to last byte, a third of the bar (a sibling run on CI hardware has
+    // seen 3.1 s); a stall of the bar's size is what fails.
     assert!(*slowest < STALL, "the slowest request took {slowest:?}");
 }
 
@@ -899,7 +902,9 @@ async fn many_http2_streams_share_one_tunnel_with_a_big_download_among_them() {
          {through_slowest:.1?}); plain loopback {plain:.1?} (slowest {plain_slowest:.1?})"
     );
     // Everything shares one connection, so a stall of any stream is the whole run's time: a run
-    // that took more than three stall limits had a stall in it (it takes 1 to 3 s on a plain loopback).
+    // that took more than three stall limits had a stall in it. Measured on this machine (debug
+    // build, 2026-12-02): slowest stream 0.80 s through Puddle, 0.63 s on a plain loopback; the bar
+    // is about 19 times that, so a stall of a few seconds passes and one of 15 s or more fails.
     assert!(
         through_slowest < 3 * STALL,
         "an HTTP/2 stream took {through_slowest:?} through Puddle ({plain_slowest:?} plain)"

@@ -125,6 +125,122 @@ fn a_value_that_could_end_a_word_or_start_a_line_is_refused() {
     }
 }
 
+/// A backslash closes nothing on Windows (paths use it), but on Unix a `ProxyCommand` word could
+/// read it as an escape, so it is refused there in all three places.
+#[cfg(unix)]
+#[test]
+fn a_backslash_in_a_value_is_refused_on_unix() {
+    let hostile = "/tmp/a\\b";
+    let ok = context(Path::new("/p"), Path::new("/k"), Path::new("/h"));
+    let mut entries = BTreeMap::new();
+    entries.insert(name("web"), entry(hostile));
+    let err = render(&entries, &ok).unwrap_err().to_string();
+    assert!(err.contains("cannot hold safely"), "{err}");
+    let mut entries = BTreeMap::new();
+    entries.insert(name("web"), entry("/ep"));
+    let identity = context(Path::new("/p"), Path::new(hostile), Path::new("/h"));
+    assert!(render(&entries, &identity).is_err(), "identity");
+    let program = context(Path::new(hostile), Path::new("/k"), Path::new("/h"));
+    assert!(render(&entries, &program).is_err(), "program");
+}
+
+/// The `Include` edit of the user's file on every platform (the `files` module below needs Unix
+/// permission bits and symlinks, so it is Unix only).
+mod include_edit {
+    use super::*;
+
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+    fn include_line(puddle: &Path) -> String {
+        format!("Include {}", quoted(puddle).unwrap())
+    }
+
+    #[test]
+    fn the_include_goes_first_and_the_users_text_follows_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config");
+        std::fs::write(&user, "Host a\r\n  User x\r\n").unwrap();
+        let puddle = dir.path().join("p");
+        ensure_include(&user, &puddle).unwrap();
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert_eq!(
+            text,
+            format!("{}\r\n\r\nHost a\r\n  User x\r\n", include_line(&puddle))
+        );
+        ensure_include(&user, &puddle).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&user).unwrap(),
+            text,
+            "a second call changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_file_that_starts_with_a_byte_order_mark_keeps_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config");
+        let mut original = BOM.to_vec();
+        original.extend_from_slice(b"Host work\n  User x\n");
+        std::fs::write(&user, &original).unwrap();
+        let puddle = dir.path().join("p");
+        ensure_include(&user, &puddle).unwrap();
+        let now = std::fs::read(&user).unwrap();
+        let mut want = BOM.to_vec();
+        want.extend_from_slice(include_line(&puddle).as_bytes());
+        want.extend_from_slice(b"\n\nHost work\n  User x\n");
+        assert_eq!(
+            String::from_utf8_lossy(&now),
+            String::from_utf8_lossy(&want)
+        );
+        ensure_include(&user, &puddle).unwrap();
+        assert_eq!(
+            std::fs::read(&user).unwrap(),
+            now,
+            "a second call changes nothing"
+        );
+    }
+
+    #[test]
+    fn an_include_behind_a_byte_order_mark_on_line_one_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config");
+        let puddle = dir.path().join("p");
+        let mut original = BOM.to_vec();
+        original.extend_from_slice(include_line(&puddle).as_bytes());
+        original.extend_from_slice(b"\nHost a\n  User x\n");
+        std::fs::write(&user, &original).unwrap();
+        ensure_include(&user, &puddle).unwrap();
+        assert_eq!(std::fs::read(&user).unwrap(), original);
+    }
+
+    #[test]
+    fn a_top_level_include_the_user_already_has_is_enough_even_when_it_is_not_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config");
+        let puddle = dir.path().join("p");
+        let text = format!(
+            "# mine\nSendEnv LANG\n  {}\nHost a\n  User x\n",
+            include_line(&puddle)
+        );
+        std::fs::write(&user, &text).unwrap();
+        ensure_include(&user, &puddle).unwrap();
+        assert_eq!(std::fs::read_to_string(&user).unwrap(), text);
+    }
+
+    #[test]
+    fn an_include_inside_a_host_block_does_not_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config");
+        let puddle = dir.path().join("p");
+        let line = include_line(&puddle);
+        std::fs::write(&user, format!("Host a\n  {line}\n")).unwrap();
+        ensure_include(&user, &puddle).unwrap();
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert!(text.starts_with(&line), "{text}");
+        assert_eq!(text.matches(&line).count(), 2, "{text}");
+    }
+}
+
 #[cfg(unix)]
 mod files {
     use std::os::unix::fs::PermissionsExt as _;

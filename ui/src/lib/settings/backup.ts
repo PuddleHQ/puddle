@@ -18,7 +18,7 @@ export function fileNameFrom(disposition: string | null): string {
 
 /** A size as a person reads it: `1.5 MB`, `312 KB`, `40 bytes`. */
 export function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1023.5 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} bytes`;
 }

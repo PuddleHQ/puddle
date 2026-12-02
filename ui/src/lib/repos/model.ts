@@ -77,9 +77,13 @@ export function freshness(source: RepoSource, now: number): string {
   }
 }
 
+/** Under this many milliseconds `relativeTime` would say "just now", which reads wrong for the future. */
+const SOON_MS = 10_000;
+
 /** When Puddle may ask again, when the host said to wait. */
 export function retryText(source: RepoSource, now: number): string | null {
   if (source.retry_at === null || source.retry_at <= now) return null;
+  if (source.retry_at - now < SOON_MS) return "Puddle asks again soon.";
   return `Puddle asks again ${relativeTime(source.retry_at, now)}.`;
 }
 

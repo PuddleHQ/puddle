@@ -139,6 +139,8 @@ describe("small helpers", () => {
       expect(isIconChoice(v)).toBe(true);
     }
     expect(isIconChoice("penguin")).toBe(false);
+    expect(isIconChoice("constructor")).toBe(false);
+    expect(isIconChoice("toString")).toBe(false);
     expect(isIconChoice(3)).toBe(false);
     expect(pngUrl("QUJD")).toBe("data:image/png;base64,QUJD");
   });

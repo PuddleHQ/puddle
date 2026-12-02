@@ -47,6 +47,19 @@ describe("describeError", () => {
     expect(describeError(undefined)).toBe("Thrown: undefined");
   });
 
+  it("survives a thrown value that cannot be turned into text", () => {
+    const bare = Object.create(null);
+    const hostile = {
+      toString() {
+        throw new Error("no");
+      },
+    };
+    expect(describeError(bare)).toBe("Thrown: an object that cannot be shown");
+    expect(describeError(hostile)).toBe(
+      "Thrown: an object that cannot be shown",
+    );
+  });
+
   it("cuts a huge message", () => {
     const text = describeError(new Error("x".repeat(DETAIL_LIMIT * 2)));
     expect(text).toHaveLength(DETAIL_LIMIT + 3);

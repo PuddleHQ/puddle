@@ -165,3 +165,37 @@ async fn a_host_session_that_breaks_before_or_after_the_first_write_closes_the_c
         assert!(read.is_err() || rest.is_empty(), "{read:?} {rest:?}");
     }
 }
+
+#[tokio::test]
+async fn a_failed_accept_does_not_end_the_service() {
+    let (client, mut far) = UnixStream::pair().unwrap();
+    let mut results = vec![
+        Ok((client, ())),
+        Err(io::Error::from_raw_os_error(24)),
+        Err(io::Error::from_raw_os_error(24)),
+    ];
+    let task = tokio::spawn(accept_with(
+        move || {
+            let next = results.pop();
+            async move {
+                match next {
+                    Some(result) => result,
+                    None => std::future::pending().await,
+                }
+            }
+        },
+        Duration::from_millis(1),
+        unreachable_host(),
+    ));
+    // The client arrives after two failures; the host is unreachable, so it is closed.
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::io::AsyncReadExt::read_to_end(&mut far, &mut rest),
+    )
+    .await
+    .expect("the client after the failures is served and closed");
+    assert!(read.is_err() || rest.is_empty(), "{read:?} {rest:?}");
+    assert!(!task.is_finished());
+    task.abort();
+}

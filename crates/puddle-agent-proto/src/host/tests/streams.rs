@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stream-level protocol tests: control and kind handling, rate limits and timeouts.
 
-use super::lookups::lookup;
+use super::lookups::{bytes_before_stall, lookup};
 use super::*;
 
 #[tokio::test]
@@ -117,6 +117,60 @@ async fn control_messages_over_the_rate_limit_are_dropped() {
     }
     assert_eq!(got, 5, "the burst, and nothing at the same instant");
     h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn reopening_the_control_stream_does_not_refill_the_rate_limit() {
+    let mut h = start_with(HostConfig {
+        control_burst: 5,
+        control_per_second: 0,
+        ..HostConfig::default()
+    });
+    let mut got = 0;
+    for round in 0..3 {
+        let mut c = h.control_stream().await;
+        for pid in 0..10 {
+            send(
+                &mut c,
+                &AgentMessage::oom_kill(Some(round * 10 + pid), None),
+            )
+            .await;
+        }
+        c.shutdown().await.unwrap();
+        while let Ok(Some(_)) =
+            tokio::time::timeout(Duration::from_millis(300), h.events.recv()).await
+        {
+            got += 1;
+        }
+    }
+    assert_eq!(
+        got, 5,
+        "one burst per session, however often the stream reopens"
+    );
+    h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn bad_streams_log_one_line_per_interval() {
+    Logs::capture();
+    let mut h = start_with(HostConfig {
+        bad_stream_log_interval: Duration::from_secs(3600),
+        ..HostConfig::default()
+    });
+    for _ in 0..20 {
+        let mut s = h.control.open_stream().await.unwrap();
+        s.write_all(b"\0garbage\n").await.unwrap();
+        s.shutdown().await.unwrap();
+    }
+    // absence window: nothing signals that the host has handled every refused stream
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    h.close().await.unwrap();
+    let text = Logs::text();
+    assert_eq!(
+        text.matches("unreadable preamble").count() + text.matches("stream closed").count(),
+        1,
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -389,4 +443,16 @@ async fn a_stream_task_is_gone_when_its_session_has_returned() {
         dropped.load(Ordering::SeqCst),
         "the stream task outlived its session"
     );
+}
+
+#[tokio::test]
+async fn a_proxied_stream_gets_the_full_window_once_the_host_reads_it() {
+    let mut h = start();
+    let mut s = h.control.open_stream().await.unwrap();
+    s.write_all(b"CONNECT example.test:443 HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
+    // Echo reads to the end, so the guest can send as much as the window lets through.
+    let sent = bytes_before_stall(&mut s, 4 << 20).await;
+    assert!(sent >= 4 << 20, "the guest could send only {sent} bytes");
 }

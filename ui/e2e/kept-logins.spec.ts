@@ -111,6 +111,7 @@ test("a store that refuses shows its way out in the dialog and keeps the row, an
   await backend.control.step({ do: "login_store_refuses", refuses: true });
   await forget(page, "Claude Code").focus();
   await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(dialog(page).getByRole("alert")).toContainText(

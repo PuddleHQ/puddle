@@ -84,7 +84,7 @@ const OUTSIDE_THE_SETS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Docker Hub redirects an image blob to one of these, whichever it serves that day (CloudFront
+/// Docker Hub redirects an image blob to one of these, whichever it serves that day (`CloudFront`
 /// until late 2026, then S3); a pull reaches either or both, so neither is required alone.
 const BLOB_CDNS: &[&str] = &[
     "production.cloudfront.docker.com",
@@ -95,7 +95,12 @@ const BLOB_CDNS: &[&str] = &[
 /// run needs to reach only one.
 fn reached_what_it_may(reached: &BTreeSet<String>, expected: &BTreeSet<String>) -> bool {
     let is_cdn = |h: &String| BLOB_CDNS.contains(&h.as_str());
-    let others = |set: &BTreeSet<String>| set.iter().filter(|h| !is_cdn(h)).cloned().collect();
+    let others = |set: &BTreeSet<String>| {
+        set.iter()
+            .filter(|h| !is_cdn(h))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+    };
     let cdn_wanted = expected.iter().any(is_cdn);
     reached.is_subset(expected)
         && others(reached) == others(expected)

@@ -54,9 +54,12 @@ test.describe("the palette setting", () => {
     const view = await request.get("/api/settings", {
       headers: { Authorization: `Bearer ${backend.token}` },
     });
-    expect(
-      ((await view.json()) as { ui: { palette: string } }).ui.palette,
-    ).toBe("meadow");
+    await expect
+      .poll(
+        async () =>
+          ((await view.json()) as { ui: { palette: string } }).ui.palette,
+      )
+      .toBe("meadow");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.
     await page.evaluate(() => localStorage.clear());

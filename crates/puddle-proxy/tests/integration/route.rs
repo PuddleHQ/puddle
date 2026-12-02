@@ -137,7 +137,7 @@ impl Drop for Guest {
 }
 
 impl Guest {
-    async fn connect(route: &Route) -> Self {
+    pub(crate) async fn connect(route: &Route) -> Self {
         let conn = puddle_ipc::connect(route.endpoint().path()).await.unwrap();
         let mut session = Session::new_client(conn, client_config());
         let control = session.control();

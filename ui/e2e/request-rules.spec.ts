@@ -280,11 +280,13 @@ test.describe("adding", () => {
     await expect(dialog.getByLabel("Host")).toHaveValue(
       "everywhere.example.com",
     );
-    expect(
-      (await requestRules(request, backend)).some(
-        (r) => r.host === "everywhere.example.com",
-      ),
-    ).toBe(false);
+    await expect
+      .poll(async () =>
+        (await requestRules(request, backend)).some(
+          (r) => r.host === "everywhere.example.com",
+        ),
+      )
+      .toBe(false);
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await confirm
       .getByRole("button", { name: "Refuse in every workspace" })
@@ -375,11 +377,13 @@ test.describe("deleting", () => {
     await expect(page.getByRole("status")).toContainText(
       "Deleted: refuse DELETE /repos/** on api.example.com",
     );
-    expect(
-      (await requestRules(request, backend)).some(
-        (r) => r.host === "api.example.com",
-      ),
-    ).toBe(false);
+    await expect
+      .poll(async () =>
+        (await requestRules(request, backend)).some(
+          (r) => r.host === "api.example.com",
+        ),
+      )
+      .toBe(false);
     // Focus moved to the neighbouring row's button, not to the page.
     await expect
       .poll(() =>

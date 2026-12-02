@@ -263,6 +263,7 @@ test.describe("creating", () => {
       (r) => r.url().endsWith("/api/workspaces") && r.method() === "POST",
     );
     await dialog.getByRole("button", { name: "Create workspace" }).click();
+    // eslint-disable-next-line no-restricted-syntax -- the await is one request promise, not a page read, so a poll has nothing to retry
     expect((await posted).postDataJSON()).toMatchObject({
       name: "slider-ws",
       cpus: limits.max_cpus,
@@ -318,7 +319,9 @@ test.describe("creating", () => {
     await expect(dialog.getByRole("alert").nth(1)).toContainText(
       "Use at most 60 characters.",
     );
-    expect((await workspaceList(request, backend)).length).toBe(before);
+    await expect
+      .poll(async () => (await workspaceList(request, backend)).length)
+      .toBe(before);
   });
 
   test("a name another workspace has is refused at the name, ignoring case", async ({
@@ -344,7 +347,9 @@ test.describe("creating", () => {
     await dialog.getByLabel("Name").fill("WEB-SHOP");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog.getByRole("alert")).toContainText("already called");
-    expect((await workspaceList(request, backend)).length).toBe(before);
+    await expect
+      .poll(async () => (await workspaceList(request, backend)).length)
+      .toBe(before);
   });
 
   test("a clone that fails says why and leaves nothing behind", async ({
@@ -367,9 +372,13 @@ test.describe("creating", () => {
       toast(page, /Creating missing failed: repository not found/),
     ).toBeVisible();
     await expect(card(page, "missing")).toHaveCount(0);
-    expect(
-      (await workspaceList(request, backend)).some((w) => w.name === "missing"),
-    ).toBe(false);
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "missing",
+        ),
+      )
+      .toBe(false);
   });
 
   test("leaving keeps what was typed, and Cancel forgets it", async ({
@@ -416,11 +425,14 @@ test.describe("start and stop", () => {
     await expect(
       docs.getByRole("button", { name: "Connect to docs-site" }),
     ).toBeEnabled();
-    expect(
-      (await workspaceList(request, backend)).find(
-        (w) => w.name === "docs-site",
-      )?.status,
-    ).toBe("running");
+    await expect
+      .poll(
+        async () =>
+          (await workspaceList(request, backend)).find(
+            (w) => w.name === "docs-site",
+          )?.status,
+      )
+      .toBe("running");
   });
 
   test("a start that fails ends crashed and shows the reason until dismissed", async ({
@@ -704,10 +716,14 @@ test.describe("connecting", () => {
     await expect(
       step.getByRole("checkbox", { name: "Allow direct SSH" }),
     ).not.toBeChecked();
-    expect(
-      (await workspaceList(request, backend)).find((w) => w.name === "web-shop")
-        ?.direct_ssh,
-    ).toBe(false);
+    await expect
+      .poll(
+        async () =>
+          (await workspaceList(request, backend)).find(
+            (w) => w.name === "web-shop",
+          )?.direct_ssh,
+      )
+      .toBe(false);
 
     await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
     await trust.getByRole("button", { name: "Allow direct SSH" }).click();

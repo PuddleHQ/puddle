@@ -99,7 +99,9 @@ test("a backup can be imported from the welcome page, with no mode choice, and t
     "Setup continues after the restart",
   );
   // The first-run flag is not taken over: the flow has still to run.
-  expect((await firstRun(request, backend)).completed).toBe(false);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(false);
 });
 
 test("a file that is not a backup is refused on the import page and cannot be confirmed", async ({
@@ -241,7 +243,9 @@ test("a fresh install is led through every step and then opens on the workspaces
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
   // It was shown once: the start page now leads to the workspaces, and the choices stuck.
-  expect((await firstRun(request, backend)).completed).toBe(true);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
   await page.goto("/");
   await expect(page).toHaveURL(/\/workspaces$/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -322,7 +326,9 @@ test("a blocking finding stops the flow until it is fixed, and the report can be
   await page.getByRole("button", { name: "Check again" }).click();
   await page.getByRole("link", { name: "Leave setup for now" }).click();
   await expect(page).toHaveURL(/\/workspaces$/);
-  expect((await firstRun(request, backend)).completed).toBe(false);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(false);
   // Reopening the setup resumes on the step that was left.
   await page.goto("/");
   await expect(page).toHaveURL(/\/welcome\/check$/);
@@ -341,7 +347,9 @@ test("skipping the setup ends it for good", async ({
     .getByRole("button", { name: "Skip setup" })
     .click();
   await expect(page).toHaveURL(/\/workspaces$/);
-  expect((await firstRun(request, backend)).completed).toBe(true);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
   await page.goto("/");
   await expect(page).toHaveURL(/\/workspaces$/);
 });

@@ -140,7 +140,9 @@ test.describe("the origin and the token", () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(page.headers()["x-frame-options"]).toBe("DENY");
-    expect((await request.get("/api/pending")).status()).toBe(401);
+    await expect
+      .poll(async () => (await request.get("/api/pending")).status())
+      .toBe(401);
   });
 
   test("without a token the shell says it cannot sign in, and stays usable", async ({

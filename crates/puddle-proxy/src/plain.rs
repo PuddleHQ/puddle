@@ -26,10 +26,11 @@ use puddle_types::{
     HttpRequestLine, ProtocolHint, ReasonCode,
 };
 use puddle_upstream::RouteWatch;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::counted::ByteCounts;
 use crate::http::{Body, Head};
+use crate::lookahead::{Lookahead, ReadAhead};
 use crate::proxy::audit::AuditGuard;
 use crate::proxy::{
     ClientReader, Proxy, ProxyConfig, Refusal, Seen, WorkspaceHandler, admit, parse_request,
@@ -179,7 +180,7 @@ pub(crate) async fn serve<S>(
     let proxy = &handler.proxy;
     let config = proxy.config;
     let (read, mut writer) = tokio::io::split(reader);
-    let mut reader = BufReader::new(read);
+    let mut reader = Lookahead::new(read);
     let mut kept: Option<Kept> = None;
     let mut next = Some(first);
     let mut served: usize = 0;
@@ -276,7 +277,7 @@ async fn one_request<R, W>(
     audit: &AuditGuard,
 ) -> (Flow, ConnectionEvent)
 where
-    R: AsyncBufRead + Unpin + Send,
+    R: ReadAhead + Send,
     W: AsyncWrite + Unpin + Send,
 {
     let proxy = &handler.proxy;
@@ -407,7 +408,7 @@ pub(crate) async fn forward_once<S>(
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let (read, mut writer) = tokio::io::split(reader);
-    let mut reader = BufReader::new(read);
+    let mut reader = Lookahead::new(read);
     let mut conn = match Kept::begin(out, &incoming.target, ended).await {
         Ok(conn) => conn,
         Err(refusal) => {
@@ -436,7 +437,7 @@ async fn exchange<R, W>(
     last: bool,
 ) -> Flow
 where
-    R: AsyncBufRead + Unpin + Send,
+    R: ReadAhead + Send,
     W: AsyncWrite + Unpin + Send,
 {
     let parsed = &incoming.parsed;

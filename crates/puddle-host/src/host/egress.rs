@@ -17,7 +17,7 @@ use puddle_proxy::{GitSsh, GitSshHttps, Proxy, TcpPortProbe, Terminations, Upstr
 use puddle_repos::{HostApi, Repos};
 use puddle_secrets::{ReadLog, SecretCache, SecretStore, Sources, ToolPaths};
 use puddle_services::{network_health::HostNetworkHealth, proxy_sign_in::ProxySignInService};
-use puddle_store::{ConnectionRecorder, Store, SystemClock};
+use puddle_store::{Clock, ConnectionRecorder, Store};
 use puddle_types::{ConnectionLog, Event, EventSink, Problem, Problems, WorkspaceId};
 use puddle_upstream::{AuthList, BasicAuth, Chain, ChainConfig, Discovery, TlsClient, system_auth};
 
@@ -55,7 +55,7 @@ pub(super) fn pem_of(roots: &CorporateRoots) -> Vec<String> {
 pub(super) fn network_health_of(
     chain: &Arc<Chain>,
     discovery: &Arc<Discovery>,
-    clock: &Arc<SystemClock>,
+    clock: &Arc<dyn Clock>,
     roots: &CorporateRoots,
     sign_ins: Arc<dyn ProxySignInService>,
     signals: Arc<dyn CompanySignals>,
@@ -97,7 +97,7 @@ impl Injecting {
     pub(super) fn repos(
         &self,
         chain: &Arc<Chain>,
-        clock: &Arc<SystemClock>,
+        clock: &Arc<dyn Clock>,
         log: Arc<dyn ConnectionLog>,
         events: &Arc<EventHub>,
     ) -> Arc<Repos> {

@@ -21,7 +21,7 @@ use puddle_fs::DataLock;
 use puddle_lifecycle::{Lifecycle, ShutdownReport};
 use puddle_netpolicy::{LocalAccess, PuddleEndpoints};
 use puddle_settings::resolve;
-use puddle_store::{Store, SystemClock};
+use puddle_store::Store;
 use puddle_types::{Problems, WorkspaceId};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
@@ -161,7 +161,7 @@ impl<R: Runtime + Clone> Host<R> {
         let events = Arc::new(EventHub::default());
         let problems = Arc::new(Problems::new(events.clone()));
         let restore_requested = Arc::new(tokio::sync::Notify::new());
-        let clock = Arc::new(SystemClock);
+        let clock = options.clock_or_system();
         let State {
             store,
             all_users,

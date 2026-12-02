@@ -187,14 +187,7 @@ async fn a_start_where_the_list_and_the_database_disagree_on_an_owner_stops() {
     };
     let path = rig.dir.path().join("data").join("workspaces.json");
     std::fs::write(&path, book(puddle_store::UserId::OWNER.get()).to_string()).unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(
         err.to_string()
             .contains("whose workspace old is could not be recorded"),
@@ -365,14 +358,7 @@ async fn a_damaged_workspace_list_stops_the_start_instead_of_looking_empty() {
     let data = rig.dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("workspaces.json"), b"{ not json").unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::State { .. }), "{err}");
     // Nothing was reconciled: a volume of the workspace that could not be listed is safe.
     assert!(rig.runtime.calls().is_empty());
@@ -384,14 +370,7 @@ async fn an_open_data_folder_is_made_owner_only_at_start_and_one_that_cannot_be_
     let data = rig.dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("puddle.db"), b"").unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let host = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap();
+    let host = rig.start().await;
     let db = std::fs::File::open(data.join("puddle.db")).unwrap();
     puddle_fs::private::check(&db).unwrap();
     host.shutdown().await;
@@ -401,14 +380,7 @@ async fn an_open_data_folder_is_made_owner_only_at_start_and_one_that_cannot_be_
     let rig = Rig::new();
     let data = rig.dir.path().join("data");
     std::fs::create_dir_all(data.join("puddle.db")).unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(
         err.to_string()
             .contains("will not run with wider permissions"),

@@ -253,6 +253,18 @@ async fn the_list_counts_workspaces_and_disk_and_never_names_them() {
     admin.site.running.shutdown().await;
 }
 
+/// Every user's workspaces, as the server's own jobs list them.
+async fn every_workspace(
+    workspaces: &FakeWorkspaces,
+) -> Result<
+    Vec<puddle_services::workspaces::WorkspaceRecord>,
+    puddle_services::workspaces::WorkspaceError,
+> {
+    workspaces
+        .list_every_user(&puddle_store::testing::all_users())
+        .await
+}
+
 #[tokio::test]
 async fn deleting_a_user_needs_their_name_ends_their_sessions_and_removes_their_workspaces() {
     let admin = admin_site(true).await;
@@ -272,7 +284,7 @@ async fn deleting_a_user_needs_their_name_ends_their_sessions_and_removes_their_
         assert_eq!(made.status, 202, "{made:?}");
     }
     admin.workspaces.idle().await;
-    assert_eq!(admin.workspaces.list().await.unwrap().len(), 2);
+    assert_eq!(every_workspace(&admin.workspaces).await.unwrap().len(), 2);
 
     let wrong = admin
         .owner(
@@ -317,7 +329,7 @@ async fn deleting_a_user_needs_their_name_ends_their_sessions_and_removes_their_
     admin.workspaces.idle().await;
 
     // Only Ann's workspace went; Bob still has his and can still work.
-    let left = admin.workspaces.list().await.unwrap();
+    let left = every_workspace(&admin.workspaces).await.unwrap();
     assert_eq!(left.len(), 1, "{left:?}");
     assert_eq!(
         admin
@@ -537,7 +549,10 @@ async fn a_deletion_whose_workspace_step_fails_is_finished_at_a_later_look() {
         admin.workspaces.idle().await;
     }
     admin.gone("Ann").await;
-    assert_eq!(admin.workspaces.list().await.unwrap(), Vec::new());
+    assert_eq!(
+        every_workspace(&admin.workspaces).await.unwrap(),
+        Vec::new()
+    );
     admin.site.running.shutdown().await;
 }
 
@@ -560,7 +575,10 @@ async fn a_workspace_still_busy_is_left_alone_until_it_is_idle() {
     admin.gone("Ann").await;
     admin.gone("Bob").await;
     admin.workspaces.idle().await;
-    assert_eq!(admin.workspaces.list().await.unwrap(), Vec::new());
+    assert_eq!(
+        every_workspace(&admin.workspaces).await.unwrap(),
+        Vec::new()
+    );
     admin.site.running.shutdown().await;
 }
 
@@ -572,7 +590,7 @@ async fn a_workspace_that_refuses_its_stop_is_tried_again_at_a_later_look() {
     let (_bob, bob_id) = admin.user("Bob", pw("bob password three")).await;
     make_box(&admin, &ann, "ann-box").await;
     // A paused box counts as up but cannot be stopped: the stop is refused at once.
-    let mut record = admin.workspaces.list().await.unwrap().remove(0);
+    let mut record = every_workspace(&admin.workspaces).await.unwrap().remove(0);
     record.status = puddle_types::WorkspaceStatus::Paused;
     admin.workspaces.seed(
         record.clone(),
@@ -592,7 +610,10 @@ async fn a_workspace_that_refuses_its_stop_is_tried_again_at_a_later_look() {
     admin.gone("Ann").await;
     admin.gone("Bob").await;
     admin.workspaces.idle().await;
-    assert_eq!(admin.workspaces.list().await.unwrap(), Vec::new());
+    assert_eq!(
+        every_workspace(&admin.workspaces).await.unwrap(),
+        Vec::new()
+    );
     admin.site.running.shutdown().await;
 }
 

@@ -5,6 +5,9 @@ use puddle_types::WorkspaceId;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::Actor;
+use crate::error::ApiError;
+
 /// A rule on method and path. It only refuses: the requests it names to a host Puddle decrypts
 /// are answered with a 403 and never leave the computer. The host is always decrypted for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -23,8 +26,8 @@ pub struct RequestRule {
     pub path: String,
     /// Epoch ms.
     pub created_at: u64,
-    /// `cli`, `ui` or `api`.
-    pub created_by: String,
+    /// Who made it.
+    pub created_by: Actor,
     /// Whether the rule refuses anything. A rule that is off is kept and checks nothing.
     pub enabled: bool,
     /// Set when the rule's host is on a never-decrypt list the rule applies under (the global
@@ -38,23 +41,25 @@ pub struct RequestRule {
 impl RequestRule {
     /// `rule` on the wire; `never` is every never-decrypt name as (workspace, name), the global
     /// ones with no workspace.
-    #[must_use]
+    ///
+    /// # Errors
+    /// An internal [`ApiError`] when the rule's author has no wire form.
     pub fn new(
         rule: puddle_store::RequestRule,
         never: &[(Option<String>, puddle_types::HostPattern)],
-    ) -> Self {
+    ) -> Result<Self, ApiError> {
         let warning = overridden_warning(&rule, never);
-        Self {
+        Ok(Self {
             id: rule.id.get(),
             workspace: rule.workspace,
             host: rule.host.to_string(),
             methods: rule.methods.names().to_vec(),
             path: rule.path.to_string(),
             created_at: rule.created_at,
-            created_by: rule.created_by.as_str().to_owned(),
+            created_by: Actor::from_store(rule.created_by)?,
             enabled: rule.enabled,
             warning,
-        }
+        })
     }
 }
 
@@ -124,6 +129,7 @@ pub struct NewRequestRuleRequest {
     /// HTTP methods (letters and digits, case does not matter); left out or empty for every
     /// method. At most 16.
     #[serde(default)]
+    #[schema(max_items = 16)]
     pub methods: Vec<String>,
     /// The path: `/` followed by segments, where `*` is one whole segment and a closing `/**` is
     /// everything below. No query string. It is compared after percent-decoding, with `.` and

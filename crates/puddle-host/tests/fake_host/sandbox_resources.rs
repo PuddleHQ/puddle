@@ -168,14 +168,7 @@ async fn a_stored_memory_size_that_is_not_valid_stops_the_start_and_names_the_wa
             .to_string(),
         )
         .unwrap();
-        let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-        let err = Host::start(
-            prepared,
-            &FakeFactory::new(&rig.runtime, &rig.log),
-            hermetic_options(),
-        )
-        .await
-        .unwrap_err();
+        let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
         let message = err.to_string();
         assert!(message.contains("workspace acme"), "{bad}: {message}");
         assert!(message.contains("workspaces.json"), "{bad}: {message}");

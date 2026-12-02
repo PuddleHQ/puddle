@@ -10,7 +10,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -161,7 +161,10 @@ impl Editor for Reach {
 }
 
 #[derive(Default)]
-struct Running(Mutex<HashMap<String, Target>>);
+struct Running(
+    Mutex<HashMap<String, Target>>,
+    Mutex<HashSet<(String, u16)>>,
+);
 
 impl Running {
     fn start(&self, name: &str, addr: Option<SocketAddr>, flavour: Flavour) {
@@ -175,6 +178,9 @@ impl Running {
         flavour: Flavour,
         ports: &[(u16, SocketAddr)],
     ) {
+        for (port, _) in ports {
+            self.listens(name, *port);
+        }
         self.0.lock().unwrap().insert(
             name.to_owned(),
             Target {
@@ -185,9 +191,23 @@ impl Running {
     }
 }
 
+impl Running {
+    /// The agent reports `port` of `name` as listening, or it is forwarded.
+    fn listens(&self, name: &str, port: u16) {
+        self.1.lock().unwrap().insert((name.to_owned(), port));
+    }
+}
+
 impl Guests for Running {
     fn target(&self, workspace: &WorkspaceId) -> Option<Target> {
         self.0.lock().unwrap().get(workspace.as_str()).cloned()
+    }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        self.1
+            .lock()
+            .unwrap()
+            .contains(&(workspace.as_str().to_owned(), port))
     }
 }
 
@@ -366,17 +386,58 @@ async fn a_forwarded_port_carries_the_apps_own_headers_and_sets_no_editor_cookie
 }
 
 #[tokio::test]
-async fn a_forwarded_port_nothing_listens_on_is_a_502_that_says_so_and_the_editor_is_not_asked() {
+async fn a_forwarded_port_that_is_reported_but_refuses_is_a_502_that_says_so_and_the_editor_is_not_asked()
+ {
     let rig = rig();
     let editor = Server::start("editor").await;
     rig.running
         .start("a", Some(editor.addr), Flavour::CodeServer);
+    rig.running.listens("a", 9999);
     let h = forward_host(&rig, 9999, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
     assert_eq!(answer.status, 502);
     assert!(answer.text().contains("Port 9999"), "{}", answer.text());
     assert!(answer.text().contains("nothing in the workspace listens"));
     assert_eq!(editor.seen.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_port_nothing_listens_on_and_nothing_forwards_is_refused_before_the_guest_is_asked() {
+    let rig = rig();
+    let (editor, hidden) = (Server::start("editor").await, Server::start("hidden").await);
+    // The guest has a server on 9999 that the agent does not report and no forward covers.
+    start_editor(
+        &rig,
+        "a",
+        Reach(
+            Some(editor.addr),
+            [(9999, hidden.addr)].into_iter().collect(),
+        ),
+    );
+    let h = forward_host(&rig, 9999, "a");
+    let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
+    assert_eq!(answer.status, 404);
+    assert!(answer.text().contains("9999"), "{}", answer.text());
+    let (stream, head) = upgrade(&rig, &h, "").await;
+    drop(stream);
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    assert_eq!(hidden.seen.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_cross_site_fetch_of_a_forwarded_port_is_refused_and_other_fetches_are_served() {
+    let rig = rig();
+    let app = Server::start("app").await;
+    rig.running
+        .start_with_ports("a", None, Flavour::CodeServer, &[(5173, app.addr)]);
+    let h = forward_host(&rig, 5173, "a");
+    let site = |value: &str| get(&rig, &h, "/", &format!("Sec-Fetch-Site: {value}\r\n"));
+    let refused = ask(&rig.front, &site("cross-site")).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(app.seen.connections.load(Ordering::SeqCst), 0);
+    for value in ["same-origin", "same-site", "none"] {
+        assert_eq!(ask(&rig.front, &site(value)).await.status, 200, "{value}");
+    }
 }
 
 #[tokio::test]
@@ -745,264 +806,11 @@ async fn a_forwarded_port_that_cannot_be_reached_stays_plain_text_even_for_a_win
     let editor = Server::start("editor").await;
     rig.running
         .start("a", Some(editor.addr), Flavour::CodeServer);
+    rig.running.listens("a", 9999);
     let h = forward_host(&rig, 9999, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/", WANTS_PAGE)).await;
     assert_eq!(answer.status, 502);
     assert!(!answer.text().contains("<html"), "{}", answer.text());
-}
-
-/// Opens a WebSocket-style upgrade and returns the stream after the 101.
-async fn upgrade(rig: &Rig, host: &str, extra: &str) -> (TcpStream, String) {
-    upgrade_at(rig, "/ws", host, extra).await
-}
-
-/// [`upgrade`] on `path`.
-async fn upgrade_at(rig: &Rig, path: &str, host: &str, extra: &str) -> (TcpStream, String) {
-    let mut stream = TcpStream::connect(rig.front.local_addr()).await.unwrap();
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: abc\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n"
-    );
-    stream.write_all(request.as_bytes()).await.unwrap();
-    let head = read_head(&mut stream).await.unwrap();
-    (stream, head)
-}
-
-#[tokio::test]
-async fn a_websocket_upgrade_carries_bytes_both_ways_and_is_counted_while_it_is_open() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let name = WorkspaceId::new("a").unwrap();
-    let h = host(&rig, "a");
-    assert_eq!(rig.front.connected(&name), 0);
-    let (mut one, head) = upgrade(&rig, &h, &format!("Origin: http://{h}\r\n")).await;
-    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    let (mut two, _) = upgrade(&rig, &h, "").await;
-    eventually("two counted", Duration::from_secs(5), || {
-        rig.front.connected(&ws(&name)) == 2
-    })
-    .await;
-    for (stream, word) in [(&mut one, &b"first"[..]), (&mut two, b"second")] {
-        stream.write_all(word).await.unwrap();
-        let mut back = vec![0_u8; word.len()];
-        stream.read_exact(&mut back).await.unwrap();
-        assert_eq!(back, word);
-    }
-    drop(one);
-    eventually("one left", Duration::from_secs(5), || {
-        rig.front.connected(&ws(&name)) == 1
-    })
-    .await;
-    drop(two);
-    eventually("none left", Duration::from_secs(5), || {
-        rig.front.connected(&ws(&name)) == 0
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_window_that_ends_its_socket_is_no_longer_counted_though_the_server_holds_its_side() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let name = WorkspaceId::new("a").unwrap();
-    let h = host(&rig, "a");
-    let (stream, head) = upgrade_at(&rig, "/ws-held", &h, "").await;
-    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    eventually("the window counted", Duration::from_secs(5), || {
-        rig.front.connected(&name) == 1
-    })
-    .await;
-    drop(stream);
-    eventually("the server saw the end", Duration::from_secs(5), || {
-        a.seen.client_ended.load(Ordering::SeqCst) == 1
-    })
-    .await;
-    eventually(
-        "the window no longer counted",
-        Duration::from_secs(5),
-        || rig.front.connected(&name) == 0,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_socket_the_server_ends_ends_for_the_window_and_is_no_longer_counted() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let name = WorkspaceId::new("a").unwrap();
-    let h = host(&rig, "a");
-    let (mut stream, head) = upgrade_at(&rig, "/ws-gone", &h, "").await;
-    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    let mut buf = [0_u8; 8];
-    let end = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
-        .await
-        .expect("the window's socket stayed open");
-    assert!(matches!(end, Ok(0)), "{end:?}");
-    // The window keeps its side open; the front ends it after the linger.
-    eventually(
-        "the window no longer counted",
-        Duration::from_secs(15),
-        || rig.front.connected(&name) == 0,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_websocket_from_another_origin_is_refused_before_the_editor_hears_of_it() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let h = host(&rig, "a");
-    let (_stream, head) = upgrade(&rig, &h, "Origin: http://b.localhost:1\r\n").await;
-    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
-    assert_eq!(a.seen.connections.load(Ordering::SeqCst), 0);
-    assert_eq!(rig.front.connected(&WorkspaceId::new("a").unwrap()), 0);
-}
-
-#[tokio::test]
-async fn closing_the_front_ends_its_websockets_and_frees_its_port() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let h = host(&rig, "a");
-    let (mut stream, _) = upgrade(&rig, &h, "").await;
-    let addr = rig.front.local_addr();
-    rig.front.close().await;
-    let mut buf = [0_u8; 8];
-    let end = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut buf))
-        .await
-        .expect("the socket outlived the front");
-    assert!(matches!(end, Ok(0) | Err(_)), "{end:?}");
-    assert!(
-        TcpListener::bind(addr).await.is_ok(),
-        "the port is still held"
-    );
-    drop(rig.dir);
-}
-
-const MINT: &str = "/_puddle/mint-key";
-
-fn cookie_value(answer: &Answer, name: &str) -> Option<String> {
-    answer.header("set-cookie").into_iter().find_map(|c| {
-        c.split(';')
-            .next()?
-            .strip_prefix(&format!("{name}="))
-            .map(str::to_owned)
-    })
-}
-
-async fn mint(rig: &Rig, host: &str, cookie: Option<&str>) -> Answer {
-    let cookie = cookie.map_or(String::new(), |c| format!("Cookie: {c}\r\n"));
-    ask(
-        &rig.front,
-        &format!("POST {MINT} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: 0\r\n{cookie}\r\n"),
-    )
-    .await
-}
-
-#[tokio::test]
-async fn microsofts_server_gets_the_secret_key_cookie_and_a_key_that_holds_across_requests() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::Microsoft);
-    let h = host(&rig, "a");
-
-    // A page load sets both cookies, and the server never sees the client half.
-    let page = ask(&rig.front, &get(&rig, &h, "/head", "")).await;
-    assert_eq!(
-        cookie_value(&page, "vscode-secret-key-path").as_deref(),
-        Some(MINT)
-    );
-    let half = cookie_value(&page, "puddle-secret-half").expect("no client half cookie");
-    assert!(
-        page.header("set-cookie")
-            .iter()
-            .any(|c| c.contains("HttpOnly"))
-    );
-    let with_cookie = ask(
-        &rig.front,
-        &get(
-            &rig,
-            &h,
-            "/head",
-            &format!("Cookie: puddle-secret-half={half}; a=b\r\n"),
-        ),
-    )
-    .await;
-    let seen = with_cookie.text();
-    assert!(seen.contains("cookie: a=b"), "{seen}");
-    assert!(
-        !seen.contains("puddle-secret-half"),
-        "the half reached the server: {seen}"
-    );
-
-    // The mint answers the same 32 bytes for the same client half, other bytes for another half.
-    let cookie = format!("puddle-secret-half={half}");
-    let first = mint(&rig, &h, Some(&cookie)).await;
-    let second = mint(&rig, &h, Some(&cookie)).await;
-    assert_eq!((first.status, first.body.len()), (200, 32));
-    assert_eq!(first.body, second.body);
-    assert_eq!(
-        cookie_value(&first, "puddle-secret-half"),
-        Some(half.clone())
-    );
-    let stranger = mint(&rig, &h, None).await;
-    assert_ne!(stranger.body, first.body);
-    assert!(cookie_value(&stranger, "puddle-secret-half").is_some());
-    // The mint never reaches the server.
-    assert_eq!(a.seen.connections.load(Ordering::SeqCst), 2);
-    assert_eq!(first.header("x-frame-options"), vec!["SAMEORIGIN"]);
-
-    // Not by GET.
-    let by_get = ask(&rig.front, &get(&rig, &h, MINT, "")).await;
-    assert_eq!(by_get.status, 405);
-}
-
-#[tokio::test]
-async fn the_key_survives_a_new_front_and_differs_between_workspaces() {
-    let first = rig();
-    let a = Server::start("alpha").await;
-    first.running.start("a", Some(a.addr), Flavour::Microsoft);
-    first.running.start("b", Some(a.addr), Flavour::Microsoft);
-    let client = "puddle-secret-half=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    let key_a = mint(&first, &host(&first, "a"), Some(client)).await.body;
-    let key_b = mint(&first, &host(&first, "b"), Some(client)).await.body;
-    assert_ne!(key_a, key_b);
-
-    // A new front over the same folder (Puddle restarted).
-    let running = Arc::new(Running::default());
-    running.start("a", Some(a.addr), Flavour::Microsoft);
-    let halves: Arc<dyn ServerHalves> = Arc::new(FileHalves::new(first.dir.path().join("front")));
-    let front = Front::bind(None, &PuddleEndpoints::new(), running, halves.clone()).unwrap();
-    let h = format!("a.localhost:{}", front.local_addr().port());
-    let again = ask(
-        &front,
-        &format!("POST {MINT} HTTP/1.1\r\nHost: {h}\r\nConnection: close\r\nContent-Length: 0\r\nCookie: {client}\r\n\r\n"),
-    )
-    .await;
-    assert_eq!(again.body, key_a);
-
-    // Forgetting the workspace gives the name a new key.
-    halves.forget(&WorkspaceId::new("a").unwrap()).unwrap();
-    let after = ask(
-        &front,
-        &format!("POST {MINT} HTTP/1.1\r\nHost: {h}\r\nConnection: close\r\nContent-Length: 0\r\nCookie: {client}\r\n\r\n"),
-    )
-    .await;
-    assert_ne!(after.body, key_a);
-}
-
-#[tokio::test]
-async fn code_servers_mint_path_is_the_servers_own_and_sets_no_cookie() {
-    let rig = rig();
-    let a = Server::start("alpha").await;
-    rig.running.start("a", Some(a.addr), Flavour::CodeServer);
-    let h = host(&rig, "a");
-    let answer = mint(&rig, &h, None).await;
-    assert_eq!(answer.text(), "alpha");
-    assert!(cookie_value(&answer, "puddle-secret-half").is_none());
 }
 
 #[tokio::test]
@@ -1211,122 +1019,11 @@ fn start_editor(rig: &Rig, name: &str, editor: impl Editor + 'static) {
     );
 }
 
-#[tokio::test]
-async fn an_editor_that_resets_after_its_answer_still_gets_the_answer_through_and_the_end_is_logged()
- {
-    let (log, _guard) = capture_logs();
-    let rig = rig();
-    let h = host(&rig, "a");
-    start_editor(
-        &rig,
-        "a",
-        Cut {
-            request: format!("GET / HTTP/1.1\r\nhost: {h}\r\n\r\n"),
-        },
-    );
-    let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
-    assert_eq!((answer.status, answer.text().as_str()), (200, "ok"));
-    eventually(
-        "the front logged the editor connection's end",
-        Duration::from_secs(5),
-        || {
-            log.text()
-                .contains("an editor connection ended with an error")
-                .then_some(())
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn an_editor_stream_that_fails_at_the_first_write_is_a_502_that_says_it_did_not_answer() {
-    let rig = rig();
-    start_editor(&rig, "a", Refuses);
-    let h = host(&rig, "a");
-    let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
-    assert_eq!(answer.status, 502);
-    assert!(
-        answer.text().contains("it did not answer"),
-        "{}",
-        answer.text()
-    );
-}
-#[tokio::test(start_paused = true)]
-async fn an_editor_that_never_answers_is_a_502_that_says_it_did_not_answer_in_time() {
-    let rig = rig();
-    start_editor(&rig, "a", Silent);
-    let h = host(&rig, "a");
-    let answer = ask_within(
-        &rig.front,
-        &get(&rig, &h, "/", ""),
-        Duration::from_secs(300),
-    )
-    .await;
-    assert_eq!(answer.status, 502);
-    assert!(
-        answer.text().contains("it did not answer in time"),
-        "{}",
-        answer.text()
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_forwarded_port_app_that_answers_after_the_editor_limit_still_gets_its_answer_through() {
-    let rig = rig();
-    start_editor(&rig, "a", SlowApp);
-    let h = format!("5173.a.localhost:{}", rig.front.local_addr().port());
-    let answer = ask_within(
-        &rig.front,
-        &get(&rig, &h, "/", ""),
-        Duration::from_secs(300),
-    )
-    .await;
-    assert_eq!((answer.status, answer.text().as_str()), (200, "slow"));
-}
-
-#[tokio::test]
-async fn a_client_that_sends_bytes_that_are_not_http_is_answered_and_its_connection_logged() {
-    let (log, _guard) = capture_logs();
-    let rig = rig();
-    let mut stream = TcpStream::connect(rig.front.local_addr()).await.unwrap();
-    stream.write_all(b"\x01\x02\x03\r\n\r\n").await.unwrap();
-    let mut raw = Vec::new();
-    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut raw))
-        .await
-        .expect("the front did not close the connection")
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 400"),
-        "{raw:?}"
-    );
-    eventually(
-        "the front logged the connection's end",
-        Duration::from_secs(5),
-        || {
-            log.text()
-                .contains("a front connection ended with an error")
-                .then_some(())
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn connections_that_have_all_ended_do_not_count_against_the_next_one() {
-    // Both ends of every connection live in this process.
-    let limit = puddle_fd_limit::raise_open_file_limit(puddle_fd_limit::Reach::Soft);
-    assert!(
-        limit.allows(3 * puddle_front::MAX_CONNECTIONS as u64),
-        "{limit:?}"
-    );
-    let rig = rig();
-    let mut open = Vec::new();
-    for _ in 0..puddle_front::MAX_CONNECTIONS {
-        open.push(TcpStream::connect(rig.front.local_addr()).await.unwrap());
-    }
-    drop(open);
-    // The front reaps in its loop; give every ended connection time to finish first.
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    let answer = ask(&rig.front, &get(&rig, &host(&rig, "none"), "/whoami", "")).await;
-    assert_eq!(answer.status, 404, "{}", answer.head);
-}
+#[path = "front/key.rs"]
+mod key;
+#[path = "front/sockets.rs"]
+mod sockets;
+use key::cookie_value;
+use sockets::upgrade;
+#[path = "front/upstream.rs"]
+mod upstream;

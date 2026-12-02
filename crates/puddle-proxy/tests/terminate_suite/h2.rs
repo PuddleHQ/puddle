@@ -594,6 +594,48 @@ async fn a_websocket_over_http2_to_an_http2_server_is_passed_as_extended_connect
     assert_eq!(rig.events(1).await.len(), 1);
 }
 
+/// Opens a WebSocket over HTTP/2 through the proxy to `server`: `Ok` with the status when the
+/// guest was allowed to use extended `CONNECT`, `Err` when the proxy had not offered it (the
+/// guest's own HTTP/2 stack refuses the request).
+#[expect(clippy::unwrap_used, reason = "a test helper fails by panicking")]
+async fn websocket_over_http2(server: &H2Server, pki: &Pki) -> Result<u16, hyper::Error> {
+    let rig = RigBuilder::new(pki)
+        .name("bound.test", server.addr)
+        .injector(TestInjector::always())
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    client
+        .sender
+        .send_request(request)
+        .await
+        .map(|response| response.status().as_u16())
+}
+
+fn ok_handler() -> terminate_support::h2_rig::Handler {
+    Arc::new(|_, _| Box::pin(async { reply(200, "") }))
+}
+
+#[tokio::test]
+async fn an_http2_server_without_extended_connect_keeps_it_off_for_the_guest() {
+    let pki = Pki::new();
+    let server = H2Server::streaming(&pki, "bound.test", ok_handler()).await;
+    assert!(websocket_over_http2(&server, &pki).await.is_err());
+}
+
+#[tokio::test]
+async fn an_http2_server_with_extended_connect_gets_it_offered_to_the_guest() {
+    let pki = Pki::new();
+    let server = H2Server::streaming_with_connect(&pki, "bound.test", ok_handler()).await;
+    assert_eq!(websocket_over_http2(&server, &pki).await.unwrap(), 200);
+}
+
 #[tokio::test]
 async fn an_injected_credential_is_sent_never_indexed() {
     let pki = Pki::new();

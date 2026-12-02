@@ -283,3 +283,40 @@ fn a_requirement_is_required_only_when_its_variable_is_set() {
     );
     assert_eq!(Requirement::from_env("PATH"), Requirement::Required);
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_started_program_is_killed_when_its_guard_drops_before_release() {
+    let child = Command::new("sleep").arg("300").spawn().unwrap();
+    let pid = child.id();
+    let guard = KillOnDrop::new(child);
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    drop(guard);
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+
+    let mut released = KillOnDrop::new(Command::new("sleep").arg("300").spawn().unwrap());
+    let mut child = {
+        let pid = released.child().id();
+        let child = released.release();
+        assert_eq!(child.id(), pid);
+        child
+    };
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a released child lives on"
+    );
+    stop(&mut child);
+}
+
+#[test]
+fn the_interceptor_root_says_it_may_sign_certificates() {
+    let root = Root::generate(&Prefix::new("root"));
+    // DER of the keyUsage extension's OID (2.5.29.15); Python 3.13 and newer refuse a root
+    // without it.
+    let key_usage_oid = [0x55, 0x1d, 0x0f];
+    assert!(
+        root.der()
+            .windows(key_usage_oid.len())
+            .any(|window| window == key_usage_oid)
+    );
+}

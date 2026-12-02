@@ -495,6 +495,10 @@ impl Squid {
             "resume works with PUDDLE_SQUID_BIN, not with PUDDLE_SQUID_DOCKER"
         );
         let bin = self.bin.clone().unwrap();
+        // A Squid that was not paused still holds the port; stop it first.
+        if let Stop::Process(child) = &mut self.stop {
+            stop(child);
+        }
         self.stop = Stop::Process(spawn_process(&bin, self.dir.path(), self.port));
         self.wait()
             .unwrap_or_else(|why| panic!("Squid did not come back on port {}: {why}", self.port));

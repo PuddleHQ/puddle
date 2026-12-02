@@ -189,7 +189,8 @@ impl<R: Runtime + Clone> Host<R> {
         let opened = open_runtime(&shared, &outbound, factory, &mut steps).await?;
 
         // Clean up after an earlier run, then rebuild what only lives in memory.
-        let reconciled = reconcile_phase(&opened.runtime, &config, &stored, &problems).await?;
+        let reconciled =
+            reconcile_phase(&opened.runtime, &config, &stored, &retired, &problems).await?;
         steps.push(Step::Reconciled);
         let workspaces = adopt_holders(&opened.runtime, &config, &stored).await?;
         steps.push(Step::WorkspacesAdopted);

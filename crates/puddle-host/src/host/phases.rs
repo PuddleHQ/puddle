@@ -416,10 +416,11 @@ pub(super) async fn reconcile_phase<R: Runtime>(
     runtime: &R,
     config: &HostConfig,
     stored: &[crate::state_files::Stored],
+    retired: &BTreeSet<WorkspaceId>,
     problems: &Problems,
 ) -> Result<Reconciled, HostError> {
     let (report, status) = reconcile_with(runtime, config, stored).await?;
-    for problem in reconcile_problems(&report) {
+    for problem in reconcile_problems(&report, retired) {
         problems.raise(problem);
     }
     // A trim that failed when the last run quit is told now, to a user who can read it.

@@ -107,12 +107,16 @@ pub(super) async fn reconcile_with<R: Runtime>(
 
 /// What start-up reconcile found or could not do, as problems for the user: each one names the
 /// things and what happened to them. None when it found nothing to say.
-pub(super) fn reconcile_problems(report: &puddle_lifecycle::ReconcileReport) -> Vec<Problem> {
+pub(super) fn reconcile_problems(
+    report: &puddle_lifecycle::ReconcileReport,
+    retired: &std::collections::BTreeSet<WorkspaceId>,
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     let unknown: Vec<WorkspaceId> = report
         .unknown_volumes
         .iter()
         .filter_map(puddle_types::VolumeName::workspace_id)
+        .filter(|id| !retired.contains(id))
         .collect();
     problems.extend(crate::workspaces::orphans::problem(&unknown));
     if !report.removed.is_empty() {

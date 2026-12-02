@@ -107,11 +107,6 @@
   }
 
   function cancelGlobal() {
-    if (globalWorking) {
-      // The rule is already on its way: the dialog stays until the answer.
-      confirmGlobalOpen = true;
-      return;
-    }
     draft = null;
     addOpen = true;
   }

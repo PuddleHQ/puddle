@@ -18,8 +18,10 @@ use puddle_agent::{Agent, Config};
 use puddle_ipc::IpcRoot;
 use puddle_proxy::testing::{AnyAddress, StaticResolver};
 use puddle_proxy::{AddressCheck, Proxy, Route, Upstream};
-use puddle_store::{Actor, Effect, Limits, NewRule, Pattern, Scope, Store, SystemClock};
-use puddle_types::{NullSink, WorkspaceId};
+use puddle_store::{
+    Actor, ConnectionRecorder, Effect, Limits, NewRule, Pattern, Scope, Store, SystemClock,
+};
+use puddle_types::{NullSink, Problems, WorkspaceId};
 use puddle_upstream::{
     BasicAuth, Chain, Config as DiscoveryConfig, Credentials, Discovery, FakeOs, Hop, OsProxy,
     ProxyAddr, ProxyAuth, ProxyConfig,
@@ -34,6 +36,9 @@ pub(crate) fn workspace() -> WorkspaceId {
 
 pub(crate) struct Rig {
     pub(crate) store: Arc<Store>,
+    pub(crate) proxy: Arc<Proxy>,
+    /// The problems the host would list at `GET /api/problems`, as far as the proxy's wiring raises them.
+    pub(crate) problems: Arc<Problems>,
     pub(crate) agent: Agent,
     _route: Route,
     _root: IpcRoot,
@@ -77,9 +82,13 @@ pub(crate) async fn rig_checked(
     let store = Arc::new(Store::open_in_memory(Arc::new(SystemClock), Limits::default()).unwrap());
     puddle_store::testing::own(&store, &workspace());
     let chain = Chain::new(discovery, auth);
+    let problems = Arc::new(Problems::new(Arc::new(NullSink)));
     let proxy = Arc::new(
         Proxy::new(store.clone(), Arc::new(NullSink))
-            .with_connection_log(store.clone())
+            .with_connection_log(Arc::new(ConnectionRecorder::new(
+                store.clone(),
+                Arc::clone(&problems),
+            )))
             .with_resolver(Arc::new(resolver))
             .with_address_check(check)
             .with_upstream(Upstream::new(chain)),
@@ -96,6 +105,8 @@ pub(crate) async fn rig_checked(
     let agent = Agent::start(config).await.unwrap();
     Rig {
         store,
+        proxy,
+        problems,
         agent,
         _route: route,
         _root: root,

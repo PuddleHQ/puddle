@@ -7,6 +7,7 @@ mod api_unreachable;
 mod corporate_lab;
 mod corporate_lab_windows;
 mod corporate_reroute;
+mod flapping_link;
 mod forgejo_lab;
 mod forgejo_lab_program;
 mod forward_unreachable;

@@ -189,6 +189,7 @@ async fn stop(host: Host<puddle_compute_msb::MsbRuntime>, api: &Api, names: &[&s
 /// own gets what the agent got: the same answers (a rule's allow carries data to the server, no
 /// rule is refused and the server never sees a connection), and every connection is the
 /// workspace's own, in its own audit trail and under no other name, whatever the guest writes.
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_identity() {
     let VmHost {

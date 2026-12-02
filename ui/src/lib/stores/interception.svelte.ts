@@ -31,8 +31,11 @@ export class WorkspaceInterception {
   globalNames = $state.raw<string[]>(NO_NAMES);
   reason = $state<string | null>(null);
   #id = "";
-  /** Calls in order, so a slow answer never overwrites a newer one. */
+  /** Reads in order, so a slow read never overwrites a newer one or a save sent after it. */
   #ticket = 0;
+  /** Saves in order: an accepted save shows unless a later save's answer was shown already. */
+  #sent = 0;
+  #shown = 0;
   readonly #api: StoreApi;
 
   constructor(api: StoreApi = defaultApi) {
@@ -85,14 +88,19 @@ export class WorkspaceInterception {
   async #put(
     body: components["schemas"]["InterceptionRequest"],
   ): Promise<SaveResult> {
-    const ticket = ++this.#ticket;
+    const sent = ++this.#sent;
+    // A read that began before this save would show the old settings.
+    ++this.#ticket;
     try {
       const { data, error, response } = await this.#api.PUT(
         "/api/workspaces/{id}/interception",
         { params: { path: { id: this.#id } }, body },
       );
       if (!data) return { ok: false, message: readFailure(error, response) };
-      if (ticket === this.#ticket) this.#show(data);
+      if (sent > this.#shown) {
+        this.#shown = sent;
+        this.#show(data);
+      }
       return { ok: true };
     } catch {
       return { ok: false, message: SERVICE_DOWN };

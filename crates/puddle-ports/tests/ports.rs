@@ -840,7 +840,9 @@ async fn a_bad_port_a_stopped_workspace_and_a_broken_store_are_refused_in_words(
     assert!(rig.ports.view(&rig.workspace).is_err());
     rig.events();
     rig.started().await;
-    assert!(rig.events().iter().any(|e| matches!(e, Event::WorkspacePortForwardFailed { reason, .. } if reason.contains("could not be restored"))));
+    let events = rig.events();
+    assert!(events.iter().any(|e| matches!(e, Event::WorkspacePortPinsUnreadable { reason, .. } if reason.contains("the database is locked"))));
+    assert!(!events.iter().any(|e| matches!(e, Event::WorkspacePortForwardFailed { .. })));
 }
 
 #[tokio::test]
@@ -1098,6 +1100,21 @@ async fn a_forward_the_user_stopped_is_not_opened_again_while_the_port_keeps_lis
     // An absence window: nothing signals a forward that must not open, so wait past a few polls (20 ms).
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!accepts(local(port)));
+}
+
+#[tokio::test]
+async fn a_port_that_began_to_listen_during_boot_is_forwarded_when_the_boot_settles() {
+    let rig = rig_with("boot-listener", opens_on_its_own).await;
+    let before = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before]);
+    rig.row(before, |r| r.listening).await;
+    let port = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before, port]);
+    rig.row(port, |r| r.listening).await;
+    rig.started().await;
+    rig.row(port, |r| r.forwarded).await;
+    assert!(accepts(local(port)));
+    assert!(!accepts(local(before)));
 }
 
 fn opens_on_its_own(ports: Ports) -> Ports {

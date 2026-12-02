@@ -4483,6 +4483,13 @@ export interface components {
             /** @description The workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         } | {
+            /** @description What went wrong, for the user. */
+            reason: string;
+            /** @enum {string} */
+            type: "workspace_port_pins_unreadable";
+            /** @description The workspace. */
+            workspace: components["schemas"]["WorkspaceId"];
+        } | {
             /**
              * Format: int32
              * @description The port in the workspace.

@@ -18550,6 +18550,31 @@
           },
           {
             "type": "object",
+            "description": "A workspace started and its pinned forwards could not be read, so none was restored. The\npins stay stored for the next start. `reason` may quote the store's error.",
+            "required": [
+              "workspace",
+              "reason",
+              "type"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "What went wrong, for the user."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "workspace_port_pins_unreadable"
+                ]
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "A port began to listen in a workspace and Puddle either forwarded it to this computer on\nits own (`host_port` is the number here) or only offers to (`host_port` is `null`: the\nworkspace's setting is off, or its automatic forwards are at the cap). The app raises a\nnotice that names the port; with `null` it carries a Forward button. Ports below 1024 and\nports of a host that never forwards on its own raise nothing.",
             "required": [
               "workspace",

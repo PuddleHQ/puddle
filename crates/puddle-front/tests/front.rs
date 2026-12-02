@@ -10,7 +10,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -161,7 +161,10 @@ impl Editor for Reach {
 }
 
 #[derive(Default)]
-struct Running(Mutex<HashMap<String, Target>>);
+struct Running(
+    Mutex<HashMap<String, Target>>,
+    Mutex<HashSet<(String, u16)>>,
+);
 
 impl Running {
     fn start(&self, name: &str, addr: Option<SocketAddr>, flavour: Flavour) {
@@ -175,6 +178,9 @@ impl Running {
         flavour: Flavour,
         ports: &[(u16, SocketAddr)],
     ) {
+        for (port, _) in ports {
+            self.listens(name, *port);
+        }
         self.0.lock().unwrap().insert(
             name.to_owned(),
             Target {
@@ -185,9 +191,23 @@ impl Running {
     }
 }
 
+impl Running {
+    /// The agent reports `port` of `name` as listening, or it is forwarded.
+    fn listens(&self, name: &str, port: u16) {
+        self.1.lock().unwrap().insert((name.to_owned(), port));
+    }
+}
+
 impl Guests for Running {
     fn target(&self, workspace: &WorkspaceId) -> Option<Target> {
         self.0.lock().unwrap().get(workspace.as_str()).cloned()
+    }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        self.1
+            .lock()
+            .unwrap()
+            .contains(&(workspace.as_str().to_owned(), port))
     }
 }
 
@@ -366,17 +386,58 @@ async fn a_forwarded_port_carries_the_apps_own_headers_and_sets_no_editor_cookie
 }
 
 #[tokio::test]
-async fn a_forwarded_port_nothing_listens_on_is_a_502_that_says_so_and_the_editor_is_not_asked() {
+async fn a_forwarded_port_that_is_reported_but_refuses_is_a_502_that_says_so_and_the_editor_is_not_asked()
+ {
     let rig = rig();
     let editor = Server::start("editor").await;
     rig.running
         .start("a", Some(editor.addr), Flavour::CodeServer);
+    rig.running.listens("a", 9999);
     let h = forward_host(&rig, 9999, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
     assert_eq!(answer.status, 502);
     assert!(answer.text().contains("Port 9999"), "{}", answer.text());
     assert!(answer.text().contains("nothing in the workspace listens"));
     assert_eq!(editor.seen.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_port_nothing_listens_on_and_nothing_forwards_is_refused_before_the_guest_is_asked() {
+    let rig = rig();
+    let (editor, hidden) = (Server::start("editor").await, Server::start("hidden").await);
+    // The guest has a server on 9999 that the agent does not report and no forward covers.
+    start_editor(
+        &rig,
+        "a",
+        Reach(
+            Some(editor.addr),
+            [(9999, hidden.addr)].into_iter().collect(),
+        ),
+    );
+    let h = forward_host(&rig, 9999, "a");
+    let answer = ask(&rig.front, &get(&rig, &h, "/", "")).await;
+    assert_eq!(answer.status, 404);
+    assert!(answer.text().contains("9999"), "{}", answer.text());
+    let (stream, head) = upgrade(&rig, &h, "").await;
+    drop(stream);
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    assert_eq!(hidden.seen.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_cross_site_fetch_of_a_forwarded_port_is_refused_and_other_fetches_are_served() {
+    let rig = rig();
+    let app = Server::start("app").await;
+    rig.running
+        .start_with_ports("a", None, Flavour::CodeServer, &[(5173, app.addr)]);
+    let h = forward_host(&rig, 5173, "a");
+    let site = |value: &str| get(&rig, &h, "/", &format!("Sec-Fetch-Site: {value}\r\n"));
+    let refused = ask(&rig.front, &site("cross-site")).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(app.seen.connections.load(Ordering::SeqCst), 0);
+    for value in ["same-origin", "same-site", "none"] {
+        assert_eq!(ask(&rig.front, &site(value)).await.status, 200, "{value}");
+    }
 }
 
 #[tokio::test]
@@ -745,6 +806,7 @@ async fn a_forwarded_port_that_cannot_be_reached_stays_plain_text_even_for_a_win
     let editor = Server::start("editor").await;
     rig.running
         .start("a", Some(editor.addr), Flavour::CodeServer);
+    rig.running.listens("a", 9999);
     let h = forward_host(&rig, 9999, "a");
     let answer = ask(&rig.front, &get(&rig, &h, "/", WANTS_PAGE)).await;
     assert_eq!(answer.status, 502);

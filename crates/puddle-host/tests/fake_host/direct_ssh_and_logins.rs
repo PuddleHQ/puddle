@@ -11,7 +11,7 @@ async fn an_ssh_session_the_runtime_cannot_serve_reaches_the_user_as_an_event() 
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let name = WorkspaceId::new("acme").unwrap();
     let endpoint: PathBuf = host.workspaces().ssh_endpoint(&name).await.unwrap();
     rig.runtime.inject(
@@ -403,7 +403,7 @@ async fn a_workspace_that_follows_the_global_default_gets_its_entry_and_one_that
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     create(&api, &mut events, "acme").await;
-    create_with_direct_ssh(&api, &mut events, "beta", false).await;
+    create_with_direct_ssh(&host, &api, &mut events, "beta", false).await;
     assert_eq!(ssh_hosts(&rig), ["puddle-acme"]);
     host.shutdown().await;
 }
@@ -519,7 +519,7 @@ async fn a_host_without_the_puddle_program_says_why_direct_ssh_has_no_entry() {
     let host = rig.start_with(config).await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let (_, detail) = problem_is(&api, "ssh:acme", true).await.unwrap();
     assert!(detail.contains("no `puddle` program"), "{detail}");
     assert!(ssh_hosts(&rig).is_empty());

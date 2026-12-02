@@ -124,6 +124,7 @@ pub struct NewRequestRuleRequest {
     /// HTTP methods (letters and digits, case does not matter); left out or empty for every
     /// method. At most 16.
     #[serde(default)]
+    #[schema(max_items = 16)]
     pub methods: Vec<String>,
     /// The path: `/` followed by segments, where `*` is one whole segment and a closing `/**` is
     /// everything below. No query string. It is compared after percent-decoding, with `.` and

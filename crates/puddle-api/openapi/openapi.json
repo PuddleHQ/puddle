@@ -16392,7 +16392,8 @@
           "new": {
             "type": "string",
             "format": "password",
-            "description": "The new password: at least 12 characters."
+            "description": "The new password: at least 12 characters.",
+            "minLength": 12
           }
         },
         "additionalProperties": false
@@ -16853,7 +16854,9 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "The new user's name: 1 to 64 characters, unique ignoring case."
+            "description": "The new user's name: 1 to 64 characters, unique ignoring case.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -19358,7 +19361,8 @@
             "items": {
               "type": "string"
             },
-            "description": "The names, as for a workspace; sorted. On saving, replaces the whole list. At most 500."
+            "description": "The names, as for a workspace; sorted. On saving, replaces the whole list. At most 500.",
+            "maxItems": 500
           }
         },
         "additionalProperties": false
@@ -19841,7 +19845,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Replaces the workspace's never-decrypt names. Each is a host name or `*.` followed by a\ndomain with at least two labels; no IP addresses. At most 500."
+            "description": "Replaces the workspace's never-decrypt names. Each is a host name or `*.` followed by a\ndomain with at least two labels; no IP addresses. At most 500.",
+            "maxItems": 500
           }
         },
         "additionalProperties": false
@@ -19996,7 +20001,8 @@
           "password": {
             "type": "string",
             "format": "password",
-            "description": "The new password: at least 12 characters."
+            "description": "The new password: at least 12 characters.",
+            "minLength": 12
           },
           "secret": {
             "type": "string",
@@ -20467,7 +20473,8 @@
             "items": {
               "type": "string"
             },
-            "description": "HTTP methods (letters and digits, case does not matter); left out or empty for every\nmethod. At most 16."
+            "description": "HTTP methods (letters and digits, case does not matter); left out or empty for every\nmethod. At most 16.",
+            "maxItems": 16
           },
           "path": {
             "type": "string",
@@ -20547,7 +20554,8 @@
           },
           "description": {
             "type": "string",
-            "description": "At most 500 characters."
+            "description": "At most 500 characters.",
+            "maxLength": 500
           },
           "fill": {
             "oneOf": [
@@ -20562,7 +20570,9 @@
           },
           "name": {
             "type": "string",
-            "description": "1 to 64 characters, not used by another set."
+            "description": "1 to 64 characters, not used by another set.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -21093,7 +21103,9 @@
         "properties": {
           "client": {
             "type": "string",
-            "description": "A random id the client made for itself (1 to 64 characters: letters, digits, `-`, `_`).\nA browser tab keeps one for as long as it is open."
+            "description": "A random id the client made for itself (1 to 64 characters: letters, digits, `-`, `_`).\nA browser tab keeps one for as long as it is open.",
+            "maxLength": 64,
+            "minLength": 1
           },
           "idle_ms": {
             "type": "integer",
@@ -23023,7 +23035,8 @@
           },
           "description": {
             "type": "string",
-            "description": "At most 500 characters."
+            "description": "At most 500 characters.",
+            "maxLength": 500
           },
           "fill": {
             "oneOf": [
@@ -23038,7 +23051,9 @@
           },
           "name": {
             "type": "string",
-            "description": "1 to 64 characters, not used by another set."
+            "description": "1 to 64 characters, not used by another set.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -23452,7 +23467,8 @@
           "password": {
             "type": "string",
             "format": "password",
-            "description": "The password: at least 12 characters."
+            "description": "The password: at least 12 characters.",
+            "minLength": 12
           }
         },
         "additionalProperties": false
@@ -23849,7 +23865,8 @@
             "items": {
               "type": "string"
             },
-            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or\n`null` for every key the agent holds."
+            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or\n`null` for every key the agent holds.",
+            "maxItems": 64
           }
         },
         "additionalProperties": false

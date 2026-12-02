@@ -133,3 +133,22 @@ async fn endless_trailers_are_cut_off() {
     }
     assert!(decode(&input, Body::Chunked).await.is_err());
 }
+
+/// A failed pump leaves the sender open, so the caller can mark the body cut off before the
+/// channel closes: a closed channel with the flag still clear reads as a complete body.
+#[tokio::test]
+async fn a_failed_pump_leaves_the_channel_open_for_the_caller_to_abort_first() {
+    let (_body, tx, _abort) = ChannelBody::new(Body::Length(10));
+    let mut reader = BufReader::new(&b"abc"[..]);
+    let result = pump(&mut reader, Body::Length(10), &tx, Duration::from_secs(1)).await;
+    assert!(result.is_err());
+    assert!(!tx.is_closed(), "the receiver is still there");
+    let (mut body, tx, abort) = ChannelBody::new(Body::Length(10));
+    drop(tx);
+    abort.abort();
+    let frame = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await;
+    assert!(
+        matches!(frame, Some(Err(_))),
+        "an aborted body ends in an error"
+    );
+}

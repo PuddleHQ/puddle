@@ -669,3 +669,31 @@ async fn the_audit_keeps_the_address_of_the_first_connection_when_the_server_is_
     let event = &rig.events(1).await[0];
     assert_eq!(event.resolved_ip, Some(first.ip()));
 }
+
+#[tokio::test]
+async fn a_websocket_refused_before_anything_is_sent_leaves_the_http11_connection_for_the_next_stream()
+ {
+    let pki = Pki::new();
+    let server = FakeServer::tls(h1_server_config(&pki), Arc::new(|_| Reply::ok("fine"))).await;
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    assert_eq!(client.get("bound.test", "/one").await.status, 200);
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .header("sec-websocket-version", "8")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    let response = client.sender.send_request(request).await.unwrap();
+    assert_eq!(response.status(), 400);
+    assert_eq!(client.get("bound.test", "/two").await.status, 200);
+    assert_eq!(
+        server.accepted(),
+        1,
+        "the connection the refused stream held was given back, not closed"
+    );
+}

@@ -526,8 +526,23 @@ async fn pass_through<S>(
         early: replay,
         answered: true,
     };
-    let end = crate::proxy::tunnel(guest, out.stream, ssh_for, out.watch, None, None).await;
-    outcome.with(|o| o.ssh = end.ssh);
+    // The gate also reads a hello that arrives in pieces, which the checks made before the pass
+    // through could not parse: a token endpoint is refused here too.
+    let end = crate::proxy::tunnel(
+        guest,
+        out.stream,
+        ssh_for,
+        out.watch,
+        Some(Arc::clone(&cx.termination)),
+        None,
+    )
+    .await;
+    outcome.with(|o| {
+        o.ssh = end.ssh;
+        if end.token_endpoint {
+            o.refused = Some(crate::token_gate::CODE);
+        }
+    });
 }
 
 /// Whether a connection goes on after a request.
@@ -1051,13 +1066,20 @@ where
     let has_body = !matches!(body, http::Body::None | http::Body::Length(0));
     let sending = sender.send_request(request);
     let mut sending = pin!(sending);
+    let pump_abort = abort.clone();
     let pump_fut = async move {
-        if has_body {
-            pump(reader, body, tx, config.body_idle_timeout).await
+        let result = if has_body {
+            pump(reader, body, &tx, config.body_idle_timeout).await
         } else {
-            drop(tx);
             Ok(())
+        };
+        // Cut the body off before the sender goes away: a receiver that sees the channel close
+        // with the flag still clear takes a half-sent upload for a complete one.
+        if result.is_err() {
+            pump_abort.abort();
         }
+        drop(tx);
+        result
     };
     let mut pump_fut = pin!(pump_fut);
     let mut pumped: Option<io::Result<()>> = None;

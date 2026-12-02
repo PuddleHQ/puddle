@@ -125,7 +125,10 @@
   }
 
   /** Saves a patch of the overrides and says so; a refusal is shown and returns false. */
-  async function save(patch: Partial<Layer>, what: string) {
+  async function save(
+    patch: Partial<Layer> | ((overrides: Layer) => Partial<Layer>),
+    what: string,
+  ) {
     saved = null;
     problem = null;
     const result = await settings.change(patch);
@@ -202,19 +205,18 @@
    * the global value again where it is not.
    */
   function saveEditor<K extends EditorField>(
-    own: EditorSettings,
     key: K,
     value: EditorSettings[K],
     what: string,
   ) {
     const next =
       value === null ? (EMPTY_MEANS[key] as EditorSettings[K]) : value;
-    return save({ editor: { ...own, [key]: next } }, what);
+    return save((o) => ({ editor: { ...o.editor, [key]: next } }), what);
   }
 
   /** Makes one editor default follow the global value again. */
-  function resetEditor(own: EditorSettings, key: EditorField, what: string) {
-    return save({ editor: { ...own, [key]: null } }, what);
+  function resetEditor(key: EditorField, what: string) {
+    return save((o) => ({ editor: { ...o.editor, [key]: null } }), what);
   }
 
   const groups = $derived.by((): Group[] => {
@@ -226,15 +228,13 @@
         LOCAL_LABELS[category],
         effective.local_toggles[category],
         ALLOW_OPTIONS,
-        (value) => {
-          const current = settings.overrides?.local_toggles;
-          return current
-            ? save(
-                { local_toggles: { ...current, [category]: value } },
-                LOCAL_LABELS[category],
-              )
-            : Promise.resolve(false);
-        },
+        (value) =>
+          save(
+            (o) => ({
+              local_toggles: { ...o.local_toggles, [category]: value },
+            }),
+            LOCAL_LABELS[category],
+          ),
       ),
     );
     const out: Group[] = [
@@ -410,7 +410,6 @@
       {#if settings.reason}<p class="error">{settings.reason}</p>{/if}
     </div>
   {:else}
-    {@const ownEditor = settings.overrides.editor}
     <UnknownFields fields={settings.unknownFields} />
 
     <div class="status" aria-live="polite">
@@ -501,10 +500,9 @@
           parse={parseTheme}
           onsave={(v) =>
             v === null
-              ? resetEditor(ownEditor, "colour_theme", "Editor colour theme")
-              : saveEditor(ownEditor, "colour_theme", v, "Editor colour theme")}
-          onreset={() =>
-            resetEditor(ownEditor, "colour_theme", "Editor colour theme")}
+              ? resetEditor("colour_theme", "Editor colour theme")
+              : saveEditor("colour_theme", v, "Editor colour theme")}
+          onreset={() => resetEditor("colour_theme", "Editor colour theme")}
         />
         <EditorOverrideRow
           id="editor-font-size"
@@ -515,9 +513,9 @@
           parse={parseFontSize}
           onsave={(v) =>
             v === null
-              ? resetEditor(ownEditor, "font_size", "Font size")
-              : saveEditor(ownEditor, "font_size", v, "Font size")}
-          onreset={() => resetEditor(ownEditor, "font_size", "Font size")}
+              ? resetEditor("font_size", "Font size")
+              : saveEditor("font_size", v, "Font size")}
+          onreset={() => resetEditor("font_size", "Font size")}
         />
         <EditorOverrideRow
           id="editor-extensions"
@@ -527,8 +525,8 @@
           source={settings.effective.editor.extensions.source}
           parse={parseExtensions}
           multiline
-          onsave={(v) => saveEditor(ownEditor, "extensions", v, "Extensions")}
-          onreset={() => resetEditor(ownEditor, "extensions", "Extensions")}
+          onsave={(v) => saveEditor("extensions", v, "Extensions")}
+          onreset={() => resetEditor("extensions", "Extensions")}
         />
         <EditorOverrideRow
           id="editor-keybindings"
@@ -538,9 +536,8 @@
           source={settings.effective.editor.keybindings.source}
           parse={parseKeybindings}
           multiline
-          onsave={(v) =>
-            saveEditor(ownEditor, "keybindings", v, "Key bindings")}
-          onreset={() => resetEditor(ownEditor, "keybindings", "Key bindings")}
+          onsave={(v) => saveEditor("keybindings", v, "Key bindings")}
+          onreset={() => resetEditor("keybindings", "Key bindings")}
         />
         <EditorOverrideRow
           id="editor-custom-settings"
@@ -550,10 +547,8 @@
           source={settings.effective.editor.settings.source}
           parse={parseCustomSettings}
           multiline
-          onsave={(v) =>
-            saveEditor(ownEditor, "settings", v, "Custom editor settings")}
-          onreset={() =>
-            resetEditor(ownEditor, "settings", "Custom editor settings")}
+          onsave={(v) => saveEditor("settings", v, "Custom editor settings")}
+          onreset={() => resetEditor("settings", "Custom editor settings")}
         />
       </tbody>
       <tbody>

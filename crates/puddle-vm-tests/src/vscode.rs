@@ -354,13 +354,17 @@ impl VsCodeWindow {
         let err = out
             .try_clone()
             .map_err(|e| HarnessError::io("clone", log, e))?;
-        let child = tokio::process::Command::new(program)
+        let mut command = tokio::process::Command::new(program);
+        command
             .args(args)
             .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
+        let child = command
             .spawn()
             .map_err(|e| HarnessError::io("start", program, e))?;
         let driver = Driver::spawn(
@@ -589,9 +593,11 @@ fn stop_tree(child: &tokio::process::Child) {
         .status();
 }
 
-/// Elsewhere the process group ends with its first process (and the child is killed on drop).
+/// Elsewhere the window started its own process group (see `start`): kill all of it.
 #[cfg(not(windows))]
-fn stop_tree(_child: &tokio::process::Child) {}
+fn stop_tree(child: &tokio::process::Child) {
+    crate::driver::kill_group(child.id());
+}
 
 /// The code a hostile guest appends to its git extension's `dist/main.js` (U7c): it leaves a marker
 /// file in the guest, proof that the patched file ran, then does what the guest can do through its

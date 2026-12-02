@@ -100,6 +100,8 @@ pub(crate) struct AppState {
     pub(crate) authorizer: Arc<dyn Authorizer>,
     pub(crate) settings: Arc<dyn SettingsRepo>,
     pub(crate) events: Arc<EventHub>,
+    /// How many event streams each user holds open.
+    pub(crate) streams: Arc<crate::events::StreamBudget>,
     /// What each user's clients last reported, for picking who a new request is told to.
     pub(crate) presence: Arc<crate::presence::Presence>,
     pub(crate) problems: Arc<puddle_types::Problems>,

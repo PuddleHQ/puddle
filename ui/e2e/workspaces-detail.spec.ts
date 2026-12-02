@@ -205,7 +205,9 @@ test.describe("deleting", () => {
     expect(removed.ok(), `delete answered ${removed.status()}`).toBe(true);
     // Only the event can do this: the list polls every 60 s. 15 s is the starved browser's ceiling; the
     // whole test took 5 to 10 s there.
-    await expect(page).toHaveURL(/\/workspaces$/, { timeout: 15_000 * slowdown() });
+    await expect(page).toHaveURL(/\/workspaces$/, {
+      timeout: 15_000 * slowdown(),
+    });
     await expect(page.getByRole("article")).toHaveCount(2);
   });
 

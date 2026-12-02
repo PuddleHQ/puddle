@@ -321,7 +321,9 @@ test("a long paste goes through in pieces and the screen keeps up", async ({
   await start(page);
   await paste(page, "x".repeat(150_000));
   await run(page, "done");
-  await expect(screen(page)).toContainText("done", { timeout: 30_000 * slowdown() });
+  await expect(screen(page)).toContainText("done", {
+    timeout: 30_000 * slowdown(),
+  });
 });
 
 test("a program's title becomes the sub-tab's label and a screen reader still hears Terminal N", async ({

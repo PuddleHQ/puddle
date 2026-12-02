@@ -8,6 +8,9 @@
 //! (`unshare`), so the host, the msb runtime and the VM of that test see the small disk, and
 //! nothing outside the namespace is touched. The volume and root-disk test needs no small disk:
 //! it fills the disks of the workspace itself.
+//!
+//! Linux only: the host-disk test needs `unshare` and a private mount namespace. The volume and
+//! root-disk test has no such need; a Windows run of it needs a Windows VM run to confirm.
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::expect_used,

@@ -10,10 +10,6 @@
 //!
 //! Needs `PUDDLE_GATEWAY_DIR`: the pinned Gateway that `ci/fetch-gateway.sh` unpacks. The probe is
 //! built from its sources with Gateway's own `javac` on each run.
-#![expect(
-    clippy::print_stdout,
-    reason = "the runner reads `--list` and the results from stdout"
-)]
 #![cfg_attr(
     unix,
     expect(
@@ -39,26 +35,7 @@ const CASES: &[Case] = &[(
 const CASES: &[Case] = &[];
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return vm_support::ssh_bridge(args.get(1).map(String::as_str));
-    }
-    if args.iter().any(|a| a == "--list") {
-        if !args.iter().any(|a| a == "--ignored") {
-            for (name, _) in CASES {
-                println!("{name}: test");
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
-    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    for (name, body) in CASES {
-        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str())) {
-            body();
-            println!("test {name} ... ok");
-        }
-    }
-    ExitCode::SUCCESS
+    vm_support::run_cases(CASES)
 }
 
 #[cfg(unix)]

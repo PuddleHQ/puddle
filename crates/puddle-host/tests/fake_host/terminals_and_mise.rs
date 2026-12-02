@@ -217,7 +217,7 @@ async fn a_terminal_opened_for_one_of_two_running_workspaces_runs_in_that_worksp
         .filter(|c| c.op == Op::ServeSsh)
         .filter_map(|c| c.target)
         .collect();
-    assert!(served.is_superset(&[alpha, bravo].into()), "{served:?}");
+    assert_eq!(served, [alpha, bravo].into(), "{served:?}");
     host.shutdown().await;
 }
 

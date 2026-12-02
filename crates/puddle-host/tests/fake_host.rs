@@ -2,6 +2,23 @@
 //! The whole host on fakes: the sandbox runtime is `FakeRuntime` with a scripted guest, the
 //! machine is a fake that records what it was asked, and everything else (store, proxies, the
 //! workspace service, the API, the UI route, the event stream) is the real code.
+//!
+//! What a green run does not prove, because the fake makes it true (each needs the VM tier or a
+//! test of its own):
+//! - No guest script runs: a command is matched by the identity of its script constant and
+//!   answered with canned text, so a script that is broken or whose output drifts from its parser
+//!   passes.
+//! - The boot plan is read back by a second decoder in this file, never executed by a shell.
+//! - No TLS connection is terminated and no credential is injected; `decrypts` and `stand_ins`
+//!   read the host's registry.
+//! - A sandbox is `Running` the moment `create` or `start` returns; `Starting`, `Draining` and
+//!   `Paused` exist only where a test sets them.
+//! - Dropping the owning handle stops the fake VM, a killed process does not; a kill is a panic
+//!   in one host task and a restart is a second `Host` in the same process, so a static survives
+//!   it unseen.
+//! - Image pulls are instant, trim reports 4,096 bytes, and the terminal's `whoami` and
+//!   `hostname` are the fake shell's.
+//! - `Rig::start_with` writes `settings/global.json` with mise off before every start.
 #![expect(
     clippy::assert_is_empty,
     clippy::indexing_slicing,
@@ -260,6 +277,9 @@ impl RuntimeFactory for FakeFactory {
 #[derive(Default)]
 struct Guest {
     commands: Mutex<Vec<String>>,
+    /// Everything every command the guest was shown carried, handled or not: program, arguments,
+    /// environment and standard input, as text. What `guest_has` searches.
+    exec_material: Mutex<Vec<String>>,
     /// Who each command ran as, `<kind> <user>` (`-` when it named none), in order.
     users: Mutex<Vec<String>>,
     /// The boot plan (stdin) of every run of the boot hook, with the sandbox it ran in.
@@ -402,6 +422,7 @@ impl Guest {
     }
 
     fn answer(&self, ctx: &mut ExecContext<'_>, r: &ExecRequest) -> Option<ExecOutput> {
+        self.keep_material(r);
         let second = r.args.get(1).map(String::as_str);
         if let Some(answer) = self
             .answer_volume_question(r)
@@ -794,7 +815,7 @@ impl Guest {
     }
 
     /// Holds the next command of one of `kinds` (see [`Guest::answer`]) until the test kills the
-    /// host there (or 20 s pass, and it goes on).
+    /// host there or lets it go (or 20 s pass, and the held command panics).
     fn hold_next(&self, kinds: &'static [&'static str]) -> Held {
         let (reached_tx, reached) = std::sync::mpsc::channel();
         let (died, died_rx) = std::sync::mpsc::channel();
@@ -827,6 +848,11 @@ impl Guest {
         // flake-ok: a fake guest command that blocks until the test gives its word, not a test
         // waiting for a condition; the 20 s cap is below nextest's kill.
         let died = tokio::task::block_in_place(|| held.died.recv_timeout(Duration::from_secs(20)));
+        assert_ne!(
+            died,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a held command was neither released nor killed within 20 s"
+        );
         if died.is_ok() {
             // Unwinds this host task only; the test's own task goes on.
             std::panic::resume_unwind(Box::new("the host process died at this guest command"));
@@ -854,6 +880,15 @@ impl Guest {
     fn boot_ok(&self) -> ExecOutput {
         let said = std::mem::take(&mut *self.boot_says.lock().unwrap());
         ExecOutput::new(0, format!("{said}puddle-boot: ready\n"), "")
+    }
+
+    fn keep_material(&self, r: &ExecRequest) {
+        let mut text = format!("{} {}", r.program, r.args.join(" "));
+        for (k, v) in r.env.iter() {
+            write!(text, " {k}={v}").unwrap();
+        }
+        write!(text, " {}", String::from_utf8_lossy(&r.stdin)).unwrap();
+        self.exec_material.lock().unwrap().push(text);
     }
 
     /// Notes that `r` ran in `ctx`'s sandbox as a command of `kind`, and as whom.
@@ -1392,7 +1427,11 @@ async fn create_as(api: &Api, events: &mut support::Events, name: &str, id: &str
     let reply = api.post("/api/workspaces", &new_workspace(name)).await;
     assert_eq!(reply.status, 202, "{}", reply.body);
     assert_eq!(reply.json()["id"], id, "{}", reply.body);
-    events.until(ended(id), Duration::from_secs(20)).await;
+    let end = events.until(ended(id), Duration::from_secs(20)).await;
+    assert_eq!(
+        end["step"], "done",
+        "the create of {id} did not finish: {end}"
+    );
 }
 
 /// Turns the file at `path` into a non-empty folder: replacing it then fails on every OS.
@@ -1436,14 +1475,19 @@ async fn checkouts_of(api: &Api, name: &str) -> serde_json::Value {
     reply.json()
 }
 
-/// Holds the calling guest command until the test sends or 20 seconds pass, without keeping the
+/// Holds the calling guest command until the test sends or lets go, and panics after 20 seconds, without keeping the
 /// runtime's thread from running the rest of the test.
 // flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
 // condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
 // here instead of hanging.
 fn wait_for(hold: &std::sync::mpsc::Receiver<()>) {
     tokio::task::block_in_place(|| {
-        let _ = hold.recv_timeout(Duration::from_secs(20));
+        let word = hold.recv_timeout(Duration::from_secs(20));
+        assert_ne!(
+            word,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a held command was not released within 20 s"
+        );
     });
 }
 
@@ -1594,11 +1638,14 @@ async fn browser_origin(rig: &Rig, api: &Api, workspace: &str) -> String {
 
 /// Stops `workspace` and waits for it to end.
 async fn stop_and_wait(api: &Api, events: &mut support::Events, workspace: &'static str) {
-    api.post(&format!("/api/workspaces/{workspace}/stop"), "")
+    let reply = api
+        .post(&format!("/api/workspaces/{workspace}/stop"), "")
         .await;
-    events
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
         .until(ended(workspace), Duration::from_secs(20))
         .await;
+    assert_eq!(end["step"], "done", "the stop of {workspace} failed: {end}");
 }
 
 /// Deletes the stopped, clean `workspace` and waits for it to end.
@@ -1937,7 +1984,7 @@ fn stand_in_of(host: &Host<FakeRuntime>, workspace: &str, var: &str) -> String {
 }
 
 /// Whether `needle` is anywhere in what the guest was sent or made with: every boot plan, every
-/// sandbox environment and every command.
+/// sandbox environment and every command with its arguments, environment and standard input.
 fn guest_has(rig: &Rig, needle: &str) -> bool {
     let plans = rig.guest.plans.lock().unwrap();
     let in_plans = plans
@@ -1948,7 +1995,14 @@ fn guest_has(rig: &Rig, needle: &str) -> bool {
             .any(|(k, v)| k.contains(needle) || v.contains(needle))
     });
     let in_commands = rig.guest.commands().iter().any(|c| c.contains(needle));
-    in_plans || in_envs || in_commands
+    let in_exec_material = rig
+        .guest
+        .exec_material
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|text| text.contains(needle));
+    in_plans || in_envs || in_commands || in_exec_material
 }
 
 // ---- follow-up failures reach the user, not only the host's log -------------------------------
@@ -2113,10 +2167,12 @@ async fn wait_for_problem(host: &Host<FakeRuntime>, key: &str) -> puddle_types::
 
 #[cfg(feature = "mise")]
 async fn restart(api: &Api, events: &mut support::Events, id: &'static str) {
-    api.post(&format!("/api/workspaces/{id}/stop"), "").await;
-    events.until(ended(id), Duration::from_secs(20)).await;
-    api.post(&format!("/api/workspaces/{id}/start"), "").await;
-    events.until(ended(id), Duration::from_secs(20)).await;
+    for verb in ["stop", "start"] {
+        let reply = api.post(&format!("/api/workspaces/{id}/{verb}"), "").await;
+        assert_eq!(reply.status, 202, "{verb} {id}: {}", reply.body);
+        let end = events.until(ended(id), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "the {verb} of {id} failed: {end}");
+    }
 }
 
 // ---- mise after a start -----------------------------------------------------------------------

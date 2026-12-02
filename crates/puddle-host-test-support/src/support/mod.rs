@@ -567,6 +567,9 @@ pub fn hermetic_options() -> HostOptions {
     }));
     options.front_resolver = Some(Arc::new(puddle_api::NoNames));
     options.az_search_path = Some(std::ffi::OsString::new());
+    // Never the machine's own credential store or a vault key under the real config folder; a test
+    // that wants another store sets `secret_store` itself.
+    options.secret_store = Some(Arc::new(puddle_secrets::MemoryStore::new()));
     options
 }
 

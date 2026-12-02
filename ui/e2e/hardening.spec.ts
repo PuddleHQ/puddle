@@ -9,34 +9,11 @@ import { type Backend, expect, test } from "./fixture";
 import {
   expectNoAxeViolations,
   lengthenUserStrings,
+  routesFor,
   staysEmpty,
 } from "./support";
 
-const ROUTES = [
-  "/workspaces",
-  "/workspaces/web-shop",
-  "/workspaces/web-shop/settings",
-  "/workspaces/web-shop/network",
-  "/workspaces/web-shop/settings/ports",
-  "/workspaces/web-shop/git",
-  "/workspaces/web-shop/settings/environment",
-  "/workspaces/web-shop/settings/shell-init",
-  "/inbox",
-  "/rules",
-  "/activity",
-  "/identities",
-  "/identities/1",
-  "/settings",
-  "/settings/network-health",
-  "/settings/app-errors",
-  "/welcome",
-  "/welcome/check",
-  "/welcome/certificates",
-  "/welcome/connect",
-  "/welcome/interception",
-  "/welcome/look",
-  "/welcome/done",
-] as const;
+const ROUTES = routesFor("hardening");
 
 async function open(
   page: Page,

@@ -10,6 +10,9 @@ import {
 import { readFileSync } from "node:fs";
 import { slowdown, throttleCpu } from "./cpu-throttle.ts";
 import { guardPrototype } from "./prototype-guard.ts";
+import { pageAt } from "./routes.ts";
+
+export { PAGES, routesFor, type Gate } from "./routes.ts";
 
 function connection(): { url: string; token: string } {
   const file = process.env["PUDDLE_E2E_CONNECTION"];
@@ -324,6 +327,18 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
       return rest.fulfill({ response, json: lengthened(body) });
     })().catch(() => undefined);
   });
+}
+
+/**
+ * Waits until the page at `path` shows its data: no "Loading" text left in `#main`, and the
+ * content its entry in `PAGES` names. `h1` shows before either, so a gate that reads boxes after
+ * the heading alone reads the loading text of a page that fetches.
+ */
+export async function contentShown(page: Page, path: string): Promise<void> {
+  const main = page.locator("#main");
+  await expect(main.getByText(/^Loading/)).toHaveCount(0);
+  const content = pageAt(path).content?.(main);
+  if (content) await expect(content.first()).toBeVisible();
 }
 
 const EMPTY_READS = 5;

@@ -418,6 +418,9 @@ where
             self.config.max_stream_window_size,
         );
         stream.set_budget(Arc::clone(&self.send_budget));
+        if state == StreamState::SynReceived && self.config.hold_inbound_recv_window {
+            stream.hold_recv_window();
+        }
         if let Err(err) = stream.send_window_update() {
             debug!("[{:?}] stream.send_window_update error={:?}", self.ty, err);
         }

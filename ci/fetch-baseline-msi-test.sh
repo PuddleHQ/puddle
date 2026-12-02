@@ -126,7 +126,7 @@ run "a run id that is not one" FAKE_TAG= BASELINE_RUN='12; x'
 
 # A named release is taken, not the newest.
 : >"$tmp/log"
-env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_SHA=thiscommit FAKE_LOG="$tmp/log" \
+env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_SHA=thiscommit GITHUB_RUN_ID=61 FAKE_LOG="$tmp/log" \
     FAKE_TAG=v0.3.0 FAKE_RELEASE_MSI=Puddle_0.1.0_x64_en-US.msi "$script" "$tmp/named" v0.1.0 >/dev/null 2>&1 ||
     bad "a named release: exit $?"
 grep -q "^release download v0.1.0 " "$tmp/log" || bad "a named release: did not download v0.1.0: $(cat "$tmp/log")"

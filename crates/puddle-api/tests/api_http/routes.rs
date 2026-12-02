@@ -189,7 +189,7 @@ async fn deny_with_wider_choices_covers_the_suffix_everywhere() {
     let outcome = reply.json();
     assert_eq!(outcome["rule"]["effect"], "deny");
     assert_eq!(outcome["rule"]["scope"], json!({"type": "global"}));
-    assert_eq!(outcome["rule"]["pattern"], ".tracker.example");
+    assert_eq!(outcome["rule"]["pattern"], "*.tracker.example");
     assert_eq!(outcome["rule"]["pattern_kind"], "suffix");
     assert_eq!(outcome["rule"]["expires_at"], START_MS + 3_600_000);
     assert_eq!(outcome["also_closed"], json!([b]));
@@ -399,7 +399,7 @@ async fn a_rule_is_edited_in_place_and_closes_the_requests_it_now_decides() {
     assert_eq!(edited.status, 200, "{}", edited.body);
     let rule = edited.json();
     assert_eq!(rule["id"], id);
-    assert_eq!(rule["pattern"], ".example.org");
+    assert_eq!(rule["pattern"], "*.example.org");
     assert_eq!(rule["pattern_kind"], "suffix");
     assert_eq!(rule["effect"], "deny");
     assert_eq!(rule["expires_at"], START_MS + 60_000);
@@ -562,7 +562,7 @@ async fn rules_are_created_listed_changed_and_deleted() {
         .send(
             "POST",
             "/api/rules",
-            Some(&json!({"scope": {"type": "workspace", "workspace": "box"}, "pattern": ".npmjs.org", "effect": "allow"})),
+            Some(&json!({"scope": {"type": "workspace", "workspace": "box"}, "pattern": "*.npmjs.org", "effect": "allow"})),
         )
         .await;
     assert_eq!(reply.status, 201, "{}", reply.body);
@@ -659,7 +659,7 @@ async fn rule_input_is_normalised_not_refused() {
         .await;
     assert_eq!(reply.status, 201, "{}", reply.body);
     let rule = reply.json();
-    assert_eq!(rule["pattern"], ".xn--bcher-kva.example.org");
+    assert_eq!(rule["pattern"], "*.xn--bcher-kva.example.org");
     assert_eq!(rule["pattern_kind"], "suffix");
     for (pattern, field) in [
         ("https://example.com/", "pattern: "),
@@ -698,7 +698,7 @@ async fn rule_input_is_normalised_not_refused() {
         )
         .await;
     assert_eq!(approved.status, 200, "{}", approved.body);
-    assert_eq!(approved.json()["rule"]["pattern"], ".github.com");
+    assert_eq!(approved.json()["rule"]["pattern"], "*.github.com");
     let bad = api
         .send(
             "POST",

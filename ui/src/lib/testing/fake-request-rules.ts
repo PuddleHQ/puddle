@@ -2,6 +2,7 @@
 // A stand-in for the API's request-rules endpoints, for unit and component tests, in the shape
 // openapi-fetch returns them. Not shipped (tests import it).
 import type { RequestRule } from "#lib/rules/request-rules.ts";
+import { copy } from "./copy.ts";
 
 export function requestRule(
   id: number,
@@ -34,7 +35,7 @@ export class FakeRequestRules {
 
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
     this.refuse = null;
     return {

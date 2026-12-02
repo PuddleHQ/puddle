@@ -13,6 +13,9 @@
 //!
 //! `puddle serve` is the dormant `serve` cargo feature: the vm-linux archive is built with
 //! `--features puddle/serve`, and without it this test fails and says so.
+//!
+//! Linux only: the kill is `SIGKILL` and the bar counts child processes with `/proc`; a Windows
+//! version needs its own kill and process listing.
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,

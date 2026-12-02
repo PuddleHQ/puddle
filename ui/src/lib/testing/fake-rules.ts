@@ -2,6 +2,7 @@
 // A stand-in for the API's rules endpoints, for unit and component tests, in the shape
 // openapi-fetch returns them. Not shipped (tests import it).
 import type { components } from "#lib/api/schema.d.ts";
+import { copy } from "./copy.ts";
 
 export type Rule = components["schemas"]["Rule"];
 
@@ -35,7 +36,7 @@ export class FakeRules {
 
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
     this.refuse = null;
     return {

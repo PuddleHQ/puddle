@@ -488,6 +488,7 @@ fn stop(child: &mut Child) {
 /// reset before it was taken) is logged and tried again: a server that stops for it leaves every
 /// client of the test waiting on a port nobody answers.
 async fn accepted(listener: &tokio::net::TcpListener) -> tokio::net::TcpStream {
+    // flake-ok: an accept loop that serves until aborted, not a wait for a condition
     loop {
         match listener.accept().await {
             Ok((stream, _)) => return stream,

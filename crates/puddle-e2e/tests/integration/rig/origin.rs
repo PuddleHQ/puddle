@@ -20,6 +20,7 @@ pub(crate) async fn echo_server() -> SocketAddr {
     let echo_addr = echo.local_addr().unwrap();
     tokio::spawn(async move {
         let mut connections = tokio::task::JoinSet::new();
+        // flake-ok: an accept loop that serves until aborted, not a wait for a condition
         loop {
             let Ok((mut conn, _)) = echo.accept().await else {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -85,6 +86,7 @@ impl HttpsOrigin {
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         tokio::spawn(async move {
             let mut connections = tokio::task::JoinSet::new();
+            // flake-ok: an accept loop that serves until aborted, not a wait for a condition
             loop {
                 let Ok((conn, _)) = listener.accept().await else {
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;

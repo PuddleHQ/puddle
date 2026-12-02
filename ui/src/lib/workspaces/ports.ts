@@ -82,7 +82,9 @@ export type PortPinsUnreadable = Extract<
 >;
 
 /** A `workspace_port_pins_unreadable` event with the fields it must have, or `null`. */
-export function asPortPinsUnreadable(event: unknown): PortPinsUnreadable | null {
+export function asPortPinsUnreadable(
+  event: unknown,
+): PortPinsUnreadable | null {
   if (typeof event !== "object" || event === null) return null;
   const e = event as Record<string, unknown>;
   return e["type"] === "workspace_port_pins_unreadable" &&

@@ -149,10 +149,11 @@ test.describe("with several users on", () => {
       .getByRole("dialog")
       .getByRole("button", { name: "Add user" })
       .click();
-    await expect(page.getByRole("alert")).toBeVisible();
-    await expect(
-      page.getByRole("dialog", { name: "Add a user" }),
-    ).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Add a user" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "That name is taken.",
+    );
   });
 
   test.describe("at 390 px wide", () => {

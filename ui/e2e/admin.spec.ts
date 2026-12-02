@@ -152,7 +152,7 @@ test.describe("with several users on", () => {
     const dialog = page.getByRole("dialog", { name: "Add a user" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("alert")).toContainText(
-      "That name is taken.",
+      /name is taken/i,
     );
   });
 

@@ -14753,7 +14753,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description forbidden origin */
+            /** @description a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace */
             403: {
                 headers: {
                     [name: string]: unknown;

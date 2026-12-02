@@ -476,7 +476,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.inner.ports.stopped(name).await;
         self.inner.flavours.stopped(name);
         // The CA belongs to one start: a stopped or failed sandbox decrypts nothing.
-        self.inner.injection.end(name);
+        self.inner.injection.end(name).await;
         self.inner.problems.clear(&problem_key("ssh", name));
         GitProblem::clear_all(&self.inner.problems, name);
         self.inner.problems.clear(&kubernetes_key(name));

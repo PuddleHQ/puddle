@@ -191,7 +191,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         if made_with.is_some_and(|env| env != spec_env) {
             if let Err(e) = inner.runtime.set_env(&name.sandbox_name(), &spec_env).await {
                 tracing::warn!(workspace = %name, error = %e, "the changed variables could not be applied to the stopped sandbox");
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 return Ok(false);
             }
             if let Some(live) = inner.live.lock().await.get_mut(name) {
@@ -209,7 +209,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 Ok(true)
             }
             Err(reason) => {
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 Err(reason)
             }
         }

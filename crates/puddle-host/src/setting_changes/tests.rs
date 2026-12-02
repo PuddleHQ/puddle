@@ -36,7 +36,7 @@ impl Fake {
 }
 
 impl Changes for Fake {
-    fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<WorkspaceGit> {
+    async fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<WorkspaceGit> {
         self.record(format!("decrypt {workspace}"));
         self.running
             .lock()
@@ -49,7 +49,7 @@ impl Changes for Fake {
         self.record(format!("rewrite {workspace}"));
     }
 
-    fn all_request_rules_changed(&self) {
+    async fn all_request_rules_changed(&self) {
         self.record("all request rules".to_owned());
     }
 

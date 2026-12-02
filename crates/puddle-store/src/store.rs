@@ -302,6 +302,41 @@ impl Store {
     pub(crate) fn run_sql_for_testing(&self, sql: &str) -> Result<(), rusqlite::Error> {
         lock(&self.conn).execute_batch(sql)
     }
+
+    /// Holds the connection from another thread until the returned hold is dropped, as a backup
+    /// or a long write does, for [`crate::testing::hold_connection`].
+    pub(crate) fn hold_for_testing(self: &Arc<Self>) -> ConnectionHold {
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let conn = Arc::clone(&self.conn);
+        let thread = std::thread::spawn(move || {
+            let _held = lock(&conn);
+            let _ = locked_tx.send(());
+            let _ = released.recv();
+        });
+        let _ = locked_rx.recv();
+        ConnectionHold {
+            release: Some(release),
+            thread: Some(thread),
+        }
+    }
+}
+
+/// The store's connection, held by another thread; released on drop.
+#[cfg(feature = "testing")]
+pub struct ConnectionHold {
+    release: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(feature = "testing")]
+impl Drop for ConnectionHold {
+    fn drop(&mut self) {
+        drop(self.release.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// A finished second's excess of `connection` records that [`Store::flush_limits`] took out of

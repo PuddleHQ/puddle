@@ -96,17 +96,17 @@ impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
 }
 
 impl<R: Runtime + Clone> crate::setting_changes::Changes for HostWorkspaces<R> {
-    fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<puddle_store::WorkspaceGit> {
-        Self::decrypt_changed(self, workspace)
+    async fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<puddle_store::WorkspaceGit> {
+        Self::decrypt_changed(self, workspace).await
     }
 
     async fn rewrite_authors(&self, workspace: WorkspaceId) {
         Self::rewrite_authors(self, &workspace).await;
     }
 
-    fn all_request_rules_changed(&self) {
+    async fn all_request_rules_changed(&self) {
         for name in self.inner.injection.running_workspaces() {
-            Self::decrypt_changed(self, &name);
+            Self::decrypt_changed(self, &name).await;
         }
     }
 

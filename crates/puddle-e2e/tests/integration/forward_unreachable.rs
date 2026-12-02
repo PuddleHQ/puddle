@@ -34,7 +34,7 @@ use puddle_types::{LocalCategory, NullSink, WorkspaceId};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::rig::connection_records;
+use puddle_e2e::l2::wait_for_records;
 
 const NOW: u64 = 1_800_000_000_000;
 
@@ -190,7 +190,7 @@ async fn a_guest_cannot_dial_a_forward_of_its_own_workspace_even_with_every_loca
     // Each refusal is audited as blocked by `puddle_endpoint`. Waiting for all four records first
     // means the proxy has finished deciding every refused connection before the marker is sent, so
     // the marker cannot overtake a dial that follows a late 403.
-    let records = connection_records(&rig.store, 4).await;
+    let records = wait_for_records(&rig.store, 4).await;
     assert_eq!(records.len(), 4, "{records:?}");
     for record in &records {
         assert_eq!(

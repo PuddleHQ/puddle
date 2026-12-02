@@ -331,7 +331,7 @@ async fn the_empty_service_says_it_is_unavailable() {
         local: None,
     }];
     let all = [
-        svc.list().await.map(|_| ()),
+        svc.list(UserId::OWNER).await.map(|_| ()),
         svc.get(&mine).await.map(|_| ()),
         svc.create(NewWorkspace::new(UserId::OWNER, name, repos), &NoGitSetup)
             .await

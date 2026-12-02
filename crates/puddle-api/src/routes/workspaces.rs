@@ -174,7 +174,7 @@ pub(crate) async fn list_workspaces(
     State(state): State<AppState>,
     principal: Principal,
 ) -> Result<Json<WorkspaceList>, ApiError> {
-    let workspaces = own(&state, principal, state.workspaces.list().await?).await?;
+    let workspaces = own(&state, principal).await?;
     Ok(Json(WorkspaceList {
         workspaces: views(&state, workspaces).await,
     }))
@@ -197,20 +197,15 @@ pub(crate) async fn default_image(
     })
 }
 
-/// The workspaces of `records` that are `principal`'s, each with its handle.
+/// The principal's workspaces, each with its handle.
 async fn own(
     state: &AppState,
     principal: Principal,
-    records: Vec<WorkspaceRecord>,
 ) -> Result<Vec<(OwnedWorkspace, WorkspaceRecord)>, ApiError> {
-    let owners = authz::owners(state).await?;
+    let records = state.workspaces.list(principal.user).await?;
     Ok(records
         .into_iter()
-        .filter_map(|r| {
-            OwnedWorkspace::resolve(&owners, principal.user, &r.id)
-                .ok()
-                .map(|handle| (handle, r))
-        })
+        .filter_map(|r| OwnedWorkspace::of_record(principal.user, &r).map(|handle| (handle, r)))
         .collect())
 }
 
@@ -244,7 +239,7 @@ pub(crate) async fn lookup_workspace(
     if query.q.trim().is_empty() {
         return Err(ApiError::invalid("q must not be empty"));
     }
-    let records: Vec<_> = own(&state, principal, state.workspaces.list().await?)
+    let records: Vec<_> = own(&state, principal)
         .await?
         .into_iter()
         .map(|(_, record)| record)

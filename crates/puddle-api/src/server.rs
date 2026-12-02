@@ -217,6 +217,10 @@ pub struct Services {
     /// [`Services::new`] starts with the system's resolver; set another with
     /// [`Services::with_front_resolver`].
     pub front_resolver: Arc<dyn NameResolver>,
+    /// The install's reach across every user, for the server's own jobs that list every user's
+    /// workspaces (the admin screen, the system-managed plan, the restore preview). `None` until
+    /// [`Services::with_all_users`]; those jobs then answer 503.
+    pub all_users: Option<Arc<puddle_store::AllUsers>>,
 }
 
 impl Services {
@@ -252,7 +256,15 @@ impl Services {
             endpoints: PuddleEndpoints::new(),
             account_secrets: None,
             front_resolver: Arc::new(SystemResolver),
+            all_users: None,
         }
+    }
+
+    /// These services with the install's reach across every user.
+    #[must_use]
+    pub fn with_all_users(mut self, all: Arc<puddle_store::AllUsers>) -> Self {
+        self.all_users = Some(all);
+        self
     }
 
     /// These services resolving the front's names with `resolver`.
@@ -664,6 +676,7 @@ fn app_state(
         ui_errors: Arc::new(crate::ui_errors::UiErrors::default()),
         clock: services.clock,
         workspaces: services.workspaces,
+        all_users: services.all_users,
         network_health: services.network_health,
         credentials: services.credentials,
         secrets: services.secrets,
@@ -697,6 +710,7 @@ fn admin_for(
         services.store.clone(),
         sign_in.clone(),
         services.workspaces.clone(),
+        services.all_users.clone(),
         config.reap_every,
     )))
 }

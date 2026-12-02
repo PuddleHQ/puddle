@@ -204,7 +204,8 @@ pub(crate) async fn delete_safety_copy(
 /// Adds what only the API knows: which restored workspaces have a disk here, which secrets have no
 /// value here, and how many workspaces run.
 async fn enrich(state: &AppState, facts: RestoreFacts) -> Result<RestorePreview, ApiError> {
-    let listed = state.workspaces.list().await?;
+    let listed =
+        super::every_user_workspaces(state.workspaces.as_ref(), state.all_users.as_deref()).await?;
     let orphans: BTreeSet<WorkspaceId> = state
         .workspaces
         .orphan_volumes()

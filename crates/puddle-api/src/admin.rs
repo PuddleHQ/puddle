@@ -42,6 +42,7 @@ pub(crate) struct AdminService {
     store: Arc<Store>,
     sign_in: Arc<SignIn>,
     workspaces: Arc<dyn WorkspaceService>,
+    all_users: Option<Arc<puddle_store::AllUsers>>,
     reap: Notify,
     reap_every: Duration,
 }
@@ -86,19 +87,25 @@ impl AdminService {
         store: Arc<Store>,
         sign_in: Arc<SignIn>,
         workspaces: Arc<dyn WorkspaceService>,
+        all_users: Option<Arc<puddle_store::AllUsers>>,
         reap_every: Duration,
     ) -> Self {
         Self {
             store,
             sign_in,
             workspaces,
+            all_users,
             reap: Notify::new(),
             reap_every,
         }
     }
 
     async fn all_workspaces(&self) -> Result<Vec<WorkspaceRecord>, ApiError> {
-        Ok(self.workspaces.list().await?)
+        Ok(crate::routes::every_user_workspaces(
+            self.workspaces.as_ref(),
+            self.all_users.as_deref(),
+        )
+        .await?)
     }
 
     fn view(facts: &UserFacts, has_password: bool, mine: &[&WorkspaceRecord]) -> AdminUser {

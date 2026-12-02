@@ -39,7 +39,7 @@ fi
 missing=0
 # One awk process reads every file's first two lines itself (getline), so the script forks a handful
 # of times, not about eight per tracked file: thousands of forks failed with "Cannot fork" under
-# heavy memory reclaim when many workers ran at once (T-2969). The licence a file must carry is the
+# heavy memory reclaim when many workers ran at once. The licence a file must carry is the
 # longest crate dir that is a prefix of the path, else the root's.
 git ls-files -- '*.rs' '*.toml' '*.sh' '*.ps1' '*.yml' '*.yaml' '*.ts' '*.js' \
     '*.svelte' '*.html' '*.css' '.githooks/*' '.config/*' | awk -v crates="$crates" -v def="$root_licence" \
@@ -48,12 +48,12 @@ git ls-files -- '*.rs' '*.toml' '*.sh' '*.ps1' '*.yml' '*.yaml' '*.ts' '*.js' \
         n = split(crates, rows, "\n")
         for (i = 1; i <= n; i++) {
             split(rows[i], kv, "\t")
-            if (kv[1] != "." && kv[1] != "") { dir[++nd] = kv[1]; lic[nd] = kv[2] }
+            if (kv[1] != "." && kv[1] != "") { dir[++ncrate] = kv[1]; lic[ncrate] = kv[2] }
         }
     }
     function expected(f,   i, best, want) {
         best = 0; want = def
-        for (i = 1; i <= nd; i++)
+        for (i = 1; i <= ncrate; i++)
             if (index(f, dir[i] "/") == 1 && length(dir[i]) > best) { best = length(dir[i]); want = lic[i] }
         return want
     }

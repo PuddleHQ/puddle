@@ -111,7 +111,7 @@ export class FakeInbox {
       (global || o.request.workspace === found.request.workspace) &&
       (suffix === null
         ? o.request.host === found.request.host
-        : o.request.host.endsWith(suffix));
+        : o.request.host.endsWith(suffix.slice(1)));
     const closedRows = this.open.filter((o) => covers(o));
     const closed = closedRows
       .filter((o) => o.request.id !== id)

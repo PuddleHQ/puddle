@@ -117,7 +117,8 @@ test.describe("the app shell, served by the real API", () => {
     for (const { path } of sections) {
       test(`axe finds nothing on ${path} in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await openRoute(page, path);
+        // The shared server holds the default scenario: a page without its data shows its empty state.
+        await openRoute(page, path, { content: false });
         await expectNoAxeViolations(page, `${path} (${scheme})`);
       });
     }

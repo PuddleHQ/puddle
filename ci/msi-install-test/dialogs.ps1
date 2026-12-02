@@ -218,6 +218,13 @@ function Test-RefusalShown($Dialogs) {
     [bool](@($Dialogs) | Where-Object { (($_.Texts -join ' ') -replace '\s+', ' ').Contains($RefusalText) })
 }
 
+# The finish page prints the log's path in the short (8.3) form the Temp variable carries, C:\Users\RUNNER~1\...,
+# while Get-ChildItem returns the long one, C:\Users\runneradmin\...: the two name one file, so match on the
+# file's own name, which is unique (MSI + random + .LOG).
+function Find-NamedLogs($Logs, [string]$FinishText) {
+    @($Logs | Where-Object { $FinishText.IndexOf($_.Name, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+
 # The first install as a person makes it: the installer's dialogs, Next to Finish, under a minute.
 function Install-WithUi([string]$Package, [string]$LogName, [string]$Plant) {
     $slow = { param($d) if ($Plant -eq 'slow-install' -and (@($d.Buttons) | Where-Object { $_.Name -match '^&?Install$' })) { Start-Sleep -Seconds 65 } }
@@ -248,7 +255,7 @@ function Test-CustomSetupAndLog([string]$Package) {
     $logs = @(Get-ChildItem -LiteralPath $temp -Filter 'MSI*.LOG' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-5) } | Sort-Object LastWriteTime)
     Expect ($logs.Count -ge 1) "the run, started without /l, left no MSI*.LOG in $temp (the package's MsiLogging)"
     $finish = @($ui.Dialogs | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' }) | Select-Object -Last 1
-    $named = @($logs | Where-Object { ($finish.Texts -join ' ').Contains($_.FullName) })
+    $named = @(Find-NamedLogs $logs ($finish.Texts -join ' '))
     Expect ($named.Count -ge 1) "the finish page does not name the setup log; it reads: $($finish.Texts -join ' / '); logs found: $(($logs | ForEach-Object FullName) -join ', ')"
     Expect (@($finish.Buttons | Where-Object { $_.Name -match 'Open the &?log' }).Count -eq 1) "the finish page has no 'Open the log' button; its buttons: $(($finish.Buttons | ForEach-Object Name) -join ', ')"
     Copy-Item -LiteralPath $named[0].FullName -Destination (Join-Path $LogDir 'msi-custom-setup-package.log') -Force

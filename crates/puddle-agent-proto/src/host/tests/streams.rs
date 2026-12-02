@@ -120,6 +120,59 @@ async fn control_messages_over_the_rate_limit_are_dropped() {
 }
 
 #[tokio::test]
+async fn reopening_the_control_stream_does_not_refill_the_rate_limit() {
+    let mut h = start_with(HostConfig {
+        control_burst: 5,
+        control_per_second: 0,
+        ..HostConfig::default()
+    });
+    let mut got = 0;
+    for round in 0..3 {
+        let mut c = h.control_stream().await;
+        for pid in 0..10 {
+            send(
+                &mut c,
+                &AgentMessage::oom_kill(Some(round * 10 + pid), None),
+            )
+            .await;
+        }
+        c.shutdown().await.unwrap();
+        while let Ok(Some(_)) =
+            tokio::time::timeout(Duration::from_millis(300), h.events.recv()).await
+        {
+            got += 1;
+        }
+    }
+    assert_eq!(
+        got, 5,
+        "one burst per session, however often the stream reopens"
+    );
+    h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn bad_streams_log_one_line_per_interval() {
+    Logs::capture();
+    let mut h = start_with(HostConfig {
+        bad_stream_log_interval: Duration::from_secs(3600),
+        ..HostConfig::default()
+    });
+    for _ in 0..20 {
+        let mut s = h.control.open_stream().await.unwrap();
+        s.write_all(b"\0garbage\n").await.unwrap();
+        s.shutdown().await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    h.close().await.unwrap();
+    let text = Logs::text();
+    assert_eq!(
+        text.matches("unreadable preamble").count() + text.matches("stream closed").count(),
+        1,
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn drops_still_pending_when_the_control_stream_closes_are_logged() {
     Logs::capture();
     // No refill, so nothing gets through after the burst and no later message reports the count.

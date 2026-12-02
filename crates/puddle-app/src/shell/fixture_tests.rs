@@ -258,3 +258,17 @@ fn a_refused_link_reaches_the_pages_problem_list() {
     assert!(listed[0].title.contains("file:"), "{}", listed[0].title);
     assert!(stop(app.handle()).is_some());
 }
+
+#[test]
+fn the_phase_follows_the_start_and_the_quit_and_a_second_launch_in_either_is_harmless() {
+    let app = with_plugins(mock_builder().manage(Quit::default()))
+        .build(context())
+        .unwrap();
+    assert_eq!(app.state::<Quit>().phase(), Phase::Starting);
+    on_second_start(app.handle(), &["puddle-app".to_owned()]);
+    start(app.handle(), &fixture_options(), Source::Fixture).unwrap();
+    assert_eq!(app.state::<Quit>().phase(), Phase::Running);
+    assert!(stop(app.handle()).is_some());
+    assert_eq!(app.state::<Quit>().phase(), Phase::Quitting);
+    on_second_start(app.handle(), &["puddle-app".to_owned()]);
+}

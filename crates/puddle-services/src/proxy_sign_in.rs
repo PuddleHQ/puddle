@@ -78,10 +78,17 @@ fn unavailable() -> ProxySignInError {
 #[cfg(any(test, feature = "testing"))]
 /// An in-memory service for tests and the UI fixture. It applies the same value rules as the
 /// host and keeps the password, which a test reads back through [`FakeProxySignIns::password`].
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FakeProxySignIns {
     state: Mutex<BTreeMap<ProxyAddr, (String, String)>>,
     failing: Mutex<bool>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl std::fmt::Debug for FakeProxySignIns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeProxySignIns").finish_non_exhaustive()
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]

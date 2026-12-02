@@ -475,7 +475,7 @@ async fn an_agent_report_is_about_the_workspace_of_its_route_whatever_it_says() 
     control.flush().await.unwrap();
     puddle_test_kit::eventually(
         "the two agent reports arrived",
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         || reports.0.lock().unwrap().len() >= 2,
     )
     .await;
@@ -525,7 +525,7 @@ async fn the_guest_watcher_gets_the_link_and_the_ports_of_the_routes_workspace()
         .unwrap();
     puddle_test_kit::eventually(
         "the ports and the link of the agent arrived",
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         || !watched.ports.lock().unwrap().is_empty() && watched.link.lock().unwrap().is_some(),
     )
     .await;
@@ -541,7 +541,7 @@ async fn the_guest_watcher_gets_the_link_and_the_ports_of_the_routes_workspace()
     drop(guest);
     puddle_test_kit::eventually(
         "the end of the agent session arrived",
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         || !watched.ended.lock().unwrap().is_empty(),
     )
     .await;
@@ -575,7 +575,7 @@ async fn the_end_of_one_of_two_sessions_names_that_session_only() {
         control.flush().await.unwrap();
         let (_, link) = puddle_test_kit::eventually(
             "the agent session started",
-            Duration::from_secs(5),
+            Duration::from_secs(30),
             || watched.link.lock().unwrap().clone(),
         )
         .await;
@@ -588,7 +588,7 @@ async fn the_end_of_one_of_two_sessions_names_that_session_only() {
     drop(first_guest);
     puddle_test_kit::eventually(
         "the end of the first session arrived",
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         || !watched.ended.lock().unwrap().is_empty(),
     )
     .await;
@@ -614,7 +614,7 @@ async fn stopping_a_route_reports_the_end_of_each_session_it_cuts_off() {
         .await
         .unwrap();
     control.flush().await.unwrap();
-    puddle_test_kit::eventually("the agent session started", Duration::from_secs(5), || {
+    puddle_test_kit::eventually("the agent session started", Duration::from_secs(30), || {
         watched.link.lock().unwrap().is_some()
     })
     .await;

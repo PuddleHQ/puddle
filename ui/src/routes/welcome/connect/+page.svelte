@@ -32,8 +32,14 @@
 
   onMount(() => void store.load(store.view !== null));
 
+  // Only the first read sets the radio; later changes of the view come from this page's own saves.
+  let choiceRead = false;
   $effect(() => {
-    if (store.view) choice = serverOf(store.view);
+    const view = store.view;
+    if (view && !choiceRead) {
+      choiceRead = true;
+      choice = serverOf(view);
+    }
   });
 
   /** Saves one change at once, as Settings does: no draft to lose by going Back. */
@@ -70,6 +76,7 @@
     popupBusy = false;
     if (result.ok) {
       popupOpen = false;
+      choice = "microsoft";
       saved = "Microsoft's server chosen.";
     } else {
       popupError = result.message;

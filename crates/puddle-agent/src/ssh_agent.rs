@@ -6,6 +6,7 @@
 //! The socket belongs to the session user, mode 0600. The user may not exist yet when the agent
 //! starts (the boot hook makes it), so the owner is set as soon as the account can be read.
 
+use std::future::Future;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -21,6 +22,9 @@ use crate::upstream::Upstream;
 
 /// How often the session user is looked for.
 const OWNER_POLL: Duration = Duration::from_millis(250);
+
+/// How long the accept loop waits after a failed accept.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 /// Binds the socket: an old one (from an earlier agent) is replaced, its folder made, its mode
 /// 0600.
@@ -80,16 +84,26 @@ pub async fn serve(config: SshAgentConfig, upstream: Arc<Upstream>) {
     accept(listener, upstream).await;
 }
 
-/// Carries each client of `listener` to the host until the listener fails.
+/// Carries each client of `listener` to the host, for as long as the process runs. A failed accept
+/// (a descriptor shortage, say) is logged and followed by a pause, never the end of the service.
 pub async fn accept(listener: UnixListener, upstream: Arc<Upstream>) {
+    accept_with(|| listener.accept(), ACCEPT_PAUSE, upstream).await;
+}
+
+/// [`accept`] over any source of clients: a separate step so a test can hand it one that fails.
+async fn accept_with<F, Fut, A>(mut next: F, pause: Duration, upstream: Arc<Upstream>)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = io::Result<(UnixStream, A)>>,
+{
     loop {
-        match listener.accept().await {
+        match next().await {
             Ok((client, _)) => {
                 tokio::spawn(relay(client, Arc::clone(&upstream)));
             }
             Err(e) => {
-                tracing::warn!(error = %e, "the ssh agent socket stopped accepting");
-                return;
+                tracing::warn!(error = %e, "the ssh agent socket failed to accept; trying again");
+                tokio::time::sleep(pause).await;
             }
         }
     }

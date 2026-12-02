@@ -2,11 +2,11 @@
 //! The API's wire types: every request and response body, as published in the `OpenAPI` spec
 //! (ADR 0002 conventions, ADR 0004 additions).
 //!
-//! - `snake_case` fields; unit enums as `snake_case` strings; tagged enums use `type` (or
-//!   `state` for consents), never untagged.
+//! - `snake_case` fields; unit enums as `snake_case` strings; tagged enums use a tag field
+//!   (`type`, `kind`, `state` for consents or `in` for environment sources), never untagged.
 //! - Responses always carry every field; a missing value is `null`, never an absent key.
 //! - Requests (`*Request`) refuse unknown fields; optional request fields may be left out.
-//! - Timestamps are epoch milliseconds; row ids are integers; names are strings.
+//! - Timestamps are epoch milliseconds, in fields named `*_ms` (`created_at_ms`, `at_ms`); row ids are integers; names are strings.
 //! - No `#[serde(flatten)]`: storage documents (which keep unknown fields that way) are mapped
 //!   to these types field by field.
 //!

@@ -184,7 +184,3 @@ export function bodyFrom(
  */
 export const miseManaged = (view: GlobalView): boolean =>
   view.mise_available && (view.tools.mise ?? true);
-
-/** What a toggle shows: the stored value, else Puddle's default (off). */
-export const toggleOn = (value: boolean | null | undefined): boolean =>
-  value === true;

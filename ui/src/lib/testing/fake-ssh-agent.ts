@@ -97,7 +97,7 @@ export class FakeSshAgent {
     this.nextStatus = null;
     if (status !== null) return this.reply(status);
     const id = String(init.params?.path?.["id"]);
-    const host = String(init.params?.path?.["host"]);
+    const host = String(init.params?.path?.["host"]).toLowerCase();
     const known = (this.hosts[id] ?? []).some((h) => h.host === host);
     this.hosts[id] = (this.hosts[id] ?? []).filter((h) => h.host !== host);
     return known ? this.reply(204) : this.reply(404);

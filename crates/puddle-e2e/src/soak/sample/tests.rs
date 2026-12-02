@@ -376,25 +376,19 @@ async fn a_reading_that_fails_leaves_a_gap_never_a_zero() {
 }
 
 #[tokio::test]
-async fn a_reader_that_cannot_connect_keeps_trying_and_counts_each_try() {
+async fn a_reader_that_cannot_connect_counts_no_reconnect_and_no_sign_of_life() {
     let dead = Target {
         addr: "127.0.0.1:1".to_owned(),
         token: None,
     };
     let state = SseState::new();
     let task = tokio::spawn(read_events(dead, state.clone()));
-    // A refused connect to a closed port fails at once on Linux but takes about 2 s on Windows
-    // (the stack retries the SYN), so wait for the first counted try instead of a fixed time.
-    eventually("one counted try", Duration::from_secs(20), || {
-        let seen = state.read();
-        if seen.1 >= 1 {
-            Ok(())
-        } else {
-            Err(format!("{seen:?}"))
-        }
-    })
-    .await;
+    // the reader records nothing a test could wait on: 2.6 s is two tries at its 1 s pause
+    tokio::time::sleep(Duration::from_millis(2600)).await;
     task.abort();
+    let (age, reconnects) = state.read();
+    assert_eq!(reconnects, 0);
+    assert!(age >= 2.5, "{age}");
 }
 
 /// A restart of `puddle serve` moves the API (a new token, maybe a new port): after `retarget`
@@ -574,4 +568,20 @@ async fn the_recovery_time_is_the_time_the_app_takes_to_answer_and_none_past_the
     )
     .await;
     assert_eq!(never, None);
+}
+
+#[tokio::test]
+async fn an_error_reply_is_no_sign_of_life_and_no_reconnect() {
+    let (addr, connections) = scripted(
+        "HTTP/1.0 503 Service Unavailable\r\n\r\n{\"error\":\"down\"}\n",
+        Duration::ZERO,
+    )
+    .await;
+    let state = SseState::new();
+    let task = tokio::spawn(read_events(target(addr), state.clone()));
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    task.abort();
+    assert!(connections.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+    assert_eq!(state.read().1, 0);
+    assert!(state.read().0 >= 2.5, "{:?}", state.read());
 }

@@ -588,7 +588,7 @@ impl Store {
                 attempts: stored_ts("pending", id, attempts)?,
                 last_seen: stored_ts("pending", id, last_seen)?,
             });
-            return Ok(PendingOutcome::Repeat(PendingId(id)));
+            return Ok(PendingOutcome::Repeat(PendingId::from_stored(id)));
         }
         let open: i64 = tx.query_row(
             "SELECT count(*) FROM pending WHERE workspace_id = ?1 AND state = 'requested'",
@@ -615,7 +615,7 @@ impl Store {
                 program
             ],
         )?;
-        let id = PendingId(tx.last_insert_rowid());
+        let id = PendingId::from_stored(tx.last_insert_rowid());
         let row = load_pending(tx, id)?;
         append(
             tx,
@@ -626,7 +626,7 @@ impl Store {
         )?;
         fx.push(Event::PendingOpened {
             request: PendingSummary {
-                id: id.0,
+                id: id.get(),
                 workspace: row.workspace.clone(),
                 host: row.host.to_string(),
                 registrable_domain: registrable_domain(&row.host),
@@ -784,7 +784,7 @@ impl Store {
                 "SELECT o.user_id FROM pending p
                    JOIN workspace_owners o ON o.workspace_id = p.workspace_id
                   WHERE p.id = ?1",
-                [id.0],
+                [id.get()],
                 |r| r.get(0),
             )
             .optional()?;

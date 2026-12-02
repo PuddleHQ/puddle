@@ -289,7 +289,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .open_pending_every_user(&self.inner.all_users, Some(name))
             .unwrap_or_default()
             .into_iter()
-            .map(|row| (row.id.0, row.attempts))
+            .map(|row| (row.id.get(), row.attempts))
             .collect()
     }
 
@@ -301,8 +301,12 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .open_pending_every_user(&self.inner.all_users, Some(name))
             .unwrap_or_default()
             .into_iter()
-            .filter(|row| before.get(&row.id.0).is_none_or(|was| row.attempts > *was))
-            .map(|row| (row.id.0, row.host.to_string()))
+            .filter(|row| {
+                before
+                    .get(&row.id.get())
+                    .is_none_or(|was| row.attempts > *was)
+            })
+            .map(|row| (row.id.get(), row.host.to_string()))
             .collect()
     }
 

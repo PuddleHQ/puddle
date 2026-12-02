@@ -1002,7 +1002,10 @@ fn a_user_cannot_decide_or_read_the_pending_row_of_another_users_workspace() {
         unreachable!()
     };
     assert_eq!(store.pending_owner(id).unwrap(), Some(ann));
-    assert_eq!(store.pending_owner(PendingId(999)).unwrap(), None);
+    assert_eq!(
+        store.pending_owner(PendingId::from_stored(999)).unwrap(),
+        None
+    );
 
     let owner = store.as_user(UserId::OWNER);
     assert!(matches!(
@@ -1014,7 +1017,7 @@ fn a_user_cannot_decide_or_read_the_pending_row_of_another_users_workspace() {
         Err(StoreError::UnknownPending(got)) if got == id
     ));
     assert!(matches!(
-        owner.pending(PendingId(999)),
+        owner.pending(PendingId::from_stored(999)),
         Err(StoreError::UnknownPending(_))
     ));
     // A row whose workspace lost its user is nobody's: no user reads or decides it.

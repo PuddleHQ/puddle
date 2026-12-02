@@ -36,6 +36,9 @@ struct Plan {
     /// Every this-many chunks (0: never) is held for `stall` more, a retransmission timeout.
     loss_every: u64,
     stall: Duration,
+    /// Bytes a second each connection carries per direction (0: as fast as the machine does), so a
+    /// transfer of a megabyte takes the seconds a thin link takes and never goes quiet in between.
+    rate: u64,
 }
 
 #[derive(Default)]
@@ -231,6 +234,14 @@ impl LinkShim {
         plan.stall = retransmit;
     }
 
+    /// A thin link: every connection carries at most `bytes_per_second` in each direction.
+    pub(crate) fn rate(&self, bytes_per_second: u64) {
+        self.plan
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .rate = bytes_per_second;
+    }
+
     pub(crate) fn carried(&self) -> Carried {
         Carried {
             connections: self.counters.connections.load(Ordering::SeqCst),
@@ -241,13 +252,20 @@ impl LinkShim {
 }
 
 /// What happens before a chunk of `plan`'s link moves on.
-async fn hold(plan: &Mutex<Plan>, counters: &Counters) {
-    let (delay, every, stall) = {
+async fn hold(plan: &Mutex<Plan>, counters: &Counters, bytes: usize) {
+    let (delay, every, stall, rate) = {
         let plan = plan.lock().unwrap_or_else(PoisonError::into_inner);
-        (plan.delay, plan.loss_every, plan.stall)
+        (plan.delay, plan.loss_every, plan.stall, plan.rate)
     };
     let n = counters.chunks.fetch_add(1, Ordering::SeqCst) + 1;
     let mut wait = delay;
+    if let Some(micros) = u64::try_from(bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(1_000_000)
+        .checked_div(rate)
+    {
+        wait += Duration::from_micros(micros);
+    }
     if every > 0 && n.is_multiple_of(every) {
         counters.stalled.fetch_add(1, Ordering::SeqCst);
         wait += stall;
@@ -282,7 +300,7 @@ async fn carry(
                     let _ = client.shutdown().await;
                     return;
                 }
-                hold(&plan, &counters).await;
+                hold(&plan, &counters, n).await;
                 if server.write_all(up.get(..n).unwrap_or_default()).await.is_err() {
                     return;
                 }
@@ -295,7 +313,7 @@ async fn carry(
                     }
                     Ok(n) => n,
                 };
-                hold(&plan, &counters).await;
+                hold(&plan, &counters, n).await;
                 let (pause, reset) = {
                     let mut plan = plan.lock().unwrap_or_else(PoisonError::into_inner);
                     let reached = |after: u64| sent + n as u64 >= after;

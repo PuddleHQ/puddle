@@ -42,6 +42,17 @@ if [ "$got" != "$want" ]; then
     echo "fetch-code-server: checksum mismatch for $asset: got $got, pinned $want" >&2
     exit 1
 fi
+# The same refusals as `cargo xtask code-server` (crates/xtask/src/code_server.rs): a link outside
+# node_modules/.bin, any entry that is not a file, folder or link, and names that differ only in case.
+# `tar -tv` lines: <mode> <owner> <size> <date> <time> <name>[ -> <target>]; field 6 on is the name.
+tar -tvzf "$work/$asset" | awk '
+    { t = substr($0, 1, 1); name = $0; for (i = 0; i < 5; i++) sub(/^[^ ]+ +/, "", name); sub(/ (->|link to) .*/, "", name) }
+    t == "-" || t == "d" { next }
+    (t == "l" || t == "h") && name ~ /\/node_modules\/\.bin\// { next }
+    { print "fetch-code-server: " name " is a link or special entry outside node_modules/.bin, which the bundle does not carry"; bad = 1 }
+    END { exit bad }' >&2 || exit 1
+dup=$(tar -tzf "$work/$asset" | sed 's|/$||' | sort -u | awk '{ k = tolower($0) } k in seen { print $0 " and " seen[k]; exit } { seen[k] = $0 }')
+[ -z "$dup" ] || { echo "fetch-code-server: $asset has names that differ only in case: $dup" >&2; exit 1; }
 # Without the release's top folder, and without the command shims of node_modules/.bin (the only
 # symbolic links in it; nothing uses them at run time).
 tar -xzf "$work/$asset" -C "$dest" --strip-components=1 --exclude='*/node_modules/.bin'

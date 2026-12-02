@@ -28,6 +28,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title={MS_POPUP.title}
   returnFocusTo={() => document.getElementById("set-server")}
 >
@@ -52,7 +53,12 @@
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="actions">
-      <button type="button" class="btn" onclick={() => (open = false)}>
+      <button
+        type="button"
+        class="btn"
+        disabled={busy}
+        onclick={() => (open = false)}
+      >
         {MS_POPUP.decline}
       </button>
       <button type="submit" class="btn primary" disabled={busy}>

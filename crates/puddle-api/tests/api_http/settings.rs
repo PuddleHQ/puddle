@@ -816,7 +816,8 @@ async fn a_cpu_count_above_the_global_maximum_is_refused_where_it_is_set() {
 }
 
 /// A save made from a stale read (another client changed a section since) is refused and writes
-/// nothing; one made from the current read, or one without a revision, goes through.
+/// nothing; one made from the current read goes through, and one without a revision is refused as
+/// malformed.
 #[tokio::test]
 async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
     let api = start().await;
@@ -849,7 +850,7 @@ async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
     assert_eq!(reply.json()["error"], "settings_changed");
     assert_eq!(api.settings.load_global().unwrap(), before);
 
-    // Saving from the current read works, and a save without a revision still replaces.
+    // Saving from the current read works, and a save without a revision is refused as malformed.
     let reply = api
         .send(
             "PUT",
@@ -858,8 +859,16 @@ async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    let reply = api.send("PUT", "/api/settings", Some(&json!({}))).await;
-    assert_eq!(reply.status, 200, "{}", reply.body);
+    let before = api.settings.load_global().unwrap();
+    let reply = api
+        .send_exact(
+            "PUT",
+            "/api/settings",
+            Some(&json!({"workspace_defaults": null_layer()})),
+        )
+        .await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(api.settings.load_global().unwrap(), before);
     api.running.shutdown().await;
 }
 

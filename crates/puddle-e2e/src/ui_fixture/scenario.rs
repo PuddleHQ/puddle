@@ -783,6 +783,15 @@ pub enum Step {
     HoldWorkspaces,
     /// Lets held workspace operations go on.
     ReleaseWorkspaces,
+    /// Replaces the unsaved work a workspace's delete check lists besides its repositories, as
+    /// the guest changing between the check and the confirmation would; the next check has a new
+    /// fingerprint, so a delete confirmed on the old one is refused.
+    ChangeUnsavedWork {
+        /// The workspace's id (its name, when the scenario gives no id).
+        workspace: String,
+        /// The unsaved items that are listed from now on.
+        other: Vec<String>,
+    },
     /// Makes the next operation of this kind fail after its steps (once).
     FailWorkspace {
         /// Which operation.

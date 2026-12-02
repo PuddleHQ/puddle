@@ -810,6 +810,20 @@ impl State {
             Step::Connection(connection) => self.connection(connection, now)?,
             Step::HoldWorkspaces => self.workspaces.hold(),
             Step::ReleaseWorkspaces => self.workspaces.release(),
+            Step::ChangeUnsavedWork {
+                workspace: id,
+                other,
+            } => {
+                self.workspaces
+                    .set_unsaved_other(
+                        &workspace(id)?,
+                        Listing {
+                            items: other.clone(),
+                            more: 0,
+                        },
+                    )
+                    .map_err(|err| err.to_string())?;
+            }
             Step::FailWorkspace { operation, reason } => {
                 self.step_fail_workspace(*operation, reason);
             }

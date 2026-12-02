@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
@@ -10,7 +11,7 @@
   import RequestRow from "#lib/components/RequestRow.svelte";
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
-  import { decidedPattern, decidedSentence } from "#lib/decision/decided.ts";
+  import { decidedSentence } from "#lib/decision/decided.ts";
   import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
   import { narrowest, type Effect } from "#lib/decision/model.ts";
   import { settled } from "#lib/decision/settled.ts";
@@ -301,7 +302,12 @@
             {d.effect === "allow" ? "allowed" : "denied"}
           </span>
           <span class="what">
-            <span class="mono">{decidedPattern(d)}</span>
+            <span class="mono">
+              {patternLabel({
+                pattern: d.pattern,
+                pattern_kind: d.patternKind,
+              })}
+            </span>
             for {d.workspace === null
               ? "every workspace"
               : `workspace ${workspaces.labelOf(d.workspace)}`},

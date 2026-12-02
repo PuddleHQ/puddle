@@ -67,6 +67,28 @@ const stored: Source = {
 };
 const storedPlain: Source = { ...stored, host: "github.com", org: null };
 
+describe("codes from a newer host", () => {
+  it("answers a read's origin and a found account's route with the raw code", () => {
+    const check = {
+      state: "ok",
+      seen: { at: 1_000_000, by: "future" },
+    } as unknown as Check;
+    expect(seenText(check, 1_240_000)).toMatch(/by future$/);
+    const found = {
+      account: "a",
+      host: "h",
+      org: null,
+      via: "future",
+    } as unknown as FoundAccount;
+    expect(foundLabel(found)).toBe("a on h (future)");
+  });
+  it("labels a source kind it does not know instead of returning undefined", () => {
+    const future = { kind: "future", host: "h" } as unknown as Source;
+    expect(describeSource(future)).toBe("future source");
+    expect(sourceLabel(future)).toBe("future");
+  });
+});
+
 describe("describing a source", () => {
   // The host words the same sources the same way (`SourceSpec::describe`, tested in puddle-api's
   // credentials HTTP tests and in puddle-secrets); a notice finds its credential by this text.

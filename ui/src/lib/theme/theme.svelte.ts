@@ -36,7 +36,7 @@ class ThemeState {
     if (!view) return; // not readable: the hint stays
     if (this.#chosen !== chosen) return; // chosen meanwhile: newer than what was read
     const stored = view.ui.theme ?? "system";
-    if (isThemeChoice(stored)) this.#apply(stored);
+    if (isThemeChoice(stored)) this.remember(stored);
   }
 
   /** Applies a choice at once and stores it in the settings; on failure it still applies this time and the result says why it was not saved. */
@@ -50,20 +50,25 @@ class ThemeState {
       };
     }
     const result = await globalSettings.save({ ui: { theme: choice } });
-    return result.ok
-      ? result
-      : { ok: false, message: sentence(result.message) };
+    if (!result.ok) return { ok: false, message: sentence(result.message) };
+    this.remember(choice);
+    return result;
   }
 
-  /** Applies a choice without storing it: the Settings screen shows it until Save or Discard. */
+  /** Applies a choice without storing it, hint included: the Settings screen shows it until Save or Discard. */
   preview(choice: ThemeChoice): void {
     this.#chosen++;
     this.#apply(choice);
   }
 
+  /** Applies a choice that the settings hold (read or saved) and keeps the hint for the next load. */
+  remember(choice: ThemeChoice): void {
+    this.#apply(choice);
+    saveTheme(browserStorage(), choice);
+  }
+
   #apply(choice: ThemeChoice): void {
     this.choice = choice;
-    saveTheme(browserStorage(), choice);
     applyTheme(document.documentElement, choice);
   }
 }

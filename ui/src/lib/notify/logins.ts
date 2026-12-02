@@ -140,7 +140,7 @@ export class LoginNotices {
       confirm: forgetConfirm(workspaces.labelOf(e.workspace), e.service),
       run: async () => {
         await forgetKeptLogin(this.#api, e.workspace, e.service);
-        this.#notifier.resolve(loginKey(e));
+        endKeptLoginNotices(this.#notifier, e.workspace, e.service);
       },
     };
   }

@@ -73,6 +73,20 @@ describe("the method and path table", () => {
     expect(onEnabled).toHaveBeenCalledWith(rules[1], true);
   });
 
+  it("disables only the switch of a rule whose call is out", () => {
+    render(RequestRuleTable, {
+      props: {
+        now: NOW,
+        rules: [requestRule(1), requestRule(2)],
+        onEnabled: vi.fn(),
+        pending: new Set([2]),
+      },
+    } as never);
+    const [first, second] = screen.getAllByRole("switch");
+    expect(first).toBeEnabled();
+    expect(second).toBeDisabled();
+  });
+
   it("marks the selected rule and leaves the others plain", () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;

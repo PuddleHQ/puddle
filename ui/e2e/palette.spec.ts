@@ -51,14 +51,13 @@ test.describe("the palette setting", () => {
     await expect.poll(() => accent(page)).not.toBe(pond);
     await save(page);
 
-    const view = await request.get("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-    });
     await expect
-      .poll(
-        async () =>
-          ((await view.json()) as { ui: { palette: string } }).ui.palette,
-      )
+      .poll(async () => {
+        const view = await request.get("/api/settings", {
+          headers: { Authorization: `Bearer ${backend.token}` },
+        });
+        return ((await view.json()) as { ui: { palette: string } }).ui.palette;
+      })
       .toBe("meadow");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.
@@ -136,6 +135,18 @@ test.describe("the palette setting", () => {
         await open(page, backend);
         await page.getByLabel("Theme", { exact: true }).selectOption(theme);
         await page.getByLabel("Colours", { exact: true }).selectOption(palette);
+        // The scan reads the colours of this palette: wait until the page wears it (Pond wears none).
+        if (palette === "pond") {
+          await expect(page.locator("html")).not.toHaveAttribute(
+            "data-palette",
+            /.*/,
+          );
+        } else {
+          await expect(page.locator("html")).toHaveAttribute(
+            "data-palette",
+            palette,
+          );
+        }
         if (palette === "custom") {
           // A set that passes AA: a darker accent and ink on a pale ground, or the reverse.
           const ground = theme === "light" ? "#fbf8f1" : "#14110c";

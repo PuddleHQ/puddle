@@ -2,6 +2,7 @@
 // A stand-in for the API's SSH agent endpoints (the first-use questions and the per-host switch),
 // answering in the shape openapi-fetch returns. Not shipped (tests import it).
 import type { components } from "#lib/api/schema.d.ts";
+import { copy } from "./copy.ts";
 
 type Ask = components["schemas"]["SshAgentAskView"];
 type Host = components["schemas"]["SshAgentHostView"];
@@ -40,7 +41,7 @@ export class FakeSshAgent {
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : { error: { error: "refused", message: "refused" }, response };
   }
 
@@ -97,7 +98,7 @@ export class FakeSshAgent {
     this.nextStatus = null;
     if (status !== null) return this.reply(status);
     const id = String(init.params?.path?.["id"]);
-    const host = String(init.params?.path?.["host"]);
+    const host = String(init.params?.path?.["host"]).toLowerCase();
     const known = (this.hosts[id] ?? []).some((h) => h.host === host);
     this.hosts[id] = (this.hosts[id] ?? []).filter((h) => h.host !== host);
     return known ? this.reply(204) : this.reply(404);

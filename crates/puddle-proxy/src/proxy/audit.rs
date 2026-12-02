@@ -22,7 +22,11 @@ pub(crate) struct AuditGuard {
     /// The counts when the record's span began: a request on a kept connection counts its own bytes.
     mark: (u64, u64),
     snapshot: Mutex<Option<ConnectionEvent>>,
+    cut: Mutex<Option<CutFill>>,
 }
+
+/// What a cut adds to the snapshot: the connection's progress that only its own task can tell.
+type CutFill = Box<dyn Fn(&mut ConnectionEvent) + Send + Sync>;
 
 impl AuditGuard {
     pub(crate) fn new(proxy: &Arc<Proxy>, counts: &Arc<ByteCounts>) -> Self {
@@ -31,6 +35,7 @@ impl AuditGuard {
             counts: Arc::clone(counts),
             mark: (0, 0),
             snapshot: Mutex::new(None),
+            cut: Mutex::new(None),
         }
     }
 
@@ -43,6 +48,14 @@ impl AuditGuard {
     /// Replaces the snapshot a cut would write.
     pub(crate) fn snapshot(&self, event: &ConnectionEvent) {
         *self.snapshot.lock().unwrap_or_else(PoisonError::into_inner) = Some(event.clone());
+    }
+
+    /// Sets how a cut completes the snapshot, for a connection whose decrypted or Git-over-SSH
+    /// session holds what it did until it ends (the refusal, the limit, the connect result, the
+    /// credentials). The fill reads that state when the guard drops; the finished path applies
+    /// the same mapping itself, so the two cannot disagree.
+    pub(crate) fn on_cut(&self, fill: impl Fn(&mut ConnectionEvent) + Send + Sync + 'static) {
+        *self.cut.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(fill));
     }
 
     /// Writes `event` with the byte counts and disarms the guard.
@@ -68,6 +81,14 @@ impl AuditGuard {
 impl Drop for AuditGuard {
     fn drop(&mut self) {
         if let Some(mut event) = self.disarm() {
+            let fill = self
+                .cut
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(fill) = fill {
+                fill(&mut event);
+            }
             self.count_into(&mut event);
             self.proxy.record_detached(event);
         }

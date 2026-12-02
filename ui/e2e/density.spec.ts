@@ -4,7 +4,7 @@
 // layout of each read from computed styles. Waits are on conditions, never on time.
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEmpty } from "./support";
+import { expectNoAxeViolations, smallTargets, staysEmpty } from "./support";
 
 const DENSITIES = ["comfortable", "compact"] as const;
 const SCREENS = [
@@ -77,14 +77,13 @@ test.describe("the density setting", () => {
       "compact",
     );
 
-    const view = await request.get("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-    });
     await expect
-      .poll(
-        async () =>
-          ((await view.json()) as { ui: { density: string } }).ui.density,
-      )
+      .poll(async () => {
+        const view = await request.get("/api/settings", {
+          headers: { Authorization: `Bearer ${backend.token}` },
+        });
+        return ((await view.json()) as { ui: { density: string } }).ui.density;
+      })
       .toBe("compact");
 
     // A new launch has a new origin: nothing in the page's storage survives, Puddle remembers.
@@ -202,22 +201,9 @@ test.describe("the density setting", () => {
         ).toBeVisible();
         await expectNoAxeViolations(page, path);
 
+        // Native checkboxes are left to axe's spacing rule: they are small in both densities.
         const small = () =>
-          page.evaluate(() => {
-            const out: string[] = [];
-            // Native checkboxes are left to axe's spacing rule: they are small in both densities.
-            const sel =
-              "button, select, input:not([type=hidden], [type=checkbox], [type=radio]), [role=radio]";
-            for (const el of document.querySelectorAll(sel)) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0 || r.height === 0) continue;
-              if (r.height < 24 || r.width < 24)
-                out.push(
-                  `${el.tagName} ${el.getAttribute("aria-label") ?? el.id} ${r.width}x${r.height}`,
-                );
-            }
-            return out;
-          });
+          smallTargets(page, "body", "[type=checkbox], [type=radio]");
         await staysEmpty(page, small, `${path} targets under 24px`);
       }
 

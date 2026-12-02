@@ -19,6 +19,10 @@ use crate::workspaces::SwitchEditorBuildError;
 /// closes; the agent itself looks for builds every day.
 pub(crate) const ASK_PERIOD: Duration = Duration::from_mins(5);
 
+/// The longest one workspace's agent may take to answer a switch; a silent agent must not hold up
+/// the round for the others.
+const ASK_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// What the asking needs from the workspaces.
 pub(crate) trait Builds: Send + Sync + 'static {
     /// The running workspaces whose editor server is Microsoft's.
@@ -43,7 +47,13 @@ pub(crate) async fn ask_once(builds: &impl Builds, windows: &Windows) -> usize {
             continue;
         }
         asked += 1;
-        match builds.switch(&workspace, connected).await {
+        let Ok(answer) =
+            tokio::time::timeout(ASK_TIMEOUT, builds.switch(&workspace, connected)).await
+        else {
+            tracing::warn!(%workspace, "the agent did not answer the editor build switch in time");
+            continue;
+        };
+        match answer {
             Ok(true) => tracing::info!(%workspace, "the editor server runs a newer build"),
             // Nothing staged, or stopped between the list and the ask: nothing to switch.
             Ok(false)

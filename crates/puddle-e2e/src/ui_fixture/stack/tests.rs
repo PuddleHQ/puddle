@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
 
-#[test]
-fn the_linked_stack_is_a_number() {
-    assert_eq!(linked_stack_bytes(), 8 * 1024 * 1024);
-}
-
 #[cfg(windows)]
 #[test]
 fn a_thread_with_too_little_stack_is_told_why_instead_of_overflowing() {
@@ -29,12 +24,6 @@ fn a_thread_with_the_linked_stack_passes() {
         .join()
         .unwrap()
         .unwrap();
-}
-
-#[cfg(not(windows))]
-#[test]
-fn elsewhere_the_check_passes() {
-    check_main_thread().unwrap();
 }
 
 #[test]

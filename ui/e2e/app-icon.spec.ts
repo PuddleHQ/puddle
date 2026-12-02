@@ -105,15 +105,14 @@ test.describe("the app icon", () => {
     await page.getByRole("button", { name: "Remove your image" }).click();
     await expect(page.getByText("Your image is removed.")).toBeVisible();
     await expect(mine).toBeDisabled();
-    const icons = await request.get("/api/app-icons", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-    });
     await expect
-      .poll(
-        async () =>
-          ((await icons.json()) as { custom_png_base64: string | null })
-            .custom_png_base64,
-      )
+      .poll(async () => {
+        const icons = await request.get("/api/app-icons", {
+          headers: { Authorization: `Bearer ${backend.token}` },
+        });
+        return ((await icons.json()) as { custom_png_base64: string | null })
+          .custom_png_base64;
+      })
       .toBeNull();
     await staysEmpty(page, csp);
   });

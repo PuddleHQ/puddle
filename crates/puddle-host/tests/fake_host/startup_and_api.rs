@@ -130,12 +130,54 @@ async fn remote_serving_gives_the_host_a_network_listener_with_its_own_certifica
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
-    let rig = Rig::new();
+    let rig = Rig::named_ids();
     let first = rig.start().await;
-    // Another data folder, so only the port is shared.
+    let api = api(&first);
+    let mut events = api.events().await;
+    create(&api, &mut events, "keep").await;
+    after_boot_listing(&rig).await;
+    let calls_before = rig.runtime.calls();
+
+    // Another data folder, so only the port is shared, and another runtime: the second host
+    // reconciles the runtime it is given, which must not be the first host's.
     let mut config = rig.config();
     config.paths = HostPaths::new(rig.dir.path().join("other-data"));
     config.api.port = first.url().port().unwrap();
+    let second_runtime = FakeRuntime::new();
+    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
+    let err = Host::start(
+        prepared,
+        &FakeFactory::new(&second_runtime, &rig.log),
+        hermetic_options(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, HostError::Api(_)), "{err}");
+
+    assert_eq!(rig.runtime.calls(), calls_before);
+    let still = rig.runtime.list().await.unwrap();
+    assert_eq!(still.iter().filter(|s| !s.status.is_down()).count(), 1);
+    assert_eq!(api.get("/api/health").await.status, 200);
+    first.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_after_its_sweeps_began_ends_them() {
+    let rig = Rig::new();
+    let first = rig.start().await;
+    let mut config = rig.config();
+    config.paths = HostPaths::new(rig.dir.path().join("other-data"));
+    config.api.port = first.url().port().unwrap();
+    // A deleted workspace's id is left: the start sweeps it in the background, and that sweep
+    // makes the runtime call the test holds.
+    let book = config.paths.workspace_book();
+    std::fs::create_dir_all(book.parent().unwrap()).unwrap();
+    std::fs::write(
+        &book,
+        r#"{"version": 3, "workspaces": [], "retired_ids": ["old"]}"#,
+    )
+    .unwrap();
+    let mut held = rig.runtime.hold_next_call(Op::Remove);
     let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
     let err = Host::start(
         prepared,
@@ -145,6 +187,13 @@ async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
     .await
     .unwrap_err();
     assert!(matches!(err, HostError::Api(_)), "{err}");
+    held.wait_reached().await;
+    eventually(
+        "the failed start's sweep of the deleted workspace ends",
+        APPLY,
+        || held.caller_is_gone().then_some(()),
+    )
+    .await;
     first.shutdown().await;
 }
 

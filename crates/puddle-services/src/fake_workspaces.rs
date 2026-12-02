@@ -229,6 +229,26 @@ impl FakeWorkspaces {
             .insert(record.id.clone(), Entry { record, unsaved });
     }
 
+    /// Replaces the unsaved work of `id` outside its repositories, which changes the delete
+    /// check's fingerprint.
+    ///
+    /// # Errors
+    /// Not found when `id` is not a workspace.
+    pub fn set_unsaved_other(
+        &self,
+        id: &WorkspaceId,
+        other: Listing,
+    ) -> Result<(), WorkspaceError> {
+        let mut state = lock(&self.inner.state);
+        state
+            .entries
+            .get_mut(id)
+            .ok_or_else(|| not_found(id))?
+            .unsaved
+            .other = other;
+        Ok(())
+    }
+
     /// Makes the next `operation` fail after its steps with this reason, once. The workspace
     /// goes back to where it was (a failed create leaves nothing behind) and a
     /// [`WorkspaceStep::Failed`] event carries the reason.

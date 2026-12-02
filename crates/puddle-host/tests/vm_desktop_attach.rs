@@ -17,7 +17,6 @@
 //! the session user: the server is the runtime's, so the image needs nothing for it.
 #![expect(
     clippy::unwrap_used,
-    clippy::print_stdout,
     reason = "a plain test program for a VM: a failed step fails the run; measurements go to stderr"
 )]
 
@@ -44,26 +43,7 @@ const CASES: &[Case] = &[
 const CASES: &[Case] = &[];
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return vm_support::ssh_bridge(args.get(1).map(String::as_str));
-    }
-    if args.iter().any(|a| a == "--list") {
-        if !args.iter().any(|a| a == "--ignored") {
-            for (name, _) in CASES {
-                println!("{name}: test");
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
-    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    for (name, body) in CASES {
-        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str())) {
-            body();
-            println!("test {name} ... ok");
-        }
-    }
-    ExitCode::SUCCESS
+    vm_support::run_cases(CASES)
 }
 
 #[cfg(any(unix, windows))]

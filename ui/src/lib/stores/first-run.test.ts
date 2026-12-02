@@ -192,4 +192,13 @@ describe("FirstRunStore", () => {
     await store.trust();
     expect(store.state).toBeNull();
   });
+
+  it("records the step it is on, and never throws when that fails", async () => {
+    const store = make();
+    answers = [{ data: open, response: { status: 200 } }];
+    await store.recordStep("trust" as never);
+    expect(bodies).toEqual([{ step: "trust" }]);
+    answers = ["throw"];
+    await expect(store.recordStep("trust" as never)).resolves.toBeUndefined();
+  });
 });

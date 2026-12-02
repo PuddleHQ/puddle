@@ -121,7 +121,9 @@ impl Downloader {
             (&self.wget, Self::wget_args(url, secs, dest)),
         ];
         for (program, args) in attempt {
-            let child = Command::new(program)
+            let mut command = Command::new(program);
+            puddle_fd_limit::start_children_at_original_limit(command.as_std_mut());
+            let child = command
                 .args(args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())

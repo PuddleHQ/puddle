@@ -72,7 +72,17 @@ export class CredentialNotices {
 
   async #signIn(event: CredentialSignInNeeded): Promise<void> {
     this.#identities.markSignedOut(event.source);
-    await this.#identities.ensureLoaded();
+    // A source that reads again while the identities load has nothing left to sign in to.
+    let readAgain = false;
+    const stopWatching = this.#identities.onReadable((source) => {
+      if (source === event.source) readAgain = true;
+    });
+    try {
+      await this.#identities.ensureLoaded();
+    } finally {
+      stopWatching();
+    }
+    if (readAgain) return;
     const identity = this.#identities.bySource(event.source);
     const href = identity ? `/identities/${identity.id}` : "/identities";
     if (isStoredLine(event.source)) {

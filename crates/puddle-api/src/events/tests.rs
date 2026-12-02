@@ -246,3 +246,19 @@ fn a_follower_whose_receiver_is_gone_is_forgotten() {
     hub.emit(oom("a"));
     assert!(hub.followers.lock().unwrap().is_empty());
 }
+
+#[test]
+fn one_user_cannot_hold_more_streams_than_their_cap_and_a_closed_stream_frees_its_place() {
+    let budget = Arc::new(StreamBudget::default());
+    let greedy = UserId::from_stored(2);
+    let mut held: Vec<StreamPlace> = (0..MAX_STREAMS_PER_USER)
+        .map(|_| budget.take(greedy).unwrap())
+        .collect();
+    assert!(budget.take(greedy).is_none());
+    // Another user is not affected.
+    assert!(budget.take(UserId::OWNER).is_some());
+    held.pop();
+    assert!(budget.take(greedy).is_some());
+    drop(held);
+    assert!(budget.open.lock().unwrap().is_empty());
+}

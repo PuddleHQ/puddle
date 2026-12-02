@@ -289,6 +289,52 @@ fn the_check_reads_every_exit_the_guest_script_has() {
 }
 
 #[test]
+fn what_the_guest_script_printed_is_shown_without_control_characters_in_both_streams() {
+    let hostile = "ok\u{1b}[2J\u{202e}gone\nnext\tline";
+    let said = refusal(&verdict(&ExecOutput::new(66, hostile, "")));
+    assert!(
+        said.contains("ok?[2J?gone\\nnext\\tline") && !said.contains('\u{1b}'),
+        "{said}"
+    );
+    let failed = verdict(&ExecOutput::new(70, "", hostile)).unwrap_err();
+    let ShellInitError::CheckFailed { stderr, .. } = &failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(stderr, "ok?[2J?gone\nnext\tline");
+    let long = "z".repeat(10_000);
+    let ShellInitError::CheckFailed { stderr, .. } =
+        verdict(&ExecOutput::new(70, "", long.as_str())).unwrap_err()
+    else {
+        panic!("not a failed check");
+    };
+    assert!(
+        stderr.len() < 3000 && stderr.ends_with(" ..."),
+        "{}",
+        stderr.len()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_regular_file_is_read_and_a_pipe_or_a_link_never_blocks_or_is_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("init.sh");
+    fs::write(&file, "export A=1\n").unwrap();
+    assert_eq!(read_regular(&file).unwrap(), b"export A=1\n");
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert_eq!(read_regular(&link), None);
+    let pipe = dir.path().join("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert_eq!(read_regular(&pipe), None);
+    assert_eq!(read_regular(&dir.path().join("missing")), None);
+}
+
+#[test]
 fn the_check_request_runs_as_the_session_user_with_the_script_on_stdin_and_a_limit() {
     for user in [SessionUser::Agent, SessionUser::Root] {
         let request = check_request("echo hi\n", user);

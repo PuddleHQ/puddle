@@ -196,6 +196,22 @@ describe("RuleTable", () => {
     expect(second).not.toBeChecked();
   });
 
+  it("disables only the switch of a rule whose call is out", () => {
+    const rules = [rule(1), rule(2)];
+    render(RuleTable, {
+      props: {
+        rules,
+        sort: DEFAULT_SORT,
+        now: 5_000_000,
+        onEnabled: vi.fn(),
+        pending: new Set([2]),
+      },
+    });
+    const [first, second] = screen.getAllByRole("switch");
+    expect(first).toBeEnabled();
+    expect(second).toBeDisabled();
+  });
+
   describe("with many rules", () => {
     const many = Array.from({ length: 1000 }, (_, i) =>
       rule(i + 1, { pattern: `host${i}.example.com` }),

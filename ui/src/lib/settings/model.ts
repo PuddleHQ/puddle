@@ -152,7 +152,9 @@ export const LOCAL_EXPLAIN: Record<string, string> = {
 export function bodyFrom(
   view: GlobalView,
   patch: {
-    layer?: Partial<Layer>;
+    layer?: Partial<Omit<Layer, "editor">> & {
+      editor?: Partial<NonNullable<Layer["editor"]>>;
+    };
     toggles?: Partial<NonNullable<Layer["local_toggles"]>>;
     server?: Partial<VsCodeServer>;
     ui?: Partial<Ui>;
@@ -164,6 +166,11 @@ export function bodyFrom(
     workspace_defaults: {
       ...view.workspace_defaults,
       ...patch.layer,
+      // The editor group is one object on the wire, but a patch names only the fields it changes.
+      editor: {
+        ...view.workspace_defaults.editor,
+        ...patch.layer?.editor,
+      },
       local_toggles: {
         ...view.workspace_defaults.local_toggles,
         ...patch.layer?.local_toggles,
@@ -184,7 +191,3 @@ export function bodyFrom(
  */
 export const miseManaged = (view: GlobalView): boolean =>
   view.mise_available && (view.tools.mise ?? true);
-
-/** What a toggle shows: the stored value, else Puddle's default (off). */
-export const toggleOn = (value: boolean | null | undefined): boolean =>
-  value === true;

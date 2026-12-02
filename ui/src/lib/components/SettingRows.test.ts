@@ -24,11 +24,31 @@ type Outcome = { ok: true } | { ok: false; message: string };
 /** A saver whose changes succeed or are refused, and that records what each one set. */
 function saverWith(outcome: () => Outcome = () => ({ ok: true })) {
   const sent: unknown[] = [];
+  // Like the real store, a saved edit shows in the view afterwards.
+  const view = {
+    workspace_defaults: { local_toggles: {} },
+    vscode_server: {},
+    ui: {},
+    tools: {},
+    limits: {},
+  } as Record<string, Record<string, unknown>>;
   const store = {
-    view: {} as never,
-    save: vi.fn(async (patch: unknown) => {
+    view: view as never,
+    save: vi.fn(async (patch: Record<string, Record<string, unknown>>) => {
       sent.push(patch);
-      return outcome();
+      const result = outcome();
+      if (result.ok) {
+        Object.assign(view["ui"]!, patch["ui"]);
+        Object.assign(view["workspace_defaults"]!, patch["layer"]);
+        Object.assign(view["vscode_server"]!, patch["server"]);
+        Object.assign(view["tools"]!, patch["tools"]);
+        Object.assign(view["limits"]!, patch["limits"]);
+        Object.assign(
+          view["workspace_defaults"]!["local_toggles"] as object,
+          patch["toggles"],
+        );
+      }
+      return result;
     }),
   };
   return { saver: new SettingsSaver(store as never), store, sent };

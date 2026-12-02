@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
@@ -10,7 +11,7 @@
   import RequestRow from "#lib/components/RequestRow.svelte";
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
-  import { decidedPattern, decidedSentence } from "#lib/decision/decided.ts";
+  import { decidedSentence } from "#lib/decision/decided.ts";
   import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
   import { narrowest, type Effect } from "#lib/decision/model.ts";
   import { settled } from "#lib/decision/settled.ts";
@@ -115,7 +116,12 @@
     if (wanted === null || pending.status !== "ready") return;
     const id = wanted;
     wanted = null;
-    if (!flat.some((r) => r.request.id === id)) return;
+    // The row may sit below the slice drawn so far: widen the slice to cover it.
+    const index = pending.groups
+      .flatMap((g) => g.rows)
+      .findIndex((r) => r.request.id === id);
+    if (index < 0) return;
+    if (index >= limit) limit = index + 1;
     currentId = id;
     afterPaint(() => rowElement(id)?.focus());
   });
@@ -301,7 +307,12 @@
             {d.effect === "allow" ? "allowed" : "denied"}
           </span>
           <span class="what">
-            <span class="mono">{decidedPattern(d)}</span>
+            <span class="mono">
+              {patternLabel({
+                pattern: d.pattern,
+                pattern_kind: d.patternKind,
+              })}
+            </span>
             for {d.workspace === null
               ? "every workspace"
               : `workspace ${workspaces.labelOf(d.workspace)}`},

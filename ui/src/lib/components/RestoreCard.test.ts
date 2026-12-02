@@ -145,6 +145,35 @@ describe("RestoreCard", () => {
     expect(screen.queryByTestId("restore-preview")).toBeNull();
   });
 
+  it("reads the restore result again after the apply and shows a failed restore", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      svc.preview.mockResolvedValue({ ok: true, value: preview });
+      svc.apply.mockResolvedValue({
+        ok: true,
+        value: { safetyCopy: "20261115T225500Z", restartRequired: true },
+      });
+      await choose();
+      await fireEvent.click(await screen.findByTestId("restore-continue"));
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Add and restart" }),
+      );
+      await screen.findByTestId("restore-waiting");
+      svc.result.mockResolvedValueOnce({ ok: false, reason: "down" });
+      svc.result.mockResolvedValue({
+        ok: true,
+        value: { applied: false, message: "The restore could not be applied." },
+      });
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(
+        (await screen.findByTestId("restore-result")).textContent,
+      ).toContain("could not be applied");
+      expect(screen.queryByTestId("restore-waiting")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Replace says what is dropped before it is confirmed", async () => {
     svc.preview.mockResolvedValue({ ok: true, value: preview });
     svc.apply.mockResolvedValue({
@@ -183,6 +212,28 @@ describe("RestoreCard", () => {
       "did not start",
     );
     expect(screen.getByTestId("restore-preview")).toBeTruthy();
+  });
+
+  it("keeps the dialog open on Cancel and Escape while the apply is out, then shows its failure", async () => {
+    svc.preview.mockResolvedValue({ ok: true, value: preview });
+    let answer: (v: unknown) => void = () => {};
+    svc.apply.mockReturnValue(new Promise((done) => (answer = done)));
+    await choose();
+    await fireEvent.click(await screen.findByTestId("restore-continue"));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Add and restart" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    answer({ ok: false, reason: "The restore did not start." });
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "did not start",
+    );
   });
 
   it("Cancel drops the preview without applying", async () => {

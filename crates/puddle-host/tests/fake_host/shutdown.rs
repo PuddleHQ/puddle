@@ -4,6 +4,36 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_given_up_on_and_called_again_records_each_step_once() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    // The caller's own limit ends the first shutdown while a sandbox stop is held.
+    let mut held = rig.runtime.hold_next_call(Op::Stop);
+    let first = tokio::time::timeout(Duration::from_millis(500), host.shutdown()).await;
+    assert!(first.is_err(), "the held stop ended the first call");
+    held.wait_reached().await;
+
+    let down = host.shutdown().await;
+    assert_eq!(down.steps, SHUTDOWN_STEPS);
+    assert_eq!(
+        host.steps()
+            .iter()
+            .filter(|s| **s == Step::WorkspacesClosed)
+            .count(),
+        1
+    );
+    assert_eq!(down.operations_ended, 0);
+    assert_eq!(
+        host.shutdown().await,
+        down,
+        "a call after the end returns the same result"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn shutdown_runs_the_steps_in_order_and_trims_then_stops_every_sandbox() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
@@ -35,19 +65,22 @@ async fn shutdown_runs_the_steps_in_order_and_trims_then_stops_every_sandbox() {
         "{down:?}"
     );
     // Each sandbox: the trim command ran before its stop.
-    let commands = rig.guest.commands();
+    let calls = rig.runtime.calls();
     for name in ["acme", "beta"] {
-        let trim = commands
+        let target = Some(name.to_owned());
+        let trim = calls
             .iter()
-            .position(|c| c == &format!("{name} shutdown-trim"))
-            .unwrap();
-        let stop = rig
-            .runtime
-            .calls()
+            .position(|c| {
+                c.op == Op::Exec
+                    && c.target == target
+                    && c.detail.as_deref().is_some_and(|d| d.contains("fstrim"))
+            })
+            .unwrap_or_else(|| panic!("no trim command ran in {name}"));
+        let stop = calls
             .iter()
-            .position(|c| format!("{:?}", c.op) == "Stop" && c.target.as_deref() == Some(name))
-            .unwrap();
-        assert!(trim < commands.len() && stop > 0);
+            .position(|c| c.op == Op::Stop && c.target == target)
+            .unwrap_or_else(|| panic!("{name} was never stopped"));
+        assert!(trim < stop, "{name}: trim at {trim}, stop at {stop}");
     }
     for info in rig.runtime.list().await.unwrap() {
         assert!(info.status.is_down(), "{info:?}");

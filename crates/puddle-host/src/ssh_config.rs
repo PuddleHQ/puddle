@@ -412,6 +412,9 @@ fn proxy_command(bridge: &Path, endpoint: &Path) -> Result<String, SshConfigErro
     Ok(format!("{} ssh-bridge {}", word(bridge)?, word(endpoint)?))
 }
 
+/// The UTF-8 byte order mark that some Windows editors put at the start of a text file.
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
 /// Makes the file `user` start with `Include "<puddle's file>"`, changing nothing else in it.
 /// A symlinked config is followed, the file's permissions stay, and a line that is already there
 /// at the top level (before the first `Host` or `Match`, where `ssh` applies it to every host) is
@@ -441,7 +444,13 @@ pub(crate) fn ensure_include(user: &Path, puddle: &Path) -> Result<(), SshConfig
         Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
         Err(e) => return Err(e.into()),
     };
-    let old = existing.as_deref().unwrap_or_default();
+    let all = existing.as_deref().unwrap_or_default();
+    // A UTF-8 byte order mark belongs at the very start of the file, so it stays first and the
+    // new line goes behind it.
+    let (mark, old) = match all.strip_prefix(UTF8_BOM) {
+        Some(rest) => (UTF8_BOM, rest),
+        None => (&[][..], all),
+    };
     if has_top_level_line(old, line.as_bytes()) {
         return Ok(());
     }
@@ -450,7 +459,8 @@ pub(crate) fn ensure_include(user: &Path, puddle: &Path) -> Result<(), SshConfig
     } else {
         b"\n"
     };
-    let mut new = line.into_bytes();
+    let mut new = mark.to_vec();
+    new.extend_from_slice(line.as_bytes());
     new.extend_from_slice(eol);
     if !old.is_empty() {
         new.extend_from_slice(eol);

@@ -3,7 +3,7 @@
 // check reads box sizes, not pixels: the page's scroll width against its client width, and on a
 // failure the elements that stick out, so the message names the culprit.
 import { expect, test } from "./fixture";
-import { lengthenUserStrings, overflow, routesFor } from "./support";
+import { lengthenUserStrings, openRoute, overflow, routesFor } from "./support";
 
 const ROUTES = routesFor("narrow");
 
@@ -14,8 +14,7 @@ test.describe("at 390 px wide", () => {
     test(`${route} has no horizontal scroll`, async ({ page, backend }) => {
       await backend.installClock(page);
       await backend.signIn(page);
-      await page.goto(route);
-      await expect(page.locator("h1").first()).toBeVisible();
+      await openRoute(page, route);
       const { by, culprits } = await overflow(page);
       expect(
         by,
@@ -38,8 +37,7 @@ for (const scenario of ["lived-in", "git-identities", "unmanaged-checkouts"]) {
         await lengthenUserStrings(page);
         await backend.installClock(page);
         await backend.signIn(page);
-        await page.goto(route);
-        await expect(page.locator("h1").first()).toBeVisible();
+        await openRoute(page, route);
         const { by, culprits } = await overflow(page);
         expect(
           by,

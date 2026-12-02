@@ -70,6 +70,9 @@ const STATUS_WORDS: Record<Status, string> = {
   volume_missing: "Volume missing",
 };
 
+export const isStatus = (value: string): value is Status =>
+  value in STATUS_WORDS;
+
 export const statusLabel = (status: Status): string => STATUS_WORDS[status];
 
 /** The tone a status chip takes; never the only carrier of the meaning (the label says it too). */
@@ -119,6 +122,8 @@ const STEP_WORDS: Record<Step, string> = {
   failed: "Failed",
 };
 
+export const isStep = (value: string): value is Step => value in STEP_WORDS;
+
 export const stepLabel = (step: Step): string => STEP_WORDS[step];
 
 /** How much of an image is done, as the card prints it: "120 MB of 480 MB, 25 %", or just "120 MB"
@@ -166,7 +171,9 @@ const SCRIPTS: Record<Operation, readonly Step[]> = {
 /**
  * The operation a step belongs to, for when the page hears the step before it knows what the
  * workspace is doing (events can beat the answer to the request). `null` where the step says
- * nothing: `done`, `failed`.
+ * nothing: `done`, `failed`. `cloning` is a step of both `creating` and `cloning`; seen alone it
+ * is taken as `creating` (the first operation that lists it), so a clone heard before its answer
+ * is labelled "Creating" until the workspace list arrives.
  */
 export function operationOfStep(step: Step): Operation | null {
   // Only a create reports it, and it is not one of the numbered steps ("step 2 of 3").
@@ -191,7 +198,7 @@ export function stepPosition(
 }
 
 function looksLikeScp(url: string): boolean {
-  if (url.includes("://") || /^http/i.test(url)) return false;
+  if (url.includes("://") || /^https?:/i.test(url)) return false;
   const colon = url.indexOf(":");
   const slash = url.indexOf("/");
   if (colon <= 1) return false;
@@ -317,6 +324,11 @@ export function repoUrlProblem(raw: string): string | null {
     ? authority.slice(0, authority.lastIndexOf(":"))
     : authority;
   if (host === "") return "The URL has no host.";
+  const port = authority.slice(host.length + 1);
+  if (authority.length > host.length && !/^[0-9]{1,5}$/.test(port))
+    return "The port in the URL must be a number.";
+  if (port !== "" && (Number(port) < 1 || Number(port) > 65535))
+    return "The port in the URL must be between 1 and 65535.";
   return null;
 }
 
@@ -397,7 +409,7 @@ export function parseMemoryGib(
 ): { ok: true; mib: number | null } | { ok: false; message: string } {
   const trimmed = text.trim();
   if (trimmed === "") return { ok: true, mib: null };
-  const gib = Number(trimmed);
+  const gib = /^[0-9]+(\.[0-9]+)?$/.test(trimmed) ? Number(trimmed) : NaN;
   if (!Number.isFinite(gib))
     return { ok: false, message: "Enter a number of GiB." };
   const mib = Math.round(gib * 1024);

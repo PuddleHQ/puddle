@@ -31,8 +31,9 @@
 
   function toggled(event: Event) {
     opened = (event.currentTarget as HTMLDetailsElement).open;
-    if (opened && store.status === "idle")
-      void store.load({ limit: PICKER_LIMIT });
+    // A list kept from the last open is stale and no longer hears renewals: read it again, quietly.
+    if (opened)
+      void store.load({ limit: PICKER_LIMIT }, store.status === "ready");
     if (!opened) {
       clearTimeout(typing);
       store.stop();

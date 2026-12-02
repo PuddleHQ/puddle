@@ -150,7 +150,8 @@ async fn a_credential_store_that_cannot_be_read_at_start_is_a_problem_until_the_
     // The store is back: the next start reads the sign-ins and raises nothing.
     rig.secrets.heal();
     let again = rig.start().await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The sign-ins are read off the start path; the problem would be raised by that read.
+    proxy_sign_ins_loaded(&again, 0).await;
     assert!(
         again
             .problems()

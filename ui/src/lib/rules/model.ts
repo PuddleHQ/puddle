@@ -2,6 +2,7 @@
 // The rules table as pure data: how a rule reads, which rules a filter keeps, and in which order
 // they are shown. No layout and no API calls here.
 import type { components } from "#lib/api/schema.d.ts";
+import { patternLabel } from "./pattern.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 
 export type Rule = components["schemas"]["Rule"];
@@ -75,14 +76,6 @@ export function scopeLabel(rule: Pick<Rule, "scope">): string {
   return workspace === null ? "Every workspace" : workspaces.labelOf(workspace);
 }
 
-/** `*.example.com` for a suffix rule, the host for an exact one. */
-export function patternLabel(rule: Pick<Rule, "pattern" | "pattern_kind">) {
-  if (rule.pattern_kind === "suffix") {
-    return `*${rule.pattern.startsWith(".") ? "" : "."}${rule.pattern}`;
-  }
-  return rule.pattern;
-}
-
 /** "Allow *.example.com, every workspace": how a rule is named in buttons and messages. */
 export function ruleName(rule: Rule): string {
   const verb = rule.effect === "allow" ? "allow" : "deny";
@@ -97,7 +90,11 @@ export function ruleName(rule: Rule): string {
 
 export function matches(rule: Rule, filter: Filter, now: number): boolean {
   const needle = filter.host.trim().toLowerCase();
-  if (needle !== "" && !rule.pattern.toLowerCase().includes(needle))
+  if (
+    needle !== "" &&
+    !rule.pattern.toLowerCase().includes(needle) &&
+    !patternLabel(rule).toLowerCase().includes(needle)
+  )
     return false;
   if (filter.scope !== "any") {
     const workspace = workspaceOf(rule);

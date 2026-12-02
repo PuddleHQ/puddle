@@ -2157,9 +2157,9 @@ async fn vm_browser_code_server_a_window_rides_out_a_link_drop_of_20_and_90_seco
     let hosts = editor.extension_hosts().await;
     assert!(!hosts.is_empty(), "the window has an extension host");
 
+    // flake-ok: the link is down for a fixed time by design; nothing signals "long enough".
     for secs in [20_u64, 90] {
         link.cut();
-        // flake-ok: the link is down for a fixed time by design; nothing signals "long enough".
         tokio::time::sleep(Duration::from_secs(secs)).await;
         link.restore();
         // The same page reconnects: its marker and unsaved text are there.

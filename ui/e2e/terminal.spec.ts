@@ -115,7 +115,11 @@ test("the tab opens from the workspace's Overview under the app's prototype guar
     page.getByRole("heading", { level: 2, name: "Terminal" }),
   ).toBeVisible();
   await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
-  expect(errors).toEqual([]);
+  await staysEmpty(
+    page,
+    async () => errors,
+    "no page error while the tab opens",
+  );
 });
 
 test("a stopped workspace has one button, which starts it and opens a terminal", async ({
@@ -243,12 +247,14 @@ test("Ctrl+Shift+C copies the selection as plain text and does nothing without o
   await start(page);
   await run(page, "copy me");
   await page.keyboard.press("Control+Shift+C");
-  expect(
-    // eslint-disable-next-line no-restricted-syntax -- absence: nothing was selected, so one read after the key press shows the copy handler stayed quiet
-    await page.evaluate(
-      () => (window as unknown as { __copied: string[] }).__copied,
-    ),
-  ).toEqual([]);
+  await staysEmpty(
+    page,
+    () =>
+      page.evaluate(
+        () => (window as unknown as { __copied: string[] }).__copied,
+      ),
+    "nothing was selected, so the copy handler stays quiet",
+  );
   await page
     .getByRole("group", { name: "Terminal 1, web-shop" })
     .click({ button: "right" });

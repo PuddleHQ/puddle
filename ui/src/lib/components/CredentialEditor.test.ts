@@ -7,7 +7,12 @@ import {
   waitFor,
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { describeSource } from "#lib/identities/model.ts";
+import {
+  describeSource,
+  type Check,
+  type Source,
+} from "#lib/identities/model.ts";
+import type { Result } from "#lib/stores/identities.svelte.ts";
 import { IdentitiesStore } from "#lib/stores/identities.svelte.ts";
 import {
   credential,
@@ -669,5 +674,69 @@ describe("who is offered the computer's own accounts", () => {
     expect(screen.queryByText(/signed-in accounts/)).toBeNull();
     expect(screen.getByLabelText("Token")).toBeInTheDocument();
     expect(api.calls).not.toContain("GET /api/credentials/found");
+  });
+});
+
+function held<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe("answers that arrive late", () => {
+  it("drops an Azure CLI answer for a tenant that was edited while it was out", async () => {
+    mount();
+    const answer = held<Check>();
+    store.checkSource = (() => answer.promise) as never;
+    await fireEvent.click(
+      screen.getByLabelText("Use the Azure CLI (Azure DevOps)"),
+    );
+    await type("Microsoft Entra tenant", "contoso.onmicrosoft.com");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Check the Azure CLI" }),
+    );
+    await type("Microsoft Entra tenant", "other.onmicrosoft.com");
+    answer.resolve({ state: "ok" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId("az-check")).toBeNull();
+  });
+
+  it("forgets a token kept for a look-up when the editor is gone before the answer", async () => {
+    mount();
+    const answer = held<Result<Source>>();
+    const real = store.storeToken.bind(store);
+    store.storeToken = (async (...args: Parameters<typeof real>) => {
+      const outcome = await real(...args);
+      return answer.promise.then(() => outcome);
+    }) as never;
+    await fireEvent.click(screen.getByLabelText("Paste a token"));
+    await type("Token", "ghp_abcdefghijklmnop");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Look up this account" }),
+    );
+    cleanup();
+    answer.resolve({ ok: true, value: ghSource() });
+    await waitFor(() => expect(api.tokens).toEqual([]), { timeout: 800 });
+    expect(
+      api.calls.some((c) => c.startsWith("DELETE /api/credentials/stored")),
+    ).toBe(true);
+  });
+
+  it("forgets a token kept for Add credential when the editor is gone before the answer, and adds nothing", async () => {
+    mount();
+    const answer = held<void>();
+    const real = store.storeToken.bind(store);
+    store.storeToken = (async (...args: Parameters<typeof real>) => {
+      const outcome = await real(...args);
+      await answer.promise;
+      return outcome;
+    }) as never;
+    await fireEvent.click(screen.getByLabelText("Paste a token"));
+    await type("Token", "ghp_abcdefghijklmnop");
+    await submit();
+    cleanup();
+    answer.resolve();
+    await waitFor(() => expect(api.tokens).toEqual([]), { timeout: 800 });
+    expect(onAdd).not.toHaveBeenCalled();
   });
 });

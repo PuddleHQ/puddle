@@ -28,6 +28,9 @@ const NAMED_IN_SUMMARY: usize = 3;
 /// The longest name or host a notice quotes.
 const MAX_QUOTED_CHARS: usize = 80;
 
+/// The longest process name an out-of-memory notice quotes (a Linux `comm` is 15 bytes).
+const MAX_PROCESS_CHARS: usize = 16;
+
 /// The extra a notice carries so a click knows which request it was about.
 pub const REQUEST_EXTRA: &str = "request";
 
@@ -211,9 +214,9 @@ impl Notifier {
             } if allowed(prefs, Kind::Oom, in_front) => vec![Notice {
                 title: format!("{} ran out of memory", self.shown(workspace)),
                 body: format!(
-                    "{} was ended. Give the workspace more memory in its settings; it applies \
-                     the next time it starts.",
-                    clean(process)
+                    "A process called \"{}\" was ended. Give the workspace more memory in its \
+                     settings; it applies the next time it starts.",
+                    clean(&process.chars().take(MAX_PROCESS_CHARS).collect::<String>())
                 ),
                 request: None,
             }],

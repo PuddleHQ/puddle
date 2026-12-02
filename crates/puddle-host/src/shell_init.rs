@@ -169,10 +169,7 @@ fn publish_in(dir: &Path, wanted: &str) -> std::io::Result<Published> {
         }
     }
     let target = dir.join(FILE_NAME);
-    let held = match fs::symlink_metadata(&target) {
-        Ok(meta) if meta.file_type().is_file() => fs::read(&target).ok(),
-        _ => None,
-    };
+    let held = read_regular(&target);
     if held.as_deref() == Some(wanted.as_bytes()) {
         return Ok(if restored {
             Published::Restored
@@ -239,6 +236,33 @@ pub(crate) fn check_request(content: &str, user: SessionUser) -> ExecRequest {
     request
 }
 
+/// The bytes of the regular file at `path`, or `None` for anything else or on an error. On Unix
+/// the path is opened once without following a link and without waiting for a writer, and the type
+/// is checked on the open handle: a guest that swaps the file for a pipe or a link between a check
+/// and a read can neither block the read nor redirect it.
+fn read_regular(path: &Path) -> Option<Vec<u8>> {
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    };
+    #[cfg(not(unix))]
+    let opened = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => fs::File::open(path),
+        _ => return None,
+    };
+    let mut file = opened.ok()?;
+    if !file.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// Why a workspace's shell init could not be saved, copied or checked. The messages are for the
 /// user.
 #[derive(Debug, thiserror::Error)]
@@ -262,14 +286,31 @@ pub(crate) enum ShellInitError {
 /// The most of a script's output the user is shown.
 const SHOWN_BYTES: usize = 2 * 1024;
 
+/// `text` as the user is shown it: at most [`SHOWN_BYTES`] characters, with the characters that
+/// hide or reorder text and the terminal's escape sequences replaced by `?` (the guest's script
+/// wrote it).
+fn cleaned(text: &str) -> String {
+    let mut shown: String = text
+        .chars()
+        .take(SHOWN_BYTES)
+        .map(|c| {
+            if puddle_agent_proto::is_hostile_text_char(c) && c != '\n' && c != '\t' {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if text.chars().nth(SHOWN_BYTES).is_some() {
+        shown.push_str(" ...");
+    }
+    shown
+}
+
 /// Reads what the check said.
 pub(crate) fn verdict(output: &ExecOutput) -> Result<Verdict, ShellInitError> {
     let said = output.stdout_text();
-    let said = said.trim_end();
-    let mut shown: String = said.chars().take(SHOWN_BYTES).collect();
-    if shown.len() < said.len() {
-        shown.push_str(" ...");
-    }
+    let shown = cleaned(said.trim_end());
     match output.status.code {
         0 => Ok(Verdict::Quiet),
         65 => Ok(Verdict::Refused(format!(
@@ -282,7 +323,7 @@ pub(crate) fn verdict(output: &ExecOutput) -> Result<Verdict, ShellInitError> {
         ))),
         code => Err(ShellInitError::CheckFailed {
             code,
-            stderr: output.stderr_text().trim_end().to_owned(),
+            stderr: cleaned(output.stderr_text().trim_end()),
         }),
     }
 }

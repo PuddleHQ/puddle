@@ -296,14 +296,12 @@ async fn the_audit_lists_the_requests_in_order_with_the_rule_that_decided_each()
     assert_eq!(code, 403);
 
     // the allowed request's record is written when its connection ends
-    let mut records = build.records();
-    for _ in 0..50 {
-        if records.len() >= 3 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        records = build.records();
-    }
+    let records = puddle_test_kit::eventually(
+        "the three connection records are written",
+        Duration::from_secs(5),
+        || Some(build.records()).filter(|records| records.len() >= 3),
+    )
+    .await;
     let shown: Vec<_> = records
         .iter()
         .map(|(host, decision, rule, _)| (host.as_str(), decision.as_str(), *rule))

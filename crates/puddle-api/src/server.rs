@@ -396,6 +396,7 @@ fn app_state(
         ui_errors: Arc::new(crate::ui_errors::UiErrors::default()),
         clock: services.clock,
         workspaces: services.workspaces,
+        all_users: services.all_users,
         network_health: services.network_health,
         credentials: services.credentials,
         secrets: services.secrets,
@@ -429,6 +430,7 @@ fn admin_for(
         services.store.clone(),
         sign_in.clone(),
         services.workspaces.clone(),
+        services.all_users.clone(),
         config.reap_every,
     )))
 }

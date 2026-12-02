@@ -19,7 +19,7 @@ use puddle_services::{
     network_health::PullProxyState, proxy_sign_in::ProxySignInService,
 };
 use puddle_store::{
-    AllUsers, ConnectionRecorder, DEFAULT_SWEEP_PERIOD, Limits, Store, Sweeper, SystemClock,
+    AllUsers, Clock, ConnectionRecorder, DEFAULT_SWEEP_PERIOD, Limits, Store, Sweeper,
 };
 use puddle_types::{Problems, WorkspaceId, WorkspaceStatus};
 use puddle_upstream::Watching;
@@ -65,7 +65,7 @@ pub(super) fn open_state(
     paths: &crate::HostPaths,
     events: &Arc<EventHub>,
     problems: &Arc<Problems>,
-    clock: &Arc<SystemClock>,
+    clock: &Arc<dyn Clock>,
     steps: &mut Vec<Step>,
 ) -> Result<State, HostError> {
     crate::data_folder::make_owner_only(paths)?;
@@ -114,7 +114,7 @@ pub(super) struct Shared<'a> {
     pub(super) options: &'a HostOptions,
     pub(super) events: &'a Arc<EventHub>,
     pub(super) problems: &'a Arc<Problems>,
-    pub(super) clock: &'a Arc<SystemClock>,
+    pub(super) clock: &'a Arc<dyn Clock>,
     pub(super) store: &'a Arc<Store>,
     pub(super) settings: &'a Arc<dyn SettingsRepo>,
     pub(super) endpoints: &'a PuddleEndpoints,

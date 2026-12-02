@@ -16,6 +16,8 @@ export interface PageEntry {
    * for that to go.
    */
   readonly content?: (main: Locator) => Locator;
+  /** The fixture scenario with the data the page shows; `lived-in` when left out. */
+  readonly scenario?: string;
   /** The gates that skip this page, each with the reason. */
   readonly skip?: Readonly<Partial<Record<Gate, string>>>;
 }
@@ -43,6 +45,7 @@ export const PAGES: Readonly<Record<string, PageEntry>> = {
   },
   "/identities/[id]": {
     path: "/identities/1",
+    scenario: "git-identities",
     content: (main) => main.locator("section[aria-labelledby=author]"),
   },
   "/inbox": { path: "/inbox", content: (main) => main.locator("h2") },

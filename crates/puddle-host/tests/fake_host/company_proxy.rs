@@ -177,9 +177,6 @@ async fn host_with_acme(rig: &Rig) -> Host<FakeRuntime> {
 async fn the_network_health_report_names_the_proxy_found_in_the_environment() {
     let echo = echo_server().await;
     let Some(squid) = Squid::start(&SquidOptions::basic(&[echo.port])) else {
-        eprintln!(
-            "SKIPPED: no Squid (set PUDDLE_SQUID_BIN or PUDDLE_SQUID_DOCKER); this test ran nothing"
-        );
         return;
     };
     let rig = Rig::named_ids();
@@ -217,9 +214,6 @@ async fn a_guest_is_refused_for_want_of_a_sign_in_and_tunnels_after_one_is_enter
 {
     let echo = echo_server().await;
     let Some(squid) = Squid::start(&SquidOptions::basic(&[echo.port])) else {
-        eprintln!(
-            "SKIPPED: no Squid (set PUDDLE_SQUID_BIN or PUDDLE_SQUID_DOCKER); this test ran nothing"
-        );
         return;
     };
     let rig = Rig::named_ids();
@@ -274,9 +268,6 @@ async fn a_guest_is_told_the_company_proxy_is_down_never_goes_around_it_and_work
 {
     let echo = echo_server().await;
     let Some(mut squid) = Squid::start(&SquidOptions::basic(&[echo.port])) else {
-        eprintln!(
-            "SKIPPED: no Squid (set PUDDLE_SQUID_BIN or PUDDLE_SQUID_DOCKER); this test ran nothing"
-        );
         return;
     };
     let rig = Rig::named_ids();

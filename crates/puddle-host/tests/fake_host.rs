@@ -1692,6 +1692,7 @@ async fn allow_direct_ssh(api: &Api, name: &str, on: bool) {
 /// Creates `name` with direct SSH set `on` in its own settings. Settings belong to a workspace
 /// that exists (its id is drawn at create), so it is made, stopped, set and started again.
 async fn create_with_direct_ssh(
+    host: &Host<FakeRuntime>,
     api: &Api,
     events: &mut support::Events,
     name: &'static str,
@@ -1704,6 +1705,18 @@ async fn create_with_direct_ssh(
     assert_eq!(reply.status, 202, "{}", reply.body);
     let end = events.until(ended(name), Duration::from_secs(20)).await;
     assert_eq!(end["step"], "done", "{end}");
+    // The start is done, so the endpoint is open when direct SSH is on: say here, not in a later
+    // attach, whether the open failed (the problems list says why) or the live entry lost it. A
+    // host that cannot publish the ssh entry still opens the endpoint, so a problem alone is fine.
+    if on {
+        let id = WorkspaceId::new(name).unwrap();
+        let endpoint = host.workspaces().ssh_endpoint(&id).await;
+        assert!(
+            endpoint.is_some(),
+            "the start finished with direct SSH on and no ssh endpoint; problems: {:?}",
+            problems_of(api).await
+        );
+    }
 }
 
 /// The `Host` lines of Puddle's ssh config file (none when there is no file).

@@ -278,7 +278,7 @@ async fn a_start_folder_set_on_a_running_workspace_drops_the_multi_root_file_bef
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest

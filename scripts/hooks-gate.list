@@ -33,6 +33,7 @@ ci/cancel-dissolved-groups-test.sh
 scripts/coverage-cargo-test.sh
 ci/fetch-forgejo-test.sh
 ci/free-disk-test.sh
+ci/install-toolchain-test.sh
 ci/vm-tests-report-test.sh
 scripts/check-socket-guard-test.sh
 scripts/check-enclosing-repo-test.sh

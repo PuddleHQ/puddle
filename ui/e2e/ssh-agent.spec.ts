@@ -4,7 +4,7 @@
 // fixture backend. The fixture's `ssh_agent_ask` step opens the question as the host's gate does.
 import type { Backend } from "./fixture";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations } from "./support";
+import { contentShown, expectNoAxeViolations } from "./support";
 
 const KEY = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -199,6 +199,7 @@ test.describe("the switch on the workspace's tab", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Inbox" }),
     ).toBeVisible();
+    await contentShown(page, "/inbox");
     await expect(agentSection(page)).toHaveCount(0);
   });
 });

@@ -109,7 +109,7 @@ export class WorkspaceGitStore {
 
   #inOrder<T>(run: () => Promise<T>): Promise<T> {
     const next = this.#identityTail.then(run);
-    this.#identityTail = next.catch(() => {});
+    this.#identityTail = next;
     return next;
   }
 

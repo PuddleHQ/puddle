@@ -42,7 +42,7 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_S
 use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
 use puddle_types::{Host, ReasonCode};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use super::super::exchange::AnswerBody;
 use super::super::leg::BoxError;
@@ -268,7 +268,7 @@ type Encoding<'a> = &'a dyn Fn(&str) -> Zeroizing<Vec<u8>>;
 
 /// Every form of `real` looked for, each with `stand_in` in the same form.
 fn forms(real: &str, stand_in: &str) -> Vec<(Zeroizing<Vec<u8>>, Vec<u8>)> {
-    let encodings: [Encoding<'_>; 15] = [
+    let encodings: [Encoding<'_>; 19] = [
         &|text| Zeroizing::new(text.as_bytes().to_vec()),
         &|text| percent(text, Hex::Upper, Space::Percent),
         &|text| percent(text, Hex::Lower, Space::Percent),
@@ -317,6 +317,10 @@ fn forms(real: &str, stand_in: &str) -> Vec<(Zeroizing<Vec<u8>>, Vec<u8>)> {
         &|text| Zeroizing::new(STANDARD_NO_PAD.encode(text).into_bytes()),
         &|text| Zeroizing::new(URL_SAFE.encode(text).into_bytes()),
         &|text| Zeroizing::new(URL_SAFE_NO_PAD.encode(text).into_bytes()),
+        &|text| hex(text, Hex::Lower),
+        &|text| hex(text, Hex::Upper),
+        &|text| utf16(text, u16::to_le_bytes),
+        &|text| utf16(text, u16::to_be_bytes),
     ];
     let mut out: Vec<(Zeroizing<Vec<u8>>, Vec<u8>)> = Vec::new();
     for encode in encodings {
@@ -368,6 +372,49 @@ fn percent(text: &str, case: Hex, space: Space) -> Zeroizing<Vec<u8>> {
     out
 }
 
+/// The bytes of `text` as two hex digits each, in the case `case`.
+fn hex(text: &str, case: Hex) -> Zeroizing<Vec<u8>> {
+    let digits: &[u8; 16] = match case {
+        Hex::Lower => b"0123456789abcdef",
+        Hex::Upper => b"0123456789ABCDEF",
+    };
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() * 2));
+    for &byte in text.as_bytes() {
+        for nibble in [byte >> 4, byte & 0xf] {
+            out.push(digits.get(usize::from(nibble)).copied().unwrap_or(b'0'));
+        }
+    }
+    out
+}
+
+/// `text` as UTF-16 code units, each written by `order` (little or big endian), no byte order mark.
+fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Zeroizing<Vec<u8>> {
+    // a code unit takes two bytes and a char gives at most two units for at most four bytes
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() * 2));
+    let mut units = [0_u16; 2];
+    for ch in text.chars() {
+        for unit in ch.encode_utf16(&mut units) {
+            out.extend_from_slice(&order(*unit));
+        }
+    }
+    out
+}
+
+/// Appends `data` to `buf` without a reallocation that leaves the old copy unwiped: when `buf`
+/// has no room, the bytes move to a new buffer and the old one is wiped as it drops.
+fn append_wiped(buf: &mut Zeroizing<Vec<u8>>, data: &[u8]) {
+    if buf.capacity() - buf.len() < data.len() {
+        let mut bigger = Zeroizing::new(Vec::with_capacity(
+            (buf.len() + data.len())
+                .max(buf.capacity().saturating_mul(2))
+                .max(DECODE_STEP),
+        ));
+        bigger.extend_from_slice(buf);
+        *buf = bigger;
+    }
+    buf.extend_from_slice(data);
+}
+
 /// How a JSON encoder escapes a string beyond what it must.
 #[derive(Debug, Clone, Copy, Default)]
 struct Json {
@@ -381,7 +428,9 @@ struct Json {
 
 /// `text` as it appears inside a JSON string written with `style`.
 fn json(text: &str, style: Json) -> Zeroizing<Vec<u8>> {
-    let mut out = Zeroizing::new(String::with_capacity(text.len() + 8));
+    // at most six output bytes per input byte (`\\u00e9`; a four-byte char is twelve for four),
+    // so the string never grows and leaves an unwiped copy
+    let mut out = Zeroizing::new(String::with_capacity(text.len() * 6));
     let unit = |code: u16, out: &mut String| {
         use std::fmt::Write as _;
         // writing into a `String` cannot fail
@@ -578,7 +627,7 @@ impl Scrubber {
 /// limit at most.
 #[derive(Default)]
 pub(super) struct Sink {
-    buf: Vec<u8>,
+    buf: Zeroizing<Vec<u8>>,
     limit: usize,
     /// The limit stopped a write; the decoder has lost its place and is not used again.
     full: bool,
@@ -590,7 +639,7 @@ impl io::Write for Sink {
             self.full = true;
             return Err(io::Error::other("the decoded output reached its limit"));
         }
-        self.buf.extend_from_slice(data);
+        append_wiped(&mut self.buf, data);
         Ok(data.len())
     }
 
@@ -679,13 +728,14 @@ impl Decoder {
         }
     }
 
-    /// Decodes `input`, appending the plain bytes to `out`: about `limit` of them at most (the
-    /// last chunk the decoder wrote may run past it by up to 128 KiB). `Full` when the output
-    /// reached the limit before the input was used up.
+    /// Decodes `input`, appending the plain bytes to `out` (a wiped buffer: they are real values
+    /// until scrubbed): about `limit` of them at most (the last chunk the decoder wrote may run
+    /// past it by up to 128 KiB). `Full` when the output reached the limit before the input was
+    /// used up.
     pub(super) fn push(
         &mut self,
         input: &[u8],
-        out: &mut Vec<u8>,
+        out: &mut Zeroizing<Vec<u8>>,
         limit: usize,
     ) -> io::Result<Pushed> {
         match self {
@@ -711,7 +761,7 @@ impl Decoder {
 
     /// Ends the body: what the decoder still holds (a write's worth at most), or an error when
     /// the body stopped short. Not called after `push` said `Full`.
-    pub(super) fn finish(&mut self, out: &mut Vec<u8>) -> io::Result<()> {
+    pub(super) fn finish(&mut self, out: &mut Zeroizing<Vec<u8>>) -> io::Result<()> {
         match self {
             Self::DeflateStart(held) if held.is_empty() => Ok(()),
             Self::DeflateStart(_) => Err(io::Error::other("a deflate body ended at once")),
@@ -721,7 +771,12 @@ impl Decoder {
 }
 
 impl Format {
-    fn push(&mut self, input: &[u8], out: &mut Vec<u8>, limit: usize) -> io::Result<Pushed> {
+    fn push(
+        &mut self,
+        input: &[u8],
+        out: &mut Zeroizing<Vec<u8>>,
+        limit: usize,
+    ) -> io::Result<Pushed> {
         let start = out.len();
         for piece in input.chunks(DECODE_STEP) {
             let room = limit.saturating_sub(out.len() - start);
@@ -734,7 +789,8 @@ impl Format {
                 .write_all(piece)
                 .and_then(|()| self.writer().flush());
             let sink = self.sink();
-            out.append(&mut sink.buf);
+            append_wiped(out, &sink.buf);
+            sink.buf.zeroize();
             if sink.full {
                 return Ok(Pushed::Full);
             }
@@ -743,7 +799,7 @@ impl Format {
         Ok(Pushed::All)
     }
 
-    fn finish(&mut self, out: &mut Vec<u8>) -> io::Result<()> {
+    fn finish(&mut self, out: &mut Zeroizing<Vec<u8>>) -> io::Result<()> {
         self.sink().limit = usize::MAX;
         let ended = match self {
             Self::Gzip(decoder) => decoder.try_finish(),
@@ -752,7 +808,8 @@ impl Format {
             Self::Brotli(decoder) => decoder.close(),
             Self::Zstd(decoder) => decoder.flush(),
         };
-        out.append(&mut self.sink().buf);
+        append_wiped(out, &self.sink().buf);
+        self.sink().buf.zeroize();
         ended
     }
 
@@ -796,7 +853,7 @@ pub(crate) struct ScrubBody {
 impl ScrubBody {
     /// Takes `plain` (decoded body bytes) and gives what can go to the guest now.
     fn step(&mut self, plain: &[u8], end: bool) -> Result<Bytes, BoxError> {
-        self.held.extend_from_slice(plain);
+        append_wiped(&mut self.held, plain);
         let mut out = Vec::with_capacity(self.held.len());
         let used = self.scrubber.run(&self.held, end, &mut out, &self.notes)?;
         self.held.drain(..used);
@@ -971,20 +1028,27 @@ pub(crate) async fn scrub_answer(
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok()?.trim().parse::<u64>().ok());
     let mut inner = inner;
+    // A short body read here stays in a wiped buffer until it is scrubbed.
+    let mut held_whole = None;
     if decoder.is_none()
         && !scrubber.same_length
         && declared.is_some_and(|length| length <= MAX_HELD as u64)
         && let AnswerBody::Streaming(_) = &inner
     {
-        inner = AnswerBody::Buffered(Some(hold(&mut inner, idle).await?));
+        held_whole = Some(hold(&mut inner, idle).await?);
     }
     // A body read in full (a short one above, a token exchange's answer) is scrubbed now and
     // keeps an exact length; one that must be cut off goes the streaming way, which cuts it.
+    let whole: Option<&[u8]> = match (&held_whole, &inner) {
+        (Some(held), _) => Some(held),
+        (None, AnswerBody::Buffered(Some(bytes))) => Some(bytes),
+        _ => None,
+    };
     if decoder.is_none()
-        && let AnswerBody::Buffered(Some(bytes)) = &inner
-        && let Ok(new) = scrubber.scrub_whole(bytes, notes)
+        && let Some(input) = whole
+        && let Ok(new) = scrubber.scrub_whole(input, notes)
     {
-        let body = new.map_or_else(|| bytes.clone(), |new| Bytes::copy_from_slice(&new));
+        let body = Bytes::copy_from_slice(new.as_deref().map_or(input, |new| &new[..]));
         if let Ok(length) = HeaderValue::from_str(&body.len().to_string()) {
             parts.headers.insert(header::CONTENT_LENGTH, length);
         }
@@ -993,6 +1057,9 @@ pub(crate) async fn scrub_answer(
             parts,
             AnswerBody::Buffered(Some(body)),
         ));
+    }
+    if let Some(held) = held_whole {
+        inner = AnswerBody::Buffered(Some(Bytes::copy_from_slice(&held)));
     }
     if decoder.is_some() {
         parts.headers.remove(header::CONTENT_ENCODING);
@@ -1022,9 +1089,10 @@ pub(crate) async fn scrub_answer(
 pub(crate) const MAX_HELD: usize = 64 * 1024;
 
 /// Reads `body` to its end (at most [`MAX_HELD`] bytes). Trailers of such a body are not kept.
-async fn hold(body: &mut AnswerBody, idle: Duration) -> Result<Bytes, NotScrubbed> {
+async fn hold(body: &mut AnswerBody, idle: Duration) -> Result<Zeroizing<Vec<u8>>, NotScrubbed> {
     use http_body_util::BodyExt as _;
-    let mut whole = Vec::new();
+    // Real until scrubbed: wiped when dropped, and sized once so no growth leaves a copy behind.
+    let mut whole = Zeroizing::new(Vec::with_capacity(MAX_HELD));
     loop {
         let frame = tokio::time::timeout(idle, body.frame())
             .await
@@ -1038,7 +1106,7 @@ async fn hold(body: &mut AnswerBody, idle: Duration) -> Result<Bytes, NotScrubbe
             whole.extend_from_slice(&data);
         }
     }
-    Ok(Bytes::from(whole))
+    Ok(whole)
 }
 
 /// The content codings an answer may come in when it is scrubbed.

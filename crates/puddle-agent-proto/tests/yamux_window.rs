@@ -82,6 +82,9 @@ async fn a_stream_sent_past_its_window_while_unread_is_reset_and_the_session_goe
     let (mut rx, mut tx) = tokio::io::split(peer);
     open(&mut tx, &mut rx, 1).await;
     let mut first = first_rx.await.unwrap();
+    // The host classified the stream (a proxied connection): it holds the full window. Until then an
+    // inbound stream holds 256 KiB only, and a peer that sends more kills the session instead.
+    first.open_recv_window();
 
     // Twice the window in 1 MiB frames, from a peer that ignores the window it was given.
     let body = vec![0u8; 1 << 20];
@@ -132,7 +135,9 @@ async fn a_stream_holding_a_full_window_and_a_close_while_unread_still_reads_to_
     });
     let (mut rx, mut tx) = tokio::io::split(peer);
     open(&mut tx, &mut rx, 1).await;
-    let stream = stream_rx.await.unwrap();
+    let mut stream = stream_rx.await.unwrap();
+    // Classified, so the full window is granted; an unclassified stream holds 256 KiB only.
+    stream.open_recv_window();
 
     // Frames without data first, so the stream's frame channel is full of them and the window's
     // worth of data that follows waits in the session, then the peer closes its side. All of it is
@@ -165,7 +170,6 @@ async fn a_stream_holding_a_full_window_and_a_close_while_unread_still_reads_to_
         .unwrap()
         .unwrap();
 
-    let mut stream = stream;
     let mut got = Vec::new();
     tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut got))
         .await

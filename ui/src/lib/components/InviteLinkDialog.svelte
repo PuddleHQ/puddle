@@ -5,7 +5,7 @@
   import FormDialog from "./FormDialog.svelte";
   import "#lib/theme/controls.css";
 
-  // The invite link, shown once: nothing can read it back afterwards, so closing this dialog is
+  // The invite link, shown once (`busy` makes Escape and a click outside do nothing, so only Done closes it): nothing can read it back afterwards, so closing this dialog is
   // the last time anyone sees it. The secret is after `#`, which no server log sees.
   let {
     open = $bindable(false),
@@ -55,6 +55,7 @@
 <FormDialog
   bind:open
   {onClose}
+  busy
   title="Invite link for {name}"
   description="Give this link to {name}. It works once and until {absoluteTime(
     expiresAt,

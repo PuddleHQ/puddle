@@ -34,20 +34,22 @@ use crate::authz::{Isolation, Principal, authorize};
 use crate::front::{FrontAddresses, REFRESH_EVERY};
 use crate::remote::{NetworkListener, PublicHost, Remote, RemoteError, RemoteServing};
 use crate::remote_editor::RemoteEditor;
-use crate::routes::{AppState, api_router, slow_router};
+use crate::routes::{AppState, api_router, slow_router, upload_router};
 use crate::signin::SignIn;
 use crate::token::{ApiToken, ConnectionInfo};
 use crate::ui::{UiAssets, UiService};
 use puddle_services::error::ApiError;
 use puddle_services::terminals::Registry;
 
-/// Largest request body (the biggest real one, a settings document, is well under 4 KiB).
-const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Largest request body: a settings document may carry key bindings and editor settings of
+/// `Keybindings::MAX_BYTES` and `CustomEditorSettings::MAX_BYTES` each, and JSON escaping can
+/// grow a text six-fold (`\u00XX`), so 2 x 64 KiB x 6 plus room for the rest, rounded up.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// How long the routes of [`slow_router`] may take: the system check's test boot (up to about 30
 /// s) and a few checks queued behind each other, the trust route's wait for the user, which
 /// gives up after two minutes on its own, or the copy a backup makes before it answers (the
-/// download itself is not under this limit).
+/// download itself is not under this limit, and neither is the restore upload, see [`upload_router`]).
 const SLOW_REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 
 /// How long a client may take to send a request's headers.
@@ -394,6 +396,7 @@ fn app_state(
         ui_errors: Arc::new(crate::ui_errors::UiErrors::default()),
         clock: services.clock,
         workspaces: services.workspaces,
+        all_users: services.all_users,
         network_health: services.network_health,
         credentials: services.credentials,
         secrets: services.secrets,
@@ -427,6 +430,7 @@ fn admin_for(
         services.store.clone(),
         sign_in.clone(),
         services.workspaces.clone(),
+        services.all_users.clone(),
         config.reap_every,
     )))
 }
@@ -744,6 +748,7 @@ fn build_router(
 ) -> Router {
     let (router, _spec) = api_router().split_for_parts();
     let (slow, _spec) = slow_router().split_for_parts();
+    let (upload, _spec) = upload_router().split_for_parts();
     // Every route, and only routes (not the app's files), goes through its declared check.
     let checked = axum::middleware::from_fn_with_state(state.clone(), authorize);
     router
@@ -773,12 +778,14 @@ fn build_router(
             request_timeout,
         ))
         .merge(
-            slow.route_layer(checked)
+            slow.route_layer(checked.clone())
                 .layer(TimeoutLayer::with_status_code(
                     StatusCode::REQUEST_TIMEOUT,
                     SLOW_REQUEST_TIMEOUT,
                 )),
         )
+        // No time limit on the whole request: the upload ends on its own when it stalls.
+        .merge(upload.route_layer(checked))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(guard_state, guard))
         .layer(axum::middleware::from_fn(log_request))

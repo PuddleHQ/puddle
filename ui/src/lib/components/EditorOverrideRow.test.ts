@@ -71,4 +71,20 @@ describe("EditorOverrideRow", () => {
     finish(true);
     await vi.waitFor(() => expect(reset).toBeEnabled());
   });
+
+  it("keeps what the user is typing when the value changes underneath", async () => {
+    const view = mount({ value: "Nord" });
+    const input = screen.getByLabelText("Theme") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Solar" } });
+    await view.rerender({ value: "Dracula" } as never);
+    expect(input).toHaveValue("Solar");
+    expect(screen.getByRole("button", { name: "Save Theme" })).toBeEnabled();
+  });
+
+  it("follows a new value while the box is untouched", async () => {
+    const view = mount({ value: "Nord" });
+    const input = screen.getByLabelText("Theme") as HTMLInputElement;
+    await view.rerender({ value: "Dracula" } as never);
+    expect(input).toHaveValue("Dracula");
+  });
 });

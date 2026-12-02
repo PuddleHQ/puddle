@@ -3,6 +3,7 @@
 use http_body_util::BodyExt as _;
 use proptest::prelude::*;
 
+use super::forms::{Json, json};
 use super::*;
 use crate::terminate::inject::SecretValue;
 use crate::terminate::set::TerminationSet;

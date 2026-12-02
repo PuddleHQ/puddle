@@ -4,6 +4,7 @@
 // with "<rows> <cols>" and ends on `exit N`. Waits are on conditions (the screen's text, a focus).
 import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
+import { slowdown } from "./cpu-throttle.ts";
 import {
   axeStops,
   expectFocused,

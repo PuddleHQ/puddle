@@ -853,6 +853,9 @@ async fn refused_udp_is_audited_with_its_own_reason_and_never_pending() {
     );
 }
 
+/// The store's limit on connection records per second (see the audit assertions below).
+const MOST_CONNECTION_RECORDS_PER_SECOND: usize = 200;
+
 /// A guest that asks for 100 000 names nobody allowed is answered "waiting for approval" every
 /// time, none of them is denied for the volume, the store lists no more than its cap, and the
 /// request that was there first is still waiting and still answerable. Through the real agent,
@@ -926,7 +929,6 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
     // clock, so the limit of 200 connection records per second rolls over: a flood that lasted
     // `t` seconds touches at most `t + 2` such windows. One `pending_created` line is written per
     // row the store keeps. A log that grew with the 100 000 names fails here.
-    const MOST_CONNECTION_RECORDS_PER_SECOND: usize = 200;
     let windows = usize::try_from(flood_took.as_secs()).unwrap() + 2;
     let audit: Vec<String> = rig
         .store

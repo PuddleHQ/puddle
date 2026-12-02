@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
+import { slowdown } from "./cpu-throttle.ts";
 import {
   axeStops,
   boxSide,
@@ -725,9 +726,10 @@ test.describe("a checkout on this computer", () => {
 test.describe("validation speed", () => {
   // The bars are wall-clock from the keystroke to the message in a real browser against the real
   // backend, so they include Playwright's own round trips: generous for one frame, tight enough to
-  // fail on a debounce timer (the old form waited 700 ms).
-  const LOCAL_MS = 250;
-  const HOST_MS = 400;
+  // fail on a debounce timer (the old form waited 700 ms). Scaled by the job's CPU slowdown, as
+  // every wall-clock bar is (support.ts: a loaded host asserts nothing about time).
+  const LOCAL_MS = 250 * slowdown();
+  const HOST_MS = 400 * slowdown();
 
   test("a refusal that needs no host shows at the keystroke, with no timer", async ({
     page,

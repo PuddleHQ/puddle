@@ -488,7 +488,16 @@ test("no link on a first-run step leads out of the flow", async ({
       const link = links.nth(i);
       const name = (await link.textContent())?.trim();
       await link.click();
-      await expect(page, `${path}: ${name}`).toHaveURL(/\/welcome(\/|$)/);
+      // A client navigation is not done when click() returns, and the start address matches the
+      // pattern too: read the address over a settled window so a link that leaves is seen.
+      await staysEmpty(
+        page,
+        async () =>
+          /\/welcome(\/|$)/.test(new URL(page.url()).pathname)
+            ? []
+            : [page.url()],
+        `${path}: ${name}`,
+      );
     }
   }
 });

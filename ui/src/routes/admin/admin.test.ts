@@ -247,6 +247,9 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(store.reissue).toHaveBeenCalledWith(2);
     expect(
       await screen.findByRole("dialog", { name: "Invite link for Sam" }),
@@ -257,7 +260,36 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(await screen.findByText("Not now.")).toBeInTheDocument();
+  });
+
+  it("asks before signing an active user out, and never sends a second reissue while one is out", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    store.reissue.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve)),
+    );
+    render(Page);
+    const button = screen.getByRole("button", {
+      name: "Reset password for Sam",
+    });
+    await fireEvent.click(button);
+    expect(store.reissue).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Sign Sam out and end their password?");
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset password" }),
+    );
+    await vi.waitFor(() => expect(button).toBeDisabled());
+    await fireEvent.click(button);
+    expect(store.reissue).toHaveBeenCalledTimes(1);
+    release({ ok: true, invite });
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
+    expect(button).not.toBeDisabled();
   });
 
   it("deletes only after the name is typed", async () => {

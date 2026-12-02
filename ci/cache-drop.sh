@@ -13,6 +13,9 @@
 #   - the run is not on refs/heads/develop (a pull request, a queue branch, a tag, a fork);
 #   - nothing was remembered, or the entry is already gone;
 #   - the run did not restore it (its last access did not move since the snapshot);
+#   - the last access is more than RESTORE_WINDOW seconds (default 300) after the snapshot: this run's restore
+#     starts right after the snapshot step, so a later access is a different run's restore and the entry is
+#     in use (run 46769758397 deleted an entry another run had restored);
 #   - no other entry of the group on develop was created since the snapshot (no save happened: an
 #     exact hit, a failed or cancelled save), so the remembered entry is the only one left.
 # It never fails the job: a failed call is a warning, and cache-gc.yml removes what is left.
@@ -106,6 +109,13 @@ now=$(printf '%s\n' "$list" | jq -c --argjson id "$id" --arg key "$key" 'select(
 is=$(jq -r .last_accessed_at <<<"$now")
 [ "$is" \> "$was" ] || {
     say "kept: $key was not restored by this run (last access $is, was $was)"
+    exit 0
+}
+# This run's own restore follows the snapshot step within the window; a later access is another run's.
+window=${RESTORE_WINDOW:-300}
+late=$(jq -n --arg is "$is" --arg at "$at" --argjson w "$window" '(($is | fromdateiso8601) - ($at | fromdateiso8601)) > $w')
+[ "$late" != true ] || {
+    say "kept: $key was last accessed at $is, over ${window}s after the snapshot at $at: another run restored it"
     exit 0
 }
 # A replacement: another entry of the group on develop, created after the snapshot.

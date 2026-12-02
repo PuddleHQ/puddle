@@ -292,6 +292,20 @@ describe("the admin page", () => {
     expect(button).not.toBeDisabled();
   });
 
+  it("sends a new invite link for an invited user at once, with no confirmation", async () => {
+    store.users = [owner, user({ state: "invited" })];
+    store.reissue.mockResolvedValue({ ok: true, invite });
+    render(Page);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New invite link for Sam" }),
+    );
+    expect(store.reissue).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
+  });
+
   it("deletes only after the name is typed", async () => {
     store.remove.mockResolvedValue({ ok: true });
     render(Page);

@@ -264,9 +264,18 @@ test.describe("the settings tab", () => {
     await expect(notice).toBeVisible();
     await page.getByRole("button", { name: "Keep it as it is" }).click();
     await expect(notice).toHaveCount(0);
+    // The notice needs the interception read, the heading does not: wait for the answer, then look.
+    const read = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/interception" &&
+        r.request().method() === "GET",
+    );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(notice).toHaveCount(0);
+    expect((await read).ok()).toBe(true);
+    await staysEmpty(page, async () =>
+      (await notice.count()) === 0 ? [] : ["the notice is offered again"],
+    );
 
     await page.goto("/settings/network");
     const mode = page.getByLabel("Which hosts to decrypt");

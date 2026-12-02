@@ -149,7 +149,7 @@ async fn a_failed_boot_leaves_no_sandbox_for_the_shutdown_to_stop() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_delete_check_of_one_workspace_does_not_see_anothers_unsaved_work() {
+async fn the_delete_check_of_one_workspace_does_not_see_the_unsaved_work_of_another() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);

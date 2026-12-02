@@ -1493,6 +1493,11 @@ async fn checkouts_of(api: &Api, name: &str) -> serde_json::Value {
 
 /// Holds the calling guest command until the test sends or 20 seconds pass, without keeping the
 /// runtime's thread from running the rest of the test.
+/// Whether `sandbox` sees a checkout put under `owner` (`None` is every sandbox's).
+fn sees(owner: Option<&String>, sandbox: &str) -> bool {
+    owner.is_none_or(|o| o == sandbox)
+}
+
 // flake-ok: a fake guest command that blocks until the test releases it, not a test waiting for a
 // condition (nothing is polled); the 20 s cap is below nextest's kill, so a test that never sends fails
 // here instead of hanging.
@@ -1504,11 +1509,6 @@ fn volume_key(ctx: &ExecContext<'_>) -> String {
         Some(id) => id.to_owned(),
         None => name,
     }
-}
-
-/// Whether `sandbox` sees a checkout put under `owner` (`None` is every sandbox's).
-fn sees(owner: Option<&String>, sandbox: &str) -> bool {
-    owner.is_none_or(|o| o == sandbox)
 }
 
 fn wait_for(hold: &std::sync::mpsc::Receiver<()>) {

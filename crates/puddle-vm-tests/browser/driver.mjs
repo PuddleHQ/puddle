@@ -107,10 +107,11 @@ for await (const line of lines) {
     if (command.op === "quit") break;
     const result = await run(command);
     const entry = pages.get(command.page);
-    write({ ok: true, result, console: entry?.console.splice(0) ?? [], pageErrors: entry?.errors.splice(0) ?? [] });
+    write({ seq: command.seq, ok: true, result, console: entry?.console.splice(0) ?? [], pageErrors: entry?.errors.splice(0) ?? [] });
   } catch (error) {
     const entry = pages.get(command.page);
     write({
+      seq: command.seq,
       ok: false,
       error: String(error?.message ?? error),
       console: entry?.console.splice(0) ?? [],

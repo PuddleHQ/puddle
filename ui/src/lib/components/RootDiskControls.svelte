@@ -19,12 +19,30 @@
   let growOpen = $state(false);
   let resetOpen = $state(false);
 
+  const growBlocked = $derived(
+    !allows(workspace, "grow_root_disk") ||
+      workspace.root_disk_size_mib === null,
+  );
+
+  // One line per greyed button, so none is greyed without a reason.
   const why = $derived.by(() => {
     if (workspace.busy !== null) return "Wait for what the workspace is doing.";
-    if (reset && !allows(workspace, "reset_root_disk")) {
-      return "Stop the workspace to reset its root disk.";
+    const reasons: string[] = [];
+    if (growBlocked) {
+      reasons.push(
+        workspace.root_disk_size_mib === null
+          ? "The root disk size is not known yet, so it can't be made bigger."
+          : "The root disk can't be made bigger right now.",
+      );
     }
-    return null;
+    if (reset && !allows(workspace, "reset_root_disk")) {
+      reasons.push(
+        workspace.status === "running"
+          ? "Stop the workspace to reset its root disk."
+          : "The root disk can't be reset right now.",
+      );
+    }
+    return reasons.length > 0 ? reasons.join(" ") : null;
   });
 </script>
 
@@ -32,8 +50,7 @@
   <button
     type="button"
     class="btn"
-    disabled={!allows(workspace, "grow_root_disk") ||
-      workspace.root_disk_size_mib === null}
+    disabled={growBlocked}
     onclick={() => (growOpen = true)}
   >
     Make root disk bigger…

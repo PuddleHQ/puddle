@@ -101,9 +101,10 @@ mod schema {
 /// let json = serde_json::to_string(&fill).unwrap();
 /// assert_eq!(json, r##"{"kind":"solid","color":"#0a6a85"}"##);
 /// assert_eq!(serde_json::from_str::<Fill>(&json).unwrap(), fill);
+/// assert!(serde_json::from_str::<Fill>(r##"{"kind":"solid","color":"#0a6a85","alpha":1}"##).is_err());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(
     feature = "openapi",
     derive(utoipa::ToSchema),

@@ -354,7 +354,7 @@ pub(crate) enum SweepEnd {
 /// Waits up to `within` for the sweep started by [`sweep_in_background`], and logs a panic or a
 /// sweep that is still running.
 pub(crate) async fn finish_sweep(
-    sweep: tokio::task::JoinHandle<()>,
+    sweep: impl Future<Output = Result<(), tokio::task::JoinError>> + Unpin,
     within: std::time::Duration,
 ) -> SweepEnd {
     let end = match tokio::time::timeout(within, sweep).await {

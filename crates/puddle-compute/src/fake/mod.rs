@@ -907,6 +907,13 @@ impl CallHold {
         );
     }
 
+    /// Whether the code that made the held call is gone: its task was aborted or dropped while
+    /// the call waited, or the call went on after [`HOLD_CAP`].
+    #[must_use]
+    pub fn caller_is_gone(&self) -> bool {
+        self.died.is_closed()
+    }
+
     /// Ends the host's work at the held call the way a killed process ends: the call and the
     /// code waiting for it never go on.
     pub fn kill(self) {

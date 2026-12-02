@@ -55,3 +55,17 @@ fn a_bind_the_system_refuses_says_why_in_words_a_user_can_act_on() {
             .contains("cannot be opened: no buffer space")
     );
 }
+
+#[tokio::test]
+async fn a_deleted_workspace_leaves_nothing_in_the_stopped_set() {
+    let ports = Ports::new(
+        PuddleEndpoints::new(),
+        Arc::new(crate::MemoryPins::default()),
+        Arc::new(puddle_types::NullSink),
+    );
+    let workspace = WorkspaceId::new("gone").unwrap();
+    ports.stopped(&workspace).await;
+    assert!(ports.stopped_set().contains(&workspace));
+    ports.forgotten(&workspace).await;
+    assert!(ports.stopped_set().is_empty());
+}

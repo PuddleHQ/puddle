@@ -73,6 +73,19 @@ describe("the unclaimed workspace disks notice", () => {
     );
   });
 
+  it("moves focus to the page heading when the last disk is restored", async () => {
+    const h1 = document.createElement("h1");
+    h1.textContent = "Workspaces";
+    document.body.prepend(h1);
+    await mount(["lost"], [{ status: 201, data: { name: "lost" } }]);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Restore as workspace ws-lost" }),
+    );
+    await vi.waitFor(() => expect(screen.queryByText("ws-lost")).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(h1));
+    h1.remove();
+  });
+
   it("asks for the repository address when the disk gave none, then restores with it", async () => {
     const { api } = await mount(
       ["bare"],

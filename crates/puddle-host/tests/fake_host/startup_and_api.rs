@@ -34,9 +34,7 @@ async fn start_runs_the_steps_in_the_documented_order() {
     let prepared = prepare(rig.config(), &platform).unwrap();
     assert_eq!(prepared.steps(), PREPARE_STEPS);
     let factory = FakeFactory::new(&rig.runtime, &rig.log);
-    let host = Host::start(prepared, &factory, hermetic_options())
-        .await
-        .unwrap();
+    let host = rig.start_prepared(prepared, &factory, |_| {}).await;
     assert_eq!(host.steps(), START_STEPS);
     // The machine was asked in dependency order and the runtime opened last of those.
     assert_eq!(
@@ -138,13 +136,14 @@ async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
     config.api.port = first.url().port().unwrap();
     let second_runtime = FakeRuntime::new();
     let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&second_runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig
+        .try_start_prepared(
+            prepared,
+            &FakeFactory::new(&second_runtime, &rig.log),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(err, HostError::Api(_)), "{err}");
 
     assert_eq!(rig.runtime.calls(), calls_before);
@@ -541,14 +540,16 @@ async fn the_network_health_report_is_the_hosts_own_and_follows_a_network_change
     let mut platform = FakePlatform::new(&rig.log);
     platform.roots = company_roots();
     let prepared = prepare(rig.config(), &platform).unwrap();
-    let mut options = hermetic_options();
-    options.discovery = Some(Discovery::new(
-        os.clone(),
-        puddle_upstream::Config::default(),
-    ));
-    let host = Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap();
+    let discovery = Discovery::new(os.clone(), puddle_upstream::Config::default());
+    let host = rig
+        .start_prepared(
+            prepared,
+            &FakeFactory::new(&rig.runtime, &rig.log),
+            |options| {
+                options.discovery = Some(discovery);
+            },
+        )
+        .await;
     let api = api(&host);
 
     assert_eq!(

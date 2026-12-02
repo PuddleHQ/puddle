@@ -271,6 +271,35 @@ impl Rig {
         adjust: impl FnOnce(&mut puddle_host::HostOptions),
     ) -> Result<Host<FakeRuntime>, HostError> {
         let prepared = prepare(config, &FakePlatform::new(&self.log)).unwrap();
+        self.try_start_prepared(
+            prepared,
+            &FakeFactory::new(&self.runtime, &self.log),
+            adjust,
+        )
+        .await
+    }
+
+    /// Starts a host that a test prepared itself (on a machine with company roots, say) and on
+    /// the factory it hands in (one the test reads afterwards, or one with another runtime), with
+    /// the rig's options, which `adjust` may change first.
+    pub(super) async fn start_prepared<F: RuntimeFactory>(
+        &self,
+        prepared: Prepared,
+        factory: &F,
+        adjust: impl FnOnce(&mut puddle_host::HostOptions),
+    ) -> Host<F::Runtime> {
+        self.try_start_prepared(prepared, factory, adjust)
+            .await
+            .unwrap()
+    }
+
+    /// `start_prepared` for a test that expects the start to fail.
+    pub(super) async fn try_start_prepared<F: RuntimeFactory>(
+        &self,
+        prepared: Prepared,
+        factory: &F,
+        adjust: impl FnOnce(&mut puddle_host::HostOptions),
+    ) -> Result<Host<F::Runtime>, HostError> {
         if !self.mise_on.load(Ordering::SeqCst) {
             let dir = self.dir.path().join("data").join("settings");
             let file = dir.join("global.json");
@@ -321,12 +350,7 @@ impl Rig {
             options.resolver = Some(resolver);
         }
         adjust(&mut options);
-        Host::start(
-            prepared,
-            &FakeFactory::new(&self.runtime, &self.log),
-            options,
-        )
-        .await
+        Host::start(prepared, factory, options).await
     }
 
     pub(super) fn calls(&self) -> Vec<String> {

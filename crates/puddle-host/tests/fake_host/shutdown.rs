@@ -272,9 +272,9 @@ async fn shutdown_ends_an_operation_that_outlasts_the_grace_period() {
         Duration::from_secs(30),
         PullWatch::new(true),
     );
-    let host = Host::start(prepared, &SlowFactory(slow), hermetic_options())
-        .await
-        .unwrap();
+    let host = rig
+        .start_prepared(prepared, &SlowFactory(slow), |_| {})
+        .await;
     let api = api_slow(&host);
     let mut events = api.events().await;
     api.post("/api/workspaces", &new_workspace("acme")).await;
@@ -324,9 +324,9 @@ async fn shutdown_ends_a_background_download_that_no_operation_counts() {
     let watch = PullWatch::new(false);
     let slow = SlowPull(rig.runtime.clone(), Duration::from_secs(60), watch.clone());
     let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let host = Host::start(prepared, &SlowFactory(slow), hermetic_options())
-        .await
-        .unwrap();
+    let host = rig
+        .start_prepared(prepared, &SlowFactory(slow), |_| {})
+        .await;
     let api = api_slow(&host);
     let mut events = api.events().await;
     let made = api.post("/api/workspaces", &new_workspace("acme")).await;

@@ -461,7 +461,7 @@ fn open_in_order<R: Runtime>(
 ) -> Result<(), ShellError> {
     match open_windows(app, options, &backend, probe_first) {
         Ok(()) => {
-            restart_on_restore(app, &backend, AppHandle::request_restart);
+            restart_on_restore(app, &backend, restart_outside_job);
             app.manage(backend);
             Ok(())
         }
@@ -471,6 +471,16 @@ fn open_in_order<R: Runtime>(
             Err(err)
         }
     }
+}
+
+/// Restarts the app. On Windows the new instance is spawned from inside Puddle's kill-on-close
+/// job and would die when the old process ends, so the job lets go first (T-2813). `stop` has
+/// already run or runs next at exit; a VM it misses is stopped by the next start's reconcile.
+fn restart_outside_job<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(e) = puddle_lifecycle::job::release_kill_on_close() {
+        tracing::warn!(error = %e, "restart: kill-on-close stays; the new instance may not survive");
+    }
+    app.request_restart();
 }
 
 /// Calls `restart` once the user confirms a restore. The restore applies at the next start, so the

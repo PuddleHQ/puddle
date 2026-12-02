@@ -427,6 +427,16 @@ export async function contentShown(page: Page, path: string): Promise<void> {
   if (content) await expect(content.first()).toBeVisible();
 }
 
+/**
+ * Opens the page at `path` and waits until it shows its data: the heading, then `contentShown`.
+ * A gate that reads boxes, a scan or a height right after the heading reads the loading text.
+ */
+export async function openRoute(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.locator("h1").first()).toBeVisible();
+  await contentShown(page, path);
+}
+
 const EMPTY_READS = 5;
 const EMPTY_GAP_MS = 100;
 

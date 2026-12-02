@@ -3,6 +3,7 @@ import { test as isolated } from "./fixture";
 import {
   expect,
   expectNoAxeViolations,
+  openRoute,
   signIn,
   staysEmpty,
   test,
@@ -116,8 +117,7 @@ test.describe("the app shell, served by the real API", () => {
     for (const { path } of sections) {
       test(`axe finds nothing on ${path} in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await openRoute(page, path);
         await expectNoAxeViolations(page, `${path} (${scheme})`);
       });
     }

@@ -7,9 +7,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import {
-  contentShown,
   expectNoAxeViolations,
   lengthenUserStrings,
+  openRoute,
   routesFor,
   staysEmpty,
 } from "./support";
@@ -32,9 +32,7 @@ async function open(
   }
   await backend.installClock(page);
   await backend.signIn(page);
-  await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await contentShown(page, path);
+  await openRoute(page, path);
 }
 
 /** A click or tap target is a control the user can point at; these are the ones that take input. */

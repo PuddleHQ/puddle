@@ -756,8 +756,9 @@ impl CleanupOnSignal {
                 }
             });
             if signalled {
-                eprintln!("puddle-lab: stop signal, removing containers");
+                eprintln!("puddle-lab: stop signal, stopping what the start began");
                 super::squid::remove_started_containers();
+                super::kill_started_processes();
                 std::process::exit(1);
             }
         });

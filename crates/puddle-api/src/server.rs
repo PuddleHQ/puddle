@@ -658,6 +658,7 @@ fn app_state(
         store: services.store,
         settings: services.settings,
         events: services.events,
+        streams: Arc::default(),
         presence: Arc::new(crate::presence::Presence::default()),
         problems: services.problems,
         ui_errors: Arc::new(crate::ui_errors::UiErrors::default()),
@@ -874,6 +875,9 @@ impl ApiServer {
         let shutdown = stop.subscribe();
         // One budget for both listeners, so a second listener does not double the cap.
         let open = Arc::new(Semaphore::new(max_connections));
+        // The network listener may take only part of it, so the desktop window and the CLI on
+        // loopback still get in when remote users fill what they may have.
+        let network_share = Arc::new(Semaphore::new(network_share(max_connections)));
         let mut tasks = vec![
             tokio::spawn(serve(
                 listener,
@@ -883,6 +887,7 @@ impl ApiServer {
                     editor: editor.clone(),
                 },
                 open.clone(),
+                None,
                 shutdown.clone(),
             )),
             picker,
@@ -920,6 +925,7 @@ impl ApiServer {
                     admission,
                     Dispatch { router, editor },
                     open,
+                    Some(network_share),
                     shutdown,
                 )));
             }
@@ -1054,6 +1060,12 @@ async fn log_request(
     response
 }
 
+/// How many of `max` connections the network listener may hold: all but an eighth, which stays
+/// for loopback (the desktop window and the CLI).
+fn network_share(max: usize) -> usize {
+    max - max / 8
+}
+
 /// Where a listener's requests go: the API's routes, or the workspaces' names under remote
 /// serving.
 #[derive(Clone)]
@@ -1067,6 +1079,7 @@ async fn serve(
     admission: Admission,
     dispatch: Dispatch,
     open: Arc<Semaphore>,
+    share: Option<Arc<Semaphore>>,
     shutdown: watch::Receiver<bool>,
 ) {
     let mut stopper = shutdown.clone();
@@ -1084,10 +1097,21 @@ async fn serve(
                 tracing::warn!(%peer, "api connection refused: peer not admitted");
                 return;
             }
+            let share_permit = match &share {
+                Some(share) => {
+                    let Ok(permit) = share.clone().try_acquire_owned() else {
+                        tracing::warn!(%peer, "api connection refused: too many open on the network");
+                        return;
+                    };
+                    Some(permit)
+                }
+                None => None,
+            };
             let Ok(permit) = open.clone().try_acquire_owned() else {
                 tracing::warn!(%peer, "api connection refused: too many open");
                 return;
             };
+            let permit = (share_permit, permit);
             let dispatch = dispatch.clone();
             let stop = shutdown.clone();
             match &admission {

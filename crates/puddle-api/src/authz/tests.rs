@@ -1029,6 +1029,69 @@ async fn hostile_a_checkout_on_the_server_is_the_owners_alone_and_the_refusal_na
     shut_down(pair).await;
 }
 
+/// Ann owns her workspace but not the server's computer: she can't open it to her VM with the
+/// local-destination toggles, wildcards reaching local names or direct SSH, and an unrelated
+/// change that leaves those alone still works. The owner can set them (the control).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hostile_a_plain_user_cannot_open_the_servers_network_to_her_workspace() {
+    let pair = pair().await;
+    let token = pair.token.as_str();
+    let anns = ann_makes_a_workspace(&pair).await;
+    let path = format!("/api/settings/workspaces/{anns}");
+    for overrides in [
+        json!({"local_toggles": {"loopback": true}}),
+        json!({"local_toggles": {"private": true}}),
+        json!({"local_toggles": {"link_local": true}}),
+        json!({"wildcards_reach_local": true}),
+        json!({"direct_ssh": true}),
+    ] {
+        let (status, answer) = send(
+            pair.ann.0,
+            token,
+            "PUT",
+            &path,
+            Some(&json!({"overrides": overrides})),
+        )
+        .await;
+        assert_eq!(status, 403, "{overrides}: {answer}");
+    }
+    let (status, read) = send(pair.ann.0, token, "GET", &path, None).await;
+    assert_eq!(status, 200, "{read}");
+    let read: Value = serde_json::from_str(&read).unwrap();
+    assert_eq!(read["overrides"]["wildcards_reach_local"], Value::Null);
+    assert_eq!(read["overrides"]["direct_ssh"], Value::Null);
+    assert_eq!(read["overrides"]["local_toggles"]["loopback"], Value::Null);
+
+    let (status, answer) = send(
+        pair.ann.0,
+        token,
+        "PUT",
+        &path,
+        Some(&json!({"overrides": {"zoom_hotkeys": false}})),
+    )
+    .await;
+    assert_eq!(status, 200, "{answer}");
+    shut_down(pair).await;
+}
+
+/// A remote user's forward would open a port on the server's own loopback: refused, whatever
+/// the port. Her own workspace, so the refusal is the role's and not a missing workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hostile_a_remote_user_cannot_forward_a_port_to_the_servers_loopback() {
+    let pair = pair().await;
+    let anns = ann_makes_a_workspace(&pair).await;
+    let (status, answer) = send(
+        pair.ann.0,
+        pair.token.as_str(),
+        "PUT",
+        &format!("/api/workspaces/{anns}/ports/3000"),
+        Some(&json!({"host_port": 8080, "pinned": true})),
+    )
+    .await;
+    assert_eq!(status, 403, "{answer}");
+    shut_down(pair).await;
+}
+
 /// Ann's lists hold nothing of the owner's: every list there is, read from the route table so
 /// a new one is checked too (the event stream has its own test; the lookup is below). The
 /// owner's lists do hold them (the control).

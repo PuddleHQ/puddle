@@ -316,6 +316,18 @@ async fn an_unknown_name_is_locked_like_a_known_one() {
 }
 
 #[tokio::test]
+async fn a_name_that_cannot_be_a_user_name_is_refused_without_a_limiter_entry() {
+    let f = fixture();
+    owner_signed_up(&f).await;
+    let long = "a".repeat(100_000);
+    for name in [long.as_str(), "", " padded ", "tab\tname"] {
+        let err = f.sign_in.sign_in(name, password(), None).await.unwrap_err();
+        assert_eq!(code(&err), ErrorCode::Unauthorized, "{name:.20?}");
+    }
+    assert_eq!(f.sign_in.limiter().tracked(), 0);
+}
+
+#[tokio::test]
 async fn password_checks_are_limited_everywhere_each_minute() {
     let f = fixture();
     owner_signed_up(&f).await;

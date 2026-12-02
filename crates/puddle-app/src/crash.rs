@@ -6,8 +6,10 @@
 use std::backtrace::Backtrace;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::panic::PanicHookInfo;
+use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The folder of crash files inside the data folder.
@@ -120,17 +122,35 @@ pub fn write_startup_error(dir: &Path, reason: &str) -> io::Result<PathBuf> {
 
 /// Where a start-up error or crash file goes when the data folder cannot be written (a folder
 /// that cannot be locked or created is the likeliest reason the program did not start).
+///
+/// Each call names a folder that does not exist yet, so nothing in the shared temp folder is ever
+/// reused: [`create_fallback`] makes it owner-only and refuses one that is already there (a
+/// folder or symlink another user planted would otherwise receive the file).
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
     reason = "the data folder is unwritable, so the system temp folder is the only place left"
 )]
 pub fn fallback_dir() -> PathBuf {
-    std::env::temp_dir().join("puddle-crash")
+    static SEQUENCE: AtomicU32 = AtomicU32::new(0);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    std::env::temp_dir().join(format!(
+        "puddle-crash-{}-{millis}-{}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
-/// Writes the start-up error into `dir`, or into `fallback` when `dir` is missing or unwritable.
-/// `None` when neither could be written.
+/// Creates `fallback` owner-only. Fails if the path already exists, as a folder, a file or a
+/// symlink. The parent must exist.
+fn create_fallback(fallback: &Path) -> io::Result<()> {
+    puddle_fs::private::create_new_dir(fallback)
+}
+
+/// Writes the start-up error into `dir`, or into the new private folder `fallback` when `dir` is
+/// missing or unwritable. `None` when neither could be written.
 #[must_use]
 pub fn write_startup_error_or_fallback(
     dir: Option<&Path>,
@@ -138,7 +158,10 @@ pub fn write_startup_error_or_fallback(
     reason: &str,
 ) -> Option<PathBuf> {
     dir.and_then(|dir| write_startup_error(dir, reason).ok())
-        .or_else(|| write_startup_error(fallback, reason).ok())
+        .or_else(|| {
+            create_fallback(fallback).ok()?;
+            write_startup_error(fallback, reason).ok()
+        })
 }
 
 /// What the user is told when the program does not start: the reason and, when it was written,
@@ -176,28 +199,86 @@ fn prune(dir: &Path, keep: usize) {
     }
 }
 
-/// [`write`] into `dir`, or into `fallback` when that fails.
+/// [`write`] into `dir`, or into the new private folder `fallback` when that fails.
 fn write_with_fallback(
     dir: &Path,
     fallback: &Path,
     report: &Report,
     now: SystemTime,
 ) -> io::Result<PathBuf> {
-    write(dir, report, now).or_else(|_| write(fallback, report, now))
+    write(dir, report, now).or_else(|_| {
+        create_fallback(fallback)?;
+        write(fallback, report, now)
+    })
+}
+
+/// The crash file the last panic wrote, if it wrote one.
+static LAST_CRASH_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The crash file the last panic in this process wrote, `None` if none was written.
+#[must_use]
+pub fn last_crash_file() -> Option<PathBuf> {
+    LAST_CRASH_FILE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// What the user is told when the main thread panicked: that Puddle crashed and, when one was
+/// written, the crash file's path.
+#[must_use]
+pub fn panic_message(file: Option<&Path>) -> String {
+    match file {
+        Some(file) => format!("Puddle crashed.\n\nDetails: {}", file.display()),
+        None => "Puddle crashed.".to_owned(),
+    }
+}
+
+/// A panic on the calling thread, as the message to show the user.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Panicked(String);
+
+/// Runs `body`; if it panics on this thread, returns [`panic_message`] for the crash file the
+/// panic hook wrote (see [`install`]). A release build on Windows has no console, so without this
+/// a panic on the main thread shows the user nothing.
+///
+/// # Errors
+///
+/// [`Panicked`], whose text is the message to show, when `body` panicked.
+pub fn catch_panic<T>(body: impl FnOnce() -> T) -> Result<T, Panicked> {
+    std::panic::catch_unwind(AssertUnwindSafe(body))
+        .map_err(|_| Panicked(panic_message(last_crash_file().as_deref())))
 }
 
 /// Makes every panic write a crash file into `dir`, then run the hook that was there before (the
-/// message on stderr).
+/// message on stderr). When `dir` cannot be written the file goes to a new private folder under
+/// the temp folder.
 pub fn install(dir: PathBuf) {
-    install_with_fallback(dir, fallback_dir());
+    install_hook(Some(dir));
 }
 
-/// [`install`], writing into `fallback` when `dir` cannot be written.
-fn install_with_fallback(dir: PathBuf, fallback: PathBuf) {
+/// [`install`] for a start with no data folder: every crash file goes to a new private folder
+/// under the temp folder.
+pub fn install_fallback_only() {
+    install_hook(None);
+}
+
+fn install_hook(dir: Option<PathBuf>) {
     puddle_types::panic_hook::chain(move |info| {
-        match write_with_fallback(&dir, &fallback, &Report::of(info), SystemTime::now()) {
+        let report = Report::of(info);
+        let now = SystemTime::now();
+        let fallback = fallback_dir();
+        let written = match &dir {
+            Some(dir) => write_with_fallback(dir, &fallback, &report, now),
+            None => create_fallback(&fallback).and_then(|()| write(&fallback, &report, now)),
+        };
+        match written {
             Ok(path) => {
                 tracing::error!(file = %path.display(), "Puddle crashed; wrote a crash file");
+                *LAST_CRASH_FILE
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(path);
             }
             Err(err) => tracing::error!(%err, "Puddle crashed and could not write a crash file"),
         }

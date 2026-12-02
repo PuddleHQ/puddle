@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import Plus from "@lucide/svelte/icons/plus";
   import {
     auditText,
@@ -12,6 +13,7 @@
     type AdminUser,
   } from "#lib/admin/model.ts";
   import AuditRetention from "#lib/components/AuditRetention.svelte";
+  import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
   import CreateUserDialog from "#lib/components/CreateUserDialog.svelte";
   import DeleteUserDialog from "#lib/components/DeleteUserDialog.svelte";
   import Toast from "#lib/components/Toast.svelte";
@@ -36,6 +38,11 @@
     expiresAt: number;
   } | null>(null);
   let inviteOpen = $state(false);
+  // Users whose reissue is out; their buttons wait, and only the newest click's answer is shown.
+  const pending = new SvelteSet<number>();
+  let latestClick = 0;
+  let resetting = $state<AdminUser | null>(null);
+  let resetOpen = $state(false);
   // With only the owner there is little to administer: totals and logs wait behind a toggle.
   let showMore = $state(false);
   const alone = $derived(store.users.length <= 1);
@@ -75,8 +82,22 @@
     );
   }
 
+  function askReissue(user: AdminUser) {
+    if (user.state !== "active") {
+      void reissue(user);
+      return;
+    }
+    resetting = user;
+    resetOpen = true;
+  }
+
   async function reissue(user: AdminUser) {
+    if (pending.has(user.id)) return;
+    const click = ++latestClick;
+    pending.add(user.id);
     const result = await store.reissue(user.id);
+    pending.delete(user.id);
+    if (click !== latestClick) return;
     if (!result.ok) {
       toasts.push(result.message, { tone: "error" });
       return;
@@ -251,7 +272,8 @@
                 type="button"
                 class="btn"
                 aria-label="{inviteLabel(user)} for {user.name}"
-                onclick={() => reissue(user)}
+                disabled={pending.has(user.id)}
+                onclick={() => askReissue(user)}
               >
                 {inviteLabel(user)}
               </button>
@@ -259,6 +281,7 @@
                 type="button"
                 class="btn deny"
                 aria-label="Delete {user.name}"
+                disabled={pending.has(user.id)}
                 onclick={() => askDelete(user)}
               >
                 Delete
@@ -323,6 +346,19 @@
     error={deleteError}
     onConfirm={confirmDelete}
     onCancel={() => (deleteError = null)}
+  />
+{/if}
+
+{#if resetting}
+  {@const target = resetting}
+  <ConfirmDialog
+    bind:open={resetOpen}
+    title="Reset password for {target.name}?"
+    summary="Sign {target.name} out and end their password?"
+    detail="They get a new invite link to set a password again."
+    confirmLabel="Reset password"
+    tone="deny"
+    onConfirm={() => void reissue(target)}
   />
 {/if}
 

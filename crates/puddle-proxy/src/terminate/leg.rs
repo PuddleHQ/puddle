@@ -14,6 +14,7 @@ use http_body_util::combinators::UnsyncBoxBody;
 use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use puddle_types::{ConnectionOutcome, PassThroughCode, ReasonCode};
+use puddle_upstream::RouteWatch;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
@@ -65,6 +66,17 @@ pub(crate) struct H1Conn {
     /// The place this socket holds in the workspace's connection limit, when it is one more than
     /// the guest connection's own.
     slot: Option<OwnedSemaphorePermit>,
+    /// Fires when the network changes and the route no longer has the hop this connection was
+    /// made over; `None` without an upstream configured.
+    pub(crate) watch: Option<RouteWatch>,
+}
+
+impl H1Conn {
+    /// Whether a network change happened since the connection was made: it is not reused then,
+    /// so the next request takes the new route.
+    pub(crate) fn route_moved(&self) -> bool {
+        self.watch.as_ref().is_some_and(RouteWatch::epoch_moved)
+    }
 }
 
 impl Drop for H1Conn {
@@ -77,6 +89,15 @@ impl Drop for H1Conn {
 /// every stream is gone, so dropping this does not cut streams that are still running.
 pub(crate) struct H2Conn {
     pub(crate) sender: http2::SendRequest<UpBody>,
+    /// As [`H1Conn::watch`].
+    watch: Option<RouteWatch>,
+}
+
+impl H2Conn {
+    /// As [`H1Conn::route_moved`].
+    pub(crate) fn route_moved(&self) -> bool {
+        self.watch.as_ref().is_some_and(RouteWatch::epoch_moved)
+    }
 }
 
 /// A verified connection to the real server.
@@ -191,6 +212,7 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     )
     .await?;
     let hop = out.hop.clone();
+    let watch = out.watch;
     let ip = out.addr.map(|addr| addr.ip());
     let name = cx.target.host.to_string();
     let tls = match tokio::time::timeout(
@@ -224,11 +246,13 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     let setup_failed =
         |err: hyper::Error| ConnectError::from(setup_refusal(&name, &super::session::short(&err)));
     let conn = match proto {
-        Proto::H1 => Connected::H1(
-            h1(io, &cx.proxy.upstream_ended)
+        Proto::H1 => {
+            let mut conn = h1(io, &cx.proxy.upstream_ended)
                 .await
-                .map_err(setup_failed)?,
-        ),
+                .map_err(setup_failed)?;
+            conn.watch = watch;
+            Connected::H1(conn)
+        }
         Proto::H2 => {
             let (sender, connection) = http2::Builder::new(TokioExecutor::new())
                 .timer(TokioTimer::new())
@@ -248,7 +272,7 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
                 }
                 ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             });
-            Connected::H2(H2Conn { sender })
+            Connected::H2(H2Conn { sender, watch })
         }
     };
     Ok(Made {
@@ -287,6 +311,7 @@ where
         sender,
         driver,
         slot: None,
+        watch: None,
     })
 }
 
@@ -341,10 +366,12 @@ impl H1Pool {
             // `ready` waits until the connection has settled after its last response, so one the
             // server closed (or fed stray bytes) is seen as closed here.
             // A connection that does not settle is as good as closed.
-            if matches!(
-                tokio::time::timeout(READY_WAIT, conn.sender.ready()).await,
-                Ok(Ok(()))
-            ) {
+            if !conn.route_moved()
+                && matches!(
+                    tokio::time::timeout(READY_WAIT, conn.sender.ready()).await,
+                    Ok(Ok(()))
+                )
+            {
                 return Ok(Lease::new(conn, self, permit));
             }
         }

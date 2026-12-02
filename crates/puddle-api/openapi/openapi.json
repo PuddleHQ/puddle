@@ -14590,8 +14590,8 @@
             "description": "The name."
           },
           "role": {
-            "type": "string",
-            "description": "`owner` or `user`."
+            "$ref": "#/components/schemas/UserRole",
+            "description": "What the account is."
           },
           "state": {
             "$ref": "#/components/schemas/AdminUserState",
@@ -15428,7 +15428,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who changed it."
               },
               "before": {
@@ -15469,7 +15469,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who switched it."
               },
               "enabled": {
@@ -15532,7 +15532,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "reason": {
@@ -15623,7 +15623,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "reason": {
@@ -15659,7 +15659,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who made it."
               },
               "rule_set": {
@@ -15692,7 +15692,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who changed it."
               },
               "before": {
@@ -15728,7 +15728,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "rule_set": {
@@ -15762,7 +15762,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who switched it."
               },
               "enabled": {
@@ -15900,7 +15900,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who asked: `cli`, `ui`, `api` or `system`."
               },
               "detail": {
@@ -21954,8 +21954,8 @@
             "minimum": 0
           },
           "created_by": {
-            "type": "string",
-            "description": "`cli`, `ui` or `api`."
+            "$ref": "#/components/schemas/Actor",
+            "description": "Who made it."
           },
           "enabled": {
             "type": "boolean",
@@ -24917,6 +24917,14 @@
         },
         "additionalProperties": false
       },
+      "UserRole": {
+        "type": "string",
+        "description": "What an account is.",
+        "enum": [
+          "owner",
+          "user"
+        ]
+      },
       "UserView": {
         "type": "object",
         "description": "Whose session it is.",
@@ -24936,8 +24944,8 @@
             "description": "The name."
           },
           "role": {
-            "type": "string",
-            "description": "`owner` or `user`."
+            "$ref": "#/components/schemas/UserRole",
+            "description": "What the account is."
           }
         }
       },

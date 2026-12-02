@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{
-    AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision, ConnectionOrigin,
-    ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason, RuleDeleteReason,
-    RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
+    Actor, AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision,
+    ConnectionOrigin, ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason,
+    RuleDeleteReason, RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
 };
 
 /// One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
@@ -205,7 +205,7 @@ pub enum AuditRecord {
         /// The rule after.
         rule: AuditRule,
         /// Who changed it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule, a rule on method and path, or a built-in entry switched on or off.
     RuleSwitched {
@@ -227,7 +227,7 @@ pub enum AuditRecord {
         /// The new state.
         enabled: bool,
         /// Who switched it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule deleted.
     RuleDeleted {
@@ -238,7 +238,7 @@ pub enum AuditRecord {
         /// Why.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule removed after it expired.
     RuleExpired {
@@ -263,7 +263,7 @@ pub enum AuditRecord {
         /// Why.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set made.
     RuleSetCreated {
@@ -272,7 +272,7 @@ pub enum AuditRecord {
         /// The set.
         rule_set: AuditRuleSet,
         /// Who made it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set renamed or described anew.
     RuleSetUpdated {
@@ -283,7 +283,7 @@ pub enum AuditRecord {
         /// The set after.
         rule_set: AuditRuleSet,
         /// Who changed it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set deleted with its entries (each also has a `rule_deleted`).
     RuleSetDeleted {
@@ -292,7 +292,7 @@ pub enum AuditRecord {
         /// The set as it was.
         rule_set: AuditRuleSet,
         /// Who deleted it.
-        actor: String,
+        actor: Actor,
     },
     /// A rule set switched on or off, or back to following the next level.
     RuleSetSwitched {
@@ -307,7 +307,7 @@ pub enum AuditRecord {
         #[schema(required = true)]
         enabled: Option<bool>,
         /// Who switched it.
-        actor: String,
+        actor: Actor,
     },
     /// A Puddle update changed a built-in set's entries.
     RuleSetChanged {
@@ -345,7 +345,7 @@ pub enum AuditRecord {
         /// How it ended.
         outcome: WorkspaceOpOutcome,
         /// Who asked: `cli`, `ui`, `api` or `system`.
-        actor: String,
+        actor: Actor,
         /// Why it failed, or what the operation touched; `null` when there is nothing to add.
         #[schema(required = true)]
         detail: Option<String>,
@@ -491,7 +491,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 before: before.into(),
                 rule: rule.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSwitched {
                 ts,
@@ -510,7 +510,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 pattern,
                 workspace_id,
                 enabled,
-                actor,
+                actor: actor.into(),
             },
             R::RuleDeleted {
                 ts,
@@ -521,7 +521,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 rule: rule.into(),
                 reason: reason.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleExpired { ts, rule } => Self::RuleExpired {
                 ts,
@@ -540,7 +540,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 rule: rule.into(),
                 reason: reason.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetCreated {
                 ts,
@@ -549,7 +549,7 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::RuleSetCreated {
                 ts,
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetUpdated {
                 ts,
@@ -560,7 +560,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 ts,
                 before: before.into(),
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetDeleted {
                 ts,
@@ -569,7 +569,7 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::RuleSetDeleted {
                 ts,
                 rule_set: rule_set.into(),
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetSwitched {
                 ts,
@@ -582,7 +582,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 set_id,
                 workspace_id,
                 enabled,
-                actor,
+                actor: actor.into(),
             },
             R::RuleSetChanged {
                 ts,
@@ -618,7 +618,7 @@ impl From<store::AuditRecord> for AuditRecord {
                 op: op.into(),
                 workspace_id,
                 outcome: outcome.into(),
-                actor,
+                actor: actor.into(),
                 detail,
             },
             R::AuditTrimmed {

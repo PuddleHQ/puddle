@@ -129,7 +129,12 @@ mod commands {
     #[test]
     fn a_command_that_outlives_the_wait_does_not_hold_the_runtime_open() {
         let dir = tempfile::tempdir().unwrap();
-        let launcher = script(dir.path(), "exec sleep 4").with_patience(Duration::from_millis(100));
+        let pid_file = dir.path().join("pid");
+        let launcher = script(
+            dir.path(),
+            &format!("echo $$ > '{}'; exec sleep 30", pid_file.display()),
+        )
+        .with_patience(Duration::from_millis(500));
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -137,12 +142,22 @@ mod commands {
         runtime
             .block_on(launcher.open_desktop(&record(), &target("/w", false)))
             .unwrap();
-        let started = std::time::Instant::now();
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let alive = std::path::Path::new("/proc").join(&pid);
+        // A blocking thread still reading the command's stderr would make this drop wait until
+        // the command exits; the command is therefore still running once the drop returns.
         drop(runtime);
+        let still_running = alive.exists();
+        std::process::Command::new("kill")
+            .arg(&pid)
+            .status()
+            .unwrap();
         assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "dropping the runtime waited {:?} for the command",
-            started.elapsed()
+            still_running,
+            "dropping the runtime waited for the command to exit"
         );
     }
 

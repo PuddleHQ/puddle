@@ -70,6 +70,16 @@ describe("settled", () => {
     }
   });
 
+  it("measures the wait on the monotonic clock, not the wall clock", () => {
+    // A wall-clock step back must not refuse clicks, nor a step forward let a fresh row count.
+    vi.setSystemTime(10_000 - 60_000);
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(settled(row)).toBe(true);
+    drawRow();
+    vi.setSystemTime(10_000 + 60_000);
+    expect(settled(row)).toBe(false);
+  });
+
   it("sees a move the page content made before the next click", async () => {
     vi.advanceTimersByTime(2000);
     top = 140;

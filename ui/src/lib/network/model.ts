@@ -104,9 +104,9 @@ export function methodLabel(method: string): string {
 
 /** Seconds as `3 min` / `45 s`. */
 export function waitText(secs: number): string {
-  if (secs < 60) return `${Math.max(0, Math.round(secs))} s`;
-  const min = Math.round(secs / 60);
-  return `${min} min`;
+  const whole = Math.max(0, Math.round(secs));
+  if (whole < 60) return `${whole} s`;
+  return `${Math.round(whole / 60)} min`;
 }
 
 /** The fixed proxies of the report, `host:port` each, without repeats. */
@@ -323,6 +323,8 @@ function hasContent(report: NetworkHealth, id: SectionId): boolean {
         fixedProxies(proxy).length > 0 ||
         proxy.dead_proxies.length > 0 ||
         proxy.settings_error !== null ||
+        proxy.problems.length > 0 ||
+        proxy.pac_state === "unreachable" ||
         proxy.bypass_entries > 0
       );
     case "sign-in":
@@ -344,7 +346,10 @@ function hasContent(report: NetworkHealth, id: SectionId): boolean {
         company_network.dns_suffixes.length > 0
       );
     case "pull":
-      return pull_proxy.via_upstream;
+      return (
+        pull_proxy.via_upstream ||
+        findings(report).some((f) => f.id === "pull-direct")
+      );
     case "routes":
       return report.routes.length > 0;
   }

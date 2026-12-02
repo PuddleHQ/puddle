@@ -18,7 +18,7 @@ const waitMs = (): number =>
 interface Tracked {
   x: number;
   y: number;
-  /** When the row was drawn or last moved, as `Date.now()` (the clock a test fakes). */
+  /** When the row was drawn or last moved, as `performance.now()` (monotonic: a wall-clock step must not move it; a test fakes it with the timers). */
   since: number;
   onRefuse: () => void;
 }
@@ -40,7 +40,7 @@ function measure(el: HTMLElement, entry: Tracked): boolean {
     return false;
   entry.x = at.x;
   entry.y = at.y;
-  entry.since = Date.now();
+  entry.since = performance.now();
   return true;
 }
 
@@ -82,7 +82,11 @@ export function guarded(
   options: { onRefuse: () => void },
 ): { update: (next: { onRefuse: () => void }) => void; destroy: () => void } {
   const at = place(el);
-  tracked.set(el, { ...at, since: Date.now(), onRefuse: options.onRefuse });
+  tracked.set(el, {
+    ...at,
+    since: performance.now(),
+    onRefuse: options.onRefuse,
+  });
   start();
   resizes?.observe(el);
   return {
@@ -106,7 +110,7 @@ export function settled(el: HTMLElement | null | undefined): boolean {
   const entry = el ? tracked.get(el) : undefined;
   if (!el || !entry) return true;
   measure(el, entry);
-  if (Date.now() - entry.since >= waitMs()) return true;
+  if (performance.now() - entry.since >= waitMs()) return true;
   entry.onRefuse();
   return false;
 }

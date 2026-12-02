@@ -13,7 +13,9 @@ const LINE = /The list just moved/;
 beforeEach(() => {
   // The real wait: the setup file sets 0 for every other test.
   (globalThis as Hook).__PUDDLE_SETTLE_MS__ = SETTLE_MS;
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({
+    toFake: ["Date", "performance", "setTimeout", "clearTimeout"],
+  });
   vi.setSystemTime(10_000);
 });
 

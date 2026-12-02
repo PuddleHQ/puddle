@@ -215,6 +215,33 @@ describe("changing identities", () => {
     expect(store.identities).toHaveLength(1);
   });
 
+  it("keeps both of two quick moves while the first answer is pending", async () => {
+    api.identities = [identity(1), identity(2), identity(3)];
+    const store = make();
+    await store.refresh();
+    const bodies: number[][] = [];
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const put = api.PUT;
+    api.PUT = async (path: string, init: never) => {
+      if (path === "/api/identities/order") {
+        bodies.push([...(init as { body: { ids: number[] } }).body.ids]);
+        if (bodies.length === 1) await held;
+      }
+      return put(path, init);
+    };
+    const first = store.move(2, -1);
+    const second = store.move(3, -1);
+    await Promise.resolve();
+    release();
+    expect((await first).ok && (await second).ok).toBe(true);
+    expect(bodies).toEqual([
+      [2, 1, 3],
+      [2, 3, 1],
+    ]);
+    expect(store.identities.map((i) => i.id)).toEqual([2, 3, 1]);
+  });
+
   it("sets the default and the order", async () => {
     api.identities = [identity(1), identity(2), identity(3)];
     const store = make();

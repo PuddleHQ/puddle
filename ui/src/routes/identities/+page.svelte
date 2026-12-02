@@ -13,8 +13,6 @@
     coverageText,
     sourceLabel,
     identityStatus,
-    moved,
-    movedTo,
     usedBy,
     type Identity,
   } from "#lib/identities/model.ts";
@@ -27,8 +25,6 @@
   let deleting = $state<Identity | null>(null);
   let deleteOpen = $state(false);
   let testing = $state(false);
-
-  const ids = $derived(store.identities.map((i) => i.id));
 
   onMount(() => store.start());
 
@@ -49,12 +45,12 @@
     const from = dragging;
     dragging = null;
     if (from === null || from === target.id) return;
-    const result = await store.reorder(movedTo(ids, from, target.id));
+    const result = await store.moveTo(from, target.id);
     if (!result.ok) await showError(result.message);
   }
 
   async function move(identity: Identity, by: -1 | 1) {
-    const result = await store.reorder(moved(ids, identity.id, by));
+    const result = await store.move(identity.id, by);
     if (!result.ok) await showError(result.message);
     await tick();
     // A button that became disabled (the identity reached an end) hands focus to its sibling.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use puddle_store::{IdentityId, UserId};
 
-use super::repositories::draw_entry_id;
+use super::repositories::{draw_entry_id, free_directory};
 use super::*;
 use crate::checkouts::AddRepository;
 use crate::owned::OwnedWorkspace;
@@ -1169,5 +1169,104 @@ fn a_free_label_is_cut_to_make_room_for_its_number() {
     assert_eq!(
         free.as_str(),
         format!("{} x (2)", "n".repeat(DisplayName::MAX_CHARS - 6))
+    );
+}
+
+#[test]
+fn a_free_directory_is_numbered_from_two_and_skips_only_the_taken_numbers() {
+    let entries = |dirs: &[&str]| -> Vec<NewRepository> {
+        let drafts: Vec<RepositoryDraft> = dirs
+            .iter()
+            .enumerate()
+            .map(|(n, dir)| RepositoryDraft {
+                directory: Some((*dir).to_owned()),
+                ..draft(&format!("https://github.com/acme/r{n}"))
+            })
+            .collect();
+        check_repositories(&drafts, |_| false).unwrap()
+    };
+    let api = CheckoutDir::new("api").unwrap();
+    assert_eq!(free_directory(&api, &[]).as_str(), "api-2");
+    assert_eq!(free_directory(&api, &entries(&["web"])).as_str(), "api-2");
+    assert_eq!(free_directory(&api, &entries(&["api-2"])).as_str(), "api-3");
+    assert_eq!(
+        free_directory(&api, &entries(&["api-2", "api-3", "web"])).as_str(),
+        "api-4"
+    );
+}
+
+#[test]
+fn an_address_may_be_as_long_as_the_limit_and_no_longer() {
+    let at_limit = format!(
+        "https://github.com/{}",
+        "a".repeat(MAX_REPO_URL_LEN - "https://github.com/".len())
+    );
+    assert_eq!(at_limit.len(), MAX_REPO_URL_LEN);
+    assert_eq!(RepoUrl::parse(&at_limit).unwrap().as_str(), at_limit);
+    assert!(RepoUrl::parse(&format!("{at_limit}a")).is_err());
+}
+
+#[test]
+fn a_quoted_address_is_cut_only_past_two_hundred_characters() {
+    let url = |n: usize| {
+        format!(
+            "https://github.com/{}",
+            "a".repeat(n - "https://github.com/".len())
+        )
+    };
+    assert_eq!(shown(&url(200)), url(200));
+    assert_eq!(shown(&url(201)), format!("{}…", url(200)));
+}
+
+#[test]
+fn a_refused_list_says_which_entry_and_input_it_is_about() {
+    use crate::ErrorField;
+    let place =
+        |drafts: &[RepositoryDraft]| check_repositories(drafts, |_| false).unwrap_err().place();
+    assert_eq!(
+        place(&[
+            draft("https://github.com/acme/api"),
+            draft("ssh://nonsense")
+        ]),
+        Some((2, ErrorField::Url))
+    );
+    assert_eq!(
+        place(&[
+            draft("https://github.com/acme/api"),
+            draft("https://gitlab.com/other/api.git")
+        ]),
+        Some((2, ErrorField::Directory))
+    );
+    let many: Vec<_> = (0..=MAX_REPOSITORIES)
+        .map(|n| draft(&format!("https://github.com/acme/r{n}")))
+        .collect();
+    assert_eq!(place(&many), None);
+}
+
+#[test]
+fn the_default_sizes_and_the_phrases_a_service_offers_are_as_documented() {
+    assert_eq!(DEFAULT_DISK_MIB, 32_768);
+    assert_eq!(DEFAULT_ROOT_DISK_MIB, 4_096);
+    assert_eq!(NoWorkspaces.default_image_description(), None);
+    assert_eq!(
+        StartFolder::parse("src/app").unwrap().to_string(),
+        "src/app"
+    );
+}
+
+#[test]
+fn the_editor_links_percent_encode_the_path_and_keep_its_safe_characters() {
+    let target = DesktopTarget {
+        ssh_host: "puddle-shop".into(),
+        path: "/home/me/my project/a-b_c.d~e/ü".into(),
+        is_workspace_file: false,
+    };
+    assert_eq!(
+        target.remote_uri(),
+        "vscode-remote://ssh-remote+puddle-shop/home/me/my%20project/a-b_c.d~e/%C3%BC"
+    );
+    assert_eq!(
+        target.open_uri(),
+        "vscode://vscode-remote/ssh-remote+puddle-shop/home/me/my%20project/a-b_c.d~e/%C3%BC"
     );
 }

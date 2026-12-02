@@ -108,6 +108,15 @@ fn every_form_of_a_real_value_comes_back_as_the_stand_in_in_the_same_form() {
             URL_SAFE_NO_PAD.encode(ODD),
         ),
         (STANDARD.encode(REAL_GH), STANDARD.encode(GH)),
+        // The bytes in hex, either case.
+        (
+            REAL_GH.bytes().map(|b| format!("{b:02x}")).collect(),
+            GH.bytes().map(|b| format!("{b:02x}")).collect(),
+        ),
+        (
+            REAL_GH.bytes().map(|b| format!("{b:02X}")).collect(),
+            GH.bytes().map(|b| format!("{b:02X}")).collect(),
+        ),
     ];
     for (form, expected) in cases {
         let body = format!("<p>echo: {form} end</p>");
@@ -1279,4 +1288,31 @@ fn a_refreshed_value_keeps_exactly_the_last_eight_old_ones_scrubbed() {
     for n in 0..9 {
         assert_eq!(text(&whole(&scrubber, old(n).as_bytes())), GH, "{n}");
     }
+}
+
+#[test]
+fn a_value_echoed_as_utf16_comes_back_as_the_stand_in_in_utf16() {
+    let scrubber = scrubber();
+    for order in [u16::to_le_bytes, u16::to_be_bytes] {
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(order).collect() };
+        let mut body = b"head".to_vec();
+        body.extend(wide(REAL_ODD));
+        body.extend(b"tail");
+        let mut expected = b"head".to_vec();
+        expected.extend(wide(ODD));
+        expected.extend(b"tail");
+        assert_eq!(whole(&scrubber, &body), expected);
+    }
+}
+
+#[test]
+fn a_wiped_append_keeps_every_byte_across_growth() {
+    let mut buf = Zeroizing::new(Vec::new());
+    let mut expected = Vec::new();
+    for round in 0..50_u8 {
+        let piece = vec![round; 1000];
+        append_wiped(&mut buf, &piece);
+        expected.extend_from_slice(&piece);
+    }
+    assert_eq!(*buf, expected);
 }

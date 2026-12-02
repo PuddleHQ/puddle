@@ -141,7 +141,7 @@ jobs:
       - name: free disk space on a runner that starts low
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       - name: disk after the toolchain (evidence, never a gate)
         if: ${{ always() }}
         timeout-minutes: 3
@@ -397,7 +397,7 @@ jobs:
       - name: free disk space on a runner that starts low
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       # The same save and drop rules as the `rust` job, for this job's own entry (key `gates`; the drop prefix
       # must not match the `linux` entry's `v0-rust-linux-`). The queue-tested job looks this entry up by the same key.
       - name: Free the Rust cache entry the save below replaces (develop only)

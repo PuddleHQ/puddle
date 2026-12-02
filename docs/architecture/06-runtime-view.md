@@ -414,8 +414,10 @@ sequenceDiagram
 3. **Front** (`crates/puddle-front`). One listener on `127.0.0.1`, reachable from the computer only
    and registered as one of Puddle's own endpoints, so no workspace can reach it. It accepts only the
    host names `<id>.localhost` and `<port>.<id>.localhost` (the latter reaches a port in the guest for
-   the editor's port links) and refuses foreign origins. It holds no credential of its own: the
-   editor server's own login stays in force. Each request becomes a yamux stream with the `editor`
+   the editor's port links, and only while the agent reports a process listening on it or a forward
+   to it is open) and refuses foreign origins and cross-site fetches (`Sec-Fetch-Site: cross-site`)
+   of a port. It holds no credential of its own: the editor server's own login stays in force, and
+   a port's app has none unless it brings one. Each request becomes a yamux stream with the `editor`
    preamble to the agent, which connects to the editor server in the guest
    (`crates/puddle-front/src/editor.rs`).
 

@@ -36,8 +36,8 @@ export class GlobalSettings {
     this.#api = api;
   }
 
-  /** Reads settings and consents. `quiet` keeps what is on screen if it fails (with nothing on screen it records the failure). */
-  async load(quiet = false): Promise<void> {
+  /** Reads settings and consents; true when what is on screen is now current. `quiet` keeps what is on screen if it fails (with nothing on screen it records the failure). */
+  async load(quiet = false): Promise<boolean> {
     if (!quiet) {
       this.status = "loading";
       this.reason = null;
@@ -51,12 +51,13 @@ export class GlobalSettings {
       if (this.#saved !== saved && this.view) {
         // A save landed while this read was out: its answer is older than what is on screen.
         if (this.status === "loading") this.status = "ready";
-        return;
+        return true;
       }
       if (settings.data && consents.data) {
         this.view = settings.data;
         this.consents = consents.data;
         this.status = "ready";
+        return true;
       } else if (!quiet || !this.view) {
         this.status =
           settings.error?.error === "newer_settings" ? "newer" : "failed";
@@ -72,6 +73,7 @@ export class GlobalSettings {
         this.reason = SERVICE_DOWN;
       }
     }
+    return false;
   }
 
   /** Saves a change to the settings document. */
@@ -116,7 +118,13 @@ export class GlobalSettings {
       } catch {
         return unreachable();
       }
-      await this.load(true);
+      if (!(await this.load(true))) {
+        return {
+          ok: false,
+          message:
+            "Puddle recorded your decision, but could not read the settings again, so the page may still show Microsoft's server. Reload the page.",
+        };
+      }
       return { ok: true };
     });
   }

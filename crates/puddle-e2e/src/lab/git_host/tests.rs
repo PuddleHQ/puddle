@@ -42,6 +42,19 @@ fn a_path_is_read_as_owner_repository_and_the_rest() {
         split_repo("/acme/web.git/info/refs"),
         Some(("acme/web".to_owned(), "/info/refs"))
     );
+    // A `.git` inside a name is not the end of the repository segment.
+    assert_eq!(
+        split_repo("/acme/.github.git/info/refs"),
+        Some(("acme/.github".to_owned(), "/info/refs"))
+    );
+    assert_eq!(
+        split_repo("/acme/my.github.io.git/info/refs"),
+        Some(("acme/my.github.io".to_owned(), "/info/refs"))
+    );
+    assert_eq!(
+        split_repo("/acme/foo.gitignore.git/info/refs"),
+        Some(("acme/foo.gitignore".to_owned(), "/info/refs"))
+    );
     for no in [
         "acme/web.git",
         "/acme",
@@ -52,6 +65,23 @@ fn a_path_is_read_as_owner_repository_and_the_rest() {
     ] {
         assert_eq!(split_repo(no), None, "{no}");
     }
+}
+
+#[test]
+fn the_git_backend_reads_its_own_home_and_not_the_developers_global_config() {
+    let command = http_backend_command(Path::new("/scratch/repos"));
+    let env = |key: &str| {
+        command
+            .as_std()
+            .get_envs()
+            .find(|(k, _)| *k == key)
+            .and_then(|(_, v)| v.map(PathBuf::from))
+    };
+    assert_eq!(env("HOME"), Some("/scratch/home".into()));
+    assert_eq!(
+        env("GIT_CONFIG_GLOBAL"),
+        Some("/scratch/home/gitconfig".into())
+    );
 }
 
 #[test]
@@ -170,4 +200,16 @@ async fn an_outage_cuts_open_tunnels_refuses_new_ones_and_ends_on_restore() {
     proxy.set_outage(false);
     let (_, again) = first_answer(&proxy, "held.test:80").await;
     assert!(again.starts_with("HTTP/1.1 200"), "{again}");
+}
+
+#[tokio::test]
+async fn routing_a_name_again_replaces_the_target() {
+    let (one, two) = (
+        SocketAddr::from(([127, 0, 0, 1], 1)),
+        SocketAddr::from(([127, 0, 0, 1], 2)),
+    );
+    let proxy = NameProxy::start(&[]).await;
+    proxy.route("a.test:443", one);
+    proxy.route("a.test:443", two);
+    assert_eq!(held(&lock(&proxy.names), "a.test:443"), Some(two));
 }

@@ -116,7 +116,12 @@
     if (wanted === null || pending.status !== "ready") return;
     const id = wanted;
     wanted = null;
-    if (!flat.some((r) => r.request.id === id)) return;
+    // The row may sit below the slice drawn so far: widen the slice to cover it.
+    const index = pending.groups
+      .flatMap((g) => g.rows)
+      .findIndex((r) => r.request.id === id);
+    if (index < 0) return;
+    if (index >= limit) limit = index + 1;
     currentId = id;
     afterPaint(() => rowElement(id)?.focus());
   });

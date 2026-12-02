@@ -763,3 +763,57 @@ async fn a_page_that_vanishes_as_its_socket_opens_frees_its_terminals_place() {
     .await;
     api.running.shutdown().await;
 }
+
+/// A guest that stops reading its input must not keep the socket from seeing a shutdown: the pump
+/// used to wait inside the send and watched nothing meanwhile.
+#[tokio::test]
+async fn a_shutdown_reaches_a_terminal_whose_guest_stopped_reading() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let (terminal, ticket) = ticket(&api, "shop").await;
+    let mut socket = connect(&api, "shop", terminal, &ticket).await;
+    read_until(&mut socket, "$ ").await;
+    socket
+        .send(Message::Binary(b"stall\r".to_vec().into()))
+        .await
+        .unwrap();
+    // Enough to fill the session's input queue several times over.
+    for _ in 0..300 {
+        socket
+            .send(Message::Binary(b"x".to_vec().into()))
+            .await
+            .unwrap();
+    }
+    // Gives the pump time to read until the guest's queue is full and it waits; a stop that
+    // arrives earlier is seen between messages and proves nothing.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    tokio::time::timeout(STEP, api.running.shutdown())
+        .await
+        .expect("shutdown returned although the guest does not read");
+    loop {
+        match next(&mut socket).await {
+            Message::Binary(_) => {}
+            Message::Text(text) => {
+                let ended: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(ended["reason"], "quitting", "{ended}");
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+/// Opening a session waits for the workspace to start; a shutdown must not wait with it.
+#[tokio::test]
+async fn a_shutdown_reaches_a_terminal_that_is_still_opening() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    api.terminals.hang_next_open();
+    let (terminal, ticket) = ticket(&api, "shop").await;
+    let mut socket = connect(&api, "shop", terminal, &ticket).await;
+    tokio::time::timeout(STEP, api.running.shutdown())
+        .await
+        .expect("shutdown returned although the session never opened");
+    let ended = ended_message(&mut socket).await;
+    assert_eq!(ended["reason"], "quitting", "{ended}");
+}

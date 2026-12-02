@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
-use tokio::io::{AsyncReadExt as _, duplex};
+use tokio::io::duplex;
 
 #[tokio::test]
 async fn the_watch_passes_bytes_through_and_notes_only_the_clients_end_of_stream() {
@@ -154,4 +154,31 @@ async fn the_watch_hands_over_the_early_bytes_before_the_stream() {
     watched.read_exact(&mut got).await.unwrap();
     assert_eq!(&got, b"earlylate");
     assert!(!closed.load(Ordering::Acquire));
+}
+
+#[tokio::test]
+async fn a_client_that_sends_exactly_the_early_limit_and_closes_is_not_noticed_leaving() {
+    let (client, mut server) = duplex(EARLY_LIMIT * 2);
+    let (_client_read, mut client_write) = tokio::io::split(client);
+    client_write.write_all(&[7_u8; EARLY_LIMIT]).await.unwrap();
+    client_write.shutdown().await.unwrap();
+    let mut early = Vec::new();
+    let left = tokio::time::timeout(
+        Duration::from_millis(200),
+        client_left(&mut server, &mut early),
+    )
+    .await;
+    assert!(left.is_err(), "the watch stops reading at the limit");
+    assert_eq!(early.len(), EARLY_LIMIT);
+}
+
+#[tokio::test]
+async fn a_client_that_closes_below_the_early_limit_is_noticed_leaving() {
+    let (client, mut server) = duplex(64);
+    let (_client_read, mut client_write) = tokio::io::split(client);
+    client_write.write_all(b"hi").await.unwrap();
+    client_write.shutdown().await.unwrap();
+    let mut early = Vec::new();
+    client_left(&mut server, &mut early).await;
+    assert_eq!(early, b"hi");
 }

@@ -280,7 +280,7 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
 
 /// Completes when the client's side of `conn` ends or fails. What it sends meanwhile, up to
 /// [`EARLY_LIMIT`] bytes, is kept in `early`; after that it reads no more and never completes.
-async fn client_left(conn: &mut Connection, early: &mut Vec<u8>) {
+async fn client_left<R: AsyncRead + Unpin>(conn: &mut R, early: &mut Vec<u8>) {
     let mut chunk = [0_u8; 512];
     while early.len() < EARLY_LIMIT {
         match conn.read(&mut chunk).await {

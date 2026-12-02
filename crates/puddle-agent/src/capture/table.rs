@@ -64,6 +64,17 @@ struct Inner {
     tick: u64,
     limit: u32,
     log: Option<Log>,
+    /// Set while the file is being compacted off the lock: what was appended since the snapshot.
+    pending: Option<Pending>,
+    /// A compaction the caller of [`Inner::address_for`] has yet to start: the file and the
+    /// snapshot to write.
+    job: Option<(PathBuf, String)>,
+}
+
+#[derive(Debug)]
+struct Pending {
+    path: PathBuf,
+    since: String,
 }
 
 #[derive(Debug)]
@@ -148,6 +159,8 @@ impl StandIns {
             tick: 0,
             limit: u32::try_from(limit).unwrap_or(u32::MAX),
             log: None,
+            pending: None,
+            job: None,
         };
         if let Some(path) = path {
             let long = inner.load(path);
@@ -169,7 +182,31 @@ impl StandIns {
     ///
     /// [`Exhausted`] when every address is held by a live connection.
     pub fn address_for(&self, name: &str) -> Result<Ipv4Addr, Exhausted> {
-        self.lock().address_for(name).map(address)
+        let (offset, job) = {
+            let mut inner = self.lock();
+            let offset = inner.address_for(name);
+            (offset, inner.job.take())
+        };
+        if let Some((path, text)) = job {
+            self.compact(path, text);
+        }
+        offset.map(address)
+    }
+
+    /// Writes `text` over `path` on the blocking pool (inline when there is no runtime), then
+    /// reopens the log: the DNS path never waits for the disk.
+    fn compact(&self, path: PathBuf, text: String) {
+        let table = self.clone();
+        let work = move || {
+            let result = write_table(&path, &text);
+            table.lock().finish_compaction(result);
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn_blocking(work);
+            }
+            Err(_) => work(),
+        }
     }
 
     /// The name `ip` stands for, if it is a stand-in in use. Counts as a use.
@@ -337,7 +374,7 @@ impl Inner {
             return;
         }
         if compact {
-            match self.rewrite(path) {
+            match write_table(path, &self.snapshot()) {
                 Ok(()) => {}
                 Err(err) => {
                     tracing::warn!(path = %path.display(), error = %err, "stand-in table not compacted");
@@ -358,36 +395,53 @@ impl Inner {
         }
     }
 
-    /// Writes the whole table (oldest use first) to a temporary file and moves it over `path`.
-    ///
-    /// Not synced: this runs under the table's lock on the DNS and capture path, where a disk
-    /// sync would stall every answer and connection, and the table is a cache (its appended
-    /// lines are not synced either), so a crash that loses it costs only the old names.
-    fn rewrite(&self, path: &Path) -> io::Result<()> {
-        let text: String = self
-            .lru
+    /// The whole table as file text, oldest use first.
+    fn snapshot(&self) -> String {
+        self.lru
             .values()
             .filter_map(|&offset| {
                 let entry = self.slots.get(slot(offset))?.as_ref()?;
                 Some(format!("{} {}\n", address(offset), entry.name))
             })
-            .collect();
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        // A leftover of a crash or of a failed rename goes first: the owner-only create refuses an
-        // existing file.
-        let _ = fs::remove_file(&tmp);
-        puddle_fs::private::create_file(&tmp)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .and_then(|()| fs::rename(&tmp, path))
+            .collect()
+    }
+
+    /// Ends a compaction: the lines appended since the snapshot go after it, and appending goes
+    /// on. A failed rewrite leaves the old file, which then gets those lines too.
+    fn finish_compaction(&mut self, result: io::Result<()>) {
+        let Some(Pending { path, since }) = self.pending.take() else {
+            return;
+        };
+        if let Err(err) = result {
+            tracing::warn!(path = %path.display(), error = %err, "stand-in table not compacted");
+        }
+        match OpenOptions::new().create(true).append(true).open(&path) {
+            Ok(mut file) => {
+                if let Err(err) = file.write_all(since.as_bytes()) {
+                    tracing::warn!(path = %path.display(), error = %err, "stand-in table not written; names are not kept across restarts");
+                    return;
+                }
+                self.log = Some(Log {
+                    path,
+                    file,
+                    lines: self.by_name.len(),
+                });
+            }
+            Err(err) => {
+                tracing::warn!(path = %path.display(), error = %err, "stand-in table not writable; names are not kept across restarts");
+            }
+        }
     }
 
     fn append(&mut self, offset: u32, name: &str) {
+        let line = format!("{} {name}\n", address(offset));
+        if let Some(pending) = self.pending.as_mut() {
+            pending.since.push_str(&line);
+            return;
+        }
         let Some(log) = self.log.as_mut() else {
             return;
         };
-        let line = format!("{} {name}\n", address(offset));
         if let Err(err) = log.file.write_all(line.as_bytes()) {
             tracing::warn!(path = %log.path.display(), error = %err, "stand-in table not written; names are not kept across restarts");
             self.log = None;
@@ -397,14 +451,29 @@ impl Inner {
         if log.lines > 2 * self.by_name.len() + 1024 {
             let path = log.path.clone();
             self.log = None;
-            match self.rewrite(&path) {
-                Ok(()) => self.open_log(&path, false),
-                Err(err) => {
-                    tracing::warn!(path = %path.display(), error = %err, "stand-in table not compacted; names are not kept across restarts");
-                }
-            }
+            self.pending = Some(Pending {
+                path: path.clone(),
+                since: String::new(),
+            });
+            self.job = Some((path, self.snapshot()));
         }
     }
+}
+
+/// Writes `text` to a temporary file and moves it over `path`.
+///
+/// Not synced: the table is a cache (its appended lines are not synced either), so a crash that
+/// loses it costs only the old names.
+fn write_table(path: &Path, text: &str) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    // A leftover of a crash or of a failed rename goes first: the owner-only create refuses an
+    // existing file.
+    let _ = fs::remove_file(&tmp);
+    puddle_fs::private::create_file(&tmp)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .and_then(|()| fs::rename(&tmp, path))
 }
 
 #[cfg(test)]

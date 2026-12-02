@@ -8403,7 +8403,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Replaces one workspace's overrides; `null` inherits the global value.",
+        "summary": "Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of\nthe read the save was made from, a save over settings that changed since is refused.",
         "operationId": "put_workspace_settings",
         "parameters": [
           {
@@ -8478,7 +8478,7 @@
             }
           },
           "409": {
-            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "description": "written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15989,7 +15989,7 @@
             }
           }
         ],
-        "description": "One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come\nfrom the guest, so escape them when rendering. Records written by an older Puddle lack the\nfields added since, which read as `null`."
+        "description": "One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come\nfrom the guest, so escape them when rendering. Records written by an older Puddle lack the\nfields added since, which read as `null`. A value from a newer Puddle that this version has no\nname for reads as the field's default: left out of a list, `null` in an optional field,\n`blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays."
       },
       "AuditRequestRule": {
         "type": "object",
@@ -19380,6 +19380,9 @@
       "GlobalSettingsRequest": {
         "type": "object",
         "description": "New global settings. Replaces every value listed here; unknown stored fields are kept.",
+        "required": [
+          "workspace_defaults"
+        ],
         "properties": {
           "limits": {
             "$ref": "#/components/schemas/Limits",
@@ -19406,7 +19409,7 @@
           },
           "workspace_defaults": {
             "$ref": "#/components/schemas/SettingsLayer",
-            "description": "Defaults for every workspace."
+            "description": "Defaults for every workspace. Required, so an empty body never clears them."
           }
         },
         "additionalProperties": false
@@ -23866,6 +23869,9 @@
       "SshAgentHostRequest": {
         "type": "object",
         "description": "Which keys a host may use.",
+        "required": [
+          "keys"
+        ],
         "properties": {
           "keys": {
             "type": [
@@ -23875,7 +23881,7 @@
             "items": {
               "type": "string"
             },
-            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or\n`null` for every key the agent holds.",
+            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for\nevery key the agent holds. Required, so an empty body never widens a restricted list.",
             "maxItems": 64
           }
         },
@@ -25481,14 +25487,24 @@
       "WorkspaceSettingsRequest": {
         "type": "object",
         "description": "New overrides for one workspace. Replaces every value listed; `null` inherits.",
+        "required": [
+          "overrides"
+        ],
         "properties": {
           "overrides": {
             "$ref": "#/components/schemas/SettingsLayer",
-            "description": "The overrides."
+            "description": "The overrides. Required, so an empty body never clears them."
           },
           "ports": {
             "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its port switches."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `revision` of the settings this save was made from. When it no longer matches, nothing\nis written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored."
           },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",
@@ -25506,7 +25522,8 @@
           "tools",
           "ports",
           "effective",
-          "unknown_fields"
+          "unknown_fields",
+          "revision"
         ],
         "properties": {
           "effective": {
@@ -25520,6 +25537,10 @@
           "ports": {
             "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its own port switches; `null` is the default."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Names the values above that a save replaces. Send it back as `revision` in the save: if\nanother client changed them in between, the save is refused (409 `settings_changed`)."
           },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",

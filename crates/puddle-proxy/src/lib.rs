@@ -69,6 +69,7 @@ mod destination;
 pub mod fuzzing;
 mod http;
 mod lane;
+mod lookahead;
 mod opened;
 mod plain;
 mod probe;

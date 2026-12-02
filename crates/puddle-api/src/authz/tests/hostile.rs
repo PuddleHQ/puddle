@@ -376,6 +376,33 @@ async fn hostile_a_checkout_on_the_server_is_the_owners_alone_and_the_refusal_na
     shut_down(pair).await;
 }
 
+/// A workspace-override body with every required security key present and unset, then `change`
+/// laid over it, so the save reaches the authorisation check instead of failing on a missing key.
+fn security_overrides(change: &Value) -> Value {
+    let mut all = json!({
+        "wildcards_reach_local": null,
+        "clipboard_read": null,
+        "direct_ssh": null,
+        "capture_logins": null,
+        "warn_foreign_credentials": null,
+        "local_toggles": {
+            "loopback": null, "private": null, "link_local": null,
+            "metadata": null, "special": null, "company_network": null,
+        },
+    });
+    for (key, value) in change.as_object().expect("an object") {
+        match (key.as_str(), value) {
+            ("local_toggles", Value::Object(toggles)) => {
+                for (toggle, on) in toggles {
+                    all["local_toggles"][toggle] = on.clone();
+                }
+            }
+            _ => all[key] = value.clone(),
+        }
+    }
+    all
+}
+
 /// Ann owns her workspace but not the server's computer: she can't open it to her VM with the
 /// local-destination toggles, wildcards reaching local names or direct SSH, and an unrelated
 /// change that leaves those alone still works. The owner can set them (the control).
@@ -397,7 +424,7 @@ async fn hostile_a_plain_user_cannot_open_the_servers_network_to_her_workspace()
             token,
             "PUT",
             &path,
-            Some(&json!({"overrides": overrides})),
+            Some(&json!({"overrides": security_overrides(&overrides)})),
         )
         .await;
         assert_eq!(status, 403, "{overrides}: {answer}");
@@ -414,7 +441,7 @@ async fn hostile_a_plain_user_cannot_open_the_servers_network_to_her_workspace()
         token,
         "PUT",
         &path,
-        Some(&json!({"overrides": {"zoom_hotkeys": false}})),
+        Some(&json!({"overrides": security_overrides(&json!({"zoom_hotkeys": false}))})),
     )
     .await;
     assert_eq!(status, 200, "{answer}");

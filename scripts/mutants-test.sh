@@ -319,4 +319,46 @@ for empty in '' 1; do
     [ "$(runs)" = 1 ] || fail "a sweep with no usable cargo tree must still run the crate"
     [ -z "$(ls "$tmp/cache-badtree$empty" 2>/dev/null)" ] || fail "a sweep with no usable cargo tree must not record a passing run"
 done
+
+# An unmutated tree that fails its tests (cargo-mutants exit 4, no mutant tested) is reported as `baseline failed` with the failing
+# test, not as survivors from empty result files; the exit status is passed on.
+printf 'puddle-a\n' >scripts/mutants-crates.txt && git commit -qam one-crate
+cat >fake-cargo-baseline <<'F'
+#!/bin/sh
+case $1 in
+tree) echo "$3 v0.0.0" ;;
+mutants)
+    [ "$2" = --version ] && { echo "cargo-mutants 0.0.0"; exit 0; }
+    echo "$*" >>"$FAKE_RUNS"
+    while [ "$#" -gt 0 ]; do [ "$1" = --output ] && o=$2; shift; done
+    mkdir -p "$o/mutants.out/log"
+    : >"$o/mutants.out/missed.txt"
+    printf '        FAIL [   0.1s] puddle-a tests::stale_premise\ntest other::broken ... FAILED\n' >"$o/mutants.out/log/baseline.log"
+    exit 4
+    ;;
+esac
+F
+chmod +x fake-cargo-baseline
+rc=0
+out=$(CARGO="$tmp/fake-cargo-baseline" sweep) || rc=$?
+[ "$rc" = 4 ] || fail "a failing baseline must pass exit 4 on, got $rc"
+echo "$out" | grep -q 'baseline failed' || fail "a failing baseline must say 'baseline failed': $out"
+echo "$out" | grep -q 'puddle-a tests::stale_premise' || fail "the failing nextest test must be named: $out"
+echo "$out" | grep -q 'other::broken' || fail "the failing libtest test must be named: $out"
+echo "$out" | grep -q -e '--- missed' && fail "a failing baseline must not list survivors"
+echo z >crates/puddle-a/lib.rs && git commit -qam change-for-diff
+rc=0
+out=$(CARGO="$tmp/fake-cargo-baseline" scripts/mutants.sh diff HEAD~1 2>&1) || rc=$?
+[ "$rc" = 4 ] || fail "diff must pass exit 4 on, got $rc"
+echo "$out" | grep -q 'baseline failed' || fail "diff must report a failing baseline too: $out"
+
+# With no CARGO set, the real cargo is the first one on PATH that is not mbx's wrapper (a directory with mbx-target) or a mise wrapper.
+mkdir -p "$tmp/path/mbx" "$tmp/path/mise/command-wrappers/bin" "$tmp/path/real"
+touch "$tmp/path/mbx/mbx-target"
+for d in mbx mise/command-wrappers/bin; do printf '#!/bin/sh\necho "could not find the real Cargo" >&2\nexit 99\n' >"$tmp/path/$d/cargo"; chmod +x "$tmp/path/$d/cargo"; done
+cp fake-cargo "$tmp/path/real/cargo"
+: >"$FAKE_RUNS"
+(unset CARGO; PATH="$tmp/path/mbx:$tmp/path/mise/command-wrappers/bin:$tmp/path/real:$PATH" scripts/mutants.sh sweep --uncached >/dev/null 2>&1) ||
+    fail "with no CARGO the wrapper directories must be skipped"
+[ "$(runs)" = 1 ] || fail "the real cargo on PATH must run cargo-mutants, ran $(runs)"
 echo "mutants-test: ok"

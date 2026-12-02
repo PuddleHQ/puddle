@@ -132,7 +132,7 @@ async fn a_report_that_is_not_one_is_refused() {
         assert_eq!(reply.status, 422, "{bad}");
     }
     // A body over the API's limit never reaches the handler.
-    let huge = thrown(&"x".repeat(70 * 1024));
+    let huge = thrown(&"x".repeat(1100 * 1024));
     let reply = api.send("POST", "/api/ui-errors", Some(&huge)).await;
     assert_eq!(reply.status, 413);
     api.running.shutdown().await;

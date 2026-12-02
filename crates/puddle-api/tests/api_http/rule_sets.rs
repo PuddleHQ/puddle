@@ -394,7 +394,7 @@ async fn your_own_sets_take_rules_and_inbox_approvals() {
     api.running.shutdown().await;
 }
 
-/// Every JetBrains Gateway host of the catalogue (rules spec R-41).
+/// Every `JetBrains` Gateway host of the catalogue (rules spec R-41).
 const JETBRAINS_HOSTS: [&str; 7] = [
     "download.jetbrains.com",
     "download-cdn.jetbrains.com",

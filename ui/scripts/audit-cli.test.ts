@@ -63,6 +63,12 @@ describe("ui-audit main", () => {
     npm.mockReset();
   });
 
+  it("exits 2 under --json when npm prints something that is not JSON", () => {
+    npm.mockReturnValue("npm WARN something\n");
+    expect(main(["--json"])).toBe(2);
+    expect(err.join("\n")).toContain("printed no JSON");
+  });
+
   it("passes and counts the exceptions when npm reports nothing", () => {
     mocked.exceptions = JSON.stringify({
       exceptions: [{ id: "GHSA-old", review_by: "2999-01-01" }],

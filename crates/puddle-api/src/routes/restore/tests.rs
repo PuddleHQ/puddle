@@ -81,19 +81,23 @@ async fn an_upload_that_fails_for_another_reason_is_not_a_413() {
 
 /// A body whose pieces arrive `gap` apart, the first starting like a fake backup.
 fn trickle(pieces: usize, gap: Duration) -> Body {
-    Body::from_stream(futures_util::stream::unfold(0usize, move |sent| async move {
-        if sent == pieces {
-            return None;
-        }
-        tokio::time::sleep(gap).await;
-        let mut piece = if sent == 0 {
-            FAKE_RESTORE_MAGIC.to_vec()
-        } else {
-            Vec::new()
-        };
-        piece.push(b'.');
-        Some((Ok::<_, io::Error>(piece), sent + 1))
-    }))
+    Body::from_stream(futures_util::stream::unfold(
+        0usize,
+        move |sent| async move {
+            if sent == pieces {
+                return None;
+            }
+            // The gap between pieces is the thing under test (paused clock, no real wait).
+            tokio::time::sleep(gap).await;
+            let mut piece = if sent == 0 {
+                FAKE_RESTORE_MAGIC.to_vec()
+            } else {
+                Vec::new()
+            };
+            piece.push(b'.');
+            Some((Ok::<_, io::Error>(piece), sent + 1))
+        },
+    ))
 }
 
 #[tokio::test(start_paused = true)]

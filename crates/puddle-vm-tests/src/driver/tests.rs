@@ -81,6 +81,18 @@ mod process {
     }
 
     #[tokio::test]
+    async fn an_answer_to_a_command_never_sent_is_an_error() {
+        let script =
+            "#!/bin/sh\nwhile read line; do\necho '{\"ok\":true,\"seq\":99,\"result\":1}'\ndone\n";
+        let (_dir, mut driver) = spawn(script, Duration::from_secs(2));
+        let err = driver
+            .call(&json!({"op": "x"}), Duration::from_secs(5))
+            .await
+            .expect_err("out of sequence");
+        assert!(err.to_string().contains("only 1 was sent"), "{err}");
+    }
+
+    #[tokio::test]
     async fn a_driver_that_fills_its_stderr_is_not_blocked() {
         let script = format!(
             "#!/bin/sh\nwhile read line; do\n{SEQ_OF}\nhead -c 1048576 /dev/zero | tr '\\0' x >&2\necho \"{{\\\"ok\\\":true,\\\"seq\\\":$seq,\\\"result\\\":1}}\"\ndone\n"

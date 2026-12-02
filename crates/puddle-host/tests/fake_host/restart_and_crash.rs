@@ -394,6 +394,42 @@ async fn a_vm_that_dies_while_puddle_runs_shows_crashed_and_start_recovers_it() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_vm_that_dies_while_puddle_runs_leaves_the_boot_gate_down_not_at_ready() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let id = WorkspaceId::new("acme").unwrap();
+    assert_eq!(
+        host.workspaces().boot_gate_state(&id).await,
+        Some(puddle_boot::GateState::Ready)
+    );
+
+    assert!(rig.runtime.crash(&SandboxName::new("acme").unwrap()));
+    api.get("/api/workspaces").await;
+    events
+        .until(
+            |e| e["type"] == "status_changed" && e["status"] == "crashed",
+            Duration::from_secs(5),
+        )
+        .await;
+
+    // The next start reuses this gate, so a stale Ready would outlive the VM it described.
+    // The teardown runs on a task of its own: wait for it to end.
+    let mut state = None;
+    for _ in 0..100 {
+        state = host.workspaces().boot_gate_state(&id).await;
+        if state == Some(puddle_boot::GateState::Down) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(state, Some(puddle_boot::GateState::Down));
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
     let rig = Rig::named_ids();
     let host = rig.start().await;

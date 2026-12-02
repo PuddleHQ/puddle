@@ -2,6 +2,9 @@
 //! An image with no `sudo` on a real microVM (K on Linux KVM): the workspace starts as the session
 //! user `agent`, `agent` cannot become root, and the user is told so in a problem on the workspace,
 //! with the way out. Switching the session user to root and starting again ends the problem.
+//!
+//! Linux only for no technical reason that is known: the image has no `sudo` on either host. No
+//! Windows VM run has tried it; lifting the gate needs one.
 #![cfg(target_os = "linux")]
 
 use puddle_host_test_support::support;

@@ -169,23 +169,6 @@ async fn workspace_that_reaches_127_0_0_1(
     sandbox
 }
 
-/// The connection records of `workspace` to `host`, newest first.
-async fn connections(api: &Api, workspace: &str, host: &str) -> Vec<serde_json::Value> {
-    let page = api
-        .get(&format!(
-            "/api/audit?workspace={workspace}&type=connection&host_contains={host}&limit=50"
-        ))
-        .await
-        .json();
-    page.get("entries")
-        .and_then(serde_json::Value::as_array)
-        .unwrap()
-        .iter()
-        .filter_map(|e| e.get("record").cloned())
-        .filter(|r| r.get("host").is_some_and(|h| h == host))
-        .collect()
-}
-
 /// Stops the workspace through the API and the host after it.
 async fn stop(host: Host<puddle_compute_msb::MsbRuntime>, api: &Api, names: &[&str]) {
     for name in names {
@@ -290,8 +273,8 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
         "this workspace's records for both destinations",
         Duration::from_secs(30),
         || async {
-            let allowed_rows = connections(&api, &name, "127.0.0.1").await;
-            let refused_rows = connections(&api, &name, "127.0.0.2").await;
+            let allowed_rows = vm_support::connections(&api, &name, "127.0.0.1").await;
+            let refused_rows = vm_support::connections(&api, &name, "127.0.0.2").await;
             if allowed_rows.iter().any(|r| r["decision"] == "allow")
                 && !refused_rows.is_empty()
                 && refused_rows.iter().all(|r| r["decision"] != "allow")
@@ -310,8 +293,12 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
         .await
         .json();
     let everyone = everyone["entries"].as_array().unwrap().len();
-    let mine = connections(&api, &name, "127.0.0.1").await.len()
-        + connections(&api, &name, "127.0.0.2").await.len();
+    let mine = vm_support::connections(&api, &name, "127.0.0.1")
+        .await
+        .len()
+        + vm_support::connections(&api, &name, "127.0.0.2")
+            .await
+            .len();
     eprintln!("records of the two destinations: {everyone}, this workspace's: {mine}");
     assert!(mine > 0, "no record of this workspace");
     assert_eq!(

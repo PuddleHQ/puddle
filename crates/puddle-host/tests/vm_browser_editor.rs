@@ -1455,7 +1455,13 @@ struct CutLink {
     down: Arc<std::sync::atomic::AtomicBool>,
     live: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     accepting: tokio::task::JoinHandle<()>,
+    /// Which of [`LAZY_WORKER_MODULES`] the browser has asked the front for through the link.
+    asked: Arc<std::sync::atomic::AtomicU8>,
 }
+
+/// The editor's own worker modules. The workbench imports them a few seconds after the explorer
+/// shows, not before, so a link cut earlier fails their import and the page reports it.
+const LAZY_WORKER_MODULES: [&str; 2] = ["extensionHostWorkerMain.js", "editorWebWorkerMain.js"];
 
 /// Copies `from` to `to`, writing `to_port` where `from_port` stands in the `localhost:` authority.
 async fn relay(
@@ -1463,6 +1469,7 @@ async fn relay(
     to: &mut tokio::net::tcp::OwnedWriteHalf,
     from_port: u16,
     to_port: u16,
+    asked: Option<&std::sync::atomic::AtomicU8>,
 ) {
     let (find, put) = (
         format!("localhost:{from_port}"),
@@ -1474,6 +1481,13 @@ async fn relay(
             break;
         }
         let text = String::from_utf8_lossy(&buf[..n]).replace(&find, &put);
+        for (bit, module) in LAZY_WORKER_MODULES.iter().enumerate() {
+            if let Some(asked) = asked
+                && text.contains(module)
+            {
+                asked.fetch_or(1 << bit, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         // A chunk that is not text (a frame's payload) goes through unchanged.
         let out = if text.contains('\u{fffd}') {
             buf[..n].to_vec()
@@ -1497,14 +1511,20 @@ impl CutLink {
         let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let live: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::default();
         let front = Arc::new(std::sync::atomic::AtomicU16::new(0));
-        let (down_in, live_in, front_in) =
-            (Arc::clone(&down), Arc::clone(&live), Arc::clone(&front));
+        let asked = Arc::new(std::sync::atomic::AtomicU8::new(0));
+        let (down_in, live_in, front_in, asked_in) = (
+            Arc::clone(&down),
+            Arc::clone(&live),
+            Arc::clone(&front),
+            Arc::clone(&asked),
+        );
         let accepting = tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
                 if down_in.load(Ordering::SeqCst) {
                     continue;
                 }
                 let front_port = front_in.load(Ordering::SeqCst);
+                let asked = Arc::clone(&asked_in);
                 let carry = tokio::spawn(async move {
                     if let Ok(server) =
                         tokio::net::TcpStream::connect(("127.0.0.1", front_port)).await
@@ -1513,8 +1533,15 @@ impl CutLink {
                         let (mut server_read, mut server_write) = server.into_split();
                         // The front serves only the `Host` of its own port, so the port is
                         // swapped in what the browser sends and back in what the front answers.
-                        let up = relay(&mut client_read, &mut server_write, port, front_port);
-                        let down = relay(&mut server_read, &mut client_write, front_port, port);
+                        let up = relay(
+                            &mut client_read,
+                            &mut server_write,
+                            port,
+                            front_port,
+                            Some(&asked),
+                        );
+                        let down =
+                            relay(&mut server_read, &mut client_write, front_port, port, None);
                         let _ = tokio::join!(up, down);
                     }
                 });
@@ -1527,7 +1554,13 @@ impl CutLink {
             down,
             live,
             accepting,
+            asked,
         }
+    }
+
+    /// Whether the browser has fetched every one of [`LAZY_WORKER_MODULES`] through the link.
+    fn lazy_workers_fetched(&self) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst) == (1 << LAZY_WORKER_MODULES.len()) - 1
     }
 
     /// Points the link at the front that serves the window opened through it.
@@ -2148,6 +2181,21 @@ async fn vm_browser_code_server_a_window_rides_out_a_link_drop_of_20_and_90_seco
         .await;
     let hosts = editor.extension_hosts().await;
     assert!(!hosts.is_empty(), "the window has an extension host");
+
+    // The window's worker modules are imported a few seconds after the explorer shows. A cut
+    // before that makes the page report their failed import, which is the cut doing its job and
+    // not a window that failed to ride it out. So the cut waits until the link has carried them.
+    let waiting = std::time::Instant::now();
+    while !link.lazy_workers_fetched() {
+        assert!(
+            waiting.elapsed() < PAGE_BUDGET,
+            "the window did not fetch {LAZY_WORKER_MODULES:?} through the link within {PAGE_BUDGET:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    // flake-ok: the modules are small and served from the front's disk; nothing else says the
+    // answers have reached the page.
+    tokio::time::sleep(Duration::from_secs(3)).await;
 
     // flake-ok: the link is down for a fixed time by design; nothing signals "long enough".
     for secs in [20_u64, 90] {

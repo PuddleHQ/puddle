@@ -61,7 +61,7 @@ fn the_four_chains_hook_where_capture_needs_them() {
         vec![
             ("nat_out", 6),
             ("nat_pre", 6),
-            ("filter_out", 7),
+            ("filter_out", 8),
             ("filter_fwd", 7)
         ]
     );
@@ -125,8 +125,9 @@ fn captured_flows_pass_the_filter_first_and_everything_else_out_of_the_wan_fails
         let plan = Plan::capture(&settings());
         let c = chain(&plan, name);
         assert_eq!(c.rules[0].to_string(), "ct status dnat accept", "{name}");
+        let stub = if name == "filter_out" { 2 } else { 1 };
         assert_eq!(
-            c.rules[1].to_string(),
+            c.rules[stub].to_string(),
             "meta nfproto ipv4 ip daddr 198.18.0.1 accept"
         );
         let last = c.rules.last().unwrap();
@@ -142,6 +143,27 @@ fn captured_flows_pass_the_filter_first_and_everything_else_out_of_the_wan_fails
 }
 
 #[test]
+fn what_the_guest_answers_on_a_connection_that_came_in_is_not_refused() {
+    let plan = Plan::capture(&settings());
+    let out = chain(&plan, "filter_out");
+    let at = |text: &str| out.rules.iter().position(|r| r.to_string() == text);
+    let reply = at("ct state established,related accept").expect("a rule for replies");
+    let first_reject = out
+        .rules
+        .iter()
+        .position(|r| r.to_string().contains("reject"))
+        .unwrap();
+    assert!(reply < first_reject);
+    // A forwarded flow of a container has no such rule: its inbound side is Docker's DNAT.
+    let fwd = chain(&plan, "filter_fwd");
+    assert!(
+        fwd.rules
+            .iter()
+            .all(|r| !r.to_string().contains("established"))
+    );
+}
+
+#[test]
 fn without_a_log_group_nothing_is_logged_and_the_rest_is_the_same() {
     let mut quiet = settings();
     quiet.log_group = None;
@@ -152,7 +174,7 @@ fn without_a_log_group_nothing_is_logged_and_the_rest_is_the_same() {
         vec![
             ("nat_out", 6),
             ("nat_pre", 6),
-            ("filter_out", 5),
+            ("filter_out", 6),
             ("filter_fwd", 5)
         ]
     );

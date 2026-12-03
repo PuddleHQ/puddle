@@ -180,12 +180,31 @@ describe("FirstRunStore", () => {
       "throw",
     );
     await store.trust();
-    expect(store.trustError).toBe("no thanks");
+    expect(store.trustError).toBe("No thanks.");
     await store.trust();
     expect(store.trustError).toBe("Puddle refused that.");
     await store.trust();
     expect(store.trustError).toBe("Puddle's service isn't answering.");
     expect(store.state?.dev_certificate).toBe("not_checked");
+  });
+
+  it("shows the system's message as a sentence", async () => {
+    const store = make();
+    await store.load();
+    answers.push(
+      {
+        error: { error: "internal", message: "Windows said no" },
+        response: { status: 500 },
+      },
+      {
+        error: { error: "internal", message: "no thanks." },
+        response: { status: 500 },
+      },
+    );
+    await store.trust();
+    expect(store.trustError).toBe("Windows said no.");
+    await store.trust();
+    expect(store.trustError).toBe("No thanks.");
   });
 
   it("keeps no state of its own when the state was never read", async () => {

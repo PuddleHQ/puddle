@@ -9,7 +9,6 @@
 )]
 
 use std::path::PathBuf;
-use std::process::Command;
 
 const CHILD: &str = "PUDDLE_TEST_GIT_ENV_CHILD";
 
@@ -38,19 +37,14 @@ fn a_hooks_repository_variables_do_not_reach_git() {
     let config = victim.join(".git/config");
     let before = std::fs::read_to_string(&config).unwrap();
 
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "a_hooks_repository_variables_do_not_reach_git"])
+    let out = puddle_test_kit::rerun("a_hooks_repository_variables_do_not_reach_git")
         .env(CHILD, &bare)
         .env("GIT_DIR", victim.join(".git"))
         .env("GIT_INDEX_FILE", victim.join(".git/index"))
         .env("GIT_WORK_TREE", &victim)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stdout)
-    );
+    puddle_test_kit::assert_one_test_passed(&out);
     assert!(
         bare.join("HEAD").is_file(),
         "the bare repository was not created"

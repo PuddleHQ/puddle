@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use std::os::unix::fs::symlink;
+use tokio::net::TcpStream;
 
 use super::*;
 
@@ -161,10 +162,18 @@ async fn a_real_loopback_connection_resolves_to_this_process() {
     let (client, accepted) = tokio::join!(dial, listener.accept());
     let (accepted, _) = accepted.unwrap();
     let client = client.unwrap();
-    let ours = Resolver::new("/proc").read_name(std::process::id());
+    // Not the shared resolver: other tests scan through it at the same time, and on a loaded host
+    // a scan that outlasts `WAIT_BUDGET` turns this caller's wait into no name.
+    let mut resolver = Resolver::new("/proc");
+    resolver.wait_budget = Duration::MAX;
+    let resolver: &'static Resolver = Box::leak(Box::new(resolver));
+    let ours = resolver.read_name(std::process::id());
     assert!(ours.is_some());
     // The accepted end's peer is the dialling socket, which this process holds.
-    assert_eq!(of_client(&accepted).await, ours);
+    assert_eq!(
+        of_peer_in(resolver, accepted.peer_addr().unwrap()).await,
+        ours
+    );
     drop(client);
 }
 

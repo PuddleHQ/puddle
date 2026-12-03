@@ -275,7 +275,7 @@ pub(crate) async fn list_learned(
 ) -> Result<Json<LearnedHosts>, ApiError> {
     let workspace = owned(&state, principal, &id).await?;
     Ok(Json(LearnedHosts {
-        hosts: state.learned.list(&workspace),
+        hosts: state.learned.list(&workspace)?,
     }))
 }
 
@@ -379,7 +379,7 @@ pub(crate) async fn make_permanent(
     if learned.is_empty()
         || !state
             .learned
-            .list(&workspace)
+            .list(&workspace)?
             .iter()
             .any(|h| h.host == learned)
     {
@@ -410,7 +410,7 @@ pub(crate) async fn make_permanent(
             MAX_NAMES + 1
         )));
     }
-    state.learned.discard(&workspace, &learned);
+    state.learned.discard(&workspace, &learned)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

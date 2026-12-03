@@ -3596,13 +3596,7 @@ async fn vm_host_a_second_process_on_the_same_data_folder_is_refused_and_the_vm_
     let before = guest(&runtime, &sandbox, probe).await;
 
     let started = std::time::Instant::now();
-    let second = std::process::Command::new(std::env::current_exe().expect("this test binary"))
-        .args([
-            "--exact",
-            "vm_host_second_process_probe",
-            "--nocapture",
-            "--test-threads=1",
-        ])
+    let second = puddle_test_kit::rerun("vm_host_second_process_probe")
         .env(SECOND_PROCESS_FOLDER_VAR, &root)
         .output()
         .expect("start the second process");
@@ -3612,7 +3606,7 @@ async fn vm_host_a_second_process_on_the_same_data_folder_is_refused_and_the_vm_
         "second process took {:?}\n{stdout}{stderr}",
         started.elapsed()
     );
-    assert!(second.status.success(), "{stdout}{stderr}");
+    puddle_test_kit::assert_one_test_passed(&second);
     // libtest prints "test <name> ... " before the test's own output, so the refusal starts
     // mid-line, not at a line start.
     let refusal = stdout

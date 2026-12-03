@@ -290,6 +290,7 @@ async fn the_settings_reader_passes_flush_and_shutdown_to_the_stream_it_wraps() 
         inner: Calls::default(),
         head: Vec::new(),
         offered: None,
+        cut: Box::pin(std::future::pending()),
     };
     stream.flush().await.unwrap();
     assert!(stream.inner.flushed);

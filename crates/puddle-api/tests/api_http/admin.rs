@@ -598,8 +598,13 @@ async fn a_workspace_that_refuses_its_stop_is_tried_again_at_a_later_look() {
     );
 
     start_delete(&admin, ann_id, "Ann").await;
-    // An absence window: nothing signals that the reaper looked and left Ann, so give it time.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The reaper looked and the box refused its stop: that is the moment Ann was left.
+    puddle_test_kit::eventually(
+        "the reaper's stop was refused",
+        Duration::from_secs(30),
+        || admin.workspaces.refused_stops() > 0,
+    )
+    .await;
     assert!(admin.listed().await.iter().any(|u| u["name"] == "Ann"));
 
     record.status = puddle_types::WorkspaceStatus::Stopped;

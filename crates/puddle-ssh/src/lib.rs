@@ -33,5 +33,5 @@ pub mod bridge;
 mod endpoint;
 mod refusal;
 
-pub use endpoint::{SshEndpoint, SshTarget};
+pub use endpoint::{MAX_SESSIONS, SshEndpoint, SshTarget};
 pub use refusal::{HELLO, REFUSAL_PREFIX, refusal_line, sanitize_reason};

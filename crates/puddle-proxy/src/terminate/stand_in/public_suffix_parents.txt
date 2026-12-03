@@ -79,7 +79,12 @@ ar.us
 aruba.jenv-aruba.cloud
 as.us
 aseinet.ne.jp
+aspirethemes.com
+atlassian-3p-us-gov-mod.com
+atlassian-3p.com
 atlassian-dev.net
+atlassian-isolated-3p.com
+atoms.world
 aws-cloud9.af-south-1.amazonaws.com
 aws-cloud9.ap-east-1.amazonaws.com
 aws-cloud9.ap-northeast-1.amazonaws.com
@@ -201,6 +206,7 @@ cn-northwest-1.on.amazonwebservices.com.cn
 cn-northwest-1.sagemaker.com.cn
 co.il
 co.im
+co.kr
 co.uk
 co.us
 code-builder-stg.platform.salesforce.com

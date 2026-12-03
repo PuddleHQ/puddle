@@ -1,5 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+use hickory_resolver::proto::rr::rdata::TXT;
+
+/// A TXT record of the given character-strings (each at most 255 bytes).
+fn txt_of(strings: &[&str]) -> TXT {
+    TXT::try_new(strings.iter().map(|s| s.as_bytes().to_vec())).expect("strings within 255 bytes")
+}
+
+/// A TXT record of `len` bytes in total, split into 255-byte character-strings.
+fn txt_of_len(len: usize) -> TXT {
+    let chunks: Vec<String> = (0..len)
+        .step_by(255)
+        .map(|at| "t".repeat((len - at).min(255)))
+        .collect();
+    let refs: Vec<&str> = chunks.iter().map(String::as_str).collect();
+    txt_of(&refs)
+}
 
 #[test]
 fn plain_names_are_valid_and_everything_else_is_not() {
@@ -47,7 +63,7 @@ fn record_targets_are_cleaned_and_the_root_is_dropped() {
 
 #[test]
 fn records_the_stub_cannot_carry_are_left_out_and_the_kept_ones_set_the_ttl() {
-    use hickory_resolver::proto::rr::rdata::{MX, SRV, TXT};
+    use hickory_resolver::proto::rr::rdata::{MX, SRV};
     let name = |n: &str| hickory_resolver::proto::rr::Name::from_ascii(n).unwrap();
     let answers = [
         (
@@ -57,13 +73,13 @@ fn records_the_stub_cannot_carry_are_left_out_and_the_kept_ones_set_the_ttl() {
         // Not a name any client connects to: the root.
         (RData::SRV(SRV::new(0, 1, 0, name("."))), 5),
         (RData::MX(MX::new(10, name("mail.example.net."))), 30),
-        (RData::TXT(TXT::new(vec!["a=b".into()])), 90),
+        (RData::TXT(txt_of(&["a=b"])), 90),
         (RData::A(std::net::Ipv4Addr::LOCALHOST.into()), 1),
     ];
     let (records, ttl) = collect("example.net", answers.iter().map(|(d, t)| (d, *t)));
     assert_eq!(records.len(), 3, "{records:?}");
     assert_eq!(ttl, 30, "the root SRV and the A record set no ttl");
-    let plain = [(RData::TXT(TXT::new(vec!["a=b".into()])), 20)];
+    let plain = [(RData::TXT(txt_of(&["a=b"])), 20)];
     let (records, ttl) = collect("example.net", plain.iter().map(|(d, t)| (d, *t)));
     assert_eq!(
         (records.len(), ttl),
@@ -71,7 +87,7 @@ fn records_the_stub_cannot_carry_are_left_out_and_the_kept_ones_set_the_ttl() {
         "nothing left out, nothing said"
     );
     let many: Vec<_> = (0..MAX_RECORDS + 3)
-        .map(|_| (RData::TXT(TXT::new(vec!["x".into()])), 100))
+        .map(|_| (RData::TXT(txt_of(&["x"])), 100))
         .collect();
     let (records, _) = collect("example.net", many.iter().map(|(d, t)| (d, *t)));
     assert_eq!(records.len(), MAX_RECORDS);
@@ -79,8 +95,7 @@ fn records_the_stub_cannot_carry_are_left_out_and_the_kept_ones_set_the_ttl() {
 
 #[test]
 fn txt_is_kept_up_to_the_byte_cap_and_left_out_past_it() {
-    use hickory_resolver::proto::rr::rdata::TXT;
-    let txt = |len: usize| (RData::TXT(TXT::new(vec!["t".repeat(len)])), 60);
+    let txt = |len: usize| (RData::TXT(txt_of_len(len)), 60);
     let answers = [txt(8 * 1024), txt(1)];
     let (records, _) = collect("example.net", answers.iter().map(|(d, t)| (d, *t)));
     assert_eq!(

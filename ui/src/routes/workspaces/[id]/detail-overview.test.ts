@@ -64,7 +64,7 @@ const { inbox, api, workspace, request } = h;
 installReset();
 
 describe("the overview", () => {
-  it("shows when it was created, what waits, the repositories and what listens, and nothing of its id or state", async () => {
+  it("shows when it was created, what waits, the repositories, what listens and the id, and nothing of its state", async () => {
     inbox.add(request(1, { workspace: "w-demo" as never }), "example.com");
     const entry = {
       entry: "e-demo",
@@ -86,12 +86,28 @@ describe("the overview", () => {
       await screen.findByRole("heading", { name: /Waiting for you/ }),
     ).toBeInTheDocument();
     expect(screen.queryByText("State")).toBeNull();
-    expect(screen.queryByText("Workspace id")).toBeNull();
-    expect(screen.queryByText(/w-demo/)).toBeNull();
+    expect(screen.getByText("Workspace id")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
     expect(
       screen.queryByRole("heading", { name: "Delete workspace" }),
     ).toBeNull();
+  });
+
+  it("shows the id in mono on a Workspace id row and copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await load();
+    render(Overview);
+    expect(await screen.findByText("Workspace id")).toBeInTheDocument();
+    expect(screen.getByText("w-demo")).toHaveClass("mono");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy workspace id" }),
+    );
+    expect(writeText).toHaveBeenCalledWith("w-demo");
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
   it("decides one waiting request on the Overview and leaves the others", async () => {

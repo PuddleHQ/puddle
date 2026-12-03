@@ -39,6 +39,17 @@
 
   let now = $state(Date.now());
   let dismissedOom = $state<number | null>(null);
+  let copied = $state(false);
+
+  async function copyId() {
+    if (!workspace) return;
+    try {
+      await navigator.clipboard.writeText(workspace.id);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
 
   onMount(() => {
     const stopEditor = editorProblems.start();
@@ -120,6 +131,18 @@
           Start it to open a terminal or the editor.
         {/if}
       </p>
+      <p class="line id-row">
+        <span class="muted">Workspace id</span>
+        <span class="mono">{workspace.id}</span>
+        <button
+          type="button"
+          class="btn"
+          aria-label="Copy workspace id"
+          onclick={copyId}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </p>
       {#if workspace.status === "running"}
         <p>
           <a class="btn primary" href={tabHref(workspace.id, "terminal")}>
@@ -198,6 +221,12 @@
   }
   p {
     margin: 0;
+  }
+  .id-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
   }
   .muted {
     color: var(--color-text-muted);

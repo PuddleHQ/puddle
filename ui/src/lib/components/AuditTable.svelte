@@ -154,7 +154,9 @@
         {@const open = entry.id === openId}
         {@const link = ruleLink(
           entry.record,
-          row.workspace === null ? null : workspaces.labelOf(row.workspace),
+          row.workspace === null
+            ? null
+            : (workspaces.byId(row.workspace)?.name ?? row.workspace),
         )}
         <!-- The toggle button is the keyboard route; the row click is for the pointer. -->
         <tr
@@ -196,7 +198,10 @@
           <td class="mono" title={row.workspace ?? undefined}>
             {#if row.workspace === null}<span class="muted">
                 Puddle
-              </span>{:else}{workspaces.labelOf(row.workspace)}{/if}
+              </span>{:else}{workspaces.labelOf(
+                row.workspace,
+                entry.workspace_name,
+              )}{/if}
           </td>
           <td>{row.type}</td>
           <td title={row.destination ?? undefined}>

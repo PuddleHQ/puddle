@@ -108,7 +108,7 @@ describe("disk space lines", () => {
     await type(fail(), "25");
     expect(
       await screen.findByText(
-        "The failure line (25 GB) cannot be above the warning line (20 GB).",
+        "The failure line (25 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
       ),
     ).toBeVisible();
     expect(
@@ -365,7 +365,7 @@ describe("Microsoft's server", () => {
     api.refuse.set("PUT /api/consents/{kind}", {
       status: 500,
       error: "internal",
-      message: "disk is full",
+      message: "Disk is full.",
     });
     await fireEvent.click(
       within(dialog).getByRole("button", {
@@ -373,7 +373,7 @@ describe("Microsoft's server", () => {
       }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "disk is full",
+      "Disk is full.",
     );
     expect(api.vscode.server).toBeNull();
   });
@@ -446,12 +446,12 @@ describe("Microsoft's server", () => {
     api.refuse.set("PUT /api/consents/{kind}", {
       status: 500,
       error: "internal",
-      message: "disk is full",
+      message: "Disk is full.",
     });
     await fireEvent.click(
       screen.getByRole("button", { name: "Withdraw consent" }),
     );
-    expect(await screen.findByText(/disk is full/)).toBeVisible();
+    expect(await screen.findByText(/Disk is full/)).toBeVisible();
     expect(api.consent.state).toBe("granted");
   });
 
@@ -547,6 +547,47 @@ describe("the editor defaults", () => {
     await save();
     expect(api.layer.editor.font_size).toBeNull();
     expect(api.layer.editor.extensions).toBeNull();
+  });
+
+  it("keeps the first of two quick saves when the second goes out before the first answers", async () => {
+    await open();
+    api.hold();
+    await fireEvent.input(screen.getByLabelText("Editor colour theme"), {
+      target: { value: "Solarized" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save Editor colour theme" }),
+    );
+    await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
+      target: { value: "16" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save Font size (pixels)" }),
+    );
+    api.release();
+    await waitFor(() => expect(screen.queryByText(/^Saving/)).toBeNull());
+    expect(api.layer.editor).toMatchObject({
+      colour_theme: "Solarized",
+      font_size: 16,
+    });
+  });
+
+  it("undoes only the field whose Undo is pressed", async () => {
+    await open();
+    await fireEvent.input(screen.getByLabelText("Editor colour theme"), {
+      target: { value: "Solarized" },
+    });
+    await save();
+    await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
+      target: { value: "16" },
+    });
+    await save();
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Undo\s*Editor colour theme/ }),
+    );
+    await screen.findByText("Undone.");
+    expect(api.layer.editor.colour_theme).toBeNull();
+    expect(api.layer.editor.font_size).toBe(16);
   });
 
   it("says why a value cannot be saved and sends nothing", async () => {

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use puddle_store::{Clock, UserId};
+use puddle_store::{AllUsers, Clock, UserId};
 use puddle_types::{
     CheckoutDir, EntryId, Event, EventSink, OriginRefusal, SessionUser, ToolName, ToolVersion,
     ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
@@ -145,6 +145,10 @@ struct State {
     orphans: BTreeMap<WorkspaceId, Option<crate::workspaces::RepoUrl>>,
     /// The managed tools of every workspace.
     tools: tools::FakeTools,
+    /// How long a delete check takes (the host's boots a maintenance sandbox); none when zero.
+    check_delay: Duration,
+    /// How many folders on this computer were looked at as checkouts.
+    local_looks: usize,
 }
 
 struct Inner {
@@ -159,6 +163,8 @@ struct Inner {
     held: watch::Sender<bool>,
     /// How many times the API reported a settings change.
     settings_changes: std::sync::atomic::AtomicUsize,
+    /// How many stops the service refused at once (a workspace that is not in a state to stop).
+    refused_stops: std::sync::atomic::AtomicUsize,
 }
 
 /// The in-memory service. Cheap to clone; clones share state.
@@ -206,9 +212,11 @@ impl FakeWorkspaces {
                     login_store_refuses: false,
                     kept_logins: BTreeMap::new(),
                     guest: BTreeMap::new(),
+                    local_looks: 0,
                     last_listing: BTreeMap::new(),
                     orphans: BTreeMap::new(),
                     tools: tools::FakeTools::default(),
+                    check_delay: Duration::ZERO,
                 }),
                 events,
                 clock,
@@ -218,6 +226,7 @@ impl FakeWorkspaces {
                 in_flight: watch::channel(0).0,
                 held: watch::channel(false).0,
                 settings_changes: std::sync::atomic::AtomicUsize::new(0),
+                refused_stops: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
     }
@@ -227,6 +236,26 @@ impl FakeWorkspaces {
         lock(&self.inner.state)
             .entries
             .insert(record.id.clone(), Entry { record, unsaved });
+    }
+
+    /// Replaces the unsaved work of `id` outside its repositories, which changes the delete
+    /// check's fingerprint.
+    ///
+    /// # Errors
+    /// Not found when `id` is not a workspace.
+    pub fn set_unsaved_other(
+        &self,
+        id: &WorkspaceId,
+        other: Listing,
+    ) -> Result<(), WorkspaceError> {
+        let mut state = lock(&self.inner.state);
+        state
+            .entries
+            .get_mut(id)
+            .ok_or_else(|| not_found(id))?
+            .unsaved
+            .other = other;
+        Ok(())
     }
 
     /// Makes the next `operation` fail after its steps with this reason, once. The workspace
@@ -272,6 +301,12 @@ impl FakeWorkspaces {
     /// Makes forgetting a login fail the way a credential store that refuses does.
     pub fn set_login_store_refuses(&self, refuses: bool) {
         lock(&self.inner.state).login_store_refuses = refuses;
+    }
+
+    /// How many folders on this computer were looked at as checkouts so far.
+    #[must_use]
+    pub fn local_looks(&self) -> usize {
+        lock(&self.inner.state).local_looks
     }
 
     /// Sets what `id`'s guest holds: the checkouts a listing of the running workspace finds.
@@ -326,6 +361,12 @@ impl FakeWorkspaces {
             .is_some()
     }
 
+    /// Makes every delete check, the one before a delete included, take `delay`, as the host's
+    /// does while it boots a maintenance sandbox.
+    pub fn set_check_delay(&self, delay: Duration) {
+        lock(&self.inner.state).check_delay = delay;
+    }
+
     /// Holds every operation before its next step until [`FakeWorkspaces::release`], so a test
     /// can look at the busy state.
     pub fn hold(&self) {
@@ -342,6 +383,14 @@ impl FakeWorkspaces {
     pub fn settings_changes(&self) -> usize {
         self.inner
             .settings_changes
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// How many stops this service refused at once, so a test can wait for a caller's attempt.
+    #[must_use]
+    pub fn refused_stops(&self) -> usize {
+        self.inner
+            .refused_stops
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -657,7 +706,12 @@ impl FakeWorkspaces {
             .ok_or_else(|| not_found(id))
     }
 
-    fn check_for(&self, id: &WorkspaceId) -> Result<DeleteCheck, WorkspaceError> {
+    async fn check_for(&self, id: &WorkspaceId) -> Result<DeleteCheck, WorkspaceError> {
+        let delay = lock(&self.inner.state).check_delay;
+        if !delay.is_zero() {
+            // The configured check latency: a simulated boot, not a wait for a condition.
+            tokio::time::sleep(delay).await;
+        }
         let state = lock(&self.inner.state);
         let entry = state.entries.get(id).ok_or_else(|| not_found(id))?;
         Ok(delete_check(entry))
@@ -756,10 +810,25 @@ fn fake_local_checkout(path: &str) -> Result<LocalSource, LocalCheckoutError> {
 
 impl WorkspaceService for FakeWorkspaces {
     fn local_checkout(&self, path: &str) -> Result<LocalSource, LocalCheckoutError> {
+        lock(&self.inner.state).local_looks += 1;
         fake_local_checkout(path)
     }
 
-    fn list(&self) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+    fn list(&self, user: UserId) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
+        Box::pin(async move {
+            Ok(lock(&self.inner.state)
+                .entries
+                .values()
+                .filter(|e| e.record.owner == user)
+                .map(|e| e.record.clone())
+                .collect())
+        })
+    }
+
+    fn list_every_user(
+        &self,
+        _: &AllUsers,
+    ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>> {
         Box::pin(async move {
             Ok(lock(&self.inner.state)
                 .entries
@@ -907,7 +976,13 @@ impl WorkspaceService for FakeWorkspaces {
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
         Box::pin(async move {
             let id = workspace.id();
-            let record = self.accept(id, Operation::Stopping, |_| Ok(()), |_| {})?;
+            let record = self
+                .accept(id, Operation::Stopping, |_| Ok(()), |_| {})
+                .inspect_err(|_| {
+                    self.inner
+                        .refused_stops
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                })?;
             self.emit_status(&record);
             self.run(
                 &record,
@@ -985,7 +1060,7 @@ impl WorkspaceService for FakeWorkspaces {
         &'a self,
         workspace: &'a OwnedWorkspace,
     ) -> BoxFuture<'a, Result<DeleteCheck, WorkspaceError>> {
-        Box::pin(async move { self.check_for(workspace.id()) })
+        Box::pin(async move { self.check_for(workspace.id()).await })
     }
 
     fn delete<'a>(
@@ -995,7 +1070,7 @@ impl WorkspaceService for FakeWorkspaces {
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
         Box::pin(async move {
             let id = workspace.id();
-            let check = self.check_for(id)?;
+            let check = self.check_for(id).await?;
             let record = self.accept(
                 id,
                 Operation::Deleting,

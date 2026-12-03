@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { report } from "#lib/testing/fake-network.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { NetworkHealthStore } from "./network-health.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Answer = { data?: unknown; response: { status: number } } | "throw";
 let answers: Answer[];
@@ -19,7 +20,7 @@ const api = {
   },
 };
 let source: FakeSource;
-const make = () => new NetworkHealthStore({ api: api as never, source });
+const make = () => new NetworkHealthStore({ api: stubApi(api), source });
 const ok = (epoch: number) => {
   const r = report();
   r.proxy.epoch = epoch;
@@ -37,6 +38,8 @@ describe("NetworkHealthStore", () => {
   it("reads the report and is ready", async () => {
     answers.push(ok(1));
     const store = make();
+    expect(store.reading).toBe(false);
+    expect(store.status).toBe("loading");
     await store.refresh();
     expect(store.status).toBe("ready");
     expect(store.report?.proxy.epoch).toBe(1);
@@ -119,7 +122,7 @@ describe("NetworkHealthStore", () => {
   });
 
   it("works without a source", async () => {
-    const store = new NetworkHealthStore({ api: api as never });
+    const store = new NetworkHealthStore({ api: stubApi(api) });
     store.start()();
     await new Promise((r) => setTimeout(r, 0));
     expect(calls).toBe(1);

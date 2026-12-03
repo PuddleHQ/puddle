@@ -29,8 +29,9 @@
   /** The boxes differ from what is stored: only then is there something to save. */
   const changed = $derived(
     store.status === "ready" &&
-      (minutes !== String(Math.ceil(store.limits.ttl_secs / 60)) ||
-        cap !== String(store.limits.cap)),
+      // `bind:value` on a number input writes numbers, an emptied box writes null.
+      (String(minutes) !== String(Math.ceil(store.limits.ttl_secs / 60)) ||
+        String(cap) !== String(store.limits.cap)),
   );
 
   async function submit(event: SubmitEvent) {

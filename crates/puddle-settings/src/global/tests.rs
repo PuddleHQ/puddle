@@ -402,3 +402,15 @@ fn the_cpu_maximum_round_trips_and_its_unknown_siblings_are_kept() {
         "an unset limit is not stored"
     );
 }
+
+#[test]
+fn the_ssh_agent_pipe_must_be_local_and_the_stored_extension_list_is_bounded() {
+    for ok in [r"\\.\pipe\pageant.alice", "/run/agent.sock", r"C:\agent"] {
+        let doc = json!({"ui": {"ssh_agent_pipe": ok}});
+        assert!(GlobalSettings::from_document(doc).is_ok(), "{ok}");
+    }
+    for bad in [r"\\server\pipe\agent", r"  \\server\pipe\x"] {
+        let doc = json!({"ui": {"ssh_agent_pipe": bad}});
+        assert!(GlobalSettings::from_document(doc).is_err(), "{bad}");
+    }
+}

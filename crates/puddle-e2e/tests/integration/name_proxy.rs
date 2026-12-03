@@ -52,8 +52,18 @@ async fn a_held_name_goes_to_its_server_and_any_other_name_is_connected_to_as_it
     assert!(line.starts_with("HTTP/1.1 200"), "{line}");
     conn.write_all(b"not TLS\r\n\r\n").await.unwrap();
     let mut got = Vec::new();
-    let _ = conn.read_to_end(&mut got).await;
+    // Whatever ends the connection is fine; one that never ends is a hang this test reports.
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        conn.read_to_end(&mut got),
+    )
+    .await;
     assert!(!String::from_utf8_lossy(&got).contains("hello from elsewhere"));
+    assert_eq!(
+        host.accepts(),
+        1,
+        "the held name's server took the connection"
+    );
 
     // A client that goes away before it finishes its request is forgotten: the proxy serves the
     // next connection and the `connects` list below holds no entry for it, whenever it notices.

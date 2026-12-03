@@ -235,8 +235,7 @@ pub trait Runtime: Send + Sync + 'static {
     /// shutdown (`fstrim` first, ADR 0006). Pulls the image if needed. Named volumes with
     /// [`crate::VolumeMount::ensure_size`] are created if missing.
     ///
-    /// On failure nothing is created, except that a refused volume attach leaves a `Stopped`
-    /// record, which [`Runtime::remove`] clears.
+    /// On failure nothing is created: a refused volume attach leaves no record either.
     ///
     /// # Errors
     ///

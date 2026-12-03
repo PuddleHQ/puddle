@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The company-network chain on Windows, end to end on a real microVM (WHP): a TLS-inspecting
 //! proxy that also demands the Windows sign-in, as the machine's own proxy, with its root in the
-//! current user's store.
+//! machine's Root store.
 //!
-//! Nothing is faked on the host side: the host reads the roots from the real `CurrentUser\Root`
+//! Nothing is faked on the host side: the host reads the roots from the real `LocalMachine\Root`
 //! store and the proxy from the user's Internet Settings (what WinHTTP reports), and signs in
 //! through SSPI as the logged-on user of the runner. The lab interceptor
 //! ([`puddle_e2e::lab::Interceptor::start_signing_in_on_ports`]) answers `407` with an NTLM
 //! challenge, accepts the Type 3, then terminates every tunnel with a root made for the run.
 //!
-//! - `vm_radar_company_network_windows_chain_*`: the root goes into `HKCU` Root and the
+//! - `vm_radar_company_network_windows_chain_*`: the root goes into `LocalMachine\Root` and the
 //!   interceptor into `ProxyServer`; `/api/network-health` lists the root and the proxy, a new
 //!   workspace's guest `curl https://...` (no `-k`) gets the site's answer, the interceptor saw
 //!   the three NTLM legs and the health report's attempt names NTLM or Negotiate as `signed_in`;
@@ -145,49 +145,44 @@ fn powershell(script: &str) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// A root in `CurrentUser\Root`, written as `CryptoAPI`'s registry store holds it (property 32 =
-/// the DER; no trust dialog, which would wait for a click on a runner). Removed by thumbprint on
-/// drop, pass or fail.
-struct UserRoot {
+/// A root in `LocalMachine\Root` (where Intune puts a company's roots), added the way the store
+/// tests add one. Not written to the registry under `CurrentUser\Root`: Windows' root protection
+/// drops a root that did not come through `CryptoAPI`, and adding to `CurrentUser\Root` the proper
+/// way waits for a confirmation dialog. Needs an elevated runner (GitHub's is). Removed by
+/// thumbprint on drop, pass or fail.
+struct MachineRoot {
     thumbprint: String,
-    key: String,
 }
 
-impl UserRoot {
+impl MachineRoot {
     fn add(der: &[u8], dir: &std::path::Path) -> Self {
         let file = dir.join("interceptor-root.cer");
         std::fs::write(&file, der).unwrap();
         let thumbprint = powershell(&format!(
-            "(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2('{}')).Thumbprint",
+            "(Import-Certificate -FilePath '{}' -CertStoreLocation 'Cert:\\LocalMachine\\Root').Thumbprint",
             file.display()
         ));
-        let key =
-            format!(r"HKCU:\Software\Microsoft\SystemCertificates\Root\Certificates\{thumbprint}");
-        powershell(&format!(
-            "$raw = [IO.File]::ReadAllBytes('{file}'); \
-             $blob = [byte[]](0x20,0,0,0,1,0,0,0) + [BitConverter]::GetBytes([int]$raw.Length) + $raw; \
-             New-Item -Path '{key}' -Force | Out-Null; \
-             New-ItemProperty -Path '{key}' -Name Blob -PropertyType Binary -Value $blob -Force | Out-Null",
-            file = file.display()
-        ));
-        let root = Self { thumbprint, key };
+        let root = Self { thumbprint };
         assert!(root.present(), "the root is in the store after the add");
         root
     }
 
     fn present(&self) -> bool {
-        powershell(&format!("Test-Path -LiteralPath '{}'", self.key)) == "True"
+        powershell(&format!(
+            "Test-Path -LiteralPath 'Cert:\\LocalMachine\\Root\\{}'",
+            self.thumbprint
+        )) == "True"
     }
 
     fn remove(&self) {
         powershell(&format!(
-            "Remove-Item -LiteralPath '{}' -Recurse -ErrorAction SilentlyContinue",
-            self.key
+            "Remove-Item -LiteralPath 'Cert:\\LocalMachine\\Root\\{}' -ErrorAction SilentlyContinue; exit 0",
+            self.thumbprint
         ));
     }
 }
 
-impl Drop for UserRoot {
+impl Drop for MachineRoot {
     fn drop(&mut self) {
         self.remove();
     }
@@ -253,7 +248,7 @@ async fn create_workspace(vm: &VmHost, api: &Api, tag: &str) -> WorkspaceId {
 }
 
 /// Runs the rig; `None` is a skip. `sync_root` is whether the interceptor's root goes into the
-/// user's Root store before the host starts (the root sync's input).
+/// machine's Root store before the host starts (the root sync's input).
 async fn run(tag: &str, sync_root: bool) -> Option<Seen> {
     let _registry = registry_test()?;
     let web = WebHost::start(
@@ -276,7 +271,7 @@ async fn run(tag: &str, sync_root: bool) -> Option<Seen> {
     let root_der = interceptor.root().der().to_vec();
 
     let scratch = tempfile::tempdir().unwrap();
-    let user_root = sync_root.then(|| UserRoot::add(&root_der, scratch.path()));
+    let user_root = sync_root.then(|| MachineRoot::add(&root_der, scratch.path()));
     let snapshot = read_host_stores().unwrap();
     let platform = HarnessPlatform {
         roots: CorporateRoots::select(&snapshot, SystemTime::now()),
@@ -361,7 +356,7 @@ async fn vm_radar_company_network_windows_chain_trusts_the_synced_root_and_signs
     };
     let log = &seen.interceptor_log;
 
-    // The root sync: the report lists the root the test put in the user's store ...
+    // The root sync: the report lists the root the test put in the machine's store ...
     assert!(
         listed_roots(&seen.health).contains(&seen.root_sha256),
         "the interceptor's root is not in the report's roots: {}",
@@ -390,7 +385,11 @@ async fn vm_radar_company_network_windows_chain_trusts_the_synced_root_and_signs
     );
 
     // The sign-in: three legs on one connection, accepted as DOMAIN\user with an NTLMv2 answer ...
-    let Some(NtlmLeg::Accepted { conn, user, ntlmv2 }) = seen
+    let Some(NtlmLeg::Accepted {
+        conn,
+        user,
+        long_response,
+    }) = seen
         .legs
         .iter()
         .rfind(|l| matches!(l, NtlmLeg::Accepted { .. }))
@@ -398,7 +397,7 @@ async fn vm_radar_company_network_windows_chain_trusts_the_synced_root_and_signs
     else {
         panic!("no accepted Type 3: {:?}\n{log}", seen.legs);
     };
-    assert!(ntlmv2 && user.contains('\\'), "{:?}", seen.legs);
+    assert!(long_response && user.contains('\\'), "{:?}", seen.legs);
     assert!(
         seen.legs
             .iter()

@@ -274,6 +274,24 @@ describe("workspace defaults and the network", () => {
     expect(api.learnedLimits).toEqual({ ttl_secs: 5400, cap: 64 });
   });
 
+  it("offers no Save when the stored limits are typed back in", async () => {
+    await open();
+    const minutes = await screen.findByLabelText(
+      "Leave a host alone for (minutes)",
+    );
+    const hosts = screen.getByLabelText("Hosts remembered per workspace");
+    const save = () =>
+      screen.queryByRole("button", {
+        name: "Save limits for hosts left alone",
+      });
+    await fireEvent.input(minutes, { target: { value: "5" } });
+    await fireEvent.input(hosts, { target: { value: "64" } });
+    expect(save()).not.toBeNull();
+    await fireEvent.input(minutes, { target: { value: "720" } });
+    await fireEvent.input(hosts, { target: { value: "1024" } });
+    expect(save()).toBeNull();
+  });
+
   it("says why the limits were refused, and when they can't be read", async () => {
     await open();
     await screen.findByLabelText("Leave a host alone for (minutes)");

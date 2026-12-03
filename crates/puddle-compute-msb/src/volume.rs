@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use microsandbox::sandbox::{SandboxConfig, VolumeMount};
-use microsandbox::volume::VolumeHandle;
+use microsandbox::volume::Volume;
 use puddle_compute::{ComputeError, DiskSize, VolumeInfo};
 use puddle_types::{GuestPath, WorkspaceStatus};
 
@@ -123,6 +123,16 @@ pub(crate) fn size_mib(capacity_bytes: Option<u64>, quota_mib: Option<u32>) -> D
     DiskSize::mib(mib)
 }
 
+/// The capacity of `volume` as the catalog row it was read from has it (see [`size_mib`]). The
+/// adapter only uses a local context, whose volumes always carry their local state.
+pub(crate) fn capacity(volume: &Volume) -> DiskSize {
+    let local = volume.local_state();
+    size_mib(
+        local.and_then(|l| l.capacity_bytes),
+        local.and_then(|l| l.quota_mib),
+    )
+}
+
 /// Whole MiB in `bytes`, rounded up so a volume holding anything never reads as empty.
 pub(crate) fn used_mib(bytes: u64) -> DiskSize {
     DiskSize::mib(u32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(u32::MAX))
@@ -144,10 +154,10 @@ fn used_of(name: &str, image: Option<PathBuf>) -> Option<DiskSize> {
 }
 
 /// The catalog entry as a [`VolumeInfo`].
-pub(crate) fn info(handle: &VolumeHandle, holders: &BTreeMap<String, String>) -> VolumeInfo {
+pub(crate) fn info(handle: &Volume, holders: &BTreeMap<String, String>) -> VolumeInfo {
     VolumeInfo {
         name: handle.name().to_owned(),
-        size: size_mib(handle.capacity_bytes(), handle.quota_mib()),
+        size: capacity(handle),
         used: used_of(handle.name(), handle.disk_path()),
         holder: holders.get(handle.name()).cloned(),
     }

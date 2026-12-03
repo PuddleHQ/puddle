@@ -5,6 +5,7 @@ import type { components } from "#lib/api/schema.d.ts";
 import type { DeleteCheck, Workspace } from "#lib/workspaces/model.ts";
 import type { Checkout, CheckoutListing } from "#lib/workspaces/checkouts.ts";
 import { actionsFor, withActions } from "./workspace-actions.ts";
+import { copy } from "./copy.ts";
 
 type Layer = components["schemas"]["SettingsLayer"];
 
@@ -172,6 +173,7 @@ export class FakeWorkspaces {
   overrides: Record<string, Layer> = {};
   /** Each workspace's tool switches (absent: both unset). */
   tools: Record<string, components["schemas"]["WorkspaceTools"]> = {};
+  ports: Record<string, components["schemas"]["WorkspacePortSwitches"]> = {};
   /** The global mise switch, answered on `/api/settings`. */
   globalMise: boolean | null = null;
   /** Whether this build has the mise layer at all (false is the v0.1 build). */
@@ -247,6 +249,15 @@ export class FakeWorkspaces {
     open_uri: null,
   };
 
+  /** Names a workspace's saved overrides, tools and ports, as the API's revision does. */
+  settingsRevision(key: string): string {
+    return JSON.stringify([
+      this.overrides[key] ?? noLayer(),
+      this.tools[key] ?? { mise: null, repo_code: null },
+      this.ports[key] ?? { auto_forward: null },
+    ]);
+  }
+
   private reply(
     status: number,
     data?: unknown,
@@ -261,7 +272,7 @@ export class FakeWorkspaces {
     // A workspace an operation answers with carries what its new state admits.
     if (isWorkspace(data)) data = withActions(data);
     return status < 400
-      ? { data, response }
+      ? { data: copy(data), response }
       : {
           error: {
             error:
@@ -311,7 +322,7 @@ export class FakeWorkspaces {
     return {
       clipboard_read:
         o.clipboard_read === null
-          ? resolved("allow" as const, "default")
+          ? resolved("ask" as const, "default")
           : resolved(o.clipboard_read, "workspace"),
       local_toggles: {
         link_local: pick(o.local_toggles.link_local),
@@ -433,8 +444,10 @@ export class FakeWorkspaces {
         const key = String(id);
         return this.reply(200, {
           workspace: key,
+          revision: this.settingsRevision(key),
           overrides: this.overrides[key] ?? noLayer(),
           tools: this.tools[key] ?? { mise: null, repo_code: null },
+          ports: this.ports[key] ?? { auto_forward: null },
           effective: this.effective(key),
           unknown_fields: this.unknown[key] ?? [],
         });
@@ -681,6 +694,7 @@ export class FakeWorkspaces {
       body: {
         overrides: Layer;
         tools?: components["schemas"]["WorkspaceTools"];
+        ports?: components["schemas"]["WorkspacePortSwitches"];
       };
     },
   ) => {
@@ -741,8 +755,18 @@ export class FakeWorkspaces {
       return this.reply(200, changed);
     }
     const key = init.params.path.workspace;
+    const sent = (init.body as { revision?: string | null }).revision;
+    if (sent != null && sent !== this.settingsRevision(key)) {
+      return this.reply(
+        409,
+        undefined,
+        "The settings changed in the meantime.",
+        "settings_changed",
+      );
+    }
     this.overrides[key] = init.body.overrides;
     this.tools[key] = init.body.tools ?? { mise: null, repo_code: null };
+    this.ports[key] = init.body.ports ?? { auto_forward: null };
     this.list = this.list.map((w) =>
       w.id === key
         ? { ...w, direct_ssh: init.body.overrides.direct_ssh === true }
@@ -750,8 +774,10 @@ export class FakeWorkspaces {
     );
     return this.reply(200, {
       workspace: key,
+      revision: this.settingsRevision(key),
       overrides: this.overrides[key],
       tools: this.tools[key],
+      ports: this.ports[key],
       effective: this.effective(key),
       unknown_fields: [],
     });

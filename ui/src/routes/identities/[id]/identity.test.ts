@@ -7,7 +7,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 const url = vi.hoisted(() => ({ id: "1" }));
 vi.mock("$app/state", () => ({
@@ -123,7 +131,8 @@ describe("one identity", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Name 1 <id1@example.com>")).toBeInTheDocument();
     const gh = within(cred(WORK));
-    expect(gh.getByText("gh · tijs-work")).toBeInTheDocument();
+    expect(gh.getByText("gh ·")).toBeInTheDocument();
+    expect(gh.getByTitle("tijs-work")).toBeInTheDocument();
     expect(gh.getByText("Covers acme")).toBeInTheDocument();
     expect(gh.getByText("Not tested")).toBeInTheDocument();
     expect(screen.getByTestId("identity-repos")).toHaveTextContent(
@@ -248,6 +257,73 @@ describe("one identity", () => {
       "ABCD-1234",
     );
     expect(api.calls).toContain("POST /api/credentials/sign-in");
+  });
+
+  it("does not show the answer of a sign-in the dialog was closed on", async () => {
+    api.unreadable.add(WORK);
+    render(Page);
+    await screen.findByRole("heading", { level: 1, name: "Work" });
+    store.markSignedOut(WORK);
+    const signIn = await screen.findByRole("button", {
+      name: /^Sign in to gh/,
+    });
+    const original = api.signIn;
+    onTestFinished(() => {
+      api.signIn = original;
+    });
+    let release = () => {};
+    api.signIn = { code: "AAAA-1111", url: "https://github.com/login/device" };
+    api.signInGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await fireEvent.click(signIn);
+    await fireEvent.keyDown(await screen.findByRole("dialog"), {
+      key: "Escape",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    api.signIn = { code: "BBBB-2222", url: "https://github.com/login/device" };
+    await fireEvent.click(signIn);
+    expect(await screen.findByTestId("sign-in-code")).toHaveTextContent(
+      "BBBB-2222",
+    );
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId("sign-in-code")).toHaveTextContent("BBBB-2222");
+  });
+
+  it("keeps 'Checked ... ago' in step with the clock", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      api.identities = [
+        identity(1, {
+          label: "Work",
+          credentials: [
+            credential({
+              source: ghSource("tijs-work"),
+              last_check: {
+                readable: true,
+                problem: null,
+                needs_sign_in: false,
+                fix_step: null,
+                checked_at: Date.now() - 4 * 60_000,
+                by: "injection",
+              },
+            }),
+          ],
+        }),
+      ];
+      render(Page);
+      await screen.findByRole("heading", { level: 1, name: "Work" });
+      expect(within(cred(WORK)).getByTestId("checked")).toHaveTextContent(
+        "Checked 4 minutes ago",
+      );
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      expect(within(cred(WORK)).getByTestId("checked")).toHaveTextContent(
+        "Checked 7 minutes ago",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("checks the credential while the sign-in is open, says when it reads, and closes", async () => {

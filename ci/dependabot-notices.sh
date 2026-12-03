@@ -12,7 +12,7 @@
 #   - the file starts with the notices heading and is at most 2 MiB;
 #   - it differs from the branch's ui/THIRD-PARTY-NOTICES.txt.
 # The commit touches that one path, and the push is a fast-forward. A push with the workflow token starts no checks,
-# so afterwards the four required workflows are dispatched on the branch (checks attach to the head commit by name),
+# so afterwards the required workflows are dispatched on the branch (checks attach to the head commit by name),
 # and auto-merge is armed again for the new head when the PR already had it (its `--match-head-commit` names the old
 # head); it never arms by itself.
 # Usage: ci/dependabot-notices.sh <branch> <head sha> <file>   Needs GH_TOKEN, GITHUB_REPOSITORY.

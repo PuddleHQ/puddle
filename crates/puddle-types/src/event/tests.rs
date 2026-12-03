@@ -244,6 +244,19 @@ fn a_pick_for_a_new_request_has_a_fixed_shape_and_names_the_workspace() {
 }
 
 #[test]
+fn port_listening_event_has_a_fixed_shape() {
+    let event = Event::WorkspacePortListening {
+        workspace: WorkspaceId::new("box").unwrap(),
+        guest_port: 3000,
+        host_port: None,
+    };
+    let json = r#"{"type":"workspace_port_listening","workspace":"box","guest_port":3000,"host_port":null}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+    assert_eq!(event.workspace(), Some(&WorkspaceId::new("box").unwrap()));
+}
+
+#[test]
 fn pending_rule_and_audit_events_have_fixed_shapes() {
     let request = PendingSummary {
         id: 7,
@@ -399,6 +412,14 @@ fn port_events_have_fixed_shapes() {
             r#"{"type":"workspace_port_forward_failed","workspace":"box","guest_port":3000,"host_port":3001,"reason":"port 3001 is in use"}"#,
             Some(WorkspaceId::new("box").unwrap()),
         ),
+        (
+            Event::WorkspacePortPinsUnreadable {
+                workspace: WorkspaceId::new("box").unwrap(),
+                reason: "the database is locked".into(),
+            },
+            r#"{"type":"workspace_port_pins_unreadable","workspace":"box","reason":"the database is locked"}"#,
+            Some(WorkspaceId::new("box").unwrap()),
+        ),
     ] {
         assert_eq!(serde_json::to_string(&event).unwrap(), json);
         assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
@@ -407,6 +428,7 @@ fn port_events_have_fixed_shapes() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of event shapes")]
 fn credential_and_git_access_events_have_fixed_shapes() {
     for (event, json, workspace) in [
         (
@@ -458,9 +480,10 @@ fn credential_and_git_access_events_have_fixed_shapes() {
                 host: "github.com".into(),
                 owner: "acme".into(),
                 repo: "web-shop".into(),
+                shown: "Web-Shop".into(),
                 access: GitAccess::Pull,
             },
-            r#"{"type":"git_access_denied","workspace":"box","host":"github.com","owner":"acme","repo":"web-shop","access":"pull"}"#,
+            r#"{"type":"git_access_denied","workspace":"box","host":"github.com","owner":"acme","repo":"web-shop","shown":"Web-Shop","access":"pull"}"#,
             Some(name()),
         ),
         (
@@ -469,9 +492,10 @@ fn credential_and_git_access_events_have_fixed_shapes() {
                 host: "dev.azure.com".into(),
                 owner: "acme".into(),
                 repo: "proj/web".into(),
+                shown: "Proj/Web".into(),
                 access: GitAccess::Push,
             },
-            r#"{"type":"git_access_denied","workspace":"box","host":"dev.azure.com","owner":"acme","repo":"proj/web","access":"push"}"#,
+            r#"{"type":"git_access_denied","workspace":"box","host":"dev.azure.com","owner":"acme","repo":"proj/web","shown":"Proj/Web","access":"push"}"#,
             Some(name()),
         ),
         (
@@ -666,6 +690,8 @@ fn openapi_schema_is_the_tagged_union() {
             "workspace_repositories_changed",
             "workspace_ports_changed",
             "workspace_port_forward_failed",
+            "workspace_port_pins_unreadable",
+            "workspace_port_listening",
             "pass_through_learned",
             "credential_sign_in_needed",
             "git_access_denied",

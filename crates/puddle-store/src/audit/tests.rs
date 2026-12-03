@@ -27,7 +27,7 @@ fn event() -> ConnectionEvent {
     let mut event =
         ConnectionEvent::new(&request, ConnectionDecision::Allow, ConnectionReason::Rule);
     event.resolved_ip = Some("93.184.216.34".parse().unwrap());
-    event.rule_id = Some(RuleId(4));
+    event.rule_id = Some(RuleId::from_stored(4));
     event.binding_id = Some("github".into());
     event.injected = true;
     event.http = Some(HttpRequestLine::new("GET", "/v1/items?id=1"));
@@ -101,13 +101,13 @@ fn every_record() -> Vec<AuditRecord> {
             ts: 9,
             before: rule_wire(),
             rule: rule_wire(),
-            actor: "ui".into(),
+            actor: ActorWire::Ui,
         },
         AuditRecord::RuleDeleted {
             ts: 9,
             rule: rule_wire(),
             reason: RuleDeleteReason::WorkspaceDeleted,
-            actor: "system".into(),
+            actor: ActorWire::System,
         },
         AuditRecord::RuleExpired {
             ts: 9,
@@ -659,11 +659,6 @@ fn a_summary_whose_write_failed_is_handed_out_again_merged_with_the_next_one() {
 }
 
 #[test]
-fn actor_strings() {
-    assert_eq!(actor_str(Actor::Ui), "ui");
-}
-
-#[test]
 fn an_actor_and_a_pending_state_in_the_audit_are_the_words_they_always_were() {
     for (actor, word) in [
         (Actor::Cli, "cli"),
@@ -775,7 +770,7 @@ fn workspace_op(outcome: WorkspaceOpOutcome, detail: Option<&str>) -> AuditRecor
         op: WorkspaceOpKind::Delete,
         workspace_id: Some("acme".into()),
         outcome,
-        actor: "api".into(),
+        actor: ActorWire::Api,
         detail: detail.map(str::to_owned),
     }
 }
@@ -797,7 +792,7 @@ fn a_workspace_op_has_a_workspace_an_outcome_and_no_host() {
         op: WorkspaceOpKind::IdentityCreated,
         workspace_id: None,
         outcome: WorkspaceOpOutcome::Succeeded,
-        actor: "api".into(),
+        actor: ActorWire::Api,
         detail: Some("Work".into()),
     };
     assert_eq!(identity.workspace_id(), None);

@@ -10,16 +10,17 @@
 use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
 
-use super::LOCAL;
+use super::{LOCAL, PROXY_ANSWER};
 use puddle_agent::config::Target;
 use puddle_agent::{Agent, Config};
 use puddle_ipc::IpcRoot;
 use puddle_proxy::testing::{AnyAddress, StaticResolver};
 use puddle_proxy::{AddressCheck, Proxy, Route, Upstream};
-use puddle_store::{Actor, Effect, Limits, NewRule, Pattern, Scope, Store, SystemClock};
-use puddle_types::{NullSink, WorkspaceId};
+use puddle_store::{
+    Actor, ConnectionRecorder, Effect, Limits, NewRule, Pattern, Scope, Store, SystemClock,
+};
+use puddle_types::{NullSink, Problems, WorkspaceId};
 use puddle_upstream::{
     BasicAuth, Chain, Config as DiscoveryConfig, Credentials, Discovery, FakeOs, Hop, OsProxy,
     ProxyAddr, ProxyAuth, ProxyConfig,
@@ -34,9 +35,46 @@ pub(crate) fn workspace() -> WorkspaceId {
 
 pub(crate) struct Rig {
     pub(crate) store: Arc<Store>,
+    pub(crate) proxy: Arc<Proxy>,
+    /// The problems the host would list at `GET /api/problems`, as far as the proxy's wiring raises them.
+    pub(crate) problems: Arc<Problems>,
     pub(crate) agent: Agent,
     _route: Route,
     _root: IpcRoot,
+}
+
+/// A second workspace on the same proxy: its own route and guest agent, its own rules.
+pub(crate) struct Neighbour {
+    pub(crate) workspace: WorkspaceId,
+    pub(crate) agent: Agent,
+    _route: Route,
+    _root: IpcRoot,
+}
+
+impl Rig {
+    /// Makes workspace `name` on this rig's proxy, the way the host runs many workspaces on one.
+    pub(crate) async fn neighbour(&self, name: &str) -> Neighbour {
+        let workspace = WorkspaceId::new(name).unwrap();
+        puddle_store::testing::own(&self.store, &workspace);
+        let root = IpcRoot::new().unwrap();
+        let route = self
+            .proxy
+            .serve_route(root.listen().unwrap(), workspace.clone());
+        let config = Config {
+            listen: SocketAddr::new(IpAddr::V4(LOCAL), 0),
+            target: Target::Unix(route.endpoint().path().to_path_buf()),
+            oom: None,
+            bridge: None,
+            ..Config::default()
+        };
+        let agent = Agent::start(config).await.unwrap();
+        Neighbour {
+            workspace,
+            agent,
+            _route: route,
+            _root: root,
+        }
+    }
 }
 
 /// The proxy over `hops` (a PAC answer), authenticating with `auth`; names are unknown to the
@@ -74,15 +112,39 @@ pub(crate) async fn rig_checked(
     resolver: StaticResolver,
     check: Arc<dyn AddressCheck>,
 ) -> Rig {
+    rig_limited(
+        discovery,
+        auth,
+        Arc::new(resolver),
+        check,
+        &puddle_proxy::ProxyConfig::default(),
+    )
+    .await
+}
+
+/// Like [`rig_checked`], with any resolver (one a test can break and mend) and the proxy's
+/// limits and timeouts set to `limits`.
+pub(crate) async fn rig_limited(
+    discovery: Arc<Discovery>,
+    auth: Arc<dyn ProxyAuth>,
+    resolver: Arc<dyn puddle_proxy::Resolver>,
+    check: Arc<dyn AddressCheck>,
+    limits: &puddle_proxy::ProxyConfig,
+) -> Rig {
     let store = Arc::new(Store::open_in_memory(Arc::new(SystemClock), Limits::default()).unwrap());
     puddle_store::testing::own(&store, &workspace());
     let chain = Chain::new(discovery, auth);
+    let problems = Arc::new(Problems::new(Arc::new(NullSink)));
     let proxy = Arc::new(
         Proxy::new(store.clone(), Arc::new(NullSink))
-            .with_connection_log(store.clone())
-            .with_resolver(Arc::new(resolver))
+            .with_connection_log(Arc::new(ConnectionRecorder::new(
+                store.clone(),
+                Arc::clone(&problems),
+            )))
+            .with_resolver(resolver)
             .with_address_check(check)
-            .with_upstream(Upstream::new(chain)),
+            .with_upstream(Upstream::new(chain))
+            .with_config(*limits),
     );
     let root = IpcRoot::new().unwrap();
     let route = proxy.serve_route(root.listen().unwrap(), workspace());
@@ -96,6 +158,8 @@ pub(crate) async fn rig_checked(
     let agent = Agent::start(config).await.unwrap();
     Rig {
         store,
+        proxy,
+        problems,
         agent,
         _route: route,
         _root: root,
@@ -151,10 +215,15 @@ pub(crate) async fn rig_company(
 }
 
 pub(crate) fn allow(store: &Store, host: &str) {
+    allow_in(store, &workspace(), host);
+}
+
+/// Allows `host` for `workspace` only.
+pub(crate) fn allow_in(store: &Store, workspace: &WorkspaceId, host: &str) {
     store
         .as_user(puddle_store::UserId::OWNER)
         .add_rule(&NewRule {
-            scope: Scope::Workspace(workspace()),
+            scope: Scope::Workspace(workspace.clone()),
             pattern: Pattern::parse(host).unwrap(),
             effect: Effect::Allow,
             expires_at: None,
@@ -166,7 +235,7 @@ pub(crate) fn allow(store: &Store, host: &str) {
 pub(crate) async fn connection_records(store: &Store, count: usize) -> Vec<Value> {
     puddle_test_kit::eventually(
         &format!("{count} connection audit records"),
-        Duration::from_secs(5),
+        puddle_test_kit::MAX_WAIT,
         || {
             let records: Vec<Value> = store
                 .audit_lines(0, 100_000)
@@ -188,20 +257,33 @@ pub(crate) async fn status_and_body(
     let mut conn = TcpStream::connect(agent).await.unwrap();
     conn.write_all(request.as_bytes()).await.unwrap();
     let mut reader = BufReader::new(conn);
-    let mut line = String::new();
-    reader.read_line(&mut line).await.unwrap();
-    let code: u16 = line.split(' ').nth(1).unwrap().parse().unwrap();
-    let mut headers = Vec::new();
-    loop {
-        let mut h = String::new();
-        reader.read_line(&mut h).await.unwrap();
-        if h == "\r\n" || h.is_empty() {
-            break;
+    let head = async {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let code: u16 = line.split(' ').nth(1).unwrap().parse().unwrap();
+        let mut headers = Vec::new();
+        loop {
+            let mut h = String::new();
+            reader.read_line(&mut h).await.unwrap();
+            if h == "\r\n" || h.is_empty() {
+                break;
+            }
+            headers.push(h.trim_end().to_ascii_lowercase());
         }
-        headers.push(h.trim_end().to_ascii_lowercase());
-    }
+        (code, headers)
+    };
+    let (code, headers) = tokio::time::timeout(PROXY_ANSWER, head)
+        .await
+        .map_err(|_| format!("no answer from the proxy at {agent} within {PROXY_ANSWER:?}"))
+        .unwrap();
     let mut body = String::new();
-    let _ = reader.read_to_string(&mut body).await;
+    // A proxy that answers and then keeps the connection open must fail the test with a name, not
+    // hang it until the runner kills it.
+    tokio::time::timeout(PROXY_ANSWER, reader.read_to_string(&mut body))
+        .await
+        .map_err(|_| format!("the body from {agent} did not end within {PROXY_ANSWER:?}"))
+        .unwrap()
+        .ok();
     (code, headers, body)
 }
 
@@ -259,18 +341,25 @@ pub(crate) async fn try_tunnel(
         .await
         .unwrap();
     let mut reader = BufReader::new(conn);
-    let mut line = String::new();
-    reader.read_line(&mut line).await.unwrap();
-    if !line.starts_with("HTTP/1.1 200") {
-        return Err(refusal_text(&mut reader, line).await);
-    }
-    loop {
-        let mut h = String::new();
-        reader.read_line(&mut h).await.unwrap();
-        if h == "\r\n" {
-            break;
+    let head = async {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        if !line.starts_with("HTTP/1.1 200") {
+            return Err(refusal_text(&mut reader, line).await);
         }
-    }
+        loop {
+            let mut h = String::new();
+            reader.read_line(&mut h).await.unwrap();
+            if h == "\r\n" {
+                return Ok(());
+            }
+        }
+    };
+    tokio::time::timeout(PROXY_ANSWER, head)
+        .await
+        .map_err(|_| {
+            format!("no CONNECT answer from the proxy at {agent} within {PROXY_ANSWER:?}")
+        })??;
     Ok(reader)
 }
 
@@ -289,6 +378,9 @@ pub(crate) async fn echo_roundtrip(reader: BufReader<TcpStream>) -> (Vec<u8>, Ve
         rd.read_exact(&mut back).await.unwrap();
         back
     };
-    let ((), back) = tokio::join!(upload, download);
+    let ((), back) = tokio::time::timeout(PROXY_ANSWER, async { tokio::join!(upload, download) })
+        .await
+        .map_err(|_| format!("the echo did not come back within {PROXY_ANSWER:?}"))
+        .unwrap();
     (payload, back)
 }

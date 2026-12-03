@@ -7,7 +7,12 @@
   import { allowedNotice, type HostCheck } from "#lib/workspaces/hosts.ts";
   import { covering, type Identity } from "#lib/identities/model.ts";
   import { previewIdentity, type Preview } from "#lib/identities/preview.ts";
-  import { clearDraft, saveDraft, savedDraft } from "#lib/workspaces/draft.ts";
+  import {
+    clearDraft,
+    saveDraft,
+    savedDraft,
+    type WorkspaceDraft,
+  } from "#lib/workspaces/draft.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
   import {
     matchingUrl,
@@ -16,6 +21,7 @@
     type PushBlock,
     type RepoView,
   } from "#lib/repos/model.ts";
+  import { RepoLists } from "#lib/stores/repos.svelte.ts";
   import {
     identities as identityStore,
     type IdentitiesStore,
@@ -74,7 +80,8 @@
     hostCheck = undefined,
     defaultImage = defaultImageStore,
   }: {
-    store?: Pick<WorkspaceStore, "create">;
+    store?: Pick<WorkspaceStore, "create"> &
+      Partial<Pick<WorkspaceStore, "list">>;
     /** The identities to offer; the screens' own store unless a test brings one. */
     identities?: Pick<IdentitiesStore, "identities" | "ensureLoaded"> &
       Partial<Pick<IdentitiesStore, "status">>;
@@ -106,6 +113,22 @@
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
   const kept = untrack(() => prefill) ? null : savedDraft();
+  // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
+  const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
+    !!draft &&
+    (draft.rows.length > 1 ||
+      draft.rows.some(
+        (r) =>
+          (r.url.trim() !== "" && r.url !== ignoredUrl) ||
+          r.directory.trim() !== "",
+      ) ||
+      [draft.name, draft.image, draft.memoryGib, draft.startFolder].some(
+        (text) => text.trim() !== "",
+      ) ||
+      draft.cpusChosen !== null);
+  let draftReplaced = $state(
+    untrack(() => prefill) !== null && replacedDraft(savedDraft()),
+  );
   let nextKey = Math.max(0, ...(kept?.rows.map((r) => r.key) ?? [])) + 1;
   const fresh = (url = "") => newRow(nextKey++, url);
 
@@ -121,7 +144,10 @@
   }
 
   let rows = $state<RowDraft[]>(
-    kept ? structuredClone(kept.rows) : [firstRow()],
+    kept
+      ? // What stopped a push is looked up again from the repository lists (see `blockRestored`).
+        kept.rows.map((row) => ({ ...row, pushBlock: null }))
+      : [firstRow()],
   );
   let name = $state(kept?.name ?? "");
   let nameTouched = $state(kept?.nameTouched ?? false);
@@ -140,6 +166,7 @@
   // Reads the identities when the screen opens, so the ones that cover an address can be offered.
   // The CPU limits are read each time the screen opens: the maximum can change in Settings.
   onMount(() => {
+    void blockRestored();
     void identities.ensureLoaded();
     void settings.load(true);
     void defaultImage.load();
@@ -165,14 +192,26 @@
     return mib === undefined ? "Use the default" : formatMib(mib);
   });
   /** What the slider shows: the count it was moved to, else what a new workspace gets by default. */
-  const cpusShown = $derived(
-    cpusChosen ?? settings.view?.effective.cpus.value ?? 1,
-  );
+  const cpusShown = $derived.by(() => {
+    const count = cpusChosen ?? settings.view?.effective.cpus.value ?? 1;
+    // The maximum can have been lowered since a draft was saved.
+    return limits === null ? count : Math.min(count, limits.max_cpus);
+  });
 
   // A repository handed in by "Create a workspace for this" becomes the only row, once (the first
   // one when the screen opens, so the focus the screen takes on mount lands on a row that stays).
   $effect(() => {
     if (prefill && prefill !== taken) {
+      const draft = $state.snapshot({
+        rows,
+        name,
+        nameTouched,
+        image,
+        memoryGib,
+        cpusChosen,
+        startFolder,
+      });
+      if (replacedDraft(draft, taken?.url)) draftReplaced = true;
       taken = prefill;
       const row = fresh(prefill.url);
       row.listedBy = prefill.identity;
@@ -222,8 +261,15 @@
     const listed = offered.find((i) => i.id === row.listedBy);
     return (listed ?? covering(offered, parsed.host, parsed.owner))?.id ?? null;
   }
+  /** A chosen identity ("" is Let Puddle choose) that was deleted since (a restored draft) is dropped once the list is read. */
+  const stillThere = (id: string): boolean =>
+    id === "" ||
+    (identities.status !== undefined && identities.status !== "ready") ||
+    identities.identities.some((i) => String(i.id) === id);
   const selectedFor = (row: RowDraft): string =>
-    row.identity ?? String(chosenForYou(row) ?? "");
+    row.identity !== null && stillThere(row.identity)
+      ? row.identity
+      : String(chosenForYou(row) ?? "");
 
   /**
    * What each row will get, as the host will choose it: a row's identity joins the workspace's
@@ -331,6 +377,39 @@
     else focus("new-ws-add");
   }
 
+  /**
+   * A restored draft keeps no push blocks, so the repository lists say again which of its rows
+   * name an archived or read-only repository. A row whose address was edited meanwhile is left alone.
+   */
+  async function blockRestored() {
+    const restored = kept ? rows.filter((r) => r.url.trim() !== "") : [];
+    if (restored.length === 0) return;
+    const lists = new RepoLists();
+    try {
+      for (const row of restored) {
+        const at = row.url;
+        const want = parseRepoUrl(addressOf(row));
+        if (!want.ok) continue;
+        await lists.load(
+          { query: `${want.owner}/${want.repo}`, limit: 100 },
+          true,
+        );
+        const found = lists.listing?.repos.find((repo) => {
+          const got = parseRepoUrl(repo.url);
+          return (
+            got.ok &&
+            got.host === want.host &&
+            got.owner === want.owner &&
+            got.repo === want.repo
+          );
+        });
+        if (found && row.url === at) blockPush(row, pushBlock(found));
+      }
+    } finally {
+      lists.stop();
+    }
+  }
+
   /** Sets or clears what stops a push to the row's repository; a blocked row is not pushed to. */
   function blockPush(row: RowDraft, block: PushBlock | null) {
     row.pushBlock = block;
@@ -352,7 +431,7 @@
 
   function check() {
     const found: Partial<Record<FormField, string>> = {};
-    const label = nameProblem(name, null, workspaces.list);
+    const label = nameProblem(name, null, store.list ?? []);
     if (label) found.name = label;
     const folder = startFolderProblem(startFolder);
     if (folder) found.start_folder = folder;
@@ -494,6 +573,11 @@
   <p class="lead">
     Puddle clones your repositories into a fresh workspace with its own disk.
   </p>
+  {#if draftReplaced}
+    <p class="hint" id="new-ws-replaced">
+      This repository replaced the draft you had not sent.
+    </p>
+  {/if}
   <form onsubmit={submit} novalidate>
     {#if rows.length === 0}
       <p class="hint" id="new-ws-none">
@@ -505,7 +589,7 @@
       {@const offered = offeredFor(row)}
       {@const urlError = problem(row, "url")}
       {@const dirError = problem(row, "directory")}
-      <fieldset class="repo">
+      <fieldset class="repo" disabled={working}>
         <legend>Repository {at + 1}</legend>
         <div
           class="source"
@@ -721,7 +805,7 @@
         type="button"
         class="btn"
         id="new-ws-add"
-        disabled={rows.length >= MAX_REPOSITORIES}
+        disabled={working || rows.length >= MAX_REPOSITORIES}
         onclick={addRow}
       >
         {rows.length === 0 ? "Add a repository" : "Add another repository"}
@@ -784,6 +868,7 @@
             ? "error"
             : "hint"}
           id="new-ws-start_folder-hint"
+          role={errors.start_folder ? "alert" : undefined}
         >
           {errors.start_folder ??
             startFolderProblem(startFolder) ??
@@ -858,7 +943,7 @@
                 errors = rest;
               }}
             />
-            <output for="new-ws-cpus">{cpusShown}</output>
+            <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
           </div>
           <p
             class={errors.cpus ? "error" : "hint"}
@@ -876,17 +961,24 @@
       <p class="error" role="alert">{errors.form}</p>
     {/if}
 
+    <p class="visually-hidden" role="status">
+      {working ? "Creating the workspace." : ""}
+    </p>
+
     <div class="actions">
-      <button
-        type="button"
-        class="btn"
-        onclick={() => {
-          discard();
-          onCancel?.();
-        }}
-      >
-        Cancel
-      </button>
+      {#if onCancel}
+        <button
+          type="button"
+          class="btn"
+          disabled={working}
+          onclick={() => {
+            discard();
+            onCancel();
+          }}
+        >
+          Cancel
+        </button>
+      {/if}
       <button
         type="submit"
         class="btn primary"

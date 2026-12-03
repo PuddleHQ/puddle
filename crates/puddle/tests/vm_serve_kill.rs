@@ -13,6 +13,9 @@
 //!
 //! `puddle serve` is the dormant `serve` cargo feature: the vm-linux archive is built with
 //! `--features puddle/serve`, and without it this test fails and says so.
+//!
+//! Linux only: the kill is `SIGKILL` and the bar counts child processes with `/proc`; a Windows
+//! version needs its own kill and process listing.
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,
@@ -262,9 +265,10 @@ async fn delete_workspace(api: &Api, id: &str) {
     assert_eq!(code, 202, "{body}");
     let end = events.ended(id, START_WAIT).await;
     assert_eq!(end["step"], "done", "the stop: {end}");
-    let (_, check) = api
+    let (code, check) = api
         .call("GET", &format!("/api/workspaces/{id}/delete-check"), None)
         .await;
+    assert_eq!(code, 200, "the delete check: {check}");
     let (code, body) = api
         .call(
             "DELETE",

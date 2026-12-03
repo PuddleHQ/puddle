@@ -15,7 +15,7 @@ use puddle_settings::{Effective, ReconnectionGrace, ServerChoice, resolve};
 use puddle_ssh::SshEndpoint;
 use puddle_types::{GuestFile, Problem, SessionUser, WorkspaceId, guest_path};
 
-use crate::op_error::OpError;
+use crate::op_error::{MissingPart, OpError};
 use crate::settings_read::SettingsReadError;
 use crate::ssh_config::ssh_host;
 use crate::ssh_target::{ReportingTarget, report_no_endpoint};
@@ -78,20 +78,20 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         let entry = live.get(name);
         // A running workspace with direct SSH on has both; the entry has neither before its start
         // finished or after its stop began, and then there is nothing to name.
-        let (Some(endpoint), Some(guest)) = (
-            entry
-                .and_then(|e| e.ssh.as_ref())
-                .map(|ssh| ssh.endpoint().path().to_path_buf()),
-            entry.and_then(|e| e.guest.as_ref()),
-        ) else {
-            return Err(OpError::NoEndpoint(name.clone()));
+        let endpoint = entry
+            .and_then(|e| e.ssh.as_ref())
+            .map(|ssh| ssh.endpoint().path().to_path_buf());
+        let guest = entry.and_then(|e| e.guest.as_ref());
+        let (Some(endpoint), Some(guest)) = (endpoint.as_ref(), guest) else {
+            let missing = MissingPart::of(endpoint.is_some(), guest.is_some());
+            return Err(OpError::NoEndpoint(name.clone(), missing));
         };
         let user = guest.session_user;
         let open = Self::open_target(record, guest);
         let key = problem_key("ssh", name);
         self.inner
             .ssh
-            .publish(name, &endpoint, user)
+            .publish(name, endpoint, user)
             .map_err(|reason| {
                 self.ssh_not_usable(name, &reason);
                 OpError::SshEntry(reason)
@@ -466,6 +466,16 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         Some(rewrite.lock_owned().await)
     }
 
+    /// What the boot gate of `name` says, or `None` when this run serves no sandbox of that name.
+    pub async fn boot_gate_state(&self, name: &WorkspaceId) -> Option<puddle_boot::GateState> {
+        self.inner
+            .live
+            .lock()
+            .await
+            .get(name)
+            .map(|l| l.gate.state())
+    }
+
     /// Stops what a failed boot or a finished stop leaves: the SSH endpoint and the lifecycle's
     /// handle. The route stays (the sandbox may start again); `drop_route` ends it too.
     pub(super) async fn quiesce(&self, name: &WorkspaceId, drop_route: bool) {
@@ -476,7 +486,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.inner.ports.stopped(name).await;
         self.inner.flavours.stopped(name);
         // The CA belongs to one start: a stopped or failed sandbox decrypts nothing.
-        self.inner.injection.end(name);
+        self.inner.injection.end(name).await;
         self.inner.problems.clear(&problem_key("ssh", name));
         GitProblem::clear_all(&self.inner.problems, name);
         self.inner.problems.clear(&kubernetes_key(name));
@@ -491,6 +501,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             } else {
                 match live.get_mut(name) {
                     Some(entry) => {
+                        // The next start reuses this gate: left at `Ready` it would describe a
+                        // VM that is gone.
+                        entry.gate.close();
                         entry.gated = None;
                         entry.guest = None;
                         (entry.ssh.take(), None)

@@ -85,6 +85,15 @@ grep -q "caches?key=$OLD&ref=refs%2Fheads%2Fdevelop" "$tmp/writes" || fail "the 
 said "deleted $OLD" "restored entry"
 said "replaced by $NEW" "restored entry"
 
+# 2b. last access well after the snapshot (another run restored it): kept, though a replacement exists.
+list \
+    "$(entry 1 "$OLD" $D 2026-10-24T08:00:00Z 2026-10-26T10:20:00Z)" \
+    "$SAVED"
+snap_at 2026-10-26T10:00:00Z
+run $D drop
+deleted 0 "restored by another run"
+said "another run restored it" "restored by another run"
+
 # 3b. a newer entry of a concurrent run counts as the replacement; only the remembered one goes.
 list \
     "$(entry 1 "$OLD" $D 2026-10-24T08:00:00Z 2026-10-26T10:00:00Z)" \

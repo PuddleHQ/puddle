@@ -58,7 +58,7 @@ jobs:
       - name: Toolchain (from rust-toolchain.toml)
         if: steps.queue.outputs.tested == 'true'
         continue-on-error: true
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       - name: Rust cache entry (lookup only)
         id: rust-cache
         if: steps.queue.outputs.tested == 'true'

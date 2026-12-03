@@ -159,15 +159,16 @@ impl From<DiskWarningPercent> for u8 {
 
 /// What happens when a page in a workspace window reads the clipboard programmatically.
 ///
-/// The default allows it: the editor reads the clipboard when the user pastes into its terminal,
-/// and the webview's own prompt for it is noise. A workspace can still ask or refuse.
+/// The default asks (the webview's own prompt): a page in the window is the guest's, so it must not
+/// read what the user copied on the host unasked (threat model ID-3). A workspace can still
+/// allow or refuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClipboardRead {
     /// Show the webview's prompt.
+    #[default]
     Ask,
     /// Allow without a prompt.
-    #[default]
     Allow,
     /// Refuse without a prompt.
     Deny,

@@ -120,12 +120,17 @@ async fn a_restart_that_cannot_serve_the_sandboxes_route_makes_it_again_and_says
     host.shutdown().await;
     drop(host);
     drop(events);
-    // A new install id: every route name changes.
-    std::fs::write(
-        rig.dir.path().join("data/ipc-id"),
-        "0123456789abcdef0123456789abcdef",
-    )
-    .unwrap();
+    // A new install id: every route name changes. It is the first run's random id with every digit
+    // complemented, so it differs and is still unique to this run: the id names the socket folder,
+    // and a fixed one would be shared by every test run on the machine.
+    let id_file = rig.dir.path().join("data/ipc-id");
+    let other: String = std::fs::read_to_string(&id_file)
+        .unwrap()
+        .trim()
+        .chars()
+        .map(|c| char::from_digit(15 - c.to_digit(16).unwrap(), 16).unwrap())
+        .collect();
+    std::fs::write(&id_file, other).unwrap();
 
     let again = rig.start().await;
     let api2 = api(&again);
@@ -389,6 +394,41 @@ async fn a_vm_that_dies_while_puddle_runs_shows_crashed_and_start_recovers_it() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_vm_that_dies_while_puddle_runs_leaves_the_boot_gate_down_not_at_ready() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let id = WorkspaceId::new("acme").unwrap();
+    assert_eq!(
+        host.workspaces().boot_gate_state(&id).await,
+        Some(puddle_boot::GateState::Ready)
+    );
+
+    assert!(rig.runtime.crash(&SandboxName::new("acme").unwrap()));
+    api.get("/api/workspaces").await;
+    events
+        .until(
+            |e| e["type"] == "status_changed" && e["status"] == "crashed",
+            Duration::from_secs(5),
+        )
+        .await;
+
+    // The next start reuses this gate, so a stale Ready would outlive the VM it described.
+    // The teardown runs on a task of its own: wait for it to end.
+    puddle_test_kit::eventually_async(
+        "the dead VM's gate reads Down",
+        Duration::from_secs(5),
+        || async {
+            host.workspaces().boot_gate_state(&id).await == Some(puddle_boot::GateState::Down)
+        },
+    )
+    .await;
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
@@ -398,13 +438,20 @@ async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
     let id = WorkspaceId::new("acme").unwrap();
 
     // The agent restarting ends a session too: the VM is up, so nothing changes.
+    let reads_before = sandbox_reads(&rig);
     puddle_agent_proto::host::GuestWatcher::session_ended(
         host.workspaces().ports(),
         &id,
         puddle_agent_proto::host::SessionId::next(),
     );
-    // An absence window: nothing signals that the status stayed as it was.
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // The host reads the sandboxes after the session ends; that read is what could have changed
+    // the status, so the status is asserted once it has happened.
+    eventually(
+        "the host re-read the sandboxes after the session ended",
+        Duration::from_secs(15),
+        || sandbox_reads(&rig) > reads_before,
+    )
+    .await;
     assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "running");
 
     // The VM dies and its session ends: the host reads the sandboxes by itself, no list asked.
@@ -421,9 +468,16 @@ async fn the_end_of_an_agent_session_finds_a_dead_vm_without_a_list() {
         )
         .await;
     assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "crashed");
-    // The re-reads stop at the next gap, now that the workspace no longer shows Running.
-    tokio::time::sleep(Duration::from_secs(3)).await;
     host.shutdown().await;
+}
+
+/// How many times the host has listed or read the fake runtime's sandboxes.
+fn sandbox_reads(rig: &Rig) -> usize {
+    rig.runtime
+        .calls()
+        .iter()
+        .filter(|c| matches!(c.op, Op::List | Op::Get))
+        .count()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -439,8 +493,18 @@ async fn a_vm_left_running_by_a_dead_puddle_is_stopped_at_the_next_start() {
 
     // It died: its hold on the data folder ended with it, and the VM kept running.
     drop(host);
-    // Let whatever the drop ends finish before the VM is made to outlive it.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The drop of the host's last handle stops the fake VM; wait for that, so no late drop
+    // undoes the `outlive_owner` below. (`await_dead_host` is not enough: it passes when the data
+    // folder is free, before the host's tasks have dropped their handles.)
+    puddle_test_kit::eventually_async(
+        "the dead host's handle drop stops the fake VM",
+        Duration::from_secs(20),
+        || async {
+            let listed = rig.runtime.list().await.unwrap();
+            listed[0].status.is_down().then_some(()).ok_or("still up")
+        },
+    )
+    .await;
     assert!(
         rig.runtime
             .outlive_owner(&SandboxName::new("acme").unwrap())

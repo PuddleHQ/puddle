@@ -13,13 +13,13 @@ use crate::terminate_support;
 use std::sync::Arc;
 
 use puddle_proxy::{RequestRule, RequestRules};
-use puddle_types::{ConnectionDecision, Methods, PathPattern, RuleId};
-use terminate_support::h2_rig::{H2Server, Script, reply};
+use puddle_types::{ConnectionDecision, Methods, PathPattern, RequestRuleId};
+use terminate_support::h2_rig::{H2Server, reply};
 use terminate_support::{FakeServer, Flaw, Pki, Reply, RigBuilder};
 
 fn rule(id: i64, host: &str, methods: &[&str], path: &str) -> RequestRule {
     RequestRule::new(
-        RuleId(id),
+        RequestRuleId::from_stored(id),
         host,
         Methods::parse(methods.iter().copied()).unwrap(),
         PathPattern::parse(path).unwrap(),
@@ -120,16 +120,20 @@ async fn a_method_key_in_the_query_is_read_the_way_php_and_its_frameworks_read_i
     }
 }
 
-fn ok(text: &'static str) -> Script {
-    Arc::new(move |_| reply(200, text))
-}
-
 #[tokio::test]
 async fn a_websocket_over_http2_meets_a_rule_on_its_get() {
     // An extended CONNECT is how HTTP/2 spells the `GET` that opens a WebSocket on HTTP/1.1, and
-    // an HTTP/1.1 server is sent exactly that `GET`.
+    // the rules judge it as that `GET`. The server offers it, so the guest is told it may.
     let pki = Pki::new();
-    let server = H2Server::recording(&pki, "api.test", ok("served over h2")).await;
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let handler: terminate_support::h2_rig::Handler = {
+        let reached = Arc::clone(&reached);
+        Arc::new(move |_, _| {
+            reached.store(true, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { reply(200, "served over h2") })
+        })
+    };
+    let server = H2Server::streaming_with_connect(&pki, "api.test", handler).await;
     let rig = RigBuilder::new(&pki)
         .name("api.test", server.addr)
         .allow(vec!["api.test"])
@@ -156,5 +160,5 @@ async fn a_websocket_over_http2_meets_a_rule_on_its_get() {
         "5"
     );
     client.close().await;
-    assert!(server.recorded().is_empty());
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst));
 }

@@ -12,6 +12,7 @@ import {
   settledMessage,
 } from "./workspace-actions.svelte.ts";
 import { WorkspaceStore } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const goto = vi.hoisted(() => vi.fn());
 vi.mock("$app/navigation", () => ({ goto }));
@@ -29,7 +30,7 @@ beforeEach(async () => {
     workspace("up", { status: "running" }),
     workspace("trusted", { status: "running", direct_ssh: true }),
   ];
-  store = new WorkspaceStore({ api: api as never });
+  store = new WorkspaceStore({ api: stubApi(api) });
   await store.refresh();
   toasts = new ToastQueue();
   removed = { variables: 2, secrets: 1, rules: 3 };
@@ -55,10 +56,10 @@ describe("start, stop and reclaim", () => {
   it("a refusal is an error toast that stays longer", async () => {
     api.refuse.set("POST /api/workspaces/{id}/start", {
       status: 409,
-      message: "busy",
+      message: "Busy.",
     });
     await actions.start(w("down"));
-    expect(toasts.items).toMatchObject([{ message: "busy", tone: "error" }]);
+    expect(toasts.items).toMatchObject([{ message: "Busy.", tone: "error" }]);
     api.refuse.set("POST /api/workspaces/{id}/stop", {
       status: 409,
       message: "not running",
@@ -75,10 +76,10 @@ describe("start, stop and reclaim", () => {
     });
     await actions.resetRootDisk(w("down"));
     expect(messages()).toEqual([
-      "busy",
-      "not running",
-      "busy too",
-      "stop it first",
+      "Busy.",
+      "Not running.",
+      "Busy too.",
+      "Stop it first.",
     ]);
   });
 });
@@ -141,7 +142,7 @@ describe("growing the root disk", () => {
     api.list = [workspace("up", { root_disk_size_mib: 10_240 })];
     await store.refresh();
     const message = await actions.growRootDisk(w("up"), 5);
-    expect(message).toContain("a root disk only grows");
+    expect(message).toContain("A root disk only grows");
     expect(w("up").busy).toBeNull();
     expect(messages()).toEqual([]);
   });
@@ -248,14 +249,14 @@ describe("connecting", () => {
   it("a refused change is an error toast and the workspace stays as it was", async () => {
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
       status: 422,
-      message: "storage failed",
+      message: "Storage failed.",
     });
     actions.requestDirectSsh(w("up"), true);
     actions.confirmTrust();
     await expect
       .poll(() => toasts.items[0])
       .toMatchObject({
-        message: "storage failed",
+        message: "Storage failed.",
         tone: "error",
       });
     expect(w("up").direct_ssh).toBe(false);
@@ -264,11 +265,11 @@ describe("connecting", () => {
   it("says so when the settings cannot be read", async () => {
     api.refuse.set("GET /api/settings/workspaces/{workspace}", {
       status: 404,
-      message: "no settings",
+      message: "No settings.",
     });
     actions.requestDirectSsh(w("up"), true);
     actions.confirmTrust();
-    await expect.poll(() => messages()).toEqual(["no settings"]);
+    await expect.poll(() => messages()).toEqual(["No settings."]);
   });
 
   it("says the service is down when it does not answer", async () => {
@@ -316,12 +317,12 @@ describe("opening in VS Code", () => {
   it("a refused attach (direct SSH off) is an error toast", async () => {
     api.refuse.set("POST /api/workspaces/{id}/attach", {
       status: 409,
-      message: "direct SSH is off for this workspace; allow it first",
+      message: "Direct SSH is off for this workspace; allow it first.",
     });
     actions.openDesktop(w("up"));
     await expect
       .poll(() => messages())
-      .toEqual(["direct SSH is off for this workspace; allow it first"]);
+      .toEqual(["Direct SSH is off for this workspace; allow it first."]);
   });
 });
 
@@ -390,14 +391,14 @@ describe("opening in the browser", () => {
   it("shows the service's words when no window opened (a failed sign-in, no desktop app)", async () => {
     api.attachReply = {
       opened: false,
-      message: "the browser editor opens from the desktop app",
+      message: "The browser editor opens from the desktop app.",
       open_uri: null,
     };
     actions.openBrowser(w("up"));
     await expect
       .poll(() => toasts.items[0])
       .toMatchObject({
-        message: "the browser editor opens from the desktop app",
+        message: "The browser editor opens from the desktop app.",
         tone: "error",
       });
   });
@@ -413,13 +414,13 @@ describe("opening in the browser", () => {
   it("a refused attach (not running) is an error toast with the service's words", async () => {
     api.refuse.set("POST /api/workspaces/{id}/attach", {
       status: 409,
-      message: "down is not running; start it first",
+      message: "Down is not running; start it first.",
     });
     actions.openBrowser(w("down"));
     await expect
       .poll(() => toasts.items[0])
       .toMatchObject({
-        message: "down is not running; start it first",
+        message: "Down is not running; start it first.",
         tone: "error",
       });
   });
@@ -448,7 +449,7 @@ describe("deleting", () => {
     api.check = dirtyCheck("down");
     api.refuse.set("DELETE /api/workspaces/{id}", {
       status: 409,
-      message: "changed",
+      message: "Changed.",
     });
     await actions.confirmDelete();
     expect(actions.deleting?.removes).toEqual({
@@ -471,14 +472,34 @@ describe("deleting", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps ignoring a second ask while the first is still counting what it removes", async () => {
+    let finish: (v: null) => void = () => {};
+    actions = new WorkspaceActions(
+      store,
+      toasts,
+      () => new Promise((r) => (finish = r)),
+    );
+    api.check = cleanCheck("down");
+    const first = actions.askDelete(w("down"));
+    await expect.poll(() => api.calls.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(actions.checking).toBe("w-down"));
+    await actions.askDelete(w("up"));
+    finish(null);
+    await first;
+    expect(actions.deleting?.workspace.id).toBe("w-down");
+    expect(
+      api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check"),
+    ).toHaveLength(1);
+  });
+
   it("says so when the check can't be read", async () => {
     api.refuse.set("GET /api/workspaces/{id}/delete-check", {
       status: 409,
-      message: "busy",
+      message: "Busy.",
     });
     await actions.askDelete(w("down"));
     expect(actions.deleteOpen).toBe(false);
-    expect(messages()).toEqual(["busy"]);
+    expect(messages()).toEqual(["Busy."]);
     expect(actions.checking).toBeNull();
   });
 
@@ -511,13 +532,13 @@ describe("deleting", () => {
     api.check = dirtyCheck("down");
     api.refuse.set("DELETE /api/workspaces/{id}", {
       status: 409,
-      message: "changed since you looked",
+      message: "Changed since you looked.",
     });
     await actions.confirmDelete();
     expect(actions.deleteOpen).toBe(true);
     expect(actions.deleting).toMatchObject({
       working: false,
-      error: "changed since you looked",
+      error: "Changed since you looked.",
       check: { fingerprint: "fp-dirty" },
     });
     await actions.confirmDelete();
@@ -533,7 +554,7 @@ describe("deleting", () => {
     await actions.askDelete(w("down"));
     api.refuse.set("DELETE /api/workspaces/{id}", {
       status: 409,
-      message: "changed",
+      message: "Changed.",
     });
     api.refuse.set("GET /api/workspaces/{id}/delete-check", {
       status: 500,
@@ -542,7 +563,7 @@ describe("deleting", () => {
     await actions.confirmDelete();
     expect(actions.deleting).toMatchObject({
       working: false,
-      error: "changed",
+      error: "Changed.",
       check: { fingerprint: "fp-clean" },
     });
   });
@@ -561,12 +582,12 @@ describe("deleting", () => {
     await actions.askDelete(w("down"));
     api.refuse.set("DELETE /api/workspaces/{id}", {
       status: 422,
-      message: "confirm must be true",
+      message: "Confirm must be true.",
     });
     await actions.confirmDelete();
     expect(actions.deleting).toMatchObject({
       working: false,
-      error: "confirm must be true",
+      error: "Confirm must be true.",
     });
     expect(actions.deleteOpen).toBe(true);
   });

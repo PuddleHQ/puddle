@@ -29,10 +29,12 @@ use puddle_netpolicy::{LocalAccess, NetPolicy, PuddleEndpoints};
 use puddle_ports::{MemoryPins, Ports};
 use puddle_proxy::testing::StaticResolver;
 use puddle_proxy::{Proxy, Route};
-use puddle_store::{Limits, ManualClock, Store};
+use puddle_store::{Actor, Effect, Limits, ManualClock, NewRule, Pattern, Scope, Store};
 use puddle_types::{LocalCategory, NullSink, WorkspaceId};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+use puddle_e2e::l2::wait_for_records;
 
 const NOW: u64 = 1_800_000_000_000;
 
@@ -40,6 +42,8 @@ struct Rig {
     agent: Agent,
     ports: Ports,
     workspace: WorkspaceId,
+    /// The proxy's store, where each refusal is audited.
+    store: Arc<Store>,
     /// Connections the guest's own server has accepted.
     accepted: Arc<AtomicUsize>,
     /// The guest server's port.
@@ -64,7 +68,8 @@ async fn rig() -> Rig {
         .with_wildcards_reach_local(true);
     let guard = NetPolicy::new(Arc::new(access)).with_endpoints(endpoints);
     let proxy = Arc::new(
-        Proxy::new(store, Arc::new(NullSink))
+        Proxy::new(store.clone(), Arc::new(NullSink))
+            .with_connection_log(store.clone())
             .with_resolver(Arc::new(StaticResolver::new()))
             .with_address_check(Arc::new(guard))
             .with_guest_watcher(Arc::new(ports.clone())),
@@ -100,6 +105,7 @@ async fn rig() -> Rig {
         agent,
         ports,
         workspace,
+        store,
         accepted,
         guest_port,
         _route: route,
@@ -181,6 +187,18 @@ async fn a_guest_cannot_dial_a_forward_of_its_own_workspace_even_with_every_loca
             "{authority}: never approvable: {headers:?}"
         );
     }
+    // Each refusal is audited as blocked by `puddle_endpoint`. Waiting for all four records first
+    // means the proxy has finished deciding every refused connection before the marker is sent, so
+    // the marker cannot overtake a dial that follows a late 403.
+    let records = wait_for_records(&rig.store, 4).await;
+    assert_eq!(records.len(), 4, "{records:?}");
+    for record in &records {
+        assert_eq!(
+            (&record["decision"], &record["reason"]),
+            (&"blocked".into(), &"puddle_endpoint".into()),
+            "{record}"
+        );
+    }
     // Nothing came through the forward: a second outside connection is the marker. The guest server
     // accepts in the order connections reach it, so when the marker has been served any refused
     // connection that got through would already be counted before it.
@@ -194,5 +212,32 @@ async fn a_guest_cannot_dial_a_forward_of_its_own_workspace_even_with_every_loca
         rig.accepted.load(Ordering::SeqCst),
         2,
         "a refused guest connection still reached the guest server through the forward"
+    );
+}
+
+/// Negative control: the same guest and the same toggles dial a port that is not a forward and
+/// get through. Without it the refusals above could be the rig refusing every loopback dial, which
+/// a missing rule would do as well.
+#[tokio::test]
+async fn negative_control_a_guest_dials_its_own_server_when_no_forward_is_in_the_way() {
+    let rig = rig().await;
+    rig.store
+        .as_user(puddle_store::UserId::OWNER)
+        .add_rule(&NewRule {
+            scope: Scope::Workspace(rig.workspace.clone()),
+            pattern: Pattern::parse("127.0.0.1").unwrap(),
+            effect: Effect::Allow,
+            expires_at: None,
+            created_by: Actor::Cli,
+        })
+        .unwrap();
+    let authority = format!("127.0.0.1:{}", rig.guest_port);
+    let (code, headers) = connect_via(rig.agent.local_addr(), &authority)
+        .await
+        .unwrap();
+    assert_eq!(code, 200, "{headers:?}");
+    assert!(
+        !headers.contains(&"x-puddle-blocked: puddle_endpoint".to_owned()),
+        "{headers:?}"
     );
 }

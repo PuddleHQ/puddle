@@ -60,6 +60,10 @@ describe("labels", () => {
     expect(bytesLabel(2 * 1024 * 1024)).toBe("2.0 MB");
     expect(bytesLabel(5 * 1024 ** 5)).toBe("5120 TB");
   });
+  it("carries to the next unit when rounding reaches 1024", () => {
+    expect(bytesLabel(1048575)).toBe("1.0 MB");
+    expect(bytesLabel(1024 * 1024 ** 2 - 1)).toBe("1.0 GB");
+  });
 });
 
 describe("a record as a row", () => {

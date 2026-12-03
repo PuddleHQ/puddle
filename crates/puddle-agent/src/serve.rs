@@ -152,20 +152,21 @@ fn in_container(client: &TcpStream) -> bool {
 }
 
 /// Reads a client's request start and sends it to the host with the origin and program headers
-/// added.
+/// added. The program is resolved while the request start is read, so the walk over `/proc`
+/// (tens of milliseconds in a busy guest) is not added to the time the client's request waits.
 async fn send_marked<R, W>(
     client: &mut R,
     stream: &mut W,
     container: bool,
-    program: Option<&Program>,
+    program: impl Future<Output = Option<Program>>,
 ) -> io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let first = request_start(client).await;
+    let (first, program) = tokio::join!(request_start(client), program);
     stream
-        .write_all(&mark_request(&first, container, program))
+        .write_all(&mark_request(&first, container, program.as_ref()))
         .await
         .inspect_err(|err| tracing::debug!(error = %err, "writing a client's request failed"))
 }
@@ -173,11 +174,11 @@ where
 /// The program of `client` (see [`crate::program`]; only Linux guests resolve one). A container's
 /// client has a source address that is not the guest's own, so it has none.
 #[cfg(target_os = "linux")]
-async fn named(client: &TcpStream, container: bool) -> Option<Program> {
+async fn named(peer: Option<SocketAddr>, container: bool) -> Option<Program> {
     if container {
         return None;
     }
-    crate::program::of_client(client).await
+    crate::program::of_peer(peer?).await
 }
 
 /// Only Linux guests resolve a program; elsewhere the label is absent.
@@ -186,7 +187,7 @@ async fn named(client: &TcpStream, container: bool) -> Option<Program> {
     clippy::unused_async,
     reason = "keeps the signature of the Linux resolver, which awaits"
 )]
-async fn named(_client: &TcpStream, _container: bool) -> Option<Program> {
+async fn named(_peer: Option<SocketAddr>, _container: bool) -> Option<Program> {
     None
 }
 
@@ -205,13 +206,9 @@ async fn connection(mut client: TcpStream, upstream: Arc<Upstream>) {
         }
     };
     let container = in_container(&client);
-    let program = named(&client, container).await;
-    tracing::debug!(
-        container,
-        program = program.is_some(),
-        "guest connection opened a stream to the host"
-    );
-    if send_marked(&mut client, &mut stream, container, program.as_ref())
+    tracing::debug!(container, "guest connection opened a stream to the host");
+    let program = named(client.peer_addr().ok(), container);
+    if send_marked(&mut client, &mut stream, container, program)
         .await
         .is_err()
     {

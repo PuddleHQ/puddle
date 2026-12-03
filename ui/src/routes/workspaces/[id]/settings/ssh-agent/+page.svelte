@@ -30,7 +30,8 @@
       problem = "Name the host the workspace logs in to.";
       return;
     }
-    const keys = parseKeyList(keysText);
+    const sentKeys = keysText;
+    const keys = parseKeyList(sentKeys);
     if (!keys.ok) {
       problem = keys.message;
       return;
@@ -43,8 +44,9 @@
       problem = result.message;
       return;
     }
-    host = "";
-    keysText = "";
+    // A field the user edited while the PUT was out keeps its text.
+    if (host.trim() === name) host = "";
+    if (keysText === sentKeys) keysText = "";
     toasts.push(`Turned the SSH agent on for ${name}.`);
   }
 

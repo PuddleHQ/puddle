@@ -71,7 +71,7 @@ jobs:
         uses: ./.github/actions/whp-preflight
         with:
           title: soak windows
-          fail-events: pull_request
+          fail-events: pull_request schedule
       - name: the MSI (the one given, else the newest green msi run on develop)
         id: msi
         if: steps.whp.outputs.ok == 'true'

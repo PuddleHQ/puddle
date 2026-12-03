@@ -133,6 +133,9 @@ struct Entry {
     /// Ports the user stopped the forward of while they listen: not forwarded again on their own
     /// until the listener goes.
     declined: BTreeSet<u16>,
+    /// Ports that began to listen after the first report and before the workspace was running:
+    /// [`Ports::started`] forwards them, as nothing else would.
+    began_in_boot: BTreeSet<u16>,
     link: Option<LinkCell>,
     forwards: BTreeMap<u16, Active>,
     failed: BTreeMap<u16, Failed>,
@@ -155,6 +158,36 @@ impl EndedSessions {
                 }
             }
         }
+    }
+}
+
+/// The lowest guest port a forward is opened for on its own: a guest decides which ports Puddle
+/// opens on the computer, and a port below this is one a user's own tools or the system expect.
+pub const AUTO_FORWARD_FLOOR: u16 = 1024;
+
+/// How many automatic forwards one workspace has open at once.
+pub const AUTO_FORWARD_CAP: usize = 32;
+
+/// What a port that begins to listen in a workspace gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoForward {
+    /// A forward to the same number on this computer, and a notice.
+    Open,
+    /// A notice that offers the forward; nothing is opened.
+    Offer,
+    /// Nothing: the port is only listed.
+    Never,
+}
+
+/// Which [`AutoForward`] a workspace gets, asked each time a port begins to listen.
+pub trait AutoForwardPolicy: Send + Sync + 'static {
+    /// The answer for `workspace`.
+    fn mode(&self, workspace: &WorkspaceId) -> AutoForward;
+}
+
+impl AutoForwardPolicy for AutoForward {
+    fn mode(&self, _workspace: &WorkspaceId) -> AutoForward {
+        *self
     }
 }
 
@@ -196,8 +229,8 @@ pub struct Ports {
     inner: Arc<Inner>,
     /// Connections one forward carries at once; set before the ports are shared.
     max_connections: usize,
-    /// New listeners are forwarded on their own ([`Self::with_auto_forward`]).
-    auto_forward: bool,
+    /// What a new listener gets ([`Self::with_auto_forward`]); `None` is nothing at all.
+    auto_forward: Option<Arc<dyn AutoForwardPolicy>>,
 }
 
 impl std::fmt::Debug for Ports {
@@ -239,7 +272,7 @@ impl Ports {
                 ended: tokio::sync::broadcast::channel(64).0,
             }),
             max_connections: MAX_CONNECTIONS,
-            auto_forward: false,
+            auto_forward: None,
         }
     }
 
@@ -251,12 +284,12 @@ impl Ports {
         self
     }
 
-    /// The same ports, forwarding every port that starts listening in a running workspace on its
-    /// own. Off by default so a test that reports ports never opens ports of the real computer.
-    /// Call it before the ports are cloned.
+    /// The same ports, treating every port that starts listening in a running workspace as
+    /// `policy` says (forwarded on its own, announced, or left alone). Without this a test that
+    /// reports ports never opens ports of the real computer. Call it before the ports are cloned.
     #[must_use]
-    pub const fn with_auto_forward(mut self) -> Self {
-        self.auto_forward = true;
+    pub fn with_auto_forward(mut self, policy: Arc<dyn AutoForwardPolicy>) -> Self {
+        self.auto_forward = Some(policy);
         self
     }
 
@@ -292,12 +325,25 @@ impl Ports {
     /// taken is not opened; the user is told ([`Event::WorkspacePortForwardFailed`]) and the pin
     /// stays for the next start.
     pub async fn started(&self, workspace: &WorkspaceId) {
+        let booted = self.restore_pins(workspace).await;
+        if self.auto_forward.is_some() && !booted.is_empty() {
+            self.auto_forward(workspace, &booted, &[]).await;
+        }
+    }
+
+    /// The part of [`Self::started`] under the lock; it returns the ports that began to listen
+    /// during boot.
+    async fn restore_pins(&self, workspace: &WorkspaceId) -> Vec<u16> {
         let _changing = self.inner.changing.lock().await;
-        {
+        let booted = {
             let mut entries = self.entries();
             self.stopped_set().remove(workspace);
-            entries.entry(workspace.clone()).or_default().running = true;
-        }
+            let entry = entries.entry(workspace.clone()).or_default();
+            entry.running = true;
+            std::mem::take(&mut entry.began_in_boot)
+                .into_iter()
+                .collect()
+        };
         match self.inner.pins.pinned(workspace) {
             Ok(pins) => {
                 for pin in pins {
@@ -309,15 +355,14 @@ impl Ports {
             }
             Err(err) => {
                 tracing::warn!(%workspace, error = %err, "the pinned forwards could not be read");
-                self.inner.events.emit(Event::WorkspacePortForwardFailed {
+                self.inner.events.emit(Event::WorkspacePortPinsUnreadable {
                     workspace: workspace.clone(),
-                    guest_port: 0,
-                    host_port: 0,
-                    reason: format!("the pinned forwards could not be restored: {err}"),
+                    reason: err.to_string(),
                 });
             }
         }
         self.changed(workspace);
+        booted
     }
 
     fn fail(&self, workspace: &WorkspaceId, pin: Pin, reason: String) {
@@ -403,6 +448,14 @@ impl Ports {
             }
             self.changed(workspace);
         }
+    }
+
+    /// The workspace was deleted: [`Self::stopped`] and then the end of what is kept about it, so
+    /// the set of stopped workspaces does not grow with every workspace ever deleted. Its pins
+    /// are the store's to delete. Idempotent.
+    pub async fn forgotten(&self, workspace: &WorkspaceId) {
+        self.stopped(workspace).await;
+        self.stopped_set().remove(workspace);
     }
 
     /// What the Ports tab shows for `workspace`.
@@ -709,6 +762,10 @@ impl GuestWatcher for Ports {
                     .filter(|p| !ports.contains(p))
                     .collect();
                 entry.declined.retain(|p| ports.contains(p));
+                entry.began_in_boot.retain(|p| ports.contains(p));
+                if !entry.running {
+                    entry.began_in_boot.extend(fresh.iter().copied());
+                }
                 entry.reported = true;
                 entry.listening = ports;
                 (true, fresh, gone)
@@ -717,7 +774,7 @@ impl GuestWatcher for Ports {
         if changed {
             self.changed(workspace);
         }
-        if self.auto_forward && !(fresh.is_empty() && gone.is_empty()) {
+        if self.auto_forward.is_some() && !(fresh.is_empty() && gone.is_empty()) {
             // The report arrives on the agent's control task; the forwards are opened and closed
             // beside it, so a slow bind never holds the next report up.
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
@@ -730,11 +787,26 @@ impl GuestWatcher for Ports {
 }
 
 impl Ports {
+    fn listening_notice(&self, workspace: &WorkspaceId, guest_port: u16, host_port: Option<u16>) {
+        self.inner.events.emit(Event::WorkspacePortListening {
+            workspace: workspace.clone(),
+            guest_port,
+            host_port,
+        });
+    }
+
     /// Forwards the ports that began to listen, each to its own number on this computer, and closes
-    /// the automatic forwards of the ports that stopped. A port of this computer that is taken is
-    /// left alone without a word: the user did not ask for this forward, and the Ports tab still
+    /// the automatic forwards of the ports that stopped. What a new port gets is the workspace's
+    /// [`AutoForward`]: a port below [`AUTO_FORWARD_FLOOR`] is only listed, and so is one that a
+    /// guest has to ask for (the user's `Offer`, or more than [`AUTO_FORWARD_CAP`] automatic
+    /// forwards at once; those two are announced). A port of this computer that is taken is left
+    /// alone without a word: the user did not ask for this forward, and the Ports tab still
     /// offers it.
     async fn auto_forward(&self, workspace: &WorkspaceId, fresh: &[u16], gone: &[u16]) {
+        let mode = self
+            .auto_forward
+            .as_ref()
+            .map_or(AutoForward::Never, |p| p.mode(workspace));
         let _changing = self.inner.changing.lock().await;
         let mut closing = Vec::new();
         let mut opened = false;
@@ -752,16 +824,27 @@ impl Ports {
         }
         let pinned = self.inner.pins.pinned(workspace).unwrap_or_default();
         for &port in fresh {
-            let wanted = {
+            if mode == AutoForward::Never || port < AUTO_FORWARD_FLOOR {
+                continue;
+            }
+            let (wanted, room) = {
                 let entries = self.entries();
-                entries.get(workspace).is_some_and(|e| {
+                let wanted = entries.get(workspace).is_some_and(|e| {
                     e.running
                         && e.listening.contains(&port)
                         && !e.declined.contains(&port)
                         && !e.forwards.contains_key(&port)
-                }) && pinned.iter().all(|p| p.guest_port != port)
+                }) && pinned.iter().all(|p| p.guest_port != port);
+                let room = entries.get(workspace).is_none_or(|e| {
+                    e.forwards.values().filter(|a| a.auto).count() < AUTO_FORWARD_CAP
+                });
+                (wanted, room)
             };
             if !wanted {
+                continue;
+            }
+            if mode == AutoForward::Offer || !room {
+                self.listening_notice(workspace, port, None);
                 continue;
             }
             let pin = Pin {
@@ -769,7 +852,10 @@ impl Ports {
                 host_port: port,
             };
             match self.open(workspace, pin, true) {
-                Ok(_) => opened = true,
+                Ok(_) => {
+                    opened = true;
+                    self.listening_notice(workspace, port, Some(port));
+                }
                 Err(err) => {
                     tracing::debug!(%workspace, port, error = %err, "a port was not forwarded on its own");
                 }

@@ -233,6 +233,29 @@ describe("main", () => {
   };
   const base = { lines: 93.1, regions: 90.4 };
 
+  it("refuses a missing floor flag instead of reading another argument as its value", () => {
+    const summary = write("s2.json", {
+      data: [{ totals: { lines: { percent: 95 }, regions: { percent: 50 } } }],
+    });
+    const file = write("b2.json", { lines: 95, regions: 50 });
+    const args = ["--summary", summary, "--baseline", file];
+    expect(() => main([...args, "--floor-lines", "92"])).toThrow(/usage/);
+    expect(() => main([...args, "--floor-regions", "90"])).toThrow(/usage/);
+  });
+
+  it("refuses a floor that is not a number", () => {
+    const summary = write("s3.json", {
+      data: [{ totals: { lines: { percent: 95 }, regions: { percent: 50 } } }],
+    });
+    const file = write("b3.json", { lines: 95, regions: 50 });
+    expect(() =>
+      main([
+        ...["--summary", summary, "--baseline", file],
+        ...["--floor-lines", "92", "--floor-regions", "abc"],
+      ]),
+    ).toThrow(/floor/);
+  });
+
   it("passes 0.02 below the baseline, logs one line saying so and leaves the baseline alone, --write or not", () => {
     for (const extra of [[], ["--write"]]) {
       out.length = 0;

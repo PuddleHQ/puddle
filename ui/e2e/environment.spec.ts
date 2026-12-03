@@ -22,6 +22,26 @@ async function open(
   ).toBeVisible();
 }
 
+/**
+ * Collects every JSON answer the page gets from now on. A secret that reaches the page in an
+ * answer and is not drawn is invisible to `page.content()`, so the claim "no secret value" is
+ * read here, on what the service sent.
+ */
+function watchAnswers(page: Page) {
+  const bodies: Promise<string>[] = [];
+  page.on("response", (response) => {
+    if (response.headers()["content-type"]?.includes("application/json")) {
+      bodies.push(response.text().catch(() => ""));
+    }
+  });
+  return async (...secrets: string[]) => {
+    const all = (await Promise.all(bodies)).join("\n");
+    expect(bodies.length, "no JSON answer was seen").toBeGreaterThan(0);
+    // flake-ok: the answers are held data, read after the page showed the state they belong to
+    for (const secret of secrets) expect(all).not.toContain(secret);
+  };
+}
+
 const table = (page: Page, workspace = "web-shop") =>
   page.getByRole("table", { name: `Environment of ${workspace}` });
 const ports = (page: Page) =>
@@ -48,6 +68,7 @@ test.describe("environment", () => {
     backend,
   }) => {
     const csp = await watchCsp(page);
+    const answers = watchAnswers(page);
     await open(page, backend, "environment", "Environment");
     const rows = table(page).getByRole("row");
     await expect(rows).toHaveCount(5);
@@ -64,6 +85,7 @@ test.describe("environment", () => {
     ).toBeVisible();
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("npm-seed-value");
+    await answers("npm-seed-value");
     await staysEmpty(page, csp);
   });
 
@@ -71,6 +93,7 @@ test.describe("environment", () => {
     page,
     backend,
   }) => {
+    const answers = watchAnswers(page);
     await open(page, backend, "environment", "Environment");
     await page.getByRole("button", { name: "Add variable or secret" }).click();
     let dialog = page.getByRole("dialog", { name: "Add a variable" });
@@ -103,6 +126,8 @@ test.describe("environment", () => {
     await expect(table(page)).toContainText("API_KEY");
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("sk-typed-once");
+    // The list the page reloaded from says nothing of the value either.
+    await answers("sk-typed-once");
   });
 
   test("a refused name is explained in the dialog and nothing is added", async ({
@@ -233,6 +258,7 @@ test.describe("environment", () => {
     page,
     backend,
   }) => {
+    const answers = watchAnswers(page);
     await backend.control.reset("environment");
     await backend.signIn(page);
     await page.goto("/settings/environment");
@@ -247,6 +273,7 @@ test.describe("environment", () => {
     await expect(global).toContainText("GHE_TOKEN");
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("ghe-global-value");
+    await answers("ghe-global-value");
     await page.getByRole("button", { name: "Edit EDITOR" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit EDITOR" });
     await expect(dialog).toContainText("Applies to every workspace.");

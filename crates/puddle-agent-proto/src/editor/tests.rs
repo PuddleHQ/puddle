@@ -181,3 +181,40 @@ fn unusable_values_name_their_variable() {
         30
     );
 }
+
+#[test]
+fn defaults_are_empty_only_when_nothing_is_set() {
+    assert!(EditorDefaults::default().is_empty());
+    let set = |f: fn(&mut EditorDefaults)| {
+        let mut d = EditorDefaults::default();
+        f(&mut d);
+        d
+    };
+    assert!(!set(|d| d.colour_theme = Some("Dark".into())).is_empty());
+    assert!(!set(|d| d.font_size = Some(14)).is_empty());
+    assert!(!set(|d| d.extensions.push("a.b".into())).is_empty());
+    assert!(!set(|d| d.keybindings = Some("[]".into())).is_empty());
+    assert!(!set(|d| d.settings = Some("{}".into())).is_empty());
+}
+
+/// The module doc table is the reference for the variables; it must list every one.
+#[test]
+fn module_docs_list_every_environment_variable() {
+    let source = include_str!("../editor.rs");
+    let table: String = source
+        .lines()
+        .filter(|l| l.starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in source
+        .lines()
+        .filter_map(|l| l.strip_prefix("pub const ENV_"))
+        .filter_map(|l| l.split(':').next())
+    {
+        assert!(
+            table.contains(&format!("[`ENV_{name}`]")),
+            "table lacks ENV_{name}"
+        );
+    }
+    assert!(!table.contains("four environment"), "stale count");
+}

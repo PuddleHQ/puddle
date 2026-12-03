@@ -689,21 +689,14 @@ async fn cleanup_failed_create<R: Runtime>(
     first
 }
 
-/// The job a short-lived sandbox serves; names it in errors and logs.
-#[derive(Clone, Copy)]
+/// The job a short-lived sandbox serves; its `Debug` name is the job's name in logs.
+#[derive(Debug, Clone, Copy)]
 enum Scratch {
     Import,
     Maintenance,
 }
 
 impl Scratch {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Import => "import",
-            Self::Maintenance => "maintenance",
-        }
-    }
-
     fn ops(self) -> [&'static str; 3] {
         match self {
             Self::Import => [
@@ -733,13 +726,12 @@ async fn with_scratch_sandbox<R: Runtime, T>(
 ) -> Result<T, WorkspaceError> {
     let name = spec.name.clone();
     let [create_op, stop_op, remove_op] = what.ops();
-    let what = what.name();
-    debug!(workspace = %id, sandbox = %name, "starting the {what} sandbox");
+    debug!(workspace = %id, sandbox = %name, job = ?what, "starting the scratch sandbox");
     let sandbox = match rt.create(spec).await {
         Ok(s) => s,
         Err(e) => {
             if let Err(cleanup) = cleanup_failed_create(rt, &name, Before::NOTHING).await {
-                warn!(workspace = %id, error = %cleanup, "cleanup after a failed {what} create failed");
+                warn!(workspace = %id, job = ?what, error = %cleanup, "cleanup after a failed scratch create failed");
             }
             return Err(WorkspaceError::runtime(create_op, id, e));
         }
@@ -755,7 +747,7 @@ async fn with_scratch_sandbox<R: Runtime, T>(
         (Ok(output), Ok(())) => Ok(output),
         (Ok(_), Err(e)) | (Err(e), Ok(())) => Err(e),
         (Err(job), Err(leftover)) => {
-            warn!(workspace = %id, error = %leftover, "the {what} sandbox was left behind");
+            warn!(workspace = %id, job = ?what, error = %leftover, "the scratch sandbox was left behind");
             Err(WorkspaceError::Leftover {
                 workspace: id.to_string(),
                 job: job.to_string(),

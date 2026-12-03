@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SettingsSaver, tracked } from "./saver.svelte.ts";
 
+type V = { ui: Record<string, unknown> };
 type Outcome = { ok: true } | { ok: false; message: string };
 
 function make(results: Outcome[] = []) {
@@ -10,9 +11,16 @@ function make(results: Outcome[] = []) {
     layer?: Record<string, unknown>;
   }[] = [];
   const store = {
-    view: { workspace_defaults: { local_toggles: {} } } as never,
+    view: {
+      workspace_defaults: { local_toggles: {} },
+      vscode_server: {},
+      ui: {},
+      tools: {},
+      limits: {},
+    } as never,
     save: vi.fn(async (patch: (typeof patches)[number]) => {
       patches.push(patch);
+      if (patch.ui) Object.assign((store.view as never as V).ui, patch.ui);
       return results.shift() ?? { ok: true as const };
     }),
   };
@@ -41,6 +49,61 @@ describe("the settings saver", () => {
       kind: "saved",
       note: "Undone.",
     });
+  });
+
+  it("offers no Undo, and refuses it, once the setting holds another value", async () => {
+    const { saver, store } = make();
+    await saver.apply(
+      "set-sound",
+      { ui: { sound: true } },
+      { ui: { sound: false } },
+    );
+    (store.view as never as V).ui["sound"] = "other-window";
+    expect(await saver.undo("set-sound")).toBe(false);
+    expect(store.save).toHaveBeenCalledTimes(1);
+    expect(saver.rows["set-sound"]).toMatchObject({ kind: "failed" });
+    await saver.apply(
+      "set-sound",
+      { ui: { sound: true } },
+      { ui: { sound: false } },
+    );
+    (store.view as never as V).ui["sound"] = "again";
+    // The answer arrives after the value moved on: nothing to put back.
+    const late = make();
+    const gate = Promise.withResolvers<void>();
+    late.store.save.mockImplementationOnce(async () => {
+      await gate.promise;
+      (late.store.view as never as V).ui["sound"] = "elsewhere";
+      return { ok: true as const };
+    });
+    const pending = late.saver.apply(
+      "set-sound",
+      { ui: { sound: true } },
+      { ui: { sound: false } },
+    );
+    gate.resolve();
+    await pending;
+    expect(late.saver.rows["set-sound"]).toMatchObject({
+      kind: "saved",
+      undo: null,
+    });
+  });
+
+  it("ignores the answer of an edit that a newer edit on the same row has replaced", async () => {
+    const { saver, store } = make();
+    const first = Promise.withResolvers<{ ok: true }>();
+    const second = Promise.withResolvers<{ ok: true }>();
+    store.save
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const one = saver.apply("set-sound", { ui: { sound: true } });
+    const two = saver.apply("set-sound", { ui: { sound: false } });
+    first.resolve({ ok: true });
+    expect(await one).toBe(true);
+    expect(saver.rows["set-sound"]).toEqual({ kind: "saving" });
+    second.resolve({ ok: true });
+    expect(await two).toBe(true);
+    expect(saver.rows["set-sound"]).toMatchObject({ kind: "saved" });
   });
 
   it("keeps the refusal on the row and offers no Undo for a change that was not saved", async () => {

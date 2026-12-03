@@ -80,7 +80,7 @@ struct Ended<'a> {
     responses(
         (status = CREATED, description = "the terminal and its ticket", body = TerminalTicket),
         (status = NOT_FOUND, description = "no such workspace", body = ApiErrorBody),
-        (status = CONFLICT, description = "the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which)", body = ApiErrorBody),
+        (status = CONFLICT, description = "the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which)", body = ApiErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "a size outside 2 to 500 columns and 1 to 300 rows", body = ApiErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "terminals are not available in this build", body = ApiErrorBody)
     )
@@ -224,10 +224,23 @@ async fn run(
     state: &AppState,
     workspace: &OwnedWorkspace,
     size: TerminalSize,
-    shutdown: watch::Receiver<bool>,
-    ended: impl Future<Output = ()> + Unpin,
+    mut shutdown: watch::Receiver<bool>,
+    mut ended: impl Future<Output = ()> + Unpin,
 ) {
-    let link = match state.terminal_service.open(workspace, size).await {
+    // Opening waits for the workspace to finish starting, so sign-out and shutdown are watched
+    // from here on, not from the first message.
+    let opened = tokio::select! {
+        opened = state.terminal_service.open(workspace, size) => opened,
+        () = &mut ended => {
+            sign_out(&mut socket).await;
+            return;
+        }
+        () = stopped(&mut shutdown) => {
+            finish(&mut socket, &TerminalEnd::of(EndReason::Quitting)).await;
+            return;
+        }
+    };
+    let link = match opened {
         Ok(link) => link,
         Err(err) => {
             let end = match err {
@@ -243,6 +256,23 @@ async fn run(
         }
     };
     pump(&mut socket, link, shutdown, ended).await;
+}
+
+/// Resolves once the API is shutting down.
+async fn stopped(shutdown: &mut watch::Receiver<bool>) {
+    // An error means the sender is gone, which is the same as a stop.
+    let _ = shutdown.wait_for(|stop| *stop).await;
+}
+
+/// The browser was signed out: close at once, with no word of what the shell said.
+async fn sign_out(socket: &mut WebSocket) {
+    let _ = socket
+        .send(Message::Close(Some(CloseFrame {
+            code: close_code::POLICY,
+            reason: "signed out".into(),
+        })))
+        .await;
+    await_close(socket).await;
 }
 
 async fn finish(socket: &mut WebSocket, end: &TerminalEnd) {
@@ -326,24 +356,29 @@ async fn pump(
     mut ended: impl Future<Output = ()> + Unpin,
 ) {
     let TerminalLink { input, mut output } = link;
+    // A message the guest has not taken yet. While it waits the socket is not read, so the page
+    // is held back, and sign-out, shutdown and the guest's output stay watched: awaiting the
+    // send inside the arm would watch none of them while the guest does not read.
+    let mut pending: Option<TerminalInput> = None;
     loop {
         tokio::select! {
+            slot = input.reserve(), if pending.is_some() => {
+                // A closed session's end is waiting in `output`.
+                if let (Ok(slot), Some(item)) = (slot, pending.take()) {
+                    slot.send(item);
+                } else {
+                    pending = None;
+                }
+            }
             () = &mut ended => {
-                // The browser was signed out: close at once, with no word of what the shell said.
-                let _ = socket
-                    .send(Message::Close(Some(CloseFrame {
-                        code: close_code::POLICY,
-                        reason: "signed out".into(),
-                    })))
-                    .await;
-                await_close(socket).await;
+                sign_out(socket).await;
                 return;
             }
-            () = async { let _ = shutdown.wait_for(|stop| *stop).await; } => {
+            () = stopped(&mut shutdown) => {
                 finish(socket, &TerminalEnd::of(EndReason::Quitting)).await;
                 return;
             }
-            message = socket.recv() => {
+            message = socket.recv(), if pending.is_none() => {
                 // A message past the socket's own limit: say so before the connection goes. When
                 // the stream simply ended, the send fails and nothing is lost.
                 let Some(Ok(message)) = message else {
@@ -362,8 +397,7 @@ async fn pump(
                     return;
                 }
                 match from_page(message) {
-                    // A closed session's end is waiting in `output`.
-                    FromPage::Input(item) => drop(input.send(item).await),
+                    FromPage::Input(item) => pending = Some(item),
                     FromPage::Keepalive => {}
                     FromPage::Refused => {
                         refuse(socket).await;

@@ -26,8 +26,10 @@
   } = $props();
 
   async function flip(box: HTMLInputElement) {
-    const accepted = await onchange(box.checked);
-    // A refusal leaves the stored value as it was, whatever the click did to the box.
+    // A refusal, or a rejection, leaves the stored value as it was, whatever the click did to the box.
+    const accepted = await Promise.resolve(onchange(box.checked)).catch(
+      () => false,
+    );
     if (accepted === false) box.checked = checked;
   }
 </script>

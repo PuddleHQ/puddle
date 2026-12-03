@@ -122,7 +122,7 @@ fn a_swapped_firmware_is_refused() {
 }
 
 #[test]
-fn a_firmware_name_that_is_absent_is_left_to_msb() {
+fn a_pinned_firmware_that_is_absent_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let layout = layout(dir.path());
     std::fs::write(layout.msb_path(), b"abc").unwrap();
@@ -132,7 +132,28 @@ fn a_firmware_name_that_is_absent_is_left_to_msb() {
             &RuntimeDigests::pinned(ABC, EMPTY),
             DevOverride::none()
         ),
-        Ok(DigestStatus::Verified)
+        Err(RuntimeError::Missing {
+            path: layout.libkrunfw_path()
+        })
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_requires_the_versioned_copy_msb_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = layout(dir.path());
+    std::fs::write(layout.msb_path(), b"abc").unwrap();
+    std::fs::write(layout.libkrunfw_path(), b"").unwrap();
+    let digests = RuntimeDigests {
+        firmware_version: Some("5.6.1".into()),
+        ..RuntimeDigests::pinned(ABC, EMPTY)
+    };
+    assert_eq!(
+        verify(&layout, &digests, DevOverride::none()),
+        Err(RuntimeError::Missing {
+            path: layout.runtime_dir().join("libkrunfw.so.5.6.1")
+        })
     );
 }
 
@@ -140,6 +161,7 @@ fn a_firmware_name_that_is_absent_is_left_to_msb() {
 fn an_unreadable_file_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let layout = layout(dir.path());
+    std::fs::write(layout.libkrunfw_path(), b"").unwrap();
     let err = verify(
         &layout,
         &RuntimeDigests::pinned(ABC, EMPTY),

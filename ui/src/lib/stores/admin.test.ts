@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { user } from "#lib/testing/fake-admin.ts";
 import { AdminStore } from "./admin.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Answer =
   | {
@@ -32,7 +33,7 @@ const api = {
   POST: (path: string, init?: unknown) => next(`POST ${path}`, init),
   DELETE: (path: string, init?: unknown) => next(`DELETE ${path}`, init),
 };
-const make = () => new AdminStore(api as never);
+const make = () => new AdminStore(stubApi(api));
 
 const stats = {
   users: 2,
@@ -42,10 +43,10 @@ const stats = {
   memory_mib: 20,
   host_cpus: 4,
 };
-const reads = (users = [user()]) => {
+const reads = (users = [user()], lines: string[] = []) => {
   answers["GET /api/admin/users"] = [good({ users })];
   answers["GET /api/admin/stats"] = [good(stats)];
-  answers["GET /api/admin/audit"] = [good({ lines: [] })];
+  answers["GET /api/admin/audit"] = [good({ lines })];
 };
 const invite = { invite_secret: "s3", expires_at: 9, user: user() };
 
@@ -96,10 +97,11 @@ describe("probe", () => {
 
 describe("load", () => {
   it("reads the users, the totals and the audit", async () => {
-    reads([user(), user({ id: 3, name: "Kim" })]);
+    reads([user(), user({ id: 3, name: "Kim" })], ["Sam signed in"]);
     const store = make();
     expect(store.status).toBe("loading");
     await store.load();
+    expect(store.audit).toEqual(["Sam signed in"]);
     expect(store.status).toBe("ready");
     expect(store.available).toBe(true);
     expect(store.users.map((u) => u.name)).toEqual(["Sam", "Kim"]);
@@ -224,10 +226,12 @@ describe("create and reissue", () => {
       bad(409, "no"),
       "throw",
     ];
-    reads();
+    reads([user(), user({ id: 3, name: "Kim" })], ["Kim got a new invite"]);
     const store = make();
     expect(await store.reissue(2)).toEqual({ ok: true, invite });
     expect(calls[0]?.init).toEqual({ params: { path: { id: 2 } } });
+    expect(store.users.map((u) => u.name)).toEqual(["Sam", "Kim"]);
+    expect(store.audit).toEqual(["Kim got a new invite"]);
     expect(await store.reissue(1)).toEqual({ ok: false, message: "No." });
     expect(await store.reissue(1)).toMatchObject({ ok: false });
   });

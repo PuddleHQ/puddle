@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What the Rules screen reads of the sets: the list, a set's entries and a built-in set's pages.
 
-use puddle_types::{Fill, RuleId, RuleSetId, WorkspaceId};
+use puddle_types::{Fill, RuleId, RuleSetId, UserSetId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::index::load_hidden;
@@ -136,7 +136,7 @@ pub(super) fn user_set_info(
     conn: &Connection,
     index: &RuleIndex,
     user: UserId,
-    id: i64,
+    id: UserSetId,
 ) -> Result<RuleSetInfo, StoreError> {
     let wire = require_user_set(conn, user, id)?;
     let set = RuleSetId::User(id);
@@ -158,7 +158,9 @@ pub(super) fn user_set_info(
         id: set,
         name: wire.name,
         description: wire.description,
-        fill: wire.fill.unwrap_or_else(|| Fill::default_for_user_set(id)),
+        fill: wire
+            .fill
+            .unwrap_or_else(|| Fill::default_for_user_set(id.get())),
         default_on: default_on(set),
         global: index.switches().global(user, set),
         overrides: index.overrides(user, set),
@@ -220,7 +222,9 @@ impl Store {
             "SELECT id FROM rule_sets WHERE user_id = ?1 ORDER BY name COLLATE NOCASE, id",
         )?;
         let ids = stmt
-            .query_map([user.get()], |row| row.get::<_, i64>(0))?
+            .query_map([user.get()], |row| {
+                row.get::<_, i64>(0).map(UserSetId::from_stored)
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
         for id in ids {

@@ -92,6 +92,23 @@ pub(crate) fn record_op(
     store.note_workspace_op(&new);
 }
 
+/// Every user's workspaces, for a server job. Without the install's reach across every user
+/// (`all`) the answer is "unavailable", never a partial list.
+pub(crate) async fn every_user_workspaces(
+    workspaces: &dyn WorkspaceService,
+    all: Option<&puddle_store::AllUsers>,
+) -> Result<
+    Vec<puddle_services::workspaces::WorkspaceRecord>,
+    puddle_services::workspaces::WorkspaceError,
+> {
+    let all = all.ok_or_else(|| {
+        puddle_services::workspaces::WorkspaceError::Unavailable(
+            "the server has no reach across every user".into(),
+        )
+    })?;
+    workspaces.list_every_user(all).await
+}
+
 /// What the handlers share.
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -100,6 +117,8 @@ pub(crate) struct AppState {
     pub(crate) authorizer: Arc<dyn Authorizer>,
     pub(crate) settings: Arc<dyn SettingsRepo>,
     pub(crate) events: Arc<EventHub>,
+    /// How many event streams each user holds open.
+    pub(crate) streams: Arc<crate::events::StreamBudget>,
     /// What each user's clients last reported, for picking who a new request is told to.
     pub(crate) presence: Arc<crate::presence::Presence>,
     pub(crate) problems: Arc<puddle_types::Problems>,
@@ -107,6 +126,8 @@ pub(crate) struct AppState {
     pub(crate) ui_errors: Arc<crate::ui_errors::UiErrors>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) workspaces: Arc<dyn WorkspaceService>,
+    /// The install's reach across every user, for the jobs that list every user's workspaces.
+    pub(crate) all_users: Option<Arc<puddle_store::AllUsers>>,
     pub(crate) network_health: Arc<dyn NetworkHealthService>,
     pub(crate) credentials: Arc<dyn CredentialService>,
     /// Where the values of environment secrets are kept.
@@ -222,8 +243,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::default_image))
         .routes(routes!(
             workspaces::get_workspace,
-            workspaces::rename_workspace,
-            workspaces::delete_workspace
+            workspaces::rename_workspace
         ))
         .routes(routes!(start_folder::put_start_folder))
         .routes(routes!(workspaces::put_session_user))
@@ -232,7 +252,6 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::reclaim_workspace))
         .routes(routes!(workspaces::reset_root_disk))
         .routes(routes!(workspaces::grow_root_disk))
-        .routes(routes!(workspaces::delete_check))
         .routes(routes!(workspaces::attach_workspace))
         .routes(routes!(repository_hosts::repository_hosts))
         .routes(routes!(repositories::list_checkouts))
@@ -377,8 +396,9 @@ fn app_icon_upload_router() -> OpenApiRouter<AppState> {
 }
 
 /// The upload of a backup file to restore: a body of up to the unpacked limit, which the rest of
-/// the API never takes.
-fn restore_upload_router() -> OpenApiRouter<AppState> {
+/// the API never takes. It has no total time limit (only an idle one, in the route), so a large
+/// file over a slow link is not cut off at the slow routes' 150 s.
+pub(crate) fn upload_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(restore::preview_restore))
         .layer(axum::extract::DefaultBodyLimit::max(
@@ -448,13 +468,18 @@ fn environment_router() -> OpenApiRouter<AppState> {
 }
 
 /// The routes that may take far longer than the rest (the system check boots a test machine, the
-/// certificate's trust waits for the user, a backup copies a large database), so they get their own, longer time limit.
+/// delete check and the delete boot a maintenance sandbox, the certificate's trust waits for the
+/// user, a backup copies a large database), so they get their own, longer time limit.
 pub(crate) fn slow_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(doctor::doctor))
+        .routes(routes!(workspaces::delete_check))
+        .routes(routes!(workspaces::delete_workspace))
         .routes(routes!(backup::create_backup))
         .routes(routes!(logs::create_log_bundle))
-        .merge(restore_upload_router())
         .routes(routes!(first_run::trust_dev_certificate))
         .routes(routes!(credential_store::retry_credential_store))
 }
+
+#[cfg(test)]
+mod sockets_tests;

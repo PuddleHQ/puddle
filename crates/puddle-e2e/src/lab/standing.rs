@@ -136,6 +136,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, String> 
             "--all" => {
                 let rest = std::mem::take(&mut cmd.plan);
                 cmd.plan = Plan {
+                    squid: rest.squid.or_else(|| Plan::everything().squid),
                     interceptor: rest.interceptor.or_else(|| Plan::everything().interceptor),
                     names: rest.names,
                     allowed_ports: rest.allowed_ports,
@@ -756,8 +757,9 @@ impl CleanupOnSignal {
                 }
             });
             if signalled {
-                eprintln!("puddle-lab: stop signal, removing containers");
+                eprintln!("puddle-lab: stop signal, stopping what the start began");
                 super::squid::remove_started_containers();
+                super::kill_started_processes();
                 std::process::exit(1);
             }
         });

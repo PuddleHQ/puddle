@@ -347,8 +347,8 @@ impl IdentityView {
             id: identity.id.0,
             label: identity.label,
             author: IdentityAuthor {
-                name: identity.author.name,
-                email: identity.author.email,
+                name: identity.author.name().to_owned(),
+                email: identity.author.email().to_owned(),
             },
             credentials: identity
                 .credentials

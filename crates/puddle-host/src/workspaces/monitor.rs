@@ -112,18 +112,33 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                         .any(|s| s.name == name.as_str() && s.status.is_down())
                 })
                 .map(|slot| {
-                    // Running, idle: the transition is to crashed.
+                    // Running, idle: the transition is to crashed. The teardown below holds the
+                    // slot's mark meanwhile, so no operation begins in between.
                     let _ = slot.record.apply(Move::VmDied);
+                    slot.tearing_down = true;
                     slot.record.clone()
                 })
                 .collect()
         };
-        for record in dead {
+        // Each on a task of the service's own, all started before any is waited for: a caller
+        // dropped meanwhile (a list request that went away) must not leave a mark set.
+        let teardowns = dead.into_iter().map(|record| {
             tracing::warn!(workspace = %record.id, "the VM ended while Puddle ran; the workspace is crashed");
             self.status_event(&record);
-            self.quiesce(&record.id, false).await;
-            self.inner.reports.end(&record.id);
-        }
+            let this = self.clone();
+            let id = record.id;
+            self.on_own_task(async move {
+                // Like a stop, the teardown waits for a change that runs in the guest.
+                let _guest = this.hold_guest(&id).await;
+                this.quiesce(&id, false).await;
+                this.inner.reports.end(&id);
+                if let Some(slot) = this.state().slots.get_mut(&id) {
+                    slot.tearing_down = false;
+                }
+            })
+        });
+        // An error is shutdown: no start follows it.
+        let _ = futures_util::future::join_all(teardowns).await;
     }
 
     /// Says once, per disk, that it reached the warning threshold, and again only after it was

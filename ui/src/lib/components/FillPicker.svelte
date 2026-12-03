@@ -60,7 +60,7 @@
     <p class="preview">
       <span class="sample" style={fillVars(value)}>{preview}</span>
       <span class="hint">
-        {current}, text contrast {ratio}:1
+        {current}{ratio === null ? "" : `, text contrast ${ratio}:1`}
       </span>
     </p>
   {:else}

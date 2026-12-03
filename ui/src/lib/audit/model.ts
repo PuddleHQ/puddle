@@ -71,6 +71,7 @@ const REASON_WORDS: Record<ReasonCode, string> = {
   puddle_endpoint: "Puddle's own address",
   ssh_unsupported: "SSH is not supported",
   udp_unsupported: "UDP is not supported",
+  ipv6_unsupported: "IPv6 is not supported",
   local_address: "a local address",
   settings_unreadable: "unreadable settings",
   policy_unavailable: "the rules could not be checked",
@@ -239,7 +240,9 @@ export function bytesLabel(bytes: number): string {
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  const rounded = (v: number) =>
+    v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+  while (rounded(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }

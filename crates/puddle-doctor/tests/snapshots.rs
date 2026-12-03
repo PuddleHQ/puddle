@@ -52,6 +52,8 @@ struct Fake {
     az: AzCliFacts,
     store: CredentialStoreFacts,
     launches: Cell<u32>,
+    /// The limits handed to the probes after the test boot, in order.
+    limits: std::cell::RefCell<Vec<Duration>>,
     boots: Cell<u32>,
 }
 
@@ -151,6 +153,7 @@ fn windows() -> Fake {
             version: "2.64.0".into(),
         },
         launches: Cell::new(0),
+        limits: std::cell::RefCell::new(Vec::new()),
         boots: Cell::new(0),
     }
 }
@@ -234,14 +237,15 @@ impl Probe for Fake {
         self.enc.clone()
     }
     fn ssh_agent(&self, limit: Duration) -> SshAgentFacts {
-        assert_eq!(limit, Duration::from_secs(2), "the agent gets 2 s");
+        self.limits.borrow_mut().push(limit);
         self.ssh.clone()
     }
     fn az_cli(&self, limit: Duration) -> AzCliFacts {
-        assert_eq!(limit, AZ_CLI_LIMIT, "the Azure CLI gets its own limit");
+        self.limits.borrow_mut().push(limit);
         self.az.clone()
     }
-    fn credential_store(&self) -> CredentialStoreFacts {
+    fn credential_store(&self, limit: Duration) -> CredentialStoreFacts {
+        self.limits.borrow_mut().push(limit);
         self.store
     }
 }
@@ -1130,6 +1134,28 @@ fn no_time_left_skips_the_test_boot() {
         "not checked: out of time"
     );
     assert_eq!(fake.boots.get(), 0);
+    // The probes after the test boot share that one deadline: none gets more than what is left.
+    let limits = fake.limits.borrow();
+    assert_eq!(limits.len(), 3);
+    // flake-ok: no clock is read; these are the limits the doctor handed to the fake, a budget cap.
+    assert!(
+        limits.iter().all(|l| *l <= Duration::from_secs(1)),
+        "{limits:?}"
+    );
+}
+
+#[test]
+fn with_the_budget_to_spare_each_probe_keeps_its_own_limit() {
+    let fake = windows();
+    run(&fake, &Options::default());
+    assert_eq!(
+        *fake.limits.borrow(),
+        [
+            Duration::from_secs(2),
+            AZ_CLI_LIMIT,
+            Duration::from_secs(20)
+        ]
+    );
 }
 
 #[test]

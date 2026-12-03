@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { settleFocus } from "#lib/focus.ts";
   import Plus from "@lucide/svelte/icons/plus";
   import AddRuleDialog from "#lib/components/AddRuleDialog.svelte";
@@ -18,7 +20,6 @@
     NO_FILTER,
     isOwn,
     PRECEDENCE,
-    patternLabel,
     ruleName,
     view,
     workspacesIn,
@@ -34,7 +35,6 @@
   } from "#lib/stores/rules.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import {
-    entryPattern,
     isOn,
     userSetNumber,
     type RuleSet,
@@ -70,6 +70,10 @@
   let expiryOpen = $state(false);
   let deleting = $state<Rule | null>(null);
   let deleteOpen = $state(false);
+  let deletingEntry = $state<{ set: RuleSet; entry: RuleSetEntry } | null>(
+    null,
+  );
+  let deleteEntryOpen = $state(false);
 
   const own = $derived(store.rules.filter(isOwn));
   const shown = $derived(view(own, filter, sort, now));
@@ -163,13 +167,23 @@
     addOpen = true;
   }
 
-  async function deleteEntry(set: RuleSet, entry: RuleSetEntry) {
+  function askDeleteEntry(set: RuleSet, entry: RuleSetEntry) {
     if (entry.rule_id === null) return;
-    const result = await store.remove(entry.rule_id);
+    deletingEntry = { set, entry };
+    deleteEntryOpen = true;
+  }
+
+  async function confirmDeleteEntry() {
+    const held = deletingEntry;
+    deletingEntry = null;
+    const ruleId = held?.entry.rule_id;
+    if (!held || ruleId === null || ruleId === undefined) return;
+    const { set, entry } = held;
+    const result = await store.remove(ruleId);
     await ruleSets.refresh();
     toasts.push(
       result.ok
-        ? `Deleted ${entryPattern(entry)} from ${set.name}.`
+        ? `Deleted ${patternLabel(entry)} from ${set.name}.`
         : result.message,
       result.ok ? {} : { tone: "error", ms: 8000 },
     );
@@ -260,8 +274,13 @@
     return null;
   }
 
+  // Rules whose switch call is out: the switch waits for the answer.
+  const switching = new SvelteSet<number>();
+
   async function switchRule(rule: Rule, enabled: boolean) {
+    switching.add(rule.id);
     const result = await store.setEnabled(rule.id, enabled);
+    switching.delete(rule.id);
     toasts.push(
       result.ok
         ? `${patternLabel(rule)} is ${enabled ? "on" : "off"}.`
@@ -408,6 +427,7 @@
       onEdit={editRule}
       onExpiry={changeExpiry}
       onDelete={askDelete}
+      pending={switching}
       onEnabled={(rule, enabled) => void switchRule(rule, enabled)}
     />
   {/if}
@@ -419,7 +439,7 @@
   store={ruleSets}
   {workspaces}
   onAddEntry={addEntry}
-  onDeleteEntry={(set, entry) => void deleteEntry(set, entry)}
+  onDeleteEntry={askDeleteEntry}
 />
 <SystemManagedList hosts={ruleSets.system} />
 
@@ -448,6 +468,20 @@
   onConfirm={() => void confirmDelete()}
   onCancel={() => {
     deleting = null;
+  }}
+/>
+<ConfirmDialog
+  bind:open={deleteEntryOpen}
+  title="Delete this rule?"
+  summary={deletingEntry
+    ? `${patternLabel(deletingEntry.entry)} in ${deletingEntry.set.name}`
+    : ""}
+  detail="Requests it allowed or denied are decided anew the next time a workspace asks. Connections that are already open stay open."
+  confirmLabel="Delete rule"
+  tone="deny"
+  onConfirm={() => void confirmDeleteEntry()}
+  onCancel={() => {
+    deletingEntry = null;
   }}
 />
 <ConfirmDialog

@@ -242,3 +242,195 @@ async fn a_restore_that_skips_a_part_of_the_backup_is_seen_as_a_difference() {
         }
     }
 }
+
+/// A restore on a second install (`docs/backup.md`, "Restore"), where only some workspaces'
+/// disks came along: the one whose disk is missing is listed so and refuses to start, and the
+/// one whose disk is present runs. Playbook 15, S12c.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_lists_a_workspace_with_no_disk_as_missing_and_starts_the_one_with_its_disk() {
+    let old_machine = Rig::named_ids();
+    let host = old_machine.start().await;
+    let api_old = api(&host);
+    let mut events = api_old.events().await;
+    create(&api_old, &mut events, "present").await;
+    create(&api_old, &mut events, "absent").await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+
+    let new_machine = Rig::named_ids();
+    restore_by_hand(&back_up(&old_machine), &new_machine, None);
+    // Only `present`'s disk is copied to the new machine.
+    new_machine
+        .runtime
+        .create_volume(puddle_compute::VolumeSpec {
+            name: WorkspaceId::new("present").unwrap().volume_name(),
+            size: puddle_compute::DiskSize::mib(1024),
+        })
+        .await
+        .unwrap();
+    let host = new_machine.start().await;
+    let api = api(&host);
+    let status = |name: &'static str| {
+        let api = &api;
+        async move { api.get(&format!("/api/workspaces/{name}")).await.json()["status"].clone() }
+    };
+    assert_eq!(status("absent").await, "volume_missing");
+    assert_ne!(status("present").await, "volume_missing");
+
+    // The one without a disk is not started, and nothing is made in its place.
+    let mut events = api.events().await;
+    api.post("/api/workspaces/absent/start", "").await;
+    let end = events.until(ended("absent"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "failed", "{end}");
+    assert!(
+        end["detail"].as_str().unwrap().contains("has no volume"),
+        "{end}"
+    );
+    assert_eq!(
+        volume_names(&new_machine).await,
+        vec![
+            WorkspaceId::new("present")
+                .unwrap()
+                .volume_name()
+                .to_string()
+        ]
+    );
+    assert_eq!(status("absent").await, "volume_missing");
+    // Its way on is the recreate flow: delete it, then make it again.
+    let check = api.get("/api/workspaces/absent/delete-check").await.json();
+    assert_eq!(check["volume_missing"], true, "{check}");
+
+    // The one with its disk starts.
+    api.post("/api/workspaces/present/start", "").await;
+    let end = events
+        .until(ended("present"), Duration::from_secs(20))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(status("present").await, "running");
+    host.shutdown().await;
+}
+
+/// How long `puddle backup` may take on the install of S8e, and how big its database may be: the
+/// stated bounds of playbook 15.
+const BACKUP_UNDER_LOAD_LIMIT: Duration = Duration::from_secs(30);
+const BACKUP_UNDER_LOAD_BYTES: u64 = 64 * 1024 * 1024;
+/// The longest a busy workspace's answer may stall while the backup runs.
+const BUSY_STALL_LIMIT: Duration = Duration::from_secs(5);
+/// How long each busy workspace's asker rests between questions. Without a rest the four askers
+/// ran flat out (about 1 800 questions a second) and took every CPU of a 4-vCPU Windows runner:
+/// the backup thread, which does latency-bound file work, then waited for a CPU at each step and
+/// took 32 to 38 s (limit 30 s) for a 20 MB database that backs up in 1.0 to 1.3 s on the same
+/// runner with the askers stopped, using 0.9 to 1.5 s of CPU either way (measured on windows
+/// runs of this test, phases: copy 0.2 to 5.7 s, secrets 0.4 to 4.8 s, integrity check 0.5 to
+/// 20 s). With the rest the backup took 1.03 s with the askers running and 1.03 s without, and no
+/// answer took over 12 ms. The backup is not slower under real traffic; the test's load was.
+const BUSY_PAUSE: Duration = Duration::from_millis(5);
+
+/// A backup of a running install with eight workspaces and a 100 000 record audit, taken while
+/// four of the workspaces are busy, is made within the stated time and size, holds every record,
+/// and no busy workspace's answers stall. Playbook 15, S8e.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bounded_and_unnoticed() {
+    const NAMES: [&str; 8] = ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"];
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api0 = api(&host);
+    let mut events = api0.events().await;
+    for name in NAMES {
+        create(&api0, &mut events, name).await;
+    }
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+    damage_database(
+        &rig,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) \
+         INSERT INTO audit (ts, type, workspace_id, line, host, outcome, search, workspace_name, \
+                            user_id) \
+         SELECT strftime('%s', 'now') * 1000 - i, 'connection', 'w1', \
+                '{\"host\":\"api.example.org\",\"outcome\":\"allowed\"}', 'api.example.org', \
+                'allowed', 'api.example.org', 'w1', 1 FROM n",
+    );
+    let host = rig.start().await;
+    let api0 = api(&host);
+    let mut events = api0.events().await;
+    for name in NAMES {
+        api0.post(&format!("/api/workspaces/{name}/start"), "")
+            .await;
+        let end = events.until(ended(name), Duration::from_secs(20)).await;
+        assert_eq!(end["step"], "done", "{end}");
+    }
+
+    // Four workspaces are busy: each is asked about again as soon as its answer has come and a
+    // short rest has passed.
+    let stop = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let busy: Vec<_> = NAMES[..4]
+        .iter()
+        .map(|name| {
+            let (api, stop, total) = (api(&host), Arc::clone(&stop), Arc::clone(&asked));
+            tokio::spawn(async move {
+                let mut slowest = Duration::ZERO;
+                let mut asked = 0_u32;
+                // flake-ok: a load generator that asks until the test stops it, not a wait for a condition
+                while !stop.load(Ordering::Relaxed) {
+                    let began = std::time::Instant::now();
+                    let reply = api.get(&format!("/api/workspaces/{name}")).await;
+                    assert_eq!(reply.status, 200, "{}", reply.body);
+                    slowest = slowest.max(began.elapsed());
+                    asked += 1;
+                    total.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(BUSY_PAUSE).await;
+                }
+                (slowest, asked)
+            })
+        })
+        .collect();
+    eventually(
+        "every busy workspace has been asked",
+        Duration::from_secs(10),
+        || asked.load(Ordering::SeqCst) >= 4 * 5,
+    )
+    .await;
+
+    let backup_dir = rig.dir.path().join("backup");
+    let paths = HostPaths::new(rig.dir.path().join("data"));
+    let began = std::time::Instant::now();
+    let dest = backup_dir.clone();
+    tokio::task::spawn_blocking(move || puddle_host::backup(&paths, &dest).unwrap())
+        .await
+        .unwrap();
+    let took = began.elapsed();
+
+    stop.store(true, Ordering::Relaxed);
+    for job in busy {
+        let (slowest, asked) = job.await.unwrap();
+        assert!(asked > 0);
+        assert!(
+            slowest < BUSY_STALL_LIMIT,
+            "a busy workspace's answer stalled for {slowest:?} during a backup of {took:?}"
+        );
+    }
+    assert!(took < BACKUP_UNDER_LOAD_LIMIT, "the backup took {took:?}");
+    let size = std::fs::metadata(backup_dir.join("puddle.db"))
+        .unwrap()
+        .len();
+    assert!(
+        size < BACKUP_UNDER_LOAD_BYTES,
+        "the database is {size} bytes"
+    );
+
+    // Every record is in it, and every workspace is still listed and not stopped by it.
+    let copy = rusqlite::Connection::open(backup_dir.join("puddle.db")).unwrap();
+    let records: i64 = copy
+        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .unwrap();
+    assert!(records >= 100_000, "{records} records");
+    let api = api(&host);
+    for name in NAMES {
+        let shown = api.get(&format!("/api/workspaces/{name}")).await.json();
+        assert_eq!(shown["status"], "running", "{name}: {shown}");
+    }
+    host.shutdown().await;
+}

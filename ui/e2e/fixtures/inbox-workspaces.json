@@ -1,0 +1,4 @@
+{
+  "name": "inbox-workspaces",
+  "workspaces": [{ "name": "shop" }, { "name": "flood" }]
+}

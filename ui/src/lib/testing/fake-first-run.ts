@@ -3,6 +3,7 @@
 // them. Not shipped (tests import it).
 import type { FirstRun } from "#lib/stores/first-run.svelte.ts";
 import type { DoctorCheck, DoctorReport } from "#lib/welcome/doctor.ts";
+import { copy } from "./copy.ts";
 
 export function check(
   id: string,
@@ -95,14 +96,14 @@ export class FakeFirstRun {
     if (path === "/api/doctor") {
       if (this.hold) await this.hold;
       return this.doctorStatus === 200
-        ? { data: this.report, response: response(200) }
+        ? { data: copy(this.report), response: response(200) }
         : {
             error: { error: "unavailable", message: "not here" },
             response: response(this.doctorStatus),
           };
     }
     if (path === "/api/first-run") {
-      return { data: this.state, response: response(200) };
+      return { data: copy(this.state), response: response(200) };
     }
     throw new Error(`unexpected GET ${path}`);
   };
@@ -135,7 +136,7 @@ export class FakeFirstRun {
     if (body.step && !this.state.completed) {
       this.state = { ...this.state, step: body.step };
     }
-    return { data: this.state, response: response(200) };
+    return { data: copy(this.state), response: response(200) };
   };
 
   POST = async (path: string) => {
@@ -151,6 +152,6 @@ export class FakeFirstRun {
       ...this.state,
       dev_certificate: this.trustAnswer.dev_certificate,
     };
-    return { data: this.trustAnswer, response: response(200) };
+    return { data: copy(this.trustAnswer), response: response(200) };
   };
 }

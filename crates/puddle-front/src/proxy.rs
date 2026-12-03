@@ -23,6 +23,8 @@ use crate::keys::ServerHalves;
 use crate::microsoft;
 use crate::windows::Windows;
 
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
 /// What a request handler needs, shared by every connection.
 pub(crate) struct Shared {
     pub(crate) guests: Arc<dyn Guests>,
@@ -34,7 +36,7 @@ pub(crate) struct Shared {
     pub(crate) sockets: Arc<tokio::sync::Semaphore>,
 }
 
-/// How long a server may take to answer with its first response head.
+/// How long the editor may take to answer with its first response head.
 const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 type Body = BoxBody<Bytes, hyper::Error>;
@@ -129,6 +131,14 @@ async fn respond(shared: &Shared, request: Request<Incoming>) -> Response<Body> 
             format!("No running workspace is named {workspace}."),
         );
     };
+    if let Some(port) = guest_port
+        && !shared.guests.serves_port(&workspace, port)
+    {
+        return text(
+            StatusCode::NOT_FOUND,
+            format!("Port {port} of {workspace} is neither listening nor forwarded."),
+        );
+    }
     if request.method() == Method::CONNECT {
         return text(StatusCode::METHOD_NOT_ALLOWED, "CONNECT is not served.");
     }
@@ -178,6 +188,17 @@ fn misdirected(request: &Request<Incoming>, asked: &Asked<'_>) -> Option<Respons
         return Some(text(
             StatusCode::MISDIRECTED_REQUEST,
             "The request target and the Host differ.",
+        ));
+    }
+    if asked.forwarded
+        && request
+            .headers()
+            .get(SEC_FETCH_SITE)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"))
+    {
+        return Some(text(
+            StatusCode::FORBIDDEN,
+            "Another site may not use this port.",
         ));
     }
     let origin = request.headers().get(ORIGIN)?;
@@ -255,6 +276,24 @@ fn add_frame_headers(headers: &mut HeaderMap) {
     );
 }
 
+/// What a page the editor serves may load or connect to: its own origin (and its own forwarded
+/// ports as frames), nothing else. The webview is a host process, so a request it makes leaves
+/// from the host past the proxy's rules; a hostile page would otherwise send data to any address
+/// with an image, a `fetch` or a socket. Scripts and styles are the
+/// editor's own business and stay unrestricted here.
+fn egress_policy(host: &str) -> String {
+    format!(
+        "connect-src 'self' ws://{host}; img-src 'self' data: blob:; font-src 'self' data:; \
+         media-src 'self' data: blob:; frame-src 'self' http://*.{host}; object-src 'none'"
+    )
+}
+
+fn add_egress_policy(headers: &mut HeaderMap, host: &str) {
+    if let Ok(value) = HeaderValue::from_str(&egress_policy(host)) {
+        headers.append(CONTENT_SECURITY_POLICY, value);
+    }
+}
+
 fn is_upgrade(headers: &HeaderMap) -> bool {
     let wants = |name: &HeaderName, word: &str| {
         headers
@@ -307,7 +346,9 @@ fn escape(text: &str) -> String {
 
 /// The page a window shows when the editor cannot be reached: what is wrong, what to do, a retry
 /// link, and a reload every few seconds while the editor may still be starting. No script and no
-/// style: the response keeps the strict policy of [`text`], and `meta refresh` needs neither.
+/// style: the response keeps the strict policy of [`text`]. The reload is a `Refresh` header, not
+/// a `meta` tag: the policy's `sandbox` sets the automatic-features flag, and a browser then skips
+/// a `meta` refresh but not the header.
 fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> Response<Body> {
     let (title, lead, advice, reload) = match trouble {
         Trouble::NotUp => (
@@ -329,13 +370,8 @@ fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> 
             false,
         ),
     };
-    let refresh = if reload {
-        "<meta http-equiv=\"refresh\" content=\"3\">"
-    } else {
-        ""
-    };
     let body = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">{refresh}<title>{title}</title></head>\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title></head>\
          <body><h1>{title}</h1><p>{lead}</p><p>{advice}</p>\
          <p><a href=\"\">Try again now</a></p>\
          <p>Workspace {workspace}. Detail: {why}</p></body></html>",
@@ -347,6 +383,11 @@ fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> 
         CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
+    if reload {
+        response
+            .headers_mut()
+            .insert(header::REFRESH, HeaderValue::from_static("3"));
+    }
     response
 }
 
@@ -364,6 +405,17 @@ fn editor_unreachable(
     }
 }
 
+/// Only the editor is held to the answer limit: a forwarded port is the guest's own app, which may
+/// read a large upload or think for minutes, and its plain forward has no limit either. `None`
+/// means the editor did not answer in time.
+async fn answer_within_limit<F: Future>(editor: bool, sent: F) -> Option<F::Output> {
+    if editor {
+        tokio::time::timeout(ANSWER_TIMEOUT, sent).await.ok()
+    } else {
+        Some(sent.await)
+    }
+}
+
 async fn forward(
     shared: &Shared,
     workspace: &WorkspaceId,
@@ -373,6 +425,12 @@ async fn forward(
 ) -> Response<Body> {
     let upgrade = is_upgrade(request.headers());
     let page = wants_page(&request);
+    let own_host = request
+        .headers()
+        .get(HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     let trouble =
         |trouble, why: &str| editor_unreachable(page, workspace, guest_port, trouble, why);
     let socket = if upgrade {
@@ -418,17 +476,16 @@ async fn forward(
     };
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut request));
     prepare_request(&mut request, upgrade, editor_flavour);
-    let mut response =
-        match tokio::time::timeout(ANSWER_TIMEOUT, sender.send_request(request)).await {
-            Ok(Ok(response)) => response,
-            Ok(Err(err)) => {
-                let why = format!("it did not answer ({err})");
-                return trouble(Trouble::Broken, &why);
-            }
-            Err(_) => {
-                return trouble(Trouble::Silent, "it did not answer in time");
-            }
-        };
+    let Some(answered) = answer_within_limit(editor, sender.send_request(request)).await else {
+        return trouble(Trouble::Silent, "it did not answer in time");
+    };
+    let mut response = match answered {
+        Ok(response) => response,
+        Err(err) => {
+            let why = format!("it did not answer ({err})");
+            return trouble(Trouble::Broken, &why);
+        }
+    };
 
     if upgrade && response.status() == StatusCode::SWITCHING_PROTOCOLS {
         if let Some(client_upgrade) = client_upgrade {
@@ -453,6 +510,7 @@ async fn forward(
     remove_hop_by_hop(headers, false);
     if editor {
         add_frame_headers(headers);
+        add_egress_policy(headers, &own_host);
     }
     if microsoft {
         let client = match client_half {

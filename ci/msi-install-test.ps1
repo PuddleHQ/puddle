@@ -251,7 +251,8 @@ function Get-FileIconBitmap([string]$File) {
     $handles = New-Object 'System.IntPtr[]' 1
     $ids = New-Object 'uint32[]' 1
     $got = [Puddle.Icons]::PrivateExtractIcons($File, 0, 256, 256, $handles, $ids, 1, 0)
-    Expect ($got -ge 1) "$File carries no icon"
+    # PrivateExtractIcons returns 0xFFFFFFFF (not 0) when it cannot open the file.
+    Expect ($got -ge 1 -and $got -ne [uint32]::MaxValue) "$File carries no icon"
     try {
         $icon = [System.Drawing.Icon]::FromHandle($handles[0])
         $bitmap = New-Object System.Drawing.Bitmap 256, 256
@@ -280,7 +281,9 @@ function Get-IconDifference([System.Drawing.Bitmap]$A, [System.Drawing.Bitmap]$B
 # pins to the drawing the tray uses.
 function Get-DuckBitmap {
     $png = Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.png'
-    New-Object System.Drawing.Bitmap ((Resolve-Path $png).Path)
+    # Convert-Path, not (Resolve-Path).Path: on a UNC checkout (\\wsl.localhost\...) the latter is
+    # 'Microsoft.PowerShell.Core\FileSystem::\\...', which only PowerShell understands.
+    New-Object System.Drawing.Bitmap (Convert-Path $png)
 }
 
 function Assert-FileIsDuck([string]$File, [string]$What) {
@@ -396,8 +399,19 @@ function Get-ExpectedLoginEntry { "`"$(Join-Path $InstallDir 'puddle-app.exe')`"
 # Turns the Settings switch on or off through the running program's API.
 function Set-StartAtLogin($Connection, [bool]$On) {
     $headers = @{ Authorization = "Bearer $($Connection.token)" }
-    $body = @{ ui = @{ start_at_login = $On } } | ConvertTo-Json -Depth 4
-    Invoke-RestMethod -Method Put -Uri "$($Connection.url)/api/settings" -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
+    $uri = "$($Connection.url)/api/settings"
+    # A save replaces every section and names the revision it was read at, as the window does.
+    $view = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers
+    $view.ui.start_at_login = $On
+    $body = [ordered]@{
+        workspace_defaults = $view.workspace_defaults
+        vscode_server      = $view.vscode_server
+        ui                 = $view.ui
+        tools              = $view.tools
+        limits             = $view.limits
+        revision           = $view.revision
+    } | ConvertTo-Json -Depth 20
+    Invoke-RestMethod -Method Put -Uri $uri -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
 }
 
 # Waits for the entry to be $Expected ($null: gone). The program applies the switch within a few seconds.
@@ -711,6 +725,13 @@ if ($SelfTest) {
     Check 'the Custom setup run passes the wizard check' (@(Find-WizardProblems @($first, $customPage, $copying, $done) 'custom').Count -eq 0)
     Check 'a Custom setup run that skipped its page is named' ((@(Find-WizardProblems $pages 'custom') -join ';') -match 'never showed its page')
     Check 'a Default setup run that shows the Custom setup page is named' ((@(Find-WizardProblems @($first, $customPage, $copying, $done) 'default') -join ';') -match 'showed the Custom setup page')
+    $prepare = Dlg 'Puddle Setup' @('Please wait while the Setup Wizard prepares to guide you through the installation.', 'Welcome to the Puddle Setup Wizard') @((Btn 'Cancel'), (Btn '&Back' $false), (Btn '&Next' $false))
+    Check 'the preparing page before the first page is not the first page' (@(Find-WizardProblems @($prepare, $first, $copying, $done) 'default').Count -eq 0)
+    $installerPrepare = Dlg 'Windows Installer' @('Preparing to install...') @((Btn 'Cancel'))
+    Check "Windows Installer's own preparing box before the first page is not the first page" (@(Find-WizardProblems @($installerPrepare, $first, $copying, $done) 'default').Count -eq 0)
+    $logFile = [pscustomobject]@{ Name = 'MSI42a8b.LOG'; FullName = 'C:\Users\runneradmin\AppData\Local\Temp\MSI42a8b.LOG' }
+    Check 'a finish page that prints the log path in its short form names the log' (@(Find-NamedLogs @($logFile) 'The setup log is saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSI42a8b.LOG / x').Count -eq 1)
+    Check 'a finish page that names another log does not name this one' (@(Find-NamedLogs @($logFile) 'saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSIffff0.LOG').Count -eq 0)
     Check 'a first page without Custom setup is named' ((@(Find-WizardProblems @((Dlg 'Puddle Setup' @('Install Puddle') @((Btn '&Install'))), $copying, $done) 'default') -join ';') -match 'does not offer Install and Custom setup')
     Check "WixUI's own folder page is named" ((@(Find-WizardProblems ($pages + (Dlg 'Puddle Setup' @('Destination Folder'))) 'default') -join ';') -match "WixUI's own page")
     Check 'a run that never says installed is named' ((@(Find-WizardProblems @($first, $copying) 'default') -join ';') -match "Puddle is installed")
@@ -721,6 +742,10 @@ if ($SelfTest) {
     Check 'the refusal is found in a message box' (Test-RefusalShown @((Dlg 'Puddle' @("$RefusalText"))))
     Check 'a wrapped refusal is found' (Test-RefusalShown @((Dlg 'Puddle' @($RefusalText.Replace(', then', ",`r`nthen")))))
     Check 'no refusal is found when the upgrade went through' (-not (Test-RefusalShown $pages))
+    $refusal = Dlg 'Puddle Setup' @($RefusalText, 'Puddle is running') @((Btn 'OK'))
+    Check 'the preparing pages sampled before the refusal are skipped' (@(Skip-PreparingDialogs @($prepare, $prepare, $refusal)).Count -eq 1 -and (Test-RefusalShown @(@(Skip-PreparingDialogs @($prepare, $prepare, $refusal))[0])))
+    Check 'a refusal sampled with no preparing page is kept first' (@(Skip-PreparingDialogs @($refusal))[0] -eq $refusal)
+    Check 'the preparing page alone is not a refusal' (-not (Test-RefusalShown @(Skip-PreparingDialogs @($prepare))))
     Check 'a shortcut to the program passes' ($null -eq (Find-ShortcutProblem 'C:\x\Puddle\puddle-app.exe' 'C:\X\Puddle\puddle-app.exe'))
     Check 'a shortcut to another program is named' ((Find-ShortcutProblem 'C:\x\Puddle\puddle.exe' 'C:\x\Puddle\puddle-app.exe') -match 'opens .*puddle.exe, not')
     Check 'a shortcut with no target is named' ((Find-ShortcutProblem '' 'C:\x') -match 'no target')
@@ -743,10 +768,8 @@ if ($SelfTest) {
         Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
         $InstallDir = $savedInstallDir
     }
-    if ($failures -gt 0) { Fail "$failures self-test checks failed" }
-
     # The icon checks: the duck passes, a plain yellow disc (what the installer once shipped) does not.
-    $duckIco = (Resolve-Path (Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.ico')).Path
+    $duckIco = Convert-Path (Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.ico')
     Check 'the duck icon file is the duck' (-not (Throws { Assert-FileIsDuck $duckIco 'the file' } '.'))
     $discIco = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.ico')
     $disc = New-Object System.Drawing.Bitmap 256, 256
@@ -758,6 +781,7 @@ if ($SelfTest) {
     $stream.Dispose()
     Check 'a yellow disc is refused as the icon' (Throws { Assert-FileIsDuck $discIco 'the file' } 'is not the duck')
     [IO.File]::Delete($discIco)
+    if ($failures -gt 0) { Fail "$failures self-test checks failed" }
     Write-Host 'self-test ok'
     return
 }

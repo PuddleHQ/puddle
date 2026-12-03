@@ -302,6 +302,28 @@ impl Store {
     pub(crate) fn run_sql_for_testing(&self, sql: &str) -> Result<(), rusqlite::Error> {
         lock(&self.conn).execute_batch(sql)
     }
+
+    /// Holds the connection from another thread until the returned hold is dropped, as a backup
+    /// or a long write does, for [`crate::testing::hold_connection`].
+    pub(crate) fn hold_for_testing(self: &Arc<Self>) -> ConnectionHold {
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let conn = Arc::clone(&self.conn);
+        std::thread::spawn(move || {
+            let _held = lock(&conn);
+            let _ = locked_tx.send(());
+            let _ = released.recv();
+        });
+        let _ = locked_rx.recv();
+        ConnectionHold { _release: release }
+    }
+}
+
+/// The store's connection, held by another thread; released when this is dropped (the thread
+/// wakes as the channel closes).
+#[cfg(feature = "testing")]
+pub struct ConnectionHold {
+    _release: std::sync::mpsc::Sender<()>,
 }
 
 /// A finished second's excess of `connection` records that [`Store::flush_limits`] took out of
@@ -588,7 +610,7 @@ impl Store {
                 attempts: stored_ts("pending", id, attempts)?,
                 last_seen: stored_ts("pending", id, last_seen)?,
             });
-            return Ok(PendingOutcome::Repeat(PendingId(id)));
+            return Ok(PendingOutcome::Repeat(PendingId::from_stored(id)));
         }
         let open: i64 = tx.query_row(
             "SELECT count(*) FROM pending WHERE workspace_id = ?1 AND state = 'requested'",
@@ -615,7 +637,7 @@ impl Store {
                 program
             ],
         )?;
-        let id = PendingId(tx.last_insert_rowid());
+        let id = PendingId::from_stored(tx.last_insert_rowid());
         let row = load_pending(tx, id)?;
         append(
             tx,
@@ -626,7 +648,7 @@ impl Store {
         )?;
         fx.push(Event::PendingOpened {
             request: PendingSummary {
-                id: id.0,
+                id: id.get(),
                 workspace: row.workspace.clone(),
                 host: row.host.to_string(),
                 registrable_domain: registrable_domain(&row.host),
@@ -784,7 +806,7 @@ impl Store {
                 "SELECT o.user_id FROM pending p
                    JOIN workspace_owners o ON o.workspace_id = p.workspace_id
                   WHERE p.id = ?1",
-                [id.0],
+                [id.get()],
                 |r| r.get(0),
             )
             .optional()?;

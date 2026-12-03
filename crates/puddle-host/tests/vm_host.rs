@@ -1842,7 +1842,7 @@ async fn record_where(
         &format!("a matching connection record for {host}"),
         Duration::from_secs(30),
         || async {
-            let seen = connections(api, workspace, host).await;
+            let seen = vm_support::connections(api, workspace, host).await;
             seen.iter()
                 .find(|r| wanted(r))
                 .cloned()
@@ -1850,23 +1850,6 @@ async fn record_where(
         },
     )
     .await
-}
-
-/// The connection records of `workspace` to `host`, newest first.
-async fn connections(api: &Api, workspace: &str, host: &str) -> Vec<serde_json::Value> {
-    let page = api
-        .get(&format!(
-            "/api/audit?workspace={workspace}&type=connection&host_contains={host}&limit=50"
-        ))
-        .await
-        .json();
-    page.get("entries")
-        .and_then(serde_json::Value::as_array)
-        .unwrap()
-        .iter()
-        .filter_map(|e| e.get("record").cloned())
-        .filter(|r| r.get("host").is_some_and(|h| h == host))
-        .collect()
 }
 
 /// A workspace's secrets: the guest holds a stand-in under the secret's name and never the real
@@ -3216,7 +3199,31 @@ echo "RADAR cargo_crates=$(ls ~/.cargo/registry/cache/*/ 2>/dev/null | wc -l)"
 rm -rf /root/.cargo/registry
 
 mkdir -p /tmp/go && cd /tmp/go
-step go_mod_download 'cd /tmp/go && go mod init radar && go get k8s.io/client-go@v0.31.2 github.com/aws/aws-sdk-go-v2/service/s3@v1.66.3 github.com/prometheus/client_golang@v1.20.5 google.golang.org/grpc@v1.67.1 github.com/gin-gonic/gin@v1.10.0 && go mod download'
+# go verifies every module against sum.golang.org over one HTTP/2 connection, and Google's side
+# sometimes resets a single stream (2026-12-03: "stream ID 69; INTERNAL_ERROR; received from
+# peer", on a spliced connection, so Puddle held no bytes). That one outside reset is the only
+# failure the step retries, and once: the attempt count and the first attempt's error are printed,
+# and the step's own log holds the last attempt only, so the usual checks still read it.
+cat > /tmp/go-radar.sh <<'GOSH'
+cd /tmp/go && go mod init radar || exit 1
+attempt=1
+while :; do
+  echo "$attempt" > /tmp/go-attempts
+  go get k8s.io/client-go@v0.31.2 github.com/aws/aws-sdk-go-v2/service/s3@v1.66.3 github.com/prometheus/client_golang@v1.20.5 google.golang.org/grpc@v1.67.1 github.com/gin-gonic/gin@v1.10.0 \
+    > /tmp/go-attempt.log 2>&1 && go mod download >> /tmp/go-attempt.log 2>&1
+  rc=$?
+  if [ "$rc" != 0 ] && [ "$attempt" = 1 ] && grep -q 'sum.golang.org.*stream error' /tmp/go-attempt.log; then
+    grep 'stream error' /tmp/go-attempt.log | head -3 | sed 's/^/RADAR go_attempt1_error: /' > /tmp/go-attempt1-error
+    attempt=2
+    continue
+  fi
+  cat /tmp/go-attempt.log
+  exit "$rc"
+done
+GOSH
+step go_mod_download 'bash /tmp/go-radar.sh'
+echo "RADAR go_attempts=$(cat /tmp/go-attempts)"
+cat /tmp/go-attempt1-error 2>/dev/null
 echo "RADAR go_modules=$(find $(go env GOMODCACHE)/cache/download -name '*.zip' 2>/dev/null | wc -l)"
 chmod -R u+w "$(go env GOMODCACHE)" 2>/dev/null; rm -rf "$(go env GOMODCACHE)" /root/.cache/go-build
 
@@ -3505,6 +3512,16 @@ async fn radar(tag: &str, mode: RadarMode) {
             "the stub saw next to no queries, so the run says nothing about it: {stub:?}"
         );
     }
+    // One reset of the go checksum lookup by Google is tolerated, once, and shown here.
+    let go_attempts: Option<u32> = out
+        .lines()
+        .find_map(|l| l.strip_prefix("RADAR go_attempts="))
+        .and_then(|n| n.trim().parse().ok());
+    eprintln!("go attempts: {go_attempts:?}");
+    assert!(
+        matches!(go_attempts, Some(1 | 2)),
+        "go step attempts {go_attempts:?}, want a go_attempts line of 1 or 2:\n{out}"
+    );
     let steps = out.lines().filter(|l| l.starts_with("RADAR step=")).count();
     assert_eq!(steps, 8, "the radar script stopped early:\n{out}");
     let failing: Vec<&str> = out
@@ -3613,13 +3630,7 @@ async fn vm_host_a_second_process_on_the_same_data_folder_is_refused_and_the_vm_
     let before = guest(&runtime, &sandbox, probe).await;
 
     let started = std::time::Instant::now();
-    let second = std::process::Command::new(std::env::current_exe().expect("this test binary"))
-        .args([
-            "--exact",
-            "vm_host_second_process_probe",
-            "--nocapture",
-            "--test-threads=1",
-        ])
+    let second = puddle_test_kit::rerun("vm_host_second_process_probe")
         .env(SECOND_PROCESS_FOLDER_VAR, &root)
         .output()
         .expect("start the second process");
@@ -3629,7 +3640,7 @@ async fn vm_host_a_second_process_on_the_same_data_folder_is_refused_and_the_vm_
         "second process took {:?}\n{stdout}{stderr}",
         started.elapsed()
     );
-    assert!(second.status.success(), "{stdout}{stderr}");
+    puddle_test_kit::assert_one_test_passed(&second);
     // libtest prints "test <name> ... " before the test's own output, so the refusal starts
     // mid-line, not at a line start.
     let refusal = stdout
@@ -3883,6 +3894,9 @@ const EDITOR_SERVER_PROCS: &str = "for p in /proc/[0-9]*; do \
        /puddle/code-server/*--bind-addr*)";
 
 /// Walking `/proc` while processes come and go prints nothing and matches nothing.
+/// The editor-server items below are `cfg(not(windows))` only because no Windows run has tried them:
+/// the guest is Linux either way and the Windows VM job already sets `PUDDLE_CODE_SERVER_DIR`. Lifting
+/// the gate needs a Windows VM run, so it stays until one shows what fails.
 #[cfg(not(windows))]
 #[test]
 fn editor_server_scan_is_silent_while_processes_exit() {
@@ -3939,9 +3953,7 @@ async fn server_credentials(runtime: &MsbRuntime, sandbox: &WorkspaceId) -> Stri
 /// keeps its data on the workspace volume, so a rebuilt sandbox finds it again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_runs_the_editor_server_and_its_data_survives_a_rebuilt_sandbox() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4114,9 +4126,7 @@ async fn end_hosts_when_connected(
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_ending_the_extension_hosts_takes_the_debuggees_with_them_and_leaves_terminals() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4209,9 +4219,7 @@ async fn vm_host_ending_the_extension_hosts_takes_the_debuggees_with_them_and_le
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -4357,9 +4365,7 @@ async fn vm_host_the_browser_editors_front_and_this_computers_loopback_are_out_o
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,

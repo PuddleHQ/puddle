@@ -133,7 +133,7 @@ row here before it ships.
 | Editor page (the guest's editor server page in a host web view) | Guest content, loaded and run on the host; its sub-resource requests leave on the host's network | The front adds only `frame-ancestors` and `X-Frame-Options`; the window guards navigation and permissions (`crates/puddle-front/src/proxy.rs`, `crates/puddle-app/src/sandbox_window.rs`). No rule is asked | A compromised editor page can send data to any host with an `img` or `fetch` request, past the proxy and its rules. Planned: a content security policy that limits the page to the workspace's own origin | Planned with the policy; none today |
 | External links from the editor page | Guest to host | The window opens the link in the default browser; no per-link prompt and no rate limit | Any link the page opens leaves the VM's rules; the user's browser then sees it. Accepted in the threat model (the threat model); a limit is planned | None for a limit |
 | Desktop SSH attach | Host to guest (the user's client connects in); guest code runs in the editor server | The user, per workspace; off by default, and the workspace is marked trusted while it is on | Code the guest put in its editor server can run a command on the host through the client (the threat model records this). Accepted | Live desktop check |
-| Automatic port forwards | Guest to host: each port the guest reports is bound on the host's `127.0.0.1` under the same number | The guest's own report decides, up to a cap of 512; no setting, no notice, no floor | A guest can take a port the user's own tools expect, and any local process can use the forward. A floor, a notice and a switch are planned | None today |
+| Automatic port forwards | Guest to host: each port that begins to listen after the workspace has booted is bound on the host's `127.0.0.1` under the same number | The workspace's `ports.auto_forward` setting (default on; off gives a notice with a Forward button instead). Puddle never opens a guest port below 1024, at most 32 automatic forwards are open per workspace (the rest get the notice), each automatic forward raises a notice, and with remote serving on nothing opens on its own (the server's loopback is shared) | While the setting is on, a guest can take a port from 1024 up that the user's own tools expect, and any local process can use the forward. A guest can open nothing below 1024, nothing on a non-loopback address and nothing for a port it did not report listening. With the setting off or remote serving on, a guest opens no port on the host | `a_port_below_the_floor_is_listed_and_neither_forwarded_nor_announced`, `automatic_forwards_stop_at_the_cap_and_the_rest_get_a_notice_without_a_forward`, `a_workspace_forwards_on_its_own_unless_its_setting_or_remote_serving_says_otherwise` |
 | Front port names (`<port>.<id>.localhost`) | Host loopback to any guest port | Nobody checks a forward or a listening report; the route carries no credential | Any local process, and any page that knows the workspace id, reaches every port the guest has open | None today |
 | Image pulls | Host to registry, for the image the user chose | The user's workspace settings; the host pulls over the company-proxy route, not the guest | The guest asks for nothing here; the residual is the registry's content, which runs in the guest | A guest reaching the pull proxy is refused (section 10.2, containment) |
 | Clipboard | Page to host (read), host to page (write) | The window's permission handler; the default today allows a read, while the threat model says it asks (the threat model) | A compromised editor page can read what the user copied. Fix: ask by default, or record it as accepted | None today |
@@ -332,7 +332,7 @@ Settings, "App errors", lists them.
 (version, platform, reason, and the line "nothing was sent anywhere"), prints to stderr, exits 1, and
 on a Windows release build also shows a message box (`crates/puddle-app/src/main.rs`,
 `crates/puddle-app/src/crash.rs`). The command line maps errors to a message and an exit code at the
-top (`crates/puddle/src/main.rs`; usage errors exit 2, `doctor` exits 1 when a check fails).
+top (`crates/puddle/src/main.rs`; usage errors exit 2, `doctor` exits 1 when a check fails and 3 when it could not run).
 Section 6.9 walks through these paths.
 
 _Owned by:_ `puddle-services` (`error.rs`), `puddle-types` (`error.rs`, `problems.rs`), `puddle-api`
@@ -471,9 +471,10 @@ tests, so there is one contract to test ([ADR 0002](../adr/0002-wire-format-and-
 [ADR 0004](../adr/0004-api-contract.md)).
 
 **Wire rules.** JSON over HTTP, no gRPC. Fields are snake_case; unit enums are snake-case strings;
-the event stream is one internally tagged enum (`type`); `#[serde(untagged)]` is banned (it makes
+the event stream is one internally tagged enum (`type`) and other tagged enums use `type`, `kind`,
+`state` or `in`; `#[serde(untagged)]` is banned (it makes
 errors unreadable and the schema ambiguous) and `#[serde(flatten)]` is not used. Timestamps are epoch
-milliseconds in `ts`; opaque ids are strings, row ids may be integers; `null` is always serialised,
+milliseconds in `ts` on events and in `*_ms` fields elsewhere (`created_at_ms`, `at_ms`); opaque ids are strings, row ids may be integers; `null` is always serialised,
 never skipped, so a client sees every field. Every body is a named struct and requests use
 `deny_unknown_fields`, so a typo in a client is an error, not an ignored field. Event-stream changes
 are additive. Wire types live in one module, `crates/puddle-services/src/wire.rs` and `wire/`; the

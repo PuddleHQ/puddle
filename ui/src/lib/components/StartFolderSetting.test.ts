@@ -206,4 +206,67 @@ describe("the start folder setting", () => {
       expect(screen.queryByText("The folder does not exist.")).toBeNull(),
     );
   });
+
+  /** Holds the next start-folder save until `release()` is called. */
+  function holdSave() {
+    const real = api.PUT;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    api.PUT = (async (...args: Parameters<typeof real>) => {
+      await gate;
+      return real(...args);
+    }) as typeof real;
+    return () => {
+      release();
+      api.PUT = real;
+    };
+  }
+
+  it("keeps a save's 'exists' answer when a stale problem is still listed", async () => {
+    api.problems = [
+      {
+        key: "start-folder:w-dev",
+        title: "Start folder missing",
+        detail: "old",
+        workspace: "dev",
+      },
+    ];
+    const ws = workspace("dev", { status: "running", start_folder: "old" });
+    api.list = [ws];
+    workspaces.list = [ws];
+    const view = render(StartFolderSetting, { workspace: ws });
+    expect(
+      await screen.findByText("The folder does not exist."),
+    ).toBeInTheDocument();
+    await type("api/web");
+    await save();
+    await screen.findByText("Start folder saved.");
+    await view.rerender({ workspace: { ...ws, start_folder: "api/web" } });
+    await waitFor(() =>
+      expect(
+        screen.getByText("The folder exists in the workspace."),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("The folder does not exist.")).toBeNull();
+    // The host's next word wins again.
+    h.source.emit({ type: "problems_changed" });
+    expect(
+      await screen.findByText("The folder does not exist."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps text typed while a save is out", async () => {
+    const ws = workspace("dev", { status: "running", start_folder: "a" });
+    api.list = [ws];
+    workspaces.list = [ws];
+    const view = render(StartFolderSetting, { workspace: ws });
+    await type("b");
+    const release = holdSave();
+    await save();
+    await type("bc");
+    release();
+    await screen.findByText("Start folder saved.");
+    await view.rerender({ workspace: { ...ws, start_folder: "b" } });
+    expect(field()).toHaveValue("bc");
+  });
 });

@@ -234,7 +234,10 @@ async fn node_fetch_of_plain_http_is_pending_then_allowed_and_audited_with_metho
     let (ok, out) = node_fetch(agent, url).await;
     assert!(ok, "fetch failed once allowed: {out}");
     assert_eq!(out, "200 hello");
-    let head = heads.recv().await.unwrap();
+    let head = tokio::time::timeout(Duration::from_secs(30), heads.recv())
+        .await
+        .expect("the server saw no request head within 30 s")
+        .unwrap();
     assert!(
         head.starts_with(&format!("GET /some/path?q={CANARY} HTTP/1.1\r\n")),
         "{head}"

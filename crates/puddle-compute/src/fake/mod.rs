@@ -12,8 +12,8 @@
 //! - Root disk and owned disks survive stop/start and die with `remove`; named volumes survive
 //!   `remove` and reattach with a plain `named()` mount.
 //! - A second attach of a volume held by a sandbox that is not down (starting, running, draining
-//!   or paused) is refused naming the holder, and
-//!   leaves the refused sandbox behind as a `Stopped` record.
+//!   or paused) is refused naming the holder, and leaves no record behind.
+//! - A sandbox that mounts a checkout is never started again: `start` is refused (`InvalidSpec`).
 //! - A create that fails leaves no stale directory ([`FakeRuntime::add_stale_dir`] plants one, as
 //!   a crash would).
 //! - The guest has no network, and only the sandbox's routed vsock ports on the host accept (the
@@ -291,6 +291,8 @@ struct State {
     pull_script: Vec<PullProgress>,
     /// [`FakeRuntime::wait_in_every_call`]: each call waits once before it answers.
     waits: bool,
+    /// [`FakeRuntime::hold_next_call`]: the next call of this operation waits for the test.
+    call_hold: Option<(Op, HeldCall)>,
 }
 
 impl State {
@@ -458,7 +460,7 @@ impl Runtime for FakeRuntime {
     type Sandbox = FakeSandbox;
 
     async fn probe(&self) -> Result<Capabilities, ComputeError> {
-        self.turn().await;
+        self.turn(Op::Probe).await;
         self.lock().enter(Op::Probe, None, None)?;
         let c = &self.inner.config;
         Ok(Capabilities {
@@ -467,7 +469,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn pull_image(&self, image: &ImageRef) -> Result<ImageConfig, ComputeError> {
-        self.turn().await;
+        self.turn(Op::PullImage).await;
         let mut state = self.lock();
         state.enter(Op::PullImage, Some(image.as_str()), None)?;
         state
@@ -493,7 +495,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn create(&self, spec: SandboxSpec) -> Result<FakeSandbox, ComputeError> {
-        self.turn().await;
+        self.turn(Op::Create).await;
         let mut state = self.lock();
         let name = spec.name.clone();
         state.enter(Op::Create, Some(name.as_str()), None)?;
@@ -539,22 +541,8 @@ impl Runtime for FakeRuntime {
                 return Err(e);
             }
         }
-        if let Err(e) = state.check_holders(&spec) {
-            // msb records the sandbox before the VMM refuses the disk.
-            state.sandboxes.insert(
-                name.to_string(),
-                SandboxRecord {
-                    spec,
-                    status: WorkspaceStatus::Stopped,
-                    boot: 0,
-                    files: Files::new(),
-                    root_disk: None,
-                    pending_root: None,
-                    booted_env: GuestEnv::new(),
-                },
-            );
-            return Err(e);
-        }
+        // msb refuses the attach before it records the sandbox: nothing is left behind.
+        state.check_holders(&spec)?;
         for m in &spec.volumes {
             if let Some(size) = m.ensure_size {
                 state
@@ -583,7 +571,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn start(&self, name: &SandboxName) -> Result<FakeSandbox, ComputeError> {
-        self.turn().await;
+        self.turn(Op::Start).await;
         let mut state = self.lock();
         state.enter(Op::Start, Some(name.as_str()), None)?;
         let record = state
@@ -597,6 +585,19 @@ impl Runtime for FakeRuntime {
                 sandbox: name.to_string(),
                 op: "start",
                 status: record.status,
+            });
+        }
+        if let Some(m) = record
+            .spec
+            .file_mounts
+            .iter()
+            .find(|m| m.kind == MountKind::Checkout)
+        {
+            return Err(ComputeError::InvalidSpec {
+                reason: format!(
+                    "sandbox `{name}` mounts the checkout {}; a sandbox that mounts a checkout is only for its create and is never started again; remove it",
+                    m.host.display()
+                ),
             });
         }
         if let Some(m) = record
@@ -618,7 +619,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn get(&self, name: &SandboxName) -> Result<FakeSandbox, ComputeError> {
-        self.turn().await;
+        self.turn(Op::Get).await;
         let mut state = self.lock();
         state.enter(Op::Get, Some(name.as_str()), None)?;
         match state.sandboxes.get(name.as_str()) {
@@ -635,7 +636,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn set_memory(&self, name: &SandboxName, memory: MemoryMib) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::SetMemory).await;
         let mut state = self.lock();
         state.enter(Op::SetMemory, Some(name.as_str()), None)?;
         let record =
@@ -650,7 +651,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn set_cpus(&self, name: &SandboxName, cpus: CpuCount) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::SetCpus).await;
         let mut state = self.lock();
         state.enter(Op::SetCpus, Some(name.as_str()), None)?;
         let record =
@@ -665,7 +666,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn set_env(&self, name: &SandboxName, env: &GuestEnv) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::SetEnv).await;
         let mut state = self.lock();
         state.enter(Op::SetEnv, Some(name.as_str()), None)?;
         let record =
@@ -684,7 +685,7 @@ impl Runtime for FakeRuntime {
         name: &SandboxName,
         size: DiskSize,
     ) -> Result<RootDiskGrowth, ComputeError> {
-        self.turn().await;
+        self.turn(Op::GrowRootDisk).await;
         let mut state = self.lock();
         state.enter(Op::GrowRootDisk, Some(name.as_str()), None)?;
         let live_capable = !state.no_live_root_grow;
@@ -725,7 +726,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn list(&self) -> Result<Vec<SandboxInfo>, ComputeError> {
-        self.turn().await;
+        self.turn(Op::List).await;
         let mut state = self.lock();
         state.enter(Op::List, None, None)?;
         let mut out: Vec<SandboxInfo> = state
@@ -753,7 +754,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn remove(&self, name: &SandboxName) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::Remove).await;
         let mut state = self.lock();
         state.enter(Op::Remove, Some(name.as_str()), None)?;
         match state.sandboxes.get(name.as_str()) {
@@ -773,7 +774,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn kill(&self, name: &SandboxName) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::Kill).await;
         let mut state = self.lock();
         state.enter(Op::Kill, Some(name.as_str()), None)?;
         match state.sandboxes.get_mut(name.as_str()) {
@@ -790,14 +791,14 @@ impl Runtime for FakeRuntime {
     }
 
     async fn stale_dirs(&self) -> Result<Vec<String>, ComputeError> {
-        self.turn().await;
+        self.turn(Op::StaleDirs).await;
         let mut state = self.lock();
         state.enter(Op::StaleDirs, None, None)?;
         Ok(state.stale_dirs.iter().cloned().collect())
     }
 
     async fn remove_stale_dir(&self, name: &SandboxName) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::RemoveStaleDir).await;
         let mut state = self.lock();
         state.enter(Op::RemoveStaleDir, Some(name.as_str()), None)?;
         if state.stale_dirs.remove(name.as_str()) {
@@ -810,7 +811,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn create_volume(&self, spec: VolumeSpec) -> Result<VolumeInfo, ComputeError> {
-        self.turn().await;
+        self.turn(Op::CreateVolume).await;
         let mut state = self.lock();
         state.enter(Op::CreateVolume, Some(spec.name.as_str()), None)?;
         if spec.size.as_mib() == 0 {
@@ -834,7 +835,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn volume(&self, name: &VolumeName) -> Result<Option<VolumeInfo>, ComputeError> {
-        self.turn().await;
+        self.turn(Op::Volume).await;
         let mut state = self.lock();
         state.enter(Op::Volume, Some(name.as_str()), None)?;
         Ok(state
@@ -844,7 +845,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn list_volumes(&self) -> Result<Vec<VolumeInfo>, ComputeError> {
-        self.turn().await;
+        self.turn(Op::ListVolumes).await;
         let mut state = self.lock();
         state.enter(Op::ListVolumes, None, None)?;
         Ok(state
@@ -855,7 +856,7 @@ impl Runtime for FakeRuntime {
     }
 
     async fn remove_volume(&self, name: &VolumeName) -> Result<(), ComputeError> {
-        self.turn().await;
+        self.turn(Op::RemoveVolume).await;
         let mut state = self.lock();
         state.enter(Op::RemoveVolume, Some(name.as_str()), None)?;
         if !state.volumes.contains_key(name.as_str()) {
@@ -871,6 +872,57 @@ impl Runtime for FakeRuntime {
         }
         state.volumes.remove(name.as_str());
         Ok(())
+    }
+}
+
+/// How long a held call waits for the test's word before it goes on.
+pub const HOLD_CAP: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The runtime's side of [`FakeRuntime::hold_next_call`]: it says when it is reached and waits
+/// for the test's word.
+struct HeldCall {
+    reached: tokio::sync::oneshot::Sender<()>,
+    /// A word on it says the host died at the call.
+    died: tokio::sync::oneshot::Receiver<()>,
+}
+
+/// The test's side of [`FakeRuntime::hold_next_call`].
+#[derive(Debug)]
+pub struct CallHold {
+    reached: tokio::sync::oneshot::Receiver<()>,
+    died: tokio::sync::oneshot::Sender<()>,
+}
+
+impl CallHold {
+    /// Waits until the held call has been made (at most [`HOLD_CAP`]).
+    ///
+    /// # Panics
+    ///
+    /// When no call of the held operation arrives in time.
+    pub async fn wait_reached(&mut self) {
+        let reached = tokio::time::timeout(HOLD_CAP, &mut self.reached).await;
+        assert!(
+            matches!(reached, Ok(Ok(()))),
+            "the held runtime call never ran"
+        );
+    }
+
+    /// Whether the held call has been made by now, without waiting for it.
+    pub fn is_reached(&mut self) -> bool {
+        matches!(self.reached.try_recv(), Ok(()))
+    }
+
+    /// Whether the code that made the held call is gone: its task was aborted or dropped while
+    /// the call waited, or the call went on after [`HOLD_CAP`].
+    #[must_use]
+    pub fn caller_is_gone(&self) -> bool {
+        self.died.is_closed()
+    }
+
+    /// Ends the host's work at the held call the way a killed process ends: the call and the
+    /// code waiting for it never go on.
+    pub fn kill(self) {
+        let _ignored = self.died.send(());
     }
 }
 

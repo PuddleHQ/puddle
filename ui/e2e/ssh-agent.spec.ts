@@ -4,7 +4,12 @@
 // fixture backend. The fixture's `ssh_agent_ask` step opens the question as the host's gate does.
 import type { Backend } from "./fixture";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations } from "./support";
+import {
+  contentShown,
+  expectNoAxeViolations,
+  staysEmpty,
+  watchWrites,
+} from "./support";
 
 const KEY = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -118,7 +123,9 @@ test.describe("the first-use question", () => {
       .click();
     await expect(agentSection(page)).toHaveCount(0);
     await wait(backend, "web-shop", "once.example.com");
+    await wait(backend, "web-shop", "no.example.com");
     await expect(askFor(page, "once.example.com")).toBeVisible();
+    await expect(askFor(page, "no.example.com")).toBeVisible();
   });
 
   test("Allow for this run is one answer among the four", async ({
@@ -169,11 +176,13 @@ test.describe("the switch on the workspace's tab", () => {
     await page
       .getByLabel("Only these keys (optional)")
       .fill("ssh-ed25519 AAAA");
+    const writes = watchWrites(page, /\/ssh-agent(\/|$)/);
     await page.getByRole("button", { name: "Turn on" }).click();
     await expect(page.getByRole("alert")).toContainText(
       "is not a SHA-256 key fingerprint",
     );
     await expect(page.getByText("Off for every host.")).toBeVisible();
+    await staysEmpty(page, async () => writes());
   });
 
   test("turning a host off takes its waiting question off the inbox", async ({
@@ -199,6 +208,7 @@ test.describe("the switch on the workspace's tab", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Inbox" }),
     ).toBeVisible();
+    await contentShown(page, "/inbox");
     await expect(agentSection(page)).toHaveCount(0);
   });
 });

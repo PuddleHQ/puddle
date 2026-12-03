@@ -317,7 +317,7 @@ impl From<StoreError> for ApiError {
             | StoreError::OwnerKept => {
                 Self::new(StatusCode::CONFLICT, ErrorCode::Conflict, err.to_string())
             }
-            StoreError::UserName(_)
+            StoreError::NameRefused(_)
             | StoreError::DeviceName(_)
             | StoreError::SignInMethod(_)
             | StoreError::Pattern(_)

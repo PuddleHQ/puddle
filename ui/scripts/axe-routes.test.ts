@@ -2,31 +2,16 @@
 // Every page under `src/routes` is scanned by axe in some e2e spec (arc42 8.10). A spec "scans" a
 // route when it calls `expectNoAxeViolations` or `axeStops` and names the route's path; that is the
 // most a static check can know, so it catches a route nobody scans, not a scan that skips a state.
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { type Gate, routesFor } from "../e2e/routes.ts";
+import { files, routesOf } from "./page-routes.ts";
 
 const ui = resolve(import.meta.dirname, "..");
 
 /** Routes with no scan yet. A route leaves this list when a spec scans it, and the test says so. */
 const NOT_SCANNED_YET: string[] = [];
-
-function files(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)],
-  );
-}
-
-/** `src/routes/settings/(pages)/git/+page.svelte` is the route `/settings/git`. */
-export function routesOf(paths: string[]): string[] {
-  return paths
-    .map((p) => relative(join(ui, "src/routes"), p).replaceAll("\\", "/"))
-    .filter((p) => p === "+page.svelte" || p.endsWith("/+page.svelte"))
-    .map((p) => "/" + p.replace(/\+page\.svelte$/, "").replace(/\/$/, ""))
-    .map((p) => p.replace(/\/\([^/)]*\)/g, ""))
-    .map((p) => (p === "/" ? p : p.replace(/\/$/, "")))
-    .sort();
-}
 
 /** Whether a spec's text names the route: its path, with any `[id]` standing for one segment. */
 export function names(route: string, spec: string): boolean {
@@ -42,10 +27,19 @@ export function names(route: string, spec: string): boolean {
   return section !== undefined && spec.includes(`"${section}"`);
 }
 
+/** A spec that walks `routesFor("gate")` names every address of that gate, though not in its text. */
+export function withWalked(spec: string): string {
+  const gates = [...spec.matchAll(/routesFor\("(\w+)"\)/g)].map(
+    (m) => m[1] as Gate,
+  );
+  return [spec, ...gates.flatMap((g) => routesFor(g))].join("\n");
+}
+
 const scans = files(join(ui, "e2e"))
   .filter((f) => f.endsWith(".spec.ts"))
   .map((f) => readFileSync(f, "utf8"))
-  .filter((s) => /expectNoAxeViolations|axeStops/.test(s));
+  .filter((s) => /expectNoAxeViolations|axeStops/.test(s))
+  .map(withWalked);
 const routes = routesOf(files(join(ui, "src/routes")));
 
 describe("the axe scan of every route", () => {
@@ -63,6 +57,13 @@ describe("the axe scan of every route", () => {
 
   it("lists only routes that exist", () => {
     for (const r of NOT_SCANNED_YET) expect(routes).toContain(r);
+  });
+
+  it("counts the addresses a spec walks through the shared list", () => {
+    expect(withWalked('routesFor("wrapping")')).toContain(
+      "/workspaces/web-shop/settings/ssh-agent",
+    );
+    expect(withWalked("no walk")).toBe("no walk");
   });
 
   it("reads a route's name in a spec", () => {

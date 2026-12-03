@@ -254,14 +254,16 @@ fn spawn_process(bin: &std::ffi::OsStr, dir: &Path, port: u16) -> Child {
     let log = fs::File::create(dir.join("squid.stderr")).unwrap();
     let name = instance_name(port);
     remove_shared_memory(&name);
-    Command::new(bin)
-        .arg("-f")
-        .arg(dir.join("squid.conf"))
-        .args(["-N", "-Y", "-C", "-n", &name])
-        .stdout(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap()
+    super::track(
+        Command::new(bin)
+            .arg("-f")
+            .arg(dir.join("squid.conf"))
+            .args(["-N", "-Y", "-C", "-n", &name])
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// The path of the request that [`squid_answers`] sends; Squid does not log it.
@@ -495,6 +497,10 @@ impl Squid {
             "resume works with PUDDLE_SQUID_BIN, not with PUDDLE_SQUID_DOCKER"
         );
         let bin = self.bin.clone().unwrap();
+        // A Squid that was not paused still holds the port; stop it first.
+        if let Stop::Process(child) = &mut self.stop {
+            stop(child);
+        }
         self.stop = Stop::Process(spawn_process(&bin, self.dir.path(), self.port));
         self.wait()
             .unwrap_or_else(|why| panic!("Squid did not come back on port {}: {why}", self.port));

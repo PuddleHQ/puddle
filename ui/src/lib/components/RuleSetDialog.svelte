@@ -60,6 +60,7 @@
 
 <FormDialog
   bind:open
+  {busy}
   title={mode === "create" ? "New rule set" : "Edit rule set"}
   description={mode === "create"
     ? "A set starts empty and on for every workspace. Add entries to it here, or approve requests into it from the Inbox."
@@ -93,7 +94,12 @@
     </div>
     <FillPicker bind:value={fill} {name} />
     <div class="actions">
-      <button type="button" class="btn" onclick={() => (open = false)}>
+      <button
+        type="button"
+        class="btn"
+        disabled={busy}
+        onclick={() => (open = false)}
+      >
         Cancel
       </button>
       <button type="submit" class="btn primary" disabled={busy}>

@@ -184,12 +184,9 @@ fn is_scp_like(url: &str) -> bool {
     if url.contains("://") {
         return false;
     }
-    match (url.find(':'), url.find('/')) {
-        // A colon at index 1 is a drive letter, not a host.
-        (Some(colon), Some(slash)) => colon > 1 && colon < slash,
-        (Some(colon), None) => colon > 1,
-        _ => false,
-    }
+    // A colon at index 1 is a drive letter, not a host.
+    url.find(':')
+        .is_some_and(|colon| colon > 1 && !url[..colon].contains('/'))
 }
 
 /// What the address of a remote makes of it: the address to show and why not, if not.

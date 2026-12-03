@@ -312,3 +312,23 @@ describe("cleanPath", () => {
     expect(folderOf('"C:\\Users\\you\\shop"')).toBe("shop");
   });
 });
+
+describe("repository clashes and start folders", () => {
+  it("flags two addresses the host reads as one repository", () => {
+    const found = clashes([
+      row(1, "https://dev.azure.com/o/p/_git/%6Dy"),
+      row(2, "https://dev.azure.com/o/p/_git/my"),
+    ]);
+    expect(found.get(2)?.url).toBeDefined();
+  });
+
+  it("keeps apart names that differ by a non-ASCII case fold", () => {
+    expect(sameRepositoryKey("https://github.com/acme/\u212Aeep")).not.toBe(
+      sameRepositoryKey("https://github.com/acme/keep"),
+    );
+  });
+
+  it("refuses a C1 control character in a start folder", () => {
+    expect(startFolderProblem("a\u0085b")).not.toBeNull();
+  });
+});

@@ -29,6 +29,8 @@ test.describe("a workspace with a full list of waiting requests", () => {
     // quarter speed on two shared cores; 3 of 3 runs hit the old 30 s there), so the test's time grows
     // by the slowdown that run declares.
     test.setTimeout(90_000 * slowdown());
+    // A workspace that is not listed reads "(deleted)", so list the one that floods.
+    await backend.control.reset("inbox-workspaces");
     // One more than the limit: the last host asks while the list is full.
     await backend.control.step({
       do: "bulk",
@@ -82,7 +84,6 @@ test.describe("a workspace with a full list of waiting requests", () => {
       workspace: "flood",
       host: `n${LIMIT}.${DOMAIN}`,
     });
-    // The new request waits behind the "new requests" line until it is clicked.
     await showArrived(page, rows(page).filter({ hasText: `n${LIMIT}.` }));
     await expect(rows(page)).toHaveCount(LIMIT);
     await expect(rows(page).filter({ hasText: `n${LIMIT}.` })).toHaveCount(1);

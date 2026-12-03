@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Codemod for the e2e specs: `expect(await read)` becomes `await expect.poll(() => read)`.
+// Codemod for the e2e specs: `expect(await read)` becomes `await expect.poll(() => read)`, and
+// `expect((await read).field)` (an await anywhere in the argument) becomes `await expect.poll(async () => (await read).field)`.
 //
 // `expect(await read)` takes one reading of the page before it has settled, so a spec that passes on an
 // idle machine fails on a loaded one. `expect.poll` reads again until the matcher holds (or the expect
@@ -33,11 +34,18 @@ interface Edit {
   text: string;
 }
 
-// The `expect(await read[, message])` calls in a file, outermost first, each with the statement it sits in.
+// Whether `node` holds an `await` of its own, not one inside a function declared in it.
+function awaitsInline(node: ts.Node): boolean {
+  if (ts.isAwaitExpression(node)) return true;
+  if (ts.isFunctionLike(node)) return false;
+  return ts.forEachChild(node, awaitsInline) === true;
+}
+
+// The `expect(<arg with an await>[, message])` calls in a file, outermost first, each with the statement it sits in.
 function sites(file: ts.SourceFile) {
   const found: {
     call: ts.CallExpression;
-    awaited: ts.AwaitExpression;
+    awaited: ts.Expression;
     statement: ts.ExpressionStatement;
   }[] = [];
   const visit = (node: ts.Node) => {
@@ -46,7 +54,7 @@ function sites(file: ts.SourceFile) {
       ts.isIdentifier(node.expression) &&
       node.expression.text === "expect" &&
       node.arguments[0] !== undefined &&
-      ts.isAwaitExpression(node.arguments[0])
+      awaitsInline(node.arguments[0])
     ) {
       // The call must start its statement (`expect(await read).toBe(x);`): the `await` goes in front of it.
       let head: ts.Node = node;
@@ -105,9 +113,10 @@ export function rewrite(
       kept += 1;
       continue;
     }
-    const read = awaited.expression;
-    const readText = read.getText(file);
-    const async = /\bawait\b/.test(readText) ? "async " : "";
+    // `expect(await read)` polls `read`; `expect((await read).x)` polls the whole argument inside an async function.
+    const bare = ts.isAwaitExpression(awaited);
+    const readText = (bare ? awaited.expression : awaited).getText(file);
+    const async = !bare || /\bawait\b/.test(readText) ? "async " : "";
     const message = call.arguments[1];
     const options = message ? `, { message: ${message.getText(file)} }` : "";
     edits.push({

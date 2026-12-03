@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The store as one user sees it.
 
-use puddle_types::{Decision, Host, WorkspaceId};
+use puddle_types::{Decision, Host, RequestRuleId, WorkspaceId};
 
 use super::ssh_agent_asks::{SshAgentAnswer, SshAgentAsk};
 
@@ -134,7 +134,7 @@ impl UserStore<'_> {
     /// [`StoreError::SystemActor`] or a database error.
     pub fn set_request_rule_enabled(
         &self,
-        id: i64,
+        id: RequestRuleId,
         enabled: bool,
         actor: Actor,
     ) -> Result<RequestRule, StoreError> {
@@ -147,7 +147,11 @@ impl UserStore<'_> {
     /// # Errors
     /// [`StoreError::UnknownRequestRule`] for a rule that is not theirs, [`StoreError::SystemActor`]
     /// or a database error.
-    pub fn delete_request_rule(&self, id: i64, actor: Actor) -> Result<RequestRule, StoreError> {
+    pub fn delete_request_rule(
+        &self,
+        id: RequestRuleId,
+        actor: Actor,
+    ) -> Result<RequestRule, StoreError> {
         self.store.delete_request_rule_by(self.user, id, actor)
     }
 

@@ -34,14 +34,11 @@ async fn host_behind_proxy_with(
     });
     let hops = vec![puddle_upstream::Hop::Proxy(proxy.proxy_addr())];
     os.set_pac(move |_| Ok(hops.clone()));
-    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
-    let mut options = hermetic_options();
-    options.secret_store = Some(rig.secrets.clone());
-    options.dev_cert = Some(rig.dev_cert.clone());
-    options.discovery = Some(Discovery::new(os, puddle_upstream::Config::default()));
-    Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap()
+    rig.start_on(config, |options| {
+        options.secret_store = Some(rig.secrets.clone());
+        options.discovery = Some(Discovery::new(os, puddle_upstream::Config::default()));
+    })
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -141,14 +138,12 @@ async fn listing_the_repositories_of_an_identity_is_in_the_activity_log_as_puddl
     });
     let hops = vec![Hop::Proxy(proxy.proxy_addr())];
     os.set_pac(move |_| Ok(hops.clone()));
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let mut options = hermetic_options();
-    options.secret_store = Some(rig.secrets.clone());
-    options.dev_cert = Some(rig.dev_cert.clone());
-    options.discovery = Some(Discovery::new(os, puddle_upstream::Config::default()));
-    let host = Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap();
+    let host = rig
+        .start_on(rig.config(), |options| {
+            options.secret_store = Some(rig.secrets.clone());
+            options.discovery = Some(Discovery::new(os, puddle_upstream::Config::default()));
+        })
+        .await;
     let api = api(&host);
     add_github_identity(&api, "ghp_CANARY_listing_token").await;
 

@@ -87,6 +87,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         };
         // The guests mount the code-server folder, which the host copies in the background.
         if let Err(e) = inner.kit.code_server_ready().await {
+            inner.injection.end(name).await;
             route.shutdown().await;
             return Err(self.abort_attachment(attachment, e.into()).await);
         }
@@ -131,7 +132,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 if !e.left_running() {
                     inner.lifecycle.release(&name.sandbox_name());
                 }
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 let reason = self.abort_attachment(attachment, e.into()).await;
                 route.shutdown().await;
                 Err(reason)
@@ -219,7 +220,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         ) {
             Ok((plan, env)) => Ok((plan, env, state)),
             Err(reason) => {
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 Err(reason.into())
             }
         }
@@ -230,7 +231,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// authors of the new identities. A workspace that does not run reads the settings at its
     /// next start.
     pub(crate) async fn git_changed(&self, name: &WorkspaceId) {
-        if self.decrypt_changed(name).is_some() {
+        if self.decrypt_changed(name).await.is_some() {
             self.rewrite_authors(name).await;
         }
     }
@@ -238,9 +239,12 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// Recomputes what the running `name` decrypts from the database: the next connection sees
     /// the new set. The settings of a workspace that does not run, or that cannot be read, change
     /// nothing here.
-    pub(crate) fn decrypt_changed(&self, name: &WorkspaceId) -> Option<puddle_store::WorkspaceGit> {
+    pub(crate) async fn decrypt_changed(
+        &self,
+        name: &WorkspaceId,
+    ) -> Option<puddle_store::WorkspaceGit> {
         let problems = &self.inner.problems;
-        match self.inner.injection.resync(name) {
+        match self.inner.injection.resync(name).await {
             Ok(git) => {
                 GitProblem::DecryptSync.settle(problems, name, None);
                 if let Some(git) = &git {
@@ -369,7 +373,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             }
         };
         // The caller's own read of the settings worked, so this one failing is news: say so.
-        let git = match inner.injection.git(name) {
+        let git = match inner.injection.git(name).await {
             Ok(git) => git,
             Err(reason) => {
                 self.raise_author_sync(name, &reason);

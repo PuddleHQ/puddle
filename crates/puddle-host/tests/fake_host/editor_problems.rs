@@ -25,6 +25,11 @@ async fn agent_says(
         .write_all(puddle_agent_proto::control::PREAMBLE)
         .await
         .unwrap();
+    // A control stream ignores everything before its hello, as the real agent's first line.
+    stream
+        .write_all(&puddle_agent_proto::AgentMessage::hello().to_line().unwrap())
+        .await
+        .unwrap();
     for line in lines {
         stream.write_all(&line.to_line().unwrap()).await.unwrap();
     }
@@ -108,9 +113,10 @@ async fn a_refused_editor_download_is_a_problem_on_its_workspace_until_an_instal
     )
     .await;
     let (title, detail) = problem_is(&api, "editor-install:acme", true).await.unwrap();
-    assert_eq!(
-        title,
-        "The browser editor could not be installed in acme: the download does not match the checksum Microsoft published for it"
+    assert_eq!(title, "The browser editor could not be installed in acme");
+    assert!(
+        detail.starts_with("The workspace said: \"the download does not match the checksum Microsoft published for it\". "),
+        "{detail}"
     );
     assert!(
         detail.contains("desktop VS Code are not affected"),
@@ -182,9 +188,10 @@ async fn a_newer_editor_build_that_was_refused_is_a_problem_beside_the_install_o
     )
     .await;
     let (title, detail) = problem_is(&api, "editor-update:acme", true).await.unwrap();
-    assert_eq!(
-        title,
-        "The browser editor in acme could not update: a newer build was refused: the download does not match the checksum Microsoft published for it"
+    assert_eq!(title, "The browser editor in acme could not update");
+    assert!(
+        detail.starts_with("The workspace said: \"a newer build was refused: the download does not match the checksum Microsoft published for it\". "),
+        "{detail}"
     );
     assert!(
         detail.contains("keeps working on the build it has"),
@@ -236,9 +243,10 @@ async fn an_editor_server_that_runs_as_root_for_want_of_its_user_is_a_problem_un
     let (title, detail) = problem_is(&api, "editor-session-user:acme", true)
         .await
         .unwrap();
-    assert_eq!(
-        title,
-        "The browser editor in acme runs as root: its user agent is missing in the guest"
+    assert_eq!(title, "The browser editor in acme runs as root");
+    assert!(
+        detail.starts_with("The workspace said: \"its user agent is missing in the guest\". "),
+        "{detail}"
     );
     assert!(detail.contains("belong to root"), "{detail}");
     assert!(
@@ -294,7 +302,11 @@ async fn capture_rules_the_guest_tore_down_or_that_cannot_install_are_problems_u
         .unwrap();
     assert_eq!(
         title,
-        "Tools in acme that ignore proxy settings are offline: nft: Operation not supported"
+        "Tools in acme that ignore proxy settings are offline"
+    );
+    assert!(
+        detail.starts_with("The workspace said: \"nft: Operation not supported\". "),
+        "{detail}"
     );
     assert!(detail.contains("Puddle keeps trying"), "{detail}");
     let (title, detail) = problem_is(&api, "capture-tamper:acme", true).await.unwrap();

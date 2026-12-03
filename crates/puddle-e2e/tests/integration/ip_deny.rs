@@ -297,7 +297,7 @@ async fn r27_an_ip_deny_wins_over_exact_wildcard_and_approved_name_allows() {
             ),
             (
                 &Value::from("rule"),
-                &Value::from(deny.id.0),
+                &Value::from(deny.id.get()),
                 &Value::from("127.0.0.2")
             ),
             "{record}"
@@ -323,10 +323,18 @@ async fn r27_an_ip_deny_holds_for_the_mapped_decimal_and_short_spellings() {
     assert_denied_by(&rig, "[::ffff:127.0.0.2]", port, &deny).await;
     assert_denied_by(&rig, "[::ffff:7f00:2]", port, &deny).await;
     for spelling in ["2130706434", "127.2", "0x7f000002", "0177.0.0.2"] {
-        let (code, headers, _) = connect_via(rig.agent.local_addr(), &format!("{spelling}:{port}"))
-            .await
-            .unwrap();
-        assert_ne!(code, 200, "{spelling}: {headers:?}");
+        let (code, headers, mut reader) =
+            connect_via(rig.agent.local_addr(), &format!("{spelling}:{port}"))
+                .await
+                .unwrap();
+        let mut body = String::new();
+        reader.read_to_string(&mut body).await.unwrap();
+        // A 502 from a failed connect or a panic page must not pass for the refusal.
+        assert_eq!(code, 400, "{spelling}: {headers:?} {body}");
+        assert!(
+            body.contains("not a canonical IP address"),
+            "{spelling}: {body}"
+        );
     }
     assert_eq!(
         reached.load(Ordering::SeqCst),

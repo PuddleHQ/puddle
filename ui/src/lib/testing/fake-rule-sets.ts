@@ -3,6 +3,7 @@
 // openapi-fetch returns them. Not shipped (tests import it).
 import type { Fill } from "#lib/rules/fill.ts";
 import type { RuleSet, SystemHost } from "#lib/rules/sets.ts";
+import { copy } from "./copy.ts";
 
 export function builtIn(slug: string, over: Partial<RuleSet> = {}): RuleSet {
   return {
@@ -98,7 +99,7 @@ export class FakeRuleSets {
 
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
     this.refuse = null;
     return {

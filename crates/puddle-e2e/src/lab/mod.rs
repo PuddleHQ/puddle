@@ -60,7 +60,7 @@ pub use forgejo::{Forgejo, OWNER as FORGEJO_OWNER, SshLogin};
 pub use git_host::{GitHost, GitHostOptions, NameProxy, Seen, Versions, clean_git, git_available};
 pub use interceptor::{Interceptor, NtlmLeg, NtlmProxy, Root};
 pub use pac::{PacServer, failover_pac};
-pub use pip_index::pip_index;
+pub use pip_index::{pip_index, pip_index_with_data};
 pub use placement_feeds::{
     CARGO_CRATE, GO_MODULE, PlacementHosts, QUERY_PARAMETER, placement_feeds, wheel_file,
 };
@@ -292,7 +292,7 @@ fn on_free_port<T>(
 
 /// Whether a fixture whose program is not configured must fail its test or skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Requirement {
+pub enum Requirement {
     /// A missing program skips the test.
     Optional,
     /// A missing program fails the test.
@@ -301,7 +301,8 @@ enum Requirement {
 
 impl Requirement {
     /// `Required` when the `PUDDLE_REQUIRE_*` variable `variable` is set (CI sets it).
-    fn from_env(variable: &str) -> Self {
+    #[must_use]
+    pub fn from_env(variable: &str) -> Self {
         if std::env::var_os(variable).is_some() {
             Self::Required
         } else {
@@ -315,7 +316,8 @@ impl Requirement {
 ///
 /// # Panics
 /// When `requirement` is `Required` and the program is not `configured`.
-fn configured_or_skip(
+#[must_use]
+pub fn configured_or_skip(
     configured: bool,
     requirement: Requirement,
     variable: &str,
@@ -445,10 +447,94 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// The programs this process started and has not stopped yet, so a signal handler can stop them
+/// (a killed process runs no `Drop`, and `Child` does not kill on drop).
+static STARTED_PROCESSES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+fn started_processes() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    STARTED_PROCESSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Records a just-spawned program for [`kill_started_processes`] and gives it back.
+fn track(child: Child) -> Child {
+    started_processes().push(child.id());
+    child
+}
+
+/// Kills every tracked program that [`stop`] has not stopped. For a signal handler: the process
+/// exits right after, without running any `Drop`.
+#[cfg(unix)]
+pub(super) fn kill_started_processes() {
+    let ids = std::mem::take(&mut *started_processes());
+    for id in ids {
+        use std::process::{Command, Stdio};
+        let _ = Command::new("kill")
+            .args(["-KILL", &id.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Kills `child` and waits for it.
 fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
+    let id = child.id();
+    started_processes().retain(|started| *started != id);
+}
+
+/// The next connection of `listener`. A failed accept (out of file descriptors, a connection
+/// reset before it was taken) is logged and tried again: a server that stops for it leaves every
+/// client of the test waiting on a port nobody answers.
+async fn accepted(listener: &tokio::net::TcpListener) -> tokio::net::TcpStream {
+    // flake-ok: an accept loop that serves until aborted, not a wait for a condition
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => return stream,
+            Err(error) => {
+                eprintln!("lab: accept failed, trying again: {error}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+}
+
+/// A started program that is killed when this drops, until [`Self::release`] hands it to the
+/// fixture that owns it. `std::process::Child` does not kill on drop, so a panic between the
+/// spawn and that hand-over (a failed readiness check) would leave the program running.
+struct KillOnDrop(Option<Child>);
+
+impl KillOnDrop {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the child is Some until release consumes the guard"
+    )]
+    fn child(&mut self) -> &mut Child {
+        self.0.as_mut().expect("released")
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the child is Some until release consumes the guard"
+    )]
+    fn release(mut self) -> Child {
+        self.0.take().expect("released")
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            stop(child);
+        }
+    }
 }
 
 #[cfg(test)]

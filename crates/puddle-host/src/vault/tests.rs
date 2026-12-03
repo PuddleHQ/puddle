@@ -365,6 +365,7 @@ fn a_retry_answers_and_leaves_the_problem_matching_the_store() {
         let retry = StoreRetry {
             probe: Probe::Store(store),
             problems: list.clone(),
+            proxy_passwords: None,
         };
         let working = retry.retry().expect("the host wires a check");
         let standing = list.list().iter().any(|p| p.key == STORE_PROBLEM);
@@ -445,10 +446,42 @@ fn the_warning_says_whether_the_login_is_graphical_and_whether_the_store_works()
 }
 
 #[test]
+fn a_retry_that_finds_the_store_working_reads_the_proxy_sign_ins_again() {
+    use puddle_upstream::CredentialSource as _;
+    let store = Arc::new(MemoryStore::new());
+    let proxy = puddle_upstream::ProxyAddr::new("proxy.corp", 8080);
+    crate::ProxyPasswords::new(store.clone())
+        .set(
+            &proxy,
+            "alice",
+            &puddle_types::fixture::canary("proxy-password"),
+        )
+        .unwrap();
+    // The next start finds the store locked: the sign-ins stay unread.
+    store.break_it();
+    let passwords = crate::ProxyPasswords::new(store.clone());
+    let list = Arc::new(problems());
+    crate::host::read_proxy_passwords(&passwords, &list);
+    assert!(list.list().iter().any(|p| p.key == "proxy-sign-in-store"));
+    assert!(passwords.credentials(&proxy).is_none());
+
+    store.heal();
+    let retry = StoreRetry {
+        probe: Probe::Store(store),
+        problems: list.clone(),
+        proxy_passwords: Some(passwords.clone()),
+    };
+    assert_eq!(retry.retry(), Some(true));
+    assert_eq!(passwords.credentials(&proxy).unwrap().user(), "alice");
+    assert_eq!(list.list(), Vec::new(), "the sign-in problem ended too");
+}
+
+#[test]
 fn a_retry_with_nothing_to_check_has_no_answer_and_a_file_vault_is_checked_like_the_store() {
     let skipped = StoreRetry {
         probe: Probe::Skip,
         problems: Arc::new(problems()),
+        proxy_passwords: None,
     };
     assert_eq!(skipped.retry(), None);
 
@@ -458,6 +491,7 @@ fn a_retry_with_nothing_to_check_has_no_answer_and_a_file_vault_is_checked_like_
     let file = StoreRetry {
         probe: Probe::File(broken),
         problems: list.clone(),
+        proxy_passwords: None,
     };
     assert_eq!(file.retry(), Some(false));
     assert_eq!(list.list().len(), 1);
@@ -465,6 +499,7 @@ fn a_retry_with_nothing_to_check_has_no_answer_and_a_file_vault_is_checked_like_
     let healthy = StoreRetry {
         probe: Probe::File(Arc::new(MemoryStore::new())),
         problems: list.clone(),
+        proxy_passwords: None,
     };
     assert_eq!(healthy.retry(), Some(true));
     assert_eq!(list.list(), Vec::new(), "a working vault ends the problem");

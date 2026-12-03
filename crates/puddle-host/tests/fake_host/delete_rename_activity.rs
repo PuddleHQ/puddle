@@ -811,14 +811,7 @@ async fn a_workspace_list_with_a_bad_name_stops_the_start() {
         "image": FakeRuntime::DEBIAN, "memory_mib": 1024, "created_at": 1, "disk_size_mib": 1024
     }]});
     std::fs::write(data.join("workspaces.json"), book.to_string()).unwrap();
-    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::State { .. }), "{err}");
     assert!(err.to_string().contains("bad name"), "{err}");
     // The workspace's volume is safe: nothing was reconciled.
@@ -935,7 +928,7 @@ async fn the_ssh_endpoint_exists_while_the_workspace_runs_with_direct_ssh_on() {
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let name = WorkspaceId::new("acme").unwrap();
     let endpoint: PathBuf = host.workspaces().ssh_endpoint(&name).await.unwrap();
     assert_ne!(endpoint.as_os_str(), "");
@@ -951,7 +944,7 @@ async fn a_new_workspace_does_not_inherit_the_settings_of_a_deleted_one_of_the_s
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     let name = WorkspaceId::new("acme").unwrap();
     assert!(host.workspaces().direct_ssh_allowed(&name));
     let file = rig
@@ -983,7 +976,7 @@ async fn a_delete_that_cannot_remove_the_settings_file_says_so_and_still_deletes
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     stop_and_wait(&api, &mut events, "acme").await;
     let file = rig
         .dir
@@ -1021,7 +1014,7 @@ async fn a_delete_waits_for_a_settings_change_in_flight_so_it_cannot_bring_the_f
     let host = rig.start().await;
     let api = api(&host);
     let mut events = api.events().await;
-    create_with_direct_ssh(&api, &mut events, "acme", true).await;
+    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
     stop_and_wait(&api, &mut events, "acme").await;
     let file = rig
         .dir
@@ -1040,8 +1033,19 @@ async fn a_delete_waits_for_a_settings_change_in_flight_so_it_cannot_bring_the_f
     )
     .await
     .unwrap();
-    // Everything but the settings file goes; that waits on the change in flight.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Everything but the settings file goes; that waits on the change in flight. The sandbox's
+    // removal is the signal that the delete got past the steps before the file.
+    eventually(
+        "the delete removed the sandbox",
+        Duration::from_secs(10),
+        || {
+            rig.runtime
+                .calls()
+                .iter()
+                .any(|c| matches!(c.op, Op::Remove) && c.target.as_deref() == Some("acme"))
+        },
+    )
+    .await;
     assert!(
         file.is_file(),
         "the delete took the file while a change was in flight"

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { patternLabel } from "./pattern.ts";
 import { builtIn, mine, systemHost } from "#lib/testing/fake-rule-sets.ts";
 import {
   byReason,
-  entryPattern,
   globalState,
   isOn,
   overridesLabel,
@@ -67,15 +67,15 @@ describe("where a set is on (R-37)", () => {
 describe("how entries and hosts read", () => {
   it("writes a suffix with a star, whatever form it came in", () => {
     expect(
-      entryPattern({ pattern: ".example.com", pattern_kind: "suffix" }),
+      patternLabel({ pattern: ".example.com", pattern_kind: "suffix" }),
     ).toBe("*.example.com");
     expect(
-      entryPattern({ pattern: "example.com", pattern_kind: "suffix" }),
+      patternLabel({ pattern: "example.com", pattern_kind: "suffix" }),
     ).toBe("*.example.com");
     expect(
-      entryPattern({ pattern: "*.example.com", pattern_kind: "suffix" }),
+      patternLabel({ pattern: "*.example.com", pattern_kind: "suffix" }),
     ).toBe("*.example.com");
-    expect(entryPattern({ pattern: "a.example", pattern_kind: "exact" })).toBe(
+    expect(patternLabel({ pattern: "a.example", pattern_kind: "exact" })).toBe(
       "a.example",
     );
   });

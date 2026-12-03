@@ -65,6 +65,16 @@ fn lists_are_bounded() {
     assert_eq!(r.removed.len(), MAX_LOCKS);
     assert_eq!(r.more, 7);
     assert_eq!(r.removed_count(), MAX_LOCKS as u64 + 7);
+    // Errors stop at the same bound.
+    let mut errors = String::new();
+    for i in 0..MAX_LOCKS + 5 {
+        writeln!(errors, "E\ta/.git/{i}.lock\tdenied").unwrap();
+    }
+    errors.push_str("D\n");
+    let r = parse(&errors).unwrap();
+    assert_eq!(r.errors.len(), MAX_LOCKS);
+    assert_eq!(r.errors[0], "a/.git/0.lock: denied");
+    assert_eq!(MAX_LOCKS, 100);
     let long = format!("L\t{}\nD\n", "x".repeat(2000));
     assert_eq!(parse(&long).unwrap().removed[0].chars().count(), MAX_LINE);
 }

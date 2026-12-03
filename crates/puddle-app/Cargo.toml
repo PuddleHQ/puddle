@@ -65,7 +65,7 @@ url = { workspace = true }
 # Already in the tree through wry: the editor window turns the webview's browser shortcuts off.
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
-windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Already in the tree through the dialog plugin (same features): main.rs shows a start-up failure in a
 # message box, because a release build has no console.
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }

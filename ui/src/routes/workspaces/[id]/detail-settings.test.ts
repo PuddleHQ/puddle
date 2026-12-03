@@ -467,6 +467,31 @@ describe("the settings tab", () => {
     );
   });
 
+  it("saves the automatic port forward switch, returns it to the default from the row's link, and puts it back when refused", async () => {
+    await open();
+    const label = "Forward new ports to this computer on their own";
+    const forward = screen.getByLabelText(label) as HTMLSelectElement;
+    expect(forward.value).toBe("on");
+    await fireEvent.change(forward, { target: { value: "off" } });
+    await screen.findByText("Automatic port forwarding saved.");
+    expect(api.ports["w-demo"]).toEqual({ auto_forward: false });
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: `Use the default again for ${label}`,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(api.ports["w-demo"]).toEqual({ auto_forward: null }),
+    );
+    api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
+      status: 500,
+      message: "no",
+    });
+    await fireEvent.change(forward, { target: { value: "off" } });
+    await screen.findByText("No.");
+    expect(forward.value).toBe("on");
+  });
+
   it("puts a tool switch back when the save is refused", async () => {
     await open();
     const mise = screen.getByLabelText(
@@ -477,7 +502,7 @@ describe("the settings tab", () => {
       message: "no",
     });
     await fireEvent.change(mise, { target: { value: "off" } });
-    await screen.findByText("no");
+    await screen.findByText("No.");
     expect(mise.value).toBe("on");
   });
 
@@ -497,5 +522,76 @@ describe("the settings tab", () => {
     await open();
     expect(screen.queryByRole("columnheader", { name: "Tools" })).toBeNull();
     expect(screen.queryByText(/mise/i)).toBeNull();
+  });
+
+  it("keeps the first of two quick picks when the first save is still out for the second", async () => {
+    await open();
+    const put = api.PUT;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    api.PUT = (async (...args: Parameters<typeof put>) => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return put(...args);
+    }) as typeof put;
+    try {
+      await fireEvent.change(screen.getByLabelText("Private networks"), {
+        target: { value: "on" },
+      });
+      await fireEvent.change(
+        screen.getByLabelText("This computer (loopback)"),
+        {
+          target: { value: "on" },
+        },
+      );
+      release();
+      await vi.waitFor(() =>
+        expect(api.overrides["w-demo"]?.local_toggles.loopback).toBe(true),
+      );
+      expect(api.overrides["w-demo"]?.local_toggles.private).toBe(true);
+    } finally {
+      api.PUT = put;
+    }
+  });
+
+  it("keeps the first of two quick editor edits when the first save is still out for the second", async () => {
+    await open();
+    const put = api.PUT;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    api.PUT = (async (...args: Parameters<typeof put>) => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return put(...args);
+    }) as typeof put;
+    try {
+      await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
+        target: { value: "20" },
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save Font size (pixels)" }),
+      );
+      await fireEvent.input(screen.getByLabelText("Editor colour theme"), {
+        target: { value: "Solarized Dark" },
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save Editor colour theme" }),
+      );
+      release();
+      await vi.waitFor(() =>
+        expect(api.overrides["w-demo"]?.editor.colour_theme).toBe(
+          "Solarized Dark",
+        ),
+      );
+      expect(api.overrides["w-demo"]?.editor.font_size).toBe(20);
+    } finally {
+      api.PUT = put;
+    }
   });
 });

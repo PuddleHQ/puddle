@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { report } from "#lib/testing/fake-network.ts";
 import { ProxySignInStore } from "./proxy-sign-in.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Reply = {
   data?: unknown;
@@ -54,7 +55,7 @@ class Stub {
 
 const make = () => {
   const stub = new Stub();
-  return { stub, store: new ProxySignInStore(stub as never) };
+  return { stub, store: new ProxySignInStore(stubApi(stub)) };
 };
 
 describe("ProxySignInStore", () => {

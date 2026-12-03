@@ -30,6 +30,7 @@ vi.mock("#lib/stores/audit.svelte.ts", async (original) => {
 
 import { auditStore } from "#lib/stores/audit.svelte.ts";
 import { requestRulesStore } from "#lib/stores/request-rules.svelte.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import ActivityPage from "./+page.svelte";
 
@@ -134,6 +135,49 @@ describe("the activity page", () => {
         ),
       ).toEqual(["All workspaces", "api", "shop", "w-gone"]),
     );
+  });
+  it("labels a filtered workspace that is gone with its id and (deleted), and keeps the id in the address", async () => {
+    workspaces.status = "ready";
+    try {
+      window.history.replaceState({}, "", "/activity?workspace=w-gone");
+      render(ActivityPage);
+      await waitFor(() =>
+        expect(
+          [
+            ...screen.getByLabelText("Workspace").querySelectorAll("option"),
+          ].map((o) => o.textContent),
+        ).toEqual(["All workspaces", "api", "shop", "w-gone (deleted)"]),
+      );
+      expect(screen.getByLabelText("Workspace")).toHaveValue("w-gone");
+    } finally {
+      workspaces.status = "loading";
+    }
+  });
+  it("labels a filtered workspace that is gone with the name its entries kept", async () => {
+    workspaces.status = "ready";
+    try {
+      api.entries = [
+        {
+          ...connection(9, {
+            workspace_id: "w-gone",
+            host: "github.com",
+            ts: Date.now() - 500,
+          }),
+          workspace_name: "Old shop",
+        },
+      ];
+      window.history.replaceState({}, "", "/activity?workspace=w-gone");
+      render(ActivityPage);
+      await waitFor(() =>
+        expect(
+          [
+            ...screen.getByLabelText("Workspace").querySelectorAll("option"),
+          ].map((o) => o.textContent),
+        ).toContain("Old shop (deleted)"),
+      );
+    } finally {
+      workspaces.status = "loading";
+    }
   });
   it("reads again on a select change and keeps the address in step", async () => {
     await open();
@@ -270,6 +314,19 @@ describe("the activity page", () => {
       await waitFor(() => expect(rows()).toHaveLength(2));
       expect(screen.getByLabelText("Time range")).toHaveValue("7d");
     });
+    it("does not count the last 7 days again for every key typed in Search", async () => {
+      api.entries = [
+        connection(1, { host: "old.test", ts: Date.now() - 3 * 86_400_000 }),
+      ];
+      render(ActivityPage);
+      await screen.findByRole("button", { name: /Show the last 7 days/ });
+      const reads = api.queries.length;
+      await fireEvent.input(screen.getByLabelText("Search"), {
+        target: { value: "zzz" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.queries).toHaveLength(reads);
+    });
     it("says a single record in the last 7 days in the singular", async () => {
       api.entries = [
         connection(1, { host: "old.test", ts: Date.now() - 3 * 86_400_000 }),
@@ -392,6 +449,18 @@ describe("the activity page", () => {
       api.gate = null;
     });
 
+    it("leaves no link and no file in memory when the browser blocks the download", async () => {
+      const revoke = vi.mocked(URL.revokeObjectURL);
+      vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      await open();
+      await fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      await screen.findByText("This browser could not save the export.");
+      expect(document.querySelector("a[download]")).toBeNull();
+      expect(revoke).toHaveBeenCalledWith("blob:test/1");
+    });
+
     it("saves the filtered records as JSON lines, oldest first", async () => {
       await open();
       await fireEvent.change(screen.getByLabelText("Workspace"), {
@@ -426,6 +495,25 @@ describe("the activity page", () => {
       api.failNext = 500;
       await fireEvent.click(screen.getByRole("button", { name: "Export" }));
       await screen.findByText(/couldn't read the log/);
+      expect(clicked).toHaveLength(0);
+    });
+    it("stops an export when the page is left", async () => {
+      api.entries = Array.from({ length: 1500 }, (_, i) =>
+        connection(i + 1, { ts: Date.now() }),
+      );
+      api.pageRows = 5;
+      render(ActivityPage);
+      await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+      let release = () => {};
+      api.gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      cleanup();
+      release();
+      await waitFor(() =>
+        expect(toasts.items.at(-1)?.message).toBe("Export cancelled."),
+      );
       expect(clicked).toHaveLength(0);
     });
     it("shows progress, can be cancelled, and is one at a time", async () => {

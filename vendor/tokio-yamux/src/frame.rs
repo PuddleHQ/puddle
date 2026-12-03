@@ -358,14 +358,23 @@ mod test {
     use std::io;
     use tokio_util::codec::{Decoder, Encoder};
 
+    /// A fixed xorshift sequence: the test payloads need varied bytes, not entropy, and the crate has no
+    /// dev-dependencies (a path patch of the workspace does not resolve them).
+    fn pseudo_random_bytes(len: usize) -> Vec<u8> {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
     #[test]
     fn test_decode_encode() {
-        let rand_data = BytesMut::from(
-            (0..512)
-                .map(|_| rand::random::<u8>())
-                .collect::<Vec<_>>()
-                .as_slice(),
-        );
+        let rand_data = BytesMut::from(pseudo_random_bytes(512).as_slice());
         let frame = Frame::new_data(Flags(1), 1, rand_data.clone());
         let mut data = BytesMut::default();
 
@@ -390,12 +399,7 @@ mod test {
 
     #[test]
     fn test_decode_too_large() {
-        let rand_data = BytesMut::from(
-            (0..512)
-                .map(|_| rand::random::<u8>())
-                .collect::<Vec<_>>()
-                .as_slice(),
-        );
+        let rand_data = BytesMut::from(pseudo_random_bytes(512).as_slice());
         let frame = Frame::new_data(Flags(1), 1, rand_data);
         let mut data = BytesMut::default();
 
@@ -423,12 +427,7 @@ mod test {
 
     #[test]
     fn test_invalid_frame() {
-        let rand_data = BytesMut::from(
-            (0..512)
-                .map(|_| rand::random::<u8>())
-                .collect::<Vec<_>>()
-                .as_slice(),
-        );
+        let rand_data = BytesMut::from(pseudo_random_bytes(512).as_slice());
 
         let mut frame = Frame::new_data(Flags(1), 1, rand_data.clone());
         frame.header.version = 9;

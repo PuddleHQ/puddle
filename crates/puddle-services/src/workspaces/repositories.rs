@@ -34,6 +34,12 @@ pub enum RepoUrlError {
     /// No host.
     #[error("the repository URL has no host")]
     NoHost,
+    /// A `?query` or `#fragment`.
+    #[error("remove the ?query or #fragment from the repository URL")]
+    QueryOrFragment,
+    /// A port that is not a number from 0 to 65535.
+    #[error("the port in the repository URL must be a number from 0 to 65535")]
+    Port,
 }
 
 /// A checked HTTPS repository URL: no credentials, no whitespace, a host.
@@ -70,17 +76,26 @@ impl RepoUrl {
         let Some(rest) = lower.strip_prefix("https://") else {
             return Err(RepoUrlError::NotHttps);
         };
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        // The authority ends at the first `/` only: a `?` or `#` inside it belongs to the user
+        // part (a password), so it is refused as credentials, not read as the start of a query.
+        let authority = rest.split('/').next().unwrap_or_default();
         let (user, host_port) = authority
             .rsplit_once('@')
             .map_or((None, authority), |(u, h)| (Some(u), h));
-        let host = host_port.rsplit_once(':').map_or(host_port, |(h, _)| h);
+        let (host, port) = split_port(host_port);
         if let Some(user) = user {
             // Only a bare user name on a host whose Clone button copies one is dropped; a password,
             // a token or a user name anywhere else is refused.
             if !is_bare_user(user, host) {
                 return Err(RepoUrlError::Credentials);
             }
+        }
+        if url.contains(['?', '#']) {
+            return Err(RepoUrlError::QueryOrFragment);
+        }
+        if port.is_some_and(|p| p.parse::<u16>().is_err() || !p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(RepoUrlError::Port);
         }
         if host.is_empty() {
             return Err(RepoUrlError::NoHost);
@@ -100,6 +115,19 @@ impl RepoUrl {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// `host[:port]` as `(host, port)`; an IPv6 literal keeps its brackets and its colons.
+fn split_port(host_port: &str) -> (&str, Option<&str>) {
+    if host_port.starts_with('[') {
+        return match host_port.split_once("]:") {
+            Some((h, p)) => (&host_port[..=h.len()], Some(p)),
+            None => (host_port, None),
+        };
+    }
+    host_port
+        .rsplit_once(':')
+        .map_or((host_port, None), |(h, p)| (h, Some(p)))
 }
 
 impl fmt::Display for RepoUrl {
@@ -535,10 +563,10 @@ pub fn shown(url: &str) -> String {
     }
 }
 
-/// `address` with everything before the last `@` of its authority (up to the first `/`, `?` or
-/// `#`) replaced by `***`, when it has one.
+/// `address` with everything before the last `@` of its authority (up to the first `/`; a `?` or
+/// `#` may be part of a password) replaced by `***`, when it has one.
 fn masked(address: &str) -> Option<String> {
-    let end = address.find(['/', '?', '#']).unwrap_or(address.len());
+    let end = address.find('/').unwrap_or(address.len());
     let at = address.get(..end)?.rfind('@')?;
     Some(format!("***{}", address.get(at..).unwrap_or_default()))
 }
@@ -551,8 +579,11 @@ pub(super) fn table_spelling(
 }
 
 /// `<dir>-2`, `<dir>-3`, ...: the first that no entry uses (cut so it stays a valid name).
-fn free_directory(dir: &CheckoutDir, taken: &[NewRepository]) -> CheckoutDir {
-    (2..)
+///
+/// Among the `taken.len() + 1` numbers from 2, at least one names a directory no entry uses, so the
+/// search stops there; when none of them makes a valid name, it gives `dir` back.
+pub(super) fn free_directory(dir: &CheckoutDir, taken: &[NewRepository]) -> CheckoutDir {
+    (2..=taken.len() + 2)
         .find_map(|n| {
             let suffix = format!("-{n}");
             let keep = CheckoutDir::MAX_LEN - suffix.len();

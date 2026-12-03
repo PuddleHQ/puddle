@@ -34,6 +34,7 @@ test.describe("the list and the start screen", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/workspaces$/);
     const waiting = await pendingCount(request, backend);
+    // eslint-disable-next-line e2e/awaited-read -- a seed count held by the fixture backend
     expect(waiting).toBeGreaterThan(3);
     await expect(page.getByTestId("pending-badge")).toContainText(
       String(waiting),
@@ -215,6 +216,39 @@ test.describe("creating", () => {
     expect(made?.id).toBe("ledger-service");
   });
 
+  test("the row menu of a workspace being created cannot rename it", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const dialog = await openCreate(page);
+    await dialog
+      .getByLabel("Git repository (HTTPS)")
+      .fill("https://github.com/acme/Ledger_Service.git");
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    const created = card(page, "Ledger_Service");
+    await expect(created).toContainText("Creating");
+    await created
+      .getByRole("button", { name: "More about Ledger_Service" })
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename Ledger_Service" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Open details" }),
+    ).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await backend.control.step({ do: "release_workspaces" });
+    await expect(toast(page, "Created Ledger_Service.")).toBeVisible();
+    await created
+      .getByRole("button", { name: "More about Ledger_Service" })
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename Ledger_Service" }),
+    ).toBeEnabled();
+  });
+
   test("a typed name is kept; memory and image go to the API", async ({
     page,
     request,
@@ -263,6 +297,7 @@ test.describe("creating", () => {
       (r) => r.url().endsWith("/api/workspaces") && r.method() === "POST",
     );
     await dialog.getByRole("button", { name: "Create workspace" }).click();
+    // eslint-disable-next-line no-restricted-syntax -- the await is one request promise, not a page read, so a poll has nothing to retry
     expect((await posted).postDataJSON()).toMatchObject({
       name: "slider-ws",
       cpus: limits.max_cpus,
@@ -318,7 +353,9 @@ test.describe("creating", () => {
     await expect(dialog.getByRole("alert").nth(1)).toContainText(
       "Use at most 60 characters.",
     );
-    expect((await workspaceList(request, backend)).length).toBe(before);
+    await expect
+      .poll(async () => (await workspaceList(request, backend)).length)
+      .toBe(before);
   });
 
   test("a name another workspace has is refused at the name, ignoring case", async ({
@@ -344,7 +381,9 @@ test.describe("creating", () => {
     await dialog.getByLabel("Name").fill("WEB-SHOP");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog.getByRole("alert")).toContainText("already called");
-    expect((await workspaceList(request, backend)).length).toBe(before);
+    await expect
+      .poll(async () => (await workspaceList(request, backend)).length)
+      .toBe(before);
   });
 
   test("a clone that fails says why and leaves nothing behind", async ({
@@ -367,9 +406,14 @@ test.describe("creating", () => {
       toast(page, /Creating missing failed: repository not found/),
     ).toBeVisible();
     await expect(card(page, "missing")).toHaveCount(0);
-    expect(
-      (await workspaceList(request, backend)).some((w) => w.name === "missing"),
-    ).toBe(false);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
+    await expect
+      .poll(async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "missing",
+        ),
+      )
+      .toBe(false);
   });
 
   test("leaving keeps what was typed, and Cancel forgets it", async ({
@@ -416,11 +460,14 @@ test.describe("start and stop", () => {
     await expect(
       docs.getByRole("button", { name: "Connect to docs-site" }),
     ).toBeEnabled();
-    expect(
-      (await workspaceList(request, backend)).find(
-        (w) => w.name === "docs-site",
-      )?.status,
-    ).toBe("running");
+    await expect
+      .poll(
+        async () =>
+          (await workspaceList(request, backend)).find(
+            (w) => w.name === "docs-site",
+          )?.status,
+      )
+      .toBe("running");
   });
 
   test("a start that fails ends crashed and shows the reason until dismissed", async ({
@@ -518,6 +565,32 @@ test.describe("start and stop", () => {
     await expect(dialog).toContainText("found nothing unsaved");
     await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
     await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(toast(page, "Deleted data-tools.")).toBeVisible();
+    await expect(tools).toHaveCount(0);
+  });
+
+  test("the row menu of a workspace being deleted offers neither Rename nor Delete", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const tools = card(page, "data-tools");
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(tools).toContainText("Deleting");
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename data-tools" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Delete data-tools" }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await backend.control.step({ do: "release_workspaces" });
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
     await expect(tools).toHaveCount(0);
   });
@@ -704,10 +777,15 @@ test.describe("connecting", () => {
     await expect(
       step.getByRole("checkbox", { name: "Allow direct SSH" }),
     ).not.toBeChecked();
-    expect(
-      (await workspaceList(request, backend)).find((w) => w.name === "web-shop")
-        ?.direct_ssh,
-    ).toBe(false);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
+    await expect
+      .poll(
+        async () =>
+          (await workspaceList(request, backend)).find(
+            (w) => w.name === "web-shop",
+          )?.direct_ssh,
+      )
+      .toBe(false);
 
     await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
     await trust.getByRole("button", { name: "Allow direct SSH" }).click();
@@ -742,6 +820,7 @@ test.describe("connecting", () => {
     await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(toast(page, "Direct SSH is off for web-shop.")).toBeVisible();
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(
         async () =>

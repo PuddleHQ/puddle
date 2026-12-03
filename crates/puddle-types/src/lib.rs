@@ -92,7 +92,7 @@ pub use origin_refusal::OriginRefusal;
 pub use percent::{escape_at, hex_digit, percent_decoded, percent_decoded_bytes};
 pub use policy::{
     BlockReason, Decision, EgressRequest, PatternKind, PendingId, PendingOutcome, Policy,
-    PolicyError, ProtocolHint, RuleId, RuleSetId, SuffixAllows,
+    PolicyError, ProtocolHint, RequestRuleId, RuleId, RuleSetId, SuffixAllows, UserSetId,
 };
 pub use problems::{Problem, Problems};
 pub use program::{PROGRAM_MAX_CHARS, Program};

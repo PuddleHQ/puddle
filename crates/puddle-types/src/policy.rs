@@ -8,24 +8,71 @@ use std::fmt;
 
 use crate::{CompanySignal, Host, LocalCategory, Program, WorkspaceId};
 
-/// A rule's row id. Never reused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct RuleId(pub i64);
+/// Declares a row id: an `i64` the store handed out, held in a private field so a count, a
+/// port or the id of another table cannot stand in for it.
+macro_rules! row_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(i64);
 
-/// A pending request's row id. Never reused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PendingId(pub i64);
+        impl $name {
+            /// The id as stored.
+            #[must_use]
+            pub fn get(self) -> i64 {
+                self.0
+            }
 
-impl fmt::Display for RuleId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
+            /// An id read back from where it was handed out: a database row, a URL path, a
+            /// stored entry's name.
+            #[must_use]
+            pub fn from_stored(id: i64) -> Self {
+                Self(id)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
 }
 
-impl fmt::Display for PendingId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
+row_id! {
+    /// A rule's row id. Never reused.
+    ///
+    /// The field is private: read an id back with [`RuleId::from_stored`].
+    ///
+    /// ```compile_fail
+    /// let _ = puddle_types::RuleId(1);
+    /// ```
+    RuleId
+}
+
+row_id! {
+    /// A pending request's row id. Never reused.
+    ///
+    /// ```compile_fail
+    /// let _ = puddle_types::PendingId(1);
+    /// ```
+    PendingId
+}
+
+row_id! {
+    /// The row id of a rule set the user made. Never reused.
+    ///
+    /// ```
+    /// use puddle_types::{RuleSetId, UserSetId};
+    /// assert_eq!(RuleSetId::User(UserSetId::from_stored(3)).to_string(), "user:3");
+    /// ```
+    UserSetId
+}
+
+row_id! {
+    /// A request rule's row id. Never reused. Not a [`RuleId`]: request rules live in their own
+    /// table, so the two never name the same row.
+    RequestRuleId
 }
 
 /// A rule set: a named bundle of entries switched on or off as one (`docs/spec/rules.md` §7).
@@ -36,7 +83,7 @@ impl fmt::Display for PendingId {
 /// use puddle_types::RuleSetId;
 /// assert_eq!(RuleSetId::System.to_string(), "system");
 /// assert_eq!(RuleSetId::BuiltIn("github").to_string(), "builtin:github");
-/// assert_eq!(RuleSetId::User(3).to_string(), "user:3");
+/// assert_eq!(RuleSetId::User(puddle_types::UserSetId::from_stored(3)).to_string(), "user:3");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
@@ -47,7 +94,7 @@ pub enum RuleSetId {
     /// A set that ships with Puddle, by its stable slug.
     BuiltIn(&'static str),
     /// A set the user made, by its row id.
-    User(i64),
+    User(UserSetId),
 }
 
 impl fmt::Display for RuleSetId {
@@ -170,6 +217,10 @@ pub enum BlockReason {
     /// UDP other than DNS is not supported: the workspace's capture rules refused the datagram
     /// at once and the agent reported where it was going (audit reason `udp_unsupported`).
     UdpUnsupported,
+    /// IPv6 is not supported: the workspace's capture rules refused the connection at once and
+    /// the agent reported where it was going (audit reason `ipv6_unsupported`). Never pending,
+    /// never approvable.
+    Ipv6Unsupported,
     /// The destination is one of Puddle's own endpoints (`puddle_endpoint`).
     PuddleEndpoint,
     /// Every address of the destination is local and the checker has no toggles to offer
@@ -196,6 +247,7 @@ impl BlockReason {
         match self {
             Self::SshUnsupported => "ssh_unsupported",
             Self::UdpUnsupported => "udp_unsupported",
+            Self::Ipv6Unsupported => "ipv6_unsupported",
             Self::PuddleEndpoint => "puddle_endpoint",
             Self::LocalAddress => "local_address",
             Self::LocalToggle(category) => category.audit_reason(),

@@ -111,9 +111,9 @@ fn a_probe_with_nothing_at_the_named_endpoint_says_unreachable() {
 }
 
 #[test]
-fn the_version_is_the_first_line_of_az_version() {
+fn the_version_is_the_first_value_of_az_version_as_tsv() {
     assert_eq!(
-        azure_cli_version("azure-cli                         2.64.0 *\n\ncore 2.64.0 *\n"),
+        azure_cli_version("2.64.0\t2.64.0\t1.0.10\n"),
         Some("2.64.0".to_owned())
     );
     assert_eq!(azure_cli_version("core 2.64.0 *\n"), None);
@@ -132,7 +132,7 @@ fn exited(code: Option<i32>, first_line: &str) -> ProcessOutcome {
 #[test]
 fn a_clean_az_version_run_reports_the_version() {
     assert_eq!(
-        az_cli_facts(exited(Some(0), "azure-cli  2.64.0 *")),
+        az_cli_facts(exited(Some(0), "2.64.0\t2.64.0\t1.0")),
         AzCliFacts::Found {
             version: "2.64.0".into()
         }
@@ -154,25 +154,25 @@ fn an_az_that_fails_is_unknown_with_its_exit_code() {
     assert_eq!(
         az_cli_facts(exited(Some(3), "")),
         AzCliFacts::Unknown {
-            detail: "`az --version` exited with Some(3)".into()
+            detail: "`az version` exited with Some(3)".into()
         }
     );
     assert_eq!(
         az_cli_facts(exited(None, "")),
         AzCliFacts::Unknown {
-            detail: "`az --version` exited with None".into()
+            detail: "`az version` exited with None".into()
         }
     );
 }
 
 #[test]
-fn an_az_that_hangs_is_unknown_with_the_limit() {
+fn an_az_that_hangs_is_slow_not_broken() {
     assert_eq!(
         az_cli_facts(ProcessOutcome::TimedOut {
             after: Duration::from_secs(7)
         }),
-        AzCliFacts::Unknown {
-            detail: "`az --version` took more than 7 s".into()
+        AzCliFacts::Slow {
+            after: Duration::from_secs(7)
         }
     );
 }
@@ -199,12 +199,12 @@ fn running_a_program_that_is_not_there_is_unknown() {
 
 #[cfg(unix)]
 #[test]
-fn running_a_script_that_prints_the_az_banner_finds_the_version() {
+fn running_a_script_that_answers_az_version_finds_the_version() {
     let dir = tempfile::tempdir().unwrap();
     let az = dir.path().join("az");
     puddle_test_kit::write_executable(
         &az,
-        "#!/bin/sh\necho 'azure-cli                         2.64.0 *'\n",
+        "#!/bin/sh\n[ \"$1 $2 $3\" = 'version --output tsv' ] && printf '2.64.0\\t2.64.0\\n'\n",
     );
     assert_eq!(
         az_cli_facts_at(&az, Duration::from_secs(5)),
@@ -234,7 +234,7 @@ fn an_az_in_a_path_folder_is_found_and_asked_for_its_version() {
     let dir = tempfile::tempdir().unwrap();
     puddle_test_kit::write_executable(
         &dir.path().join("az"),
-        "#!/bin/sh\necho 'azure-cli                         2.64.0 *'\n",
+        "#!/bin/sh\n[ \"$1 $2 $3\" = 'version --output tsv' ] && printf '2.64.0\\t2.64.0\\n'\n",
     );
     let path = std::env::join_paths([dir.path()]).unwrap();
     assert_eq!(
@@ -299,6 +299,39 @@ fn a_store_that_never_answers_the_probe_is_reported_locked_within_the_wait() {
         probe_within(|| StoreHealth::NoProvider, Duration::from_secs(5)),
         StoreHealth::NoProvider
     );
+}
+
+#[test]
+fn a_store_probe_still_pending_from_an_earlier_run_is_not_started_again() {
+    use puddle_secrets::StoreHealth;
+    use std::sync::atomic::AtomicBool;
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    let first = probe_once(
+        &PENDING,
+        move || {
+            let _ = hold.recv();
+            StoreHealth::Working
+        },
+        Duration::from_millis(50),
+    );
+    assert_eq!(first, StoreHealth::Locked, "the first run gave up waiting");
+    let started = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = started.clone();
+    let second = probe_once(
+        &PENDING,
+        move || {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            StoreHealth::Working
+        },
+        Duration::from_secs(5),
+    );
+    assert_eq!(second, StoreHealth::Locked);
+    assert!(
+        !started.load(std::sync::atomic::Ordering::SeqCst),
+        "no second probe thread"
+    );
+    drop(release);
 }
 
 #[test]
@@ -617,7 +650,7 @@ fn the_probe_checks_the_sealed_key_of_a_file_vault_in_the_folders_it_was_given()
     .with_data_dir(data.path())
     .with_sealed_key_search(config.path(), creds.path());
     assert_eq!(
-        probe.credential_store(),
+        probe.credential_store(Duration::from_secs(5)),
         CredentialStoreFacts::File(VaultFacts::Sealed {
             tag: KeySourceTag::SystemdHost,
             key: SealedKeyFacts::Opens,

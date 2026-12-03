@@ -13,7 +13,7 @@ fn the_report_lists_the_files_the_hook_put_back() {
     assert_eq!(report.replaced_files(), ["/etc/a b", "/etc/c"]);
     assert_eq!(
         BootReport::default().replaced_files(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -27,7 +27,7 @@ fn the_report_names_an_entrypoint_that_failed_at_once() {
     assert_eq!(
             said("puddle-boot: entrypoint chained: x\npuddle-boot: entrypoint exited with status 127: x: not found\n")
                 .entrypoint_failure(),
-            Some("127: x: not found")
+            Some("127: x: not found".to_owned())
         );
     assert_eq!(
         said("puddle-boot: entrypoint chained: x\n").entrypoint_failure(),
@@ -80,11 +80,11 @@ fn the_report_names_the_kubernetes_tools_the_hook_found() {
     );
     assert_eq!(
         said("puddle-boot: ready\n").kubernetes_tools(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         BootReport::default().kubernetes_tools(),
-        <[&str; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -167,6 +167,14 @@ fn stderr_keeps_its_end() {
     assert!(t.ends_with("the error"));
     assert!(t.len() <= STDERR_LIMIT + 3);
     assert_eq!(tail("short"), "short");
+    // Exactly the limit is kept whole; one byte more is cut.
+    // A cut that lands inside a character moves on to the next boundary.
+    let straddling = format!("a\u{e9}{}", "b".repeat(8191));
+    assert_eq!(tail(&straddling), format!("...{}", "b".repeat(8191)));
+    assert_eq!(STDERR_LIMIT, 8192);
+    let exact = "a".repeat(8192);
+    assert_eq!(tail(&exact), exact);
+    assert_eq!(tail(&format!("b{exact}")), format!("...{exact}"));
 }
 
 #[test]
@@ -225,5 +233,72 @@ fn the_boot_hook_request_caps_its_output() {
     assert_eq!(
         plan.exec_request(Duration::from_secs(1)).max_output,
         Some(BootPlan::HOOK_MAX_OUTPUT)
+    );
+}
+
+#[test]
+fn hostile_replaced_and_entrypoint_lines_are_cut_and_clean() {
+    let long = "x".repeat(MAX_LEFT_REASON_CHARS + 50);
+    let report = BootReport {
+        stdout: format!(
+            "puddle-boot: replaced /etc/a\x1b[2Jb\npuddle-boot: entrypoint exited with status 1: \x07{long}\n"
+        ),
+        ..Default::default()
+    };
+    assert_eq!(report.replaced_files(), ["/etc/a?[2Jb"]);
+    let failure = report.entrypoint_failure().unwrap();
+    assert!(failure.starts_with("1: ?x"));
+    assert_eq!(failure.chars().count(), MAX_LEFT_REASON_CHARS);
+    assert!(!failure.chars().any(char::is_control));
+}
+
+#[test]
+fn a_runtime_error_that_is_not_a_missing_program_stays_an_exec_failure() {
+    let other = ComputeError::Runtime {
+        op: "exec",
+        message: "the VM went away".into(),
+    };
+    assert_eq!(classify(Err(other.clone())), Err(BootFailure::Exec(other)));
+    assert!(spawn_not_found("spawn x: No such file or directory"));
+    assert!(spawn_not_found("x: NOT FOUND"));
+    assert!(!spawn_not_found("the VM went away"));
+}
+
+#[test]
+fn a_failed_boot_says_whether_its_sandbox_may_still_run() {
+    let stop = || {
+        Some(Box::new(ComputeError::Runtime {
+            op: "stop",
+            message: "vm stuck".into(),
+        }))
+    };
+    let failure = || {
+        Box::new(BootFailure::Exited {
+            code: 1,
+            stderr: String::new(),
+        })
+    };
+    let hook = |stop_error| BootError::Hook {
+        sandbox: "a".into(),
+        failure: failure(),
+        stop_error,
+    };
+    let not_kept = |stop_error| BootError::NotKept {
+        sandbox: "a".into(),
+        reason: "shutting down".into(),
+        stop_error,
+    };
+    assert!(hook(stop()).left_running());
+    assert!(not_kept(stop()).left_running());
+    assert!(!hook(None).left_running());
+    assert!(!not_kept(None).left_running());
+
+    assert_eq!(
+        hook(None).to_string(),
+        "workspace \"a\" failed its boot hook and was stopped: boot hook exited with status 1: "
+    );
+    assert_eq!(
+        not_kept(stop()).to_string(),
+        "workspace \"a\" was not taken over and could not be stopped either (runtime failed to stop: vm stuck), so it may still be running: shutting down"
     );
 }

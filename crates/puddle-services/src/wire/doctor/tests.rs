@@ -81,3 +81,14 @@ fn every_status_has_its_wire_form() {
 fn a_value_that_is_not_a_string_still_gives_a_code() {
     assert_eq!(code(&7), "7");
 }
+
+#[test]
+fn the_failures_are_the_failed_checks_and_no_others() {
+    let wire = DoctorReport::from(&report(vec![
+        check(CheckId::Runtime, Status::Ok),
+        check(CheckId::TestBoot, Status::Fail),
+        check(CheckId::Runtime, Status::Warn),
+    ]));
+    let ids: Vec<&str> = wire.failures().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["test_boot"]);
+}

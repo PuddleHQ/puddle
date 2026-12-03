@@ -135,7 +135,14 @@ for want in '--repeat-each 3' '--project webkit'; do grep -q -- "$want" "$tmp/np
 grep -q '^PLAYWRIGHT_JSON_OUTPUT_NAME=.*/stress/playwright/report.json$' "$tmp/npx.env" || fail "playwright json report path"
 grep -q '^PUDDLE_E2E_PROJECTS=webkit$' "$tmp/npx.env" || fail "playwright warm-up must be narrowed to the project: $(grep PUDDLE_E2E "$tmp/npx.env")"
 grep -q '^PUDDLE_E2E_CPU_THROTTLE=4$' "$tmp/npx.env" || fail "playwright throttle"
+grep -q '^PUDDLE_FIXTURE_ACCESS_LOG_DIR=.*/stress/playwright/fixture-access-log$' "$tmp/npx.env" || fail "the fixture access log must go under the folder the job uploads: $(grep PUDDLE_FIXTURE "$tmp/npx.env")"
 grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "playwright must run pinned to STRESS_CPUS: $(cat "$tmp/npx.affinity")"
+! grep -q -- '--shard' "$tmp/npx.args" || fail "no shard was asked for: $(cat "$tmp/npx.args")"
+grep -q '^ARGS=.* shard=all$' "$tmp/repo/target/stress/playwright/result.env" || fail "result.env must say the run was not sharded"
+# A shard reaches Playwright and the night's row.
+(cd "$tmp/repo" && STRESS_CPUS=$cpu STRESS_BUSY=1 STRESS_PROJECTS=webkit STRESS_SHARD=2/3 ci/stress.sh playwright)
+grep -q -- '--shard 2/3' "$tmp/npx.args" || fail "shard not passed: $(cat "$tmp/npx.args")"
+grep -q '^ARGS=.* shard=2/3$' "$tmp/repo/target/stress/playwright/result.env" || fail "result.env lacks the shard"
 (cd "$tmp/repo" && STRESS_CPUS=$cpu STRESS_BUSY=1 ci/stress.sh vitest)
 for want in '--sequence.shuffle' '--repeats 5' '--outputFile.junit=.*/stress/vitest/report.xml'; do grep -q -- "$want" "$tmp/npx.args" || fail "vitest args lack $want: $(cat "$tmp/npx.args")"; done
 grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "vitest must run pinned"
@@ -144,4 +151,27 @@ grep -q "affinity list: $cpu\$" "$tmp/npx.affinity" || fail "vitest must run pin
 [ "$(wc -l <"$tmp/busy.pids")" = 6 ] || fail "the rust default is 6 busy loops: $(cat "$tmp/busy.pids")"
 grep -q -- '--partition count:2/3' "$tmp/cargo.args" || fail "partition not passed: $(cat "$tmp/cargo.args")"
 (cd "$tmp/repo" && ci/stress.sh nonsense 2>/dev/null) && fail "an unknown kind must fail"
+# stress-record.sh warns at 80 % of the job's limit and not below; the limit in the workflow matches timeout-minutes.
+rec=$tmp/rec
+mkdir -p "$rec"
+run_record() { # <minutes used> <limit minutes>
+    : >"$rec/summary"
+    (cd "$tmp" && STRESS_OUT="$rec/out" GITHUB_STEP_SUMMARY="$rec/summary" GITHUB_SHA=abc GITHUB_RUN_ID=7 \
+        STRESS_TIME_LIMIT_MIN=$2 STRESS_JOB_START=$(($(date +%s) - $1 * 60)) "$here/stress-record.sh" vitest)
+}
+run_record 47 60 >"$tmp/rec.out" 2>&1 || fail "stress-record: $(cat "$tmp/rec.out")"
+grep -q 'near its time limit' "$tmp/rec.out" && fail "stress-record: 47 of 60 minutes is under 80 %"
+grep -q Warning "$rec/summary" && fail "stress-record: no warning in the summary under 80 %"
+run_record 49 60 >"$tmp/rec.out" 2>&1 || fail "stress-record: $(cat "$tmp/rec.out")"
+grep -q '^::warning title=stress job near its time limit::stress (vitest) took 49 of its 60 minute limit' "$tmp/rec.out" || fail "stress-record: 49 of 60 minutes warns: $(cat "$tmp/rec.out")"
+grep -q 'Warning:.*49 of its 60 minute limit' "$rec/summary" || fail "stress-record: the summary carries the warning"
+python3 - "$here/../.github/workflows/stress.yml" <<'PY' || fail "stress.yml: STRESS_TIME_LIMIT_MIN must equal timeout-minutes in every job"
+import re, sys
+jobs = re.split(r"\n  (?=\w+:\n    name:)", open(sys.argv[1]).read())[1:]
+assert jobs
+for j in jobs:
+    t = re.search(r"\n    timeout-minutes: (\d+)", j)
+    e = re.search(r"\n      STRESS_TIME_LIMIT_MIN: (\d+)", j)
+    assert t and e and t[1] == e[1], j[:60]
+PY
 echo "stress-test: ok"

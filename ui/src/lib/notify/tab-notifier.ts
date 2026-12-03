@@ -122,7 +122,9 @@ export class TabNotifier {
     this.#shown.set(id, shown);
     while (this.#shown.size > MAX_SHOWN) {
       // A map over the limit has an oldest key.
-      this.#shown.delete(this.#shown.keys().next().value as number);
+      const oldest = this.#shown.keys().next().value as number;
+      this.#shown.get(oldest)?.close();
+      this.#shown.delete(oldest);
     }
   }
 

@@ -191,7 +191,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         if made_with.is_some_and(|env| env != spec_env) {
             if let Err(e) = inner.runtime.set_env(&name.sandbox_name(), &spec_env).await {
                 tracing::warn!(workspace = %name, error = %e, "the changed variables could not be applied to the stopped sandbox");
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 return Ok(false);
             }
             if let Some(live) = inner.live.lock().await.get_mut(name) {
@@ -209,7 +209,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 Ok(true)
             }
             Err(reason) => {
-                inner.injection.end(name);
+                inner.injection.end(name).await;
                 Err(reason)
             }
         }
@@ -223,6 +223,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     ) -> Result<GatedSandbox<R::Sandbox>, OpError> {
         let inner = &self.inner;
         let name = &record.id;
+        // The sandbox mounts the code-server folder, which the host's background copy replaces:
+        // starting before the copy ended would run the guest on a folder removed under it.
+        inner.kit.code_server_ready().await?;
         let gate = inner
             .live
             .lock()
@@ -518,6 +521,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .delete(&inner.runtime, &record.id, &report.confirm())
             .await?;
         self.quiesce(&record.id, true).await;
+        // The workspace never starts again: the stopped set drops its id.
+        self.inner.ports.forgotten(&record.id).await;
         self.inner.reports.forget(&record.id);
         inner.kit.shell_init().forget(&record.id);
         inner

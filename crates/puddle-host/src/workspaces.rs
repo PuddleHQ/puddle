@@ -96,17 +96,17 @@ impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
 }
 
 impl<R: Runtime + Clone> crate::setting_changes::Changes for HostWorkspaces<R> {
-    fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<puddle_store::WorkspaceGit> {
-        Self::decrypt_changed(self, workspace)
+    async fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<puddle_store::WorkspaceGit> {
+        Self::decrypt_changed(self, workspace).await
     }
 
     async fn rewrite_authors(&self, workspace: WorkspaceId) {
         Self::rewrite_authors(self, &workspace).await;
     }
 
-    fn all_request_rules_changed(&self) {
+    async fn all_request_rules_changed(&self) {
         for name in self.inner.injection.running_workspaces() {
-            Self::decrypt_changed(self, &name);
+            Self::decrypt_changed(self, &name).await;
         }
     }
 
@@ -147,7 +147,7 @@ pub(crate) struct Parts<R: Runtime + Clone> {
     pub(crate) store: Arc<Store>,
     /// The reach across every user's data, for recording the owner of the workspaces made before
     /// every create recorded its user.
-    pub(crate) all_users: AllUsers,
+    pub(crate) all_users: Arc<AllUsers>,
     pub(crate) launcher: Arc<dyn Launcher>,
     /// The login key and ssh config of direct SSH.
     pub(crate) ssh: Arc<SshSetup>,
@@ -173,6 +173,10 @@ pub(crate) struct Parts<R: Runtime + Clone> {
     pub(crate) space: Arc<dyn crate::Space>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent marks of different operations, each cleared by its own"
+)]
 struct Slot {
     record: WorkspaceRecord,
     creating: bool,
@@ -180,6 +184,11 @@ struct Slot {
     /// a restart in the middle of it can tell what happened from the volume: gone, the delete
     /// went through and the next start finishes the cleanup; still there, the workspace stays.
     deleting: bool,
+    /// The monitor is releasing what a VM that died held (terminals, forwards, the CA, the SSH
+    /// endpoint). The workspace shows crashed and holds no busy mark, so [`HostWorkspaces::accept`]
+    /// refuses every operation until the release is done: a start that interleaved would boot,
+    /// register those things again and have the release end them.
+    tearing_down: bool,
     /// The start that is running was refused because the volume is gone; `conclude` turns it
     /// into the `volume_missing` state instead of `crashed`.
     volume_missing: bool,
@@ -206,6 +215,7 @@ impl Slot {
             record,
             creating,
             deleting: false,
+            tearing_down: false,
             volume_missing: false,
             delete_note: None,
             leftovers: Leftovers::Unknown,
@@ -350,7 +360,7 @@ struct Inner<R: Runtime + Clone> {
     store: Arc<Store>,
     /// The install's reach across every user's data, for the tool install's look at a
     /// workspace's pending requests whoever owns it.
-    all_users: AllUsers,
+    all_users: Arc<AllUsers>,
     launcher: Arc<dyn Launcher>,
     ssh: Arc<SshSetup>,
     /// The terminals open now, ended with their reason when the workspace stops.
@@ -432,6 +442,13 @@ impl<R: Runtime + Clone> Clone for HostWorkspaces<R> {
         Self {
             inner: Arc::clone(&self.inner),
         }
+    }
+}
+
+impl<R: Runtime + Clone> HostWorkspaces<R> {
+    /// The install's reach across every user, which the API's server jobs share with the host.
+    pub(crate) fn all_users(&self) -> Arc<AllUsers> {
+        Arc::clone(&self.inner.all_users)
     }
 }
 

@@ -17,7 +17,6 @@
 //! the session user: the server is the runtime's, so the image needs nothing for it.
 #![expect(
     clippy::unwrap_used,
-    clippy::print_stdout,
     reason = "a plain test program for a VM: a failed step fails the run; measurements go to stderr"
 )]
 
@@ -44,26 +43,7 @@ const CASES: &[Case] = &[
 const CASES: &[Case] = &[];
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return vm_support::ssh_bridge(args.get(1).map(String::as_str));
-    }
-    if args.iter().any(|a| a == "--list") {
-        if !args.iter().any(|a| a == "--ignored") {
-            for (name, _) in CASES {
-                println!("{name}: test");
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
-    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    for (name, body) in CASES {
-        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str())) {
-            body();
-            println!("test {name} ... ok");
-        }
-    }
-    ExitCode::SUCCESS
+    vm_support::run_cases(CASES)
 }
 
 #[cfg(any(unix, windows))]
@@ -282,6 +262,8 @@ mod attach {
         phase_off(&story).await;
         let first_endpoint = phase_on(&story).await;
         phase_editor_opens(&story).await;
+        #[cfg(unix)]
+        phase_link_drops(&story).await;
         phase_hostile_guest(&story).await;
         let other_pub = phase_other_key(&story, &first_endpoint).await;
         let second_endpoint =
@@ -601,6 +583,137 @@ mod attach {
             )
             .await;
         assert_eq!(refused.status, 409, "{}", refused.body);
+    }
+
+    /// The direct SSH session rides out a blackholed client link (QA playbook 16, S7b): the
+    /// bridge, the one stretch of this path that is a link, stops relaying for 20 s and for 90 s
+    /// (`SIGSTOP`, then `SIGCONT`: bytes neither pass nor are refused, as on a dropped route).
+    /// Plain SSH stalls and resumes with no keepalive set; no tick of the session's output is lost
+    /// or repeated and the workspace stays Running.
+    #[cfg(unix)]
+    async fn phase_link_drops(s: &Story) {
+        for secs in [20_u64, 90] {
+            ssh_session_rides_out(s, Duration::from_secs(secs)).await;
+        }
+        // The endpoint still takes a new login after both drops.
+        let again = ssh(&["-F", &s.cfg, &s.alias, "echo after-the-drops"]).await;
+        assert!(again.status.success(), "{}", text(&again));
+        assert!(text(&again).contains("after-the-drops"), "{}", text(&again));
+    }
+
+    /// Every process below `pid`, children first.
+    #[cfg(unix)]
+    fn descendants(pid: u32) -> Vec<u32> {
+        let out = std::process::Command::new("pgrep")
+            .args(["-P", &pid.to_string()])
+            .output()
+            .expect("pgrep runs");
+        let mut all = Vec::new();
+        for child in String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .filter_map(|n| n.parse::<u32>().ok())
+        {
+            all.extend(descendants(child));
+            all.push(child);
+        }
+        all
+    }
+
+    #[cfg(unix)]
+    fn signal(name: &str, pids: &[u32]) {
+        for pid in pids {
+            let status = std::process::Command::new("kill")
+                .args([name, &pid.to_string()])
+                .status()
+                .expect("kill runs");
+            assert!(status.success(), "kill {name} {pid}");
+        }
+    }
+
+    /// The next numbered line of the session, which must come within 60 s.
+    #[cfg(unix)]
+    async fn next_tick(ticks: &mut tokio::sync::mpsc::UnboundedReceiver<u64>) -> u64 {
+        tokio::time::timeout(Duration::from_secs(60), ticks.recv())
+            .await
+            .expect("a tick within 60 s")
+            .expect("ssh still prints")
+    }
+
+    /// One session that prints a numbered line a second; `hold` is how long its bridge is stopped.
+    #[cfg(unix)]
+    async fn ssh_session_rides_out(s: &Story, hold: Duration) {
+        use std::io::BufRead as _;
+        use std::process::Stdio;
+
+        let mut child = std::process::Command::new(openssh("ssh"))
+            .args([
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=60",
+                "-F",
+                &s.cfg,
+            ])
+            .arg(&s.alias)
+            .arg("i=0; while :; do i=$((i+1)); echo tick-$i; sleep 1; done")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("ssh starts");
+        let out = child.stdout.take().unwrap();
+        let (tx, mut ticks) = tokio::sync::mpsc::unbounded_channel::<u64>();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(n) = line.strip_prefix("tick-").and_then(|n| n.parse().ok()) {
+                    let _ = tx.send(n);
+                }
+            }
+        });
+        for want in 1..=3 {
+            assert_eq!(next_tick(&mut ticks).await, want);
+        }
+
+        let bridge = descendants(child.id());
+        assert!(!bridge.is_empty(), "ssh has no ProxyCommand child");
+        signal("-STOP", &bridge);
+        // What was in flight before the stop still arrives; the window is long enough for it.
+        let mut last = 3;
+        puddle_test_kit::no_event_matching(
+            "drain of in-flight ticks",
+            Duration::from_secs(2),
+            &mut ticks,
+            |n| {
+                last = n;
+                None::<u64>
+            },
+        )
+        .await;
+        puddle_test_kit::no_event_for("output through a stopped bridge", hold, &mut ticks).await;
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "ssh ended during the drop"
+        );
+        let status = s
+            .api
+            .get(&format!("/api/workspaces/{}", s.name))
+            .await
+            .json();
+        assert_eq!(status["status"], "running", "{status}");
+
+        signal("-CONT", &bridge);
+        // The session resumes where it stood: the next number, none skipped.
+        assert_eq!(
+            next_tick(&mut ticks).await,
+            last + 1,
+            "the session lost or repeated output over a {} s drop",
+            hold.as_secs()
+        );
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "ssh ended after the drop"
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     /// The include line is in the user's file once, and nothing else is.

@@ -112,8 +112,11 @@ export function parseDiff(diff: string): AddedLine[] {
   const out: AddedLine[] = [];
   let path: string | undefined;
   let next = 0;
+  let inHunk = false;
   for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
+    if (raw.startsWith("diff --git ")) {
+      inHunk = false;
+    } else if (!inHunk && raw.startsWith("+++ ")) {
       path =
         raw === "+++ /dev/null"
           ? undefined
@@ -121,7 +124,8 @@ export function parseDiff(diff: string): AddedLine[] {
     } else if (raw.startsWith("@@")) {
       const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
       if (m) next = Number(m[1]);
-    } else if (path && raw.startsWith("+") && !raw.startsWith("+++")) {
+      inHunk = true;
+    } else if (inHunk && path && raw.startsWith("+")) {
       out.push({ path, line: next, text: raw.slice(1) });
       next += 1;
     }

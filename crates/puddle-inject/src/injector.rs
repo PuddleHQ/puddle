@@ -215,10 +215,11 @@ impl GitInjector {
                         host: repo.host().to_string(),
                         owner: repo.owner().to_string(),
                         repo: repo.repo().to_owned(),
+                        shown: path.shown.clone(),
                         access,
                     });
                 }
-                wording::not_allowed(access, &what, Some(repo.repo()))
+                wording::not_allowed(access, &what, Some(&path.shown))
             }
             None => wording::not_allowed(access, &what, None),
         };

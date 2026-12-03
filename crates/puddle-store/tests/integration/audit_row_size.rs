@@ -36,7 +36,7 @@ fn event(shape: &str, n: u32) -> ConnectionEvent {
                 ConnectionEvent::new(&request, ConnectionDecision::Allow, ConnectionReason::Rule);
             e.resolved_ip = Some(format!("93.184.{}.{}", n % 250, n % 200).parse().unwrap());
             e.outcome = Some(ConnectionOutcome::Connected);
-            e.rule_id = Some(puddle_types::RuleId(1 + i64::from(n % 40)));
+            e.rule_id = Some(puddle_types::RuleId::from_stored(1 + i64::from(n % 40)));
             e.bytes_up = 4_000 + u64::from(n % 5000);
             e.bytes_down = 90_000 + u64::from(n);
             e
@@ -46,7 +46,7 @@ fn event(shape: &str, n: u32) -> ConnectionEvent {
                 ConnectionEvent::new(&request, ConnectionDecision::Allow, ConnectionReason::Rule);
             e.resolved_ip = Some(format!("140.82.{}.{}", n % 250, n % 200).parse().unwrap());
             e.outcome = Some(ConnectionOutcome::Connected);
-            e.rule_id = Some(puddle_types::RuleId(1 + i64::from(n % 40)));
+            e.rule_id = Some(puddle_types::RuleId::from_stored(1 + i64::from(n % 40)));
             e.http = Some(HttpRequestLine::new(
                 "GET",
                 &format!(
@@ -60,7 +60,7 @@ fn event(shape: &str, n: u32) -> ConnectionEvent {
         _ => {
             let mut e =
                 ConnectionEvent::new(&request, ConnectionDecision::Deny, ConnectionReason::Rule);
-            e.rule_id = Some(puddle_types::RuleId(1 + i64::from(n % 40)));
+            e.rule_id = Some(puddle_types::RuleId::from_stored(1 + i64::from(n % 40)));
             e
         }
     }

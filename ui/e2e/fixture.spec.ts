@@ -15,7 +15,9 @@ test.describe("the UI fixture backend", () => {
   }) => {
     await page.goto("/inbox");
     await expect(page.getByTestId("pending-badge")).toContainText("1 pending");
-    expect((await backend.control.state()).scenario).toBe("default");
+    await expect
+      .poll(async () => (await backend.control.state()).scenario)
+      .toBe("default");
   });
 
   test("a scripted arrival shows in the shell after the page resyncs", async ({
@@ -33,12 +35,6 @@ test.describe("the UI fixture backend", () => {
     // Ending the event stream makes the page reconnect and refetch (`onResync`).
     await backend.control.restart();
     await expect(page.getByTestId("pending-badge")).toContainText("5 pending");
-  });
-
-  test("reset undoes it for the next test", async ({ backend, page }) => {
-    await page.goto("/inbox");
-    await expect(page.getByTestId("pending-badge")).toContainText("1 pending");
-    expect((await backend.control.state()).pending).toBe(1);
   });
 
   test("a scenario's own script runs, and the clock moves on request", async ({

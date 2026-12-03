@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, HashMap, VecDeque, hash_map::Entry},
     io,
     pin::Pin,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     task::{Context, Poll},
     time::Duration,
 };
@@ -135,6 +138,8 @@ pub struct Session<T> {
     unflushed: usize,
     // puddle: frames for streams whose channel was full, per stream, to distribute in order
     backlogs: HashMap<StreamId, Backlog>,
+    // puddle: what each stream grants its peer now, shared with its handle, for `hold`
+    grants: HashMap<StreamId, Arc<AtomicU32>>,
 
     // Why can unbound channel be used here?
     //
@@ -249,6 +254,7 @@ where
             send_budget: Arc::new(SendBudget::new(config.max_send_budget)),
             unflushed: 0,
             backlogs: HashMap::default(),
+            grants: HashMap::default(),
             event_sender,
             event_receiver,
             control_sender,
@@ -418,6 +424,10 @@ where
             self.config.max_stream_window_size,
         );
         stream.set_budget(Arc::clone(&self.send_budget));
+        if state == StreamState::SynReceived && self.config.hold_inbound_recv_window {
+            stream.hold_recv_window();
+        }
+        self.grants.insert(stream_id, stream.grant());
         if let Err(err) = stream.send_window_update() {
             debug!("[{:?}] stream.send_window_update error={:?}", self.ty, err);
         }
@@ -569,6 +579,7 @@ where
     /// puddle: forgets a stream and the frames held for it.
     fn remove_stream(&mut self, stream_id: StreamId) -> Option<Sender<Frame>> {
         self.backlogs.remove(&stream_id);
+        self.grants.remove(&stream_id);
         self.streams.remove(&stream_id)
     }
 
@@ -578,7 +589,8 @@ where
     }
 
     /// puddle: holds a frame for a stream whose channel is full, behind the frames it already holds.
-    /// A stream holding more data than its receive window has a peer that ignores the window: that
+    /// A stream holding more data than it grants its peer (its window, 256 KiB while the stream is
+    /// held, `StreamHandle::open_recv_window`) has a peer that ignores the grant: that
     /// stream is reset and its frames dropped, and the session goes on. Only data counts against the
     /// window: a peer within it may still queue frames without data (its close, window updates)
     /// behind a full window.
@@ -586,7 +598,15 @@ where
         let stream_id = frame.stream_id();
         let backlog = self.backlogs.entry(stream_id).or_default();
         backlog.push_back(frame);
-        if backlog.data > self.config.max_stream_window_size as usize {
+        let limit = self.grants.get(&stream_id).map_or(
+            self.config.max_stream_window_size,
+            |grant| {
+                grant
+                    .load(Ordering::Relaxed)
+                    .min(self.config.max_stream_window_size)
+            },
+        ) as usize;
+        if backlog.data > limit {
             debug!(
                 "substream({}) holds {} bytes past its window, reset, session.ty={:?}",
                 stream_id, backlog.data, self.ty
@@ -1398,13 +1418,16 @@ mod test {
 
             let stream_id = 3;
             let (mut frame_sender, _frame_receiver) = channel(1);
-            frame_sender
+            // puddle: fill the channel (a futures channel takes its buffer plus one slot per
+            // sender), so the frame in the backlog cannot move into it and stays behind.
+            while frame_sender
                 .try_send(Frame::new_data(
                     Flags::from(Flag::Ack),
                     stream_id,
                     bytes::BytesMut::from(&[0][..]),
                 ))
-                .unwrap();
+                .is_ok()
+            {}
             session.streams.insert(stream_id, frame_sender);
             session
                 .backlogs
@@ -1473,7 +1496,12 @@ mod test {
         rt.block_on(async {
             let (remote, local) = MockSocket::new();
 
-            let config = Config::default();
+            // puddle: a peer's window update lifts the send window only up to this side's own
+            // `max_stream_window_size`, so the server needs the 1 MiB as well to send 1 MiB, and then its own receive window is 1 MiB too.
+            let config = Config {
+                max_stream_window_size: 1024 * 1024,
+                ..Default::default()
+            };
 
             let mut session = Session::new_server(local, config);
 
@@ -1482,7 +1510,7 @@ mod test {
                     tokio::spawn(async move {
                         let _ignore = stream.read_exact(&mut [0]).await;
                         assert!(stream.send_window() == 1024 * 1024);
-                        assert!(stream.recv_window() == 256 * 1024 - 1);
+                        assert!(stream.recv_window() == 1024 * 1024 - 1);
                         let mut buf = vec![1; 1024 * 1024];
                         let _ignore = stream.write_all(&buf).await;
                         let _ignore = stream.read(&mut buf).await;
@@ -1535,7 +1563,12 @@ mod test {
         rt.block_on(async {
             let (remote, local) = MockSocket::new();
 
-            let config = Config::default();
+            // puddle: a peer's window update lifts the send window only up to this side's own
+            // `max_stream_window_size`, so the server needs the 1 MiB as well to send 1 MiB, and then its own receive window is 1 MiB too.
+            let config = Config {
+                max_stream_window_size: 1024 * 1024,
+                ..Default::default()
+            };
 
             let mut session = Session::new_server(local, config);
 
@@ -1544,7 +1577,7 @@ mod test {
                     tokio::spawn(async move {
                         let _ignore = stream.read_exact(&mut [0]).await;
                         assert!(stream.send_window() == 1024 * 1024);
-                        assert!(stream.recv_window() == 256 * 1024 - 1);
+                        assert!(stream.recv_window() == 1024 * 1024 - 1);
                         let buf = vec![1; 2 * 1024 * 1024];
                         // https://github.com/driftluo/tentacle/issues/33
                         // it will stuck here forever, because the stream is only for write and can't read the window update frame

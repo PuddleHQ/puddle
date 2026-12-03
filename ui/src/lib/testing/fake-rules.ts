@@ -2,6 +2,7 @@
 // A stand-in for the API's rules endpoints, for unit and component tests, in the shape
 // openapi-fetch returns them. Not shipped (tests import it).
 import type { components } from "#lib/api/schema.d.ts";
+import { copy } from "./copy.ts";
 
 export type Rule = components["schemas"]["Rule"];
 
@@ -29,11 +30,13 @@ export class FakeRules {
   down = false;
   /** Refuse the next write with this status and message. */
   refuse: { status: number; message: string } | null = null;
+  /** Hold every write until this promise settles, to see a screen while a call is out. */
+  hold: Promise<void> | null = null;
   #id = 500;
 
   private reply(status: number, data?: unknown) {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
     this.refuse = null;
     return {
@@ -54,6 +57,7 @@ export class FakeRules {
   POST = async (path: string, init: { body: Record<string, unknown> }) => {
     this.calls.push(`POST ${path}`);
     this.bodies.push(init.body);
+    if (this.hold) await this.hold;
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.reply(this.refuse.status);
     const pattern = String(init.body["pattern"]).replace(/^\*/, "");
@@ -74,6 +78,7 @@ export class FakeRules {
   ) => {
     this.calls.push(`PUT ${path}`);
     this.bodies.push(init.body);
+    if (this.hold) await this.hold;
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.reply(this.refuse.status);
     const found = this.rules.find((r) => r.id === init.params.path.id);

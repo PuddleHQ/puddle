@@ -65,7 +65,7 @@ impl Store {
     /// user starts with no password: an invite gives them one.
     ///
     /// # Errors
-    /// [`StoreError::UserName`] when the name is taken (ignoring ASCII case), or a database error.
+    /// [`StoreError::NameRefused`] when the name is taken (ignoring ASCII case), or a database error.
     pub fn admin_add_user(&self, actor: UserId, name: &UserName) -> Result<User, StoreError> {
         let mut conn = lock(&self.conn);
         let now = self.clock.now_ms();
@@ -76,7 +76,9 @@ impl Store {
             |r| r.get(0),
         )?;
         if taken {
-            return Err(StoreError::UserName("that user name is taken".to_owned()));
+            return Err(StoreError::NameRefused(
+                "that user name is taken".to_owned(),
+            ));
         }
         tx.execute(
             "INSERT INTO users (role, name, created_at) VALUES ('user', ?1, ?2)",

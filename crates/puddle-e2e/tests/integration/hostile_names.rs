@@ -215,9 +215,10 @@ async fn hostile_hg13_hostile_names_are_refused_or_waiting_under_their_ascii_for
             "a raw control character in {line:?}"
         );
         if let Some(host) = value["host"].as_str() {
+            // The raw-byte check above cannot fail (JSON escapes controls), so check the decoded value.
             assert!(
-                host.is_ascii(),
-                "{host:?} in the audit is not ASCII: {line}"
+                host.is_ascii() && !host.chars().any(char::is_control),
+                "{host:?} in the audit is not printable ASCII: {line}"
             );
         }
     }

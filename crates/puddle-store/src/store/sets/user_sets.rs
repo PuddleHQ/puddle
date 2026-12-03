@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The sets the user makes: create, rename, default precedence and delete.
 
-use puddle_types::{Event, Fill, RuleSetId};
+use puddle_types::{Event, Fill, RuleSetId, UserSetId};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::views::{RuleSetInfo, stored_fill, user_set_info};
-use crate::audit::{AuditRecord, RuleDeleteReason, RuleSetWire, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleDeleteReason, RuleSetWire, RuleWire};
 use crate::catalogue::BUILT_IN_SETS;
 use crate::error::StoreError;
 use crate::rule::{Actor, Precedence, Rule, Scope};
@@ -23,12 +23,12 @@ pub(super) const MAX_SET_DESCRIPTION: usize = 500;
 pub(in crate::store) fn require_user_set(
     conn: &Connection,
     user: UserId,
-    id: i64,
+    id: UserSetId,
 ) -> Result<RuleSetWire, StoreError> {
     conn.query_row(
         "SELECT id, name, description, created_at, created_by, fill, default_precedence
          FROM rule_sets WHERE id = ?1 AND user_id = ?2",
-        params![id, user.get()],
+        params![id.get(), user.get()],
         |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -73,7 +73,7 @@ pub(super) fn checked_names(
     user: UserId,
     name: &str,
     description: &str,
-    except: Option<i64>,
+    except: Option<UserSetId>,
 ) -> Result<(String, String), StoreError> {
     let name = name.trim();
     let description = description.trim();
@@ -98,7 +98,7 @@ pub(super) fn checked_names(
         .query_row(
             "SELECT id FROM rule_sets
              WHERE name = ?1 COLLATE NOCASE AND id IS NOT ?2 AND user_id = ?3",
-            params![name, except, user.get()],
+            params![name, except.map(UserSetId::get), user.get()],
             |row| row.get(0),
         )
         .optional()?;
@@ -143,17 +143,17 @@ impl Store {
                     user.get()
                 ],
             )?;
-            let id = tx.last_insert_rowid();
+            let id = UserSetId::from_stored(tx.last_insert_rowid());
             let record = AuditRecord::RuleSetCreated {
                 ts: now,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
             Ok(id)
         })?;
-        tracing::info!(set = id, "rule set created");
+        tracing::info!(set = %id, "rule set created");
         self.rule_set(user, RuleSetId::User(id))
     }
 
@@ -166,7 +166,7 @@ impl Store {
     pub fn update_rule_set(
         &self,
         user: UserId,
-        id: i64,
+        id: UserSetId,
         name: &str,
         description: &str,
         fill: Option<Fill>,
@@ -181,13 +181,13 @@ impl Store {
             tx.execute(
                 "UPDATE rule_sets SET name = ?2, description = ?3, fill = coalesce(?4, fill)
                  WHERE id = ?1",
-                params![id, name, description, fill.map(Fill::to_json)],
+                params![id.get(), name, description, fill.map(Fill::to_json)],
             )?;
             let record = AuditRecord::RuleSetUpdated {
                 ts: now,
                 before,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
@@ -205,7 +205,7 @@ impl Store {
     pub fn set_rule_set_default_precedence(
         &self,
         user: UserId,
-        id: i64,
+        id: UserSetId,
         precedence: Option<Precedence>,
         actor: Actor,
     ) -> Result<RuleSetInfo, StoreError> {
@@ -219,13 +219,13 @@ impl Store {
             }
             tx.execute(
                 "UPDATE rule_sets SET default_precedence = ?2 WHERE id = ?1",
-                params![id, precedence.map(Precedence::get)],
+                params![id.get(), precedence.map(Precedence::get)],
             )?;
             let record = AuditRecord::RuleSetUpdated {
                 ts: now,
                 before,
                 rule_set: require_user_set(tx, user, id)?,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
@@ -241,7 +241,7 @@ impl Store {
     pub fn delete_rule_set(
         &self,
         user: UserId,
-        id: i64,
+        id: UserSetId,
         actor: Actor,
     ) -> Result<RuleSetInfo, StoreError> {
         if actor == Actor::System {
@@ -255,13 +255,13 @@ impl Store {
                 .into_iter()
                 .filter(|rule| rule.scope == Scope::Set(id))
                 .collect();
-            tx.execute("DELETE FROM rules WHERE set_id = ?1", [id])?;
+            tx.execute("DELETE FROM rules WHERE set_id = ?1", [id.get()])?;
             for rule in &entries {
                 let record = AuditRecord::RuleDeleted {
                     ts: now,
                     rule: RuleWire::from(rule),
                     reason: RuleDeleteReason::SetDeleted,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 };
                 append_for(tx, &record, user)?;
             }
@@ -269,17 +269,17 @@ impl Store {
                 "DELETE FROM rule_set_switches WHERE rule_set = ?1",
                 [RuleSetId::User(id).to_string()],
             )?;
-            tx.execute("DELETE FROM rule_sets WHERE id = ?1", [id])?;
+            tx.execute("DELETE FROM rule_sets WHERE id = ?1", [id.get()])?;
             let record = AuditRecord::RuleSetDeleted {
                 ts: now,
                 rule_set: set,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             fx.push(Event::RulesChanged {});
             Ok(info)
         })?;
-        tracing::info!(set = id, entries = info.entries.len(), "rule set deleted");
+        tracing::info!(set = %id, entries = info.entries.len(), "rule set deleted");
         Ok(info)
     }
 }

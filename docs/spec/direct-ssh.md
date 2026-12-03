@@ -52,3 +52,6 @@ computer and read the editor's secrets (a signed-in GitHub token). The browser e
 13. Reload Window in desktop VS Code ends a terminal process in the workspace while Remote-SSH's default
     `remote.SSH.useLocalServer` is off, because the workspace's VS Code server is replaced. With it on, in
     the user's own VS Code settings, the process survives. Puddle does not change that setting.
+14. One workspace's endpoint serves at most 128 SSH clients at once (each holds a connection on the computer and an SSH
+    connection in the workspace). A 129th gets a refusal that says there are too many open sessions; it works again as soon as
+    one of the others ends.

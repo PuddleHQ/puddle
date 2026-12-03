@@ -137,7 +137,7 @@ export interface paths {
         get?: never;
         /**
          * Gives Puddle an image of the user's own to use as the app icon. The body is the image file
-         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as
+         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as
          *     a 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear
          *     square. This does not choose it: set `ui.app_icon` to `custom` for that.
          */
@@ -1635,7 +1635,10 @@ export interface paths {
          *     overrides.
          */
         get: operations["get_workspace_settings"];
-        /** Replaces one workspace's overrides; `null` inherits the global value. */
+        /**
+         * Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of
+         *     the read the save was made from, a save over settings that changed since is refused.
+         */
         put: operations["put_workspace_settings"];
         post?: never;
         delete?: never;
@@ -2797,8 +2800,8 @@ export interface components {
             last_sign_in: number | null;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
             /** @description Invited, active or being deleted. */
             state: components["schemas"]["AdminUserState"];
             /**
@@ -2997,7 +3000,9 @@ export interface components {
         /**
          * @description One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
          *     from the guest, so escape them when rendering. Records written by an older Puddle lack the
-         *     fields added since, which read as `null`.
+         *     fields added since, which read as `null`. A value from a newer Puddle that this version has no
+         *     name for reads as the field's default: left out of a list, `null` in an optional field,
+         *     `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
          */
         AuditRecord: {
             /**
@@ -3184,7 +3189,7 @@ export interface components {
             type: "rule_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The rule before. */
             before: components["schemas"]["AuditRule"];
             /** @description The rule after. */
@@ -3198,7 +3203,7 @@ export interface components {
             type: "rule_updated";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The new state. */
             enabled: boolean;
             /**
@@ -3223,7 +3228,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3257,7 +3262,7 @@ export interface components {
             type: "request_rule_created";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why. */
             reason: components["schemas"]["RuleDeleteReason"];
             /** @description The rule as it was. */
@@ -3271,7 +3276,7 @@ export interface components {
             type: "request_rule_deleted";
         } | {
             /** @description Who made it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3283,7 +3288,7 @@ export interface components {
             type: "rule_set_created";
         } | {
             /** @description Who changed it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set before. */
             before: components["schemas"]["AuditRuleSet"];
             /** @description The set after. */
@@ -3297,7 +3302,7 @@ export interface components {
             type: "rule_set_updated";
         } | {
             /** @description Who deleted it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description The set as it was. */
             rule_set: components["schemas"]["AuditRuleSet"];
             /**
@@ -3309,7 +3314,7 @@ export interface components {
             type: "rule_set_deleted";
         } | {
             /** @description Who switched it. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description On, off, or `null` to follow the next level. */
             enabled: boolean | null;
             /** @description `builtin:<slug>` or `user:<id>`. */
@@ -3353,7 +3358,7 @@ export interface components {
             workspace_id: string | null;
         } | {
             /** @description Who asked: `cli`, `ui`, `api` or `system`. */
-            actor: string;
+            actor: components["schemas"]["Actor"];
             /** @description Why it failed, or what the operation touched; `null` when there is nothing to add. */
             detail: string | null;
             /** @description What was done. */
@@ -3900,7 +3905,7 @@ export interface components {
             /** @description This workspace (default) or every workspace. */
             scope?: components["schemas"]["ScopeChoice"];
             /**
-             * @description A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every
+             * @description A suffix of the host (`example.com` or `*.example.com`) to cover every
              *     name under it; left out or `null` means the exact host. A public suffix is refused.
              */
             suffix?: string | null;
@@ -4483,6 +4488,28 @@ export interface components {
             /** @description The workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         } | {
+            /** @description What went wrong, for the user. */
+            reason: string;
+            /** @enum {string} */
+            type: "workspace_port_pins_unreadable";
+            /** @description The workspace. */
+            workspace: components["schemas"]["WorkspaceId"];
+        } | {
+            /**
+             * Format: int32
+             * @description The port in the workspace.
+             */
+            guest_port: number;
+            /**
+             * Format: int32
+             * @description The port on this computer, when it was forwarded; `null` otherwise.
+             */
+            host_port: number | null;
+            /** @enum {string} */
+            type: "workspace_port_listening";
+            /** @description The workspace. */
+            workspace: components["schemas"]["WorkspaceId"];
+        } | {
             /**
              * Format: int32
              * @description How many times Puddle has stopped decrypting this host in this workspace because a
@@ -4512,6 +4539,11 @@ export interface components {
             owner: string;
             /** @description `repo`, or `project/repo` on Azure DevOps. */
             repo: string;
+            /**
+             * @description `repo` in the case the request spelled it, for the notice's text (`repo` is the
+             *     table's lower-case key).
+             */
+            shown: string;
             /** @enum {string} */
             type: "git_access_denied";
             /** @description The workspace that tried. */
@@ -4757,20 +4789,20 @@ export interface components {
         /** @description New global settings. Replaces every value listed here; unknown stored fields are kept. */
         GlobalSettingsRequest: {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
-            limits?: components["schemas"]["Limits"];
+            limits: components["schemas"]["Limits"];
             /**
-             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
-             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             * @description The `revision` of the settings this save was made from. Required: when it no longer
+             *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
-            revision?: string | null;
+            revision: string;
             /** @description The tool switches. */
-            tools?: components["schemas"]["GlobalTools"];
+            tools: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */
-            ui?: components["schemas"]["UiPrefs"];
+            ui: components["schemas"]["UiPrefs"];
             /** @description VS Code server options. */
-            vscode_server?: components["schemas"]["VsCodeServer"];
-            /** @description Defaults for every workspace. */
-            workspace_defaults?: components["schemas"]["SettingsLayer"];
+            vscode_server: components["schemas"]["VsCodeServer"];
+            /** @description Defaults for every workspace. Required, so an empty body never clears them. */
+            workspace_defaults: components["schemas"]["SettingsLayer"];
         };
         /** @description The global settings, and what a workspace without overrides gets. */
         GlobalSettingsView: {
@@ -5303,7 +5335,7 @@ export interface components {
              */
             expires_at?: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -5746,7 +5778,7 @@ export interface components {
          * @description The reason codes that stand alone, without a prefix. Serialises as its [`ReasonCode::as_str`].
          * @enum {string}
          */
-        ReasonCode: "rule" | "no_rule" | "suppressed" | "merged" | "request_rule" | "request_rule_port" | "puddle_endpoint" | "ssh_unsupported" | "udp_unsupported" | "local_address" | "settings_unreadable" | "policy_unavailable" | "puddle_request" | "pki_distribution_point" | "sni_mismatch" | "guest_tls_rejected" | "certificate_unavailable" | "connection_limit" | "ip_rule" | "push_denied" | "pull_denied" | "bad_git_path" | "ssh_command_unsupported" | "ssh_channel_refused" | "credential_rejected" | "credential_unavailable" | "credential_ambiguous" | "git_settings_unavailable" | "login_not_kept" | "token_endpoint_spliced" | "peek_refused" | "body_too_large" | "answer_encoding" | "answer_withheld" | "bad_request" | "misdirected_host" | "expectation_unsupported" | "head_too_large" | "request_timeout" | "protocol_unsupported" | "stream_limit" | "workspace_not_running";
+        ReasonCode: "rule" | "no_rule" | "suppressed" | "merged" | "request_rule" | "request_rule_port" | "puddle_endpoint" | "ssh_unsupported" | "udp_unsupported" | "ipv6_unsupported" | "local_address" | "settings_unreadable" | "policy_unavailable" | "puddle_request" | "pki_distribution_point" | "sni_mismatch" | "guest_tls_rejected" | "certificate_unavailable" | "connection_limit" | "ip_rule" | "push_denied" | "pull_denied" | "bad_git_path" | "ssh_command_unsupported" | "ssh_channel_refused" | "credential_rejected" | "credential_unavailable" | "credential_ambiguous" | "git_settings_unavailable" | "login_not_kept" | "token_endpoint_spliced" | "peek_refused" | "body_too_large" | "answer_encoding" | "answer_withheld" | "bad_request" | "misdirected_host" | "expectation_unsupported" | "head_too_large" | "request_timeout" | "protocol_unsupported" | "stream_limit" | "workspace_not_running";
         /**
          * @description The text before the colon of a reason that carries a code after it. Serialises as its
          *     [`ReasonPrefix::as_str`], without the colon.
@@ -5976,8 +6008,8 @@ export interface components {
              * @description Epoch ms.
              */
             created_at: number;
-            /** @description `cli`, `ui` or `api`. */
-            created_by: string;
+            /** @description Who made it. */
+            created_by: components["schemas"]["Actor"];
             /** @description Whether the rule refuses anything. A rule that is off is kept and checks nothing. */
             enabled: boolean;
             /** @description The host pattern: `example.com` or `*.example.com`. */
@@ -6302,7 +6334,7 @@ export interface components {
              * @description Row id, never reused.
              */
             id: number;
-            /** @description `example.com` (exact) or `.example.com` (suffix). */
+            /** @description `example.com` (exact) or `*.example.com` (suffix). */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6378,10 +6410,7 @@ export interface components {
             expires_at: number | null;
             /** @description What it is for (built-in sets); empty for your own entries. */
             note: string;
-            /**
-             * @description `example.com`, or `.example.com` for every name under it (a built-in entry is written
-             *     `*.example.com`).
-             */
+            /** @description `example.com`, or `*.example.com` for every name under it. */
             pattern: string;
             /** @description Exact or suffix. */
             pattern_kind: components["schemas"]["PatternKind"];
@@ -6626,8 +6655,8 @@ export interface components {
              */
             direct_ssh: boolean | null;
             /**
-             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,
-             *     it means nothing is set at this level.
+             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
+             *     all-`null` means nothing is set at this level.
              */
             editor: components["schemas"]["EditorSettings"];
             /** @description Which local destination categories may be approved (all off by default). */
@@ -6839,10 +6868,10 @@ export interface components {
         /** @description Which keys a host may use. */
         SshAgentHostRequest: {
             /**
-             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or
-             *     `null` for every key the agent holds.
+             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for
+             *     every key the agent holds. Required, so an empty body never widens a restricted list.
              */
-            keys?: string[] | null;
+            keys: string[] | null;
         };
         /** @description One host a workspace may use the user's SSH agent for. */
         SshAgentHostView: {
@@ -7255,7 +7284,7 @@ export interface components {
              */
             expires_at: number | null;
             /**
-             * @description `example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is
+             * @description `example.com` (exact), or `*.example.com` (suffix; a public suffix is
              *     refused).
              */
             pattern: string;
@@ -7267,6 +7296,11 @@ export interface components {
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
         };
+        /**
+         * @description What an account is.
+         * @enum {string}
+         */
+        UserRole: "owner" | "user";
         /** @description Whose session it is. */
         UserView: {
             /**
@@ -7276,8 +7310,8 @@ export interface components {
             id: number;
             /** @description The name. */
             name: string;
-            /** @description `owner` or `user`. */
-            role: string;
+            /** @description What the account is. */
+            role: components["schemas"]["UserRole"];
         };
         /** @description Options for the VS Code server in the guest. `null` means Puddle's default. */
         VsCodeServer: {
@@ -7480,6 +7514,16 @@ export interface components {
          * @enum {string}
          */
         WorkspaceOperation: "creating" | "starting" | "stopping" | "reclaiming" | "resetting_root_disk" | "growing_root_disk" | "cloning" | "deleting";
+        /** @description One workspace's port switches. `null` means Puddle's default. */
+        WorkspacePortSwitches: {
+            /**
+             * @description Forward each port that starts listening in the workspace to the same number on the
+             *     computer Puddle runs on, on its own (default on; never below port 1024, at most 32 at
+             *     once). Off raises a notice with a Forward button instead. With remote serving on, Puddle
+             *     forwards nothing on its own whatever this says.
+             */
+            auto_forward: boolean | null;
+        };
         /** @description What a workspace's Ports tab lists. */
         WorkspacePorts: {
             /** @description The ports, by number: the ones that listen, the ones forwarded, the ones pinned. */
@@ -7516,8 +7560,15 @@ export interface components {
         };
         /** @description New overrides for one workspace. Replaces every value listed; `null` inherits. */
         WorkspaceSettingsRequest: {
-            /** @description The overrides. */
-            overrides?: components["schemas"]["SettingsLayer"];
+            /** @description The overrides. Required, so an empty body never clears them. */
+            overrides: components["schemas"]["SettingsLayer"];
+            /** @description Its port switches. */
+            ports?: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
+             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             */
+            revision?: string | null;
             /** @description Its tool switches. */
             tools?: components["schemas"]["WorkspaceTools"];
         };
@@ -7527,6 +7578,13 @@ export interface components {
             effective: components["schemas"]["EffectiveSettings"];
             /** @description Its overrides; `null` inherits. */
             overrides: components["schemas"]["SettingsLayer"];
+            /** @description Its own port switches; `null` is the default. */
+            ports: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description Names the values above that a save replaces. Send it back as `revision` in the save: if
+             *     another client changed them in between, the save is refused (409 `settings_changed`).
+             */
+            revision: string;
             /** @description Its own tool switches; `null` is the default. */
             tools: components["schemas"]["WorkspaceTools"];
             /** @description Unknown fields in its stored document (kept). */
@@ -10315,6 +10373,15 @@ export interface operations {
             };
             /** @description Host is not the API's own address */
             421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the user already has 16 event streams open */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13153,6 +13220,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description no part of the file arrived for a minute; nothing is staged */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description the file is larger than a backup can be; nothing is staged */
             413: {
                 headers: {
@@ -14719,7 +14795,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description forbidden origin */
+            /** @description a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14737,7 +14813,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            /** @description written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18833,7 +18909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which) */
+            /** @description the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which) */
             409: {
                 headers: {
                     [name: string]: unknown;

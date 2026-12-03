@@ -10,12 +10,14 @@ import {
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { describeSource } from "#lib/identities/model.ts";
 import { IdentitiesStore } from "./identities.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeIdentities;
 let source: FakeSource;
 
 function make(pollMs = 60_000) {
-  return new IdentitiesStore({ api: api as never, source, pollMs });
+  return new IdentitiesStore({ api: stubApi(api), source, pollMs });
 }
 
 const request = (label: string) => ({
@@ -102,7 +104,7 @@ describe("changing identities", () => {
       GET: async () => ({ data: { identities: [made] } }),
       POST: () => late,
     };
-    const store = new IdentitiesStore({ api: fake as never, source });
+    const store = new IdentitiesStore({ api: stubApi(fake), source });
     const creating = store.create(request("Work"));
     await store.refresh();
     answer({ data: made });
@@ -173,7 +175,7 @@ describe("changing identities", () => {
       },
       DELETE: api.DELETE,
     };
-    const store = new IdentitiesStore({ api: slow as never, source });
+    const store = new IdentitiesStore({ api: stubApi(slow), source });
     const reading = store.refresh();
     await vi.waitFor(() => expect(held).toBe(true));
     expect(await store.remove(1)).toEqual({ ok: true, value: [] });
@@ -213,6 +215,36 @@ describe("changing identities", () => {
       message: "Puddle couldn't delete that identity.",
     });
     expect(store.identities).toHaveLength(1);
+  });
+
+  it("keeps both of two quick moves while the first answer is pending", async () => {
+    api.identities = [identity(1), identity(2), identity(3)];
+    const store = make();
+    await store.refresh();
+    const bodies: number[][] = [];
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const put = api.PUT;
+    vi.spyOn(api, "PUT").mockImplementation((async (
+      path: string,
+      init: never,
+    ) => {
+      if (path === "/api/identities/order") {
+        bodies.push([...(init as { body: { ids: number[] } }).body.ids]);
+        if (bodies.length === 1) await held;
+      }
+      return put(path, init);
+    }) as never);
+    const first = store.move(2, -1);
+    const second = store.move(3, -1);
+    await Promise.resolve();
+    release();
+    expect((await first).ok && (await second).ok).toBe(true);
+    expect(bodies).toEqual([
+      [2, 1, 3],
+      [2, 3, 1],
+    ]);
+    expect(store.identities.map((i) => i.id)).toEqual([2, 3, 1]);
   });
 
   it("sets the default and the order", async () => {
@@ -637,7 +669,7 @@ describe("staying current", () => {
     stop();
     api.identities = [];
     source.emit({ type: "identities_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.identities).toHaveLength(1);
   });
 
@@ -658,7 +690,7 @@ describe("staying current", () => {
   });
 
   it("works without a live source", async () => {
-    const store = new IdentitiesStore({ api: api as never });
+    const store = new IdentitiesStore({ api: stubApi(api) });
     const stop = store.start();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     stop();

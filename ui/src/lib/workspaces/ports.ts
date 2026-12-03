@@ -35,8 +35,27 @@ export function isPortsEvent(event: unknown, id: string): boolean {
   return (
     workspace === id &&
     (type === "workspace_ports_changed" ||
-      type === "workspace_port_forward_failed")
+      type === "workspace_port_forward_failed" ||
+      type === "workspace_port_pins_unreadable" ||
+      type === "workspace_port_listening")
   );
+}
+
+export type PortListening = Extract<
+  components["schemas"]["Event"],
+  { type: "workspace_port_listening" }
+>;
+
+/** A `workspace_port_listening` event with the fields it must have, or `null`. */
+export function asPortListening(event: unknown): PortListening | null {
+  if (typeof event !== "object" || event === null) return null;
+  const e = event as Record<string, unknown>;
+  return e["type"] === "workspace_port_listening" &&
+    typeof e["workspace"] === "string" &&
+    typeof e["guest_port"] === "number" &&
+    (e["host_port"] === null || typeof e["host_port"] === "number")
+    ? (event as PortListening)
+    : null;
 }
 
 export type PortForwardFailed = Extract<
@@ -54,5 +73,23 @@ export function asPortForwardFailed(event: unknown): PortForwardFailed | null {
     typeof e["guest_port"] === "number" &&
     typeof e["host_port"] === "number"
     ? (event as PortForwardFailed)
+    : null;
+}
+
+export type PortPinsUnreadable = Extract<
+  components["schemas"]["Event"],
+  { type: "workspace_port_pins_unreadable" }
+>;
+
+/** A `workspace_port_pins_unreadable` event with the fields it must have, or `null`. */
+export function asPortPinsUnreadable(
+  event: unknown,
+): PortPinsUnreadable | null {
+  if (typeof event !== "object" || event === null) return null;
+  const e = event as Record<string, unknown>;
+  return e["type"] === "workspace_port_pins_unreadable" &&
+    typeof e["workspace"] === "string" &&
+    typeof e["reason"] === "string"
+    ? (event as PortPinsUnreadable)
     : null;
 }

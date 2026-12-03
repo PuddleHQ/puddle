@@ -2,7 +2,7 @@
 //! [`puddle_compute::SandboxSpec`] to the SDK's `SandboxBuilder`, and the list of every SDK option
 //! Puddle sets or leaves at its default ([`SDK_OPTIONS`], input for the escape-hardening review).
 
-use microsandbox::Sandbox;
+use microsandbox::Context;
 use microsandbox::sandbox::{
     DeploymentProfile, PullPolicy, RlimitResource, SandboxBuilder, SecurityProfile,
 };
@@ -23,7 +23,7 @@ pub enum SdkSetting {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SdkOption {
     /// Where the option lives: `SandboxBuilder::<method>`, `MountBuilder::…`, `exec`, `ssh`,
-    /// `LocalBackend`, `config.json`.
+    /// `LocalContext`, `config.json`.
     pub option: &'static str,
     /// What Puddle does.
     pub setting: SdkSetting,
@@ -189,7 +189,7 @@ pub const SDK_OPTIONS: &[SdkOption] = &[
         "corporate roots, so pulls work behind a TLS-intercepting proxy",
     ),
     set(
-        "LocalBackendBuilder::registry_proxy (RegistryBuilder::proxy in pull_image)",
+        "LocalContextBuilder::registry_proxy (RegistryBuilder::proxy in pull_image)",
         "Puddle's image-pull proxy with a per-run token (MsbConfig::registry_proxy)",
         "pulls take Puddle's way out; an explicit client setting, so the token is not in the process environment and the user's proxy variables are not read",
     ),
@@ -322,12 +322,12 @@ pub const SDK_OPTIONS: &[SdkOption] = &[
         "scp/sftp for the IDE",
     ),
     set(
-        "LocalBackend::home / config_path",
+        "LocalContext::home / config_path",
         "Puddle's private msb home and its config.json",
         "never the user's ~/.microsandbox",
     ),
     default(
-        "LocalBackend::default_cpus / default_memory_mib / ca_certs / registry_hosts / ssh_inactivity_timeout_secs / deployment_profile",
+        "LocalContext::default_cpus / default_memory_mib / ca_certs / registry_hosts / ssh_inactivity_timeout_secs / deployment_profile",
         "msb defaults",
         "every sandbox sets what it needs",
     ),
@@ -338,12 +338,14 @@ pub const SDK_OPTIONS: &[SdkOption] = &[
     ),
 ];
 
-/// The SDK builder for `spec`: every option Puddle sets, nothing else (see [`SDK_OPTIONS`]).
-/// File mount sources must already have passed [`crate::MsbConfig::check_mount_source`]; every
+/// The SDK builder for `spec` on `context`: every option Puddle sets, nothing else (see
+/// [`SDK_OPTIONS`]). File mount sources must already have passed [`crate::MsbConfig::check_mount_source`]; every
 /// one of them, a checkout's `.git` included, is bound read-only.
 #[must_use]
-pub fn builder(spec: &SandboxSpec) -> SandboxBuilder {
-    let mut b = Sandbox::builder(spec.name.as_str())
+pub fn builder(context: &dyn Context, spec: &SandboxSpec) -> SandboxBuilder {
+    let mut b = context
+        .sandboxes()
+        .builder(spec.name.as_str())
         .image(spec.image.as_str())
         .memory(spec.memory.get())
         .label(OWNER_LABEL, OWNER_LABEL_VALUE)

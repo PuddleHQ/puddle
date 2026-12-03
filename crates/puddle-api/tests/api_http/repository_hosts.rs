@@ -225,6 +225,23 @@ async fn a_rule_set_that_denies_the_host_blocks_it_by_name() {
 }
 
 #[tokio::test]
+async fn as_many_addresses_as_a_workspace_may_hold_are_read() {
+    let api = start().await;
+    let urls: Vec<String> = (0..100)
+        .map(|n| format!("https://github.com/acme/r{n}.git"))
+        .collect();
+    let reply = api
+        .send(
+            "POST",
+            "/api/repository-hosts",
+            Some(&json!({"urls": urls})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
 async fn more_addresses_than_a_workspace_may_hold_are_refused() {
     let api = start().await;
     let urls: Vec<String> = (0..101)

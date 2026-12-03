@@ -79,6 +79,41 @@ describe("switching", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("holds the switch for every workspace while its save is out, then frees it", async () => {
+    mount();
+    let answer: (v: Awaited<ReturnType<typeof store.switchSet>>) => void = () =>
+      undefined;
+    const spy = vi.spyOn(store, "switchSet").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const box = within(card("Work")).getByRole("switch", {
+      name: "On for every workspace",
+    });
+    await fireEvent.click(box);
+    await waitFor(() => expect(box).toBeDisabled());
+    box.click();
+    expect(spy).toHaveBeenCalledTimes(1);
+    answer({ ok: true, value: 0 } as never);
+    await waitFor(() => expect(box).toBeEnabled());
+  });
+
+  it("frees the switch after a refused save", async () => {
+    mount();
+    vi.spyOn(store, "switchSet").mockResolvedValue({
+      ok: false,
+      message: "no",
+    } as never);
+    const box = within(card("Work")).getByRole("switch", {
+      name: "On for every workspace",
+    });
+    await fireEvent.click(box);
+    await waitFor(() => expect(lastToast()).toBe("no"));
+    expect(box).toBeEnabled();
+  });
+
   it("asks before turning one on everywhere, and does nothing on cancel", async () => {
     mount();
     await fireEvent.click(
@@ -105,6 +140,40 @@ describe("switching", () => {
       }),
     );
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("clears the override when the user confirms going back to a default that is on", async () => {
+    store.sets = [mine(4, { name: "Work", global: false })];
+    mount();
+    await fireEvent.click(
+      within(card("Work")).getByRole("button", {
+        name: "Back to the default (on)",
+      }),
+    );
+    await fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Turn on everywhere",
+      }),
+    );
+    await waitFor(() =>
+      expect(api.bodies.at(-1)).toMatchObject({ enabled: null }),
+    );
+  });
+
+  it("says a set that only blocks blocks its entries, not that it allows them", async () => {
+    store.sets = [
+      builtIn("trackers", { name: "Trackers", entries: trackerEntries(2) }),
+    ];
+    mount();
+    await fireEvent.click(
+      within(card("Trackers")).getByRole("switch", {
+        name: "On for every workspace",
+      }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent(
+      "Trackers: block its 2 entries in every workspace",
+    );
   });
 
   it("shows a refused switch as an error", async () => {

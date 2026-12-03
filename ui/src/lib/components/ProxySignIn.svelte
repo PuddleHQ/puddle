@@ -46,7 +46,9 @@
 </script>
 
 <h3 id="{id}-title">Proxy sign-in</h3>
-{#if store.status === "failed"}
+{#if store.status === "loading"}
+  <p class="muted" role="status">Loading the proxy sign-ins&hellip;</p>
+{:else if store.status === "failed"}
   <div role="alert">
     <p class="muted">Couldn't read the proxy sign-ins.</p>
     {#if store.reason}<p class="error">{store.reason}</p>{/if}

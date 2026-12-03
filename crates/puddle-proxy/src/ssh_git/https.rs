@@ -30,7 +30,7 @@ use crate::counted::Counted;
 use crate::destination::BoxFuture;
 use crate::proxy::{Seen, admit, refuse_not_running};
 use crate::request_target::Target;
-use crate::terminate::h1::{BoxError, UpBody};
+use crate::terminate::h1::{BoxError, READY_WAIT, UpBody};
 use crate::terminate::{self, Outcome};
 
 /// The in-memory connection's buffer each way.
@@ -151,7 +151,11 @@ impl Leg<'_> {
             self.open = Some(self.connect().await?);
         }
         let open = self.open.as_mut().ok_or_else(closed)?;
-        open.send.ready().await.map_err(|_| closed())?;
+        // A connection that does not settle is as good as closed.
+        tokio::time::timeout(READY_WAIT, open.send.ready())
+            .await
+            .map_err(|_| closed())?
+            .map_err(|_| closed())?;
         Ok(&mut open.send)
     }
 
@@ -202,10 +206,11 @@ impl Leg<'_> {
         });
         let (mut client, server) = tokio::io::duplex(PIPE);
         let (server, _) = Counted::new(server);
-        let done = record_when_done(
-            self.cx.leg_log(),
-            terminate::run(context, BufReader::new(server).into()),
-        );
+        let done = record_when_done(self.cx.leg_log(), async move {
+            let outcome = terminate::SharedOutcome::default();
+            terminate::run(context, BufReader::new(server).into(), &outcome).await;
+            outcome.take()
+        });
         connected(&mut client).await?;
         let tls = tls_connector(root, &self.host)?
             .connect(server_name(&self.host)?, client)

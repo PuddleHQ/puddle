@@ -7,9 +7,7 @@ use puddle_proxy::ExchangeRewriter;
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 
-use crate::profile::{
-    Audience, ENTRA, Endpoint, Field, Keep, Method, Role, Scope, Slot, StandInKind,
-};
+use crate::profile::{Audience, ENTRA, Endpoint, Field, Keep, Role, Scope, Slot, StandInKind};
 use crate::test_rig::{
     Rig, answer_json, assert_refused, claims_of, host, rewritten, rig_for, sized_jwt,
 };
@@ -326,7 +324,7 @@ fn the_entra_profile_pins_its_requests_slots_scopes_and_entry_names() {
             "{tenant}"
         );
         assert!(
-            !is_exchange("GET", &format!("/{tenant}/oauth2/v2.0/token")),
+            is_exchange("GET", &format!("/{tenant}/oauth2/v2.0/token")),
             "{tenant}"
         );
         for other in ["devicecode", "authorize", "logout"] {
@@ -387,7 +385,7 @@ fn the_entra_profile_pins_its_requests_slots_scopes_and_entry_names() {
     let ids: std::collections::BTreeSet<_> = ENTRA
         .slots()
         .into_iter()
-        .map(|(slot, _)| slot_id("alpha", "entra", slot))
+        .map(|(slot, _)| slot_id(&WorkspaceId::new("alpha").unwrap(), "entra", slot))
         .collect();
     assert_eq!(ids.len(), 7);
     // The hosts the tokens go to.
@@ -411,7 +409,6 @@ static NAMED_ONLY: [Profile; 1] = [Profile {
     name: "Named",
     endpoints: &[Endpoint {
         host: "login.named.test",
-        method: Method::Post,
         path: "/token",
         request_fields: &[],
         fields: &[Field {

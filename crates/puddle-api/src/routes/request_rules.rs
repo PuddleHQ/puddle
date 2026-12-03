@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use puddle_store::{Actor, NewRequestRule, Precedence};
-use puddle_types::{Methods, PathPattern, WorkspaceId};
+use puddle_types::{Methods, PathPattern, RequestRuleId, WorkspaceId};
 use serde::Deserialize;
 
 use crate::authz::{self, Principal};
@@ -53,12 +53,12 @@ pub(crate) async fn list_request_rules(
         .transpose()?;
     let rules = blocking(move || {
         let never = state.store.never_decrypt_names(principal.user)?;
-        Ok(state
+        state
             .store
             .request_rules(principal.user, workspace.as_ref())?
             .into_iter()
             .map(|rule| RequestRule::new(rule, &never))
-            .collect())
+            .collect()
     })
     .await?;
     Ok(Json(RequestRuleList { rules }))
@@ -101,7 +101,7 @@ pub(crate) async fn create_request_rule(
     let rule = blocking(move || {
         let rule = state.store.as_user(principal.user).add_request_rule(&new)?;
         let never = state.store.never_decrypt_names(rule.user)?;
-        Ok(RequestRule::new(rule, &never))
+        RequestRule::new(rule, &never)
     })
     .await?;
     Ok((StatusCode::CREATED, Json(rule)))
@@ -127,9 +127,9 @@ pub(crate) async fn delete_request_rule(
         let rule = state
             .store
             .as_user(principal.user)
-            .delete_request_rule(id, Actor::Api)?;
+            .delete_request_rule(RequestRuleId::from_stored(id), Actor::Api)?;
         let never = state.store.never_decrypt_names(rule.user)?;
-        Ok(RequestRule::new(rule, &never))
+        RequestRule::new(rule, &never)
     })
     .await?;
     Ok(Json(rule))
@@ -158,9 +158,9 @@ pub(crate) async fn set_request_rule_enabled(
         let rule = state
             .store
             .as_user(principal.user)
-            .set_request_rule_enabled(id, body.enabled, Actor::Api)?;
+            .set_request_rule_enabled(RequestRuleId::from_stored(id), body.enabled, Actor::Api)?;
         let never = state.store.never_decrypt_names(rule.user)?;
-        Ok(RequestRule::new(rule, &never))
+        RequestRule::new(rule, &never)
     })
     .await?;
     Ok(Json(rule))

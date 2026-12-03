@@ -40,6 +40,8 @@ export class RuleSetsStore {
   readonly #source: LiveSource | undefined;
   readonly #pollMs: number;
   readonly #onChange: (() => void) | undefined;
+  /** Counts changes made through this store, which a read that started earlier must not undo. */
+  #writes = 0;
 
   constructor(deps: RuleSetsDeps = {}) {
     this.#api = deps.api ?? defaultApi;
@@ -50,8 +52,11 @@ export class RuleSetsStore {
 
   /** Reads the sets and the System managed hosts; never throws. */
   async refresh(): Promise<void> {
+    const writes = this.#writes;
     try {
       const { data, error, response } = await this.#api.GET("/api/rule-sets");
+      // A change made here while this read was out is newer than the answer: read once more.
+      if (data && writes !== this.#writes) return this.refresh();
       if (data) {
         this.sets = data.sets;
         this.system = data.system_managed;
@@ -68,6 +73,7 @@ export class RuleSetsStore {
   }
 
   #put(set: RuleSet): void {
+    this.#writes += 1;
     const known = this.sets.some((s) => s.id === set.id);
     this.sets = known
       ? this.sets.map((s) => (s.id === set.id ? set : s))
@@ -158,6 +164,7 @@ export class RuleSetsStore {
       if (!response.ok && response.status !== 404) {
         return { ok: false, message: "Puddle couldn't delete that rule set." };
       }
+      this.#writes += 1;
       this.sets = this.sets.filter((s) => s.id !== id);
       return { ok: true };
     } catch {

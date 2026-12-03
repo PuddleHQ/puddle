@@ -30,6 +30,7 @@ const denied = (access: "push" | "pull") =>
     host: "github.com",
     owner: "acme",
     repo: "billing",
+    shown: "billing",
     access,
   }) as const;
 const only = () => {
@@ -119,6 +120,32 @@ describe("a credential that cannot be read", () => {
     expect(only().link?.href).toBe("/identities");
   });
 
+  it("raises nothing when the credential reads again while the identities load", async () => {
+    const listeners: ((source: string) => void)[] = [];
+    let finish: () => void = () => {};
+    const loaded = new Promise<void>((resolve) => (finish = resolve));
+    const lookup = new CredentialNotices({
+      notifier: new InAppNotifier(center),
+      identities: {
+        bySource: () => undefined,
+        ensureLoaded: () => loaded,
+        markSignedOut: () => {},
+        onReadable: (listener) => {
+          listeners.push(listener);
+          return () => listeners.splice(listeners.indexOf(listener), 1);
+        },
+      },
+      api: api as never,
+    });
+    lookup.handle(signIn);
+    for (const listener of listeners) listener("another source");
+    for (const listener of listeners) listener(signIn.source);
+    finish();
+    await vi.waitFor(() => expect(listeners).toHaveLength(0));
+    await Promise.resolve();
+    expect(center.items).toEqual([]);
+  });
+
   it("goes away when the credential reads again", async () => {
     const stop = notices.start();
     notices.handle(signIn);
@@ -191,6 +218,15 @@ describe("a push or fetch the table refused", () => {
     expect(only().title).toBe(
       "web: a fetch from github.com/acme/billing was refused.",
     );
+  });
+
+  it("keeps the case the request spelled in the title and the button", () => {
+    notices.handle({ ...denied("push"), shown: "Billing" });
+    const notice = only();
+    expect(notice.title).toBe(
+      "web: a push to github.com/acme/Billing was refused.",
+    );
+    expect(notice.action?.label).toBe("Allow push for Billing");
   });
 
   it("says in plain words what to do, with the one term the Git tab uses", () => {

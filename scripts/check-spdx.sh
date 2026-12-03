@@ -36,32 +36,45 @@ if [ -z "$root_licence" ]; then
 fi
 [ -n "$root_licence" ] || { echo "no workspace licence found" >&2; exit 1; }
 
-# The licence a file must carry: the longest crate dir that is a prefix of the path, else the root's.
-expected_for() {
-    printf '%s\n' "$crates" | awk -F'\t' -v f="$1" -v def="$root_licence" '
-        $1 != "." && index(f, $1 "/") == 1 && length($1) > best { best = length($1); lic = $2 }
-        END { print (best ? lic : def) }'
-}
-
 missing=0
-for f in $(git ls-files -- '*.rs' '*.toml' '*.sh' '*.ps1' '*.yml' '*.yaml' '*.ts' '*.js' \
-    '*.svelte' '*.html' '*.css' '.githooks/*' '.config/*'); do
-    [ -f "$f" ] || continue
-    line=$(head -n 2 "$f" | grep 'SPDX-License-Identifier:' | head -n 1 || true)
-    if [ -z "$line" ]; then
-        echo "missing SPDX header: $f" >&2
-        missing=1
-        continue
-    fi
-    if printf '%s\n' "$f" | grep -Eq "$own_licence"; then
-        continue
-    fi
-    found=$(printf '%s\n' "$line" | tr -d '\r' | sed 's/.*SPDX-License-Identifier:[[:space:]]*//; s/[[:space:]]*\(-->\|\*\/\)[[:space:]]*$//')
-    want=$(expected_for "$f")
-    if [ "$found" != "$want" ]; then
-        echo "wrong SPDX identifier: $f says $found, its crate is $want" >&2
-        missing=1
-    fi
-done
+# One awk process reads every file's first two lines itself (getline), so the script forks a handful
+# of times, not about eight per tracked file: thousands of forks failed with "Cannot fork" under
+# heavy memory reclaim when many workers ran at once. The licence a file must carry is the
+# longest crate dir that is a prefix of the path, else the root's.
+git ls-files -- '*.rs' '*.toml' '*.sh' '*.ps1' '*.yml' '*.yaml' '*.ts' '*.js' \
+    '*.svelte' '*.html' '*.css' '.githooks/*' '.config/*' | awk -v crates="$crates" -v def="$root_licence" \
+    -v own="$own_licence" '
+    BEGIN {
+        n = split(crates, rows, "\n")
+        for (i = 1; i <= n; i++) {
+            split(rows[i], kv, "\t")
+            if (kv[1] != "." && kv[1] != "") { dir[++ncrate] = kv[1]; lic[ncrate] = kv[2] }
+        }
+    }
+    function expected(f,   i, best, want) {
+        best = 0; want = def
+        for (i = 1; i <= ncrate; i++)
+            if (index(f, dir[i] "/") == 1 && length(dir[i]) > best) { best = length(dir[i]); want = lic[i] }
+        return want
+    }
+    {
+        f = $0
+        if ((getline first < f) < 0) next
+        line = first
+        if (index(line, "SPDX-License-Identifier:") == 0) {
+            line = ""
+            if ((getline second < f) > 0 && index(second, "SPDX-License-Identifier:") > 0) line = second
+        }
+        close(f)
+        first = ""; second = ""
+        if (line == "") { print "missing SPDX header: " f > "/dev/stderr"; bad = 1; next }
+        if (f ~ own) next
+        gsub(/\r/, "", line)
+        sub(/.*SPDX-License-Identifier:[ \t]*/, "", line)
+        sub(/[ \t]*(-->|\*\/)[ \t]*$/, "", line)
+        want = expected(f)
+        if (line != want) { print "wrong SPDX identifier: " f " says " line ", its crate is " want > "/dev/stderr"; bad = 1 }
+    }
+    END { exit bad }' || missing=1
 [ "$missing" -eq 0 ] && echo "SPDX headers ok"
 exit "$missing"

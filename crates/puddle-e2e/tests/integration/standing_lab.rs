@@ -3,8 +3,7 @@
 //! writes its info file, serves, and stops on the stop file or on a signal.
 #![expect(
     clippy::unwrap_used,
-    clippy::print_stderr,
-    reason = "helpers outside #[test] functions fail the test by panicking; a skip says why"
+    reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
 use std::net::SocketAddr;
@@ -12,6 +11,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
+use puddle_e2e::lab::{Requirement, configured_or_skip};
 use puddle_test_kit::{MAX_WAIT, ProcessGuard, accepts, eventually_blocking};
 
 fn lab() -> Command {
@@ -22,33 +22,15 @@ fn lab() -> Command {
 /// missing program is then a failure.
 fn programs() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some();
-    let both = check_programs(&set).unwrap();
-    if !both {
-        // skip-ok: check_programs above already failed when a PUDDLE_REQUIRE_* flag is set and its program is missing.
-        eprintln!("skipped: set PUDDLE_SQUID_BIN (or PUDDLE_SQUID_DOCKER) and PUDDLE_MITMDUMP_BIN");
-    }
-    both
+    // Both run, so a required program that is missing fails even when the other one is too.
+    let squid = configured_or_skip(
+        set("PUDDLE_SQUID_BIN") || set("PUDDLE_SQUID_DOCKER"),
+        Requirement::from_env("PUDDLE_REQUIRE_SQUID"),
+        "PUDDLE_REQUIRE_SQUID",
+        "set PUDDLE_SQUID_BIN (or PUDDLE_SQUID_DOCKER)",
+    );
+    mitmproxy() && squid
 }
-
-/// Whether both programs are configured, or why a required one is not. Each flag requires its own
-/// program: a job that requires only mitmproxy still fails when mitmproxy is missing.
-fn check_programs(set: &dyn Fn(&str) -> bool) -> Result<bool, String> {
-    let squid = set("PUDDLE_SQUID_BIN") || set("PUDDLE_SQUID_DOCKER");
-    let mitm = set("PUDDLE_MITMDUMP_BIN");
-    if set("PUDDLE_REQUIRE_SQUID") && !squid {
-        return Err(
-            "PUDDLE_REQUIRE_SQUID is set but neither PUDDLE_SQUID_BIN nor PUDDLE_SQUID_DOCKER is"
-                .to_owned(),
-        );
-    }
-    if set("PUDDLE_REQUIRE_MITMPROXY") && !mitm {
-        return Err("PUDDLE_REQUIRE_MITMPROXY is set but PUDDLE_MITMDUMP_BIN is not".to_owned());
-    }
-    Ok(squid && mitm)
-}
-
-#[cfg(test)]
-mod check_programs_tests;
 
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
@@ -109,15 +91,12 @@ fn the_self_test_checks_that_every_piece_answers() {
 
 /// Whether mitmproxy is configured (and required, in a CI job that provides it).
 fn mitmproxy() -> bool {
-    let mitm = std::env::var_os("PUDDLE_MITMDUMP_BIN").is_some();
-    assert!(
-        mitm || std::env::var_os("PUDDLE_REQUIRE_MITMPROXY").is_none(),
-        "PUDDLE_REQUIRE_MITMPROXY is set but PUDDLE_MITMDUMP_BIN is not"
-    );
-    if !mitm {
-        eprintln!("skipped: set PUDDLE_MITMDUMP_BIN");
-    }
-    mitm
+    configured_or_skip(
+        std::env::var_os("PUDDLE_MITMDUMP_BIN").is_some(),
+        Requirement::from_env("PUDDLE_REQUIRE_MITMPROXY"),
+        "PUDDLE_REQUIRE_MITMPROXY",
+        "set PUDDLE_MITMDUMP_BIN",
+    )
 }
 
 /// The head of the answer to one request on an open connection (`auth` is a `Proxy-Authorization`
@@ -456,6 +435,56 @@ fn a_docker_squid_the_host_cannot_reach_fails_at_once_and_names_host_networking(
         0,
         "the failed start removes its container"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_self_test_stopped_by_a_signal_stops_the_native_squid_it_started() {
+    for signal in ["-TERM", "-INT"] {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("squid.pid");
+        let squid = dir.path().join("squid");
+        puddle_test_kit::write_executable(
+            &squid,
+            &format!(
+                "#!/bin/sh\necho $$ > '{}'\nexec sleep 301\n",
+                pid_file.display()
+            ),
+        );
+        let mut child = ProcessGuard::new(
+            lab()
+                .args(["--self-test", "--squid"])
+                .env("PUDDLE_SQUID_BIN", &squid)
+                .env_remove("PUDDLE_SQUID_DOCKER")
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            None,
+        );
+        let pid = eventually_blocking("the fake Squid starts", MAX_WAIT, || {
+            std::fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+        });
+        let alive = |pid: u32| {
+            Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(alive(pid));
+        let sent = Command::new("kill")
+            .args([signal, &child.child().id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        assert!(!child.wait().unwrap().success());
+        eventually_blocking("the fake Squid is gone", MAX_WAIT, || {
+            (!alive(pid)).then_some(())
+        });
+    }
 }
 
 #[cfg(unix)]

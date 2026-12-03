@@ -69,6 +69,11 @@
   // How this page is signed in: the desktop window has nothing to sign in to; a browser under a
   // public name signs in first.
   onMount(() => {
+    // The look the browser remembers goes on at once, so the sign-in form and the first screens are
+    // not drawn in Pond; `sync()` replaces it with what the settings hold once the session is ready.
+    theme.init();
+    density.init();
+    palette.init();
     void session.start();
     const stopMark = keepClientId(tabId);
     return () => {
@@ -83,12 +88,9 @@
     // Only `ready` decides when they start and stop; what they read themselves is not a reason to
     // start them again.
     return untrack(() => {
-      theme.init();
       void admin.probe();
       void theme.sync();
-      density.init();
       void density.sync();
-      palette.init();
       void palette.sync();
       if (desktop) void globalSettings.load(true);
       tabNotifications.refresh();

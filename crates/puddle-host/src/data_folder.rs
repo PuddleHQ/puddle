@@ -67,6 +67,7 @@ fn describe(was: &Exposed) -> String {
     match was {
         Exposed::Mode(mode) => format!("open to other accounts (mode {mode:o})"),
         Exposed::Acl(why) => format!("open to other accounts ({why})"),
+        Exposed::Owner(uid) => format!("owned by another account (user {uid})"),
     }
 }
 

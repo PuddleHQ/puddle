@@ -288,14 +288,19 @@ async fn apply(sandbox: &Sandbox, script: String) -> Result<String, HarnessError
 
 async fn finish(sandbox: &Sandbox) -> Result<(), HarnessError> {
     within("stop", STOP_BUDGET, sandbox.stop()).await??;
-    within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+    within(
+        "remove",
+        STOP_BUDGET,
+        sandbox.backend().sandboxes().remove(sandbox.name()),
+    )
+    .await??;
     Ok(())
 }
 
 async fn java_run(env: &VmEnv) -> Result<(), HarnessError> {
     let f = fixture();
     let builder = env.sandbox("catrust-java", JAVA_IMAGE)?.memory(1024u32);
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(JAVA_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let script = prepare(&sandbox, &f, ("/tmp/Fetch.java", FETCH_JAVA)).await?;
         let run = "cd /tmp && java Fetch.java 2>&1";
@@ -334,14 +339,14 @@ async fn java_run(env: &VmEnv) -> Result<(), HarnessError> {
         let (code, out) = sh(&sandbox, "java rotated", run.to_owned()).await?;
         assert_eq!(code, 0, "Java refused the rotated certificate: {out}");
         finish(&sandbox).await
-    }))
+    })
     .await
 }
 
 async fn deno_run(env: &VmEnv) -> Result<(), HarnessError> {
     let f = fixture();
     let builder = env.sandbox("catrust-deno", DENO_IMAGE)?;
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(DENO_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let script = prepare(&sandbox, &f, ("/tmp/fetch.ts", FETCH_DENO)).await?;
         let run = "export HOME=/root; deno run -A /tmp/fetch.ts 2>&1";
@@ -368,14 +373,14 @@ async fn deno_run(env: &VmEnv) -> Result<(), HarnessError> {
         assert_ne!(code, 0, "Deno trusted the CA with no variable set: {out}");
         assert!(out.contains("invalid peer certificate: UnknownIssuer"), "{out}");
         finish(&sandbox).await
-    }))
+    })
     .await
 }
 
 async fn pip_run(env: &VmEnv) -> Result<(), HarnessError> {
     let f = fixture();
     let builder = env.sandbox("catrust-pip", PIP_IMAGE)?;
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(PIP_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let script = prepare(&sandbox, &f, ("/tmp/server.py", PIP_SERVER_PY)).await?;
         let serve = |pre: &str| {
@@ -433,7 +438,7 @@ exit $rc"
         assert_ne!(code, 0, "pip trusted the CA with no variable set: {out}");
         assert!(out.contains("CERTIFICATE_VERIFY_FAILED"), "{out}");
         finish(&sandbox).await
-    }))
+    })
     .await
 }
 
@@ -481,7 +486,7 @@ fn step_ms(out: &str, step: &str) -> Option<u64> {
 async fn java_many_roots_run(env: &VmEnv) -> Result<(), HarnessError> {
     let first = fixture_with(ROOTS - 1);
     let builder = env.sandbox("catrust-many", JAVA_IMAGE)?.memory(1024u32);
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(JAVA_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let script = prepare(&sandbox, &first, ("/tmp/Fetch.java", FETCH_JAVA)).await?;
         let steps = apply(&sandbox, script).await?;
@@ -506,7 +511,7 @@ async fn java_many_roots_run(env: &VmEnv) -> Result<(), HarnessError> {
         assert!(out.lines().any(|l| l == "java: puddle-ok"), "{out}");
 
         finish(&sandbox).await
-    }))
+    })
     .await
 }
 
@@ -527,7 +532,7 @@ async fn java_bad_roots_run(env: &VmEnv) -> Result<(), HarnessError> {
         ..fixture_with(9)
     };
     let builder = env.sandbox("catrust-bad", JAVA_IMAGE)?.memory(1024u32);
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(JAVA_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let script = prepare(&sandbox, &f, ("/tmp/Fetch.java", FETCH_JAVA)).await?;
         let steps = apply(&sandbox, script.clone()).await?;
@@ -557,7 +562,7 @@ async fn java_bad_roots_run(env: &VmEnv) -> Result<(), HarnessError> {
         let steps = apply(&sandbox, script).await?;
         assert!(steps.contains(" unchanged"), "{steps}");
         finish(&sandbox).await
-    }))
+    })
     .await
 }
 

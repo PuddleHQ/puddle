@@ -449,7 +449,8 @@ async fn a_saved_entry_that_is_not_one_of_ours_is_reported_as_unreadable_and_the
     let first = rig();
     claude_login(&first, REAL_ACCESS, REAL_REFRESH).await;
     // The refresh slot's entry is damaged.
-    let id = crate::vault::slot_id("alpha", "claude", Role::Refresh).unwrap();
+    let id = crate::vault::slot_id(&WorkspaceId::new("alpha").unwrap(), "claude", Role::Refresh)
+        .unwrap();
     first
         .store
         .set(&id, &puddle_secrets::Secret::new("not json".into()))

@@ -4,6 +4,10 @@
     "svelte-toolbelt@0.10.7": {
       "licence": "MIT",
       "reason": "package.json has no licence field; its LICENSE file is the MIT text (re-reviewed for 0.10.7 on 2026-11-10)"
+    },
+    "@tauri-apps/plugin-dialog@2.8.4": {
+      "textFrom": "@tauri-apps/api",
+      "reason": "the package ships only LICENSE.spdx (no licence text); same repository and dual licence as @tauri-apps/api, whose LICENSE-MIT and LICENSE-APACHE-2.0 texts stand in (2026-12-02)"
     }
   }
 }

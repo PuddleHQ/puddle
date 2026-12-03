@@ -8,13 +8,15 @@ import {
   limitGroups,
   type Row,
 } from "./pending.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 function setup(over: { pollMs?: number; slowPollMs?: number } = {}) {
   const inbox = new FakeInbox();
   const source = new FakeSource();
   const counts: number[] = [];
   const store = new PendingStore({
-    api: inbox as never,
+    api: stubApi(inbox),
     source,
     now: () => 42,
     onCount: (n) => counts.push(n),
@@ -42,6 +44,16 @@ describe("groupRows", () => {
     const groups = groupRows(rows);
     expect(groups.map((g) => g.domain)).toEqual(["c.com", "a.com", "b.com"]);
     expect(groups[1]?.rows.map((r) => r.request.id)).toEqual([3, 1]);
+  });
+
+  it("orders rows first seen at the same time by id, newest first", () => {
+    const at = { first_seen: 5 };
+    const groups = groupRows([
+      { request: request(1, at), domain: "a.com" },
+      { request: request(3, at), domain: "a.com" },
+      { request: request(2, at), domain: "a.com" },
+    ]);
+    expect(groups[0]?.rows.map((r) => r.request.id)).toEqual([3, 2, 1]);
   });
 
   it("is empty for no rows", () => {
@@ -91,6 +103,13 @@ describe("refresh", () => {
     expect(store.groups).toHaveLength(1);
     expect(store.workspaces).toEqual(["demo", "other"]);
     expect(counts).toEqual([2]);
+  });
+
+  it("keeps the number of requests allowed today that the service reports", async () => {
+    const { inbox, store } = setup();
+    inbox.allowedToday = 4;
+    await store.refresh();
+    expect(store.allowedToday).toBe(4);
   });
 
   it("names the workspaces whose list is full, from the limit the service reports", async () => {
@@ -184,27 +203,26 @@ describe("refresh", () => {
   });
 });
 
-describe("events", () => {
-  it("draws one held request when it is asked for by name, and leaves the others held", async () => {
-    const { inbox, source, store } = setup();
-    inbox.add(request(1), "example.com");
-    store.start();
-    await vi.waitFor(() => expect(store.status).toBe("ready"));
-    for (const id of [2, 3]) {
-      source.emit({
-        type: "pending_opened",
-        request: request(id, { host: `h${id}.other.org` }),
-        registrable_domain: "other.org",
-      });
-    }
-    expect(store.held).toBe(2);
-    store.show(3);
-    expect(store.held).toBe(1);
-    expect(store.visible.map((r) => r.request.id).sort()).toEqual([1, 3]);
-    store.show(99);
-    expect(store.held).toBe(1);
-  });
+describe("the first-list performance mark", () => {
+  const mark = () => performance.getEntriesByName("puddle:inbox-data");
+  beforeEach(() => performance.clearMarks("puddle:inbox-data"));
+  afterEach(() => performance.clearMarks("puddle:inbox-data"));
 
+  it("is set when the first list arrives, once however many stores or reads follow", async () => {
+    const a = setup();
+    a.inbox.down = true;
+    await a.store.refresh();
+    expect(mark()).toHaveLength(0);
+    a.inbox.down = false;
+    await a.store.refresh();
+    expect(mark()).toHaveLength(1);
+    await a.store.refresh();
+    await setup().store.refresh();
+    expect(mark()).toHaveLength(1);
+  });
+});
+
+describe("events", () => {
   it("opens, updates and closes rows in place without a refetch", async () => {
     const { inbox, source, store, counts } = setup();
     inbox.add(request(1), "example.com");
@@ -217,15 +235,11 @@ describe("events", () => {
       request: request(2, { host: "x.other.org" }),
       registrable_domain: "other.org",
     });
-    // The arrival is held: the drawn groups stay as the user saw them until asked.
-    expect(store.groups.map((g) => g.domain)).toEqual(["example.com"]);
-    expect(store.held).toBe(1);
-    store.showHeld();
+    // An arrival is drawn at once; the click guard, not a hold, keeps it from taking a click.
     expect(store.groups.map((g) => g.domain).sort()).toEqual([
       "example.com",
       "other.org",
     ]);
-    expect(store.held).toBe(0);
     source.emit({ type: "pending_updated", id: 2, attempts: 5, last_seen: 77 });
     expect(rowOf(store, 2).request).toMatchObject({
       attempts: 5,
@@ -378,7 +392,7 @@ describe("polling", () => {
 
   it("works without a source", async () => {
     const inbox = new FakeInbox();
-    const store = new PendingStore({ api: inbox as never, pollMs: 500 });
+    const store = new PendingStore({ api: stubApi(inbox), pollMs: 500 });
     const stop = store.start();
     await vi.advanceTimersByTimeAsync(600);
     expect(inbox.calls.length).toBeGreaterThan(1);
@@ -409,7 +423,7 @@ describe("polling", () => {
 
   it("stopped before the first load finishes, it never schedules a poll", async () => {
     const inbox = new FakeInbox();
-    const store = new PendingStore({ api: inbox as never, pollMs: 500 });
+    const store = new PendingStore({ api: stubApi(inbox), pollMs: 500 });
     const stop = store.start();
     stop();
     await vi.advanceTimersByTimeAsync(5000);
@@ -474,7 +488,7 @@ describe("decide", () => {
       },
     });
     const again = new PendingStore({
-      api: slow as never,
+      api: stubApi(slow),
       source,
       now: () => 42,
     });
@@ -489,6 +503,21 @@ describe("decide", () => {
     release();
     await reading;
     expect(again.rows.map((r) => r.request.id)).toEqual([2, 3]);
+  });
+
+  it("shows a request again when it reopens after the read that raced its decision", async () => {
+    const { store, inbox } = await loaded();
+    const decided = await store.decide(
+      rowOf(store, 1),
+      narrowest("allow"),
+      false,
+    );
+    expect(decided.ok).toBe(true);
+    await store.refresh();
+    expect(store.rows.map((r) => r.request.id)).toEqual([2, 3]);
+    inbox.add(request(1, { host: "a.example.com" }), "example.com");
+    await store.refresh();
+    expect(store.rows.map((r) => r.request.id).sort()).toEqual([1, 2, 3]);
   });
 
   it("closes the other rows the new rule decides (also_closed), for a suffix and a global rule", async () => {
@@ -635,7 +664,7 @@ describe("undo", () => {
       domain: "example.com",
       request: { state: "requested", first_seen: 1_000_002 },
     });
-    expect(store.decided).toHaveLength(1);
+    expect(store.decided).toEqual([second.decided]);
     expect(store.groups[0]?.rows.map((r) => r.request.host)).toEqual([
       "h2.example.com",
       "h1.example.com",
@@ -716,7 +745,7 @@ describe("undo", () => {
     expect(store.groups[0]?.domain).toBe("example.com");
   });
 
-  it("draws an undone request even when the stream's event reached the page first and held it", async () => {
+  it("draws an undone request even when the stream's event reached the page first", async () => {
     const { store, inbox } = setup();
     inbox.add(request(1));
     inbox.add(request(2));
@@ -742,9 +771,29 @@ describe("undo", () => {
       return reply;
     }) as never);
     expect(await store.undo(decided.decided)).toEqual({ ok: true });
-    expect(store.held).toBe(0);
-    expect(store.visible.map((r) => r.request.host)).toContain(
-      "h1.example.com",
+    expect(store.rows.map((r) => r.request.host)).toContain("h1.example.com");
+  });
+
+  it("asks the service for the group of a request this page did not decide", async () => {
+    const { store, inbox } = setup();
+    inbox.add(request(1));
+    inbox.add(request(2));
+    await store.refresh();
+    const decided = await store.decide(
+      rowOf(store, 2),
+      narrowest("allow"),
+      false,
+    );
+    if (!decided.ok) throw new Error("decide failed");
+    expect(store.rows.map((r) => r.request.host)).toEqual(["h1.example.com"]);
+    expect(await store.undo({ ...decided.decided, closed: [] })).toEqual({
+      ok: true,
+    });
+    await vi.waitFor(() =>
+      expect(store.rows.map((r) => r.request.host).sort()).toEqual([
+        "h1.example.com",
+        "h2.example.com",
+      ]),
     );
   });
 
@@ -771,7 +820,7 @@ describe("undo", () => {
 });
 
 describe("PendingStore.start shared by several screens", () => {
-  it("polls once for two holders and stops when the last lets go", () => {
+  it("polls once for two holders and stops when the last lets go", async () => {
     const calls: string[] = [];
     const api = {
       GET: async (path: string) => {
@@ -784,12 +833,17 @@ describe("PendingStore.start shared by several screens", () => {
         response: new Response(),
       }),
     };
-    const store = new PendingStore({ api: api as never, pollMs: 60_000 });
+    const store = new PendingStore({ api: stubApi(api), pollMs: 60_000 });
     const stopA = store.start();
     const stopB = store.start();
     expect(calls).toHaveLength(1);
     stopA();
     stopA();
-    stopB();
+    // Releasing twice counts once: after B lets go nobody holds the poll, and a new start polls again.
+    expect(() => stopB()).not.toThrow();
+    await settle();
+    const again = store.start();
+    expect(calls).toHaveLength(2);
+    again();
   });
 });

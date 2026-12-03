@@ -16,6 +16,7 @@
 //! events, move the clock, run a script, restart the API (open event streams end) or reset the
 //! data.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,11 +53,12 @@ use puddle_store::{
 use puddle_types::{
     BlockReason, CompanySignal, ConnectionDecision, ConnectionEvent, ConnectionReason,
     EgressRequest, Event, EventSink, Host, HttpRequestLine, ImageRef, LocalCategory, MemoryMib,
-    Methods, PathPattern, Problem, Problems, Program, RuleId, SuffixAllows, WorkspaceId,
+    Methods, PathPattern, Problem, Problems, Program, RequestRuleId, SuffixAllows, WorkspaceId,
     WorkspaceStatus,
 };
 use tokio::sync::Mutex;
 
+mod access_log;
 pub mod cli;
 pub mod control;
 mod repos;
@@ -73,7 +75,7 @@ pub use scenario::{
 };
 
 /// The built-in scenarios (`ui/e2e/fixtures/*.json`), by name.
-const BUILT_IN: [(&str, &str); 21] = [
+const BUILT_IN: [(&str, &str); 22] = [
     (
         "default",
         include_str!("../../../../ui/e2e/fixtures/default.json"),
@@ -155,6 +157,10 @@ const BUILT_IN: [(&str, &str); 21] = [
         include_str!("../../../../ui/e2e/fixtures/ids-differ.json"),
     ),
     (
+        "inbox-workspaces",
+        include_str!("../../../../ui/e2e/fixtures/inbox-workspaces.json"),
+    ),
+    (
         "two-running",
         include_str!("../../../../ui/e2e/fixtures/two-running.json"),
     ),
@@ -202,6 +208,8 @@ pub struct FixtureOptions {
     pub connection_file: Option<PathBuf>,
     /// What to start with.
     pub scenario: Scenario,
+    /// A folder to write the access log of the app's files into (`access_log`), or none.
+    pub access_log_dir: Option<PathBuf>,
 }
 
 /// What the API runs on. Replaced as a whole by [`Fixture::reset`].
@@ -246,6 +254,7 @@ pub struct Fixture {
     /// The requested port, then the bound one, so a restart comes back on the same port.
     port: AtomicU16,
     connection_file: Option<PathBuf>,
+    access_log: Option<access_log::AccessLog>,
 }
 
 impl Fixture {
@@ -258,12 +267,18 @@ impl Fixture {
     pub async fn start(options: FixtureOptions) -> Result<Arc<Self>, String> {
         let token = ApiToken::generate().map_err(|err| err.to_string())?;
         let state = Self::build_state(&options.scenario)?;
+        let access_log = options
+            .access_log_dir
+            .as_deref()
+            .map(access_log::AccessLog::open)
+            .transpose()?;
         let fixture = Arc::new(Self {
             state: Mutex::new(state),
             scenario: Mutex::new(options.scenario),
             token,
             port: AtomicU16::new(options.port),
             connection_file: options.connection_file,
+            access_log,
         });
         fixture.bind().await?;
         Ok(fixture)
@@ -341,6 +356,8 @@ impl Fixture {
                 state.clock.clone(),
             )
             .with_workspaces(Arc::new(state.workspaces.clone()))
+            // The server's own jobs (the system-managed plan) list every user's workspaces; without this reach they raise a problem at start.
+            .with_all_users(Arc::new(puddle_store::testing::all_users()))
             .with_network_health(state.network.clone())
             // A private-access client is active, so an address in 100.64.0.0/10 is the company's.
             .with_company_signals(Arc::new(StaticSignals::new().with_private_access_client()))
@@ -357,6 +374,9 @@ impl Fixture {
             .with_terminals(Arc::new(FakeTerminals::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());
             let mut config = ApiConfig::with_port(self.port.load(Ordering::SeqCst));
+            if let Some(log) = &self.access_log {
+                config.ui = config.ui.take().map(|assets| log.wrap(assets));
+            }
             let mut services = services;
             if let Some(secrets) = &state.account_secrets {
                 // Sign-in and the admin screen exist only on a public name: the desktop window's
@@ -378,6 +398,9 @@ impl Fixture {
                             .connection_info()
                             .write(file)
                             .map_err(|err| err.to_string())?;
+                    }
+                    if let Some(log) = &self.access_log {
+                        log.note(&format!("api bound {}", server.local_addr()));
                     }
                     state.api = Some(server.spawn());
                     return Ok(());
@@ -543,9 +566,10 @@ impl Fixture {
 pub fn watch_drop_dir(fixture: Arc<Fixture>, dir: PathBuf) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let _ = tokio::fs::create_dir_all(&dir).await;
+        let mut unreadable = HashSet::new();
         // flake-ok: a poller that runs until the task is aborted, not a wait for a condition.
         loop {
-            drain_drop_dir(&fixture, &dir).await;
+            drain_drop_dir(&fixture, &dir, &mut unreadable).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
@@ -555,21 +579,33 @@ pub fn watch_drop_dir(fixture: Arc<Fixture>, dir: PathBuf) -> tokio::task::JoinH
     clippy::print_stderr,
     reason = "a dev tool: a bad control file is reported on stderr, there is nobody else to tell"
 )]
-async fn drain_drop_dir(fixture: &Fixture, dir: &Path) {
+async fn drain_drop_dir(fixture: &Fixture, dir: &Path, unreadable: &mut HashSet<PathBuf>) {
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;
     };
+    let mut paths = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "json") {
-            continue;
+        if path.extension().is_some_and(|ext| ext == "json") {
+            paths.push(path);
         }
+    }
+    // Name order, so `a-1.json` applies before `a-2.json` whatever order the directory lists.
+    paths.sort();
+    unreadable.retain(|path| paths.contains(path));
+    for path in paths {
         // Writers rename a finished file into place; a file that doesn't read or parse yet is
-        // left for the next round.
+        // left for the next round, and said once so a typo isn't silent.
         let Ok(text) = tokio::fs::read_to_string(&path).await else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            if unreadable.insert(path.clone()) {
+                eprintln!(
+                    "fixture: control file {} is not JSON yet; it stays until it parses",
+                    path.display()
+                );
+            }
             continue;
         };
         let items = match value {
@@ -689,7 +725,12 @@ impl State {
     fn apply(&self, step: &Step) -> Result<(), String> {
         let now = self.clock.now_ms();
         match step {
-            Step::Emit { event } => self.events.emit(event.clone()),
+            Step::Emit { event } => {
+                if let Some(workspace) = event.workspace() {
+                    self.own(workspace)?;
+                }
+                self.events.emit(event.clone());
+            }
             Step::Advance { ms } => self.step_advance(*ms)?,
             // Handled by the caller: it must not hold the state while it sleeps.
             Step::Wait { .. } => {}
@@ -794,6 +835,20 @@ impl State {
             Step::Connection(connection) => self.connection(connection, now)?,
             Step::HoldWorkspaces => self.workspaces.hold(),
             Step::ReleaseWorkspaces => self.workspaces.release(),
+            Step::ChangeUnsavedWork {
+                workspace: id,
+                other,
+            } => {
+                self.workspaces
+                    .set_unsaved_other(
+                        &workspace(id)?,
+                        Listing {
+                            items: other.clone(),
+                            more: 0,
+                        },
+                    )
+                    .map_err(|err| err.to_string())?;
+            }
             Step::FailWorkspace { operation, reason } => {
                 self.step_fail_workspace(*operation, reason);
             }
@@ -959,6 +1014,7 @@ impl State {
 
     fn step_listening(&self, name: &str, ports: &[u16]) -> Result<(), String> {
         let name = workspace(name)?;
+        self.own(&name)?;
         self.ports.set_listening(&name, ports);
         self.events
             .emit(Event::WorkspacePortsChanged { workspace: name });
@@ -974,6 +1030,7 @@ impl State {
         now: u64,
     ) -> Result<(), String> {
         let name = workspace(name)?;
+        self.own(&name)?;
         let count = count.unwrap_or(1);
         self.learned.learn_with_history(
             &name,
@@ -1363,6 +1420,7 @@ impl State {
             "puddle_endpoint" => ConnectionReason::Blocked(BlockReason::PuddleEndpoint),
             "ssh_unsupported" => ConnectionReason::Blocked(BlockReason::SshUnsupported),
             "udp_unsupported" => ConnectionReason::Blocked(BlockReason::UdpUnsupported),
+            "ipv6_unsupported" => ConnectionReason::Blocked(BlockReason::Ipv6Unsupported),
             "local_address" => ConnectionReason::Blocked(BlockReason::LocalAddress),
             "toggle:company_network" => {
                 ConnectionReason::Blocked(BlockReason::LocalToggle(LocalCategory::CompanyNetwork))
@@ -1384,7 +1442,7 @@ impl State {
             .transpose()?;
         if let Some(line) = &seed.request_line {
             event.http = Some(HttpRequestLine::new(line.method.as_str(), &line.path));
-            event.request_rule = line.rule.map(RuleId);
+            event.request_rule = line.rule.map(RequestRuleId::from_stored);
         }
         self.at(now, seed.ago_ms, || self.store.record_connection(&event))
             .map_err(|err| err.to_string())

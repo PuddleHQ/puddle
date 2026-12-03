@@ -10,6 +10,7 @@ import {
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { describeSource } from "#lib/identities/model.ts";
 import { IdentitiesStore } from "./identities.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
 
 let api: FakeIdentities;
 let source: FakeSource;
@@ -667,7 +668,7 @@ describe("staying current", () => {
     stop();
     api.identities = [];
     source.emit({ type: "identities_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.identities).toHaveLength(1);
   });
 

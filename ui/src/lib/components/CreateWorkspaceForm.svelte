@@ -21,6 +21,7 @@
     type PushBlock,
     type RepoView,
   } from "#lib/repos/model.ts";
+  import { RepoLists } from "#lib/stores/repos.svelte.ts";
   import {
     identities as identityStore,
     type IdentitiesStore,
@@ -144,8 +145,8 @@
 
   let rows = $state<RowDraft[]>(
     kept
-      ? // What stopped a push is looked up again when the address is picked, not trusted from a draft.
-        structuredClone(kept.rows).map((row) => ({ ...row, pushBlock: null }))
+      ? // What stopped a push is looked up again from the repository lists (see `blockRestored`).
+        kept.rows.map((row) => ({ ...row, pushBlock: null }))
       : [firstRow()],
   );
   let name = $state(kept?.name ?? "");
@@ -165,6 +166,7 @@
   // Reads the identities when the screen opens, so the ones that cover an address can be offered.
   // The CPU limits are read each time the screen opens: the maximum can change in Settings.
   onMount(() => {
+    void blockRestored();
     void identities.ensureLoaded();
     void settings.load(true);
     void defaultImage.load();
@@ -373,6 +375,39 @@
     const next = rows[at];
     if (next) focus(rowId(next, "url"));
     else focus("new-ws-add");
+  }
+
+  /**
+   * A restored draft keeps no push blocks, so the repository lists say again which of its rows
+   * name an archived or read-only repository. A row whose address was edited meanwhile is left alone.
+   */
+  async function blockRestored() {
+    const restored = kept ? rows.filter((r) => r.url.trim() !== "") : [];
+    if (restored.length === 0) return;
+    const lists = new RepoLists();
+    try {
+      for (const row of restored) {
+        const at = row.url;
+        const want = parseRepoUrl(addressOf(row));
+        if (!want.ok) continue;
+        await lists.load(
+          { query: `${want.owner}/${want.repo}`, limit: 100 },
+          true,
+        );
+        const found = lists.listing?.repos.find((repo) => {
+          const got = parseRepoUrl(repo.url);
+          return (
+            got.ok &&
+            got.host === want.host &&
+            got.owner === want.owner &&
+            got.repo === want.repo
+          );
+        });
+        if (found && row.url === at) blockPush(row, pushBlock(found));
+      }
+    } finally {
+      lists.stop();
+    }
   }
 
   /** Sets or clears what stops a push to the row's repository; a blocked row is not pushed to. */

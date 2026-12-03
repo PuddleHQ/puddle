@@ -14,6 +14,8 @@ import {
   identity,
 } from "#lib/testing/fake-identities.ts";
 import { FakeRepos, repoSource, repoView } from "#lib/testing/fake-repos.ts";
+import { saveDraft } from "#lib/workspaces/draft.ts";
+import { newRow } from "#lib/workspaces/repo-rows.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { type ActionResult } from "#lib/stores/workspaces.svelte.ts";
 import type { Identity } from "#lib/identities/model.ts";
@@ -305,6 +307,42 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     await type("Git repository (HTTPS)", "https://github.com/acme/web");
     expect(screen.getByLabelText("Push")).toBeEnabled();
     expect(screen.queryByText(/archived on its Git host/)).toBeNull();
+  });
+
+  it("greys out Push on a restored draft for an archived repository, with the reason a live pick gives", async () => {
+    const repos = new FakeRepos();
+    repos.repos = [
+      repoView("acme", "old", { archived: true }),
+      repoView("acme", "docs", { role: "read" }),
+    ];
+    repos.sources = [repoSource({ repo_count: 2 })];
+    h.repos = repos;
+    saveDraft({
+      rows: [
+        newRow(1, "https://github.com/acme/old.git"),
+        newRow(2, "https://github.com/acme/docs"),
+      ],
+      name: "mine",
+      nameTouched: true,
+      image: "",
+      memoryGib: "",
+      cpusChosen: null,
+      startFolder: "",
+    });
+    open();
+    await screen.findByRole("region");
+    await vi.waitFor(() =>
+      expect(screen.getAllByLabelText("Push")[0]).toBeDisabled(),
+    );
+    const [archived, readOnly] = screen.getAllByLabelText("Push");
+    expect(archived).not.toBeChecked();
+    expect(readOnly).toBeDisabled();
+    expect(
+      screen.getByText(/archived on its Git host, so it is read-only/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/can only read this repository/),
+    ).toBeInTheDocument();
   });
 
   it("greys out Push for a repository the account can only read", async () => {

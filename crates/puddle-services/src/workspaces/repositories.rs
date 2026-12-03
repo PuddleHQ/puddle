@@ -579,8 +579,11 @@ pub(super) fn table_spelling(
 }
 
 /// `<dir>-2`, `<dir>-3`, ...: the first that no entry uses (cut so it stays a valid name).
+///
+/// Among the `taken.len() + 1` numbers from 2, at least one names a directory no entry uses, so the
+/// search stops there; when none of them makes a valid name, it gives `dir` back.
 pub(super) fn free_directory(dir: &CheckoutDir, taken: &[NewRepository]) -> CheckoutDir {
-    (2..)
+    (2..=taken.len() + 2)
         .find_map(|n| {
             let suffix = format!("-{n}");
             let keep = CheckoutDir::MAX_LEN - suffix.len();

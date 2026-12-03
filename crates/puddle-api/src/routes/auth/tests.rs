@@ -13,3 +13,11 @@ fn only_a_refusal_of_the_session_drops_the_cookie() {
         assert!(!drops_cookie(status), "{status}");
     }
 }
+
+#[test]
+fn the_refresh_cookie_lasts_as_long_as_the_device_is_kept_thirty_days() {
+    let cookie = session_cookie("the-refresh-token");
+    let text = cookie.to_str().unwrap();
+    assert!(text.contains("the-refresh-token; Path=/; "), "{text}");
+    assert!(text.contains("; Max-Age=2592000; "), "{text}");
+}

@@ -2185,14 +2185,12 @@ async fn vm_browser_code_server_a_window_rides_out_a_link_drop_of_20_and_90_seco
     // The window's worker modules are imported a few seconds after the explorer shows. A cut
     // before that makes the page report their failed import, which is the cut doing its job and
     // not a window that failed to ride it out. So the cut waits until the link has carried them.
-    let waiting = std::time::Instant::now();
-    while !link.lazy_workers_fetched() {
-        assert!(
-            waiting.elapsed() < PAGE_BUDGET,
-            "the window did not fetch {LAZY_WORKER_MODULES:?} through the link within {PAGE_BUDGET:?}"
-        );
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    puddle_test_kit::eventually(
+        "the window fetches its worker modules through the link",
+        PAGE_BUDGET,
+        || link.lazy_workers_fetched(),
+    )
+    .await;
     // flake-ok: the modules are small and served from the front's disk; nothing else says the
     // answers have reached the page.
     tokio::time::sleep(Duration::from_secs(3)).await;

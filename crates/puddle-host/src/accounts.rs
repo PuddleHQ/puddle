@@ -89,7 +89,7 @@ pub fn reset_user(paths: &HostPaths, name: &str) -> Result<ResetInvite, AccountE
 /// # Errors
 ///
 /// [`AccountError`] as its variants say; a name that is refused or taken is a
-/// [`puddle_store::StoreError::UserName`].
+/// [`puddle_store::StoreError::NameRefused`].
 pub fn add_user(paths: &HostPaths, name: &str) -> Result<ResetInvite, AccountError> {
     let (store, secrets, now) = open(paths)?;
     let name = UserName::new(name)?;

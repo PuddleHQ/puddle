@@ -12,6 +12,8 @@ import {
   overflow,
   openRoute,
   routesFor,
+  saveGlobalSettings,
+  scenarioFor,
   smallTargets,
   staysEmpty,
 } from "./support";
@@ -24,11 +26,10 @@ async function open(
   path: string,
   density: "comfortable" | "compact" = "comfortable",
 ) {
-  await backend.control.reset("lived-in");
+  await backend.control.reset(scenarioFor(path));
   if (density === "compact") {
-    const saved = await page.request.put("/api/settings", {
-      headers: { Authorization: `Bearer ${backend.token}` },
-      data: { ui: { density } },
+    const saved = await saveGlobalSettings(page.request, backend.token, {
+      ui: { density },
     });
     expect(saved.ok()).toBe(true);
   }

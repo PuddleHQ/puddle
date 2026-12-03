@@ -170,3 +170,26 @@ fn an_addition_needs_room_a_free_directory_and_a_new_repository() {
     let err = check_addition(&full, &entry("https://h/o/new", "new")).unwrap_err();
     assert!(err.to_string().contains("full"), "{err}");
 }
+
+#[test]
+fn no_listing_keeps_what_the_caller_knew() {
+    let v = checkouts_view(true, Some(7), None, None, &[]);
+    assert!(v.running);
+    assert_eq!(v.checked_at, Some(7));
+    assert_eq!(v.problem, None);
+}
+
+#[test]
+fn a_changed_remote_is_a_conflict_that_names_both_addresses() {
+    let dir = CheckoutDir::new("api").unwrap();
+    let seen = RepoUrl::parse("https://github.com/o/api").unwrap();
+    let other = RepoUrl::parse("https://github.com/o/web").unwrap();
+    assert!(check_seen(&dir, &seen, &seen).is_ok());
+    let err = check_seen(&dir, &seen, &other).unwrap_err();
+    assert_eq!(
+        err,
+        WorkspaceError::Conflict(
+            "the remote of api changed since it was listed: it was https://github.com/o/api, it is now https://github.com/o/web".into()
+        )
+    );
+}

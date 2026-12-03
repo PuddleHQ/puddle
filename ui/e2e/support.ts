@@ -4,6 +4,7 @@ import {
   expect,
   test as base,
   type APIRequestContext,
+  type APIResponse,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -60,6 +61,39 @@ export async function cpuLimits(
       };
     }
   ).effective_limits;
+}
+
+/**
+ * Saves global settings through the API as a client does: reads the current ones, lays `patch`
+ * (one section, e.g. `{ ui: { density } }`) over them and sends them back with the `revision`
+ * they were read at. Returns the response, so a test can also check a refusal.
+ */
+export async function saveGlobalSettings(
+  request: APIRequestContext,
+  token: string,
+  patch: Record<string, Record<string, unknown>>,
+): Promise<APIResponse> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const read = await request.get("/api/settings", { headers });
+  expect(read.ok()).toBe(true);
+  const view = (await read.json()) as Record<
+    string,
+    Record<string, unknown>
+  > & {
+    revision: string;
+  };
+  const section = (key: string) => ({ ...view[key], ...patch[key] });
+  return request.put("/api/settings", {
+    headers,
+    data: {
+      workspace_defaults: section("workspace_defaults"),
+      vscode_server: section("vscode_server"),
+      ui: section("ui"),
+      tools: section("tools"),
+      limits: section("limits"),
+      revision: view.revision,
+    },
+  });
 }
 
 /** What the desktop shell's init script does: hand the page `token` before the app starts. */
@@ -414,23 +448,28 @@ export async function lengthenUserStrings(page: Page): Promise<void> {
   });
 }
 
-/**
- * Waits until the page at `path` shows its data: no "Loading" text left in `#main`, and the
- * content its entry in `PAGES` names. `h1` shows before either, so a gate that reads boxes after
- * the heading alone reads the loading text of a page that fetches.
- */
 /** The fixture scenario that has the data the page at `path` shows. */
 export function scenarioFor(path: string): string {
   return pageAt(path).scenario ?? "lived-in";
 }
 
-export async function contentShown(page: Page, path: string): Promise<void> {
+/**
+ * Waits until the page at `path` shows its data: no "Loading" text left in `#main`, and the
+ * content its entry in `PAGES` names. `h1` shows before either, so a gate that reads boxes after
+ * the heading alone reads the loading text of a page that fetches. `content: false` skips the
+ * named content, for a run on a scenario that does not hold the page's data.
+ */
+export async function contentShown(
+  page: Page,
+  path: string,
+  { content: expectContent = true }: { content?: boolean } = {},
+): Promise<void> {
   const main = page.locator("#main");
   // Only what shows: a closed `<details>` on this-computer keeps a "Loading" line that is not on screen.
   await expect(main.getByText(/^Loading/).locator("visible=true")).toHaveCount(
     0,
   );
-  const content = pageAt(path).content?.(main);
+  const content = expectContent ? pageAt(path).content?.(main) : undefined;
   if (content) await expect(content.first()).toBeVisible();
 }
 
@@ -438,10 +477,14 @@ export async function contentShown(page: Page, path: string): Promise<void> {
  * Opens the page at `path` and waits until it shows its data: the heading, then `contentShown`.
  * A gate that reads boxes, a scan or a height right after the heading reads the loading text.
  */
-export async function openRoute(page: Page, path: string): Promise<void> {
+export async function openRoute(
+  page: Page,
+  path: string,
+  options: { content?: boolean } = {},
+): Promise<void> {
   await page.goto(path);
   await expect(page.locator("h1").first()).toBeVisible();
-  await contentShown(page, path);
+  await contentShown(page, path, options);
 }
 
 const EMPTY_READS = 5;

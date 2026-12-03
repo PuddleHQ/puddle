@@ -102,3 +102,23 @@ async fn the_fake_is_healthy_skips_the_test_boot_when_told_to_and_can_be_replace
     assert_eq!(fake.run(true).await.unwrap(), broken);
     assert!(format!("{fake:?}").starts_with("FakeDoctor"));
 }
+
+#[tokio::test]
+async fn a_dropped_request_does_not_free_the_turn_while_its_check_still_runs() {
+    let running = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let (r, m) = (running.clone(), most.clone());
+    let doctor = Arc::new(HostDoctor::new(Arc::new(move |boot| {
+        let now = r.fetch_add(1, Ordering::SeqCst) + 1;
+        m.fetch_max(now, Ordering::SeqCst);
+        // Simulated slow probe: still running when the first request is dropped.
+        std::thread::sleep(Duration::from_millis(300));
+        r.fetch_sub(1, Ordering::SeqCst);
+        canned(boot)
+    })));
+    // The first request is dropped (the route's time limit) while its check is still running.
+    let first = tokio::time::timeout(Duration::from_millis(30), doctor.run(true)).await;
+    assert!(first.is_err(), "the first request times out");
+    doctor.run(false).await.unwrap();
+    assert_eq!(most.load(Ordering::SeqCst), 1, "never two checks at once");
+}

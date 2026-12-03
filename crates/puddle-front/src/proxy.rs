@@ -346,7 +346,9 @@ fn escape(text: &str) -> String {
 
 /// The page a window shows when the editor cannot be reached: what is wrong, what to do, a retry
 /// link, and a reload every few seconds while the editor may still be starting. No script and no
-/// style: the response keeps the strict policy of [`text`], and `meta refresh` needs neither.
+/// style: the response keeps the strict policy of [`text`]. The reload is a `Refresh` header, not
+/// a `meta` tag: the policy's `sandbox` sets the automatic-features flag, and a browser then skips
+/// a `meta` refresh but not the header.
 fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> Response<Body> {
     let (title, lead, advice, reload) = match trouble {
         Trouble::NotUp => (
@@ -368,13 +370,8 @@ fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> 
             false,
         ),
     };
-    let refresh = if reload {
-        "<meta http-equiv=\"refresh\" content=\"3\">"
-    } else {
-        ""
-    };
     let body = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">{refresh}<title>{title}</title></head>\
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title></head>\
          <body><h1>{title}</h1><p>{lead}</p><p>{advice}</p>\
          <p><a href=\"\">Try again now</a></p>\
          <p>Workspace {workspace}. Detail: {why}</p></body></html>",
@@ -386,6 +383,11 @@ fn editor_trouble_page(workspace: &WorkspaceId, trouble: Trouble, why: &str) -> 
         CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
+    if reload {
+        response
+            .headers_mut()
+            .insert(header::REFRESH, HeaderValue::from_static("3"));
+    }
     response
 }
 

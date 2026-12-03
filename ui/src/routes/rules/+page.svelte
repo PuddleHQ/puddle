@@ -70,6 +70,10 @@
   let expiryOpen = $state(false);
   let deleting = $state<Rule | null>(null);
   let deleteOpen = $state(false);
+  let deletingEntry = $state<{ set: RuleSet; entry: RuleSetEntry } | null>(
+    null,
+  );
+  let deleteEntryOpen = $state(false);
 
   const own = $derived(store.rules.filter(isOwn));
   const shown = $derived(view(own, filter, sort, now));
@@ -163,9 +167,19 @@
     addOpen = true;
   }
 
-  async function deleteEntry(set: RuleSet, entry: RuleSetEntry) {
+  function askDeleteEntry(set: RuleSet, entry: RuleSetEntry) {
     if (entry.rule_id === null) return;
-    const result = await store.remove(entry.rule_id);
+    deletingEntry = { set, entry };
+    deleteEntryOpen = true;
+  }
+
+  async function confirmDeleteEntry() {
+    const held = deletingEntry;
+    deletingEntry = null;
+    const ruleId = held?.entry.rule_id;
+    if (!held || ruleId === null || ruleId === undefined) return;
+    const { set, entry } = held;
+    const result = await store.remove(ruleId);
     await ruleSets.refresh();
     toasts.push(
       result.ok
@@ -425,7 +439,7 @@
   store={ruleSets}
   {workspaces}
   onAddEntry={addEntry}
-  onDeleteEntry={(set, entry) => void deleteEntry(set, entry)}
+  onDeleteEntry={askDeleteEntry}
 />
 <SystemManagedList hosts={ruleSets.system} />
 
@@ -454,6 +468,20 @@
   onConfirm={() => void confirmDelete()}
   onCancel={() => {
     deleting = null;
+  }}
+/>
+<ConfirmDialog
+  bind:open={deleteEntryOpen}
+  title="Delete this rule?"
+  summary={deletingEntry
+    ? `${patternLabel(deletingEntry.entry)} in ${deletingEntry.set.name}`
+    : ""}
+  detail="Requests it allowed or denied are decided anew the next time a workspace asks. Connections that are already open stay open."
+  confirmLabel="Delete rule"
+  tone="deny"
+  onConfirm={() => void confirmDeleteEntry()}
+  onCancel={() => {
+    deletingEntry = null;
   }}
 />
 <ConfirmDialog

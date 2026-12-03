@@ -11,8 +11,44 @@ use puddle_netpolicy::{
 };
 use puddle_types::{Host, WorkspaceId};
 
+/// IPv4 prefixes that are never public unicast (RFC 6890 and the metadata addresses), written
+/// out here and not read back from the classifier, so the guard test below has a second source.
+const NON_PUBLIC_V4: [(u32, u32); 15] = [
+    (0x0000_0000, 8),  // this network, unspecified
+    (0x0A00_0000, 8),  // RFC 1918
+    (0x6440_0000, 10), // carrier-grade NAT
+    (0x7F00_0000, 8),  // loopback
+    (0xA9FE_0000, 16), // link-local, cloud metadata
+    (0xAC10_0000, 12), // RFC 1918
+    (0xC000_0000, 24), // IETF protocol assignments
+    (0xC000_0200, 24), // documentation
+    (0xC058_6300, 24), // 6to4 relay anycast
+    (0xC0A8_0000, 16), // RFC 1918
+    (0xC612_0000, 15), // benchmarking
+    (0xC633_6400, 24), // documentation
+    (0xCB00_7100, 24), // documentation
+    (0xE000_0000, 4),  // multicast
+    (0xF000_0000, 4),  // reserved, broadcast
+];
+
+fn in_table(a: Ipv4Addr) -> bool {
+    NON_PUBLIC_V4
+        .iter()
+        .any(|&(base, len)| (a.to_bits() ^ base) >> (32 - len) == 0)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// The guard allows an IPv4 address exactly when it is outside the independent range table.
+    #[test]
+    fn ipv4_guard_matches_the_range_table(bits in any::<u32>(), port in any::<u16>()) {
+        let a = Ipv4Addr::from_bits(bits);
+        let workspace = WorkspaceId::new("box").unwrap();
+        let guard = NetPolicy::new(Arc::new(LocalAccess::NONE));
+        let verdict = guard.check_address(&workspace, SocketAddr::new(IpAddr::V4(a), port));
+        prop_assert_eq!(verdict == AddressVerdict::Allow, !in_table(a), "{}", a);
+    }
 
     /// Whatever comes out is a fixed point and passes the shared type's own check.
     #[test]
@@ -24,10 +60,16 @@ proptest! {
         }
     }
 
-    /// Hostile bytes never panic and never produce something outside the normal form.
+    /// Hostile bytes never panic, and an accepted name is lower-case ASCII with no space, no
+    /// control character and no trailing dot (the normal form the rules compare).
     #[test]
-    fn arbitrary_input_never_panics(raw in ".{0,300}") {
-        let _ = normalise_host(&raw);
+    fn arbitrary_input_is_refused_or_in_normal_form(raw in ".{0,300}") {
+        if let Ok(target) = normalise_host(&raw) {
+            let text = target.host().to_string();
+            prop_assert!(text.is_ascii(), "{text:?}");
+            prop_assert!(!text.chars().any(|c| c.is_ascii_uppercase() || c.is_whitespace() || c.is_control()), "{text:?}");
+            prop_assert!(!text.ends_with('.'), "{text:?}");
+        }
     }
 
     /// Case never changes the destination, or whether (and why) a name is refused. The error

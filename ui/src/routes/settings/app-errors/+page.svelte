@@ -11,27 +11,35 @@
   let dropped = $state(0);
   let now = $state(Date.now());
   let heading = $state<HTMLElement>();
-  let copied = $state<{ at: number; ok: boolean } | null>(null);
+  let copied = $state<{ key: string; ok: boolean } | null>(null);
+  let ticket = 0;
+  // The last read failed; the list from an earlier one stays on screen.
+  let failed = $state(false);
 
   async function load() {
+    const mine = ++ticket;
     try {
       const { data } = await api.GET("/api/ui-errors");
+      if (mine !== ticket) return;
       if (!data) throw new Error("no list");
       errors = data.errors;
       dropped = data.dropped;
       now = Date.now();
       status = "ready";
+      failed = false;
     } catch {
-      status = "failed";
+      if (mine !== ticket) return;
+      failed = true;
+      if (status === "loading") status = "failed";
     }
   }
 
-  async function copy(error: UiError) {
+  async function copy(error: UiError, key: string) {
     try {
       await navigator.clipboard.writeText(errorText(error));
-      copied = { at: error.at, ok: true };
+      copied = { key, ok: true };
     } catch {
-      copied = { at: error.at, ok: false };
+      copied = { key, ok: false };
     }
   }
 
@@ -60,6 +68,12 @@
     Couldn't read the errors. Puddle's service isn't answering.
   </p>
 {:else}
+  {#if failed}
+    <p class="error" role="alert">
+      Couldn't refresh the errors. Puddle's service isn't answering. This is the
+      last list Puddle read.
+    </p>
+  {/if}
   {#if dropped > 0}
     <p class="muted">
       {dropped === 1 ? "1 more error was" : `${dropped} more errors were`} left out
@@ -88,13 +102,17 @@
             </details>
           {/if}
           <div class="actions">
-            <button type="button" class="btn" onclick={() => copy(error)}>
+            <button
+              type="button"
+              class="btn"
+              onclick={() => copy(error, `${error.at}-${i}`)}
+            >
               Copy<span class="visually-hidden">
                 the error from {absoluteTime(error.at)}
               </span>
             </button>
             <span role="status">
-              {copied?.at === error.at
+              {copied?.key === `${error.at}-${i}`
                 ? copied.ok
                   ? "Copied."
                   : "Couldn't copy it. Select the text and copy it by hand."

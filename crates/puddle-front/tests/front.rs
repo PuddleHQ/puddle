@@ -765,7 +765,9 @@ async fn a_window_whose_editor_is_not_up_gets_a_page_that_says_so_and_reloads() 
     );
     let page = answer.text();
     assert!(page.contains("The editor is starting"), "{page}");
-    assert!(page.contains("http-equiv=\"refresh\""), "{page}");
+    // The policy's `sandbox` switches off a `meta` refresh, so the reload rides a header.
+    assert_eq!(answer.header("refresh"), vec!["3"]);
+    assert!(!page.contains("refresh"), "{page}");
     assert!(page.contains("Try again now"), "{page}");
     assert!(page.contains("nothing listens in the workspace"), "{page}");
 }
@@ -779,7 +781,7 @@ async fn a_window_whose_editor_fails_gets_a_page_that_names_the_failure_and_does
     assert_eq!(answer.status, 502);
     let page = answer.text();
     assert!(page.contains("The editor failed"), "{page}");
-    assert!(!page.contains("refresh"), "{page}");
+    assert_eq!(answer.header("refresh"), Vec::<&str>::new());
     assert!(page.contains("it did not answer"), "{page}");
 }
 
@@ -797,7 +799,7 @@ async fn a_window_whose_editor_is_silent_gets_a_page_that_says_so_and_does_not_r
     assert_eq!(answer.status, 502);
     let page = answer.text();
     assert!(page.contains("The editor is not answering"), "{page}");
-    assert!(!page.contains("refresh"), "{page}");
+    assert_eq!(answer.header("refresh"), Vec::<&str>::new());
 }
 
 #[tokio::test]

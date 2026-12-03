@@ -704,6 +704,9 @@ describe("CreateWorkspaceForm with several repositories", () => {
     });
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(field("Start folder")).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "the start folder is odd",
+    );
   });
 
   it("gives one warning for the repositories no identity covers, and counts the rest", async () => {

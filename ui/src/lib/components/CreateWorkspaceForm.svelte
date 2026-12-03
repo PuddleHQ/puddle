@@ -833,6 +833,7 @@
             ? "error"
             : "hint"}
           id="new-ws-start_folder-hint"
+          role={errors.start_folder ? "alert" : undefined}
         >
           {errors.start_folder ??
             startFolderProblem(startFolder) ??
@@ -907,7 +908,7 @@
                 errors = rest;
               }}
             />
-            <output for="new-ws-cpus">{cpusShown}</output>
+            <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
           </div>
           <p
             class={errors.cpus ? "error" : "hint"}
@@ -924,6 +925,10 @@
     {#if errors.form}
       <p class="error" role="alert">{errors.form}</p>
     {/if}
+
+    <p class="visually-hidden" role="status">
+      {working ? "Creating the workspace." : ""}
+    </p>
 
     <div class="actions">
       {#if onCancel}

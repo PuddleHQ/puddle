@@ -259,6 +259,15 @@ exclude_re = [
     # stem at the length limit never fits, so every candidate is refused and the search never ends: the
     # mutant hangs instead of giving a wrong answer, and no test can fail it before the timeout.
     'repositories\.rs:\d+:\d+: replace - with \+ in free_directory',
+    # `EmbeddedUi` is `#[cfg(feature = "embedded-ui")]` and the sweep builds `puddle-api` with its default
+    # features, so the mutant is compiled out and the build is the unmutated one. Where the feature is on,
+    # `the_embedded_build_serves_its_index_when_it_was_built` holds `get` to its contract (no file, no
+    # answer; the index with its type when `ui/build` exists), and the UI host check builds with it.
+    'ui\.rs:\d+:\d+: replace <impl UiAssets for EmbeddedUi>::get ',
+    # `mise_on` asks `mise_mode`, which is `Off` for every input unless feature `mise` is built in
+    # (`Tools::AVAILABLE`), and the sweep builds `puddle-api` with its default features: `false` is
+    # then what it already returns. With the feature, `the_switches_decide_who_has_mise_on` tells them apart.
+    'system_managed\.rs:\d+:\d+: replace mise_on -> bool with false',
 ]
 
 # The first failing test decides a mutant: stop the rest. Without it, a mutant that makes a test

@@ -333,3 +333,120 @@ fn a_user_whose_window_ended_is_forgotten() {
         vec![UserId::from_stored(2)]
     );
 }
+
+#[test]
+fn a_name_is_split_at_a_capital_that_follows_a_lower_case_letter_or_a_digit() {
+    // `key` says secret only as a whole part, so `myKey` and `a1Key` hold one and `monkey` does not.
+    assert_eq!(name_parts("myKey"), ["my", "key"]);
+    assert_eq!(name_parts("a1Key"), ["a1", "key"]);
+    assert_eq!(name_parts("ABCKey"), ["abckey"]);
+    assert_eq!(scrub_line("myKey=abc"), "myKey=[redacted]");
+    assert_eq!(scrub_line("a1Key=abc"), "a1Key=[redacted]");
+    assert_eq!(scrub_line("monkey=abc"), "monkey=abc");
+}
+
+#[test]
+fn a_path_or_sentence_is_never_a_secret_name() {
+    assert!(is_secret_name("api_key:"));
+    assert!(!is_secret_name("/auth/token:"));
+    assert_eq!(
+        scrub_line("GET /auth/token: refused again"),
+        "GET /auth/token: refused again"
+    );
+}
+
+#[test]
+fn only_a_cookie_name_takes_every_word_to_the_end_of_the_line() {
+    assert!(is_cookie_name("Cookie:"));
+    assert!(is_cookie_name("Set-Cookie:"));
+    assert!(!is_cookie_name("api_key:"));
+    assert_eq!(
+        scrub_line("api_key: abc and plain words"),
+        "api_key: [redacted] and plain words"
+    );
+    assert_eq!(
+        scrub_line("Cookie: a=1; b=2 tail"),
+        "Cookie: [redacted] [redacted] [redacted]"
+    );
+}
+
+#[test]
+fn a_credential_has_eight_characters_of_the_token_kind_and_a_digit_or_a_capital() {
+    assert!(looks_like_credential("abcdef1X"));
+    assert!(looks_like_credential("abcdefg1"));
+    assert!(looks_like_credential("abcdefgH."));
+    // Seven characters, though all of the right kind and with a digit.
+    assert!(!looks_like_credential("abcdef1"));
+    assert!(!looks_like_credential("Ab1"));
+    // Eight or more of the right kind, but no digit and no capital.
+    assert!(!looks_like_credential("abcdefgh"));
+    // A character no token has, with a capital.
+    assert!(!looks_like_credential("Abc!defgh"));
+    assert_eq!(scrub_line("token expired"), "token expired");
+    assert_eq!(scrub_line("token Abc!defgh"), "token Abc!defgh");
+    assert_eq!(scrub_line("token abcdefgh"), "token abcdefgh");
+    assert_eq!(scrub_line("token abcdef1X"), "token [redacted]");
+}
+
+#[test]
+fn a_token_with_a_known_prefix_needs_more_than_the_prefix() {
+    assert!(!looks_like_token("ghp_12345678"));
+    assert!(looks_like_token("ghp_123456789"));
+    assert!(!looks_like_token("github_pat_"));
+    assert!(looks_like_token("github_pat_ab"));
+    assert_eq!(scrub_path("/x/ghp_12345678"), "/x/ghp_12345678");
+    assert_eq!(scrub_path("/x/ghp_123456789"), "/x/[redacted]");
+}
+
+#[test]
+fn a_jwt_needs_all_three_parts_and_its_first_two_letters() {
+    let part = "eyJhbGciOiJIUzI1NiJ9";
+    assert!(looks_like_token(&format!("{part}.abc.def")));
+    // Three token-like parts that do not start like a JWT.
+    assert!(!looks_like_token("abc.def.ghi"));
+    // Starts like a JWT and has three parts, one of them empty.
+    assert!(!looks_like_token(&format!("{part}..def")));
+    // Starts like a JWT with only two parts.
+    assert!(!looks_like_token(&format!("{part}.abc")));
+    // Starts like a JWT with three parts, one with a character no token has.
+    assert!(!looks_like_token(&format!("{part}.a!c.def")));
+}
+
+#[test]
+fn what_follows_a_url_that_is_not_a_place_is_dropped_with_its_query() {
+    // Letters of other alphabets are not closing punctuation, so they are part of what is dropped.
+    assert_eq!(trailing_place("?q=é"), "");
+    assert_eq!(
+        scrub_line("x https://h.example/a?q=é y"),
+        "x https://h.example/a y"
+    );
+    // A closing quote of another alphabet stays, as the ASCII ones do.
+    assert_eq!(trailing_place("?k=v\u{201d}"), "\u{201d}");
+    assert_eq!(trailing_place("?k=v:1:2)"), ":1:2)");
+    assert_eq!(trailing_place("?k=v"), "");
+}
+
+#[test]
+fn the_scheme_and_the_text_before_a_url_stay_as_they_were() {
+    assert_eq!(
+        scrub_line("(see git+ssh://u@h.example/r.git)"),
+        "(see git+ssh://h.example/r.git)"
+    );
+    assert_eq!(
+        scrub_line("x_https://u:p@h.example/a"),
+        "x_https://h.example/a"
+    );
+}
+
+#[test]
+fn an_assignment_needs_a_value_after_its_separator() {
+    assert_eq!(secret_assignment("password=x"), Some(("password=", "x")));
+    assert_eq!(
+        secret_assignment("password:\"x\""),
+        Some(("password:", "\"x\""))
+    );
+    // Only punctuation follows the separator: no value.
+    assert_eq!(secret_assignment("password=:"), None);
+    assert_eq!(secret_assignment("password=\"\""), None);
+    assert_eq!(scrub_line("password=:"), "password=:");
+}

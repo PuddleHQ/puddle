@@ -34,6 +34,19 @@ async fn health_names_the_versions() {
 }
 
 #[tokio::test]
+async fn dropping_the_running_api_without_a_shutdown_stops_it_listening() {
+    let crate::common::Api { running, addr, .. } = start().await;
+    drop(running);
+    let gone = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while tokio::net::TcpStream::connect(addr).await.is_ok() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(gone.is_ok(), "the server still accepts connections");
+}
+
+#[tokio::test]
 async fn a_pending_request_is_listed_approved_and_then_allowed() {
     let api = start().await;
     api.own("box");

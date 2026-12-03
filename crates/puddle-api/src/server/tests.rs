@@ -45,7 +45,13 @@ async fn the_unclaimed_warning_runs_while_no_owner_exists() {
     let secrets = Arc::new(store.take_account_secrets().unwrap());
     let sign_in = Arc::new(SignIn::new(store, secrets, clock, false).unwrap());
     assert!(sign_in.status().await.unwrap().setup_open);
+    let (log, _guard) = puddle_test_kit::capture_logs();
     warn_while_unclaimed(&sign_in).await;
+    assert!(
+        log.text().contains("no owner account exists yet"),
+        "{}",
+        log.text()
+    );
 }
 
 #[tokio::test]
@@ -59,7 +65,9 @@ async fn the_unclaimed_warning_is_left_out_once_the_owner_exists() {
         .unwrap();
     let sign_in = Arc::new(SignIn::new(store, secrets, clock, false).unwrap());
     assert!(!sign_in.status().await.unwrap().setup_open);
+    let (log, _guard) = puddle_test_kit::capture_logs();
     warn_while_unclaimed(&sign_in).await;
+    assert!(!log.text().contains("no owner account"), "{}", log.text());
 }
 
 #[tokio::test]

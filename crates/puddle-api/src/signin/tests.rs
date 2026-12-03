@@ -552,4 +552,107 @@ async fn a_stream_of_a_device_that_is_already_gone_ends_at_once() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn an_invite_works_for_a_day() {
+    let f = fixture_with(true);
+    owner_signed_up(&f).await;
+    let ann = f.store.add_user(&UserName::new("ann").unwrap()).unwrap().id;
+    let invite = f.sign_in.reissue_invite(UserId::OWNER, ann).await.unwrap();
+    assert_eq!(invite.expires_at, f.clock.now_ms() + 86_400_000);
+    assert_eq!(INVITE_TTL_MS, 24 * 60 * 60 * 1000);
+}
+
+#[tokio::test]
+async fn the_debug_text_of_a_sign_in_and_of_a_grant_hides_the_secrets() {
+    let f = fixture();
+    let granted = owner_signed_up(&f).await;
+    assert_eq!(format!("{:?}", f.sign_in), "SignIn { .. }");
+    let text = format!("{granted:?}");
+    assert!(
+        text.starts_with("Granted { grant: SessionGrant {"),
+        "{text}"
+    );
+    assert!(text.ends_with(", .. }"), "{text}");
+    assert!(!text.contains(&*granted.refresh), "{text}");
+}
+
+#[tokio::test]
+async fn locking_a_user_out_ends_their_password_their_invite_and_their_devices() {
+    let f = fixture_with(true);
+    owner_signed_up(&f).await;
+    let ann = f.store.add_user(&UserName::new("ann").unwrap()).unwrap().id;
+    f.secrets
+        .set_password_hash(ann, &password::hash(password()).unwrap())
+        .unwrap();
+    let granted = f.sign_in.sign_in("ann", password(), None).await.unwrap();
+    assert!(
+        f.sign_in
+            .principal_for(&granted.grant.access_token)
+            .await
+            .is_some()
+    );
+
+    f.sign_in.lock_out(ann).await.unwrap();
+
+    assert!(!f.secrets.has_password(ann).unwrap());
+    assert!(
+        f.sign_in
+            .principal_for(&granted.grant.access_token)
+            .await
+            .is_none(),
+        "the device they signed in on is revoked"
+    );
+    let err = f
+        .sign_in
+        .sign_in("ann", password(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::Unauthorized);
+    // Another user is left alone.
+    assert!(f.sign_in.sign_in("Tijs", password(), None).await.is_ok());
+}
+
+/// The fastest of three runs, which keeps one slow run (a busy host) out of a comparison.
+async fn fastest<F: Future<Output = ()>>(mut run: impl FnMut() -> F) -> Duration {
+    let mut best = Duration::MAX;
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        run().await;
+        best = best.min(start.elapsed());
+    }
+    best
+}
+
+/// A wrong password costs one hash whether the account has a password or not: an account that is
+/// invited (no password yet) is checked against the decoy, and one with a password is not checked
+/// against it a second time. Else the time of the answer tells which accounts have a password.
+#[tokio::test]
+async fn a_wrong_password_takes_one_hash_for_an_account_with_a_password_and_for_one_without() {
+    let f = fixture_with(true);
+    owner_signed_up(&f).await;
+    f.store.add_user(&UserName::new("ann").unwrap()).unwrap();
+    let wrong = pw("not the password!");
+    let f = &f;
+    let one_hash = fastest(|| async move {
+        password::verify(&f.sign_in.decoy, wrong);
+    })
+    .await;
+    let with_password = fastest(|| async move {
+        f.sign_in.sign_in("Tijs", wrong, None).await.unwrap_err();
+    })
+    .await;
+    let without_password = fastest(|| async move {
+        f.sign_in.sign_in("ann", wrong, None).await.unwrap_err();
+    })
+    .await;
+    assert!(
+        with_password < one_hash * 3 / 2,
+        "{with_password:?} for an account with a password, {one_hash:?} for one hash"
+    );
+    assert!(
+        without_password > one_hash / 2,
+        "{without_password:?} for an account without, {one_hash:?} for one hash"
+    );
+}
+
 mod passwords;

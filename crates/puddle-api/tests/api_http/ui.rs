@@ -147,3 +147,19 @@ async fn health_names_no_build_when_the_app_has_no_readable_version() {
     );
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_path_under_api_that_is_no_route_is_a_404_and_never_the_app_shell() {
+    let api = start_with(config()).await;
+    for path in ["/api/nothing", "/api/nothing/deeper", "/api/inbox.html"] {
+        let reply = api.get(path).await;
+        assert_eq!(reply.status, 404, "{path}: {reply:?}");
+        assert_eq!(reply.error(), "not_found", "{path}: {reply:?}");
+        assert!(!reply.body.contains("app shell"), "{path}: {reply:?}");
+    }
+    // A path that only starts like it is the app's own client-side route.
+    let shell = api.get("/apiary").await;
+    assert_eq!(shell.status, 200, "{shell:?}");
+    assert!(shell.body.contains("app shell"), "{shell:?}");
+    api.running.shutdown().await;
+}

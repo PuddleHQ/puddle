@@ -12,7 +12,7 @@ use puddle_proxy::{PassThrough, TerminationSource, Terminations};
 use puddle_services::learned::LearnedService;
 use puddle_services::owned::OwnedWorkspace;
 use puddle_services::wire::LearnedHost;
-use puddle_store::Store;
+use puddle_store::{Store, StoreError};
 use puddle_types::{Host, WorkspaceId};
 
 /// The learned list of every workspace.
@@ -42,7 +42,7 @@ fn whole_secs(left: std::time::Duration) -> u64 {
 }
 
 impl LearnedService for HostLearned {
-    fn list(&self, owned: &OwnedWorkspace) -> Vec<LearnedHost> {
+    fn list(&self, owned: &OwnedWorkspace) -> Result<Vec<LearnedHost>, StoreError> {
         let workspace = owned.id();
         let mut passing: HashMap<String, u64> = self
             .list_of(workspace)
@@ -53,10 +53,7 @@ impl LearnedService for HostLearned {
                     .collect()
             })
             .unwrap_or_default();
-        let history = self.store.learned_history(workspace).unwrap_or_else(|e| {
-            tracing::warn!(%workspace, error = %e, "cannot read the history of refused hosts");
-            Vec::new()
-        });
+        let history = self.store.learned_history(workspace)?;
         let mut hosts: Vec<LearnedHost> = history
             .into_iter()
             .map(|row| {
@@ -84,7 +81,7 @@ impl LearnedService for HostLearned {
             };
             key(a).cmp(&key(b))
         });
-        hosts
+        Ok(hosts)
     }
 
     fn forget(&self, owned: &OwnedWorkspace, host: &str) -> bool {
@@ -101,21 +98,15 @@ impl LearnedService for HostLearned {
         self.list_of(workspace).map_or(0, |list| list.clear())
     }
 
-    fn discard(&self, owned: &OwnedWorkspace, host: &str) -> bool {
+    fn discard(&self, owned: &OwnedWorkspace, host: &str) -> Result<bool, StoreError> {
         let workspace = owned.id();
         let Ok(name) = Host::parse_normalised(host) else {
-            return false;
+            return Ok(false);
         };
         let was_passed_through = self
             .list_of(workspace)
             .is_some_and(|list| list.forget(&name));
-        let recorded = self
-            .store
-            .drop_learned_host(workspace, host)
-            .unwrap_or_else(|e| {
-                tracing::warn!(%workspace, host, error = %e, "cannot drop the history of a refused host");
-                false
-            });
-        was_passed_through || recorded
+        let recorded = self.store.drop_learned_host(workspace, host)?;
+        Ok(was_passed_through || recorded)
     }
 }

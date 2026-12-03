@@ -121,7 +121,7 @@ test.describe("deleting", () => {
     await expect(dialog).toBeVisible();
     release();
     await expect(dialog.getByRole("alert")).toContainText(
-      "the volume is in use",
+      "The volume is in use.",
     );
     await expect(cancel).toBeEnabled();
     await cancel.click();

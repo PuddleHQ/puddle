@@ -99,10 +99,12 @@ async function saveField(page: Page, label: string) {
     name: `Save ${label}`,
     exact: true,
   });
+  // The row is found by its field: once saved, the Save button gives way to Undo.
+  const row = page.locator(".row", {
+    has: page.getByLabel(label, { exact: true }),
+  });
   await save.click();
-  await expect(
-    page.locator(".row", { has: save }).getByText("Saved.").first(),
-  ).toBeVisible();
+  await expect(row.getByText("Saved.").first()).toBeVisible();
 }
 
 const SECTIONS: Record<Where, string[]> = {
@@ -677,7 +679,7 @@ test("the inbox keys are on by default; switched off from the shortcuts list the
   await keys
     .getByRole("link", { name: "Turn the single keys off in Settings" })
     .click();
-  await expect(page).toHaveURL(/\/settings\/notifications#set-confirm-global$/);
+  await expect(page).toHaveURL(/\/settings\/notifications#set-inbox-keys$/);
   const box = page.getByLabel("Keyboard shortcuts in the inbox");
   await expect(box).toBeChecked();
   await box.uncheck();
@@ -702,7 +704,7 @@ test("the inbox keys are on by default; switched off from the shortcuts list the
   await expect(keys.locator('[data-shortcut="allow"]')).toHaveCount(0);
   await expectNoAxeViolations(page, "inbox shortcuts list with the keys off");
   await keys.getByRole("link", { name: "Turn them on in Settings" }).click();
-  await expect(page).toHaveURL(/\/settings\/notifications#set-confirm-global$/);
+  await expect(page).toHaveURL(/\/settings\/notifications#set-inbox-keys$/);
   await box.check();
   await pressSave(page);
   await page

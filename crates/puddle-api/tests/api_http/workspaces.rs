@@ -767,7 +767,11 @@ fn checkout_folder(origin: &str) -> tempfile::TempDir {
     let git = folder.path().join(".git");
     std::fs::create_dir(&git).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    std::fs::write(git.join("config"), format!("[remote \"origin\"]\n\turl = {origin}\n")).unwrap();
+    std::fs::write(
+        git.join("config"),
+        format!("[remote \"origin\"]\n\turl = {origin}\n"),
+    )
+    .unwrap();
     folder
 }
 
@@ -786,7 +790,11 @@ async fn a_folder_is_looked_at_only_when_the_list_is_small_enough_to_create() {
 
     let at_limit = api.send("POST", "/api/workspaces", Some(&body(100))).await;
     assert_eq!(at_limit.status, 202, "{}", at_limit.body);
-    assert_eq!(api.workspaces.local_looks(), 1, "a full list is still looked at");
+    assert_eq!(
+        api.workspaces.local_looks(),
+        1,
+        "a full list is still looked at"
+    );
     api.workspaces.idle().await;
 
     let over = api.send("POST", "/api/workspaces", Some(&body(101))).await;

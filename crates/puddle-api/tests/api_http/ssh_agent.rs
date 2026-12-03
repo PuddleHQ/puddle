@@ -362,6 +362,10 @@ async fn a_host_may_name_sixty_four_different_keys_and_no_more() {
         )
         .await;
     assert_eq!(over.status, 422, "{}", over.body);
-    assert!(over.body.contains("at most 64 keys (65 given)"), "{}", over.body);
+    assert!(
+        over.body.contains("at most 64 keys (65 given)"),
+        "{}",
+        over.body
+    );
     api.running.shutdown().await;
 }

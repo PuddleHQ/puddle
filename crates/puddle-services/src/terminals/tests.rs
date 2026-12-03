@@ -195,9 +195,9 @@ fn one_user_cannot_take_more_than_their_share_of_the_terminals() {
     assert!(registry.create(&other, size(), "t".into()).is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stalled_shell_answers_once_then_neither_reads_its_input_nor_ends() {
-    use tokio::sync::mpsc::error::{TryRecvError, TrySendError};
+    use tokio::sync::mpsc::error::TrySendError;
 
     let (to_page, mut output) = mpsc::channel(4);
     let (input, from_page) = mpsc::channel(2);
@@ -207,11 +207,11 @@ async fn a_stalled_shell_answers_once_then_neither_reads_its_input_nor_ends() {
         output.recv().await,
         Some(TerminalOutput::Bytes(b"last words".to_vec()))
     );
-    tokio::task::yield_now().await;
-    assert_eq!(
-        output.try_recv().unwrap_err(),
-        TryRecvError::Empty,
-        "the channel stays open"
+    assert!(
+        tokio::time::timeout(Duration::from_secs(30), output.recv())
+            .await
+            .is_err(),
+        "no further item and no end: the channel stays open"
     );
     // Nothing drains the input: two fit, the third finds it full (not closed).
     for _ in 0..2 {

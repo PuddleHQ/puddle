@@ -1275,13 +1275,20 @@ fn a_revision_names_the_covered_settings_and_a_save_matches_only_the_revision_it
         );
     }
     assert_ne!(off_revision, on_revision, "a changed value, a new revision");
-    assert_eq!(off_revision, view_of(&off).revision, "the same values, the same one");
+    assert_eq!(
+        off_revision,
+        view_of(&off).revision,
+        "the same values, the same one"
+    );
 
     let save = |revision: Option<&str>| WorkspaceSettingsRequest {
         revision: revision.map(str::to_owned),
         ..WorkspaceSettingsRequest::default()
     };
-    assert!(save(None).matches(&off.settings), "no revision replaces whatever is stored");
+    assert!(
+        save(None).matches(&off.settings),
+        "no revision replaces whatever is stored"
+    );
     assert!(save(Some(&off_revision)).matches(&off.settings));
     assert!(!save(Some(&on_revision)).matches(&off.settings));
     assert!(!save(Some("stale")).matches(&off.settings));

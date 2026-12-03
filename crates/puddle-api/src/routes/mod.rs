@@ -482,29 +482,4 @@ pub(crate) fn slow_router() -> OpenApiRouter<AppState> {
 }
 
 #[cfg(test)]
-mod sockets_tests {
-    use super::Sockets;
-    use tokio::sync::oneshot::{self, error::TryRecvError};
-
-    #[tokio::test]
-    async fn aborting_ends_a_task_that_would_never_end_on_its_own() {
-        let sockets = Sockets::default();
-        let (held, watcher) = oneshot::channel::<()>();
-        let mut watcher = watcher;
-        sockets.spawn(async move {
-            let _held = held;
-            std::future::pending::<()>().await;
-        });
-        // The task has not been aborted: it still holds the sender.
-        tokio::task::yield_now().await;
-        assert_eq!(watcher.try_recv(), Err(TryRecvError::Empty));
-
-        sockets.abort_all();
-        // The runtime drops the aborted task, and its sender with it, on its next turns.
-        for _ in 0..8 {
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(watcher.try_recv(), Err(TryRecvError::Closed));
-        sockets.drain().await;
-    }
-}
+mod sockets_tests;

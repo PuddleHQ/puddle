@@ -806,7 +806,7 @@ pub async fn create_workspace_from(
         .await;
     assert_eq!(reply.status, 202, "{}", reply.body);
     // The host dedupes a name another test of the run holds (`<name>-2`). Waiting for the end of
-    // `<name>` then never returns: say so now (T-3084; a silent 600 s wait was the symptom).
+    // `<name>` then never returns: say so now.
     let named = reply.json()["id"].as_str().map(str::to_owned);
     assert_eq!(
         named.as_deref(),

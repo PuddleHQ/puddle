@@ -59,7 +59,7 @@ const METHODS: &str = "methods.invalid";
 const SSH_HOST: &str = "ssh.invalid";
 
 /// Prints a line with the seconds since the test's first step, so a silent stretch in the log
-/// names the step it sits in (T-3084).
+/// names the step it sits in.
 fn step(what: &str) {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let at = START.get_or_init(Instant::now).elapsed();

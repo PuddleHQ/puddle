@@ -227,6 +227,27 @@ impl Store {
             }
         })
     }
+
+    /// Takes back the record [`Store::set_workspace_owner`] wrote for `workspace`, when it is
+    /// still `user`'s: for a restore of a workspace disk that failed before the workspace was
+    /// listed, so the disk is nobody's again and any user can restore it. Returns whether a
+    /// record was removed.
+    ///
+    /// # Errors
+    /// A database error.
+    pub fn release_workspace_owner(
+        &self,
+        workspace: &WorkspaceId,
+        user: UserId,
+    ) -> Result<bool, StoreError> {
+        self.change(|conn, _now, _fx| {
+            let removed = conn.execute(
+                "DELETE FROM workspace_owners WHERE workspace_id = ?1 AND user_id = ?2",
+                params![workspace.as_str(), user.get()],
+            )?;
+            Ok(removed > 0)
+        })
+    }
 }
 
 /// The install's own reach across every user's data: the `*_every_user` reads take it, for the

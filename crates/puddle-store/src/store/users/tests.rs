@@ -213,3 +213,16 @@ fn a_stored_role_that_is_unknown_is_corruption() {
         })
     ));
 }
+
+#[test]
+fn a_released_workspace_is_nobodys_and_another_user_can_take_it() {
+    let store = store();
+    let ann = store.add_user(&name("ann")).unwrap().id;
+    let bob = store.add_user(&name("bob")).unwrap().id;
+    store.set_workspace_owner(&ws("a"), ann).unwrap();
+    assert!(!store.release_workspace_owner(&ws("a"), bob).unwrap());
+    assert_eq!(store.workspace_owner(&ws("a")).unwrap(), Some(ann));
+    assert!(store.release_workspace_owner(&ws("a"), ann).unwrap());
+    assert_eq!(store.workspace_owner(&ws("a")).unwrap(), None);
+    store.set_workspace_owner(&ws("a"), bob).unwrap();
+}

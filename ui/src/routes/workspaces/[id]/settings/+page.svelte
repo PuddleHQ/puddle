@@ -557,7 +557,7 @@
         </tr>
         <tr>
           <th scope="row">Image</th>
-          <td colspan="2" class="mono wide" title={workspace.image}>
+          <td colspan="2" class="mono image" title={workspace.image}>
             {workspace.image.split("@")[0]}
           </td>
         </tr>
@@ -686,7 +686,7 @@
     vertical-align: top;
   }
   tbody th[scope="row"] {
-    width: 45%;
+    width: 40%;
     font-weight: 600;
   }
   tr.group th {
@@ -718,8 +718,12 @@
     text-decoration: underline;
     cursor: pointer;
   }
-  .wide {
-    overflow-wrap: anywhere;
+  /* The full name is the title; a name wider than the cell is cut with an ellipsis, not broken. */
+  .image {
+    max-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .full {
     color: var(--color-warning);

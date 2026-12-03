@@ -427,7 +427,8 @@ run_gate() {
         # The committed API contract (openapi.json, schema.d.ts) matches the routes (ADR 0004).
         # The TypeScript half needs Node; without it locally the gate says so and checks the JSON
         # only. In CI (CI set) a missing Node fails.
-        scripts/check-wire-docs.sh --self-test && scripts/check-wire-docs.sh
+        scripts/check-wire-docs.sh --self-test
+        scripts/check-wire-docs.sh
         "$cargo" run --quiet --locked -p xtask -- openapi --check
         ;;
     ui)

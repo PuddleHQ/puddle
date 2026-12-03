@@ -138,7 +138,7 @@
 <style>
   .req {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(min-content, 1fr) auto;
     column-gap: var(--space-4);
     align-items: center;
     padding: var(--space-3) var(--space-4);
@@ -172,7 +172,7 @@
     margin: 0;
   }
   .dest {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .port.srv {
     margin-inline-start: var(--space-2);

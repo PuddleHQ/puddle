@@ -330,10 +330,7 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
     let rig = Rig::named_ids();
     let factory = FakeFactory::new(&rig.runtime, &rig.log);
     let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let mut options = named_id_options();
-    options.secret_store = Some(rig.secrets.clone());
-    options.dev_cert = Some(rig.dev_cert.clone());
-    let host = Host::start(prepared, &factory, options).await.unwrap();
+    let host = rig.start_prepared(prepared, &factory, |_| {}).await;
     let key = factory.ssh_login_key.lock().unwrap().clone().unwrap();
     let public =
         std::fs::read_to_string(rig.dir.path().join("data/ssh/login_ed25519.pub")).unwrap();

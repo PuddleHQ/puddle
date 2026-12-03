@@ -34,7 +34,7 @@ async fn the_agent_is_off_for_every_host_until_the_user_turns_it_on_for_one() {
         .send(
             "PUT",
             "/api/workspaces/shop/ssh-agent/Build.Example.COM.",
-            Some(&json!({})),
+            Some(&json!({"keys": null})),
         )
         .await;
     assert_eq!(on.status, 200, "{}", on.body);
@@ -89,8 +89,8 @@ async fn a_pattern_a_bad_host_or_a_bad_key_list_is_refused_and_nothing_is_saved(
     let api = start().await;
     workspace(&api, "shop").await;
     for (host, body, says) in [
-        ("*.example.com", json!({}), "is a pattern"),
-        ("not a host", json!({}), "is not a host name"),
+        ("*.example.com", json!({"keys": null}), "is a pattern"),
+        ("not a host", json!({"keys": null}), "is not a host name"),
         ("h.example", json!({"keys": []}), "no keys given"),
         (
             "h.example",
@@ -137,7 +137,7 @@ async fn an_unknown_workspace_is_not_found_and_a_workspace_has_a_limit_of_hosts(
         ("PUT", "/api/workspaces/nobody/ssh-agent/h.example"),
         ("DELETE", "/api/workspaces/nobody/ssh-agent/h.example"),
     ] {
-        let reply = api.send(method, path, Some(&json!({}))).await;
+        let reply = api.send(method, path, Some(&json!({"keys": null}))).await;
         assert_eq!(reply.status, 404, "{method} {path}: {}", reply.body);
     }
     workspace(&api, "shop").await;
@@ -146,7 +146,7 @@ async fn an_unknown_workspace_is_not_found_and_a_workspace_has_a_limit_of_hosts(
             .send(
                 "PUT",
                 &format!("/api/workspaces/shop/ssh-agent/h{n}.example"),
-                Some(&json!({})),
+                Some(&json!({"keys": null})),
             )
             .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
@@ -155,7 +155,7 @@ async fn an_unknown_workspace_is_not_found_and_a_workspace_has_a_limit_of_hosts(
         .send(
             "PUT",
             "/api/workspaces/shop/ssh-agent/one-more.example",
-            Some(&json!({})),
+            Some(&json!({"keys": null})),
         )
         .await;
     assert_eq!(over.status, 422, "{}", over.body);
@@ -294,7 +294,7 @@ async fn turning_the_agent_off_for_a_host_takes_its_questions_off_the_list() {
         .send(
             "PUT",
             "/api/workspaces/shop/ssh-agent/build.example.com",
-            Some(&json!({})),
+            Some(&json!({"keys": null})),
         )
         .await;
     assert_eq!(put.status, 200, "{}", put.body);
@@ -308,4 +308,30 @@ async fn turning_the_agent_off_for_a_host_takes_its_questions_off_the_list() {
         .await;
     assert_eq!(off.status, 204, "{}", off.body);
     assert_eq!(asks(&api).await, json!({"asks": []}));
+}
+
+#[tokio::test]
+async fn an_empty_body_never_widens_a_restricted_key_list() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let path = "/api/workspaces/shop/ssh-agent/h.example";
+    let limited = api.send("PUT", path, Some(&json!({"keys": [KEY_A]}))).await;
+    assert_eq!(limited.status, 200, "{}", limited.body);
+
+    let reply = api.send("PUT", path, Some(&json!({}))).await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert!(reply.body.contains("keys"), "{}", reply.body);
+    assert_eq!(
+        hosts(&api, "shop").await["hosts"][0]["keys"],
+        json!([KEY_A])
+    );
+
+    let every = api.send("PUT", path, Some(&json!({"keys": null}))).await;
+    assert_eq!(every.status, 200, "{}", every.body);
+    assert_eq!(
+        every.json()["keys"],
+        Value::Null,
+        "every key, said out loud"
+    );
+    api.running.shutdown().await;
 }

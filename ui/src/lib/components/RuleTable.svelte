@@ -236,7 +236,7 @@
     cursor: pointer;
   }
   .host {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .muted {
     color: var(--color-text-muted);

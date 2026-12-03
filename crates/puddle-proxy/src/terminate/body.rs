@@ -122,15 +122,16 @@ async fn take_piece<R: AsyncBufRead + Unpin>(r: &mut R, left: u64) -> io::Result
     Ok(piece)
 }
 
-/// Copies the guest's body into `tx` until it is complete, then drops `tx` (which is what ends
-/// the body). Each read is bounded by `idle`.
+/// Copies the guest's body into `tx` until it is complete. The caller drops `tx` afterwards, which
+/// is what ends the body, and cuts the body off first when this fails. Each read is bounded by
+/// `idle`.
 ///
 /// # Errors
 /// The framing is wrong, the guest stalls or goes away, or the receiver is gone.
 pub(crate) async fn pump<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     body: Body,
-    tx: mpsc::Sender<Bytes>,
+    tx: &mpsc::Sender<Bytes>,
     idle: Duration,
 ) -> io::Result<()> {
     let mut decoder = BodyReader::new(body);

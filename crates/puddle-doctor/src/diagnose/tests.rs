@@ -38,6 +38,17 @@ fn windows_codes_mean_nothing_elsewhere() {
 }
 
 #[test]
+fn a_linux_exec_refusal_after_the_runtime_check_names_the_mount_or_policy_not_chmod() {
+    let b = spawn_failure(Os::Linux, Path::new("/opt/p/msb"), Some(13)).unwrap();
+    assert!(
+        b.fix.contains("noexec") && b.fix.contains("SELinux"),
+        "{}",
+        b.fix
+    );
+    assert!(!b.fix.contains("chmod"), "{}", b.fix);
+}
+
+#[test]
 fn load_failures_by_status() {
     let msb = Path::new("msb");
     let f = |status: u32| {
@@ -70,6 +81,17 @@ fn a_missing_azure_cli_is_only_info() {
         .status,
         Status::Ok
     );
+}
+
+#[test]
+fn a_slow_azure_cli_is_not_called_broken() {
+    let check = az_cli(&AzCliFacts::Slow {
+        after: Duration::from_secs(10),
+    });
+    assert_eq!(check.status, Status::Info);
+    assert_eq!(check.finding, None);
+    assert!(check.summary.contains("slow"));
+    assert!(check.fix.is_none());
 }
 
 #[test]

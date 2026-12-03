@@ -579,7 +579,7 @@ pub(super) fn table_spelling(
 }
 
 /// `<dir>-2`, `<dir>-3`, ...: the first that no entry uses (cut so it stays a valid name).
-fn free_directory(dir: &CheckoutDir, taken: &[NewRepository]) -> CheckoutDir {
+pub(super) fn free_directory(dir: &CheckoutDir, taken: &[NewRepository]) -> CheckoutDir {
     (2..)
         .find_map(|n| {
             let suffix = format!("-{n}");

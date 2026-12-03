@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use puddle_types::Host;
 
+use super::bodies::scrub_trailers;
 use super::*;
 use crate::request_target::Target;
 
@@ -9,6 +10,21 @@ fn target() -> Target {
         host: Host::parse_normalised("bound.test").unwrap(),
         port: 443,
     }
+}
+
+#[test]
+fn a_header_value_that_is_not_utf8_is_refused() {
+    let request = builder()
+        .header("x-note", &b"na\xefve"[..])
+        .body(())
+        .unwrap();
+    let refusal = check(&request, &target()).unwrap_err();
+    assert_eq!(status(&refusal), "400");
+    let request = builder()
+        .header("x-note", "na\u{ef}ve".as_bytes())
+        .body(())
+        .unwrap();
+    assert!(check(&request, &target()).is_ok());
 }
 
 fn builder() -> ::http::request::Builder {

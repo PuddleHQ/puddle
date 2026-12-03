@@ -137,7 +137,7 @@ export interface paths {
         get?: never;
         /**
          * Gives Puddle an image of the user's own to use as the app icon. The body is the image file
-         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as
+         *     (PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as
          *     a 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear
          *     square. This does not choose it: set `ui.app_icon` to `custom` for that.
          */
@@ -1635,7 +1635,10 @@ export interface paths {
          *     overrides.
          */
         get: operations["get_workspace_settings"];
-        /** Replaces one workspace's overrides; `null` inherits the global value. */
+        /**
+         * Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of
+         *     the read the save was made from, a save over settings that changed since is refused.
+         */
         put: operations["put_workspace_settings"];
         post?: never;
         delete?: never;
@@ -2997,7 +3000,9 @@ export interface components {
         /**
          * @description One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
          *     from the guest, so escape them when rendering. Records written by an older Puddle lack the
-         *     fields added since, which read as `null`.
+         *     fields added since, which read as `null`. A value from a newer Puddle that this version has no
+         *     name for reads as the field's default: left out of a list, `null` in an optional field,
+         *     `blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays.
          */
         AuditRecord: {
             /**
@@ -4779,18 +4784,18 @@ export interface components {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
             limits?: components["schemas"]["Limits"];
             /**
-             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
-             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             * @description The `revision` of the settings this save was made from. Required: when it no longer
+             *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
-            revision?: string | null;
+            revision: string;
             /** @description The tool switches. */
             tools?: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */
             ui?: components["schemas"]["UiPrefs"];
             /** @description VS Code server options. */
             vscode_server?: components["schemas"]["VsCodeServer"];
-            /** @description Defaults for every workspace. */
-            workspace_defaults?: components["schemas"]["SettingsLayer"];
+            /** @description Defaults for every workspace. Required, so an empty body never clears them. */
+            workspace_defaults: components["schemas"]["SettingsLayer"];
         };
         /** @description The global settings, and what a workspace without overrides gets. */
         GlobalSettingsView: {
@@ -6856,10 +6861,10 @@ export interface components {
         /** @description Which keys a host may use. */
         SshAgentHostRequest: {
             /**
-             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or
-             *     `null` for every key the agent holds.
+             * @description SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for
+             *     every key the agent holds. Required, so an empty body never widens a restricted list.
              */
-            keys?: string[] | null;
+            keys: string[] | null;
         };
         /** @description One host a workspace may use the user's SSH agent for. */
         SshAgentHostView: {
@@ -7548,10 +7553,15 @@ export interface components {
         };
         /** @description New overrides for one workspace. Replaces every value listed; `null` inherits. */
         WorkspaceSettingsRequest: {
-            /** @description The overrides. */
-            overrides?: components["schemas"]["SettingsLayer"];
+            /** @description The overrides. Required, so an empty body never clears them. */
+            overrides: components["schemas"]["SettingsLayer"];
             /** @description Its port switches. */
             ports?: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description The `revision` of the settings this save was made from. When it no longer matches, nothing
+             *     is written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored.
+             */
+            revision?: string | null;
             /** @description Its tool switches. */
             tools?: components["schemas"]["WorkspaceTools"];
         };
@@ -7563,6 +7573,11 @@ export interface components {
             overrides: components["schemas"]["SettingsLayer"];
             /** @description Its own port switches; `null` is the default. */
             ports: components["schemas"]["WorkspacePortSwitches"];
+            /**
+             * @description Names the values above that a save replaces. Send it back as `revision` in the save: if
+             *     another client changed them in between, the save is refused (409 `settings_changed`).
+             */
+            revision: string;
             /** @description Its own tool switches; `null` is the default. */
             tools: components["schemas"]["WorkspaceTools"];
             /** @description Unknown fields in its stored document (kept). */
@@ -14791,7 +14806,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            /** @description written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed) */
             409: {
                 headers: {
                     [name: string]: unknown;

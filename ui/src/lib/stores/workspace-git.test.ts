@@ -8,6 +8,8 @@ import {
 } from "#lib/testing/fake-identities.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { WorkspaceGitStore } from "./workspace-git.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 
 let api: FakeIdentities;
 let source: FakeSource;
@@ -54,6 +56,34 @@ describe("a change that answers after a switch to another workspace", () => {
     release();
     await slow;
     expect(store.git?.identities.map((i) => i.id)).toEqual([2]);
+  });
+});
+
+describe("two quick moves of the identity order", () => {
+  it("builds the second order from the answer to the first", async () => {
+    api.git["web"] = { ids: [1, 2, 3], repos: [], push: null, pull: null };
+    api.identities[2] = identity(3, {
+      label: "Other",
+      credentials: [credential({ owners: ["beta"], rest: false })],
+    });
+    const store = make();
+    await store.load("web");
+    const real = api.PUT;
+    const releases: (() => void)[] = [];
+    api.PUT = (async (...args: Parameters<typeof real>) => {
+      await new Promise<void>((done) => releases.push(done));
+      return real(...args);
+    }) as typeof real;
+    const first = store.moveIdentity(1, 1);
+    const second = store.moveIdentity(3, -1);
+    // The second write waits for the first answer.
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    releases[0]!();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]!();
+    expect([(await first).ok, (await second).ok]).toEqual([true, true]);
+    expect(api.git["web"]!.ids).toEqual([2, 3, 1]);
+    expect(store.git?.identities.map((i) => i.id)).toEqual([2, 3, 1]);
   });
 });
 
@@ -112,7 +142,7 @@ describe("reading", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.git["web"]!.push = false;
     source.emit({ type: "workspace_git_changed", workspace: "other" });
-    await Promise.resolve();
+    await settle();
     expect(store.git?.only_push_listed).toBe(true);
     source.emit({ type: "workspace_git_changed", workspace: "web" });
     await vi.waitFor(() => expect(store.git?.only_push_listed).toBe(false));
@@ -125,7 +155,7 @@ describe("reading", () => {
     stop();
     api.git["web"]!.push = true;
     source.emit({ type: "identities_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.git?.only_push_listed).toBe(false);
   });
 
@@ -267,5 +297,47 @@ describe("switches and the table", () => {
       ok: false,
       message: "Puddle couldn't remove the repository.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: WorkspaceGitStore) =>
+        source.emit({ type: "workspace_git_changed", workspace: "web" }),
+    ],
+    ["a resync", (_store: WorkspaceGitStore) => source.resync()],
+    [
+      "listing a repository",
+      (store: WorkspaceGitStore) =>
+        store.addRepo({
+          host: "github.com",
+          owner: "acme",
+          repo: "billing",
+          pull: true,
+          push: false,
+        }),
+    ],
+    [
+      "a clone",
+      (store: WorkspaceGitStore) =>
+        store.cloneRepo({
+          url: "https://github.com/acme/web",
+          pull: true,
+          push: true,
+        }),
+    ],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start("web");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.git,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

@@ -25,6 +25,11 @@ async fn agent_says(
         .write_all(puddle_agent_proto::control::PREAMBLE)
         .await
         .unwrap();
+    // A control stream ignores everything before its hello, as the real agent's first line.
+    stream
+        .write_all(&puddle_agent_proto::AgentMessage::hello().to_line().unwrap())
+        .await
+        .unwrap();
     for line in lines {
         stream.write_all(&line.to_line().unwrap()).await.unwrap();
     }

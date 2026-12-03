@@ -65,9 +65,9 @@
     }
     if (listing === null) return "";
     if (listing.total === 0) {
-      return search.trim() === ""
+      return store.shownQuery === ""
         ? "None of your identities reaches a repository yet."
-        : `No repository matches “${search.trim()}”.`;
+        : `No repository matches “${store.shownQuery}”.`;
     }
     return listing.total > repos.length
       ? `Showing ${repos.length} of ${listing.total}. Type more of the name to narrow it.`

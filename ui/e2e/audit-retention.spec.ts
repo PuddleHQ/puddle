@@ -47,6 +47,11 @@ test("saving the days keeps them across a reload", async ({
   await card
     .getByRole("button", { name: "Save how long the activity log is kept" })
     .click();
+  // 30 days is shorter than the oldest record: saving asks before it deletes them.
+  await page
+    .getByRole("alertdialog", { name: "Delete older activity records?" })
+    .getByRole("button", { name: "Delete them and save" })
+    .click();
   await expect(card.getByText("Saved.")).toBeVisible();
   await page.reload();
   await expect(

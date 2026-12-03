@@ -187,6 +187,28 @@ describe("WorkspaceInterception", () => {
     });
   });
 
+  it("shows an accepted save although a later save was refused", async () => {
+    const view = new Stub().view;
+    const puts: Array<(r: unknown) => void> = [];
+    const held = {
+      GET: async () => answer(view),
+      PUT: () => new Promise((ok) => puts.push(ok)),
+    };
+    const store = new WorkspaceInterception(held as never);
+    await store.load("ws-1");
+    const first = store.setMode("all");
+    const second = store.saveNames(["bad"]);
+    puts[1]!({
+      data: undefined,
+      error: { message: "bad is not a host" },
+      response: { status: 422 },
+    });
+    expect((await second).ok).toBe(false);
+    puts[0]!(answer({ ...view, mode: "all", effective_mode: "all" }));
+    expect(await first).toEqual({ ok: true });
+    expect(store.mode).toBe("all");
+  });
+
   it("ignores a slow load that a newer one has overtaken", async () => {
     const { held, waiting } = heldGets();
     const store = new WorkspaceInterception(held as never);

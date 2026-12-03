@@ -69,4 +69,39 @@ describe("hostParts", () => {
       port: null,
     });
   });
+
+  it("guesses three labels under the other common second levels", () => {
+    expect(guessRegistrable("www.foo.or.jp")).toBe("foo.or.jp");
+    expect(guessRegistrable("www.foo.ne.jp")).toBe("foo.ne.jp");
+    expect(guessRegistrable("www.foo.go.jp")).toBe("foo.go.jp");
+    expect(guessRegistrable("www.foo.gob.mx")).toBe("foo.gob.mx");
+    expect(guessRegistrable("www.foo.nom.es")).toBe("foo.nom.es");
+    expect(guessRegistrable("www.foo.ltd.uk")).toBe("foo.ltd.uk");
+  });
+
+  it("splits a host written with a trailing dot like the one without", () => {
+    expect(hostParts("a.b.example.com.")).toMatchObject({
+      lead: "a.b.",
+      main: "example.com",
+    });
+    expect(hostParts("example.com.:8443")).toMatchObject({
+      lead: "",
+      main: "example.com",
+      port: 8443,
+    });
+  });
+
+  it("reads the port of a bracketed IPv6 literal and keeps the address whole", () => {
+    expect(hostParts("[::1]:443")).toEqual({
+      wildcard: false,
+      lead: "",
+      main: "[::1]",
+      port: 443,
+      usualPort: true,
+    });
+    expect(hostParts("[2001:db8::1]")).toMatchObject({
+      main: "[2001:db8::1]",
+      port: null,
+    });
+  });
 });

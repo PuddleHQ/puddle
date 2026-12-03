@@ -207,3 +207,40 @@ async fn the_picker_ends_on_shutdown_and_does_not_count_as_a_stream() {
         .unwrap();
     assert_eq!(hub.subscribers(), 0);
 }
+
+#[tokio::test]
+async fn a_burst_of_requests_overflowing_the_hub_buffer_still_tells_every_owner() {
+    let hub = Arc::new(EventHub::new(1));
+    let (store, clock) = picker_parts();
+    let workspace = puddle_types::WorkspaceId::new("box").unwrap();
+    store.set_workspace_owner(&workspace, ANN).unwrap();
+    let mut told_rx = hub.follow(|event| matches!(event, Event::PendingNotify { .. }));
+    let (_stop, shutdown) = watch::channel(false);
+    let _picker = spawn_picker(&hub, store, Arc::default(), clock, shutdown);
+    for id in 0..20 {
+        EventSink::emit(
+            &*hub,
+            Event::PendingOpened {
+                request: PendingSummary {
+                    id,
+                    workspace: workspace.clone(),
+                    host: "a.example.com".into(),
+                    registrable_domain: "example.com".into(),
+                    port: 443,
+                    first_seen: 1,
+                    last_seen: 1,
+                    attempts: 1,
+                },
+            },
+        );
+    }
+    let mut told = std::collections::BTreeSet::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while told.len() < 20 && tokio::time::Instant::now() < deadline {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(1), told_rx.recv()).await;
+        if let Ok(Some(Event::PendingNotify { request, .. })) = next {
+            told.insert(request.id);
+        }
+    }
+    assert_eq!(told.len(), 20, "owners told about {told:?}");
+}

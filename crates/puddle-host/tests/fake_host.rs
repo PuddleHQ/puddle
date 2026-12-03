@@ -139,8 +139,8 @@ use puddle_compute::fake::{ExecContext, FakeRuntime, Fault, Op};
 use puddle_compute::{ExecOutput, ExecRequest, ImageConfig, Runtime};
 use puddle_host::{
     FreeSpaceTiming, GuestSettings, Host, HostConfig, HostError, HostPaths, PREPARE_STEPS,
-    Platform, RewriteGate, RuntimeFactory, RuntimeInputs, SHUTDOWN_STEPS, START_STEPS, Step,
-    prepare,
+    Platform, Prepared, RewriteGate, RuntimeFactory, RuntimeInputs, SHUTDOWN_STEPS, START_STEPS,
+    Step, prepare,
 };
 use puddle_netpolicy::EndpointKind;
 use puddle_runtime::{RuntimeLayout, RuntimeVersion};
@@ -163,7 +163,7 @@ use puddle_workspace::{
 };
 use rustls::pki_types::pem::PemObject;
 use serde_json::json;
-use support::{Api, TestDevCert, ended, hermetic_options, named_id_options};
+use support::{Api, TestDevCert, ended, hermetic_options};
 
 #[path = "fake_host/guest.rs"]
 mod guest;

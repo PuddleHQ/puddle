@@ -6,7 +6,12 @@ import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { SWATCHES } from "../src/lib/rules/fill.ts";
-import { watchCsp, expectNoAxeViolations, staysEmpty } from "./support";
+import {
+  watchCsp,
+  expectNoAxeViolations,
+  saveGlobalSettings,
+  staysEmpty,
+} from "./support";
 
 const auth = (backend: Backend) => ({
   Authorization: `Bearer ${backend.token}`,
@@ -138,9 +143,8 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   await expect(mise).toContainText("Off (built-in sets ship off)");
   await expect(mise).toContainText("nodejs.org");
 
-  const put = await request.put("/api/settings", {
-    headers: auth(backend),
-    data: { tools: { mise: false } },
+  const put = await saveGlobalSettings(request, backend.token, {
+    tools: { mise: false },
   });
   expect(put.ok()).toBe(true);
   await page.goto("/rules");

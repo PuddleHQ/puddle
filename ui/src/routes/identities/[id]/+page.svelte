@@ -38,6 +38,7 @@
   let deleteOpen = $state(false);
   let signInOpen = $state(false);
   let signingIn = $state<Credential | null>(null);
+  let signInTicket = 0;
   let started = $state<SignInStart | null>(null);
   let startError = $state<string | null>(null);
   const repos = new RepoLists();
@@ -49,7 +50,17 @@
     else if (seen && store.status === "ready") void goto("/identities");
   });
 
-  onMount(() => store.start());
+  let now = $state(Date.now());
+  onMount(() => {
+    const stop = store.start();
+    const clock = setInterval(() => {
+      now = Date.now();
+    }, 30_000);
+    return () => {
+      stop();
+      clearInterval(clock);
+    };
+  });
 
   async function test(credential: Credential) {
     await store.check(credential, identity ?? undefined);
@@ -57,11 +68,14 @@
 
   // The click on Sign in is what starts it; nothing else does.
   async function signIn(credential: Credential) {
+    const ticket = (signInTicket += 1);
     signingIn = credential;
     started = null;
     startError = null;
     signInOpen = true;
     const result = await store.signIn(credential.source);
+    // An answer for a credential the dialog was closed on, or moved from, is not shown.
+    if (ticket !== signInTicket || !signInOpen) return;
     if (result.ok) started = result.value;
     else startError = result.message;
   }
@@ -153,11 +167,20 @@
       <ul class="creds">
         {#each identity.credentials as credential (describeSource(credential.source))}
           {@const check = store.checkOf(credential)}
-          {@const seen = seenText(check, Date.now())}
+          {@const label = sourceLabel(credential.source)}
+          {@const cut = label.indexOf(" · ")}
+          {@const seen = seenText(check, now)}
           <li class="cred" data-credential={describeSource(credential.source)}>
             <div class="what">
               <p class="line">
-                <b>{sourceLabel(credential.source)}</b>
+                <b>
+                  {#if cut < 0}{label}{:else}{label.slice(0, cut + 3)}<span
+                      class="tail"
+                      title={label.slice(cut + 3)}
+                    >
+                      {label.slice(cut + 3)}
+                    </span>{/if}
+                </b>
                 <span class="mono">{credential.host}</span>
                 <CheckChip {check} />
               </p>
@@ -349,6 +372,16 @@
     gap: var(--space-1);
     min-width: 0;
     flex: 1 1 20rem;
+  }
+  /* The part after the dot is a path or an account that has no break point: it is cut with an
+     ellipsis (its full text is the title) when it is wider than the row. */
+  .tail {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
   .line {
     display: flex;

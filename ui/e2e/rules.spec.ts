@@ -244,7 +244,7 @@ test.describe("adding", () => {
       rowFor(page, "*.cdn.example.org").locator("span.wild"),
     ).toHaveAttribute("title", "This host and every subdomain of it");
     const rule = (await rules(request, backend)).find(
-      (r) => r.pattern === ".cdn.example.org",
+      (r) => r.pattern === "*.cdn.example.org",
     );
     expect(rule?.pattern_kind).toBe("suffix");
   });
@@ -292,6 +292,7 @@ test.describe("adding", () => {
     const writes = watchWrites(page, /^\/api\/rules(\/|$)/);
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(2);
+    await staysEmpty(page, async () => writes());
     await dialog.getByLabel("Host").fill("not a host");
     await dialog
       .getByLabel("Workspace", { exact: true })
@@ -299,7 +300,8 @@ test.describe("adding", () => {
     await dialog.getByRole("button", { name: "Add rule" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(1);
     await expect(dialog).toBeVisible();
-    await staysEmpty(page, async () => writes());
+    // The server refuses a host the form cannot judge; that one request is the only write.
+    await staysEqual(page, async () => writes(), ["POST /api/rules"]);
   });
 
   test("a rule for every workspace asks first; Cancel returns to the form", async ({

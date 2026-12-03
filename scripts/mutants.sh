@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Mutation testing with cargo-mutants (docs/STANDARDS.md, "Mutation testing"). Usage:
 #   scripts/mutants.sh diff [<base>]       the mutants on lines the change adds or changes, in the
-#                                          listed crates only (the per-landing gate; `check.sh mutants`)
+#                                          listed crates only (the per-landing gate; `check.sh mutants`);
+#                                          lines that only moved (below) are not changes
 #   scripts/mutants.sh sweep [options]     every mutant of the listed crates (the nightly run)
 #       --shard K/N      run shard K of N (cargo-mutants splits the mutant list; K counts from 0)
 #       --crate NAME     only this crate (it need not be in the list: how a new crate is triaged)
@@ -24,6 +25,14 @@
 # $MUTANTS_OUT (default <target dir>/mutants-out); a survivor or a timeout fails the run (exit 2 or 3
 # from cargo-mutants, passed on), and the missed mutants are printed as `file:line: description`. Exit 4 (the unmutated
 # tree fails its tests) prints `baseline failed` and the failing tests instead; no mutant was tested then.
+#
+# Moved lines (`diff` only): a file split cuts code out of one place and pastes it in another, and a diff shows every
+# pasted line as added, so a PR that only moves the largest files would mutate all of them (PR #1961 held 287 mutants for a
+# split with no logic change). An added line is dropped from the patch when it is a run of lines the same diff removes
+# elsewhere: the trimmed text equal, each removed line used once (a copy, whose original stays, is not a move), the run
+# of adjacent added lines at least 20 letters and digits long (git's own `--color-moved` bar, so a lone `}` never counts).
+# A function that moved whole and unchanged then has no changed line and no mutant; one edited line in it keeps the
+# function's mutants. The run's order on the removed side is not checked: its lines are unchanged text either way.
 #
 # Cache (a sweep only): a crate's result is reused only when every input that can change it is
 # byte-identical to the last passing run: the committed trees of the crate and of every workspace crate
@@ -173,6 +182,60 @@ report() {
     done
 }
 
+# Reads `git diff -U0 --no-renames` on stdin and writes a patch of the added lines that did not only move (see the
+# header): one hunk per run of kept lines, `@@ -0,0 +N,K @@`, under its file's headers. A file with nothing kept is left out.
+drop_moved() {
+    awk '
+    function trim(t) { gsub(/^[ \t]+|[ \t]+$/, "", t); return t }
+    function alnum(t) { gsub(/[^A-Za-z0-9]/, "", t); return length(t) }
+    function flush_block(   k) {
+        # One block of adjacent matchable added lines is a move when it is long enough; else give its lines back.
+        if (bn == 0) return
+        if (balnum >= 20) { for (k = 0; k < bn; k++) moved[bidx[k]] = 1 }
+        else { for (k = 0; k < bn; k++) avail[btext[k]]++ }
+        bn = 0; balnum = 0
+    }
+    BEGIN { bn = 0; balnum = 0 }
+    /^diff --git / { inhunk = 0; path = ""; next }
+    !inhunk && /^\+\+\+ / { path = ($0 == "+++ /dev/null") ? "" : substr($0, 7); next }
+    !inhunk && /^--- / { next }
+    /^@@ / {
+        inhunk = 1; hunk++
+        n = $3; sub(/^\+/, "", n); sub(/,.*/, "", n); newno = n + 0
+        next
+    }
+    inhunk && /^-/ { t = trim(substr($0, 2)); avail[t]++; next }
+    inhunk && /^\+/ {
+        na++; apath[na] = path; aline[na] = newno; ahunk[na] = hunk; atext[na] = trim(substr($0, 2)); raw[na] = substr($0, 2)
+        newno++
+        next
+    }
+    END {
+        prev = 0
+        for (i = 1; i <= na; i++) {
+            adjacent = (i > 1 && ahunk[i] == ahunk[i - 1])
+            if (!adjacent) { flush_block() }
+            if (avail[atext[i]] > 0) {
+                avail[atext[i]]--
+                btext[bn] = atext[i]; bidx[bn] = i; bn++; balnum += alnum(atext[i])
+            } else { flush_block() }
+        }
+        flush_block()
+        cur = ""; last = -1
+        for (i = 1; i <= na; i++) {
+            if (moved[i] || apath[i] == "") continue
+            if (apath[i] != cur) {
+                cur = apath[i]; last = -1
+                printf "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n", cur, cur, cur, cur
+            }
+            j = i; while (j + 1 <= na && !moved[j + 1] && apath[j + 1] == cur && aline[j + 1] == aline[j] + 1 && ahunk[j + 1] == ahunk[i]) j++
+            printf "@@ -0,0 +%d,%d @@\n", aline[i], j - i + 1
+            for (k = i; k <= j; k++) print "+" raw[k]
+            i = j
+        }
+    }'
+}
+
 # Removes what the run made; the private cargo home sits inside the private TMPDIR.
 cleanup() { rm -rf "${work_tmp:-}"; }
 
@@ -241,7 +304,8 @@ diff)
     [ -n "$base" ] || base=$(git merge-base HEAD origin/develop)
     mkdir -p "$out"
     patch="$out/change.diff"
-    : >"$patch"
+    raw="$out/change-raw.diff"
+    : >"$raw"
     status=0
     args=
     for c in $(crates); do
@@ -249,10 +313,15 @@ diff)
         paths=
         for f in $(files_of "$c"); do paths="$paths crates/$c/$f"; done
         # shellcheck disable=SC2086 # paths are words by design (no spaces in the list)
-        git diff "$base" -- ${paths:-crates/$c/} >>"$patch"
+        git diff -U0 --no-renames "$base" -- ${paths:-crates/$c/} >>"$raw"
     done
-    if ! grep -q '^@@' "$patch"; then
+    if ! grep -q '^@@' "$raw"; then
         echo "mutants: no change in the listed crates ($(crates | tr '\n' ' ')), nothing to mutate"
+        exit 0
+    fi
+    drop_moved <"$raw" >"$patch"
+    if ! grep -q '^@@' "$patch"; then
+        echo "mutants: the change in the listed crates only moves lines, nothing to mutate"
         exit 0
     fi
     private_tmp

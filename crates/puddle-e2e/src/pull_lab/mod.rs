@@ -44,6 +44,11 @@ pub fn lab_pki() -> (String, rustls::ServerConfig) {
     let ca_key = rcgen::KeyPair::generate().unwrap();
     let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
     ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    // A real root says it may sign certificates; Python 3.13 and newer refuse one that does not.
+    ca_params.key_usages = vec![
+        rcgen::KeyUsagePurpose::KeyCertSign,
+        rcgen::KeyUsagePurpose::CrlSign,
+    ];
     ca_params
         .distinguished_name
         .push(rcgen::DnType::CommonName, "Puddle lab interceptor root");

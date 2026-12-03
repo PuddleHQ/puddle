@@ -90,6 +90,52 @@ test.describe("deleting", () => {
     );
   });
 
+  test("Cancel and Escape do nothing while the delete request is out, and its failure shows in the dialog", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openDetail(page, backend, "data-tools", "settings");
+    // Hold the request itself: the service answers a delete at once, so only the page can keep it out.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/workspaces/data-tools", async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      await held;
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "internal",
+          message: "the volume is in use",
+        }),
+      });
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    release();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "The volume is in use.",
+    );
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect(dialog).toHaveCount(0);
+    await staysEqual(
+      page,
+      async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "data-tools",
+        ),
+      true,
+    );
+  });
+
   test("work that changed after the check is shown again, and the delete waits for a new yes", async ({
     page,
     request,

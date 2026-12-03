@@ -124,6 +124,13 @@ async fn enter(test: &str) -> bool {
         return false;
     }
     let exe = std::env::current_exe().unwrap();
+    // The child runs exactly this test: libtest names the thread after the full path, which also
+    // covers the tests of a submodule (`capture::lifecycle::..`). A path that matched nothing would
+    // make the child exit 0 without running anything.
+    let path = std::thread::current()
+        .name()
+        .map_or_else(|| format!("capture::{test}"), str::to_owned);
+    assert!(path.ends_with(test), "{path} is not the test {test}");
     let mut last = String::new();
     for runner in [
         vec!["unshare", "-Urnm"],
@@ -135,12 +142,7 @@ async fn enter(test: &str) -> bool {
             .arg(format!("{CHILD}=1"))
             .args(profile_env())
             .arg(&exe)
-            .args([
-                "--exact",
-                &format!("capture::{test}"),
-                "--nocapture",
-                "--test-threads=1",
-            ])
+            .args(["--exact", &path, "--nocapture", "--test-threads=1"])
             .kill_on_drop(true)
             .output()
             .await

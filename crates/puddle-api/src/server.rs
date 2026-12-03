@@ -19,7 +19,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use puddle_netpolicy::{EndpointKind, NameRegistration, PuddleEndpoints, Registration};
 use tokio::net::TcpListener;
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use tower_http::timeout::TimeoutLayer;
@@ -867,22 +867,18 @@ async fn serve(
             let stop = shutdown.clone();
             match &admission {
                 Admission::Loopback => {
-                    connections.spawn(async move {
-                        serve_connection(stream, dispatch, stop).await;
-                        drop(permit);
-                    });
+                    connections.spawn(serve_connection(stream, dispatch, stop, permit));
                 }
                 Admission::Proxies { tls, .. } => {
                     let tls = tls.clone();
                     connections.spawn(async move {
                         match tokio::time::timeout(HEADER_READ_TIMEOUT, tls.accept(stream)).await {
-                            Ok(Ok(stream)) => serve_connection(stream, dispatch, stop).await,
+                            Ok(Ok(stream)) => serve_connection(stream, dispatch, stop, permit).await,
                             Ok(Err(err)) => {
                                 tracing::debug!(error = %err, "api TLS handshake failed");
                             }
                             Err(_) => tracing::debug!("api TLS handshake timed out"),
                         }
-                        drop(permit);
                     });
                 }
             }
@@ -897,22 +893,41 @@ async fn serve(
     tracing::info!("api stopped");
 }
 
-/// Serves one connection until it ends or shutdown asks it to finish.
-async fn serve_connection<S>(stream: S, dispatch: Dispatch, mut stop: watch::Receiver<bool>)
-where
+/// The slots a connection holds in the budget: its share of the network listener, when it has one,
+/// and its place among all connections.
+type Slots = (Option<OwnedSemaphorePermit>, OwnedSemaphorePermit);
+
+/// Serves one connection until it ends or shutdown asks it to finish. The connection gives its
+/// slots back when it upgrades to a terminal socket: an open terminal is counted by the terminal
+/// limits, and an idle one would otherwise hold a slot for as long as its page stays open.
+async fn serve_connection<S>(
+    stream: S,
+    dispatch: Dispatch,
+    mut stop: watch::Receiver<bool>,
+    slots: Slots,
+) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     let Dispatch { router, editor } = dispatch;
     let api = TowerToHyperService::new(router);
+    let slots = Arc::new(std::sync::Mutex::new(Some(slots)));
     let service = hyper::service::service_fn(move |request: hyper::Request<Incoming>| {
         let api = api.clone();
         let editor = editor.clone();
+        let slots = slots.clone();
         async move {
             match editor {
                 Some(editor) if editor.claims(request.headers()) => {
                     Ok::<_, Infallible>(editor.handle())
                 }
-                _ => hyper::service::Service::call(&api, request).await,
+                _ => {
+                    let response = hyper::service::Service::call(&api, request).await;
+                    if matches!(&response, Ok(response) if response.status() == StatusCode::SWITCHING_PROTOCOLS)
+                    {
+                        drop(slots.lock().unwrap_or_else(|e| e.into_inner()).take());
+                    }
+                    response
+                }
             }
         }
     });

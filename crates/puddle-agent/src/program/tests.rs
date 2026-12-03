@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use std::os::unix::fs::symlink;
+use tokio::net::TcpStream;
 
 use super::*;
 
@@ -169,7 +170,10 @@ async fn a_real_loopback_connection_resolves_to_this_process() {
     let ours = resolver.read_name(std::process::id());
     assert!(ours.is_some());
     // The accepted end's peer is the dialling socket, which this process holds.
-    assert_eq!(of_client_in(resolver, &accepted).await, ours);
+    assert_eq!(
+        of_peer_in(resolver, accepted.peer_addr().unwrap()).await,
+        ours
+    );
     drop(client);
 }
 

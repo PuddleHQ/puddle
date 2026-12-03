@@ -373,7 +373,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             }
         };
         // The caller's own read of the settings worked, so this one failing is news: say so.
-        let git = match inner.injection.git(name) {
+        let git = match inner.injection.git(name).await {
             Ok(git) => git,
             Err(reason) => {
                 self.raise_author_sync(name, &reason);

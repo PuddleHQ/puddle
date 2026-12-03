@@ -56,3 +56,18 @@ async fn an_end_waiting_on_a_held_store_leaves_the_async_threads_free() {
         "the end blocked the async thread until the store was let go"
     );
 }
+
+#[tokio::test]
+async fn reading_the_git_settings_from_a_held_store_leaves_the_async_threads_free() {
+    let store = store();
+    let (injection, _) = injection(&store);
+    let ws = workspace("alpha");
+    let free = other_task_ran_while_store_is_held(&store, async {
+        injection.git(&ws).await.unwrap();
+    })
+    .await;
+    assert!(
+        free,
+        "the Git read blocked the async thread until the store was let go"
+    );
+}

@@ -35,7 +35,9 @@ async fn a_request_line_that_arrives_in_pieces_is_marked_and_what_follows_it_is_
             .unwrap();
     });
     let mut up = Vec::new();
-    send_marked(&mut client, &mut up, true, None).await.unwrap();
+    send_marked(&mut client, &mut up, true, std::future::ready(None))
+        .await
+        .unwrap();
     sender.await.unwrap();
     assert!(
         up.starts_with(b"CONNECT a.example:443 HTTP/1.1\r\nx-puddle-origin: container\r\n"),
@@ -45,12 +47,47 @@ async fn a_request_line_that_arrives_in_pieces_is_marked_and_what_follows_it_is_
 }
 
 #[tokio::test]
+async fn the_program_is_resolved_while_the_request_start_is_read() {
+    // The client sends its request only once the resolver has begun, so a request read that waited
+    // for the resolver (or the other way round) would hang.
+    let (mut client, mut guest) = tokio::io::duplex(64);
+    let (begun, started) = tokio::sync::oneshot::channel::<()>();
+    let sender = tokio::spawn(async move {
+        started.await.unwrap();
+        guest
+            .write_all(b"CONNECT a.example:443 HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+    });
+    let program = async move {
+        begun.send(()).unwrap();
+        tokio::task::yield_now().await;
+        Program::sanitise("pip")
+    };
+    let mut up = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        send_marked(&mut client, &mut up, false, program),
+    )
+    .await
+    .expect("the request start and the resolver wait for each other")
+    .unwrap();
+    sender.await.unwrap();
+    assert_eq!(
+        up,
+        b"CONNECT a.example:443 HTTP/1.1\r\nx-puddle-program: pip\r\n\r\n"
+    );
+}
+
+#[tokio::test]
 async fn a_client_that_closes_before_its_line_ends_sends_what_it_had_unmarked() {
     let (mut client, mut guest) = tokio::io::duplex(64);
     guest.write_all(b"CONNECT a.exa").await.unwrap();
     drop(guest);
     let mut up = Vec::new();
-    send_marked(&mut client, &mut up, true, None).await.unwrap();
+    send_marked(&mut client, &mut up, true, std::future::ready(None))
+        .await
+        .unwrap();
     assert_eq!(up, b"CONNECT a.exa");
 }
 
@@ -64,7 +101,11 @@ async fn a_write_that_fails_is_an_error_not_a_hang() {
         .write_all(b"CONNECT a.example:443 HTTP/1.1\r\n\r\n")
         .await
         .unwrap();
-    assert!(send_marked(&mut client, &mut up, true, None).await.is_err());
+    assert!(
+        send_marked(&mut client, &mut up, true, std::future::ready(None))
+            .await
+            .is_err()
+    );
 }
 
 #[test]
@@ -176,6 +217,6 @@ async fn a_container_client_has_no_program_and_a_guest_client_has_one() {
     let (client, accepted) = tokio::join!(dial, listener.accept());
     let (accepted, _) = accepted.unwrap();
     let _client = client.unwrap();
-    assert_eq!(named(&accepted, true).await, None);
-    assert!(named(&accepted, false).await.is_some());
+    assert_eq!(named(accepted.peer_addr().ok(), true).await, None);
+    assert!(named(accepted.peer_addr().ok(), false).await.is_some());
 }

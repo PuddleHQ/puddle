@@ -83,13 +83,19 @@ pub(crate) async fn events(
         .into_response()
 }
 
+/// What the soak canary has kept so far.
+#[cfg(feature = "soak-planted-leak")]
+static KEPT: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
 /// The soak canary's leak: a buffer per connect, never freed. Filled with ones so every page is
 /// written and counts in the resident size.
 #[cfg(feature = "soak-planted-leak")]
 fn planted_leak() {
-    static KEPT: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
     const BYTES: usize = 4 * 1024 * 1024;
     if let Ok(mut kept) = KEPT.lock() {
         kept.push(vec![1_u8; BYTES]);
     }
 }
+
+#[cfg(all(test, feature = "soak-planted-leak"))]
+mod leak_tests;

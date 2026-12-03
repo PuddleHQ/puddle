@@ -31,14 +31,14 @@ impl AsyncRead for FailsAfter {
 
 #[tokio::test]
 async fn a_file_larger_than_a_piece_is_sent_in_pieces_and_ends() {
-    let bytes: Vec<u8> = (0..CHUNK_BYTES * 2 + 10)
+    let bytes: Vec<u8> = (0..65_536 * 2 + 10)
         .map(|i| u8::try_from(i % 251).unwrap())
         .collect();
     let pieces: Vec<_> = chunks(Box::pin(io::Cursor::new(bytes.clone())))
         .collect()
         .await;
     let sizes: Vec<_> = pieces.iter().map(|p| p.as_ref().unwrap().len()).collect();
-    assert_eq!(sizes, [CHUNK_BYTES, CHUNK_BYTES, 10]);
+    assert_eq!(sizes, [65_536, 65_536, 10], "a piece is 64 KiB");
     let joined: Vec<u8> = pieces.into_iter().flat_map(Result::unwrap).collect();
     assert_eq!(joined, bytes);
 }

@@ -1223,6 +1223,15 @@ fn a_free_directory_is_numbered_from_two_and_skips_only_the_taken_numbers() {
 }
 
 #[test]
+fn a_free_directory_cuts_the_stem_so_the_number_still_fits() {
+    let max = CheckoutDir::MAX_LEN;
+    let long = CheckoutDir::new(&"a".repeat(max)).unwrap();
+    let cut = free_directory(&long, &[]);
+    assert_eq!(cut.as_str(), format!("{}-2", "a".repeat(max - 2)));
+    assert_eq!(cut.as_str().len(), max);
+}
+
+#[test]
 fn an_address_may_be_as_long_as_the_limit_and_no_longer() {
     let at_limit = format!(
         "https://github.com/{}",

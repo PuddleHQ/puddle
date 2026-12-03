@@ -131,7 +131,8 @@ describe("one identity", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Name 1 <id1@example.com>")).toBeInTheDocument();
     const gh = within(cred(WORK));
-    expect(gh.getByText("gh · tijs-work")).toBeInTheDocument();
+    expect(gh.getByText("gh ·")).toBeInTheDocument();
+    expect(gh.getByTitle("tijs-work")).toBeInTheDocument();
     expect(gh.getByText("Covers acme")).toBeInTheDocument();
     expect(gh.getByText("Not tested")).toBeInTheDocument();
     expect(screen.getByTestId("identity-repos")).toHaveTextContent(

@@ -7,6 +7,8 @@ use puddle_types::{Decision, EgressRequest, Host, SuffixAllows, WorkspaceId};
 
 use puddle_api::SettingsRepo as _;
 
+use puddle_test_kit::capture_logs;
+
 use crate::common::{Api, start};
 
 /// What the rules decide for a request of the owner's workspace `workspace`.
@@ -40,7 +42,10 @@ fn system_hosts(list: &Value) -> Vec<(String, String)> {
 
 #[tokio::test]
 async fn system_managed_follows_the_editor_server_choice() {
+    let (log, _guard) = capture_logs();
     let api = start().await;
+    let said = "System managed hosts decided waiting requests";
+    assert!(!log.text().contains(said), "nothing waited: {}", log.text());
     // A fresh setup runs code-server: Open VSX, with its reason in words.
     let list = api.get("/api/rule-sets").await.json();
     let hosts = system_hosts(&list);
@@ -80,6 +85,8 @@ async fn system_managed_follows_the_editor_server_choice() {
     assert_eq!(row["state"], "allowed");
     assert_eq!(row["decided_by"], "system");
     assert_eq!(row["rule_set"], "system");
+    assert!(log.text().contains(said), "{}", log.text());
+    assert!(log.text().contains("count=1"), "{}", log.text());
 
     // Withdrawing the consent withdraws Microsoft's hosts; the editor is code-server again.
     let declined =

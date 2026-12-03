@@ -188,3 +188,36 @@ fn write_into_an_unwritable_place_fails_cleanly() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[test]
+fn the_debug_text_of_a_connection_names_the_url_and_hides_the_token() {
+    let info = ConnectionInfo {
+        url: "http://127.0.0.1:1".into(),
+        token: ApiToken::generate().unwrap(),
+    };
+    assert_eq!(
+        format!("{info:?}"),
+        r#"ConnectionInfo { url: "http://127.0.0.1:1", token: ApiToken(<redacted>) }"#
+    );
+}
+
+#[test]
+fn a_file_of_exactly_the_largest_size_is_read_and_one_byte_more_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("api.json");
+    let info = ConnectionInfo {
+        url: "http://127.0.0.1:7".into(),
+        token: ApiToken::generate().unwrap(),
+    };
+    info.write(&path).unwrap();
+    let mut body = fs::read(&path).unwrap();
+    body.resize(usize::try_from(MAX_FILE_BYTES).unwrap(), b' ');
+    puddle_fs::private::write_atomic(&path, &body).unwrap();
+    let back = ConnectionInfo::read(&path).unwrap();
+    assert_eq!(back.url, info.url);
+    assert_eq!(back.token.expose(), info.token.expose());
+    body.push(b' ');
+    puddle_fs::private::write_atomic(&path, &body).unwrap();
+    let err = ConnectionInfo::read(&path).unwrap_err().to_string();
+    assert!(err.contains("file is too large"), "{err}");
+}

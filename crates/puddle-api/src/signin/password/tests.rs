@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::super::tests::{empty, password, pw};
+use argon2::{Algorithm, Params, Version};
+
 use super::*;
 
 #[test]

@@ -5,7 +5,7 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -30,6 +30,12 @@ const WRITE_LIMIT: Duration = Duration::from_secs(5);
 /// The most bytes read from a client while it waits to be admitted. An SSH client sends its
 /// identification line at once; those bytes are handed to the server after the admission.
 const EARLY_LIMIT: usize = 4096;
+
+/// The most clients one endpoint serves (or holds waiting for admission) at once. Each one holds
+/// a connection and a task on the host and an SSH connection in the guest, and the endpoint is
+/// owner-only, so this guards against a runaway script of the user's own, not against an
+/// attacker. A client over it is refused with a reason.
+pub const MAX_SESSIONS: usize = 128;
 
 /// What an [`SshEndpoint`] serves its clients with.
 ///
@@ -98,8 +104,8 @@ impl<S: Sandbox> SshTarget for GatedSandbox<S> {
 /// A sandbox's SSH endpoint: accepts clients on its [`Listener`] and serves each one with its
 /// own connection from an [`SshTarget`], until [`SshEndpoint::close`] (or drop).
 ///
-/// A refused client gets one [refusal line](crate::refusal_line) and a close. No session has a
-/// timeout. Sessions end when the client or the server ends them, or when the endpoint closes.
+/// A refused client gets one [refusal line](crate::refusal_line) and a close, and so does every
+/// client past [`MAX_SESSIONS`]. No session has a timeout. Sessions end when the client or the server ends them, or when the endpoint closes.
 #[derive(Debug)]
 pub struct SshEndpoint {
     endpoint: Endpoint,
@@ -167,6 +173,7 @@ async fn accept_loop<T: SshTarget>(
     // Owns every session: dropping or shutting it down ends them.
     let mut sessions = JoinSet::new();
     let mut next_id = 0_u64;
+    let live = Arc::new(AtomicUsize::new(0));
     let mut accept_failing = false;
     loop {
         tokio::select! {
@@ -176,7 +183,14 @@ async fn accept_loop<T: SshTarget>(
                 Ok(conn) => {
                     accept_recovered(|| target.recovered(), &mut accept_failing);
                     next_id += 1;
-                    sessions.spawn(session(target.clone(), conn, next_id));
+                    if live.load(Ordering::Acquire) >= MAX_SESSIONS {
+                        warn!(sandbox = %label, endpoint, session = next_id, "ssh client refused: too many sessions");
+                        sessions.spawn(refuse(conn, TOO_MANY.to_owned()));
+                    } else {
+                        live.fetch_add(1, Ordering::AcqRel);
+                        let slot = Slot(Arc::clone(&live));
+                        sessions.spawn(session(target.clone(), conn, next_id, slot));
+                    }
                 }
                 Err(e @ IpcError::Closed { .. }) => {
                     warn!(sandbox = %label, endpoint, error = %e, "ssh endpoint stopped accepting");
@@ -223,8 +237,34 @@ fn accept_recovered(report: impl FnOnce(), failing: &mut bool) {
     }
 }
 
+/// What a client past [`MAX_SESSIONS`] is shown.
+const TOO_MANY: &str =
+    "too many SSH sessions are open to this workspace; close one and connect again";
+
+/// One of the [`MAX_SESSIONS`] places: freed when the session's task ends, however it ends.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Tells a client past the cap why it is refused: the hello, a refusal line and a close. Bounded by
+/// [`WRITE_LIMIT`], so a flood of such clients holds nothing for long.
+async fn refuse(mut conn: Connection, reason: String) {
+    let line = refusal_line(&reason);
+    let _written = tokio::time::timeout(WRITE_LIMIT, async {
+        conn.write_all(HELLO.as_bytes()).await?;
+        conn.write_all(line.as_bytes()).await?;
+        conn.flush().await?;
+        conn.shutdown().await
+    })
+    .await;
+}
+
 /// One client: admitted and served with its own SSH connection, or refused with a reason.
-async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
+async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64, _slot: Slot) {
     let label = target.label();
     let hello = tokio::time::timeout(WRITE_LIMIT, async {
         conn.write_all(HELLO.as_bytes()).await?;

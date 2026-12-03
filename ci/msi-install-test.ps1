@@ -251,7 +251,8 @@ function Get-FileIconBitmap([string]$File) {
     $handles = New-Object 'System.IntPtr[]' 1
     $ids = New-Object 'uint32[]' 1
     $got = [Puddle.Icons]::PrivateExtractIcons($File, 0, 256, 256, $handles, $ids, 1, 0)
-    Expect ($got -ge 1) "$File carries no icon"
+    # PrivateExtractIcons returns 0xFFFFFFFF (not 0) when it cannot open the file.
+    Expect ($got -ge 1 -and $got -ne [uint32]::MaxValue) "$File carries no icon"
     try {
         $icon = [System.Drawing.Icon]::FromHandle($handles[0])
         $bitmap = New-Object System.Drawing.Bitmap 256, 256
@@ -280,7 +281,9 @@ function Get-IconDifference([System.Drawing.Bitmap]$A, [System.Drawing.Bitmap]$B
 # pins to the drawing the tray uses.
 function Get-DuckBitmap {
     $png = Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.png'
-    New-Object System.Drawing.Bitmap ((Resolve-Path $png).Path)
+    # Convert-Path, not (Resolve-Path).Path: on a UNC checkout (\\wsl.localhost\...) the latter is
+    # 'Microsoft.PowerShell.Core\FileSystem::\\...', which only PowerShell understands.
+    New-Object System.Drawing.Bitmap (Convert-Path $png)
 }
 
 function Assert-FileIsDuck([string]$File, [string]$What) {
@@ -761,10 +764,8 @@ if ($SelfTest) {
         Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
         $InstallDir = $savedInstallDir
     }
-    if ($failures -gt 0) { Fail "$failures self-test checks failed" }
-
     # The icon checks: the duck passes, a plain yellow disc (what the installer once shipped) does not.
-    $duckIco = (Resolve-Path (Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.ico')).Path
+    $duckIco = Convert-Path (Join-Path $PSScriptRoot '..\crates\puddle-app\icons\icon.ico')
     Check 'the duck icon file is the duck' (-not (Throws { Assert-FileIsDuck $duckIco 'the file' } '.'))
     $discIco = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.ico')
     $disc = New-Object System.Drawing.Bitmap 256, 256
@@ -776,6 +777,7 @@ if ($SelfTest) {
     $stream.Dispose()
     Check 'a yellow disc is refused as the icon' (Throws { Assert-FileIsDuck $discIco 'the file' } 'is not the duck')
     [IO.File]::Delete($discIco)
+    if ($failures -gt 0) { Fail "$failures self-test checks failed" }
     Write-Host 'self-test ok'
     return
 }

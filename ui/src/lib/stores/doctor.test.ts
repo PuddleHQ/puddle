@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DoctorReport } from "#lib/welcome/doctor.ts";
 import { DoctorStore } from "./doctor.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const report: DoctorReport = {
   schema_version: 1,
@@ -31,7 +32,7 @@ const api = {
     return answer;
   },
 };
-const make = () => new DoctorStore(api as never);
+const make = () => new DoctorStore(stubApi(api));
 
 beforeEach(() => {
   answers = [];

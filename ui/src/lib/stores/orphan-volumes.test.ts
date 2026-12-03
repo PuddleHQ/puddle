@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LiveListener } from "./live.svelte.ts";
 import { OrphanVolumes } from "./orphan-volumes.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Reply = { data?: unknown; error?: { message: string }; status?: number };
 
@@ -22,7 +23,7 @@ const other = { id: "other", volume: "ws-other" };
 describe("orphan volumes", () => {
   it("reads the disks the list does not name", async () => {
     const api = scripted([{ data: { volumes: [lost, other] } }]);
-    const store = new OrphanVolumes(api as never, undefined);
+    const store = new OrphanVolumes(stubApi(api), undefined);
     await store.load();
     expect(store.volumes.map((v) => v.id)).toEqual(["lost", "other"]);
     expect(api.GET).toHaveBeenCalledWith("/api/orphan-volumes");
@@ -30,10 +31,9 @@ describe("orphan volumes", () => {
 
   it("keeps what is shown when a read fails", async () => {
     const store = new OrphanVolumes(
-      scripted([
-        { data: { volumes: [lost] } },
-        { error: { message: "x" } },
-      ]) as never,
+      stubApi(
+        scripted([{ data: { volumes: [lost] } }, { error: { message: "x" } }]),
+      ),
       undefined,
     );
     await store.load();
@@ -46,7 +46,7 @@ describe("orphan volumes", () => {
       [{ data: { volumes: [lost, other] } }],
       [{ status: 201, data: { name: "lost" } }],
     );
-    const store = new OrphanVolumes(api as never, undefined);
+    const store = new OrphanVolumes(stubApi(api), undefined);
     await store.load();
     const result = await store.restore("lost", "  ");
     expect(result).toEqual({ ok: true, name: "lost" });
@@ -74,7 +74,7 @@ describe("orphan volumes", () => {
         { status: 201, data: { name: "lost" } },
       ],
     );
-    const store = new OrphanVolumes(api as never, undefined);
+    const store = new OrphanVolumes(stubApi(api), undefined);
     await store.load();
     const asked = await store.restore("lost");
     expect(asked).toMatchObject({ ok: false, needsAddress: true });
@@ -101,7 +101,7 @@ describe("orphan volumes", () => {
         throw new Error("network down");
       }),
     };
-    const result = await new OrphanVolumes(api as never, undefined).restore(
+    const result = await new OrphanVolumes(stubApi(api), undefined).restore(
       "lost",
     );
     expect(result).toEqual({
@@ -126,7 +126,7 @@ describe("orphan volumes", () => {
       { data: { volumes: [other] } },
       { data: { volumes: [] } },
     ]);
-    const store = new OrphanVolumes(api as never, source);
+    const store = new OrphanVolumes(stubApi(api), source);
     const stop = store.start();
     await vi.waitFor(() => expect(store.volumes).toEqual([lost]));
     listener.event?.({ type: "problems_changed" });

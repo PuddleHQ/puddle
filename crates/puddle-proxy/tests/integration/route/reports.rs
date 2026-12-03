@@ -466,7 +466,9 @@ async fn an_agent_report_is_about_the_workspace_of_its_route_whatever_it_says() 
     let mut guest = Guest::connect(&alpha).await;
     let mut control = guest.stream().await;
     control.write_all(PREAMBLE).await.unwrap();
+    // The control stream ignores every message before its hello.
     for msg in [
+        AgentMessage::hello(),
         AgentMessage::entrypoint_exited(3, "beta".to_owned()),
         AgentMessage::stub_dns(StubDnsTrouble::RecordsLeftOut, 2),
     ] {

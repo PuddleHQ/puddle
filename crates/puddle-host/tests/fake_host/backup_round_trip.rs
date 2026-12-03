@@ -373,6 +373,7 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
             tokio::spawn(async move {
                 let mut slowest = Duration::ZERO;
                 let mut asked = 0_u32;
+                // flake-ok: a load generator that asks until the test stops it, not a wait for a condition
                 while !stop.load(Ordering::Relaxed) {
                     let began = std::time::Instant::now();
                     let reply = api.get(&format!("/api/workspaces/{name}")).await;

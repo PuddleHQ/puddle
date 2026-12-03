@@ -3513,15 +3513,14 @@ async fn radar(tag: &str, mode: RadarMode) {
         );
     }
     // One reset of the go checksum lookup by Google is tolerated, once, and shown here.
-    let go_attempts: u32 = out
+    let go_attempts: Option<u32> = out
         .lines()
         .find_map(|l| l.strip_prefix("RADAR go_attempts="))
-        .and_then(|n| n.trim().parse().ok())
-        .unwrap_or_else(|| panic!("no go_attempts line in the radar output:\n{out}"));
-    eprintln!("go attempts: {go_attempts}");
+        .and_then(|n| n.trim().parse().ok());
+    eprintln!("go attempts: {go_attempts:?}");
     assert!(
-        go_attempts <= 2,
-        "go step needed {go_attempts} attempts:\n{out}"
+        matches!(go_attempts, Some(1 | 2)),
+        "go step attempts {go_attempts:?}, want a go_attempts line of 1 or 2:\n{out}"
     );
     let steps = out.lines().filter(|l| l.starts_with("RADAR step=")).count();
     assert_eq!(steps, 8, "the radar script stopped early:\n{out}");

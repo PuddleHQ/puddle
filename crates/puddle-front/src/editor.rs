@@ -6,7 +6,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use puddle_agent_proto::forward::{GuestLink, OpenError};
-use puddle_ports::Ports;
 use puddle_types::WorkspaceId;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -99,14 +98,4 @@ pub trait Guests: Send + Sync {
     /// reports a process listening on it, or a forward to it is open. Any other port of the
     /// guest's loopback is not the front's to open.
     fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool;
-}
-
-/// Whether `ports` lists `port` of `workspace` as listening or forwarded.
-#[must_use]
-pub fn port_is_served(ports: &Ports, workspace: &WorkspaceId, port: u16) -> bool {
-    ports.view(workspace).is_ok_and(|view| {
-        view.ports
-            .iter()
-            .any(|row| row.guest_port == port && (row.listening || row.forwarded))
-    })
 }

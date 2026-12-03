@@ -513,15 +513,19 @@ impl Injection {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The workspace's Git settings, from the database.
-    pub(crate) fn git(&self, workspace: &WorkspaceId) -> Result<WorkspaceGit, InjectionError> {
-        self.inputs
-            .store
-            .workspace_git(workspace)
-            .map_err(|source| InjectionError::Settings {
-                what: format!("{workspace}'s Git settings"),
-                source: Box::new(source),
-            })
+    /// The workspace's Git settings, from the database, read off the async threads.
+    pub(crate) async fn git(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> Result<WorkspaceGit, InjectionError> {
+        let (store, name) = (Arc::clone(&self.inputs.store), workspace.clone());
+        tokio::task::spawn_blocking(move || {
+            store
+                .workspace_git(&name)
+                .map_err(InjectionError::settings(format!("{name}'s Git settings")))
+        })
+        .await
+        .map_err(InjectionError::store_read_task(workspace))?
     }
 
     /// Makes `workspace`'s CA for this start, reads its environment and the logins kept for it,

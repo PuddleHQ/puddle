@@ -280,6 +280,10 @@ async fn a_query_outside_the_limits_is_refused_with_the_way_out() {
         .await;
     assert_eq!(long.status, 422);
     assert_eq!(long.json()["message"], "query is at most 200 bytes");
+    let at_limit = api
+        .get(&format!("/api/repos?query={}", "x".repeat(200)))
+        .await;
+    assert_eq!(at_limit.status, 200, "{}", at_limit.body);
     let unknown = api.get("/api/repos?nope=1").await;
     assert_eq!(unknown.status, 400);
 }

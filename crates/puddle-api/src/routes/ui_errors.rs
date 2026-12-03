@@ -13,9 +13,6 @@ use puddle_services::error::ApiError;
 use puddle_services::error::ApiErrorBody;
 use puddle_services::wire::{UiErrorList, UiErrorReport};
 
-/// The rate's window in seconds, for the log line.
-const WINDOW_S: u64 = WINDOW_MS / 1000;
-
 /// A page's report of an error no code expected: one that showed the error page, one thrown
 /// outside the page's own handling, or a promise nothing handled. The server takes the user
 /// info, query and fragment out of every URL and removes what looks like a token, bounds each
@@ -61,7 +58,7 @@ pub(crate) async fn report_ui_error(
             if first {
                 tracing::warn!(
                     limit = PER_WINDOW,
-                    window_s = WINDOW_S,
+                    window_ms = WINDOW_MS,
                     "pages reported too many errors; the next ones are dropped until the rate allows"
                 );
             }

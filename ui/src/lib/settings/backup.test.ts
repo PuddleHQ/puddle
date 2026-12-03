@@ -42,6 +42,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // A blocked download throws before the link is taken out; the next run must not see it.
+  document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -116,6 +118,11 @@ describe("backing up", () => {
       ok: false,
       reason: "The backup was made, but this browser could not save the file.",
     });
+    // Nothing is left behind: no link in the page, and the file is not kept in memory.
+    expect(document.querySelector("a[download]")).toBeNull();
+    expect(revoked).toEqual(["blob:fake"]);
+    vi.advanceTimersByTime(30_000);
+    expect(revoked).toEqual(["blob:fake"]);
   });
 
   it("says the service is not answering when it cannot be reached", async () => {

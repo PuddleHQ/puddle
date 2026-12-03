@@ -250,6 +250,11 @@ exclude_re = [
     # `-` and `_`, so such a run never parses as a number (`+5` would, and cannot be in an id) and the result
     # is the owner as before.
     'stored_ids\.rs:\d+:\d+: replace && with \|\| in user_of',
+    # `planted_leak` (the soak canary's 4 MiB buffer per connect) exists only with the cargo feature
+    # `soak-planted-leak`, which a sweep leaves off, so cargo-mutants edits source that is never
+    # compiled and no test can see it. With the feature on, `leak_tests` in `events.rs` holds its size
+    # and its effect, and the soak workflow's `canary` job proves the leak is found.
+    'events\.rs:\d+:\d+: replace (planted_leak with \(\)|\* with [+/] in planted_leak)',
     # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
     # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
     'replace <impl LearnedService for NoLearned>::list -> Result<Vec<LearnedHost>, StoreError> with Ok\(vec!\[\]\)',

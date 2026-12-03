@@ -12,6 +12,14 @@
 # `<tag> libkrunfw-linux-tag <release>` takes the tag's Linux firmware from that release of
 # Puddle's libkrunfw fork (PuddleHQ/libkrunfw: the libkrunfw commit the tag pins, with a guest
 # kernel built without /dev/mem) instead of the msb release's; the release's own lines follow.
+v0.8.4-puddle.3 libkrunfw-linux-tag v5.6.1-puddle.2
+v0.8.4-puddle.3 msb-windows-x86_64.exe 7f0ff87574e50cef03dc527bc3da5b02d62101bc95bc9d3e5268eb1f2734ccf1
+v0.8.4-puddle.3 libkrunfw-windows-x86_64.dll a333952a2d9dab205afce5a832355536024509ff6cc4982bd20fcc0b473647d8
+v0.8.4-puddle.3 agentd-x86_64 878caedae48bbac93330e6a36a0c92cae081f2a16fa472f7a46e1ff537107d5d
+v0.8.4-puddle.3 msb-linux-x86_64 73aa5027f9ab90b9e68e8656f8daff05970ed128a58804cd845cda108ea8295f
+v0.8.4-puddle.3 libkrunfw-linux-x86_64.so 2b7ac057570c7b83ea418ddb88e5b6f1767427c3bf341837cc47123fdc83e161
+v0.8.4-puddle.3 source-commit 15cda75b5987418f10b6128cc2266ef9ee1e7dd0
+v0.8.4-puddle.3 libkrunfw-linux-version 5.6.1
 v0.8.4-puddle.2 libkrunfw-linux-tag v5.6.1-puddle.2
 v0.8.4-puddle.2 msb-windows-x86_64.exe 00fd9dc85d4ca20736c8cff62450ee99a2f83fe7f847d3af9ee86e015bc0b659
 v0.8.4-puddle.2 libkrunfw-windows-x86_64.dll 4cea1c74d8c72c0340fc8dfa864bde5638cf4795b28186b79cef07eb8c24cdb6

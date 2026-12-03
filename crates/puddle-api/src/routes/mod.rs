@@ -480,3 +480,6 @@ pub(crate) fn slow_router() -> OpenApiRouter<AppState> {
         .routes(routes!(first_run::trust_dev_certificate))
         .routes(routes!(credential_store::retry_credential_store))
 }
+
+#[cfg(test)]
+mod sockets_tests;

@@ -139,3 +139,6 @@ fn refuse(err: &IconError) -> ApiError {
         _ => ApiError::invalid(err),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -147,6 +147,8 @@ struct State {
     tools: tools::FakeTools,
     /// How long a delete check takes (the host's boots a maintenance sandbox); none when zero.
     check_delay: Duration,
+    /// How many folders on this computer were looked at as checkouts.
+    local_looks: usize,
 }
 
 struct Inner {
@@ -210,6 +212,7 @@ impl FakeWorkspaces {
                     login_store_refuses: false,
                     kept_logins: BTreeMap::new(),
                     guest: BTreeMap::new(),
+                    local_looks: 0,
                     last_listing: BTreeMap::new(),
                     orphans: BTreeMap::new(),
                     tools: tools::FakeTools::default(),
@@ -298,6 +301,12 @@ impl FakeWorkspaces {
     /// Makes forgetting a login fail the way a credential store that refuses does.
     pub fn set_login_store_refuses(&self, refuses: bool) {
         lock(&self.inner.state).login_store_refuses = refuses;
+    }
+
+    /// How many folders on this computer were looked at as checkouts so far.
+    #[must_use]
+    pub fn local_looks(&self) -> usize {
+        lock(&self.inner.state).local_looks
     }
 
     /// Sets what `id`'s guest holds: the checkouts a listing of the running workspace finds.
@@ -801,6 +810,7 @@ fn fake_local_checkout(path: &str) -> Result<LocalSource, LocalCheckoutError> {
 
 impl WorkspaceService for FakeWorkspaces {
     fn local_checkout(&self, path: &str) -> Result<LocalSource, LocalCheckoutError> {
+        lock(&self.inner.state).local_looks += 1;
         fake_local_checkout(path)
     }
 

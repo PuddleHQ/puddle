@@ -30,6 +30,43 @@ import {
 
 installReset();
 
+test.describe("ids and deleted workspaces", () => {
+  test("the Overview's copy button copies the id", async ({
+    page,
+    context,
+    backend,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openDetail(page, backend, "web-shop");
+    await expect(page.getByText("Workspace id")).toBeVisible();
+    await page.getByRole("button", { name: "Copy workspace id" }).click();
+    await expect(
+      page.getByRole("button", { name: "Copy workspace id" }),
+    ).toHaveText("Copied");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("web-shop");
+  });
+  test("Activity names a deleted workspace by its kept name or id, then (deleted)", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Delete docs-site?" });
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(page).toHaveURL(/\/workspaces$/);
+    await page.goto("/activity?workspace=docs-site&range=all");
+    await expect(
+      page.getByLabel("Workspace").locator("option:checked"),
+    ).toHaveText(/\(deleted\)$/);
+    await expect(
+      page.locator("tbody tr.row td:nth-child(2)").first(),
+    ).toHaveText(/\(deleted\)$/);
+  });
+});
+
 test.describe("deleting", () => {
   test("lists what would be lost and needs the box ticked", async ({
     page,
@@ -121,7 +158,7 @@ test.describe("deleting", () => {
     await expect(dialog).toBeVisible();
     release();
     await expect(dialog.getByRole("alert")).toContainText(
-      "the volume is in use",
+      "The volume is in use.",
     );
     await expect(cancel).toBeEnabled();
     await cancel.click();
@@ -290,8 +327,7 @@ test.describe("the detail page", () => {
     await expect(
       page.getByRole("heading", { name: /Waiting for you/ }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("ws-web-shop")).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
     await expect(page.getByText("State", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Delete workspace" }),
@@ -446,8 +482,7 @@ test.describe("renaming", () => {
     // Still running, still the same address, and the id is on the overview.
     await expect(page).toHaveURL(/\/workspaces\/web-shop$/);
     await expect(page.getByText("Running").first()).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("ws-web-shop")).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
     const found = (await workspaceList(request, backend)).find(
       (w) => w.id === "web-shop",
     );
@@ -548,8 +583,8 @@ test.describe("renaming", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Shop API \u00fc" }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("shop-api", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByText("shop-api", { exact: true })).toBeVisible();
     // Renaming changes the name and nothing else, and the address survives.
     await rename(page).click();
     const form = dialog(page);

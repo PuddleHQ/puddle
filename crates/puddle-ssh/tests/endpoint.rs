@@ -19,7 +19,7 @@ use puddle_compute::fake::{ExecContext, FakeRuntime, SSH_BANNER};
 use puddle_compute::{ExecOutput, ExecRequest, FileMount, Runtime, SandboxSpec, SshStream};
 use puddle_ipc::IpcRoot;
 use puddle_ssh::bridge::{self, BridgeError, Report, SessionEnd};
-use puddle_ssh::{SshEndpoint, SshTarget};
+use puddle_ssh::{MAX_SESSIONS, SshEndpoint, SshTarget};
 use puddle_test_kit::eventually;
 use puddle_types::{GuestPath, ImageRef, SandboxName};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, duplex};
@@ -295,6 +295,51 @@ async fn every_client_gets_its_own_connection() {
         assert_eq!(report.end, SessionEnd::ServerClosed);
     }
     assert_eq!(echo.served.load(Ordering::SeqCst), CLIENTS);
+    endpoint.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_past_the_session_cap_is_refused_and_a_freed_place_is_reused() {
+    let echo = Echo::new(4, true);
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), echo.clone()).unwrap();
+    let path = endpoint.endpoint().path();
+    let mut clients = Vec::new();
+    for _ in 0..MAX_SESSIONS {
+        clients.push(bridge_to(path));
+    }
+    for c in &mut clients {
+        read_line(&mut c.stdout).await;
+    }
+    assert_eq!(echo.live.load(Ordering::SeqCst), MAX_SESSIONS);
+
+    let reason = refusal(path).await;
+    assert!(reason.contains("too many SSH sessions"), "{reason}");
+    assert_eq!(
+        echo.served.load(Ordering::SeqCst),
+        MAX_SESSIONS,
+        "the refused client was never served"
+    );
+
+    // One client leaves: its place is free again.
+    let mut left = clients.pop().unwrap();
+    // Every held session goes on to read; only the one that gets its four bytes ends.
+    echo.release.add_permits(MAX_SESSIONS);
+    left.stdin.write_all(b"ping").await.unwrap();
+    timeout(WAIT, left.bridge).await.unwrap().unwrap().unwrap();
+    // The place is freed when the left client's task ends, a moment after its bridge did.
+    let mut served_again = false;
+    for _ in 0..100 {
+        let mut again = bridge_to(path);
+        if timeout(Duration::from_millis(300), read_line(&mut again.stdout))
+            .await
+            .is_ok()
+        {
+            served_again = true;
+            break;
+        }
+    }
+    assert!(served_again, "the freed place was never reused");
     endpoint.close().await;
 }
 

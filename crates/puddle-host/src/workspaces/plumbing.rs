@@ -354,7 +354,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     pub(crate) async fn release_all(&self) {
         // The sandboxes are stopped, so no CA is needed any more.
         for name in self.inner.injection.running_workspaces() {
-            self.inner.injection.end(&name);
+            self.inner.injection.end(&name).await;
         }
         let live = std::mem::take(&mut *self.inner.live.lock().await);
         for (name, entry) in live {

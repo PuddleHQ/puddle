@@ -2,13 +2,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeWorkspaces } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceSettings } from "./workspace-settings.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let settings: WorkspaceSettings;
 
 beforeEach(() => {
   api = new FakeWorkspaces();
-  settings = new WorkspaceSettings(api as never);
+  settings = new WorkspaceSettings(stubApi(api));
 });
 
 describe("loading", () => {
@@ -141,6 +142,41 @@ describe("saving", () => {
       message: "Memory is too small.",
     });
     expect(settings.overrides?.memory).toBeNull();
+  });
+
+  it("sends the revision it read, and the one a save answered with on the next save", async () => {
+    await settings.load("demo");
+    const read = api.settingsRevision("demo");
+    await settings.change({ memory: 4096 });
+    expect(api.bodies.at(-1)).toMatchObject({ revision: read });
+    const saved = api.settingsRevision("demo");
+    expect(saved).not.toBe(read);
+    await settings.change({ zoom_hotkeys: false });
+    expect(api.bodies.at(-1)).toMatchObject({ revision: saved });
+    expect(settings.overrides).toMatchObject({
+      memory: 4096,
+      zoom_hotkeys: false,
+    });
+  });
+
+  it("refuses a save over settings changed elsewhere, shows the current ones and saves again on top", async () => {
+    await settings.load("demo");
+    api.overrides["demo"] = { ...settings.overrides!, memory: 2048 };
+    const result = await settings.change({ zoom_hotkeys: false });
+    expect(result).toEqual({
+      ok: false,
+      message: expect.stringContaining("changed somewhere else"),
+    });
+    expect(api.overrides["demo"]?.zoom_hotkeys).toBeNull();
+    expect(settings.status).toBe("ready");
+    expect(settings.overrides?.memory).toBe(2048);
+    expect(await settings.change({ zoom_hotkeys: false })).toEqual({
+      ok: true,
+    });
+    expect(api.overrides["demo"]).toMatchObject({
+      memory: 2048,
+      zoom_hotkeys: false,
+    });
   });
 
   it("says the service is down", async () => {

@@ -224,8 +224,10 @@
 </article>
 
 <style>
+  /* One column no wider than the list: a repository URL too long for the row is cut, not widening it. */
   .row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--color-border-subtle);
@@ -348,27 +350,32 @@
   .what {
     font-family: var(--font-mono);
   }
+  /* Narrow: the cells flow and wrap. The name keeps room for its words before the buttons take the
+     rest of its line, so it is never squeezed into a sliver. */
   @media (max-width: 60rem) {
     .line {
-      grid-template-columns: auto 1fr auto;
-      grid-template-areas:
-        "state name acts"
-        "repo repo waiting";
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-3);
     }
     .state {
-      grid-area: state;
+      order: 1;
     }
     .name {
-      grid-area: name;
+      order: 2;
+      flex: 1 1 10rem;
     }
     .acts {
-      grid-area: acts;
+      order: 3;
+      flex-wrap: wrap;
     }
     .repo {
-      grid-area: repo;
+      order: 4;
+      flex: 1 1 100%;
     }
     .waiting {
-      grid-area: waiting;
+      order: 5;
+      margin-inline-start: auto;
     }
     .disk {
       display: none;

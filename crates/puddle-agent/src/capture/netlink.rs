@@ -204,6 +204,17 @@ pub(crate) fn is_packet(message: &Message<'_>) -> bool {
     message.ty == NFLOG_PACKET
 }
 
+/// Runs `op` again while a signal interrupts it: a netlink call that was cut short has not failed.
+#[cfg(any(target_os = "linux", test))]
+fn retry_interrupted<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    loop {
+        match op() {
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            other => return other,
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) use sys::{Socket, subscribe_nflog};
 
@@ -263,7 +274,7 @@ mod sys {
             let mut failure = None;
             let mut buf = vec![0u8; 64 * 1024];
             while seen < acks {
-                let (len, _) = recv(&self.fd, buf.as_mut_slice(), RecvFlags::empty())?;
+                let len = self.receive(buf.as_mut_slice())?;
                 for message in messages(buf.get(..len).unwrap_or_default()) {
                     match ack(&message) {
                         Some(Ok(())) => seen += 1,
@@ -288,7 +299,7 @@ mod sys {
             let mut out = Vec::new();
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                let (len, _) = recv(&self.fd, buf.as_mut_slice(), RecvFlags::empty())?;
+                let len = self.receive(buf.as_mut_slice())?;
                 for message in messages(buf.get(..len).unwrap_or_default()) {
                     if message.ty == DONE {
                         return Ok(out);
@@ -310,12 +321,24 @@ mod sys {
 
         /// Reads one datagram (a receive timeout is an error of kind `WouldBlock`/`TimedOut`).
         pub(crate) fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-            let (_, len) = recv(&self.fd, buf, RecvFlags::empty())?;
-            Ok(len)
+            self.receive(buf)
+        }
+
+        /// One `recv`, retried when a signal cut it short. The bytes written are the first value
+        /// of rustix's answer; the second is the full length, which only differs from it when
+        /// `MSG_TRUNC` is set, and is no index into the buffer.
+        fn receive(&self, buf: &mut [u8]) -> io::Result<usize> {
+            super::retry_interrupted(|| {
+                recv(&self.fd, &mut *buf, RecvFlags::empty())
+                    .map(|(len, _)| len)
+                    .map_err(io::Error::from)
+            })
         }
 
         fn send_all(&self, request: &[u8]) -> io::Result<()> {
-            let sent = send(&self.fd, request, SendFlags::empty())?;
+            let sent = super::retry_interrupted(|| {
+                send(&self.fd, request, SendFlags::empty()).map_err(io::Error::from)
+            })?;
             if sent == request.len() {
                 Ok(())
             } else {

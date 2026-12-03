@@ -339,3 +339,6 @@ pub struct RuleSetSwitched {
     /// Open requests the set now decides, closed the same way.
     pub closed: Vec<i64>,
 }
+
+#[cfg(test)]
+mod tests;

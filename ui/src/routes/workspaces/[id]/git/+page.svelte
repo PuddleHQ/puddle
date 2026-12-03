@@ -7,7 +7,6 @@
   import {
     coverageText,
     covering,
-    moved,
     type Identity,
   } from "#lib/identities/model.ts";
   import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
@@ -117,9 +116,7 @@
 
   async function move(identity: Identity, by: -1 | 1) {
     identityProblem = null;
-    const result = await store.setIdentities(
-      moved(attachedIds, identity.id, by),
-    );
+    const result = await store.moveIdentity(identity.id, by);
     if (!result.ok) identityProblem = result.message;
     await tick();
     const active = document.activeElement;

@@ -115,15 +115,30 @@ fn settings_read_the_msb_log_level_and_refuse_unknown_ones() {
 }
 
 #[test]
-fn kept_logs_are_a_sibling_of_the_run_home() {
+fn kept_logs_are_this_tests_folder_beside_the_run_home() {
     let settings = Settings::from_lookup(lookup(&[
         (RUNTIME_DIR_VAR, "/rt"),
         (PREFIX_VAR, "r9-1"),
         (ROOT_VAR, "/vm"),
     ]))
     .unwrap();
-    assert_eq!(settings.kept_logs(), PathBuf::from("/vm").join("r9-1-kept"));
-    assert!(!settings.kept_logs().starts_with(settings.home()));
+    let kept = settings.kept_logs();
+    assert_eq!(
+        kept.parent(),
+        Some(PathBuf::from("/vm").join("r9-1-kept").as_path())
+    );
+    let name = kept.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.ends_with("kept_logs_are_this_tests_folder_beside_the_run_home"));
+    assert!(!kept.starts_with(settings.home()));
+}
+
+#[test]
+fn a_kept_folder_name_is_one_safe_path_part_and_unnamed_threads_get_the_pid() {
+    assert_eq!(kept_name("env::tests::a-b_c", 7), "env__tests__a-b_c");
+    assert_eq!(kept_name("a/b\\c d", 7), "a_b_c_d");
+    assert_eq!(kept_name(&"x".repeat(300), 7).len(), KEPT_NAME_MAX);
+    assert_eq!(kept_name("main", 7), "main-7");
+    assert_eq!(kept_name("main", 8), "main-8");
 }
 
 #[test]
@@ -386,10 +401,13 @@ async fn env_opens_a_private_home_without_booting() {
     assert!(env.sandbox("Bad_Tag", crate::DEBIAN_DEVCONTAINER).is_err());
     assert_eq!(Box::pin(env.cleanup()).await.unwrap(), Vec::<String>::new());
     std::fs::create_dir_all(settings.kept_logs().join("sb").join("logs")).unwrap();
+    let failed_tests = settings.kept_logs().with_file_name("a_failed_test");
+    std::fs::create_dir_all(failed_tests.join("sb").join("logs")).unwrap();
     env.remove_home().await.unwrap();
     assert!(!settings.home().exists());
-    // A failed test's evidence sits in the same folder: a passing test leaves it alone.
-    assert!(settings.kept_logs().join("sb").join("logs").is_dir());
+    // A passing test deletes its own kept logs and leaves a failed test's evidence alone.
+    assert!(!settings.kept_logs().exists());
+    assert!(failed_tests.join("sb").join("logs").is_dir());
 }
 
 #[test]

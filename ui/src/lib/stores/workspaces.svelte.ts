@@ -104,6 +104,9 @@ export interface WorkspacesDeps {
   pollMs?: number;
 }
 
+/** What follows the name or id of a workspace that is no longer listed. */
+export const DELETED = "(deleted)";
+
 const DOWN = "Puddle's service isn't answering.";
 
 /** Where each field the service names goes in the create form (a row input also sets `input`). */
@@ -169,9 +172,16 @@ export class WorkspaceStore {
     return this.list.find((w) => w.id === id);
   }
 
-  /** The words for a workspace: its display name, or the id when it is not listed (deleted). */
-  labelOf(id: string): string {
-    return this.byId(id)?.name ?? id;
+  /**
+   * The words for a workspace: its display name while it is listed. Once the list has been read, an
+   * id that is not in it is a deleted workspace: `keptName` (the name a record kept) else the id,
+   * followed by "(deleted)". Before the first read the id alone, since nothing says it is gone yet.
+   */
+  labelOf(id: string, keptName?: string | null): string {
+    const listed = this.byId(id);
+    if (listed) return listed.name;
+    const shown = keptName ?? id;
+    return this.status === "ready" ? `${shown} ${DELETED}` : shown;
   }
 
   /**

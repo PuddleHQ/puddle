@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it, vi } from "vitest";
 import { DefaultImage } from "./default-image.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const store = (get: () => Promise<unknown>) =>
-  new DefaultImage({ GET: vi.fn(get) } as never);
+  new DefaultImage(stubApi({ GET: vi.fn(get) }));
 
 describe("DefaultImage", () => {
   it("keeps the line the host read", async () => {

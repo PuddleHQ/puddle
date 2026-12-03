@@ -78,6 +78,34 @@ fn check_refuses_group_and_other_bits() {
 }
 
 #[test]
+fn check_refuses_a_file_another_user_owns_whatever_its_mode() {
+    let me = rustix::process::geteuid().as_raw();
+    let other = me.wrapping_add(1);
+    for mode in [0o600, 0o400] {
+        let got = check_meta(mode, other, me);
+        assert!(
+            matches!(got, Err(CheckError::Exposed(Exposed::Owner(u))) if u == other),
+            "{mode:o}: {got:?}"
+        );
+    }
+    assert!(check_meta(0o600, me, me).is_ok());
+    assert!(
+        matches!(
+            check_meta(0o644, me, me),
+            Err(CheckError::Exposed(Exposed::Mode(0o644)))
+        ),
+        "an own file with open bits is still a mode problem"
+    );
+}
+
+#[test]
+fn a_file_this_user_created_passes_the_owner_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = create_file(&dir.path().join("mine")).unwrap();
+    check(&file).unwrap();
+}
+
+#[test]
 fn a_too_open_folder_is_tightened_and_reported() {
     let dir = tempfile::tempdir().unwrap();
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();

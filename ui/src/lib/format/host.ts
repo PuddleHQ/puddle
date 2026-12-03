@@ -17,7 +17,21 @@ export interface HostParts {
   usualPort: boolean;
 }
 
-const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "ac", "edu"]);
+const SECOND_LEVEL = new Set([
+  "co",
+  "com",
+  "org",
+  "net",
+  "gov",
+  "ac",
+  "edu",
+  "or",
+  "ne",
+  "go",
+  "gob",
+  "nom",
+  "ltd",
+]);
 
 /**
  * A guess at the registrable domain for the screens that are not told it (the service answers
@@ -26,7 +40,7 @@ const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "ac", "edu"]);
  */
 export function guessRegistrable(host: string): string {
   if (isIpLiteral(host)) return host;
-  const labels = host.split(".");
+  const labels = host.replace(/\.$/, "").split(".");
   if (labels.length <= 2) return host;
   const tld = labels[labels.length - 1] ?? "";
   const second = labels[labels.length - 2] ?? "";
@@ -47,11 +61,12 @@ export function hostParts(
   if (wildcard) rest = rest.slice(2);
   else if (rest.startsWith(".")) rest = rest.slice(1);
   let port = options.port ?? null;
-  const written = /^([^:]+):(\d{1,5})$/.exec(rest);
+  const written = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(rest);
   if (written) {
     rest = written[1] ?? rest;
     port ??= Number(written[2]);
   }
+  rest = rest.replace(/\.$/, "");
   // Port 0 is the SRV lookup (no port known yet): nothing to show.
   if (port === 0) port = null;
   const registrable = options.registrable ?? guessRegistrable(rest);

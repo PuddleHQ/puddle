@@ -590,7 +590,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
+        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
         "operationId": "put_custom_icon",
         "requestBody": {
           "description": "the image file",
@@ -13478,7 +13478,7 @@
             }
           },
           "409": {
-            "description": "the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which)",
+            "description": "the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19381,7 +19381,12 @@
         "type": "object",
         "description": "New global settings. Replaces every value listed here; unknown stored fields are kept.",
         "required": [
-          "workspace_defaults"
+          "workspace_defaults",
+          "vscode_server",
+          "ui",
+          "tools",
+          "limits",
+          "revision"
         ],
         "properties": {
           "limits": {
@@ -19389,11 +19394,8 @@
             "description": "The limits; omitted or `null` falls back to the computer's cores."
           },
           "revision": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The `revision` of the settings this save was made from. When it no longer matches, nothing\nis written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored."
+            "type": "string",
+            "description": "The `revision` of the settings this save was made from. Required: when it no longer\nmatches, nothing is written and the answer is 409 `settings_changed`."
           },
           "tools": {
             "$ref": "#/components/schemas/GlobalTools",
@@ -21425,6 +21427,7 @@
           "puddle_endpoint",
           "ssh_unsupported",
           "udp_unsupported",
+          "ipv6_unsupported",
           "local_address",
           "settings_unreadable",
           "policy_unavailable",
@@ -23408,7 +23411,7 @@
           },
           "editor": {
             "$ref": "#/components/schemas/EditorSettings",
-            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,\nit means nothing is set at this level."
+            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Required;\nall-`null` means nothing is set at this level."
           },
           "local_toggles": {
             "$ref": "#/components/schemas/LocalToggles",

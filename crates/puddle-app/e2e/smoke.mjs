@@ -230,8 +230,11 @@ try {
     const back = await run(`return { origin: location.origin, token: typeof window.__PUDDLE__?.token };`).catch((err) => ({ error: String(err) }));
     check("the window comes back with its page and token", back?.token === "string", JSON.stringify(back));
     // With "quit" chosen in Settings, the close button closes the window, the app quits and runs the quit sequence.
-    const chosen = await run(`const r = await fetch("/api/settings", { method: "PUT", headers: { Authorization: "Bearer " + window.__PUDDLE__.token, "Content-Type": "application/json" },
-      body: JSON.stringify({ ui: { close_behaviour: "quit" } }) });
+    const chosen = await run(`const headers = { Authorization: "Bearer " + window.__PUDDLE__.token, "Content-Type": "application/json" };
+      const view = await (await fetch("/api/settings", { headers })).json();
+      const { workspace_defaults, vscode_server, tools, limits, revision } = view;
+      const r = await fetch("/api/settings", { method: "PUT", headers,
+      body: JSON.stringify({ workspace_defaults, vscode_server, tools, limits, revision, ui: { ...view.ui, close_behaviour: "quit" } }) });
       return { status: r.status, close: (await r.json()).ui?.close_behaviour };`).catch((err) => ({ error: String(err) }));
     check("the close choice is saved through the API", chosen?.status === 200 && chosen.close === "quit", JSON.stringify(chosen));
     page.close();

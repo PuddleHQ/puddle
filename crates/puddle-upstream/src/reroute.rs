@@ -15,8 +15,9 @@ use crate::discovery::Discovery;
 use crate::hop::{Destination, Hop};
 
 /// Watches whether the hop a connection was made over is still part of the route to its
-/// destination. Cheap: one receiver and the connection's destination.
-#[derive(Debug)]
+/// destination. Cheap: one receiver and the connection's destination. A clone is a second
+/// watcher of the same connection (the epoch it was made in is kept).
+#[derive(Debug, Clone)]
 pub struct RouteWatch {
     discovery: Arc<Discovery>,
     epochs: watch::Receiver<u64>,

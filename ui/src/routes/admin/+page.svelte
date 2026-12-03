@@ -47,6 +47,10 @@
   let showMore = $state(false);
   const alone = $derived(store.users.length <= 1);
   const details = $derived(!alone || showMore);
+  // A failed quiet reload keeps what was read: the list stays and the failure is a banner.
+  const stale = $derived(
+    store.status === "failed" && !store.missing && store.users.length > 0,
+  );
 
   onMount(() => {
     heading?.focus();
@@ -141,7 +145,7 @@
       contents, repositories, requests, rules, secrets or passwords.
     </p>
   </div>
-  {#if store.status === "ready"}
+  {#if store.status === "ready" || stale}
     <div class="acts">
       <button
         type="button"
@@ -161,7 +165,7 @@
     Only one person uses this Puddle. This screen is for the owner of a Puddle
     with several users.
   </p>
-{:else if store.status === "failed"}
+{:else if store.status === "failed" && !stale}
   <div role="status">
     <p class="muted">Couldn't read the admin data.</p>
     {#if store.reason}<p class="error">{store.reason}</p>{/if}
@@ -170,6 +174,17 @@
     </button>
   </div>
 {:else}
+  {#if stale}
+    <div role="status">
+      <p class="error">
+        Couldn't refresh the admin data. This is the last list Puddle read.{#if store.reason}
+          {store.reason}{/if}
+      </p>
+      <button type="button" class="btn" onclick={() => void store.load()}>
+        Try again
+      </button>
+    </div>
+  {/if}
   {#if alone}
     <p class="muted" role="status">
       Only one person uses this Puddle. Add a user to give someone their own

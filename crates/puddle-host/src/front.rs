@@ -71,8 +71,17 @@ impl Guests for HostGuests {
     }
 
     fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
-        puddle_front::editor::port_is_served(&self.ports, workspace, port)
+        port_is_served(&self.ports, workspace, port)
     }
+}
+
+/// Whether `ports` lists `port` of `workspace` as listening or forwarded.
+fn port_is_served(ports: &Ports, workspace: &WorkspaceId, port: u16) -> bool {
+    ports.view(workspace).is_ok_and(|view| {
+        view.ports
+            .iter()
+            .any(|row| row.guest_port == port && (row.listening || row.forwarded))
+    })
 }
 
 /// The background problem raised when the front could not keep its port.

@@ -134,13 +134,32 @@ async fn endless_trailers_are_cut_off() {
     assert!(decode(&input, Body::Chunked).await.is_err());
 }
 
+/// A failed pump leaves the sender open, so the caller can mark the body cut off before the
+/// channel closes: a closed channel with the flag still clear reads as a complete body.
+#[tokio::test]
+async fn a_failed_pump_leaves_the_channel_open_for_the_caller_to_abort_first() {
+    let (_body, tx, _abort) = ChannelBody::new(Body::Length(10));
+    let mut reader = BufReader::new(&b"abc"[..]);
+    let result = pump(&mut reader, Body::Length(10), &tx, Duration::from_secs(1)).await;
+    assert!(result.is_err());
+    assert!(!tx.is_closed(), "the receiver is still there");
+    let (mut body, tx, abort) = ChannelBody::new(Body::Length(10));
+    drop(tx);
+    abort.abort();
+    let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
+    assert!(
+        matches!(frame, Some(Err(_))),
+        "an aborted body ends in an error"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_upload_to_an_upstream_that_stops_reading_times_out() {
     // A channel of one that nobody drains: the second piece has nowhere to go.
     let (tx, _rx) = mpsc::channel::<Bytes>(1);
     let input = b"3\r\nabc\r\n3\r\ndef\r\n3\r\nghi\r\n0\r\n\r\n";
     let mut reader = BufReader::new(&input[..]);
-    let err = pump(&mut reader, Body::Chunked, tx, Duration::from_secs(5))
+    let err = pump(&mut reader, Body::Chunked, &tx, Duration::from_secs(5))
         .await
         .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);

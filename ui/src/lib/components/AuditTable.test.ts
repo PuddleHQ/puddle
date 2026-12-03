@@ -9,6 +9,8 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connection } from "#lib/testing/fake-audit.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+import { workspace } from "#lib/testing/fake-workspaces.ts";
 import AuditTable from "./AuditTable.svelte";
 
 afterEach(cleanup);
@@ -129,6 +131,33 @@ describe("AuditTable", () => {
     });
     expect(screen.getByText("Puddle")).toBeInTheDocument();
     expect(screen.getByText("5 older records deleted")).toBeInTheDocument();
+  });
+  it("shows the kept name of a workspace that is gone, else its id, then (deleted); a listed one keeps its current name", () => {
+    const status = workspaces.status;
+    const list = workspaces.list;
+    workspaces.status = "ready";
+    workspaces.list = [workspace("live", { name: "Live now" })];
+    try {
+      render(AuditTable, {
+        entries: [
+          {
+            ...connection(3, { workspace_id: "w-gone" }),
+            workspace_name: "Old",
+          },
+          connection(2, { workspace_id: "w-bare" }),
+          {
+            ...connection(1, { workspace_id: "w-live" }),
+            workspace_name: "Live then",
+          },
+        ],
+        now: NOW,
+      });
+      const cells = [...body()].map((r) => r.children[1]?.textContent?.trim());
+      expect(cells).toEqual(["Old (deleted)", "w-bare (deleted)", "Live now"]);
+    } finally {
+      workspaces.status = status;
+      workspaces.list = list;
+    }
   });
   it("draws only a window of a long list, with the rest as padding", () => {
     render(AuditTable, { entries: many(5000), now: NOW });

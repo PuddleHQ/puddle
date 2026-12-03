@@ -63,8 +63,12 @@
   let busy = $state(false);
 
   let wasOpen = false;
+  /** Counts the openings: an answer from an earlier one must not touch the dialog's current one. */
+  let opening = 0;
   $effect(() => {
     if (open && !wasOpen) {
+      opening += 1;
+      busy = false;
       url = "";
       directory = "";
       identity = null;
@@ -139,9 +143,10 @@
       return;
     }
     busy = true;
+    const mine = opening;
     try {
       const typed = directory.trim();
-      refusal = await onSubmit({
+      const answer = await onSubmit({
         kind: "clone",
         url: address,
         ...(typed === "" ? {} : { directory: typed }),
@@ -149,9 +154,11 @@
         pull,
         push,
       });
-      if (refusal === null) open = false;
+      if (mine !== opening) return;
+      refusal = answer;
+      if (answer === null) open = false;
     } finally {
-      busy = false;
+      if (mine === opening) busy = false;
     }
   }
 </script>

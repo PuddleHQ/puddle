@@ -15,9 +15,9 @@ pub const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
 const MIN_SIDE: u32 = 32;
 /// The longest side accepted, so a file that says it is a billion pixels wide is refused from its
 /// header, before anything is allocated for it.
-const MAX_SIDE: u32 = 8192;
+const MAX_SIDE: u32 = 4096;
 /// The most memory decoding may ask for.
-const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+const MAX_ALLOC: u64 = 96 * 1024 * 1024;
 
 /// Why an image was refused as an icon. Every message is said to the user as it stands.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -37,8 +37,8 @@ pub enum IconError {
     /// A side is under 32 pixels.
     #[error("the image is {0} by {1} pixels; an icon needs at least 32 on each side")]
     TooSmall(u32, u32),
-    /// A side is over 8192 pixels, or opening the image would take too much memory.
-    #[error("the image is too big; the most is 8192 pixels on each side")]
+    /// A side is over 4096 pixels, or opening the image would take too much memory.
+    #[error("the image is too big; the most is 4096 pixels on each side")]
     TooBig,
     /// Every pixel is see-through.
     #[error("the image is completely transparent")]
@@ -51,7 +51,7 @@ pub enum IconError {
     Encode(String),
 }
 
-/// Checks `bytes` as an icon image (PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels a side, not
+/// Checks `bytes` as an icon image (PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels a side, not
 /// blank) and returns it as a [`SIZE`] pixel square PNG. An image that is not square is scaled to
 /// fit and centred on a transparent square, so nothing of it is cut off.
 ///
@@ -74,8 +74,10 @@ pub fn normalize_upload(bytes: &[u8]) -> Result<Vec<u8>, IconError> {
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
-    reader.limits(limits);
+    reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(unreadable)?;
+    // `into_decoder` skips the allocation budget; take the decoded size from it before decoding.
+    limits.reserve(decoder.total_bytes()).map_err(unreadable)?;
     let (width, height) = decoder.dimensions();
     if width.min(height) < MIN_SIDE {
         return Err(IconError::TooSmall(width, height));

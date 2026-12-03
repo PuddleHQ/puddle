@@ -7,6 +7,7 @@ import {
   workspace,
 } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceStore, type Settled } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -19,7 +20,7 @@ beforeEach(() => {
   source = new FakeSource();
   settled = [];
   store = new WorkspaceStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 777,
     pollMs: 1000,
@@ -683,6 +684,15 @@ describe("ids and names", () => {
     store.handleEvent(step("w-a-shop", "stopping"));
     expect(Object.keys(store.progress)).toEqual(["w-a-shop"]);
     expect(store.labelOf("w-a-shop")).toBe("Shop");
+  });
+
+  it("names a workspace that is no longer listed by its kept name or its id, then (deleted)", async () => {
+    expect(store.labelOf("w-gone")).toBe("w-gone"); // not read yet: nothing says it is gone
+    await store.refresh();
+    expect(store.labelOf("w-a-shop")).toBe("a-shop");
+    expect(store.labelOf("w-gone")).toBe("w-gone (deleted)");
+    expect(store.labelOf("w-gone", "Old shop")).toBe("Old shop (deleted)");
+    expect(store.labelOf("w-a-shop", "Old shop")).toBe("a-shop");
   });
 
   it("asks for settings by id", async () => {

@@ -124,6 +124,13 @@ async fn enter(test: &str) -> bool {
         return false;
     }
     let exe = std::env::current_exe().unwrap();
+    // The child runs exactly this test: libtest names the thread after the full path, which also
+    // covers the tests of a submodule (`capture::lifecycle::..`). A path that matched nothing would
+    // make the child exit 0 without running anything.
+    let path = std::thread::current()
+        .name()
+        .map_or_else(|| format!("capture::{test}"), str::to_owned);
+    assert!(path.ends_with(test), "{path} is not the test {test}");
     let mut last = String::new();
     for runner in [
         vec!["unshare", "-Urnm"],
@@ -135,12 +142,7 @@ async fn enter(test: &str) -> bool {
             .arg(format!("{CHILD}=1"))
             .args(profile_env())
             .arg(&exe)
-            .args([
-                "--exact",
-                &format!("capture::{test}"),
-                "--nocapture",
-                "--test-threads=1",
-            ])
+            .args(["--exact", &path, "--nocapture", "--test-threads=1"])
             .kill_on_drop(true)
             .output()
             .await
@@ -420,6 +422,15 @@ fn config(socket: &Path, table: &Path) -> Config {
     }
 }
 
+/// Whether a `dig +short` answer is a stand-in address. The stand-ins span 198.18.0.0/15 and
+/// the table hands them out from a random start, so the first half is not the only answer.
+fn is_stand_in(answer: &str) -> bool {
+    answer
+        .trim()
+        .parse::<Ipv4Addr>()
+        .is_ok_and(|a| a.octets()[0] == 198 && matches!(a.octets()[1], 18 | 19))
+}
+
 /// How long a capture test waits for the host or the table to settle.
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -428,13 +439,26 @@ const WAIT: Duration = Duration::from_secs(15);
 /// the wait and drops, and so kills, the attempt that is still running at the end of it.
 async fn ready() {
     eventually_async("the capture table and the stub", WAIT, || async {
-        let (_, answer) = attempt(
+        let (code, answer) = attempt(
             "dig",
             &["+short", "+time=1", "+tries=1", "@198.18.0.1", "ready.test"],
         )
         .await;
-        answer.starts_with("198.18.")
-            && puddle_agent::capture::nft::read().is_ok_and(|t| t.is_some())
+        let table = puddle_agent::capture::nft::read();
+        if is_stand_in(&answer) && table.as_ref().is_ok_and(Option::is_some) {
+            return Ok(());
+        }
+        // A failed wait names which half was missing, so a log from a loaded lane says whether the
+        // stub or the table is the one that never came.
+        Err(format!(
+            "dig exit {code:?} answered {:?}; table {}",
+            answer.trim(),
+            match &table {
+                Ok(Some(_)) => "present".to_owned(),
+                Ok(None) => "absent".to_owned(),
+                Err(e) => format!("unreadable: {e}"),
+            }
+        ))
     })
     .await;
 }
@@ -506,7 +530,60 @@ async fn dns_to_any_resolver_is_answered_by_the_stub_with_a_stand_in() {
         &["+short", "+time=1", "+tries=1", "@8.8.8.8", "web.test"],
     )
     .await;
-    assert!(answer.starts_with("198.18."), "{answer}");
+    assert!(is_stand_in(&answer), "{answer}");
+}
+
+#[tokio::test]
+async fn dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub() {
+    // flake-ok: the rule under test is about port 53, and the namespace is private to this test
+    const DNS_PORT: &str = "53";
+    if !enter("dns_to_a_server_on_the_bridge_is_not_answered_by_the_stub").await {
+        // skip-ok: the outer run re-ran this test in a namespace and asserted that it passed
+        return;
+    }
+    let w = redirect_world().await;
+
+    // A DNS server inside the guest (dnsmasq or CoreDNS in a container, on the bridge) answers
+    // its own queries: a one-record UDP server stands in for it.
+    let server = r#"
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("172.17.0.1", int(sys.argv[1])))
+while True:
+    q, a = s.recvfrom(512)
+    end = q.index(b"\0", 12) + 5
+    r = q[:2] + b"\x81\x80" + q[4:6] + b"\0\x01\0\0\0\0" + q[12:end]
+    r += b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04" + bytes([10, 9, 8, 7])
+    s.sendto(r, a)
+"#;
+    let mut child = Command::new("python3")
+        .args(["-c", server, DNS_PORT])
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    eventually_async("the bridge DNS server to answer", WAIT, || async {
+        let (_, out) = attempt(
+            "dig",
+            &["+short", "+time=1", "+tries=1", "@172.17.0.1", "web.test"],
+        )
+        .await;
+        if out.trim() == "10.9.8.7" {
+            Ok(())
+        } else {
+            Err(format!("answer {out:?}"))
+        }
+    })
+    .await;
+    child.kill().await.unwrap();
+
+    // The stub still answers a resolver that is out of the guest.
+    let answer = ok(
+        "dig",
+        &["+short", "+time=1", "+tries=1", "@8.8.8.8", "web.test"],
+    )
+    .await;
+    assert!(is_stand_in(&answer), "{answer}");
+    drop(w);
 }
 
 #[tokio::test]
@@ -858,10 +935,11 @@ async fn a_client_behind_the_guest_is_captured_the_same_way_and_its_udp_is_refus
         }
     };
 
-    // Its DNS goes to the stub whatever resolver it names, and the stand-in it gets is captured
-    // in prerouting: the proxy is asked by name.
+    // Its DNS goes to the stub whatever outside resolver it names (the guest's own address is no
+    // outside resolver: a DNS server there answers for itself), and the stand-in it gets is
+    // captured in prerouting: the proxy is asked by name.
     let (success, page) = inside(
-        r"a=$(dig +short +time=1 +tries=1 @172.18.0.1 web.test | head -n1);
+        r"a=$(dig +short +time=1 +tries=1 @8.8.8.8 web.test | head -n1);
            exec 3<>/dev/tcp/$a/8080; printf 'GET / HTTP/1.0\r\n\r\n' >&3; cat <&3",
     )
     .await;

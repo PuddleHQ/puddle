@@ -114,3 +114,25 @@ async fn a_restore_never_replaces_an_entry_and_an_unknown_disk_is_not_found() {
         .await;
     assert_eq!(nothing.status, 404, "{}", nothing.body);
 }
+
+#[tokio::test]
+async fn a_restore_that_fails_leaves_the_disk_nobodys_so_it_can_be_restored_later() {
+    let api = start().await;
+    api.workspaces.add_orphan_volume(&id("bare"), None);
+
+    let asked = api
+        .send("POST", "/api/orphan-volumes/bare/restore", Some(&json!({})))
+        .await;
+    assert_eq!(asked.status, 422, "{}", asked.body);
+    assert_eq!(api.store.workspace_owner(&id("bare")).unwrap(), None);
+
+    let given = api
+        .send(
+            "POST",
+            "/api/orphan-volumes/bare/restore",
+            Some(&json!({"repository": REPO})),
+        )
+        .await;
+    assert_eq!(given.status, 201, "{}", given.body);
+    assert!(api.store.workspace_owner(&id("bare")).unwrap().is_some());
+}

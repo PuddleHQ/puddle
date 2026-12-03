@@ -430,15 +430,10 @@ export class FakeSettings {
       );
     }
     this.layer = { ...noLayer(), ...b.workspace_defaults };
-    this.vscode = {
-      server: null,
-      telemetry: null,
-      auto_update: null,
-      ...b.vscode_server,
-    };
+    this.vscode = { ...b.vscode_server };
     this.ui = { ...noUi(), ...b.ui };
-    this.tools = { mise: null, ...b.tools };
-    this.limits = { max_cpus: null, ...b.limits };
+    this.tools = { ...b.tools };
+    this.limits = { ...b.limits };
     return this.reply(200, this.view());
   };
 

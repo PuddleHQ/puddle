@@ -80,8 +80,18 @@ fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
         return body.to_owned();
     }
     let empty = || Value::Object(serde_json::Map::new());
+    if path == "/api/settings" {
+        for key in ["vscode_server", "ui", "tools", "limits"] {
+            object.entry(key).or_insert_with(empty);
+        }
+    }
     if let Value::Object(layer) = object.entry(layer).or_insert_with(empty) {
+        layer.entry("editor").or_insert_with(empty);
         for key in [
+            "memory",
+            "cpus",
+            "reconnection_grace",
+            "zoom_hotkeys",
             "wildcards_reach_local",
             "clipboard_read",
             "direct_ssh",
@@ -149,7 +159,10 @@ impl Api {
         } else {
             String::new()
         };
-        let filled = fill_settings_keys(method, path, body.unwrap_or(""));
+        let mut filled = fill_settings_keys(method, path, body.unwrap_or(""));
+        if method == "PUT" && path == "/api/settings" {
+            filled = self.with_current_revision(&filled).await;
+        }
         let body = filled.as_str();
         let content = if body.is_empty() {
             String::new()
@@ -165,6 +178,28 @@ impl Api {
         );
         self.exchange(head.as_bytes(), body.as_bytes(), REQUEST_BOUND)
             .await
+    }
+
+    /// A global settings save topped up with the `revision` of a read made now, unless it names
+    /// one, so a test of anything else names only the field it sets. Any other body comes back
+    /// as it is.
+    async fn with_current_revision(&self, body: &str) -> String {
+        let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(body) else {
+            return body.to_owned();
+        };
+        if !object.contains_key("revision") {
+            let head = format!(
+                "GET /api/settings HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+                self.addr, self.token
+            );
+            let read = self
+                .exchange(head.as_bytes(), b"", REQUEST_BOUND)
+                .await
+                .json();
+            let revision = read["revision"].as_str().unwrap_or_default();
+            object.insert("revision".to_owned(), revision.into());
+        }
+        Value::Object(object).to_string()
     }
 
     /// A `POST` whose body is `bytes` (a file), with the token.

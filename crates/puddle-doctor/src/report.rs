@@ -198,7 +198,7 @@ pub enum Finding {
     SshAgentUnusable,
     /// No Azure CLI (`az`) is on the search path.
     AzCliMissing,
-    /// An Azure CLI (`az`) is there, but `az --version` gave no version.
+    /// An Azure CLI (`az`) is there, but `az version` gave no version.
     AzCliUnreadable,
     /// No credential store answers where Puddle keeps its secrets.
     CredentialStoreMissing,

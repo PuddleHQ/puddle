@@ -5,10 +5,11 @@ import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { EnvironmentStore } from "./environment.svelte.ts";
 import { settle } from "#lib/testing/settle.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
 let source: FakeSource;
-const make = () => new EnvironmentStore(api as never, source);
+const make = () => new EnvironmentStore(stubApi(api), source);
 const web = { kind: "workspace", id: "w-web" } as const;
 
 beforeEach(() => {
@@ -97,7 +98,7 @@ describe("reading", () => {
   });
 
   it("starts without a live source", async () => {
-    const store = new EnvironmentStore(api as never, undefined);
+    const store = new EnvironmentStore(stubApi(api), undefined);
     store.start({ kind: "global" })();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });

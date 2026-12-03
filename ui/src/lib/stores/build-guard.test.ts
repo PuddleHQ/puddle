@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { BuildGuard } from "./build-guard.ts";
 import { holdReload } from "./unsaved-edits.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Served = { data?: { ui_build_id: string | null } } | "throw";
 let served: Served;
@@ -22,7 +23,7 @@ const api = {
 };
 const location = { reload: () => void (reloads += 1) };
 const make = (current = "build-1", extra = {}) =>
-  new BuildGuard({ current, api: api as never, location, memory, ...extra });
+  new BuildGuard({ current, api: stubApi(api), location, memory, ...extra });
 
 beforeEach(() => {
   served = { data: { ui_build_id: "build-1" } };
@@ -97,7 +98,7 @@ describe("BuildGuard.check", () => {
     served = { data: { ui_build_id: "build-2" } };
     const guard = new BuildGuard({
       current: "build-1",
-      api: api as never,
+      api: stubApi(api),
       location,
     });
     expect(await guard.check()).toBe(true);
@@ -115,7 +116,7 @@ describe("BuildGuard.check", () => {
     });
     const guard = new BuildGuard({
       current: "build-1",
-      api: api as never,
+      api: stubApi(api),
       location,
     });
     expect(await guard.check()).toBe(true);

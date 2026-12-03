@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it } from "vitest";
 import { DevicesStore, type Device } from "./devices.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Answer =
   | {
@@ -41,7 +42,7 @@ const api = {
   PUT: (path: string) => next(`PUT ${path}`),
   DELETE: (path: string) => next(`DELETE ${path}`),
 };
-const make = () => new DevicesStore(api as never);
+const make = () => new DevicesStore(stubApi(api));
 const methods = (enabled: boolean) => ({
   methods: [{ method: "password", enabled }],
 });
@@ -104,7 +105,7 @@ describe("load", () => {
       good(methods(true)),
       good(methods(true)),
     ];
-    const store = new DevicesStore(slow as never);
+    const store = new DevicesStore(stubApi(slow));
     const older = store.load();
     await store.load();
     release(good({ devices: [device(1)] }));

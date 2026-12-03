@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeRules, rule } from "#lib/testing/fake-rules.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { RulesStore } from "./rules.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRules;
 let source: FakeSource;
@@ -10,7 +11,7 @@ let changed: number;
 
 function make(pollMs = 10_000, slowPollMs = 60_000) {
   return new RulesStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     pollMs,
     slowPollMs,
@@ -55,7 +56,7 @@ describe("reading", () => {
         };
       },
     });
-    const store = new RulesStore({ api: slow as never, source });
+    const store = new RulesStore({ api: stubApi(slow), source });
     const reading = store.refresh();
     await vi.waitFor(() => expect(held).toBe(true));
     expect(await store.remove(1)).toEqual({ ok: true });

@@ -6,12 +6,13 @@ import { live } from "./live.svelte.ts";
 import { SshAgentAsksStore } from "./ssh-agent-asks.svelte.ts";
 import { settle } from "#lib/testing/settle.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSshAgent;
 let source: FakeSource;
 let counts: number[];
 const make = () =>
-  new SshAgentAsksStore(api as never, source, (n) => counts.push(n));
+  new SshAgentAsksStore(stubApi(api), source, (n) => counts.push(n));
 
 beforeEach(() => {
   api = new FakeSshAgent();
@@ -22,7 +23,7 @@ beforeEach(() => {
 describe("reading", () => {
   it("tells the app's badge by default", async () => {
     api.asks = [ask(1), ask(2), ask(3)];
-    await new SshAgentAsksStore(api as never, source).load();
+    await new SshAgentAsksStore(stubApi(api), source).load();
     expect(live.asks).toBe(3);
     live.setAsks(0);
   });

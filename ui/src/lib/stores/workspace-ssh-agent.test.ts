@@ -5,10 +5,11 @@ import { FakeSshAgent, KEY_A } from "#lib/testing/fake-ssh-agent.ts";
 import { WorkspaceSshAgentStore } from "./workspace-ssh-agent.svelte.ts";
 import { settle } from "#lib/testing/settle.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSshAgent;
 let source: FakeSource;
-const make = () => new WorkspaceSshAgentStore(api as never, source);
+const make = () => new WorkspaceSshAgentStore(stubApi(api), source);
 
 beforeEach(() => {
   api = new FakeSshAgent();

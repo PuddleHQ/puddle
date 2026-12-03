@@ -7,7 +7,12 @@
   import { allowedNotice, type HostCheck } from "#lib/workspaces/hosts.ts";
   import { covering, type Identity } from "#lib/identities/model.ts";
   import { previewIdentity, type Preview } from "#lib/identities/preview.ts";
-  import { clearDraft, saveDraft, savedDraft } from "#lib/workspaces/draft.ts";
+  import {
+    clearDraft,
+    saveDraft,
+    savedDraft,
+    type WorkspaceDraft,
+  } from "#lib/workspaces/draft.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
   import {
     matchingUrl,
@@ -74,7 +79,8 @@
     hostCheck = undefined,
     defaultImage = defaultImageStore,
   }: {
-    store?: Pick<WorkspaceStore, "create">;
+    store?: Pick<WorkspaceStore, "create"> &
+      Partial<Pick<WorkspaceStore, "list">>;
     /** The identities to offer; the screens' own store unless a test brings one. */
     identities?: Pick<IdentitiesStore, "identities" | "ensureLoaded"> &
       Partial<Pick<IdentitiesStore, "status">>;
@@ -106,6 +112,22 @@
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
   const kept = untrack(() => prefill) ? null : savedDraft();
+  // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
+  const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
+    !!draft &&
+    (draft.rows.length > 1 ||
+      draft.rows.some(
+        (r) =>
+          (r.url.trim() !== "" && r.url !== ignoredUrl) ||
+          r.directory.trim() !== "",
+      ) ||
+      [draft.name, draft.image, draft.memoryGib, draft.startFolder].some(
+        (text) => text.trim() !== "",
+      ) ||
+      draft.cpusChosen !== null);
+  let draftReplaced = $state(
+    untrack(() => prefill) !== null && replacedDraft(savedDraft()),
+  );
   let nextKey = Math.max(0, ...(kept?.rows.map((r) => r.key) ?? [])) + 1;
   const fresh = (url = "") => newRow(nextKey++, url);
 
@@ -121,7 +143,10 @@
   }
 
   let rows = $state<RowDraft[]>(
-    kept ? structuredClone(kept.rows) : [firstRow()],
+    kept
+      ? // What stopped a push is looked up again when the address is picked, not trusted from a draft.
+        structuredClone(kept.rows).map((row) => ({ ...row, pushBlock: null }))
+      : [firstRow()],
   );
   let name = $state(kept?.name ?? "");
   let nameTouched = $state(kept?.nameTouched ?? false);
@@ -165,14 +190,26 @@
     return mib === undefined ? "Use the default" : formatMib(mib);
   });
   /** What the slider shows: the count it was moved to, else what a new workspace gets by default. */
-  const cpusShown = $derived(
-    cpusChosen ?? settings.view?.effective.cpus.value ?? 1,
-  );
+  const cpusShown = $derived.by(() => {
+    const count = cpusChosen ?? settings.view?.effective.cpus.value ?? 1;
+    // The maximum can have been lowered since a draft was saved.
+    return limits === null ? count : Math.min(count, limits.max_cpus);
+  });
 
   // A repository handed in by "Create a workspace for this" becomes the only row, once (the first
   // one when the screen opens, so the focus the screen takes on mount lands on a row that stays).
   $effect(() => {
     if (prefill && prefill !== taken) {
+      const draft = $state.snapshot({
+        rows,
+        name,
+        nameTouched,
+        image,
+        memoryGib,
+        cpusChosen,
+        startFolder,
+      });
+      if (replacedDraft(draft, taken?.url)) draftReplaced = true;
       taken = prefill;
       const row = fresh(prefill.url);
       row.listedBy = prefill.identity;
@@ -222,8 +259,15 @@
     const listed = offered.find((i) => i.id === row.listedBy);
     return (listed ?? covering(offered, parsed.host, parsed.owner))?.id ?? null;
   }
+  /** A chosen identity ("" is Let Puddle choose) that was deleted since (a restored draft) is dropped once the list is read. */
+  const stillThere = (id: string): boolean =>
+    id === "" ||
+    (identities.status !== undefined && identities.status !== "ready") ||
+    identities.identities.some((i) => String(i.id) === id);
   const selectedFor = (row: RowDraft): string =>
-    row.identity ?? String(chosenForYou(row) ?? "");
+    row.identity !== null && stillThere(row.identity)
+      ? row.identity
+      : String(chosenForYou(row) ?? "");
 
   /**
    * What each row will get, as the host will choose it: a row's identity joins the workspace's
@@ -352,7 +396,7 @@
 
   function check() {
     const found: Partial<Record<FormField, string>> = {};
-    const label = nameProblem(name, null, workspaces.list);
+    const label = nameProblem(name, null, store.list ?? []);
     if (label) found.name = label;
     const folder = startFolderProblem(startFolder);
     if (folder) found.start_folder = folder;
@@ -494,6 +538,11 @@
   <p class="lead">
     Puddle clones your repositories into a fresh workspace with its own disk.
   </p>
+  {#if draftReplaced}
+    <p class="hint" id="new-ws-replaced">
+      This repository replaced the draft you had not sent.
+    </p>
+  {/if}
   <form onsubmit={submit} novalidate>
     {#if rows.length === 0}
       <p class="hint" id="new-ws-none">

@@ -9,6 +9,7 @@ import {
   trackerEntries,
 } from "#lib/testing/fake-rule-sets.ts";
 import { RuleSetsStore } from "./rule-sets.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRuleSets;
 let source: FakeSource;
@@ -16,7 +17,7 @@ let changed: number;
 
 function make(pollMs = 60_000) {
   return new RuleSetsStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     pollMs,
     onDecidedElsewhere: () => {

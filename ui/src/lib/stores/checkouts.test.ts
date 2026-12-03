@@ -10,6 +10,7 @@ import {
 } from "#lib/testing/fake-workspaces.ts";
 import { CheckoutsStore, touchesCheckouts } from "./checkouts.svelte.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -21,7 +22,7 @@ beforeEach(() => {
   api.list = [workspace("dev", { status: "running" })];
   source = new FakeSource();
   refreshed = 0;
-  store = new CheckoutsStore(api as never, source, async () => {
+  store = new CheckoutsStore(stubApi(api), source, async () => {
     refreshed += 1;
   });
 });

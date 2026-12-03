@@ -4,13 +4,14 @@ import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { FakeRepos, repoSource, repoView } from "#lib/testing/fake-repos.ts";
 import { RepoLists } from "./repos.svelte.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRepos;
 let clock: number;
 let events: FakeSource;
 const make = () =>
   new RepoLists({
-    api: api as never,
+    api: stubApi(api),
     source: events,
     slowAfterMs: 1500,
     now: () => clock,

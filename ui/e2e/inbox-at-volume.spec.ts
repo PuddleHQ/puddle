@@ -343,7 +343,7 @@ test.describe("five workspaces whose id differs from the name, 50 waiting reques
       )
       .toMatchObject([
         {
-          pattern: ".example.net",
+          pattern: "*.example.net",
           pattern_kind: "suffix",
           scope: { type: "global" },
         },

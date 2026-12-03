@@ -58,6 +58,14 @@ const METHODS: &str = "methods.invalid";
 /// The name a raw TCP connection to port 22 asks for.
 const SSH_HOST: &str = "ssh.invalid";
 
+/// Prints a line with the seconds since the test's first step, so a silent stretch in the log
+/// names the step it sits in (T-3084).
+fn step(what: &str) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let at = START.get_or_init(Instant::now).elapsed();
+    eprintln!("STEP +{:.1}s {what}", at.as_secs_f32());
+}
+
 /// What one `curl` in the guest saw.
 #[derive(Debug, Default, Clone)]
 struct Seen {
@@ -154,6 +162,8 @@ impl Battery {
         for (label, args) in probes {
             writeln!(script, "probe {label} {args}").unwrap();
         }
+        let labels: Vec<&str> = probes.iter().map(|(label, _)| *label).collect();
+        step(&format!("probe {labels:?} in {}", workspace.label));
         let (code, out) = guest_as(
             &self.vm.runtime,
             &workspace.id,
@@ -162,6 +172,7 @@ impl Battery {
             Duration::from_secs(120),
         )
         .await;
+        step(&format!("probe {labels:?} in {} answered", workspace.label));
         eprintln!("--- {} ---\n{out}", workspace.label);
         assert_eq!(
             code, 0,
@@ -226,6 +237,7 @@ impl Battery {
     /// Approves or denies pending request `id` through the API with `body` and returns the rule
     /// it made.
     async fn decide(&self, id: i64, verb: &str, body: serde_json::Value) -> serde_json::Value {
+        step(&format!("{verb} pending {id}"));
         let reply = self
             .api
             .post(&format!("/api/pending/{id}/{verb}"), &body.to_string())
@@ -236,6 +248,7 @@ impl Battery {
 
     /// Makes a rule through the API (the Rules page's "Add rule") and returns its id.
     async fn add_rule(&self, body: serde_json::Value) -> i64 {
+        step(&format!("add rule {body}"));
         let reply = self.api.post("/api/rules", &body.to_string()).await;
         assert_eq!(reply.status, 201, "{body}: {}", reply.body);
         reply.json()["id"].as_i64().unwrap()
@@ -296,6 +309,7 @@ async fn loopback_listener() -> u16 {
 async fn vm_rules_probe_a_guest_tool_sees_every_rule_decide_its_answer() {
     // The image ships no `nc`; the test brings Debian's, through the proxy, as any tool would:
     // from the saved package files on a warm cache, from Debian's mirrors on the first run.
+    step("start");
     let kit = PackageKit::open(
         Flavour::Apt,
         puddle_services::workspaces::DEFAULT_IMAGE,
@@ -309,7 +323,9 @@ async fn vm_rules_probe_a_guest_tool_sees_every_rule_decide_its_answer() {
         named_id_options(),
     )
     .await;
+    step("fake internet is up");
     let vm = start_vm_host_platform("rprb", net.options, &net.platform, |_| {}).await;
+    step("host is up");
     let api = Api::new(vm.host.url(), vm.host.token());
     let extra = || json!({"memory_mib": 512});
     let a = Guest {
@@ -323,15 +339,18 @@ async fn vm_rules_probe_a_guest_tool_sees_every_rule_decide_its_answer() {
         .await,
         label: "A",
     };
+    step("workspace A created");
     let installed = kit.install(&vm, &a.id, "command -v nc").await;
     assert!(
         installed.trim_end().ends_with("/nc"),
         "netcat is not usable: {installed}"
     );
+    step("netcat installed in A");
     let b = Guest {
         id: create_workspace_from(&vm, &api, "rpb", &[], extra()).await,
         label: "B",
     };
+    step("workspace B created");
     let t = Battery {
         vm,
         api,

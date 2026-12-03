@@ -23,6 +23,8 @@ use super::route::{LOCAL, Rig, host};
 struct CompanyLan {
     /// Addresses a distribution point may use.
     pki: Vec<IpAddr>,
+    /// How many resolved addresses were judged: none when the name never got resolved.
+    judged: std::sync::atomic::AtomicUsize,
 }
 
 impl AddressCheck for CompanyLan {
@@ -41,6 +43,8 @@ impl AddressCheck for CompanyLan {
     }
 
     fn pki_address(&self, _host: &puddle_types::Host, addr: SocketAddr) -> bool {
+        self.judged
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.pki.contains(&addr.ip())
     }
 }
@@ -53,7 +57,10 @@ fn rig(web: SocketAddr, pki: &[IpAddr], addrs: &[IpAddr], urls: &[&str]) -> Rig 
     Rig::with_proxy(
         &ProxyConfig::default(),
         StaticResolver::new().with("pki.test", addrs),
-        Arc::new(CompanyLan { pki: pki.to_vec() }),
+        Arc::new(CompanyLan {
+            pki: pki.to_vec(),
+            judged: 0.into(),
+        }),
         |proxy| proxy.with_pki_distribution_points(points),
     )
 }
@@ -252,6 +259,38 @@ async fn a_deny_rule_for_the_host_wins_over_the_exception() {
         events[0]
     );
     assert_ne!(events[0].reason, ConnectionReason::PkiDistributionPoint);
+}
+
+/// A name a rule denies is never looked up for the exception: the rule comes before the DNS
+/// lookup, as for every other request.
+#[tokio::test]
+async fn a_denied_host_is_not_resolved_for_the_exception() {
+    let (web, _seen) = keep_alive_server().await;
+    let lan = Arc::new(CompanyLan {
+        pki: vec![LOCAL],
+        judged: 0.into(),
+    });
+    let points = PkiDistributionPoints::from_urls([CRL.replace("PORT", &web.port().to_string())]);
+    let rig = Rig::with_proxy(
+        &ProxyConfig::default(),
+        StaticResolver::new().with("pki.test", &[LOCAL]),
+        lan.clone(),
+        |proxy| proxy.with_pki_distribution_points(points),
+    );
+    rig.policy.deny_host(&host("pki.test"));
+    let mut guest = rig.guest().await;
+    let mut reader = BufReader::new(guest.stream().await);
+    reader
+        .get_mut()
+        .write_all(request("GET", web, "/crl/root.crl").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(answer(&mut reader, "GET").await.code, 403);
+    assert_eq!(
+        lan.judged.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the name was resolved before the rule was read"
+    );
 }
 
 #[tokio::test]

@@ -33,6 +33,10 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     problem = null;
+    if (!invited && name.trim() === "") {
+      problem = "Enter a user name.";
+      return;
+    }
     if (making) {
       if (password.length < MIN_PASSWORD_CHARS) {
         problem = `A password needs at least ${MIN_PASSWORD_CHARS} characters.`;

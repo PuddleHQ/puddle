@@ -136,6 +136,8 @@ impl L4 {
 pub enum Match {
     /// The packet is IPv4 (a guard the address matches below need in an `inet` table).
     Ipv4,
+    /// The packet is IPv6.
+    Ipv6,
     /// The transport protocol.
     L4(L4),
     /// The transport destination port.
@@ -150,6 +152,9 @@ pub enum Match {
     FibOutIf(String),
     /// Conntrack says the connection was destination-NATed (by us, or by Docker's port publishing).
     CtDnat,
+    /// Conntrack says the packet belongs to a connection already seen both ways or a related one:
+    /// the reply of a flow that came in, which is not ours to refuse.
+    CtEstablished,
 }
 
 /// What a rule does; the last one is the verdict.
@@ -233,7 +238,7 @@ fn rule(matches: Vec<Match>, then: Vec<Stmt>) -> Rule {
 impl Plan {
     /// The capture rules.
     ///
-    /// - DNS to any address but loopback goes to the stub.
+    /// - DNS to anything the routing table sends out of `wan` goes to the stub.
     /// - TCP to a stand-in, and TCP to anything the routing table sends out of `wan`, is redirected
     ///   to the listener, which sends it to the proxy by name or by address.
     /// - Loopback, the guest's own addresses and the Docker bridges are not outbound: the routing
@@ -267,10 +272,16 @@ fn host(addr: Ipv4Addr) -> Match {
     Match::Daddr(Ipv4Net { addr, prefix: 32 })
 }
 
-/// DNS to any address is the stub's.
-fn dns(s: &Settings, l4: L4) -> Rule {
+/// DNS to an address the routing table sends out of the wan is the stub's; a DNS server inside the
+/// guest (a container on the bridge, the guest's own address) answers for itself.
+fn dns(s: &Settings, outbound: &Match, l4: L4) -> Rule {
     rule(
-        vec![Match::Ipv4, Match::L4(l4), Match::DstPort(53)],
+        vec![
+            Match::Ipv4,
+            outbound.clone(),
+            Match::L4(l4),
+            Match::DstPort(53),
+        ],
         vec![Stmt::Dnat(s.stub, s.stub_port)],
     )
 }
@@ -299,17 +310,17 @@ fn nat_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
             vec![Stmt::Return],
         ));
     }
-    rules.push(dns(s, L4::Udp));
-    rules.push(dns(s, L4::Tcp));
-    rules.push(rule(
-        vec![Match::Ipv4, Match::Daddr(s.stand_ins), Match::L4(L4::Tcp)],
-        to_listener.clone(),
-    ));
     let outbound = if hook == Hook::Output {
         Match::OutIf(s.wan.clone())
     } else {
         Match::FibOutIf(s.wan.clone())
     };
+    rules.push(dns(s, &outbound, L4::Udp));
+    rules.push(dns(s, &outbound, L4::Tcp));
+    rules.push(rule(
+        vec![Match::Ipv4, Match::Daddr(s.stand_ins), Match::L4(L4::Tcp)],
+        to_listener.clone(),
+    ));
     rules.push(rule(
         vec![Match::Ipv4, outbound, Match::L4(L4::Tcp)],
         to_listener,
@@ -324,12 +335,13 @@ fn nat_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
 }
 
 /// A filter chain that lets captured flows pass and fails everything else outbound at once,
-/// logging refused UDP first when there is a log group.
+/// logging refused UDP, and refused IPv6 TCP (IPv4 TCP never gets here: it is redirected), first
+/// when there is a log group.
 fn refuse_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
-    let log_udp = |matches: Vec<Match>| {
+    let log_refused = |matches: Vec<Match>, l4: L4| {
         s.log_group.map(|group| {
             let mut matches = matches;
-            matches.push(Match::L4(L4::Udp));
+            matches.push(Match::L4(l4));
             rule(
                 matches,
                 vec![
@@ -354,13 +366,17 @@ fn refuse_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
         priority: 0,
         rules: [
             Some(rule(vec![Match::CtDnat], vec![Stmt::Accept])),
+            // What a guest service answers on a connection that came in over the outbound
+            // interface leaves by it too; it is not an outbound connection to refuse.
+            (hook == Hook::Output).then(|| rule(vec![Match::CtEstablished], vec![Stmt::Accept])),
             Some(rule(vec![Match::Ipv4, host(s.stub)], vec![Stmt::Accept])),
-            log_udp(vec![Match::Ipv4, stand_ins.clone()]),
+            log_refused(vec![Match::Ipv4, stand_ins.clone()], L4::Udp),
             Some(rule(
                 vec![Match::Ipv4, stand_ins],
                 vec![Stmt::Reject(Reject::PortUnreachable)],
             )),
-            log_udp(vec![wan.clone()]),
+            log_refused(vec![wan.clone()], L4::Udp),
+            log_refused(vec![wan.clone(), Match::Ipv6], L4::Tcp),
             Some(rule(
                 vec![wan.clone(), Match::L4(L4::Tcp)],
                 vec![Stmt::Reject(Reject::TcpReset)],
@@ -377,6 +393,7 @@ impl fmt::Display for Match {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ipv4 => f.write_str("meta nfproto ipv4"),
+            Self::Ipv6 => f.write_str("meta nfproto ipv6"),
             Self::L4(L4::Tcp) => f.write_str("meta l4proto tcp"),
             Self::L4(L4::Udp) => f.write_str("meta l4proto udp"),
             Self::DstPort(port) => write!(f, "th dport {port}"),
@@ -385,6 +402,7 @@ impl fmt::Display for Match {
             Self::InIf(name) => write!(f, "iifname \"{name}\""),
             Self::FibOutIf(name) => write!(f, "fib daddr oifname \"{name}\""),
             Self::CtDnat => f.write_str("ct status dnat"),
+            Self::CtEstablished => f.write_str("ct state established,related"),
         }
     }
 }

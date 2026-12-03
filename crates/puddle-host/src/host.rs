@@ -21,7 +21,7 @@ use puddle_fs::DataLock;
 use puddle_lifecycle::{Lifecycle, ShutdownReport};
 use puddle_netpolicy::{LocalAccess, PuddleEndpoints};
 use puddle_settings::resolve;
-use puddle_store::{Store, SystemClock};
+use puddle_store::Store;
 use puddle_types::{Problems, WorkspaceId};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
@@ -39,7 +39,7 @@ mod reconcile;
 mod serve;
 mod steps;
 
-use background::{Background, finish_retired_sweep, spawn_watchers};
+use background::{Background, finish_retired_sweep, spawn_watchers, stop_on_err};
 use phases::{
     Shared, State, build_outbound, build_services, open_credentials, open_runtime, open_state,
     reconcile_phase, serve_background, workspace_parts,
@@ -148,6 +148,18 @@ impl<R: Runtime + Clone> Host<R> {
     where
         F: RuntimeFactory<Runtime = R>,
     {
+        // Boxed so callers do not carry the whole start state in their own futures.
+        Box::pin(Self::start_boxed(prepared, factory, options)).await
+    }
+
+    async fn start_boxed<F>(
+        prepared: Prepared,
+        factory: &F,
+        options: HostOptions,
+    ) -> Result<Self, HostError>
+    where
+        F: RuntimeFactory<Runtime = R>,
+    {
         let Prepared {
             lock,
             config,
@@ -161,7 +173,7 @@ impl<R: Runtime + Clone> Host<R> {
         let events = Arc::new(EventHub::default());
         let problems = Arc::new(Problems::new(events.clone()));
         let restore_requested = Arc::new(tokio::sync::Notify::new());
-        let clock = Arc::new(SystemClock);
+        let clock = options.clock_or_system();
         let State {
             store,
             all_users,
@@ -185,7 +197,7 @@ impl<R: Runtime + Clone> Host<R> {
             restore_requested: &restore_requested,
         };
         let listed: Vec<WorkspaceId> = stored.iter().map(|s| s.id.clone()).collect();
-        let credentials = open_credentials(&shared, listed).await?;
+        let mut credentials = open_credentials(&shared, listed).await?;
         let (outbound, pull) = build_outbound(
             &shared,
             &credentials.injecting,
@@ -220,11 +232,13 @@ impl<R: Runtime + Clone> Host<R> {
         );
         let service = HostWorkspaces::new(parts, stored, retired, cleaned, &reconciled.status)?;
         let editor_windows = serving.front.windows().clone();
-        let watchers = spawn_watchers(&shared, &service, &credentials.injecting, &editor_windows);
+        let mut watchers =
+            spawn_watchers(&shared, &service, &credentials.injecting, &editor_windows);
         steps.push(Step::WorkspacesReady);
 
         let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
-        let served = serve_api(&config, services, &mut steps).await?;
+        let served = serve_api(&config, services, &mut steps).await;
+        let served = stop_on_err(served, (&mut watchers, &mut credentials.vault_sweep)).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
         let background = Background::new(serving, watchers, credentials.vault_sweep);
 

@@ -36,20 +36,25 @@ impl Fake {
 }
 
 impl Changes for Fake {
-    fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<WorkspaceGit> {
+    fn decrypt_changed(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> impl Future<Output = Option<WorkspaceGit>> {
         self.record(format!("decrypt {workspace}"));
-        self.running
-            .lock()
-            .unwrap()
-            .contains(&workspace.to_string())
-            .then(WorkspaceGit::unconfigured)
+        std::future::ready(
+            self.running
+                .lock()
+                .unwrap()
+                .contains(&workspace.to_string())
+                .then(WorkspaceGit::unconfigured),
+        )
     }
 
     async fn rewrite_authors(&self, workspace: WorkspaceId) {
         self.record(format!("rewrite {workspace}"));
     }
 
-    fn all_request_rules_changed(&self) {
+    async fn all_request_rules_changed(&self) {
         self.record("all request rules".to_owned());
     }
 

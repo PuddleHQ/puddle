@@ -90,7 +90,7 @@ impl Answer {
         Self::Refused(
             reason
                 .chars()
-                .filter(|c| !c.is_control())
+                .filter(|c| !crate::is_hostile_text_char(*c))
                 .take(MAX_ANSWER_LINE - 16)
                 .collect(),
         )

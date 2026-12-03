@@ -270,7 +270,7 @@ test.describe("deciding", () => {
         ),
       )
       .toMatchObject({
-        pattern: ".example.com",
+        pattern: "*.example.com",
         effect: "allow",
         scope: { type: "workspace", workspace: "shop" },
       });

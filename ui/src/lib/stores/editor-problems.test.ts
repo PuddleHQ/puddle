@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { EditorProblemsStore } from "./editor-problems.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const issue = (workspace: string, reason: string) => ({
   key: `editor-install:${workspace}`,
@@ -19,7 +21,7 @@ const api = {
     return { data: { problems: listed } };
   },
 };
-const make = () => new EditorProblemsStore(api as never, source);
+const make = () => new EditorProblemsStore(stubApi(api), source);
 
 beforeEach(() => {
   listed = [];
@@ -84,7 +86,7 @@ describe("the editor install problem", () => {
     await vi.waitFor(() => expect(store.problems).toEqual([]));
     listed = [issue("web", "bad checksum")];
     source.emit({ type: "status_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.of("web")).toBeNull();
     source.emit({ type: "problems_changed" });
     await vi.waitFor(() => expect(store.of("web")).not.toBeNull());
@@ -94,7 +96,7 @@ describe("the editor install problem", () => {
     stop();
     listed = [issue("web", "again")];
     source.emit({ type: "problems_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.of("web")).toBeNull();
   });
 
@@ -115,7 +117,7 @@ describe("the editor install problem", () => {
           answers.push((problems) => resolve({ data: { problems } }));
         }),
     };
-    const store = new EditorProblemsStore(slow as never, source);
+    const store = new EditorProblemsStore(stubApi(slow), source);
     const first = store.load();
     const second = store.load();
     answers[1]?.([issue("new", "y")]);

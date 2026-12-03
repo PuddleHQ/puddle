@@ -396,23 +396,22 @@ impl Proxy {
         if !self.pki.covers(&request.host, request.port, method, path) {
             return None;
         }
+        // The exception stands in for "no rule", never over a deny: a deny of the name, or of any
+        // address it resolved to, sends the request to the ordinary decision (R-27). The name's
+        // rule is read before the lookup, so a denied name is never resolved here.
+        let named = self.look_up_rule(request, SuffixAllows::Ignore);
+        if matches!(
+            named,
+            Ok(Some(Decision::Deny { .. } | Decision::SetDeny { .. })) | Err(_)
+        ) {
+            return None;
+        }
         let addrs = resolve_destination(self, &request.host, request.port)
             .await
             .ok()?;
         if !addrs
             .iter()
             .all(|addr| self.addresses.pki_address(&request.host, *addr))
-        {
-            return None;
-        }
-        // The exception stands in for "no rule", never over a deny: a deny of the name, or of any
-        // address it resolved to, sends the request to the ordinary decision (R-27).
-        let named = self.look_up_rule(request, SuffixAllows::Ignore);
-        let name_denied = matches!(
-            named,
-            Ok(Some(Decision::Deny { .. } | Decision::SetDeny { .. })) | Err(_)
-        );
-        if name_denied
             || addrs.iter().any(|addr| {
                 !matches!(
                     admit::ip_rule(self, request, *addr),
@@ -612,8 +611,10 @@ impl Proxy {
 }
 
 impl WorkspaceHandler {
-    /// Audits UDP the guest's capture rules refused: a `blocked` record with reason
-    /// `udp_unsupported`, never a pending row (nothing can approve it). The report is the guest's
+    /// Audits UDP, or IPv6, the guest's capture rules refused: a `blocked` record with reason
+    /// `udp_unsupported` (IPv4) or `ipv6_unsupported` (an IPv6 destination, TCP or UDP: the
+    /// report names no protocol, and IPv6 is the first thing that is not supported about it),
+    /// never a pending row (nothing can approve it). The report is the guest's
     /// claim, so only a plain IP address is taken as a destination, and the audit's own rate limit
     /// (R-26) bounds the records.
     async fn record_udp_refusal(&self, refusal: &UdpRefusal) {
@@ -625,7 +626,11 @@ impl WorkspaceHandler {
         let event = ConnectionEvent::new(
             &request,
             ConnectionDecision::Blocked,
-            ConnectionReason::Blocked(BlockReason::UdpUnsupported),
+            ConnectionReason::Blocked(if ip.is_ipv6() {
+                BlockReason::Ipv6Unsupported
+            } else {
+                BlockReason::UdpUnsupported
+            }),
         );
         self.proxy.record(event).await;
     }

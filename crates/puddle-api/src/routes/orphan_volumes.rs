@@ -80,19 +80,29 @@ pub(crate) async fn restore_orphan_volume(
         .transpose()?;
     let store = state.store.clone();
     let restored = id.clone();
-    let owner = blocking(move || {
+    let (owner, recorded_here) = blocking(move || {
         // The disk of a workspace a user had stays theirs; any other becomes the restorer's (only
         // the owner restores disks). Recorded first, so the workspace is never listed as nobody's.
-        let owner = store.workspace_owner(&restored)?.unwrap_or(principal.user);
+        let before = store.workspace_owner(&restored)?;
+        let owner = before.unwrap_or(principal.user);
         StoreGitSetup::new(store).claim(&restored, owner)?;
-        Ok(owner)
+        Ok((owner, before.is_none()))
     })
     .await?;
     let git = StoreGitSetup::new(state.store.clone());
-    let record = state
+    let record = match state
         .workspaces
         .restore_orphan(&id, owner, repository, &git)
-        .await?;
+        .await
+    {
+        Ok(record) => record,
+        Err(err) => {
+            if recorded_here {
+                release_unlisted(&state, &id, owner).await;
+            }
+            return Err(err.into());
+        }
+    };
     crate::system_managed::refresh(&state).await;
     // The handle is for the disk's owner, who is the restorer unless the disk was another user's.
     let (store, restored) = (state.store.clone(), record.id.clone());
@@ -110,4 +120,22 @@ pub(crate) async fn restore_orphan_volume(
                 .with_identities(git.take()),
         ),
     ))
+}
+
+/// Takes back the owner row this restore wrote when it failed and the workspace is still not
+/// in the list, so the disk is nobody's again; left behind, the row would make another user's
+/// restore of the disk a conflict. A disk the list names, or one that cannot be checked, keeps it.
+async fn release_unlisted(state: &AppState, id: &WorkspaceId, owner: puddle_store::UserId) {
+    let still_unclaimed = state
+        .workspaces
+        .orphan_volumes()
+        .await
+        .is_ok_and(|ids| ids.contains(id));
+    if !still_unclaimed {
+        return;
+    }
+    let (store, id) = (state.store.clone(), id.clone());
+    if let Err(err) = blocking(move || Ok(store.release_workspace_owner(&id, owner)?)).await {
+        tracing::warn!(error = ?err, "could not take back the owner of a disk whose restore failed");
+    }
 }

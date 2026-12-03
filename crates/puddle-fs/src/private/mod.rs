@@ -68,6 +68,9 @@ pub enum Exposed {
     Mode(u32),
     /// A Windows access list that isn't the current user's alone, and why.
     Acl(String),
+    /// Unix: another user owns the file (this is its user id), so its mode says nothing about who
+    /// else can change it or what it holds.
+    Owner(u32),
 }
 
 impl fmt::Display for Exposed {
@@ -75,6 +78,7 @@ impl fmt::Display for Exposed {
         match self {
             Self::Mode(mode) => write!(f, "mode {mode:o}; it must be 0600"),
             Self::Acl(why) => write!(f, "{why}; it must be accessible to its owner only"),
+            Self::Owner(uid) => write!(f, "owned by user {uid}, not by you; it must be yours"),
         }
     }
 }

@@ -86,7 +86,7 @@ fn a_configured_program_runs_and_a_missing_one_skips() {
 #[test]
 #[should_panic(expected = "V is set but the fixture's program is not configured: set X")]
 fn a_required_but_missing_program_fails() {
-    configured_or_skip(false, Requirement::Required, "V", "set X");
+    let _ = configured_or_skip(false, Requirement::Required, "V", "set X");
 }
 
 #[test]
@@ -206,15 +206,31 @@ fn a_program_that_logs_its_failed_bind_and_stays_up_is_told_as_failed() {
     assert!(why.starts_with("the fixture failed to start"), "{why}");
 }
 
+/// The program answers and then dies inside the settle time. The death is caused by the answer
+/// (stdin closes, `cat` exits) and the settle is a second, so a stalled runner cannot let the program
+/// outlive it, which a program that exits on its own clock (`sleep 0.08`) could.
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "the fixture exited early")]
 fn a_fixture_that_dies_just_after_the_port_answers_is_not_ready() {
-    let _serial = serial();
-    let neighbour = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
-    let port = neighbour.local_addr().unwrap().port();
-    let mut child = Command::new("sleep").arg("0.08").spawn().unwrap();
-    wait_ready(port, Some(&mut child), Duration::from_secs(5), String::new);
+    let mut child = Command::new("cat")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take();
+    let why = try_answers(
+        Some(&mut child),
+        Duration::from_secs(5),
+        &String::new,
+        || {
+            stdin.take();
+            true
+        },
+        Duration::from_secs(1),
+        || false,
+    )
+    .unwrap_err();
+    assert!(why.starts_with("the fixture exited early"), "{why}");
 }
 
 #[test]
@@ -282,4 +298,41 @@ fn a_requirement_is_required_only_when_its_variable_is_set() {
         Requirement::Optional
     );
     assert_eq!(Requirement::from_env("PATH"), Requirement::Required);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_started_program_is_killed_when_its_guard_drops_before_release() {
+    let child = Command::new("sleep").arg("300").spawn().unwrap();
+    let pid = child.id();
+    let guard = KillOnDrop::new(child);
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    drop(guard);
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+
+    let mut released = KillOnDrop::new(Command::new("sleep").arg("300").spawn().unwrap());
+    let mut child = {
+        let pid = released.child().id();
+        let child = released.release();
+        assert_eq!(child.id(), pid);
+        child
+    };
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a released child lives on"
+    );
+    stop(&mut child);
+}
+
+#[test]
+fn the_interceptor_root_says_it_may_sign_certificates() {
+    let root = Root::generate(&Prefix::new("root"));
+    // DER of the keyUsage extension's OID (2.5.29.15); Python 3.13 and newer refuse a root
+    // without it.
+    let key_usage_oid = [0x55, 0x1d, 0x0f];
+    assert!(
+        root.der()
+            .windows(key_usage_oid.len())
+            .any(|window| window == key_usage_oid)
+    );
 }

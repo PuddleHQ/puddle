@@ -541,6 +541,50 @@ async fn a_form_post_from_another_site_cannot_even_try() {
     site.running.shutdown().await;
 }
 
+/// A refresh that fails on the server's side is not "signed out": the browser keeps its cookie and
+/// asks again once the fault is gone, while a refresh the server understood and refused drops it.
+#[tokio::test]
+async fn a_refresh_that_fails_on_the_server_keeps_the_cookie() {
+    let site = site().await;
+    let granted = site.setup().await;
+    let (refresh, _) = set_cookie(&granted);
+    let cookie = format!("{COOKIE}={refresh}");
+    puddle_store::testing::break_database(
+        &site.store,
+        "ALTER TABLE devices RENAME TO devices_broken",
+    );
+    let failed = site
+        .send(
+            "POST",
+            "/api/auth/refresh",
+            &Req::page().cookie(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(failed.status, 500, "{failed:?}");
+    assert!(
+        failed.header("set-cookie").is_none(),
+        "a server fault must not drop the cookie: {failed:?}"
+    );
+    puddle_store::testing::break_database(
+        &site.store,
+        "ALTER TABLE devices_broken RENAME TO devices",
+    );
+    let again = site
+        .send(
+            "POST",
+            "/api/auth/refresh",
+            &Req::page().cookie(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(
+        again.status, 200,
+        "the same cookie works once the fault is gone: {again:?}"
+    );
+    site.running.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_refresh_needs_the_cookie_and_gives_a_new_access_token() {
     let site = site().await;

@@ -40,6 +40,9 @@ pub enum ReasonCode {
     SshUnsupported,
     /// The guest asked for UDP, which the proxy does not carry.
     UdpUnsupported,
+    /// The guest opened an IPv6 connection, which capture does not carry: the workspace's rules
+    /// refused it at once and the agent reported where it was going.
+    Ipv6Unsupported,
     /// The destination is a local address.
     LocalAddress,
     /// The settings could not be read, so the address guard failed closed.
@@ -112,7 +115,7 @@ pub enum ReasonCode {
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::Rule,
         Self::NoRule,
         Self::Suppressed,
@@ -122,6 +125,7 @@ impl ReasonCode {
         Self::PuddleEndpoint,
         Self::SshUnsupported,
         Self::UdpUnsupported,
+        Self::Ipv6Unsupported,
         Self::LocalAddress,
         Self::SettingsUnreadable,
         Self::PolicyUnavailable,
@@ -170,6 +174,7 @@ impl ReasonCode {
             Self::PuddleEndpoint => "puddle_endpoint",
             Self::SshUnsupported => "ssh_unsupported",
             Self::UdpUnsupported => "udp_unsupported",
+            Self::Ipv6Unsupported => "ipv6_unsupported",
             Self::LocalAddress => "local_address",
             Self::SettingsUnreadable => "settings_unreadable",
             Self::PolicyUnavailable => "policy_unavailable",

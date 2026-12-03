@@ -19,7 +19,7 @@ use puddle_compute::fake::{ExecContext, FakeRuntime, SSH_BANNER};
 use puddle_compute::{ExecOutput, ExecRequest, FileMount, Runtime, SandboxSpec, SshStream};
 use puddle_ipc::IpcRoot;
 use puddle_ssh::bridge::{self, BridgeError, Report, SessionEnd};
-use puddle_ssh::{SshEndpoint, SshTarget};
+use puddle_ssh::{MAX_SESSIONS, SshEndpoint, SshTarget};
 use puddle_test_kit::eventually;
 use puddle_types::{GuestPath, ImageRef, SandboxName};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, duplex};
@@ -295,6 +295,51 @@ async fn every_client_gets_its_own_connection() {
         assert_eq!(report.end, SessionEnd::ServerClosed);
     }
     assert_eq!(echo.served.load(Ordering::SeqCst), CLIENTS);
+    endpoint.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_past_the_session_cap_is_refused_and_a_freed_place_is_reused() {
+    let echo = Echo::new(4, true);
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), echo.clone()).unwrap();
+    let path = endpoint.endpoint().path();
+    let mut clients = Vec::new();
+    for _ in 0..MAX_SESSIONS {
+        clients.push(bridge_to(path));
+    }
+    for c in &mut clients {
+        read_line(&mut c.stdout).await;
+    }
+    assert_eq!(echo.live.load(Ordering::SeqCst), MAX_SESSIONS);
+
+    let reason = refusal(path).await;
+    assert!(reason.contains("too many SSH sessions"), "{reason}");
+    assert_eq!(
+        echo.served.load(Ordering::SeqCst),
+        MAX_SESSIONS,
+        "the refused client was never served"
+    );
+
+    // One client leaves: its place is free again.
+    let mut left = clients.pop().unwrap();
+    // Every held session goes on to read; only the one that gets its four bytes ends.
+    echo.release.add_permits(MAX_SESSIONS);
+    left.stdin.write_all(b"ping").await.unwrap();
+    timeout(WAIT, left.bridge).await.unwrap().unwrap().unwrap();
+    // The place is freed when the left client's task ends, a moment after its bridge did.
+    let mut served_again = false;
+    for _ in 0..100 {
+        let mut again = bridge_to(path);
+        if timeout(Duration::from_millis(300), read_line(&mut again.stdout))
+            .await
+            .is_ok()
+        {
+            served_again = true;
+            break;
+        }
+    }
+    assert!(served_again, "the freed place was never reused");
     endpoint.close().await;
 }
 
@@ -731,4 +776,129 @@ async fn close_returns_after_the_listener_is_gone() {
         ),
         "{err}"
     );
+}
+
+/// Waits to admit for ever; notes when the wait is dropped and what `serve` read first.
+struct NeverAdmits {
+    waiting: AtomicBool,
+    dropped: Arc<AtomicBool>,
+}
+
+struct NoteDrop(Arc<AtomicBool>);
+
+impl Drop for NoteDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl SshTarget for NeverAdmits {
+    type Error = std::io::Error;
+    type Refusal = String;
+
+    fn label(&self) -> String {
+        "never".into()
+    }
+
+    async fn admit(&self) -> Result<(), String> {
+        let _note = NoteDrop(Arc::clone(&self.dropped));
+        self.waiting.store(true, Ordering::SeqCst);
+        std::future::pending().await
+    }
+
+    fn serve<S: SshStream>(&self, _stream: S) -> impl Future<Output = Result<(), std::io::Error>> {
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_leaves_while_waiting_to_be_admitted_ends_the_wait() {
+    let target = Arc::new(NeverAdmits {
+        waiting: AtomicBool::new(false),
+        dropped: Arc::new(AtomicBool::new(false)),
+    });
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), target.clone()).unwrap();
+    let client = puddle_ipc::connect(endpoint.endpoint().path())
+        .await
+        .unwrap();
+    eventually("the wait never began", WAIT, || {
+        target.waiting.load(Ordering::SeqCst)
+    })
+    .await;
+    drop(client);
+    eventually("the wait outlived the client", WAIT, || {
+        target.dropped.load(Ordering::SeqCst)
+    })
+    .await;
+    endpoint.close().await;
+}
+
+/// Admits after the test says so; `serve` reads `expect` bytes and answers `k`.
+struct LateAdmit {
+    admit: Semaphore,
+    expect: usize,
+}
+
+impl SshTarget for LateAdmit {
+    type Error = std::io::Error;
+    type Refusal = String;
+
+    fn label(&self) -> String {
+        "late".into()
+    }
+
+    async fn admit(&self) -> Result<(), String> {
+        self.admit.acquire().await.unwrap().forget();
+        Ok(())
+    }
+
+    async fn serve<S: SshStream>(&self, mut stream: S) -> Result<(), std::io::Error> {
+        let mut first = vec![0_u8; self.expect];
+        stream.read_exact(&mut first).await?;
+        stream.write_all(b"k").await?;
+        stream.flush().await
+    }
+}
+
+/// Sends `sent` bytes before the endpoint admits the client, and returns what the client reads
+/// after the admission.
+async fn answer_after_late_admit(sent: usize) -> Vec<u8> {
+    let target = Arc::new(LateAdmit {
+        admit: Semaphore::new(0),
+        expect: sent,
+    });
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), target.clone()).unwrap();
+    let mut client = puddle_ipc::connect(endpoint.endpoint().path())
+        .await
+        .unwrap();
+    client.write_all(&vec![b'x'; sent]).await.unwrap();
+    client.flush().await.unwrap();
+    // An absence window: nothing signals that the endpoint has read the client's bytes yet.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    target.admit.add_permits(1);
+    let mut back = Vec::new();
+    timeout(WAIT, async {
+        let mut chunk = [0_u8; 64];
+        while !back.ends_with(b"k") {
+            let n = client.read(&mut chunk).await.unwrap();
+            assert_ne!(n, 0, "closed early: {back:?}");
+            back.extend_from_slice(&chunk[..n]);
+        }
+    })
+    .await
+    .unwrap();
+    endpoint.close().await;
+    back
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_client_sends_while_waiting_to_be_admitted_reaches_the_server() {
+    assert!(answer_after_late_admit(6).await.ends_with(b"k"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_sends_more_than_the_early_limit_while_waiting_loses_nothing() {
+    assert!(answer_after_late_admit(20_000).await.ends_with(b"k"));
 }

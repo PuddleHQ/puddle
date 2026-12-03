@@ -106,6 +106,8 @@ export class FakeIdentities {
     code: "ABCD-1234",
     url: "https://github.com/login/device",
   };
+  /** When set, the next sign-in answers only after it (a slow browser start); the answer is the one set when it began. */
+  signInGate: Promise<void> | null = null;
   /** What a sign-in does to `unreadable`: it makes the credential readable, as a finished one does. */
   signInFixes = true;
   /** Lines (`describeSource`) of the credentials whose token the Git host refuses, with its words. */
@@ -316,8 +318,12 @@ export class FakeIdentities {
       case "/api/credentials/sign-in": {
         const source = body["source"] as Source;
         if (source.kind === "stored") return this.reply(422);
+        const answer = this.signIn;
+        const gate = this.signInGate;
+        this.signInGate = null;
+        await gate;
         if (this.signInFixes) this.unreadable.delete(describeSource(source));
-        return this.reply(200, this.signIn);
+        return this.reply(200, answer);
       }
       case "/api/workspaces/{id}/identities": {
         const g = this.#ws(init.params?.path["id"]);

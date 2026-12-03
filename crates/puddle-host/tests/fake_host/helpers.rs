@@ -124,6 +124,16 @@ pub(super) struct EditorStandIn {
 }
 
 pub(super) async fn editor_stand_in(rig: &Rig, name: &str) -> EditorStandIn {
+    editor_stand_in_watching(rig, name, None).await
+}
+
+/// [`editor_stand_in`] whose agent also reports the listeners the socket tables in `ports` show,
+/// read every 100 ms (a folder of our own, so the report names exactly the ports a test writes).
+pub(super) async fn editor_stand_in_watching(
+    rig: &Rig,
+    name: &str,
+    ports: Option<&std::path::Path>,
+) -> EditorStandIn {
     use puddle_agent::config::Target;
     use puddle_agent::editor::EditorConfig;
     use puddle_agent_proto::editor::EditorServer;
@@ -161,7 +171,10 @@ pub(super) async fn editor_stand_in(rig: &Rig, name: &str) -> EditorStandIn {
         listen: std::net::SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), 0),
         target: Target::Unix(route),
         oom: None,
-        ports: None,
+        ports: ports.map(|dir| puddle_agent::config::PortWatch {
+            dir: dir.to_owned(),
+            poll: Duration::from_millis(100),
+        }),
         editor: Some(EditorConfig {
             server: editor,
             password_file: password_file.clone(),

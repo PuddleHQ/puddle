@@ -57,4 +57,10 @@ git add outside.sh
 out=$(run) && fail "wrong header outside every crate passed"
 case $out in *"outside.sh says GPL-3.0-or-later, its crate is AGPL-3.0-or-later"*) ;; *) fail "message: $out" ;; esac
 
+mkdir -p vendor/x
+echo '// SPDX-License-Identifier: Apache-2.0' >vendor/x/lib.rs
+echo '# SPDX-License-Identifier: AGPL-3.0-or-later' >outside.sh
+git add -A
+run >/dev/null || fail "a vendor file under its own licence failed"
+
 echo "check-spdx-test: ok"

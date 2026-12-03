@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvApi, secret, variable } from "#lib/testing/fake-environment.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { EnvironmentStore } from "./environment.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
 let source: FakeSource;
-const make = () => new EnvironmentStore(api as never, source);
+const make = () => new EnvironmentStore(stubApi(api), source);
 const web = { kind: "workspace", id: "w-web" } as const;
 
 beforeEach(() => {
@@ -77,7 +80,7 @@ describe("reading", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.own["w-web"] = [variable("MODE", { value: "prod" })];
     source.emit({ type: "workspace_env_changed", workspace: "docs" });
-    await Promise.resolve();
+    await settle();
     expect(store.variables[0]?.value).toBe("dev");
     source.emit({ type: "workspace_env_changed", workspace: "w-web" });
     await vi.waitFor(() => expect(store.variables[0]?.value).toBe("prod"));
@@ -90,12 +93,12 @@ describe("reading", () => {
     stop();
     api.own["w-web"] = [variable("LATE")];
     source.resync();
-    await Promise.resolve();
+    await settle();
     expect(store.variables).toHaveLength(0);
   });
 
   it("starts without a live source", async () => {
-    const store = new EnvironmentStore(api as never, undefined);
+    const store = new EnvironmentStore(stubApi(api), undefined);
     store.start({ kind: "global" })();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });
@@ -181,5 +184,33 @@ describe("changing", () => {
       ok: false,
       message: "Puddle's service isn't answering.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: EnvironmentStore) =>
+        source.emit({ type: "workspace_env_changed", workspace: "w-web" }),
+    ],
+    ["a resync", (_store: EnvironmentStore) => source.resync()],
+    [
+      "a set",
+      (store: EnvironmentStore) =>
+        store.set("PAGER", { kind: "plain", value: "less" }),
+    ],
+    ["a removal", (store: EnvironmentStore) => store.remove("MODE")],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start(web);
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.variables,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

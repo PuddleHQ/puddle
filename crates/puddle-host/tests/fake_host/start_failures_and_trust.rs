@@ -131,13 +131,9 @@ async fn the_company_roots_go_into_the_clients_that_verify_decrypted_hosts() {
     let mut platform = FakePlatform::new(&rig.log);
     platform.roots = company_roots();
     let prepared = prepare(rig.config(), &platform).unwrap();
-    let host = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        named_id_options(),
-    )
-    .await
-    .unwrap();
+    let host = rig
+        .start_prepared(prepared, &FakeFactory::new(&rig.runtime, &rig.log), |_| {})
+        .await;
     let api = api(&host);
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
@@ -169,13 +165,9 @@ async fn a_company_root_the_hosts_own_tls_client_cannot_use_is_reported_as_left_
     });
     let fingerprint = platform.roots.certificates()[0].fingerprint().to_string();
     let prepared = prepare(rig.config(), &platform).unwrap();
-    let host = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap();
+    let host = rig
+        .start_prepared(prepared, &FakeFactory::new(&rig.runtime, &rig.log), |_| {})
+        .await;
     let report = api(&host).get("/api/network-health").await.json();
     let left_out = &report["roots"]["left_out_of_tls"];
     assert_eq!(left_out.as_array().map(Vec::len), Some(1), "{report}");

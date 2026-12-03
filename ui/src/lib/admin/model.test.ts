@@ -65,6 +65,9 @@ describe("the invite link", () => {
     expect(isLoopback("http://localhost:4000")).toBe(true);
     expect(isLoopback("http://puddle.localhost")).toBe(true);
     expect(isLoopback("http://[::1]:4000")).toBe(true);
+    expect(isLoopback("http://127.0.0.2:4000")).toBe(true);
+    expect(isLoopback("http://0.0.0.0:4000")).toBe(true);
+    expect(isLoopback("http://127.example.com")).toBe(false);
     expect(isLoopback("https://puddle.example")).toBe(false);
     expect(isLoopback("not an address")).toBe(false);
   });

@@ -6,12 +6,14 @@ import {
   requestRule,
 } from "#lib/testing/fake-request-rules.ts";
 import { RequestRulesStore } from "./request-rules.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRequestRules;
 let source: FakeSource;
 
 const make = (pollMs = 60_000) =>
-  new RequestRulesStore({ api: api as never, source, pollMs });
+  new RequestRulesStore({ api: stubApi(api), source, pollMs });
 
 beforeEach(() => {
   api = new FakeRequestRules();
@@ -237,7 +239,7 @@ describe("staying current", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.rules = [requestRule(1)];
     source.emit({ type: "rules_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.rules).toHaveLength(0);
     source.emit({ type: "request_rules_changed" });
     await vi.waitFor(() => expect(store.rules).toHaveLength(1));

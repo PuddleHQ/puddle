@@ -4488,6 +4488,13 @@ export interface components {
             /** @description The workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         } | {
+            /** @description What went wrong, for the user. */
+            reason: string;
+            /** @enum {string} */
+            type: "workspace_port_pins_unreadable";
+            /** @description The workspace. */
+            workspace: components["schemas"]["WorkspaceId"];
+        } | {
             /**
              * Format: int32
              * @description The port in the workspace.
@@ -4782,18 +4789,18 @@ export interface components {
         /** @description New global settings. Replaces every value listed here; unknown stored fields are kept. */
         GlobalSettingsRequest: {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
-            limits?: components["schemas"]["Limits"];
+            limits: components["schemas"]["Limits"];
             /**
              * @description The `revision` of the settings this save was made from. Required: when it no longer
              *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
             revision: string;
             /** @description The tool switches. */
-            tools?: components["schemas"]["GlobalTools"];
+            tools: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */
-            ui?: components["schemas"]["UiPrefs"];
+            ui: components["schemas"]["UiPrefs"];
             /** @description VS Code server options. */
-            vscode_server?: components["schemas"]["VsCodeServer"];
+            vscode_server: components["schemas"]["VsCodeServer"];
             /** @description Defaults for every workspace. Required, so an empty body never clears them. */
             workspace_defaults: components["schemas"]["SettingsLayer"];
         };
@@ -5771,7 +5778,7 @@ export interface components {
          * @description The reason codes that stand alone, without a prefix. Serialises as its [`ReasonCode::as_str`].
          * @enum {string}
          */
-        ReasonCode: "rule" | "no_rule" | "suppressed" | "merged" | "request_rule" | "request_rule_port" | "puddle_endpoint" | "ssh_unsupported" | "udp_unsupported" | "local_address" | "settings_unreadable" | "policy_unavailable" | "puddle_request" | "pki_distribution_point" | "sni_mismatch" | "guest_tls_rejected" | "certificate_unavailable" | "connection_limit" | "ip_rule" | "push_denied" | "pull_denied" | "bad_git_path" | "ssh_command_unsupported" | "ssh_channel_refused" | "credential_rejected" | "credential_unavailable" | "credential_ambiguous" | "git_settings_unavailable" | "login_not_kept" | "token_endpoint_spliced" | "peek_refused" | "body_too_large" | "answer_encoding" | "answer_withheld" | "bad_request" | "misdirected_host" | "expectation_unsupported" | "head_too_large" | "request_timeout" | "protocol_unsupported" | "stream_limit" | "workspace_not_running";
+        ReasonCode: "rule" | "no_rule" | "suppressed" | "merged" | "request_rule" | "request_rule_port" | "puddle_endpoint" | "ssh_unsupported" | "udp_unsupported" | "ipv6_unsupported" | "local_address" | "settings_unreadable" | "policy_unavailable" | "puddle_request" | "pki_distribution_point" | "sni_mismatch" | "guest_tls_rejected" | "certificate_unavailable" | "connection_limit" | "ip_rule" | "push_denied" | "pull_denied" | "bad_git_path" | "ssh_command_unsupported" | "ssh_channel_refused" | "credential_rejected" | "credential_unavailable" | "credential_ambiguous" | "git_settings_unavailable" | "login_not_kept" | "token_endpoint_spliced" | "peek_refused" | "body_too_large" | "answer_encoding" | "answer_withheld" | "bad_request" | "misdirected_host" | "expectation_unsupported" | "head_too_large" | "request_timeout" | "protocol_unsupported" | "stream_limit" | "workspace_not_running";
         /**
          * @description The text before the colon of a reason that carries a code after it. Serialises as its
          *     [`ReasonPrefix::as_str`], without the colon.
@@ -6648,8 +6655,8 @@ export interface components {
              */
             direct_ssh: boolean | null;
             /**
-             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,
-             *     it means nothing is set at this level.
+             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
+             *     all-`null` means nothing is set at this level.
              */
             editor: components["schemas"]["EditorSettings"];
             /** @description Which local destination categories may be approved (all off by default). */
@@ -18902,7 +18909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which) */
+            /** @description the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which) */
             409: {
                 headers: {
                     [name: string]: unknown;

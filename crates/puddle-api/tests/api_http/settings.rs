@@ -1006,6 +1006,56 @@ async fn an_empty_or_partial_settings_body_never_clears_a_security_override() {
 }
 
 #[tokio::test]
+async fn a_settings_body_without_a_key_the_contract_requires_is_refused_naming_the_key() {
+    let api = start().await;
+    api.own("shop");
+    let before = api.get("/api/settings/workspaces/shop").await.json();
+    for key in [
+        "memory",
+        "cpus",
+        "reconnection_grace",
+        "zoom_hotkeys",
+        "editor",
+    ] {
+        let mut layer = null_layer();
+        layer.as_object_mut().unwrap().remove(key);
+        for (path, body) in [
+            (
+                "/api/settings/workspaces/shop",
+                json!({"overrides": layer.clone()}),
+            ),
+            ("/api/settings", json!({"workspace_defaults": layer})),
+        ] {
+            let reply = api.send_exact("PUT", path, Some(&body)).await;
+            assert_eq!(reply.status, 422, "{path} without {key}: {}", reply.body);
+            assert!(reply.body.contains(key), "{path}: {}", reply.body);
+        }
+    }
+    let globals = api.get("/api/settings").await.json();
+    for key in ["vscode_server", "ui", "tools", "limits"] {
+        let mut body = json!({
+            "workspace_defaults": null_layer(),
+            "vscode_server": globals["vscode_server"],
+            "ui": globals["ui"],
+            "tools": globals["tools"],
+            "limits": globals["limits"],
+            "revision": globals["revision"],
+        });
+        body.as_object_mut().unwrap().remove(key);
+        let reply = api.send_exact("PUT", "/api/settings", Some(&body)).await;
+        assert_eq!(reply.status, 422, "without {key}: {}", reply.body);
+        assert!(reply.body.contains(key), "{}", reply.body);
+    }
+    assert_eq!(
+        api.get("/api/settings/workspaces/shop").await.json()["overrides"],
+        before["overrides"],
+        "nothing was written"
+    );
+    assert_eq!(api.get("/api/settings").await.json(), globals);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_workspace_save_from_a_stale_read_is_refused_with_a_conflict() {
     let api = start().await;
     api.own("shop");

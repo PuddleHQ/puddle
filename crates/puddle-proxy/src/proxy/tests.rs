@@ -796,6 +796,32 @@ async fn a_udp_refusal_is_audited_as_blocked_for_an_ip_address_only() {
     );
 }
 
+#[tokio::test]
+async fn a_refused_ipv6_connection_is_audited_as_blocked_ipv6_unsupported() {
+    let log = Arc::new(crate::testing::CollectingConnectionLog::new());
+    let proxy = Arc::new(
+        Proxy::new(Arc::new(StaticPolicy::new()), Arc::new(NullSink))
+            .with_connection_log(log.clone()),
+    );
+    let handler = proxy.handler(workspace());
+    handler
+        .udp_refused(UdpRefusal {
+            address: "2606:4700:4700::1111".into(),
+            port: 443,
+            count: 1,
+        })
+        .await;
+    let events = log.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].host, Host::Ip(ip("2606:4700:4700::1111")));
+    assert_eq!(events[0].port, 443);
+    assert_eq!(events[0].decision, ConnectionDecision::Blocked);
+    assert_eq!(
+        events[0].reason,
+        ConnectionReason::Blocked(BlockReason::Ipv6Unsupported)
+    );
+}
+
 #[test]
 fn network_timeouts_replace_the_defaults() {
     let config = ProxyConfig::default()

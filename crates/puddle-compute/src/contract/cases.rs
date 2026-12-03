@@ -629,7 +629,9 @@ async fn restarting_a_sandbox_with_a_checkout_is_refused<R: Runtime>(c: &Case<'_
         std::fs::create_dir_all(git.join(dir)).map_err(|e| e.to_string())?;
     }
     std::fs::write(git.join("HEAD"), b"ref: refs/heads/main\n").map_err(|e| e.to_string())?;
-    let git = git.canonicalize().map_err(|e| e.to_string())?;
+    // `dunce`, as the msb adapter's own check: std's canonical form on Windows is the `\\?\` path
+    // that the check refuses as another spelling of the folder.
+    let git = dunce::canonicalize(git).map_err(|e| e.to_string())?;
     let s = spec(c, &name).with_file_mount(FileMount::checkout(git, path("/puddle/import")?));
     let sb = step("create with a checkout", rt.create(s)).await?;
     step("stop", sb.stop()).await?;

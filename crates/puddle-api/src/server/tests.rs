@@ -110,6 +110,64 @@ async fn two_listeners_share_one_connection_budget() {
 }
 
 #[tokio::test]
+async fn an_upgraded_socket_leaves_the_connection_budget_and_a_plain_request_holds_its_slot() {
+    use axum::extract::ws::WebSocketUpgrade;
+    use axum::routing::get;
+    use futures_util::{FutureExt, StreamExt};
+
+    let router = Router::new().route(
+        "/socket",
+        get(|upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(|mut socket| async move { while socket.recv().await.is_some() {} })
+        }),
+    );
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let open = Arc::new(Semaphore::new(1));
+    let (stop, shutdown) = watch::channel(false);
+    let task = tokio::spawn(serve(
+        listener,
+        Admission::Loopback,
+        Dispatch {
+            router,
+            editor: None,
+        },
+        open.clone(),
+        None,
+        shutdown,
+    ));
+
+    let url = format!("ws://{addr}/socket");
+    let (first, _) = tokio_tungstenite::connect_async(url.as_str())
+        .await
+        .unwrap();
+    puddle_test_kit::eventually(
+        "the upgraded socket gave its slot back",
+        Duration::from_secs(5),
+        || open.available_permits() == 1,
+    )
+    .await;
+    // With the only slot free again, a second socket opens while the first is still open.
+    let (mut second, _) = tokio_tungstenite::connect_async(url.as_str())
+        .await
+        .unwrap();
+    assert!(second.next().now_or_never().is_none());
+    drop((first, second));
+
+    // A connection that has not upgraded keeps its slot.
+    let holder = tokio::net::TcpStream::connect(addr).await.unwrap();
+    puddle_test_kit::eventually(
+        "a plain connection holds the slot",
+        Duration::from_secs(5),
+        || open.available_permits() == 0,
+    )
+    .await;
+    drop(holder);
+    stop.send(true).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_task_that_outlasts_its_limit_is_aborted_and_one_that_ends_is_awaited() {
     let stuck = tokio::spawn(std::future::pending::<()>());
     // A hang here is a failure: the stuck task never ends on its own.

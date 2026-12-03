@@ -53,8 +53,8 @@ describe("testsFor", () => {
       "request-rules.test.ts",
     ];
     expect(testsFor("src/stores/rules.svelte.ts", siblings)).toEqual([
-      "src/stores/rules.test.ts",
-      "src/stores/rules.svelte.test.ts",
+      join("src/stores", "rules.test.ts"),
+      join("src/stores", "rules.svelte.test.ts"),
     ]);
   });
 });

@@ -182,7 +182,7 @@ pub enum StoreError {
     AuditRetention(u32),
     /// A user name was refused; the text says why.
     #[error("{0}")]
-    UserName(String),
+    NameRefused(String),
     /// No workspace of this user has this id (another user's reads the same).
     #[error("no workspace {0}")]
     UnknownWorkspace(WorkspaceId),

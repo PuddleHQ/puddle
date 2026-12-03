@@ -33,6 +33,7 @@ async fn dropping_an_h1_connection_closes_its_socket_even_with_a_request_in_flig
         driver,
         slot: None,
         watch: None,
+        route_guard: None,
     };
     drop(conn);
     let mut rest = Vec::new();
@@ -290,6 +291,7 @@ async fn the_settings_reader_passes_flush_and_shutdown_to_the_stream_it_wraps() 
         inner: Calls::default(),
         head: Vec::new(),
         offered: None,
+        cut: Box::pin(std::future::pending()),
     };
     stream.flush().await.unwrap();
     assert!(stream.inner.flushed);

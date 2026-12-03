@@ -75,14 +75,14 @@ pub(crate) struct Saved {
 #[derive(Clone)]
 pub(crate) struct Vault {
     store: Arc<dyn SecretStore>,
-    workspace: String,
+    workspace: WorkspaceId,
 }
 
 impl Vault {
     pub(crate) fn new(store: Arc<dyn SecretStore>, workspace: &WorkspaceId) -> Self {
         Self {
             store,
-            workspace: workspace.to_string(),
+            workspace: workspace.clone(),
         }
     }
 
@@ -158,11 +158,15 @@ impl Vault {
     }
 }
 
-/// The name of the entry for one slot: `login-<16 hex of the workspace's hash>-<profile>-<role>`,
+/// The name of the entry for one slot: `login-<16 hex of the workspace id's hash>-<profile>-<role>`,
 /// with `-<resource>` after the role for a slot that has one (a slot without keeps the name it
-/// always had). The workspace is hashed because its name and the rest may not fit the store's 64
-/// characters.
-pub(crate) fn slot_id(workspace: &str, profile: &str, slot: impl Into<Slot>) -> Option<StoredId> {
+/// always had). The workspace id is hashed because it and the rest may not fit the store's 64
+/// characters. The id, not the display name, so a rename keeps every entry.
+pub(crate) fn slot_id(
+    workspace: &WorkspaceId,
+    profile: &str,
+    slot: impl Into<Slot>,
+) -> Option<StoredId> {
     let hex = workspace_hash(workspace);
     StoredId::new(format!("login-{hex}-{profile}-{}", slot.into().key())).ok()
 }
@@ -170,7 +174,6 @@ pub(crate) fn slot_id(workspace: &str, profile: &str, slot: impl Into<Slot>) -> 
 /// The names of every entry `profiles` may keep for `workspace`, one per slot.
 #[must_use]
 pub fn saved_login_ids(workspace: &WorkspaceId, profiles: &[Profile]) -> Vec<StoredId> {
-    let workspace = workspace.to_string();
     profiles
         .iter()
         .flat_map(|profile| {
@@ -179,7 +182,7 @@ pub fn saved_login_ids(workspace: &WorkspaceId, profiles: &[Profile]) -> Vec<Sto
                 .into_iter()
                 .map(move |(slot, _)| (profile, slot))
         })
-        .filter_map(|(profile, slot)| slot_id(&workspace, profile.id, slot))
+        .filter_map(|(profile, slot)| slot_id(workspace, profile.id, slot))
         .collect()
 }
 
@@ -189,13 +192,13 @@ pub fn saved_login_ids(workspace: &WorkspaceId, profiles: &[Profile]) -> Vec<Sto
 pub fn is_saved_login_of(id: &StoredId, workspace: &WorkspaceId) -> bool {
     id.as_str()
         .strip_prefix("login-")
-        .and_then(|rest| rest.strip_prefix(&workspace_hash(workspace.as_ref())))
+        .and_then(|rest| rest.strip_prefix(&workspace_hash(workspace)))
         .is_some_and(|rest| rest.starts_with('-'))
 }
 
-/// 16 hex characters of the hash of a workspace's name: what names its entries and its marker.
-pub(crate) fn workspace_hash(workspace: &str) -> String {
-    let digest = Sha256::digest(workspace.as_bytes());
+/// 16 hex characters of the hash of a workspace's id: what names its entries and its marker.
+pub(crate) fn workspace_hash(workspace: &WorkspaceId) -> String {
+    let digest = Sha256::digest(workspace.as_str().as_bytes());
     puddle_types::hex_lower(digest.get(..8).unwrap_or_default())
 }
 

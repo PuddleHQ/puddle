@@ -174,9 +174,9 @@ async fn reset(State(fixture): State<Arc<Fixture>>, body: Bytes) -> Response {
     let body: Reset = if body.is_empty() {
         Reset::default()
     } else {
-        match serde_json::from_slice(&body) {
-            Ok(body) => body,
-            Err(err) => return failed(err.to_string()),
+        match Json::<Reset>::from_bytes(&body) {
+            Ok(Json(body)) => body,
+            Err(err) => return failed(err.body_text()),
         }
     };
     let scenario = match body.scenario {

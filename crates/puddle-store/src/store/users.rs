@@ -135,7 +135,7 @@ impl Store {
     /// install adds users through [`Store::admin_add_user`], so the two cannot drift.
     ///
     /// # Errors
-    /// [`StoreError::UserName`] when another user has the name (ignoring ASCII case), or a
+    /// [`StoreError::NameRefused`] when another user has the name (ignoring ASCII case), or a
     /// database error.
     #[cfg(any(test, feature = "testing"))]
     pub fn add_user(&self, name: &crate::users::UserName) -> Result<User, StoreError> {
@@ -147,7 +147,9 @@ impl Store {
             |r| r.get(0),
         )?;
         if taken {
-            return Err(StoreError::UserName("that user name is taken".to_owned()));
+            return Err(StoreError::NameRefused(
+                "that user name is taken".to_owned(),
+            ));
         }
         conn.execute(
             "INSERT INTO users (role, name, created_at) VALUES ('user', ?1, ?2)",

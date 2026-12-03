@@ -161,6 +161,8 @@ struct Inner {
     held: watch::Sender<bool>,
     /// How many times the API reported a settings change.
     settings_changes: std::sync::atomic::AtomicUsize,
+    /// How many stops the service refused at once (a workspace that is not in a state to stop).
+    refused_stops: std::sync::atomic::AtomicUsize,
 }
 
 /// The in-memory service. Cheap to clone; clones share state.
@@ -221,6 +223,7 @@ impl FakeWorkspaces {
                 in_flight: watch::channel(0).0,
                 held: watch::channel(false).0,
                 settings_changes: std::sync::atomic::AtomicUsize::new(0),
+                refused_stops: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
     }
@@ -371,6 +374,14 @@ impl FakeWorkspaces {
     pub fn settings_changes(&self) -> usize {
         self.inner
             .settings_changes
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// How many stops this service refused at once, so a test can wait for a caller's attempt.
+    #[must_use]
+    pub fn refused_stops(&self) -> usize {
+        self.inner
+            .refused_stops
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -955,7 +966,13 @@ impl WorkspaceService for FakeWorkspaces {
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
         Box::pin(async move {
             let id = workspace.id();
-            let record = self.accept(id, Operation::Stopping, |_| Ok(()), |_| {})?;
+            let record = self
+                .accept(id, Operation::Stopping, |_| Ok(()), |_| {})
+                .inspect_err(|_| {
+                    self.inner
+                        .refused_stops
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                })?;
             self.emit_status(&record);
             self.run(
                 &record,

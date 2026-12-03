@@ -121,6 +121,58 @@ async fn a_stream_sent_past_its_window_while_unread_is_reset_and_the_session_goe
 }
 
 #[tokio::test]
+async fn an_unclassified_stream_unread_is_reset_at_its_256_kib_grant_not_at_the_16_mib_window() {
+    let (peer, ours) = duplex(1 << 20);
+    let mut session = Session::new_server(ours, server_config());
+    // The accepted stream is kept, never classified (no `open_recv_window`) and never read.
+    let (first_tx, first_rx) = tokio::sync::oneshot::channel();
+    let held = tokio::spawn(async move {
+        let mut first_tx = Some(first_tx);
+        let mut streams = Vec::new();
+        while let Some(Ok(stream)) = session.next().await {
+            match first_tx.take() {
+                Some(tx) => drop(tx.send(stream)),
+                None => streams.push(stream),
+            }
+        }
+    });
+    let (mut rx, mut tx) = tokio::io::split(peer);
+    open(&mut tx, &mut rx, 1).await;
+    let mut first = first_rx.await.unwrap();
+
+    // 8 MiB in 64 KiB frames from a peer that ignores its 256 KiB grant: far below the 16 MiB
+    // window. The stream's channel takes the first nine frames; the backlog holds the rest.
+    let body = vec![0u8; 64 << 10];
+    let sender = tokio::spawn(async move {
+        for _ in 0..128 {
+            tx.write_all(&header(DATA, 0, 1, 64 << 10)).await.unwrap();
+            tx.write_all(&body).await.unwrap();
+        }
+        tx
+    });
+    wait_for(&mut rx, 1, RST).await;
+    let mut tx = tokio::time::timeout(Duration::from_secs(20), sender)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Only that stream is lost: the session opens another one.
+    open(&mut tx, &mut rx, 3).await;
+    let mut got = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(20), first.read_to_end(&mut got))
+        .await
+        .unwrap();
+    // An error, never a clean end that looks complete: the first frames the channel already took
+    // exceed the 256 KiB grant, so the reader's own check (go-away) may speak before the reset does.
+    assert!(
+        read.is_err(),
+        "read {} bytes and then a clean end",
+        got.len()
+    );
+    held.abort();
+}
+
+#[tokio::test]
 async fn a_stream_holding_a_full_window_and_a_close_while_unread_still_reads_to_the_end() {
     let (peer, ours) = duplex(1 << 20);
     let mut session = Session::new_server(ours, server_config());
@@ -256,6 +308,8 @@ async fn a_window_of_small_frames_held_for_a_late_reader_moves_in_linear_time() 
     let (mut rx, mut tx) = tokio::io::split(peer);
     open(&mut tx, &mut rx, 1).await;
     let mut stream = stream_rx.await.unwrap();
+    // Classified: it holds the full window (an unclassified stream's peer gets 256 KiB only).
+    stream.open_recv_window();
     let drain = tokio::spawn(async move {
         let mut h = [0u8; 12];
         while rx.read_exact(&mut h).await.is_ok() {}

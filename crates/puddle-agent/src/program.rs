@@ -24,7 +24,6 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use puddle_agent_proto::program::Program;
-use tokio::net::TcpStream;
 
 /// How long a process's name is reused. A build tool opens thousands of connections from a few
 /// processes; the name is read once per process, and one scan of the descriptors (see [`Scans`])
@@ -40,15 +39,14 @@ const CACHE_MAX: usize = 512;
 /// Interpreters whose `exe` says nothing about the script they run.
 const INTERPRETERS: [&str; 7] = ["python", "ruby", "perl", "sh", "bash", "dash", "zsh"];
 
-/// The program of `client`, found on a blocking thread. `None` when it cannot be told.
-pub async fn of_client(client: &TcpStream) -> Option<Program> {
-    of_peer(client.peer_addr().ok()?).await
-}
-
 /// The program of the client whose address (as the agent's listener saw it) is `peer`. Takes the
 /// address, not the stream, so a caller can resolve it while it reads from the stream.
 pub async fn of_peer(peer: SocketAddr) -> Option<Program> {
-    tokio::task::spawn_blocking(move || RESOLVER.resolve(peer))
+    of_peer_in(&RESOLVER, peer).await
+}
+
+async fn of_peer_in(resolver: &'static Resolver, peer: SocketAddr) -> Option<Program> {
+    tokio::task::spawn_blocking(move || resolver.resolve(peer))
         .await
         .ok()
         .flatten()

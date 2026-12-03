@@ -71,8 +71,10 @@ const MAX_ERROR_CHARS: usize = 200;
 /// Limits for one session. The defaults suit a real guest; tests shorten them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostConfig {
-    /// How long a new connection or stream may stay silent before its first byte. A proxied
-    /// client sends its request line at once; the agent writes the control preamble at once.
+    /// How long a new connection or stream may stay silent before its first byte, and also how
+    /// long a stream may take to finish its preamble line or a `resolve` stream its query line.
+    /// A proxied client sends its request line at once; the agent writes the control preamble
+    /// at once.
     pub first_byte_timeout: Duration,
     /// Control messages a session may send in one burst (all its control streams together).
     pub control_burst: u32,

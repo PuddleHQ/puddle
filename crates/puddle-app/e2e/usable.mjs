@@ -271,7 +271,10 @@ async function api(method, path, body) {
 // Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.
 async function saveGlobalSettings(patch) {
   const view = (await api("GET", "/api/settings")).json;
-  const section = (key) => ({ ...view[key], ...patch[key] });
+  // One level deeper than a section: `local_toggles` must go back with all its keys, not just the one changed.
+  const merge = (base, over) =>
+    Object.fromEntries(Object.entries({ ...base, ...over }).map(([k, v]) => [k, v && typeof v === "object" && !Array.isArray(v) && base?.[k] && over?.[k] ? merge(base[k], over[k]) : v]));
+  const section = (key) => merge(view[key], patch[key]);
   return api("PUT", "/api/settings", {
     workspace_defaults: section("workspace_defaults"),
     vscode_server: section("vscode_server"),

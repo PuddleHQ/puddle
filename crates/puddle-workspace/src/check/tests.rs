@@ -145,6 +145,8 @@ fn the_summary_lists_what_would_be_lost() {
     ] {
         assert!(text.contains(want), "{want:?} missing from\n{text}");
     }
+    // Only the list that was cut says how many more there were.
+    assert_eq!(text.matches("more").count(), 1, "{text}");
     let c = dirty.confirm();
     assert_eq!(c.workspace().as_str(), "acme");
 }
@@ -163,4 +165,11 @@ fn terminal_controls_in_guest_text_are_replaced_in_every_record() {
     assert_eq!(f.repos[0].stashes.items, [format!("stash{shown}")]);
     assert_eq!(f.other.items, [format!("other{shown}")]);
     assert_eq!(f.errors, [format!("lib{shown}: msg{shown}")]);
+}
+
+#[test]
+fn a_refused_line_is_cut_to_80_characters() {
+    assert_eq!(truncate("short"), "short");
+    assert_eq!(truncate(&"a".repeat(80)), "a".repeat(80));
+    assert_eq!(truncate(&"a".repeat(81)), "a".repeat(80));
 }

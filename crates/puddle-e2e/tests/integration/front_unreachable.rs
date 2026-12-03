@@ -166,7 +166,11 @@ impl Guests for PortsGuests {
     }
 
     fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
-        puddle_front::editor::port_is_served(&self.0, workspace, port)
+        self.0.view(workspace).is_ok_and(|view| {
+            view.ports
+                .iter()
+                .any(|row| row.guest_port == port && (row.listening || row.forwarded))
+        })
     }
 }
 

@@ -31,14 +31,15 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use super::context::Context;
 use super::exchange::AnswerBody;
 use super::guest::{ALPN_H2, ALPN_HTTP11};
 use super::inject::{Injection, body_too_large};
+use super::leg::short;
 use super::leg::{self, BoxError, Connected, H1Pool, H2Conn, Lease, UpBody};
 use super::pipeline::{self, GuestHeaders, GuestRequest, Prepared, RequestAudit, Wire};
 use super::request::{self, UpstreamVersion, bad, misdirected};
-use super::session::short;
-use super::session::{Context, SharedOutcome};
+use super::session::SharedOutcome;
 use super::stand_in::{AnswerReport, ScrubNotes};
 use super::streams::{
     Activity, Clock, Registry, SWEEP_INTERVAL, Step, StreamGuard, Sweeper, ended,

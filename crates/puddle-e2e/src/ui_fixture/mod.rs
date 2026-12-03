@@ -75,7 +75,7 @@ pub use scenario::{
 };
 
 /// The built-in scenarios (`ui/e2e/fixtures/*.json`), by name.
-const BUILT_IN: [(&str, &str); 21] = [
+const BUILT_IN: [(&str, &str); 22] = [
     (
         "default",
         include_str!("../../../../ui/e2e/fixtures/default.json"),
@@ -155,6 +155,10 @@ const BUILT_IN: [(&str, &str); 21] = [
     (
         "ids-differ",
         include_str!("../../../../ui/e2e/fixtures/ids-differ.json"),
+    ),
+    (
+        "inbox-workspaces",
+        include_str!("../../../../ui/e2e/fixtures/inbox-workspaces.json"),
     ),
     (
         "two-running",
@@ -1416,6 +1420,7 @@ impl State {
             "puddle_endpoint" => ConnectionReason::Blocked(BlockReason::PuddleEndpoint),
             "ssh_unsupported" => ConnectionReason::Blocked(BlockReason::SshUnsupported),
             "udp_unsupported" => ConnectionReason::Blocked(BlockReason::UdpUnsupported),
+            "ipv6_unsupported" => ConnectionReason::Blocked(BlockReason::Ipv6Unsupported),
             "local_address" => ConnectionReason::Blocked(BlockReason::LocalAddress),
             "toggle:company_network" => {
                 ConnectionReason::Blocked(BlockReason::LocalToggle(LocalCategory::CompanyNetwork))

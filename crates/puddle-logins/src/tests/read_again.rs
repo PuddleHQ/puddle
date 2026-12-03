@@ -143,7 +143,8 @@ async fn a_service_with_nothing_kept_is_not_noted_when_it_is_read_again() {
 async fn a_damaged_entry_found_when_read_again_is_reported_as_unreadable() {
     let (next, _) = start_with_the_store_down_after_a_login().await;
     next.store.heal();
-    let id = crate::vault::slot_id("alpha", "claude", Role::Refresh).unwrap();
+    let id = crate::vault::slot_id(&WorkspaceId::new("alpha").unwrap(), "claude", Role::Refresh)
+        .unwrap();
     next.store
         .set(&id, &puddle_secrets::Secret::new("not json".into()))
         .unwrap();

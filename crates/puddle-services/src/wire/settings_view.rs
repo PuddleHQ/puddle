@@ -20,12 +20,12 @@ use super::AppIconChoice;
 #[serde(deny_unknown_fields)]
 pub struct SettingsLayer {
     /// Guest memory in MiB (256 to 1 048 576); applies at the next start.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true, minimum = 256, maximum = 1_048_576)]
     pub memory: Option<u32>,
     /// Guest vCPUs (at least 1, at most the global maximum, which is the host's logical CPUs
     /// unless set); applies at the next start.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true, minimum = 1, maximum = 255)]
     pub cpus: Option<u8>,
     /// Which local destination categories may be approved (all off by default).
@@ -36,11 +36,11 @@ pub struct SettingsLayer {
     #[schema(required = true)]
     pub wildcards_reach_local: Option<bool>,
     /// Seconds a browser VS Code session survives a disconnect (30 to 86 400).
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true, minimum = 30, maximum = 86_400)]
     pub reconnection_grace: Option<u32>,
     /// Whether the browser window's zoom hotkeys work.
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub zoom_hotkeys: Option<bool>,
     /// What a programmatic clipboard read does.
@@ -65,9 +65,8 @@ pub struct SettingsLayer {
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub warn_foreign_credentials: Option<bool>,
-    /// The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,
-    /// it means nothing is set at this level.
-    #[serde(default)]
+    /// The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
+    /// all-`null` means nothing is set at this level.
     #[schema(required = true)]
     pub editor: EditorSettings,
 }
@@ -1140,16 +1139,12 @@ pub struct GlobalSettingsRequest {
     /// Defaults for every workspace. Required, so an empty body never clears them.
     pub workspace_defaults: SettingsLayer,
     /// VS Code server options.
-    #[serde(default)]
     pub vscode_server: VsCodeServer,
     /// Preferences for Puddle's window.
-    #[serde(default)]
     pub ui: UiPrefs,
     /// The tool switches.
-    #[serde(default)]
     pub tools: GlobalTools,
     /// The limits; omitted or `null` falls back to the computer's cores.
-    #[serde(default)]
     pub limits: Limits,
     /// The `revision` of the settings this save was made from. Required: when it no longer
     /// matches, nothing is written and the answer is 409 `settings_changed`.

@@ -404,3 +404,295 @@ async fn an_h2_connection_is_not_reused_after_the_company_proxy_leaves_the_route
         "the second went out on a new direct connection"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// A route that is lost while a WebSocket is piped or HTTP/2 streams are in flight
+
+mod route_lost {
+    use super::{
+        FakeServer, Flaw, Network, Pki, Reply, RigBuilder, Upstream, connects, terminate_support,
+    };
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use bytes::Bytes;
+    use http_body_util::BodyExt as _;
+    use puddle_upstream::{Behaviour, FakeProxy, Hop};
+    use terminate_support::h2_rig::{
+        BoxError, H2Server, Handler, WsServer, accept_for, open_body, reply,
+    };
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::sync::Notify;
+
+    const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
+    const LIMIT: Duration = Duration::from_secs(5);
+
+    #[expect(clippy::unwrap_used, reason = "a test helper fails by panicking")]
+    fn extended_connect(path: &str) -> http::Request<terminate_support::h2_rig::ReqBody> {
+        http::Request::builder()
+            .method("CONNECT")
+            .uri(format!("https://bound.test{path}"))
+            .extension(hyper::ext::Protocol::from_static("websocket"))
+            .body(open_body())
+            .unwrap()
+    }
+
+    /// An answer whose body gives one chunk and then never ends.
+    fn unfinished_answer() -> terminate_support::h2_rig::Reply {
+        let chunks = futures_util::stream::iter([Ok::<_, BoxError>(http_body::Frame::data(
+            Bytes::from_static(b"first"),
+        ))])
+        .chain(futures_util::stream::pending());
+        let mut answer =
+            http::Response::new(http_body_util::StreamBody::new(chunks).boxed_unsync());
+        *answer.status_mut() = http::StatusCode::OK;
+        answer
+    }
+
+    use futures_util::StreamExt as _;
+
+    #[tokio::test]
+    async fn a_websocket_over_http11_ends_when_the_route_loses_its_hop() {
+        let pki = Pki::new();
+        let server = WsServer::start(&pki, "bound.test").await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up): (Network, Upstream) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let mut client = guest.tls("bound.test:443", None).await.unwrap();
+        client
+            .send(
+                format!(
+                    "GET /chat HTTP/1.1\r\nHost: bound.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await;
+        let mut head = String::new();
+        loop {
+            let mut line = String::new();
+            tokio::io::AsyncBufReadExt::read_line(&mut client.stream, &mut line)
+                .await
+                .unwrap();
+            if line == "\r\n" {
+                break;
+            }
+            head.push_str(&line);
+        }
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        assert!(
+            head.to_ascii_lowercase()
+                .contains(&accept_for(KEY).to_ascii_lowercase()),
+            "{head}"
+        );
+        client.stream.write_all(b"\x81\x82mask!hi").await.unwrap();
+        let mut echo = [0_u8; 9];
+        client.stream.read_exact(&mut echo).await.unwrap();
+
+        network.flip(vec![Hop::Direct]);
+        let mut rest = [0_u8; 16];
+        let read = tokio::time::timeout(LIMIT, client.stream.read(&mut rest))
+            .await
+            .expect("the WebSocket is still piped over the old route");
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn a_websocket_over_http2_ends_when_the_route_loses_its_hop() {
+        let pki = Pki::new();
+        let handler: Handler = Arc::new(|mut request, _| {
+            Box::pin(async move {
+                let upgrade = hyper::upgrade::on(&mut request);
+                tokio::spawn(async move {
+                    let Ok(upgraded) = upgrade.await else { return };
+                    let mut io = hyper_util::rt::TokioIo::new(upgraded);
+                    let mut buf = [0_u8; 64];
+                    while let Ok(n) = io.read(&mut buf).await {
+                        if n == 0 || io.write_all(&buf[..n]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+                reply(200, "")
+            })
+        });
+        let server = H2Server::streaming_with_connect(&pki, "bound.test", handler).await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+        let mut response = client
+            .sender
+            .send_request(extended_connect("/chat"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(&mut response).await.unwrap());
+        io.write_all(b"before").await.unwrap();
+        let mut echo = [0_u8; 6];
+        io.read_exact(&mut echo).await.unwrap();
+
+        network.flip(vec![Hop::Direct]);
+        let mut rest = [0_u8; 16];
+        let read = tokio::time::timeout(LIMIT, io.read(&mut rest))
+            .await
+            .expect("the WebSocket is still piped over the old route");
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn an_h2_stream_waiting_for_its_answer_is_ended_when_the_route_loses_its_hop() {
+        let pki = Pki::new();
+        let reached = Arc::new(Notify::new());
+        let seen = Arc::clone(&reached);
+        let handler: Handler = Arc::new(move |_, _| {
+            seen.notify_one();
+            Box::pin(std::future::pending())
+        });
+        let server = H2Server::streaming(&pki, "bound.test", handler).await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let client = guest.h2("bound.test:443", &[b"h2"]).await;
+        let mut sender = client.sender.clone();
+        let request = http::Request::builder()
+            .uri("https://bound.test/slow")
+            .body(terminate_support::h2_rig::full(Bytes::new()))
+            .unwrap();
+        let waiting = tokio::spawn(async move {
+            sender
+                .send_request(request)
+                .await
+                .map(|response| response.status().as_u16())
+        });
+        tokio::time::timeout(LIMIT, reached.notified())
+            .await
+            .expect("the request reached the server");
+
+        network.flip(vec![Hop::Direct]);
+        let ended = tokio::time::timeout(LIMIT, waiting)
+            .await
+            .expect("the stream is still waiting on the old route")
+            .unwrap();
+        assert!(
+            matches!(ended, Err(_) | Ok(502)),
+            "the stream was not ended: {ended:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_h2_answer_being_streamed_is_reset_when_the_route_loses_its_hop() {
+        let pki = Pki::new();
+        let handler: Handler = Arc::new(|_, _| Box::pin(async { unfinished_answer() }));
+        let server = H2Server::streaming(&pki, "bound.test", handler).await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+        let request = http::Request::builder()
+            .uri("https://bound.test/stream")
+            .body(terminate_support::h2_rig::full(Bytes::new()))
+            .unwrap();
+        let response = client.sender.send_request(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let mut body = response.into_body();
+        let first = body.frame().await.unwrap().unwrap();
+        assert_eq!(first.into_data().unwrap(), "first");
+
+        network.flip(vec![Hop::Direct]);
+        let next = tokio::time::timeout(LIMIT, body.frame())
+            .await
+            .expect("the answer is still streaming from the old route");
+        assert!(
+            matches!(next, Some(Err(_))),
+            "the stream was not reset: {next:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_h2_guest_request_in_flight_to_an_http11_server_is_reset_when_the_route_loses_its_hop()
+     {
+        let pki = Pki::new();
+        let reached = Arc::new(Notify::new());
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let (seen, held) = (Arc::clone(&reached), Arc::clone(&gate));
+        let server = FakeServer::tls(
+            pki.server_config("bound.test", Flaw::None),
+            Arc::new(move |request| {
+                if request.target == "/slow" {
+                    seen.notify_one();
+                    Reply::ok("old route").held_by(&held)
+                } else {
+                    Reply::ok("new route")
+                }
+            }),
+        )
+        .await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+        let mut sender = client.sender.clone();
+        let request = http::Request::builder()
+            .uri("https://bound.test/slow")
+            .body(terminate_support::h2_rig::full(Bytes::new()))
+            .unwrap();
+        let waiting = tokio::spawn(async move {
+            match sender.send_request(request).await {
+                Ok(response) => Ok(response.status().as_u16()),
+                Err(err) => Err(err.to_string()),
+            }
+        });
+        tokio::time::timeout(LIMIT, reached.notified())
+            .await
+            .expect("the request reached the server");
+
+        network.flip(vec![Hop::Direct]);
+        let ended = tokio::time::timeout(LIMIT, waiting)
+            .await
+            .expect("the stream is still waiting on the old route")
+            .unwrap();
+        gate.add_permits(1);
+        assert!(
+            matches!(ended, Err(_) | Ok(502)),
+            "the stream was not ended: {ended:?}"
+        );
+        let next = client.get("bound.test", "/next").await;
+        assert_eq!((next.status, next.text()), (200, "new route".to_owned()));
+        assert_eq!(
+            connects(&proxy),
+            1,
+            "the next request used the company proxy"
+        );
+        assert_eq!(
+            server.accepted(),
+            2,
+            "the next went out on a new connection"
+        );
+    }
+}

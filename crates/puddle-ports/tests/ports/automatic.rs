@@ -80,6 +80,21 @@ async fn a_forward_the_user_stopped_is_not_opened_again_while_the_port_keeps_lis
     assert!(!accepts(local(port)));
 }
 
+#[tokio::test]
+async fn a_port_that_began_to_listen_during_boot_is_forwarded_when_the_boot_settles() {
+    let rig = rig_with("boot-listener", opens_on_its_own).await;
+    let before = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before]);
+    rig.row(before, |r| r.listening).await;
+    let port = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before, port]);
+    rig.row(port, |r| r.listening).await;
+    rig.started().await;
+    rig.row(port, |r| r.forwarded).await;
+    assert!(accepts(local(port)));
+    assert!(!accepts(local(before)));
+}
+
 fn opens_on_its_own(ports: Ports) -> Ports {
     ports.with_auto_forward(Arc::new(AutoForward::Open))
 }

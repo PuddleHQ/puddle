@@ -19,7 +19,7 @@ use puddle_front::{
 };
 use puddle_netpolicy::PuddleEndpoints;
 use puddle_types::WorkspaceId;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 struct Gate {
@@ -69,6 +69,16 @@ async fn main() {
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             tokio::spawn(async move {
+                // Read the whole request head first: closing a socket with unread bytes makes
+                // Windows reset the connection and drop the answer the client has not read yet.
+                let mut seen = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => seen.extend_from_slice(chunk.get(..n).unwrap_or_default()),
+                    }
+                }
                 let body = "<!doctype html><title>editor</title><h1>The editor is up</h1>";
                 let head = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

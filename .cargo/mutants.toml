@@ -42,6 +42,19 @@ exclude_globs = [
 
 # Equivalent mutants, each with its reason:
 exclude_re = [
+    # `resolve_line` is the oracle of the `resolve_line` fuzz target: it panics when an invariant of
+    # the line parsers breaks and does nothing otherwise, so replacing its body with `()` changes no
+    # result a test can see while the parsers hold their invariants. Its callers and the invariants it
+    # checks are tested through `resolve_line_grammar` and the corpus.
+    'fuzzing\.rs:\d+:\d+: replace resolve_line with \(\)',
+    # `!bytes.is_empty()` in `resolve_line_grammar` narrows an extra check (the stream reader takes a
+    # well-formed query line); without the `!` the check never runs (an empty line has no newline), and
+    # a check that is skipped cannot fail for parsers that hold the invariant.
+    'delete ! in resolve_line_grammar',
+    # `StreamHandle::poll_flush` of the vendored yamux is `Ready(Ok(()))`, so `GuestStream` and
+    # `AgentStream`, which wrap it, give the same result when they answer a flush themselves. The
+    # flush of `Prefixed`, which wraps any stream, is tested with a recording writer.
+    'host\.rs:\d+:\d+: replace <impl AsyncWrite for (GuestStream|AgentStream)>::poll_flush -> Poll<io::Result<\(\)>> with Poll::from\(Ok\(\(\)\)\)',
     # The filtered SSH agent's `log` only writes log lines (one per answered request); the answer the
     # guest gets is written by `serve` whatever `log` does.
     'ssh_agent\.rs:\d+:\d+: replace log with \(\)',
@@ -239,7 +252,7 @@ exclude_re = [
     'stored_ids\.rs:\d+:\d+: replace && with \|\| in user_of',
     # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
     # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
-    'replace <impl LearnedService for NoLearned>::list -> Vec<LearnedHost> with vec!\[\]',
+    'replace <impl LearnedService for NoLearned>::list -> Result<Vec<LearnedHost>, StoreError> with Ok\(vec!\[\]\)',
     'replace <impl ProxySignInService for NoProxySignIns>::list -> Vec<StoredSignIn> with vec!\[\]',
     'replace <impl WorkspaceService for NoWorkspaces>::names -> Vec<\(WorkspaceId, String\)> with vec!\[\]',
     # `free_directory` cuts the stem to `MAX_LEN - suffix.len()` so that stem and `-N` still fit. With `+` a

@@ -24,6 +24,7 @@ use crate::terminate_support;
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use terminate_support::{Client, Flaw, Pki, RigBuilder, host, read_response};
@@ -301,6 +302,107 @@ async fn a_download_larger_than_the_stream_window_arrives() {
         .await;
         assert!(took.is_ok(), "40 MiB up and down stalled");
     }
+}
+
+/// A server that answers `GET /<n>` with `n` bytes of `x` and counts in `written` the answer bytes
+/// it has handed to the proxy.
+async fn sized_server(pki: &Pki, name: &str, written: Arc<AtomicUsize>) -> std::net::SocketAddr {
+    let acceptor = TlsAcceptor::from(pki.server_config(name, Flaw::None));
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let written = written.clone();
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut reader = BufReader::new(tls);
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let size: usize = line
+                        .split(' ')
+                        .nth(1)
+                        .and_then(|path| path.trim_start_matches('/').parse().ok())
+                        .unwrap();
+                    loop {
+                        let mut h = String::new();
+                        reader.read_line(&mut h).await.unwrap();
+                        if h == "\r\n" {
+                            break;
+                        }
+                    }
+                    let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
+                    reader.get_mut().write_all(head.as_bytes()).await.unwrap();
+                    let chunk = vec![b'x'; 256 * 1024];
+                    let mut left = size;
+                    while left > 0 {
+                        let n = left.min(chunk.len());
+                        if reader
+                            .get_mut()
+                            .write_all(chunk.split_at(n).0)
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                        left -= n;
+                        written.fetch_add(n, Ordering::SeqCst);
+                    }
+                    reader.get_mut().flush().await.unwrap();
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// The guest sends a second request while the first answer's download is stalled on a full yamux
+/// window: the proxy must keep the second request's bytes (not read and drop them while it waits
+/// on the window), and the first download must finish once the guest reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pipelined_request_sent_during_a_stalled_download_is_kept() {
+    const FIRST: usize = 48 * MIB;
+    let pki = Pki::new();
+    let written = Arc::new(AtomicUsize::new(0));
+    let bound = sized_server(&pki, "bound.test", written.clone()).await;
+    let rig = RigBuilder::new(&pki).name("bound.test", bound).build();
+    let mut guest = rig.guest();
+    let mut client = guest.tls("bound.test:443", None).await.unwrap();
+    client
+        .send(format!("GET /{FIRST} HTTP/1.1\r\nHost: bound.test\r\n\r\n").as_bytes())
+        .await;
+    // The guest reads nothing, so once the server's count stops short of the whole answer the
+    // proxy's writer is stalled on a full yamux window.
+    let mut last = usize::MAX;
+    // flake-ok: the guest reads nothing meanwhile, so a count that holds still can only be a stall; a wrong guess only weakens the test.
+    while last != written.load(Ordering::SeqCst) || last == 0 {
+        last = written.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert!(
+        last < FIRST,
+        "the whole answer fit in the buffers: no stall"
+    );
+    client
+        .send(b"GET /5 HTTP/1.1\r\nHost: bound.test\r\n\r\n")
+        .await;
+    let both = tokio::time::timeout(Duration::from_secs(20), async {
+        let first = client.response("GET").await;
+        let second = client.response("GET").await;
+        (first, second)
+    })
+    .await;
+    let (first, second) = both.expect("the first download or the pipelined second answer stalled");
+    assert_eq!(first.status, 200);
+    assert_eq!(first.body.len(), FIRST);
+    assert!(first.body.iter().all(|b| *b == b'x'));
+    assert_eq!(second.status, 200);
+    assert_eq!(second.body, b"xxxxx");
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -21,9 +21,10 @@ const SUBSYS: u16 = 10;
 /// `NFNL_MSG_BATCH_BEGIN` and `_END`.
 const BATCH_BEGIN: u16 = 0x10;
 const BATCH_END: u16 = 0x11;
-/// `NFPROTO_INET`, `NFPROTO_IPV4`.
+/// `NFPROTO_INET`, `NFPROTO_IPV4`, `NFPROTO_IPV6`.
 const INET: u8 = 1;
 const IPV4: u32 = 2;
+const IPV6: u8 = 10;
 
 const NEWTABLE: u16 = 0;
 const GETTABLE: u16 = 1;
@@ -45,6 +46,8 @@ const NF_ACCEPT: u32 = 1;
 const NFT_RETURN: u32 = 0xFFFF_FFFB;
 /// `IPS_DST_NAT`.
 const IPS_DST_NAT: u32 = 1 << 5;
+/// `NF_CT_STATE_BIT(IP_CT_ESTABLISHED) | NF_CT_STATE_BIT(IP_CT_RELATED)`.
+const CT_STATE_ESTABLISHED_RELATED: u32 = (1 << 1) | (1 << 2);
 /// Length of an interface name field.
 const IFNAMSIZ: usize = 16;
 
@@ -128,6 +131,10 @@ fn encode_match(w: &mut Writer, m: &Match) {
             meta(w, 15);
             cmp(w, EQ, &[2]);
         }
+        Match::Ipv6 => {
+            meta(w, 15);
+            cmp(w, EQ, &[IPV6]);
+        }
         Match::L4(l4) => {
             meta(w, 16);
             cmp(w, EQ, &[l4.number()]);
@@ -165,6 +172,14 @@ fn encode_match(w: &mut Writer, m: &Match) {
                 w.be32(2, 2);
             });
             bitwise(w, &IPS_DST_NAT.to_ne_bytes());
+            cmp(w, NEQ, &[0; 4]);
+        }
+        Match::CtEstablished => {
+            expr(w, "ct", |w| {
+                w.be32(1, REG1);
+                w.be32(2, 0);
+            });
+            bitwise(w, &CT_STATE_ESTABLISHED_RELATED.to_ne_bytes());
             cmp(w, NEQ, &[0; 4]);
         }
     }
@@ -284,10 +299,30 @@ fn encode(plan: &Plan) -> (Vec<u8>, usize) {
 /// Rule handles are left out: they differ between installs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fingerprint {
-    /// `(name, hook and priority and type)` per chain, sorted by name.
+    /// `NFTA_TABLE_FLAGS` (`NFT_TABLE_F_DORMANT` switches every chain of the table off); 0 when the
+    /// kernel reports none.
+    table_flags: u32,
+    /// `(name, hook and priority and policy and type)` per chain, sorted by name.
     chains: Vec<(String, Vec<u8>)>,
     /// `(chain, expressions)` per rule, in the kernel's order.
     rules: Vec<(String, Vec<u8>)>,
+}
+
+impl Fingerprint {
+    /// Whether the kernel's table has the chains and the number of rules per chain the plan
+    /// installed. A table that differs was changed between the batch and the read-back, so it
+    /// must not become the baseline the next pass compares with.
+    fn agrees_with(&self, plan: &Plan) -> bool {
+        let mut chains: Vec<&str> = self.chains.iter().map(|(name, _)| name.as_str()).collect();
+        let mut planned: Vec<&str> = plan.chains.iter().map(|c| c.name).collect();
+        chains.sort_unstable();
+        planned.sort_unstable();
+        self.table_flags == 0
+            && chains == planned
+            && plan.chains.iter().all(|c| {
+                self.rules.iter().filter(|(name, _)| name == c.name).count() == c.rules.len()
+            })
+    }
 }
 
 fn string(payload: &[u8]) -> String {
@@ -328,12 +363,15 @@ fn ours(body: &[u8], table_attr: u16) -> Option<Vec<(u16, &[u8])>> {
 pub fn install(plan: &Plan) -> io::Result<Option<Fingerprint>> {
     let (batch, acks) = encode(plan);
     Socket::netfilter()?.transact(&batch, acks)?;
-    read()
+    // The baseline is what was installed. A table that does not match the plan was edited after
+    // the batch: no baseline, so the next pass sees it as changed and installs the plan again.
+    Ok(read()?.filter(|now| now.agrees_with(plan)))
 }
 
-/// The three requests `read` makes, so a test can change the kernel's state between them.
+/// The four requests `read` makes, so a test can change the kernel's state between them.
 trait Kernel {
     fn table_exists(&self) -> io::Result<bool>;
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>>;
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>>;
     fn dump_rules(&self) -> io::Result<Vec<Vec<u8>>>;
 }
@@ -346,6 +384,10 @@ impl Kernel for Socket {
         get.string(1, TABLE);
         get.end(at);
         found(self.transact(&get.finish(), 1))
+    }
+
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>> {
+        self.dump(&dump_request(GETTABLE, 4), kind(NEWTABLE))
     }
 
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>> {
@@ -381,6 +423,16 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
     if !kernel.table_exists()? {
         return Ok(None);
     }
+    let mut table_flags = 0;
+    for body in kernel.dump_tables()? {
+        let Some(all) = ours(&body, 1) else { continue };
+        if let Some((_, flags)) = all.iter().find(|(ty, _)| *ty == 2) {
+            table_flags = flags
+                .get(..4)
+                .and_then(|b| <[u8; 4]>::try_from(b).ok())
+                .map_or(0, u32::from_be_bytes);
+        }
+    }
     let mut chains = Vec::new();
     for body in kernel.dump_chains()? {
         let Some(all) = ours(&body, 1) else { continue };
@@ -389,7 +441,7 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
         for (ty, payload) in all {
             match ty {
                 3 => name = string(payload),
-                4 | 7 => {
+                4 | 5 | 7 => {
                     identity.extend_from_slice(&ty.to_ne_bytes());
                     identity.extend_from_slice(payload);
                 }
@@ -413,7 +465,11 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
     if !kernel.table_exists()? {
         return Ok(None);
     }
-    Ok(Some(Fingerprint { chains, rules }))
+    Ok(Some(Fingerprint {
+        table_flags,
+        chains,
+        rules,
+    }))
 }
 
 /// Decodes one logged packet's destination (netfilter log message body): address, protocol and

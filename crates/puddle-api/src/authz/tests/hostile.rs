@@ -380,6 +380,11 @@ async fn hostile_a_checkout_on_the_server_is_the_owners_alone_and_the_refusal_na
 /// laid over it, so the save reaches the authorisation check instead of failing on a missing key.
 fn security_overrides(change: &Value) -> Value {
     let mut all = json!({
+        "memory": null,
+        "cpus": null,
+        "reconnection_grace": null,
+        "zoom_hotkeys": null,
+        "editor": {},
         "wildcards_reach_local": null,
         "clipboard_read": null,
         "direct_ssh": null,

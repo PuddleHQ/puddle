@@ -215,9 +215,11 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
            s=$(now)
            if timeout 10 bash -c 'echo > /dev/tcp/2606:4700:4700::1111/443' 2>/dev/null; then r=connected; else r=failed; fi
            echo "v6 $r ms=$(($(now) - s))"
+           wan=$(ip -4 route show default | awk '{print $5; exit}')
+           ip -6 route add default dev "$wan" 2>&1 || sudo -n ip -6 route add default dev "$wan" 2>&1
            curl --noproxy '*' -sS -k -o /dev/null --connect-timeout 5 --max-time 8 'https://[2606:4700:4700::1111]/' 2>&1
            echo "curl6=$?"
-           echo "diag6: $(cat /proc/net/if_inet6 | tr '\n' ';') routes: $(ip -6 route 2>&1 | tr '\n' ';') nft: $(nft list ruleset 2>&1 | grep -c ipv6)""#
+           echo "routes6: $(ip -6 route 2>&1 | tr '\n' ';')""#
             .into(),
     )
     .await;
@@ -229,9 +231,10 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
     let v6 = fast.lines().find(|l| l.starts_with("v6 ")).unwrap();
     assert!(v6.contains(" failed "), "{fast}");
     assert!(field(v6, "ms=").parse::<u64>().unwrap() < 1000, "{fast}");
-    // The refused IPv6 connection leaves a blocked audit record, never an inbox row (CP-40).
+    // The guest has no IPv6 route of its own (above: it fails before anything leaves), so the
+    // script gave it one over the outbound interface; the refused connection then leaves a
+    // blocked audit record, never an inbox row (CP-40).
     assert_ne!(field(&fast, "curl6="), "0", "{fast}");
-    eprintln!("{fast}");
     eventually(
         "an ipv6_unsupported audit record",
         Duration::from_secs(20),

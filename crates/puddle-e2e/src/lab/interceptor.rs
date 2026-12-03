@@ -75,6 +75,17 @@ fn split_dns(names: &[(&str, Option<u16>)]) -> String {
     include_str!("split_dns_addon.py").replace("{__NAMES__}", &format!("{{{set}}}"))
 }
 
+/// The NTLM addon: it answers `502` for a `.invalid` name it does not know, and passes the
+/// `names` the split-DNS addon resolves on to their server.
+fn ntlm_addon(names: &[(&str, Option<u16>)]) -> String {
+    let set = names
+        .iter()
+        .map(|(n, _)| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    include_str!("ntlm_proxy_addon.py").replace("{__NAMES__}", &format!("{{{set}}}"))
+}
+
 /// Names without a port of their own.
 fn plain(names: &[&str]) -> Vec<(String, Option<u16>)> {
     names.iter().map(|n| ((*n).to_owned(), None)).collect()
@@ -172,7 +183,7 @@ impl Mitm {
             .args(["--listen-host", &LOCAL.to_string(), "--listen-port", "0"])
             .arg("--set")
             .arg(format!("confdir={}", confdir.display()))
-            .args(["--set", "flow_detail=3", "--set", "termlog_verbosity=debug"])
+            .args(["--set", "flow_detail=1", "--set", "termlog_verbosity=info"])
             // The origins in tests have certificates of their own roots; the interceptor's
             // upstream leg does not check them (a client's own check is what a test measures).
             .args(["--set", "ssl_insecure=true"]);
@@ -272,10 +283,8 @@ impl Interceptor {
     #[must_use]
     pub fn start_signing_in_on_ports(names: &[(String, Option<u16>)]) -> Option<Self> {
         let root = Root::generate(&Prefix::new("root"));
-        let addons = [
-            include_str!("ntlm_proxy_addon.py").to_owned(),
-            split_dns(&borrowed(names)),
-        ];
+        let names = borrowed(names);
+        let addons = [ntlm_addon(&names), split_dns(&names)];
         let mitm = Mitm::spawn("interceptor", Some(&root), &[], &addons)?;
         Some(Self { mitm, root })
     }
@@ -371,14 +380,12 @@ impl NtlmProxy {
     /// When mitmproxy is required but missing, or does not start.
     #[must_use]
     pub fn start_on_ports(names: &[(String, Option<u16>)]) -> Option<Self> {
+        let names = borrowed(names);
         Mitm::spawn(
             "ntlm",
             None,
             &["--ignore-hosts".into(), ".*".into()],
-            &[
-                include_str!("ntlm_proxy_addon.py").into(),
-                split_dns(&borrowed(names)),
-            ],
+            &[ntlm_addon(&names), split_dns(&names)],
         )
         .map(|mitm| Self { mitm })
     }

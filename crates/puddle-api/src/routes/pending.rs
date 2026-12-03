@@ -50,6 +50,12 @@ fn company_signal(host: &Host, signals: &dyn CompanySignals) -> Option<&'static 
     }
 }
 
+/// Whether some open row is to a local destination: the only case that reads settings.
+fn any_open_local(rows: &[PendingRow], signals: &dyn CompanySignals) -> bool {
+    rows.iter()
+        .any(|r| r.state == PendingState::Requested && local_category(&r.host, signals).is_some())
+}
+
 /// Maps rows to wire requests, naming for each open one the local-destination toggle that blocks
 /// its approval. Settings are read only if some open row is to a local destination; a workspace
 /// whose settings can't be read counts as unblocked (the decision itself never depends on this).
@@ -58,10 +64,7 @@ pub(super) async fn present(
     rows: Vec<PendingRow>,
 ) -> Result<Vec<PendingRequest>, ApiError> {
     let signals = state.company_signals.as_ref();
-    let wanted = rows
-        .iter()
-        .any(|r| r.state == PendingState::Requested && local_category(&r.host, signals).is_some());
-    let blocked: HashMap<PendingId, LocalCategory> = if wanted {
+    let blocked: HashMap<PendingId, LocalCategory> = if any_open_local(&rows, signals) {
         let _lock = state.settings.lock().await;
         let settings = state.settings.clone();
         let candidates: Vec<(PendingId, WorkspaceId, LocalCategory)> = rows
@@ -234,6 +237,18 @@ pub(crate) async fn deny(
     decide(state, principal, id, body, Effect::Deny).await
 }
 
+/// What a decision needs beyond the route's own check. The request is the principal's (checked on
+/// the route). A rule beyond its workspace is a global rule or a set entry of the workspace's user,
+/// which the store makes it; changing those is an action of its own.
+fn beyond_the_workspace(scope: ScopeChoice) -> Option<(Action, ResourceRef)> {
+    match scope {
+        ScopeChoice::Workspace => None,
+        ScopeChoice::Global | ScopeChoice::Set(_) => {
+            Some((Action::ChangeGlobalRules, ResourceRef::Own))
+        }
+    }
+}
+
 async fn decide(
     State(state): State<AppState>,
     principal: Principal,
@@ -242,17 +257,8 @@ async fn decide(
     effect: Effect,
 ) -> Result<Json<DecisionOutcome>, ApiError> {
     let resolution = body.into_resolution(effect)?;
-    // The request is the principal's (checked on the route). A rule beyond its workspace is a
-    // global rule or a set entry of the workspace's user, which the store makes it; changing those
-    // is an action of its own.
-    if resolution.scope != ScopeChoice::Workspace {
-        authz::check(
-            &state,
-            principal,
-            Action::ChangeGlobalRules,
-            ResourceRef::Own,
-        )
-        .await?;
+    if let Some((action, resource)) = beyond_the_workspace(resolution.scope) {
+        authz::check(&state, principal, action, resource).await?;
     }
     let decided = blocking(move || {
         Ok(state.store.as_user(principal.user).resolve_pending(
@@ -263,4 +269,62 @@ async fn decide(
     })
     .await?;
     Ok(Json(DecisionOutcome::from_store(decided)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use puddle_netpolicy::NoSignals;
+    use puddle_types::UserSetId;
+
+    use super::*;
+
+    fn row(host: &str, state: PendingState) -> PendingRow {
+        PendingRow {
+            id: PendingId::from_stored(1),
+            workspace: WorkspaceId::new("box").unwrap(),
+            host: Host::parse_normalised(host).unwrap(),
+            port: 443,
+            first_seen: 1,
+            last_seen: 1,
+            attempts: 1,
+            state,
+            decided_at: None,
+            decided_by: None,
+            rule_id: None,
+            rule_set: None,
+            program: None,
+            exact_only: false,
+        }
+    }
+
+    #[test]
+    fn settings_are_read_only_for_an_open_request_to_a_local_destination() {
+        let open_local = row("192.168.1.5", PendingState::Requested);
+        let open_public = row("example.com", PendingState::Requested);
+        let closed_local = row("192.168.1.5", PendingState::Allowed);
+        assert!(any_open_local(
+            &[open_public.clone(), open_local.clone()],
+            &NoSignals
+        ));
+        assert!(!any_open_local(&[open_public.clone()], &NoSignals));
+        assert!(!any_open_local(&[closed_local.clone()], &NoSignals));
+        assert!(!any_open_local(&[open_public, closed_local], &NoSignals));
+        assert!(!any_open_local(&[], &NoSignals));
+        assert!(any_open_local(&[open_local], &NoSignals));
+    }
+
+    #[test]
+    fn a_rule_beyond_the_requests_workspace_needs_the_global_rules_action() {
+        assert_eq!(beyond_the_workspace(ScopeChoice::Workspace), None);
+        for scope in [
+            ScopeChoice::Global,
+            ScopeChoice::Set(UserSetId::from_stored(3)),
+        ] {
+            assert_eq!(
+                beyond_the_workspace(scope),
+                Some((Action::ChangeGlobalRules, ResourceRef::Own)),
+                "{scope:?}"
+            );
+        }
+    }
 }

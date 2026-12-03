@@ -335,3 +335,33 @@ async fn an_empty_body_never_widens_a_restricted_key_list() {
     );
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_host_may_name_sixty_four_different_keys_and_no_more() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let keys = |count: usize| -> Vec<String> {
+        (0..count)
+            .map(|n| format!("SHA256:{n:0>43}"))
+            .collect::<Vec<_>>()
+    };
+    let at_limit = api
+        .send(
+            "PUT",
+            "/api/workspaces/shop/ssh-agent/h.example",
+            Some(&json!({"keys": keys(64)})),
+        )
+        .await;
+    assert_eq!(at_limit.status, 200, "{}", at_limit.body);
+    assert_eq!(at_limit.json()["keys"].as_array().unwrap().len(), 64);
+    let over = api
+        .send(
+            "PUT",
+            "/api/workspaces/shop/ssh-agent/h.example",
+            Some(&json!({"keys": keys(65)})),
+        )
+        .await;
+    assert_eq!(over.status, 422, "{}", over.body);
+    assert!(over.body.contains("at most 64 keys (65 given)"), "{}", over.body);
+    api.running.shutdown().await;
+}

@@ -4,6 +4,11 @@ use super::*;
 const _: () = assert!(MAX_UPLOAD_BYTES > 4 * 1024 * 1024 * 1024);
 const _: () = assert!(MAX_UPLOAD_BYTES < 5 * 1024 * 1024 * 1024);
 
+#[test]
+fn an_upload_may_exceed_the_unpacked_limit_by_exactly_the_gzip_overhead_of_64_kib() {
+    assert_eq!(MAX_UPLOAD_BYTES, 4_294_967_296 + 65_536);
+}
+
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;

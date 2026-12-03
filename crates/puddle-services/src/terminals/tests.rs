@@ -194,3 +194,31 @@ fn one_user_cannot_take_more_than_their_share_of_the_terminals() {
     let other = OwnedWorkspace::for_test(puddle_store::UserId::from_stored(3), &id("h"));
     assert!(registry.create(&other, size(), "t".into()).is_ok());
 }
+
+#[tokio::test]
+async fn a_stalled_shell_answers_once_then_neither_reads_its_input_nor_ends() {
+    use tokio::sync::mpsc::error::{TryRecvError, TrySendError};
+
+    let (to_page, mut output) = mpsc::channel(4);
+    let (input, from_page) = mpsc::channel(2);
+    tokio::spawn(stall(to_page, from_page, b"last words".to_vec()));
+
+    assert_eq!(
+        output.recv().await,
+        Some(TerminalOutput::Bytes(b"last words".to_vec()))
+    );
+    tokio::task::yield_now().await;
+    assert_eq!(
+        output.try_recv().unwrap_err(),
+        TryRecvError::Empty,
+        "the channel stays open"
+    );
+    // Nothing drains the input: two fit, the third finds it full (not closed).
+    for _ in 0..2 {
+        input.try_send(TerminalInput::Ack(1)).unwrap();
+    }
+    assert!(matches!(
+        input.try_send(TerminalInput::Ack(1)),
+        Err(TrySendError::Full(_))
+    ));
+}

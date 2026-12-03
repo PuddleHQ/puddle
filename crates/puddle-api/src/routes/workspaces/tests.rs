@@ -117,3 +117,19 @@ fn a_create_claims_the_workspace_for_its_user() {
         .unwrap_err();
     assert!(matches!(taken, WorkspaceError::Conflict(_)), "{taken:?}");
 }
+
+#[test]
+fn a_grant_that_failed_is_logged_with_the_workspace_and_the_cause() {
+    let logs = crate::log_capture::Logs::capture();
+    let ws = WorkspaceId::new("shop").unwrap();
+    warn_not_allowed(&ws, &puddle_store::StoreError::UnknownPending(puddle_types::PendingId::from_stored(7)));
+    let lines = logs.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("WARN"), "{lines:?}");
+    assert!(
+        lines[0].contains("could not allow the hosts of a new workspace's repositories")
+            && lines[0].contains("workspace=shop")
+            && lines[0].contains("UnknownPending"),
+        "{lines:?}"
+    );
+}

@@ -71,3 +71,70 @@ fn a_repo_that_cannot_read_says_so_with_the_cause() {
     assert!(message.contains("workspace box"));
     assert!(message.contains("permission denied"));
 }
+
+fn warnings(logs: &crate::log_capture::Logs) -> Vec<String> {
+    logs.lines()
+        .into_iter()
+        .filter(|l| l.starts_with("WARN"))
+        .collect()
+}
+
+#[test]
+fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_nothing() {
+    let repo = crate::settings::MemorySettings::default();
+    let name = WorkspaceId::new("box").unwrap();
+
+    let logs = crate::log_capture::Logs::capture();
+    load_global(&repo).unwrap();
+    load_workspace(&repo, &name).unwrap();
+    assert_eq!(warnings(&logs), Vec::<String>::new());
+    drop(logs);
+
+    repo.save_global(json!({"schema_version": GLOBAL_SCHEMA_VERSION, "from_the_future": 1}))
+        .unwrap();
+    repo.save_workspace(
+        &name,
+        json!({"schema_version": WORKSPACE_SCHEMA_VERSION, "from_the_future": 1}),
+    )
+    .unwrap();
+    let logs = crate::log_capture::Logs::capture();
+    load_global(&repo).unwrap();
+    let global = warnings(&logs);
+    assert_eq!(global.len(), 1, "{global:?}");
+    assert!(
+        global[0].contains("global settings have fields this Puddle doesn't know")
+            && global[0].contains("from_the_future"),
+        "{global:?}"
+    );
+    load_workspace(&repo, &name).unwrap();
+    let both = warnings(&logs);
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(
+        both[1].contains("workspace settings have fields this Puddle doesn't know")
+            && both[1].contains("from_the_future"),
+        "{both:?}"
+    );
+}
+
+#[test]
+fn the_log_level_of_the_running_program_follows_the_settings() {
+    use puddle_log::{ScopedFilter, current_level, init_logging};
+    use puddle_settings::LogLevelChoice;
+    use tracing::level_filters::LevelFilter;
+
+    // Not pinned by the environment, so the setting may change it.
+    init_logging(ScopedFilter::at(LevelFilter::INFO), false, false);
+    assert_eq!(current_level(), "info");
+    for choice in [
+        LogLevelChoice::Debug,
+        LogLevelChoice::Trace,
+        LogLevelChoice::Error,
+        LogLevelChoice::Warn,
+        LogLevelChoice::Info,
+    ] {
+        let mut settings = GlobalSettings::default();
+        settings.ui.log_level = Some(choice);
+        apply_log_level(&settings);
+        assert_eq!(current_level(), choice.as_str());
+    }
+}

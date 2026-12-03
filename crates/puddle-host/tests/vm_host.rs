@@ -3199,7 +3199,31 @@ echo "RADAR cargo_crates=$(ls ~/.cargo/registry/cache/*/ 2>/dev/null | wc -l)"
 rm -rf /root/.cargo/registry
 
 mkdir -p /tmp/go && cd /tmp/go
-step go_mod_download 'cd /tmp/go && go mod init radar && go get k8s.io/client-go@v0.31.2 github.com/aws/aws-sdk-go-v2/service/s3@v1.66.3 github.com/prometheus/client_golang@v1.20.5 google.golang.org/grpc@v1.67.1 github.com/gin-gonic/gin@v1.10.0 && go mod download'
+# go verifies every module against sum.golang.org over one HTTP/2 connection, and Google's side
+# sometimes resets a single stream (2026-12-03: "stream ID 69; INTERNAL_ERROR; received from
+# peer", on a spliced connection, so Puddle held no bytes). That one outside reset is the only
+# failure the step retries, and once: the attempt count and the first attempt's error are printed,
+# and the step's own log holds the last attempt only, so the usual checks still read it.
+cat > /tmp/go-radar.sh <<'GOSH'
+cd /tmp/go && go mod init radar || exit 1
+attempt=1
+while :; do
+  echo "$attempt" > /tmp/go-attempts
+  go get k8s.io/client-go@v0.31.2 github.com/aws/aws-sdk-go-v2/service/s3@v1.66.3 github.com/prometheus/client_golang@v1.20.5 google.golang.org/grpc@v1.67.1 github.com/gin-gonic/gin@v1.10.0 \
+    > /tmp/go-attempt.log 2>&1 && go mod download >> /tmp/go-attempt.log 2>&1
+  rc=$?
+  if [ "$rc" != 0 ] && [ "$attempt" = 1 ] && grep -q 'sum.golang.org.*stream error' /tmp/go-attempt.log; then
+    grep 'stream error' /tmp/go-attempt.log | head -3 | sed 's/^/RADAR go_attempt1_error: /' > /tmp/go-attempt1-error
+    attempt=2
+    continue
+  fi
+  cat /tmp/go-attempt.log
+  exit "$rc"
+done
+GOSH
+step go_mod_download 'bash /tmp/go-radar.sh'
+echo "RADAR go_attempts=$(cat /tmp/go-attempts)"
+cat /tmp/go-attempt1-error 2>/dev/null
 echo "RADAR go_modules=$(find $(go env GOMODCACHE)/cache/download -name '*.zip' 2>/dev/null | wc -l)"
 chmod -R u+w "$(go env GOMODCACHE)" 2>/dev/null; rm -rf "$(go env GOMODCACHE)" /root/.cache/go-build
 
@@ -3488,6 +3512,17 @@ async fn radar(tag: &str, mode: RadarMode) {
             "the stub saw next to no queries, so the run says nothing about it: {stub:?}"
         );
     }
+    // One reset of the go checksum lookup by Google is tolerated, once, and shown here.
+    let go_attempts: u32 = out
+        .lines()
+        .find_map(|l| l.strip_prefix("RADAR go_attempts="))
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no go_attempts line in the radar output:\n{out}"));
+    eprintln!("go attempts: {go_attempts}");
+    assert!(
+        go_attempts <= 2,
+        "go step needed {go_attempts} attempts:\n{out}"
+    );
     let steps = out.lines().filter(|l| l.starts_with("RADAR step=")).count();
     assert_eq!(steps, 8, "the radar script stopped early:\n{out}");
     let failing: Vec<&str> = out

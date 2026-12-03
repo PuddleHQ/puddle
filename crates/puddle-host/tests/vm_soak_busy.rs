@@ -491,6 +491,29 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         })
     };
 
+    // A task on the same runtime that only sleeps 50 ms: how late it wakes is how long the
+    // runtime's workers were all busy, which no OS-thread witness can see.
+    let lag_on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let lag = {
+        let on = lag_on.clone();
+        tokio::spawn(async move {
+            let mut worst = (0_i64, 0.0_f64);
+            // flake-ok: ticks until told to stop; it waits for no condition
+            while on.load(std::sync::atomic::Ordering::Relaxed) {
+                let from = Instant::now();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let late = from.elapsed().as_secs_f64() * 1000.0 - 50.0;
+                if late > worst.1 {
+                    worst = (
+                        i64::try_from(from.duration_since(clock).as_millis()).unwrap_or(i64::MAX),
+                        late,
+                    );
+                }
+            }
+            worst
+        })
+    };
+
     // The bystander's API, asked twice a second while the others work.
     let mut samples = Vec::new();
     let mut peak_rss = 0_u64;
@@ -521,6 +544,14 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     eprintln!("host after the load: {}", host_load());
     eprintln!("REPORT host RSS peak {} MiB", peak_rss >> 20);
     witness_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    lag_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    let (lag_at, lag_ms) = lag.await.unwrap();
+    let mut slowest: Vec<_> = samples.iter().map(|s| (s.took_ms, s.at_ms)).collect();
+    slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    slowest.truncate(3);
+    eprintln!(
+        "REPORT runtime lag: worst wake {lag_ms:.0} ms late at {lag_at} ms; slowest answers (ms, at ms) {slowest:?}"
+    );
     let witness = witness.join().expect("the witness thread ends");
     let latency = judge_latency(&samples, &witness, 10, BYSTANDER_BOUND_MS)
         .unwrap_or_else(|why| panic!("{why}"));

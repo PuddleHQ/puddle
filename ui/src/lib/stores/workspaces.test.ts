@@ -7,6 +7,7 @@ import {
   workspace,
 } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceStore, type Settled } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -19,7 +20,7 @@ beforeEach(() => {
   source = new FakeSource();
   settled = [];
   store = new WorkspaceStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 777,
     pollMs: 1000,

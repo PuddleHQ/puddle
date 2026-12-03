@@ -4,13 +4,14 @@ import { MS_TERMS_VERSION } from "#lib/settings/model.ts";
 import { FakeSettings } from "#lib/testing/fake-settings.ts";
 import { GlobalSettings } from "./global-settings.svelte.ts";
 import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSettings;
 let store: GlobalSettings;
 
 beforeEach(() => {
   api = new FakeSettings();
-  store = new GlobalSettings(api as never);
+  store = new GlobalSettings(stubApi(api));
 });
 
 describe("loading", () => {

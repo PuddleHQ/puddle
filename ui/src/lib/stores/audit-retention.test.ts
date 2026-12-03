@@ -2,10 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { FakeSettings } from "#lib/testing/fake-settings.ts";
 import { AuditRetentionStore } from "./audit-retention.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 function fresh() {
   const api = new FakeSettings();
-  return { api, store: new AuditRetentionStore(api as never) };
+  return { api, store: new AuditRetentionStore(stubApi(api)) };
 }
 
 describe("the audit retention store", () => {
@@ -78,20 +79,22 @@ describe("the audit retention store", () => {
   it("ignores an older read that fails after a newer one answered", async () => {
     let release: () => void = () => undefined;
     let calls = 0;
-    const store = new AuditRetentionStore({
-      GET: async () => {
-        calls += 1;
-        if (calls === 1) {
-          await new Promise<void>((resolve) => (release = resolve));
-          throw new TypeError("late failure");
-        }
-        return {
-          data: new FakeSettings().auditSize,
-          response: { ok: true, status: 200 },
-        };
-      },
-      PUT: async () => ({ response: { ok: false, status: 500 } }),
-    } as never);
+    const store = new AuditRetentionStore(
+      stubApi({
+        GET: async () => {
+          calls += 1;
+          if (calls === 1) {
+            await new Promise<void>((resolve) => (release = resolve));
+            throw new TypeError("late failure");
+          }
+          return {
+            data: new FakeSettings().auditSize,
+            response: { ok: true, status: 200 },
+          };
+        },
+        PUT: async () => ({ response: { ok: false, status: 500 } }),
+      }),
+    );
     const first = store.load();
     await store.load();
     release();
@@ -103,19 +106,24 @@ describe("the audit retention store", () => {
   it("names a refusal that came without a message, and keeps a newer read's numbers over an older save", async () => {
     const answer = new FakeSettings().auditSize;
     let release: () => void = () => undefined;
-    const store = new AuditRetentionStore({
-      GET: async () => ({ data: answer, response: { ok: true, status: 200 } }),
-      PUT: async (_path: string, init: { body: { days: number } }) => {
-        if (init.body.days === 0) {
-          return { response: { ok: false, status: 500 } };
-        }
-        await new Promise<void>((resolve) => (release = resolve));
-        return {
-          data: { ...answer, retention_days: init.body.days },
+    const store = new AuditRetentionStore(
+      stubApi({
+        GET: async () => ({
+          data: answer,
           response: { ok: true, status: 200 },
-        };
-      },
-    } as never);
+        }),
+        PUT: async (_path: string, init: { body: { days: number } }) => {
+          if (init.body.days === 0) {
+            return { response: { ok: false, status: 500 } };
+          }
+          await new Promise<void>((resolve) => (release = resolve));
+          return {
+            data: { ...answer, retention_days: init.body.days },
+            response: { ok: true, status: 200 },
+          };
+        },
+      }),
+    );
     expect(await store.save(0)).toEqual({
       ok: false,
       message: "Puddle refused that.",
@@ -139,7 +147,7 @@ describe("a failed save while a read is out", () => {
         response: { status: 422 },
       }),
     };
-    const store = new AuditRetentionStore(api as never);
+    const store = new AuditRetentionStore(stubApi(api));
     const reading = store.load();
     expect(await store.save(0)).toEqual({ ok: false, message: "No." });
     answerGet({ data: size, response: { status: 200 } });
@@ -152,13 +160,15 @@ describe("a failed save while a read is out", () => {
 describe("a save while a read is out", () => {
   it("keeps the saved numbers over a read begun before the save that answers after it", async () => {
     let answerGet!: (v: unknown) => void;
-    const store = new AuditRetentionStore({
-      GET: () => new Promise((r) => (answerGet = r)),
-      PUT: async () => ({
-        data: { retention_days: 7 },
-        response: { status: 200 },
+    const store = new AuditRetentionStore(
+      stubApi({
+        GET: () => new Promise((r) => (answerGet = r)),
+        PUT: async () => ({
+          data: { retention_days: 7 },
+          response: { status: 200 },
+        }),
       }),
-    } as never);
+    );
     const reading = store.load();
     expect(await store.save(7)).toEqual({ ok: true });
     answerGet({ data: { retention_days: 90 }, response: { status: 200 } });

@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EventStreamOptions } from "../api/sse.ts";
 import { LiveState } from "./live.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 function fakeApi(result: () => unknown) {
   return { GET: vi.fn(async (_path?: string) => result()) } as never;
@@ -350,7 +351,7 @@ describe("LiveState.setPending while a read is out", () => {
     const api = {
       GET: vi.fn(() => new Promise((resolve) => (answer = resolve))),
     };
-    const live = new LiveState({ api: api as never });
+    const live = new LiveState({ api: stubApi(api) });
     const reading = live.refresh();
     live.setPending(1);
     answer(ok(2));

@@ -129,6 +129,11 @@ async fn reset_starts_over_from_the_scenario_or_another_one() {
         )
         .await;
     assert_eq!(unknown.status, 422);
+    let malformed = run
+        .control("POST", "/control/reset", Some(&json!({"scenario": 5})))
+        .await;
+    assert_eq!(malformed.status, 422);
+    assert!(malformed.body.contains("scenario"), "{}", malformed.body);
     // The API answers on the same port and token throughout.
     assert_eq!(run.get("/api/pending").await.status, 200);
 }

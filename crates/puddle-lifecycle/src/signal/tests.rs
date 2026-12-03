@@ -199,32 +199,23 @@ async fn worker_child() {
 #[test]
 fn the_worker_reads_the_front_s_request_from_stdin() {
     use std::io::Write as _;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "signal::tests::worker_child",
-            "--ignored",
-            "--nocapture",
-        ])
-        .env(crate::ROLE_VAR, "worker")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child =
+        puddle_test_kit::rerun(&puddle_test_kit::test_path(module_path!(), "worker_child"))
+            .arg("--ignored")
+            .env(crate::ROLE_VAR, "worker")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
     // flake-ok: the child installs its reader and waits for this line; it exits only after it
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"logoff\n").unwrap();
     drop(stdin);
     let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    puddle_test_kit::assert_one_test_passed(&output);
 }
 
 #[cfg(windows)]

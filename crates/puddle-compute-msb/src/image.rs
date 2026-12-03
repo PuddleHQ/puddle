@@ -61,6 +61,7 @@ pub(crate) async fn pull(
     {
         return Ok(convert(result.config));
     }
+    tracing::warn!(image = %image, reason = %cache_miss_reason(&cache, &reference), "the image is not served from the cache; pulling from the registry");
     let settings = local
         .registry_config(reference.registry(), RegistryOptions::default())
         .await
@@ -287,6 +288,34 @@ pub(crate) fn convert(config: microsandbox_image::ImageConfig) -> ImageConfig {
         user: config.user.filter(|u| !u.is_empty()),
         labels: config.labels.into_iter().collect::<BTreeMap<_, _>>(),
     }
+}
+
+/// Which check made `pull_cached` answer `None` for `reference`, from the cache's public getters
+/// (the fork returns a bare `None` for every one of them). The auth provenance is private to the
+/// fork, so when every check here passes it is that or an unreadable cached result.
+fn cache_miss_reason(cache: &GlobalCache, reference: &Reference) -> String {
+    let metadata = match cache.read_image_metadata(reference) {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return "no cache entry for the reference".to_owned(),
+        Err(e) => return format!("the cache entry cannot be read: {}", chain(&e)),
+    };
+    let diff_ids: Result<Vec<_>, _> = metadata.layers.iter().map(|l| l.diff_id.parse()).collect();
+    let Ok(diff_ids) = diff_ids else {
+        return "a layer digest in the cache entry does not parse".to_owned();
+    };
+    if !cache.all_layers_materialized(&diff_ids) {
+        return "a layer image is missing from the cache".to_owned();
+    }
+    let Ok(manifest) = metadata.manifest_digest.parse() else {
+        return "the manifest digest in the cache entry does not parse".to_owned();
+    };
+    if !cache.is_fsmeta_materialized(&manifest) {
+        return "the fsmeta image is missing from the cache".to_owned();
+    }
+    if !cache.is_vmdk_materialized(&manifest) {
+        return "the vmdk is missing from the cache".to_owned();
+    }
+    "the entry was not pulled anonymously, or its result cannot be read".to_owned()
 }
 
 #[cfg(test)]

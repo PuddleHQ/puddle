@@ -310,12 +310,12 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
     stop(host, &api, &[&name]).await;
 }
 
-/// Streams the hostile guest asks for at once: above the per-workspace cap, so the host must
-/// refuse some.
+/// Streams the hostile guest asks for at once: above the per-workspace cap (which equals the
+/// session's own stream cap), so the host must refuse some.
 const FLOOD_STREAMS: usize = 4096 + 512;
 
 /// Opens `FLOOD` streams through the yamux client's session, all `CONNECT <authority>`, waits for
-/// every status line, writes the counts to `/tmp/hg11.out`, and holds the streams open until
+/// every status line or reset, writes the counts to `/tmp/hg11.out`, and holds the streams open until
 /// `/tmp/hg11.release` exists.
 const FLOOD_SCRIPT: &str = r#"
 use strict; use warnings; use Socket;
@@ -361,6 +361,9 @@ eval {
     if ($type == 2) { reply_to_ping($flags, $len); next; }
     my $data = $type == 0 && $len ? read_exactly($len) : "";
     next unless $sid % 2 == 1;
+    # A stream past the session's own cap is reset (a window update with the RST flag): a refusal
+    # with no status line.
+    if ($type == 1 && ($flags & 8) && !$seen{$sid}) { $seen{$sid} = 1; $count{rst}++; next; }
     $buffer{$sid} .= $data;
     if (!$seen{$sid} && $buffer{$sid} =~ /\r\n\r\n/) {
       $seen{$sid} = 1;
@@ -390,7 +393,8 @@ until (-e "/tmp/hg11.release") {
 "#;
 
 /// A flood from one workspace's guest, speaking yamux itself with more streams than the cap:
-/// the host holds the workspace at its cap and refuses the rest with the `503` that names it,
+/// the host holds the workspace at its cap and resets the rest (one session's cap is the
+/// workspace's, so the proxy's `503` that names it is not reached; `hostile_floods` covers it),
 /// and while that workspace is held at the cap another workspace's connection finishes inside
 /// the transparency bar. When the flood ends, the first workspace's slots are free again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -449,7 +453,7 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
     eprintln!("flood counts: {counts}");
     assert_eq!(
         counts.trim(),
-        format!("200={cap} 503={} seen={FLOOD_STREAMS}", FLOOD_STREAMS - cap),
+        format!("200={cap} rst={} seen={FLOOD_STREAMS}", FLOOD_STREAMS - cap),
         "the host did not hold the workspace at its cap"
     );
 

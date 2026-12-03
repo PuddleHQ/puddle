@@ -14,7 +14,7 @@
 // notice). The source is restored after each mutant, on an error and on SIGINT or SIGTERM.
 // Prints `SURVIVED file:line operator | line` per survivor and a summary; exit 1 when any survived.
 // Does not mutate strings, numbers, `await` or early returns, so a gap those would show is not found.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
@@ -85,7 +85,14 @@ export function runBounded(
     const child = spawn(command, args, { detached: true, stdio: "ignore" });
     const killGroup = () => {
       try {
-        process.kill(-(child.pid as number), "SIGKILL");
+        if (process.platform === "win32") {
+          // No process groups: taskkill walks the tree under the child.
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+            stdio: "ignore",
+          });
+        } else {
+          process.kill(-(child.pid as number), "SIGKILL");
+        }
       } catch {
         // The group is already gone.
       }

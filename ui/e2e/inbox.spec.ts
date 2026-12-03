@@ -79,6 +79,8 @@ test.describe("the program that asked", () => {
     page,
     backend,
   }) => {
+    // A workspace that is not listed reads "(deleted)", so list the one that asks.
+    await backend.control.reset("inbox-workspaces");
     await ask(backend, "shop", "listed.example.com", { program: "pip" });
     await ask(backend, "shop", "plain.example.com");
     await openInbox(page, backend);
@@ -101,6 +103,7 @@ test.describe("deciding", () => {
     request,
     backend,
   }) => {
+    await backend.control.reset("inbox-workspaces");
     await ask(backend, "shop", "allow.example.com");
     await openInbox(page, backend);
     const row = rowFor(page, "allow.example.com");

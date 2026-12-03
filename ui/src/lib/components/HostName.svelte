@@ -44,8 +44,10 @@
 </span>
 
 <style>
+  /* `break-word`, not `anywhere`: a narrow cell or flex item keeps room for the longest label instead
+     of shrinking until a label breaks; the table's own scroll box or the next line takes the rest. */
   .host {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .main {
     font-weight: 700;

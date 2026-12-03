@@ -167,11 +167,20 @@
       <ul class="creds">
         {#each identity.credentials as credential (describeSource(credential.source))}
           {@const check = store.checkOf(credential)}
+          {@const label = sourceLabel(credential.source)}
+          {@const cut = label.indexOf(" · ")}
           {@const seen = seenText(check, now)}
           <li class="cred" data-credential={describeSource(credential.source)}>
             <div class="what">
               <p class="line">
-                <b>{sourceLabel(credential.source)}</b>
+                <b>
+                  {#if cut < 0}{label}{:else}{label.slice(0, cut + 3)}<span
+                      class="tail"
+                      title={label.slice(cut + 3)}
+                    >
+                      {label.slice(cut + 3)}
+                    </span>{/if}
+                </b>
                 <span class="mono">{credential.host}</span>
                 <CheckChip {check} />
               </p>
@@ -363,6 +372,16 @@
     gap: var(--space-1);
     min-width: 0;
     flex: 1 1 20rem;
+  }
+  /* The part after the dot is a path or an account that has no break point: it is cut with an
+     ellipsis (its full text is the title) when it is wider than the row. */
+  .tail {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
   .line {
     display: flex;

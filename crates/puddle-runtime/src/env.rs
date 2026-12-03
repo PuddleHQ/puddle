@@ -2,7 +2,7 @@
 //! The environment that makes the msb SDK use Puddle's runtime and home, and nothing of the user's.
 //!
 //! The SDK takes Puddle's runtime and home as explicit arguments and ignores the environment
-//! (`puddle-compute-msb`, `LocalBackendBuilder::ignore_environment`), so this is only for the
+//! (`puddle-compute-msb`, `LocalContextBuilder::ignore_environment`), so this is only for the
 //! processes Puddle starts itself: msb reads `MSB_BACKEND`, `MSB_API_URL`, `MSB_PROFILE` and
 //! more, any of which could redirect Puddle. The rule is simple: remove every `MSB_*` variable the
 //! child would inherit, then set exactly the three Puddle owns.

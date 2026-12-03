@@ -152,7 +152,7 @@ async fn sh(
 async fn run(env: &VmEnv) -> Result<(), HarnessError> {
     let f = fixture();
     let builder = env.sandbox("rootsync", IMAGE)?;
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(IMAGE, CREATE_BUDGET, builder.create()).await?;
         let fs = sandbox.fs();
         let (uploads, install_sh) = install(&f.trust);
@@ -211,9 +211,9 @@ echo \"dupes: $(awk '/BEGIN/{{k=\"\"}} !/-----/{{k=k $0}} /END/{{print k}}' /etc
         assert!(out.contains("bundle unchanged"), "{out}");
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within("remove", STOP_BUDGET, sandbox.backend().sandboxes().remove(sandbox.name())).await??;
         Ok(())
-    }))
+    })
     .await
 }
 

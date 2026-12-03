@@ -265,9 +265,10 @@ async fn delete_workspace(api: &Api, id: &str) {
     assert_eq!(code, 202, "{body}");
     let end = events.ended(id, START_WAIT).await;
     assert_eq!(end["step"], "done", "the stop: {end}");
-    let (_, check) = api
+    let (code, check) = api
         .call("GET", &format!("/api/workspaces/{id}/delete-check"), None)
         .await;
+    assert_eq!(code, 200, "the delete check: {check}");
     let (code, body) = api
         .call(
             "DELETE",

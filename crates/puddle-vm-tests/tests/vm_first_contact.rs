@@ -267,7 +267,7 @@ async fn matrix_run(
 ) -> Result<(), HarnessError> {
     let f = fixture();
     let builder = env.sandbox(label, image)?.memory(1024u32);
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(image, CREATE_BUDGET, builder.create()).await?;
         let fs = sandbox.fs();
         let mut files = vec![
@@ -316,7 +316,7 @@ async fn matrix_run(
         eprintln!("{after}");
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within("remove", STOP_BUDGET, sandbox.backend().sandboxes().remove(sandbox.name())).await??;
         // The control: curl must refuse the certificate before the trust is applied.
         assert!(
             !bare_pass.iter().any(|l| l.contains("|curl|bare|")),
@@ -329,7 +329,7 @@ async fn matrix_run(
             verdicts.unwrap_err()
         );
         Ok(())
-    }))
+    })
     .await
 }
 

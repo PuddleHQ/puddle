@@ -145,6 +145,8 @@ struct State {
     orphans: BTreeMap<WorkspaceId, Option<crate::workspaces::RepoUrl>>,
     /// The managed tools of every workspace.
     tools: tools::FakeTools,
+    /// How long a delete check takes (the host's boots a maintenance sandbox); none when zero.
+    check_delay: Duration,
 }
 
 struct Inner {
@@ -211,6 +213,7 @@ impl FakeWorkspaces {
                     last_listing: BTreeMap::new(),
                     orphans: BTreeMap::new(),
                     tools: tools::FakeTools::default(),
+                    check_delay: Duration::ZERO,
                 }),
                 events,
                 clock,
@@ -347,6 +350,12 @@ impl FakeWorkspaces {
             .get_mut(id)
             .map(|e| e.unsaved = unsaved)
             .is_some()
+    }
+
+    /// Makes every delete check, the one before a delete included, take `delay`, as the host's
+    /// does while it boots a maintenance sandbox.
+    pub fn set_check_delay(&self, delay: Duration) {
+        lock(&self.inner.state).check_delay = delay;
     }
 
     /// Holds every operation before its next step until [`FakeWorkspaces::release`], so a test
@@ -688,7 +697,12 @@ impl FakeWorkspaces {
             .ok_or_else(|| not_found(id))
     }
 
-    fn check_for(&self, id: &WorkspaceId) -> Result<DeleteCheck, WorkspaceError> {
+    async fn check_for(&self, id: &WorkspaceId) -> Result<DeleteCheck, WorkspaceError> {
+        let delay = lock(&self.inner.state).check_delay;
+        if !delay.is_zero() {
+            // The configured check latency: a simulated boot, not a wait for a condition.
+            tokio::time::sleep(delay).await;
+        }
         let state = lock(&self.inner.state);
         let entry = state.entries.get(id).ok_or_else(|| not_found(id))?;
         Ok(delete_check(entry))
@@ -1036,7 +1050,7 @@ impl WorkspaceService for FakeWorkspaces {
         &'a self,
         workspace: &'a OwnedWorkspace,
     ) -> BoxFuture<'a, Result<DeleteCheck, WorkspaceError>> {
-        Box::pin(async move { self.check_for(workspace.id()) })
+        Box::pin(async move { self.check_for(workspace.id()).await })
     }
 
     fn delete<'a>(
@@ -1046,7 +1060,7 @@ impl WorkspaceService for FakeWorkspaces {
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
         Box::pin(async move {
             let id = workspace.id();
-            let check = self.check_for(id)?;
+            let check = self.check_for(id).await?;
             let record = self.accept(
                 id,
                 Operation::Deleting,

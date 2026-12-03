@@ -47,9 +47,11 @@ use puddle_services::terminals::Registry;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// How long the routes of [`slow_router`] may take: the system check's test boot (up to about 30
-/// s) and a few checks queued behind each other, the trust route's wait for the user, which
-/// gives up after two minutes on its own, or the copy a backup makes before it answers (the
-/// download itself is not under this limit, and neither is the restore upload, see [`upload_router`]).
+/// s) and a few checks queued behind each other, the delete check's maintenance sandbox (a wait
+/// of up to 15 s for its image, then a boot that took 19 s on a loaded host), the trust route's
+/// wait for the user, which gives up after two minutes on its own, or the copy a backup makes
+/// before it answers (the download itself is not under this limit, and neither is the restore
+/// upload, see [`upload_router`]).
 const SLOW_REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 
 /// How long a client may take to send a request's headers.

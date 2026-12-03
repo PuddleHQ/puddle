@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use std::collections::BTreeSet;
 
+use microsandbox::Sandbox;
+
 use super::*;
 
 /// The `SandboxBuilder` methods [`builder`] calls, read from this file's source.
@@ -21,8 +23,11 @@ fn methods_called_by_builder() -> BTreeSet<String> {
             called.insert(name);
         }
     }
-    // Calls on Puddle's own types and on the nested mount/volume builders.
+    // Calls on Puddle's own types, on the nested mount/volume builders, and the context's
+    // sandbox collection the builder comes from.
     for ours in [
+        "sandboxes",
+        "builder",
         "get",
         "as_str",
         "iter",
@@ -118,10 +123,15 @@ fn spec() -> SandboxSpec {
 
 #[tokio::test]
 async fn a_spec_with_a_root_disk_makes_a_config_with_that_managed_size() {
-    let config =
-        Box::pin(builder(&spec().with_root_disk(puddle_compute::DiskSize::gib(16))).build())
-            .await
-            .unwrap();
+    let config = Box::pin(
+        builder(
+            Sandbox::local().context(),
+            &spec().with_root_disk(puddle_compute::DiskSize::gib(16)),
+        )
+        .build(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         config.spec.image.oci_managed_root_disk_size_mib(),
         Some(16_384)
@@ -130,7 +140,9 @@ async fn a_spec_with_a_root_disk_makes_a_config_with_that_managed_size() {
 
 #[tokio::test]
 async fn a_spec_without_one_leaves_the_runtimes_default() {
-    let config = Box::pin(builder(&spec()).build()).await.unwrap();
+    let config = Box::pin(builder(Sandbox::local().context(), &spec()).build())
+        .await
+        .unwrap();
     assert_eq!(config.spec.image.oci_managed_root_disk_size_mib(), None);
 }
 

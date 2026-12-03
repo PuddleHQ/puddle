@@ -2,7 +2,7 @@
 //! Which boot a sandbox record belongs to: the id of msb's latest `run` row for it.
 //!
 //! msb inserts one `run` row per boot and numbers them from a counter that survives restarts of
-//! the sandbox, the host and msb itself. The SDK's handle shows only the VM's process id, which
+//! the sandbox, the host and msb itself. The SDK's record shows only the VM's process id, which
 //! the OS reuses, so a stale handle could pass as the new boot. The SDK's database module is
 //! private, so the adapter reads the row with a read-only SQLite connection. The fork is pinned,
 //! so the table and its two columns are part of what a version bump has to re-check.
@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use microsandbox::sandbox::SandboxHandle;
+use microsandbox::sandbox::SandboxRecord;
 use puddle_compute::ComputeError;
 use rusqlite::{Connection, OpenFlags};
 
@@ -43,9 +43,9 @@ impl MsbRuntime {
     /// [`ComputeError::Runtime`] when msb's database can't be read.
     pub(crate) async fn boot_id(
         &self,
-        record: &SandboxHandle,
+        record: &SandboxRecord,
     ) -> Result<Option<BootId>, ComputeError> {
-        let Some(sandbox_id) = record.local().map(|l| l.db_id) else {
+        let Some(sandbox_id) = record.local_state().map(|l| l.db_id) else {
             return Ok(None);
         };
         let db = self.config().home.join("db").join("msb.db");

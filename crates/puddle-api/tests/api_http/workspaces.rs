@@ -11,7 +11,7 @@ use puddle_store::UserId;
 use puddle_types::{EntryId, WorkspaceId, WorkspaceStatus};
 use serde_json::{Value, json};
 
-use crate::common::{Api, Reply, START_MS, start, start_without_workspaces};
+use crate::common::{Api, Reply, START_MS, start, start_with, start_without_workspaces};
 use crate::events::Stream;
 
 mod attach;

@@ -4782,18 +4782,18 @@ export interface components {
         /** @description New global settings. Replaces every value listed here; unknown stored fields are kept. */
         GlobalSettingsRequest: {
             /** @description The limits; omitted or `null` falls back to the computer's cores. */
-            limits?: components["schemas"]["Limits"];
+            limits: components["schemas"]["Limits"];
             /**
              * @description The `revision` of the settings this save was made from. Required: when it no longer
              *     matches, nothing is written and the answer is 409 `settings_changed`.
              */
             revision: string;
             /** @description The tool switches. */
-            tools?: components["schemas"]["GlobalTools"];
+            tools: components["schemas"]["GlobalTools"];
             /** @description Preferences for Puddle's window. */
-            ui?: components["schemas"]["UiPrefs"];
+            ui: components["schemas"]["UiPrefs"];
             /** @description VS Code server options. */
-            vscode_server?: components["schemas"]["VsCodeServer"];
+            vscode_server: components["schemas"]["VsCodeServer"];
             /** @description Defaults for every workspace. Required, so an empty body never clears them. */
             workspace_defaults: components["schemas"]["SettingsLayer"];
         };
@@ -6648,8 +6648,8 @@ export interface components {
              */
             direct_ssh: boolean | null;
             /**
-             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,
-             *     it means nothing is set at this level.
+             * @description The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
+             *     all-`null` means nothing is set at this level.
              */
             editor: components["schemas"]["EditorSettings"];
             /** @description Which local destination categories may be approved (all off by default). */

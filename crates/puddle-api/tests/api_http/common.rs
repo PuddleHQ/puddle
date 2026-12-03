@@ -604,13 +604,27 @@ fn fill_settings_keys(method: &str, path: &str, body: &Value) -> Value {
     let Some(object) = body.as_object_mut().filter(|_| method == "PUT") else {
         return body;
     };
+    if path == "/api/settings" {
+        for key in ["vscode_server", "ui", "tools", "limits"] {
+            object
+                .entry(key)
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        }
+    }
     let Value::Object(layer) = object
         .entry(layer)
         .or_insert_with(|| Value::Object(serde_json::Map::new()))
     else {
         return body;
     };
+    layer
+        .entry("editor")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
     for key in [
+        "memory",
+        "cpus",
+        "reconnection_grace",
+        "zoom_hotkeys",
         "wildcards_reach_local",
         "clipboard_read",
         "direct_ssh",

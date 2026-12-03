@@ -19382,6 +19382,10 @@
         "description": "New global settings. Replaces every value listed here; unknown stored fields are kept.",
         "required": [
           "workspace_defaults",
+          "vscode_server",
+          "ui",
+          "tools",
+          "limits",
           "revision"
         ],
         "properties": {
@@ -23406,7 +23410,7 @@
           },
           "editor": {
             "$ref": "#/components/schemas/EditorSettings",
-            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,\nit means nothing is set at this level."
+            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Required;\nall-`null` means nothing is set at this level."
           },
           "local_toggles": {
             "$ref": "#/components/schemas/LocalToggles",

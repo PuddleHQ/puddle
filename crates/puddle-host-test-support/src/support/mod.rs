@@ -80,8 +80,18 @@ fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
         return body.to_owned();
     }
     let empty = || Value::Object(serde_json::Map::new());
+    if path == "/api/settings" {
+        for key in ["vscode_server", "ui", "tools", "limits"] {
+            object.entry(key).or_insert_with(empty);
+        }
+    }
     if let Value::Object(layer) = object.entry(layer).or_insert_with(empty) {
+        layer.entry("editor").or_insert_with(empty);
         for key in [
+            "memory",
+            "cpus",
+            "reconnection_grace",
+            "zoom_hotkeys",
             "wildcards_reach_local",
             "clipboard_read",
             "direct_ssh",

@@ -13,9 +13,10 @@ afterEach(() => {
   workspaces.list = [];
 });
 
-function mount(set: RuleSet, known = ["api", "web"]) {
+function mount(set: RuleSet, known = ["api", "web"], pending = false) {
   const props = {
     set,
+    pending,
     workspaces: known,
     onSwitch: vi.fn(),
     onAddEntry: vi.fn(),
@@ -40,6 +41,23 @@ describe("a set's colour", () => {
     expect(
       screen.getByRole("heading", { name: "GitHub" }).firstElementChild,
     ).toHaveStyle("--set-fill: #2f80c9");
+  });
+});
+
+describe("the switch for every workspace while its save is out", () => {
+  it("is disabled, so a second click does nothing", async () => {
+    const props = mount(builtIn("github"), ["api", "web"], true);
+    const box = screen.getByRole("switch", { name: "On for every workspace" });
+    expect(box).toBeDisabled();
+    box.click();
+    expect(props.onSwitch).not.toHaveBeenCalled();
+  });
+
+  it("works as before when nothing is out", () => {
+    mount(builtIn("github"));
+    expect(
+      screen.getByRole("switch", { name: "On for every workspace" }),
+    ).toBeEnabled();
   });
 });
 

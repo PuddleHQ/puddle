@@ -17,6 +17,7 @@
     toSearch,
     type Filter,
   } from "#lib/audit/filter.ts";
+  import { download } from "#lib/download.ts";
   import { exportName } from "#lib/audit/model.ts";
   import { requestRulesStore } from "#lib/stores/request-rules.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
@@ -170,16 +171,16 @@
       return;
     }
     const name = exportName(Date.now());
-    const url = URL.createObjectURL(
-      new Blob(result.lines, { type: "application/x-ndjson" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    try {
+      download(
+        new Blob(result.lines, { type: "application/x-ndjson" }),
+        name,
+        60_000,
+      );
+    } catch {
+      toasts.push("This browser could not save the export.", { tone: "error" });
+      return;
+    }
     toasts.push(
       `Saved ${result.records.toLocaleString()} ${result.records === 1 ? "record" : "records"} as ${name}.`,
     );

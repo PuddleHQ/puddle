@@ -449,6 +449,18 @@ describe("the activity page", () => {
       api.gate = null;
     });
 
+    it("leaves no link and no file in memory when the browser blocks the download", async () => {
+      const revoke = vi.mocked(URL.revokeObjectURL);
+      vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      await open();
+      await fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      await screen.findByText("This browser could not save the export.");
+      expect(document.querySelector("a[download]")).toBeNull();
+      expect(revoke).toHaveBeenCalledWith("blob:test/1");
+    });
+
     it("saves the filtered records as JSON lines, oldest first", async () => {
       await open();
       await fireEvent.change(screen.getByLabelText("Workspace"), {

@@ -332,7 +332,7 @@ async fn vm_rules_probe_a_guest_tool_sees_every_rule_decide_its_answer() {
         id: create_workspace_from(
             &vm,
             &api,
-            "rpa",
+            "rpr-a",
             &[KIT_HOST, "deb.debian.org", "security.debian.org"],
             extra(),
         )
@@ -347,7 +347,7 @@ async fn vm_rules_probe_a_guest_tool_sees_every_rule_decide_its_answer() {
     );
     step("netcat installed in A");
     let b = Guest {
-        id: create_workspace_from(&vm, &api, "rpb", &[], extra()).await,
+        id: create_workspace_from(&vm, &api, "rpr-b", &[], extra()).await,
         label: "B",
     };
     step("workspace B created");

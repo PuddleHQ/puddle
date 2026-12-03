@@ -4,7 +4,7 @@ tokio-yamux 0.3.20, modified by the Puddle project
 Original: https://github.com/nervosnetwork/tentacle (directory `yamux`), published on crates.io as
 `tokio-yamux`. Copyright (c) 2018 Nervos Foundation, MIT licence (the `LICENSE` file here).
 
-Changed by Puddle, three changes:
+Changed by Puddle, four changes:
 
 1. `src/stream.rs`. A stream whose peer has closed its sending half (a FIN) still handles the peer's
    window updates, so the half-closed connection can move more than one window of data in the other
@@ -26,6 +26,13 @@ Changed by Puddle, three changes:
    `max_stream_window_size`. 0.3.20 adds whatever the peer grants (up to 4 GiB), and `poll_write`
    queues that much through the session's unbounded channel for a peer that never reads.
 
+4. `src/session.rs`, `src/stream.rs`. The reset of a stream that holds more data than it may (change 2)
+   measures the stream's own grant, not `max_stream_window_size`. A stream the peer opened is granted
+   256 KiB until `open_recv_window` (`hold_inbound_recv_window`), and the session reads that grant
+   through an `Arc<AtomicU32>` it shares with the stream's handle. An unread stream of a hostile peer
+   then holds at most 256 KiB, not 16 MiB (up to the 64 MiB session cap over 64 streams). A polled
+   stream's violation still ends the session (go-away), as in 0.3.20.
+
 The diff is `diff -u` of `src/stream.rs` and `src/session.rs` against the 0.3.20 release (the commits
 that vendored the crate show the first change, the unchanged copy, then the fix).
 `Cargo.toml` is the upstream repository's manifest with dev-dependencies, benches and examples
@@ -43,7 +50,7 @@ workspace `Cargo.toml`, when either of these is true:
    the patch entry, run them).
 2. A fork pinned by `rev` replaces it (decided by the project owner).
 
-Until then, every tokio-yamux version bump re-applies all three changes to the new release.
+Until then, every tokio-yamux version bump re-applies all four changes to the new release.
 
 Condition 1 above covers the first change only. For the second, the release must also keep reading a
 session whose slow streams hold less than their windows, and spend constant work per frame received

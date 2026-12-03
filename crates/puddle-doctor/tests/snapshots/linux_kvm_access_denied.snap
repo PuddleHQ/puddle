@@ -10,12 +10,13 @@ FAIL  Hypervisor          /dev/kvm exists but you can't open it
               then log out and in again.
       from:   /dev/kvm: Permission denied (os error 13)
 ok    Bundled runtime     msb 0.7.7-puddle.2 (/opt/puddle/runtime/msb)
-FAIL  Runtime starts      the file's permissions don't let you run msb
+FAIL  Runtime starts      Linux refused to run msb although its file permissions allow it
       impact: Puddle can't start any workspace: your account may not run its runtime.
       remedy: Reset the permissions of the runtime file, or reinstall Puddle.
-      fix:    Make it readable and executable again:
-                chmod a+rx "/opt/puddle/runtime/msb"
-              or reinstall Puddle.
+      fix:    The folder may be mounted `noexec`, or SELinux or AppArmor may forbid running it.
+              Check `findmnt -T "/opt/puddle/runtime/msb"` for `noexec` and the security log
+              (`journalctl -k | grep -i -E 'avc|apparmor'`), or reinstall Puddle to a folder that
+              may run programs.
       from:   Permission denied (os error 13)
 skip  Test boot           not checked: no usable hypervisor
       impact: Not checked, so Puddle can't tell yet whether a workspace can start here.
@@ -61,9 +62,9 @@ ok    Credential store    the operating system's credential store: a test write 
     {
       "id": "launch",
       "status": "fail",
-      "summary": "the file's permissions don't let you run msb",
+      "summary": "Linux refused to run msb although its file permissions allow it",
       "finding": "runtime_permissions",
-      "fix": "Make it readable and executable again:\n  chmod a+rx \"/opt/puddle/runtime/msb\"\nor reinstall Puddle.",
+      "fix": "The folder may be mounted `noexec`, or SELinux or AppArmor may forbid running it. Check `findmnt -T \"/opt/puddle/runtime/msb\"` for `noexec` and the security log (`journalctl -k | grep -i -E 'avc|apparmor'`), or reinstall Puddle to a folder that may run programs.",
       "detail": "Permission denied (os error 13)",
       "impact": "Puddle can't start any workspace: your account may not run its runtime.",
       "remedy": "Reset the permissions of the runtime file, or reinstall Puddle."

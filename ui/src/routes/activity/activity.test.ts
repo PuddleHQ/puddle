@@ -270,6 +270,19 @@ describe("the activity page", () => {
       await waitFor(() => expect(rows()).toHaveLength(2));
       expect(screen.getByLabelText("Time range")).toHaveValue("7d");
     });
+    it("does not count the last 7 days again for every key typed in Search", async () => {
+      api.entries = [
+        connection(1, { host: "old.test", ts: Date.now() - 3 * 86_400_000 }),
+      ];
+      render(ActivityPage);
+      await screen.findByRole("button", { name: /Show the last 7 days/ });
+      const reads = api.queries.length;
+      await fireEvent.input(screen.getByLabelText("Search"), {
+        target: { value: "zzz" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.queries).toHaveLength(reads);
+    });
     it("says a single record in the last 7 days in the singular", async () => {
       api.entries = [
         connection(1, { host: "old.test", ts: Date.now() - 3 * 86_400_000 }),
@@ -426,6 +439,25 @@ describe("the activity page", () => {
       api.failNext = 500;
       await fireEvent.click(screen.getByRole("button", { name: "Export" }));
       await screen.findByText(/couldn't read the log/);
+      expect(clicked).toHaveLength(0);
+    });
+    it("stops an export when the page is left", async () => {
+      api.entries = Array.from({ length: 1500 }, (_, i) =>
+        connection(i + 1, { ts: Date.now() }),
+      );
+      api.pageRows = 5;
+      render(ActivityPage);
+      await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+      let release = () => {};
+      api.gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      cleanup();
+      release();
+      await waitFor(() =>
+        expect(toasts.items.at(-1)?.message).toBe("Export cancelled."),
+      );
       expect(clicked).toHaveLength(0);
     });
     it("shows progress, can be cancelled, and is one at a time", async () => {

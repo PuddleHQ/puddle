@@ -20,6 +20,8 @@ import {
   type Identity,
   type IdentityRequest,
   type Source,
+  moved,
+  movedTo,
 } from "#lib/identities/model.ts";
 import { isIdentitiesChanged } from "#lib/identities/events.ts";
 import { sentence } from "#lib/format/sentence.ts";
@@ -267,6 +269,27 @@ export class IdentitiesStore {
     } catch {
       return { ok: false, message: DOWN };
     }
+  }
+
+  #moves: Promise<unknown> = Promise.resolve();
+
+  /** Runs one reorder after the ones before it, built from the list their answers left. */
+  #queued(build: (ids: number[]) => number[]): Promise<Result> {
+    const run = this.#moves.then(() =>
+      this.reorder(build(this.identities.map((i) => i.id))),
+    );
+    this.#moves = run;
+    return run;
+  }
+
+  /** Moves one identity a step; two quick clicks both count. */
+  move(id: number, by: -1 | 1): Promise<Result> {
+    return this.#queued((ids) => moved(ids, id, by));
+  }
+
+  /** Moves one identity to where another sits. */
+  moveTo(id: number, target: number): Promise<Result> {
+    return this.#queued((ids) => movedTo(ids, id, target));
   }
 
   /** Puts the identities in this order (every id once). */

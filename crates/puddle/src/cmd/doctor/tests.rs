@@ -109,7 +109,7 @@ impl Probe for Fake {
             families: vec!["ed25519".into()],
         }
     }
-    fn credential_store(&self) -> puddle_doctor::CredentialStoreFacts {
+    fn credential_store(&self, _limit: Duration) -> puddle_doctor::CredentialStoreFacts {
         puddle_doctor::CredentialStoreFacts::Os {
             recorded: true,
             health: puddle_doctor::StoreHealth::Working,

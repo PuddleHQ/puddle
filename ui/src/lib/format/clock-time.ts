@@ -26,7 +26,7 @@ export function startOfDay(ms: number): number {
   return date.getTime();
 }
 
-/** `14:03:22` for a moment on or after `dayStart`, `Oct 6, 14:03:22` before it. */
+/** `02:03:22 PM` (en-US; `14:03:22` in a 24-hour locale) on or after `dayStart`, with the date in front before it. */
 export function clockTime(
   ms: number,
   dayStart: number,

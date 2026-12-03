@@ -17,7 +17,8 @@ use puddle_store::UserId;
 
 use puddle_services::wire::{UiError, UiErrorList, UiErrorReport};
 
-/// The most errors kept, for all users together; the oldest make room.
+/// The most errors kept for each user; the oldest make room. A noisy user's pages can only
+/// push out their own.
 pub(crate) const KEEP: usize = 50;
 /// The most reports a user's pages may send in one [`WINDOW_MS`].
 pub(crate) const PER_WINDOW: usize = 10;
@@ -54,7 +55,7 @@ pub(crate) struct UiErrors {
 
 #[derive(Debug, Default)]
 struct Inner {
-    kept: VecDeque<(UserId, UiError)>,
+    kept: HashMap<UserId, VecDeque<UiError>>,
     /// Per user, when each report of the current window was taken.
     taken: HashMap<UserId, VecDeque<u64>>,
     dropped: HashMap<UserId, u64>,
@@ -92,10 +93,11 @@ impl UiErrors {
         taken.push_back(now);
         inner.refusing.remove(&user);
         let error = scrubbed(report, now);
-        if inner.kept.len() >= KEEP {
-            inner.kept.pop_front();
+        let kept = inner.kept.entry(user).or_default();
+        if kept.len() >= KEEP {
+            kept.pop_front();
         }
-        inner.kept.push_back((user, error.clone()));
+        kept.push_back(error.clone());
         Outcome::Kept(error)
     }
 
@@ -105,11 +107,9 @@ impl UiErrors {
         UiErrorList {
             errors: inner
                 .kept
-                .iter()
-                .rev()
-                .filter(|(owner, _)| *owner == user)
-                .map(|(_, error)| error.clone())
-                .collect(),
+                .get(&user)
+                .map(|kept| kept.iter().rev().cloned().collect())
+                .unwrap_or_default(),
             dropped: inner.dropped.get(&user).copied().unwrap_or(0),
         }
     }

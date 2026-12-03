@@ -388,7 +388,8 @@ async fn env_opens_a_private_home_without_booting() {
     std::fs::create_dir_all(settings.kept_logs().join("sb").join("logs")).unwrap();
     env.remove_home().await.unwrap();
     assert!(!settings.home().exists());
-    assert!(!settings.kept_logs().exists());
+    // A failed test's evidence sits in the same folder: a passing test leaves it alone.
+    assert!(settings.kept_logs().join("sb").join("logs").is_dir());
 }
 
 #[test]

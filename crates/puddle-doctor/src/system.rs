@@ -273,11 +273,11 @@ impl Probe for SystemProbe {
         )
     }
 
-    fn credential_store(&self) -> CredentialStoreFacts {
+    fn credential_store(&self, limit: Duration) -> CredentialStoreFacts {
         let data = self.data_dir.clone().or_else(|| puddle_fs::data_dir().ok());
         credential_store_facts(
             data.as_deref(),
-            || probe_within(puddle_secrets::probe_os_store, STORE_PROBE_WAIT),
+            || probe_os_store_within(limit),
             || login_session_in(std::env::var_os("PATH"), Duration::from_secs(2)),
             |tag| {
                 let (config_home, path) = &self.sealed_key_search;
@@ -325,10 +325,37 @@ fn credential_store_facts(
     }
 }
 
-/// How long the doctor waits for the operating system's credential store to take the probe write.
-/// A locked keyring can ask the user to unlock it and wait for the answer; `puddle secrets status`
-/// gives it the same 20 seconds.
-const STORE_PROBE_WAIT: Duration = Duration::from_secs(20);
+/// Whether an earlier run's store probe is still waiting on the keyring. The service lives for
+/// many runs, and a hung probe thread cannot be stopped: while it exists, a new one is not
+/// started, so threads do not pile up.
+static STORE_PROBE_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The operating system store's probe, waiting `limit` for it. A probe still pending from an
+/// earlier run is not joined by a second one: the store is reported
+/// [`puddle_secrets::StoreHealth::Locked`] at once.
+fn probe_os_store_within(limit: Duration) -> puddle_secrets::StoreHealth {
+    probe_once(&STORE_PROBE_PENDING, puddle_secrets::probe_os_store, limit)
+}
+
+fn probe_once(
+    pending: &'static std::sync::atomic::AtomicBool,
+    probe: impl FnOnce() -> puddle_secrets::StoreHealth + Send + 'static,
+    limit: Duration,
+) -> puddle_secrets::StoreHealth {
+    use std::sync::atomic::Ordering;
+    if pending.swap(true, Ordering::AcqRel) {
+        return puddle_secrets::StoreHealth::Locked;
+    }
+    probe_within(
+        move || {
+            let health = probe();
+            pending.store(false, Ordering::Release);
+            health
+        },
+        limit,
+    )
+}
 
 /// Runs `probe` on a thread of its own and waits `wait` for it. A store that has not answered by
 /// then is reported as [`puddle_secrets::StoreHealth::Locked`] (it is waiting for an unlock); the
@@ -468,10 +495,10 @@ fn az_cli_in(path: Option<std::ffi::OsString>, limit: Duration) -> AzCliFacts {
     az_cli_facts_at(&program, limit)
 }
 
-/// What running `program --version` says about the Azure CLI.
+/// What running `program version` says about the Azure CLI. `az version` reads local files only; `az --version` also asks the network whether an update exists, which is what made a slow answer look like a broken install.
 fn az_cli_facts_at(program: &Path, limit: Duration) -> AzCliFacts {
     az_cli_facts(launch::run(
-        puddle_process::command(program).arg("--version"),
+        puddle_process::command(program).args(["version", "--output", "tsv"]),
         limit,
     ))
 }
@@ -489,20 +516,18 @@ fn az_cli_facts(outcome: ProcessOutcome) -> AzCliFacts {
             },
         },
         ProcessOutcome::Exited { code, .. } => AzCliFacts::Unknown {
-            detail: format!("`az --version` exited with {code:?}"),
+            detail: format!("`az version` exited with {code:?}"),
         },
-        ProcessOutcome::TimedOut { after } => AzCliFacts::Unknown {
-            detail: format!("`az --version` took more than {} s", after.as_secs()),
-        },
+        ProcessOutcome::TimedOut { after } => AzCliFacts::Slow { after },
         ProcessOutcome::SpawnFailed { detail, .. } => AzCliFacts::Unknown { detail },
     }
 }
 
-/// The version in the first line of `az --version`: `azure-cli   2.64.0 *`.
+/// The version in the first line of `az version --output tsv`: the `azure-cli` value comes first,
+/// `2.64.0\t2.64.0\t...`.
 fn azure_cli_version(first_line: &str) -> Option<String> {
-    let mut words = first_line.split_whitespace();
-    (words.next()? == "azure-cli").then_some(())?;
-    words.next().map(str::to_owned)
+    let word = first_line.split_whitespace().next()?;
+    (word.starts_with(|c: char| c.is_ascii_digit()) && word.contains('.')).then(|| word.to_owned())
 }
 
 /// The first file called `name` in the folders of `PATH`.

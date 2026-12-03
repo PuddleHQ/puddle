@@ -54,6 +54,7 @@ mod stream_failures {
     use puddle_types::{Host, LimitCode, NullSink, WorkspaceId};
     use tokio_test::io::Builder;
 
+    use super::super::h1::{H1Wire, Stop};
     use super::super::*;
     use crate::opened::ESTABLISHED;
     use crate::terminate::{NoInjection, Termination, TerminationSet};
@@ -210,7 +211,7 @@ mod stream_failures {
             close: false,
             upgrade: false,
         };
-        let mut reader = BufReader::new(Builder::new().build());
+        let mut reader = Lookahead::new(Builder::new().build());
         let mut writer = Builder::new().write_error(reset()).build();
         let mut wire = H1Wire {
             cx: &cx,

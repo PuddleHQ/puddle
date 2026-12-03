@@ -114,4 +114,46 @@ describe("app errors page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(api.GET).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps the list when Refresh fails", async () => {
+    answer([error()]);
+    render(Page);
+    await screen.findByRole("list", { name: "App errors" });
+    api.GET.mockRejectedValue(new TypeError("Failed to fetch"));
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Couldn't refresh/,
+    );
+    expect(
+      screen.getByRole("list", { name: "App errors" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the newest Refresh answer when an older one arrives late", async () => {
+    answer([error({ message: "first" })]);
+    render(Page);
+    await screen.findByText("first");
+    let slow: (v: unknown) => void = () => undefined;
+    api.GET.mockReturnValueOnce(new Promise((r) => (slow = r)));
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    answer([error({ message: "newer" })]);
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("newer");
+    slow({ data: { errors: [error({ message: "stale" })], dropped: 0 } });
+    await Promise.resolve();
+    expect(screen.queryByText("stale")).toBeNull();
+    expect(screen.getByText("newer")).toBeInTheDocument();
+  });
+
+  it("marks only the copied error when two share a millisecond", async () => {
+    answer([error({ message: "one" }), error({ message: "two" })]);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn(async () => undefined) },
+      configurable: true,
+    });
+    render(Page);
+    const buttons = await screen.findAllByRole("button", { name: /^Copy/ });
+    await fireEvent.click(buttons[1]!);
+    expect(await screen.findAllByText("Copied.")).toHaveLength(1);
+  });
 });

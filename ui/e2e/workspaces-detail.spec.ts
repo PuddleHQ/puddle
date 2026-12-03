@@ -6,8 +6,14 @@
 // state; the page clock is the fixture's.
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEqual } from "./support";
+import {
+  expectNoAxeViolations,
+  settled,
+  staysEqual,
+  staysFalse,
+} from "./support";
 import {
   auth,
   card,
@@ -81,6 +87,52 @@ test.describe("deleting", () => {
       page,
       async () => (await workspaceList(request, backend)).length,
       3,
+    );
+  });
+
+  test("Cancel and Escape do nothing while the delete request is out, and its failure shows in the dialog", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openDetail(page, backend, "data-tools", "settings");
+    // Hold the request itself: the service answers a delete at once, so only the page can keep it out.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/workspaces/data-tools", async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      await held;
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "internal",
+          message: "the volume is in use",
+        }),
+      });
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    release();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "The volume is in use.",
+    );
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect(dialog).toHaveCount(0);
+    await staysEqual(
+      page,
+      async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "data-tools",
+        ),
+      true,
     );
   });
 
@@ -199,7 +251,9 @@ test.describe("deleting", () => {
     expect(removed.ok(), `delete answered ${removed.status()}`).toBe(true);
     // Only the event can do this: the list polls every 60 s. 15 s is the starved browser's ceiling; the
     // whole test took 5 to 10 s there.
-    await expect(page).toHaveURL(/\/workspaces$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/workspaces$/, {
+      timeout: 15_000 * slowdown(),
+    });
     await expect(page.getByRole("article")).toHaveCount(2);
   });
 
@@ -266,6 +320,7 @@ test.describe("the detail page", () => {
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
     const select = page.getByLabel("Private networks", { exact: true });
+    await settled(page);
     await expect
       .poll(() =>
         select.evaluate((el) => {
@@ -444,7 +499,7 @@ test.describe("renaming", () => {
       'Another workspace is already called "docs-site".',
     );
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form).toBeVisible();
+    await staysFalse(page, () => form.isHidden(), "the refused dialog closed");
     // Another window names a workspace the page has not heard of yet: the service says no, in
     // the dialog, and the page then reads the list again.
     const raced = await request.patch("/api/workspaces/data-tools", {
@@ -639,6 +694,8 @@ test.describe("the network tab", () => {
     await expect.poll(() => pendingCount(request, backend)).toBe(total - 1);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(toast(page, /Undone/)).toBeVisible();
+    await expect(rows).toHaveCount(n);
+    await expect.poll(() => pendingCount(request, backend)).toBe(total);
   });
 
   test("Allow all decides every request of the workspace after a confirm and leaves the others", async ({

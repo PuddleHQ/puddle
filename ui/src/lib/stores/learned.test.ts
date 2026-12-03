@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { beforeEach, describe, expect, it } from "vitest";
-import { decryptAgain } from "#lib/interception/learned.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  announceLearnedChange,
+  decryptAgain,
+} from "#lib/interception/learned.ts";
 import type { LiveListener } from "./live.svelte.ts";
 import { LearnedLimitsStore, LearnedList } from "./learned.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 
 type Reply = {
   data?: unknown;
@@ -210,7 +215,7 @@ describe("LearnedList", () => {
     const source = new Source();
     const list = new LearnedList(api as never, source);
     const stop = list.start("web");
-    await Promise.resolve();
+    await settle();
     expect(api.calls).toHaveLength(1);
     api.hosts.push(learned("new.example", 5));
     source.listener?.event?.({
@@ -242,7 +247,7 @@ describe("LearnedList", () => {
     };
     const list = new LearnedList(api as never, new Source());
     const stop = list.start("web");
-    await Promise.resolve();
+    await settle();
     expect(api.calls).toHaveLength(1);
     await decryptAgain(stubApi as never, "other", "x.example");
     expect(api.calls).toHaveLength(1);
@@ -338,5 +343,46 @@ describe("LearnedLimitsStore", () => {
     waiting[0]!.ok(reply({ ttl_secs: 5, cap: 5 }));
     expect(await saving).toEqual({ ok: true });
     expect(store.limits).toEqual({ ttl_secs: 60, cap: 2 });
+  });
+});
+
+describe("a live update or a change", () => {
+  it.each([
+    [
+      "an event",
+      (_list: LearnedList, source: Source) =>
+        source.listener?.event?.({
+          type: "pass_through_learned",
+          workspace: "web",
+          host: "x.example",
+          count: 1,
+        }),
+    ],
+    [
+      "a resync",
+      (_list: LearnedList, source: Source) => source.listener?.resync?.(),
+    ],
+    ["the notice", () => announceLearnedChange("web")],
+    [
+      "decrypting a host again",
+      (list: LearnedList) => list.decryptAgain("pinned.example"),
+    ],
+    [
+      "making a host permanent",
+      (list: LearnedList) => list.makePermanent("pinned.example", "workspace"),
+    ],
+    ["decrypting every host again", (list: LearnedList) => list.decryptAll()],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const source = new Source();
+    const list = new LearnedList(api as never, source);
+    const stop = list.start("web");
+    await vi.waitFor(() => expect(list.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => list.status,
+      shown: () => list.hosts,
+      trigger: () => trigger(list, source),
+    });
+    stop();
   });
 });

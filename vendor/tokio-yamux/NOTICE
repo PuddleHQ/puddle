@@ -29,7 +29,9 @@ Changed by Puddle, three changes:
 The diff is `diff -u` of `src/stream.rs` and `src/session.rs` against the 0.3.20 release (the commits
 that vendored the crate show the first change, the unchanged copy, then the fix).
 `Cargo.toml` is the upstream repository's manifest with dev-dependencies, benches and examples
-dropped, and the files carry an SPDX header line; nothing else differs.
+dropped, and the files carry an SPDX header line. One more change: the three payloads in the `src/frame.rs`
+tests come from a fixed xorshift helper instead of `rand::random`, because the workspace resolves this crate as a
+path patch, which ignores its dev-dependencies, so `rand` could not be a dev-dependency. Nothing else differs.
 
 This copy is temporary. Remove it, and the `tokio-yamux` entry under `[patch.crates-io]` in the
 workspace `Cargo.toml`, when either of these is true:

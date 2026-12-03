@@ -216,6 +216,39 @@ test.describe("creating", () => {
     expect(made?.id).toBe("ledger-service");
   });
 
+  test("the row menu of a workspace being created cannot rename it", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const dialog = await openCreate(page);
+    await dialog
+      .getByLabel("Git repository (HTTPS)")
+      .fill("https://github.com/acme/Ledger_Service.git");
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    const created = card(page, "Ledger_Service");
+    await expect(created).toContainText("Creating");
+    await created
+      .getByRole("button", { name: "More about Ledger_Service" })
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename Ledger_Service" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Open details" }),
+    ).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await backend.control.step({ do: "release_workspaces" });
+    await expect(toast(page, "Created Ledger_Service.")).toBeVisible();
+    await created
+      .getByRole("button", { name: "More about Ledger_Service" })
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename Ledger_Service" }),
+    ).toBeEnabled();
+  });
+
   test("a typed name is kept; memory and image go to the API", async ({
     page,
     request,
@@ -532,6 +565,32 @@ test.describe("start and stop", () => {
     await expect(dialog).toContainText("found nothing unsaved");
     await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
     await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(toast(page, "Deleted data-tools.")).toBeVisible();
+    await expect(tools).toHaveCount(0);
+  });
+
+  test("the row menu of a workspace being deleted offers neither Rename nor Delete", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const tools = card(page, "data-tools");
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(tools).toContainText("Deleting");
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Rename data-tools" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("menuitem", { name: "Delete data-tools" }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await backend.control.step({ do: "release_workspaces" });
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
     await expect(tools).toHaveCount(0);
   });

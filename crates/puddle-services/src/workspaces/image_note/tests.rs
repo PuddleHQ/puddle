@@ -55,3 +55,11 @@ fn broken_metadata_is_left_out_and_a_long_label_is_cut() {
     assert_eq!(cut.chars().count(), MAX_CHARS);
     assert!(cut.ends_with('\u{2026}'));
 }
+
+#[test]
+fn a_feature_is_named_once_and_an_empty_id_is_left_out() {
+    let metadata = r#"[{"id":"ghcr.io/devcontainers/features/git:1"},{"id":"ghcr.io/devcontainers/features/git:2"},{"id":""},{"id":"ghcr.io/devcontainers/features/node@sha256:abc"},{"id":"git"}]"#;
+    assert_eq!(features(Some(metadata)), ["git", "node"]);
+    assert_eq!(features(Some("not json")), Vec::<String>::new());
+    assert_eq!(features(None), Vec::<String>::new());
+}

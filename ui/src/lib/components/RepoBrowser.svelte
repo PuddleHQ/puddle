@@ -70,11 +70,11 @@
     if (store.refreshing) return "Reading the lists again…";
     if (listing === null) return "";
     if (listing.total === 0) {
-      return search.trim() === ""
+      return store.shownQuery === ""
         ? ""
-        : `No repository matches “${search.trim()}”.`;
+        : `No repository matches “${store.shownQuery}”.`;
     }
-    return `${listing.total} ${listing.total === 1 ? "repository" : "repositories"}${search.trim() === "" ? "" : ` match “${search.trim()}”`}.`;
+    return `${listing.total} ${listing.total === 1 ? "repository" : "repositories"}${store.shownQuery === "" ? "" : ` match “${store.shownQuery}”`}.`;
   });
 </script>
 

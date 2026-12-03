@@ -126,3 +126,33 @@ fn every_refusal_has_its_status_and_the_services_describe_themselves_without_a_v
         "FakeCredentials { .. }"
     );
 }
+
+#[test]
+fn a_sign_in_whose_tool_timed_out_is_unavailable_with_the_sources_wording() {
+    let gh = SourceSpec::Gh {
+        host: puddle_secrets::HostName::new("github.com").unwrap(),
+        account: puddle_secrets::AccountName::new("octo").unwrap(),
+    };
+    assert_eq!(
+        sign_in_error(&gh, SignInError::Source(SourceError::Timeout(Tool::Gh))),
+        CredentialsError::Unavailable(
+            "gh did not answer in time; it may be waiting for a sign-in".into()
+        )
+    );
+}
+
+#[test]
+fn the_host_service_answers_last_read_from_its_log() {
+    let gh = SourceSpec::Gh {
+        host: puddle_secrets::HostName::new("github.com").unwrap(),
+        account: puddle_secrets::AccountName::new("octo").unwrap(),
+    };
+    let log = Arc::new(ReadLog::new());
+    let host = HostCredentials::new(ToolPaths::new(None, None), Arc::new(NoSecretStore))
+        .with_read_log(Arc::clone(&log));
+    assert_eq!(host.last_read(&gh), None);
+    log.record(&gh, ReadUse::Test, None);
+    let last = host.last_read(&gh).unwrap();
+    assert_eq!(last.by, ReadUse::Test);
+    assert_eq!(last.problem, None);
+}

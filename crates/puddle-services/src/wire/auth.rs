@@ -27,7 +27,7 @@ pub struct SetupRequest {
     /// The owner's name.
     pub name: String,
     /// The password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub password: SecretText,
     /// What this browser calls itself in the device list; `null` for the default.
     #[serde(default)]
@@ -56,7 +56,7 @@ pub struct InviteRequest {
     #[schema(value_type = String, format = Password)]
     pub secret: SecretText,
     /// The new password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub password: SecretText,
     /// What this browser calls itself in the device list; `null` for the default.
     #[serde(default)]
@@ -71,8 +71,27 @@ pub struct ChangePasswordRequest {
     #[schema(value_type = String, format = Password)]
     pub current: SecretText,
     /// The new password: at least 12 characters.
-    #[schema(value_type = String, format = Password)]
+    #[schema(value_type = String, format = Password, min_length = 12)]
     pub new: SecretText,
+}
+
+/// What an account is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UserRole {
+    /// The operator of the install.
+    Owner,
+    /// Anyone else.
+    User,
+}
+
+impl From<store::Role> for UserRole {
+    fn from(role: store::Role) -> Self {
+        match role {
+            store::Role::Owner => Self::Owner,
+            store::Role::User => Self::User,
+        }
+    }
 }
 
 /// Whose session it is.
@@ -82,8 +101,8 @@ pub struct UserView {
     pub id: i64,
     /// The name.
     pub name: String,
-    /// `owner` or `user`.
-    pub role: String,
+    /// What the account is.
+    pub role: UserRole,
 }
 
 /// What a sign-in or a refresh gives the browser: an access token to send as

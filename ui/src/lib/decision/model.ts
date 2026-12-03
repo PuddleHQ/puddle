@@ -124,7 +124,7 @@ export function build(
   if (choice.match === "suffix") {
     const suffix = suffixFor(target);
     if (suffix === null) return { ok: false, error: "no_suffix" };
-    body.suffix = suffix;
+    body.suffix = `*${suffix}`;
   }
   if (choice.durationSecs !== null) body.expires_in_secs = choice.durationSecs;
   return { ok: true, effect: choice.effect, body };

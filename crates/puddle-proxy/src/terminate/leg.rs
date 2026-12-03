@@ -6,7 +6,9 @@
 //! connection that carries every stream, or HTTP/1.1 connections that carry one request at a time
 //! (one for an HTTP/1.1 guest, a small pool for an HTTP/2 guest talking to an HTTP/1.1 server).
 
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -14,11 +16,14 @@ use http_body_util::combinators::UnsyncBoxBody;
 use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use puddle_types::{ConnectionOutcome, PassThroughCode, ReasonCode};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use puddle_upstream::RouteWatch;
+use puddle_upstream::TlsConnectError;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch as signal};
 use tokio::task::JoinHandle;
 
 use super::guest::{ALPN_HTTP11, Proto};
-use super::session::{Context, MAX_RESPONSE_HEAD, MAX_RESPONSE_HEADERS, upstream_tls_refusal};
+use super::session::Context;
 use crate::proxy::Refusal;
 use crate::upstream::connect_out;
 
@@ -65,6 +70,17 @@ pub(crate) struct H1Conn {
     /// The place this socket holds in the workspace's connection limit, when it is one more than
     /// the guest connection's own.
     slot: Option<OwnedSemaphorePermit>,
+    /// Fires when the network changes and the route no longer has the hop this connection was
+    /// made over; `None` without an upstream configured.
+    pub(crate) watch: Option<RouteWatch>,
+}
+
+impl H1Conn {
+    /// Whether a network change happened since the connection was made: it is not reused then,
+    /// so the next request takes the new route.
+    pub(crate) fn route_moved(&self) -> bool {
+        self.watch.as_ref().is_some_and(RouteWatch::epoch_moved)
+    }
 }
 
 impl Drop for H1Conn {
@@ -77,6 +93,97 @@ impl Drop for H1Conn {
 /// every stream is gone, so dropping this does not cut streams that are still running.
 pub(crate) struct H2Conn {
     pub(crate) sender: http2::SendRequest<UpBody>,
+    /// Whether the server's SETTINGS offer extended `CONNECT` (RFC 8441); `None` until they are in.
+    pub(crate) connect_protocol: signal::Receiver<Option<bool>>,
+    /// As [`H1Conn::watch`].
+    watch: Option<RouteWatch>,
+}
+
+/// `SETTINGS_ENABLE_CONNECT_PROTOCOL` (RFC 8441 section 3).
+const SETTINGS_ENABLE_CONNECT_PROTOCOL: u16 = 0x8;
+/// The largest SETTINGS payload read for it; a server's own is a few bytes.
+const MAX_SETTINGS_PAYLOAD: usize = 1024;
+
+/// The server's connection preface is a SETTINGS frame (RFC 9113 section 3.4): reads it from the
+/// first bytes of the stream and says whether it sets `SETTINGS_ENABLE_CONNECT_PROTOCOL` to 1. `None`
+/// while the frame is not all in, and `Some(false)` for anything that is not a plain SETTINGS frame.
+fn offers_connect_protocol(head: &[u8]) -> Option<bool> {
+    let (header, rest) = head.split_at_checked(9)?;
+    let &[len_hi, len_mid, len_lo, kind, ..] = header else {
+        return None;
+    };
+    let length = usize::try_from(u32::from_be_bytes([0, len_hi, len_mid, len_lo])).ok()?;
+    if kind != 0x4 || length > MAX_SETTINGS_PAYLOAD {
+        return Some(false);
+    }
+    let payload = rest.get(..length)?;
+    Some(payload.as_chunks::<6>().0.iter().any(|setting| {
+        matches!(
+            *setting,
+            [id_hi, id_lo, 0, 0, 0, 1]
+                if u16::from_be_bytes([id_hi, id_lo]) == SETTINGS_ENABLE_CONNECT_PROTOCOL
+        )
+    }))
+}
+
+/// An upstream stream that reads the server's SETTINGS as they go by.
+struct NoteSettings<S> {
+    inner: S,
+    head: Vec<u8>,
+    offered: Option<signal::Sender<Option<bool>>>,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for NoteSettings<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(task, buf);
+        if self.offered.is_some() {
+            let fresh = buf.filled().get(before..).unwrap_or_default().to_vec();
+            self.head.extend_from_slice(&fresh);
+            if let Some(answer) = offers_connect_protocol(&self.head)
+                && let Some(offered) = self.offered.take()
+            {
+                offered.send_replace(Some(answer));
+                self.head = Vec::new();
+            }
+        }
+        polled
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for NoteSettings<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(task, buf)
+    }
+
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(task)
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        task: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(task)
+    }
+}
+
+impl H2Conn {
+    /// As [`H1Conn::route_moved`].
+    pub(crate) fn route_moved(&self) -> bool {
+        self.watch.as_ref().is_some_and(RouteWatch::epoch_moved)
+    }
 }
 
 /// A verified connection to the real server.
@@ -191,6 +298,7 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     )
     .await?;
     let hop = out.hop.clone();
+    let watch = out.watch;
     let ip = out.addr.map(|addr| addr.ip());
     let name = cx.target.host.to_string();
     let tls = match tokio::time::timeout(
@@ -224,12 +332,20 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     let setup_failed =
         |err: hyper::Error| ConnectError::from(setup_refusal(&name, &super::session::short(&err)));
     let conn = match proto {
-        Proto::H1 => Connected::H1(
-            h1(io, &cx.proxy.upstream_ended)
+        Proto::H1 => {
+            let mut conn = h1(io, &cx.proxy.upstream_ended)
                 .await
-                .map_err(setup_failed)?,
-        ),
+                .map_err(setup_failed)?;
+            conn.watch = watch;
+            Connected::H1(conn)
+        }
         Proto::H2 => {
+            let (offered, connect_protocol) = signal::channel(None);
+            let io = TokioIo::new(NoteSettings {
+                inner: io.into_inner(),
+                head: Vec::new(),
+                offered: Some(offered),
+            });
             let (sender, connection) = http2::Builder::new(TokioExecutor::new())
                 .timer(TokioTimer::new())
                 .initial_stream_window_size(UPSTREAM_STREAM_WINDOW)
@@ -248,7 +364,11 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
                 }
                 ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             });
-            Connected::H2(H2Conn { sender })
+            Connected::H2(H2Conn {
+                sender,
+                connect_protocol,
+                watch,
+            })
         }
     };
     Ok(Made {
@@ -287,6 +407,7 @@ where
         sender,
         driver,
         slot: None,
+        watch: None,
     })
 }
 
@@ -341,10 +462,12 @@ impl H1Pool {
             // `ready` waits until the connection has settled after its last response, so one the
             // server closed (or fed stray bytes) is seen as closed here.
             // A connection that does not settle is as good as closed.
-            if matches!(
-                tokio::time::timeout(READY_WAIT, conn.sender.ready()).await,
-                Ok(Ok(()))
-            ) {
+            if !conn.route_moved()
+                && matches!(
+                    tokio::time::timeout(READY_WAIT, conn.sender.ready()).await,
+                    Ok(Ok(()))
+                )
+            {
                 return Ok(Lease::new(conn, self, permit));
             }
         }
@@ -403,14 +526,36 @@ impl Drop for Lease {
 
 /// The pass-through reason a failed upstream TLS connect is remembered under; an invalid name
 /// is the guest's own mistake and is never passed through.
-fn tls_pass_through(err: &puddle_upstream::TlsConnectError) -> Option<PassThroughCode> {
+fn tls_pass_through(err: &TlsConnectError) -> Option<PassThroughCode> {
     match err {
-        puddle_upstream::TlsConnectError::Certificate(_) => {
-            Some(PassThroughCode::ServerCertificate)
-        }
-        puddle_upstream::TlsConnectError::Handshake(_) => Some(PassThroughCode::ServerTls),
-        puddle_upstream::TlsConnectError::InvalidName(_) => None,
+        TlsConnectError::Certificate(_) => Some(PassThroughCode::ServerCertificate),
+        TlsConnectError::Handshake(_) => Some(PassThroughCode::ServerTls),
+        TlsConnectError::InvalidName(_) => None,
     }
+}
+
+/// The upstream client's read buffer cap, which bounds a response head: heads up to this size are
+/// always accepted and heads over twice this size never are (the client library may read a
+/// little past the cap in one read, so the line between is not sharp). Real servers send a few
+/// KiB.
+pub(crate) const MAX_RESPONSE_HEAD: usize = 32 * 1024;
+
+/// Most response header lines accepted from the upstream.
+pub(crate) const MAX_RESPONSE_HEADERS: usize = 200;
+
+pub(crate) fn upstream_tls_refusal(name: &str, err: &TlsConnectError) -> Refusal {
+    tracing::info!(host = name, error = %err, "upstream TLS refused");
+    let message = match err {
+        TlsConnectError::Certificate(reason) => {
+            format!("the certificate of {name} was not accepted ({reason}); nothing was sent")
+        }
+        TlsConnectError::InvalidName(_) | TlsConnectError::Handshake(_) => {
+            format!("could not set up TLS with {name} ({err})")
+        }
+    };
+    Refusal::new("502 Bad Gateway", message)
+        .header("x-puddle-blocked-by", "upstream-tls")
+        .failed(ConnectionOutcome::ConnectFailed)
 }
 
 #[cfg(test)]

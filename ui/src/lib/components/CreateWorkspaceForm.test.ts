@@ -3,12 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
-import {
-  workspaces,
-  type ActionResult,
-} from "#lib/stores/workspaces.svelte.ts";
+import { type ActionResult } from "#lib/stores/workspaces.svelte.ts";
 import type { Workspace } from "#lib/workspaces/model.ts";
-import { savedDraft } from "#lib/workspaces/draft.ts";
+import { saveDraft, savedDraft } from "#lib/workspaces/draft.ts";
+import { newRow } from "#lib/workspaces/repo-rows.ts";
 import { session } from "#lib/session/session.svelte.ts";
 import CreateWorkspaceForm from "./CreateWorkspaceForm.svelte";
 
@@ -139,7 +137,7 @@ describe("CreateWorkspaceForm", () => {
     expect(await fireEvent.mouseUp(name)).toBe(true);
   });
 
-  it("is a dialog with the repository first", async () => {
+  it("is a screen with the repository first", async () => {
     mount();
     const dialog = await screen.findByRole("region", { name: "New workspace" });
     const first = dialog.querySelector("input");
@@ -349,8 +347,13 @@ describe("CreateWorkspaceForm", () => {
   });
 
   it("checks the name only for empty, too long, a control character and another workspace's name", async () => {
-    workspaces.list = [workspace("a", { name: "Web shop" })];
-    const { create } = mount();
+    const create = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create, list: [workspace("a", { name: "Web shop" })] },
+        settings: settings(),
+      },
+    } as never);
     await screen.findByRole("region");
     await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
     for (const [text, problem] of [
@@ -364,7 +367,6 @@ describe("CreateWorkspaceForm", () => {
       expect(field("Name")).toHaveFocus();
     }
     expect(create).not.toHaveBeenCalled();
-    workspaces.list = [];
   });
 
   it("names the workspace after the repository until a name is typed", async () => {
@@ -456,7 +458,7 @@ describe("CreateWorkspaceForm", () => {
     expect(screen.queryByLabelText("CPUs")).toBeNull();
   });
 
-  it("puts the service's refusal of the count at the slider and opens the fold", async () => {
+  it("puts the service's refusal of the count at the slider", async () => {
     const { create } = mountWithLimits({ max_cpus: 12, host_cpus: 12 }, 4, {
       ok: false,
       field: "cpus",
@@ -674,6 +676,49 @@ describe("CreateWorkspaceForm", () => {
     await vi.waitFor(() => expect(savedDraft()).toBeNull());
   });
 
+  it("announces the wait for the create request, and clears the line after", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    mount(() => new Promise((resolve) => (finish = resolve)));
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    const status = () =>
+      screen
+        .getAllByRole("status")
+        .find((el) => el.textContent?.includes("Creating the workspace"));
+    expect(status()).toBeUndefined();
+    await fireEvent.click(submit());
+    expect(status()).toBeDefined();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() => expect(status()).toBeUndefined());
+  });
+
+  it("keeps the repositories as they are while the create request is out", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    mount(() => new Promise((resolve) => (finish = resolve)));
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Add another repository" }),
+    );
+    await fireEvent.input(
+      screen.getAllByLabelText("Git repository (HTTPS)")[1]!,
+      { target: { value: "https://github.com/acme/api.git" } },
+    );
+    await fireEvent.click(submit());
+    expect(
+      screen.getByRole("button", { name: "Remove repository 1" }),
+    ).toBeDisabled();
+    expect(
+      screen.getAllByLabelText("Git repository (HTTPS)")[0],
+    ).toBeDisabled();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Remove repository 1" }),
+      ).toBeEnabled(),
+    );
+  });
+
   it("forgets what was typed when it is cancelled, and says so", async () => {
     const onCancel = vi.fn();
     render(CreateWorkspaceForm, {
@@ -686,7 +731,122 @@ describe("CreateWorkspaceForm", () => {
     expect(savedDraft()).toBeNull();
   });
 
+  it("can't be cancelled while the create request is out, and keeps the draft when it fails", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    const create = vi.fn(
+      () => new Promise<ActionResult<Workspace>>((r) => (finish = r)),
+    );
+    const onCancel = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: { store: { create }, onCancel, settings: settings() },
+    } as never);
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await fireEvent.click(submit());
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "the service is busy",
+      ),
+    );
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(savedDraft()?.rows[0]?.url).toBe("https://github.com/acme/web.git");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("has no Cancel on the screen that has nowhere to go back to", async () => {
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create: vi.fn() },
+        embedded: true,
+        settings: settings(),
+      },
+    } as never);
+    await screen.findByRole("region");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create workspace" }),
+    ).toBeInTheDocument();
+  });
+
   describe("an unsent draft", () => {
+    const draftOf = (over: Record<string, unknown>) => ({
+      rows: [newRow(1, "https://github.com/acme/web.git")],
+      name: "mine",
+      nameTouched: true,
+      image: "",
+      memoryGib: "",
+      cpusChosen: null,
+      startFolder: "",
+      ...over,
+    });
+
+    it("comes back with a CPU count no higher than the maximum now", async () => {
+      saveDraft(draftOf({ cpusChosen: 8 }));
+      const { create } = mountWithLimits({ max_cpus: 4, host_cpus: 4 });
+      await screen.findByRole("region");
+      expect(screen.getByRole("slider")).toHaveValue("4");
+      expect(document.querySelector("output")).toHaveTextContent("4");
+      await fireEvent.click(submit());
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ cpus: 4 }));
+    });
+
+    it("comes back without an identity that was deleted meanwhile, and without a push block", async () => {
+      const row = newRow(1, "https://github.com/acme/web.git");
+      row.identity = "9";
+      row.pushBlock = "archived";
+      saveDraft(draftOf({ rows: [row] }));
+      const create = vi.fn(async (_body: unknown) => ({
+        ok: true as const,
+        value: workspace("made", { busy: "creating", status: "created" }),
+      }));
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create },
+          settings: settings(),
+          identities: {
+            identities: [],
+            status: "ready",
+            ensureLoaded: vi.fn(async () => {}),
+          },
+        },
+      } as never);
+      await screen.findByRole("region");
+      await fireEvent.click(submit());
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      const sent = (create.mock.calls[0]?.[0] as { repositories: object[] })
+        .repositories[0];
+      expect(sent).not.toHaveProperty("identity_id");
+      expect(sent).not.toHaveProperty("push_block");
+    });
+
+    it("says that a repository handed in replaced it", async () => {
+      saveDraft(draftOf({}));
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create: vi.fn() },
+          settings: settings(),
+          prefill: { url: "https://github.com/acme/api.git", identity: null },
+        },
+      } as never);
+      expect(await screen.findByText(/replaced the draft/)).toBeInTheDocument();
+    });
+
+    it("does not say so when there was no draft", async () => {
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create: vi.fn() },
+          settings: settings(),
+          prefill: { url: "https://github.com/acme/api.git", identity: null },
+        },
+      } as never);
+      await screen.findByRole("region");
+      expect(screen.queryByText(/replaced the draft/)).toBeNull();
+    });
+
     const again = () =>
       render(CreateWorkspaceForm, {
         props: { store: { create: vi.fn() }, settings: settings() },
@@ -746,6 +906,22 @@ describe("CreateWorkspaceForm", () => {
         "https://github.com/acme/web.git",
       ),
     );
+  });
+  it("says so when a repository handed in while it is open replaces what was typed", async () => {
+    const view = render(CreateWorkspaceForm, {
+      props: {
+        store: { create: vi.fn() },
+        settings: settings(),
+        prefill: { url: "https://github.com/acme/api.git", identity: null },
+      },
+    } as never);
+    await screen.findByRole("region");
+    expect(screen.queryByText(/replaced the draft/)).toBeNull();
+    await type("Name", "mine");
+    await view.rerender({
+      prefill: { url: "https://github.com/acme/web.git", identity: null },
+    } as never);
+    expect(await screen.findByText(/replaced the draft/)).toBeInTheDocument();
   });
   it("warns with the identity it got when none covers the repository, and offers the Git tab", async () => {
     const { goto } = await import("$app/navigation");

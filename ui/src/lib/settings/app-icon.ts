@@ -22,7 +22,7 @@ export const ICON_NAMES: Record<Exclude<AppIconChoice, "custom">, string> = {
 export const MAX_ICON_BYTES = 8 * 1024 * 1024;
 
 export const isIconChoice = (v: unknown): v is AppIconChoice =>
-  v === "custom" || (typeof v === "string" && v in ICON_NAMES);
+  v === "custom" || (typeof v === "string" && Object.hasOwn(ICON_NAMES, v));
 
 export type IconResult<T> =
   { ok: true; value: T } | { ok: false; reason: string };

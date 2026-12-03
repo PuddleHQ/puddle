@@ -12,6 +12,7 @@ import {
   settledMessage,
 } from "./workspace-actions.svelte.ts";
 import { WorkspaceStore } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const goto = vi.hoisted(() => vi.fn());
 vi.mock("$app/navigation", () => ({ goto }));
@@ -29,7 +30,7 @@ beforeEach(async () => {
     workspace("up", { status: "running" }),
     workspace("trusted", { status: "running", direct_ssh: true }),
   ];
-  store = new WorkspaceStore({ api: api as never });
+  store = new WorkspaceStore({ api: stubApi(api) });
   await store.refresh();
   toasts = new ToastQueue();
   removed = { variables: 2, secrets: 1, rules: 3 };
@@ -466,6 +467,26 @@ describe("deleting", () => {
     const first = actions.askDelete(w("down"));
     await actions.askDelete(w("down"));
     await first;
+    expect(
+      api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps ignoring a second ask while the first is still counting what it removes", async () => {
+    let finish: (v: null) => void = () => {};
+    actions = new WorkspaceActions(
+      store,
+      toasts,
+      () => new Promise((r) => (finish = r)),
+    );
+    api.check = cleanCheck("down");
+    const first = actions.askDelete(w("down"));
+    await expect.poll(() => api.calls.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(actions.checking).toBe("w-down"));
+    await actions.askDelete(w("up"));
+    finish(null);
+    await first;
+    expect(actions.deleting?.workspace.id).toBe("w-down");
     expect(
       api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check"),
     ).toHaveLength(1);

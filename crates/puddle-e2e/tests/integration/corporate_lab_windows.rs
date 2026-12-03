@@ -169,14 +169,19 @@ async fn s7_sspi_signs_in_to_the_ntlm_proxy_in_three_legs_on_one_connection() {
     );
 
     let legs = proxy.legs();
-    let Some(NtlmLeg::Accepted { conn, user, ntlmv2 }) = legs.last().cloned() else {
+    let Some(NtlmLeg::Accepted {
+        conn,
+        user,
+        long_response,
+    }) = legs.last().cloned()
+    else {
         panic!(
             "the last leg must be the accepted Type 3: {legs:?}\n{}",
             proxy.log()
         );
     };
     assert!(
-        ntlmv2 && user.contains('\\'),
+        long_response && user.contains('\\'),
         "an NTLMv2 DOMAIN\\user response: {legs:?}"
     );
     assert!(

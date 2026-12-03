@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { FakeRepos, repoSource, repoView } from "#lib/testing/fake-repos.ts";
 import { RepoLists } from "./repos.svelte.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRepos;
 let clock: number;
 let events: FakeSource;
 const make = () =>
   new RepoLists({
-    api: api as never,
+    api: stubApi(api),
     source: events,
     slowAfterMs: 1500,
     now: () => clock,
@@ -116,7 +118,16 @@ describe("load", () => {
     api.release();
     await reading;
     expect(lists.listing).toBeNull();
-    expect(lists.status).toBe("loading");
+    expect(lists.status).toBe("idle");
+  });
+
+  it("goes back to idle when stopped during a failed first read, so the next open reads again", async () => {
+    const lists = make();
+    api.down = true;
+    await lists.load({});
+    expect(lists.status).toBe("failed");
+    lists.stop();
+    expect(lists.status).toBe("idle");
   });
 
   it("drops a failure that arrives after the screen is gone", async () => {
@@ -347,5 +358,74 @@ describe("refresh", () => {
     expect(api.queries).toHaveLength(reads);
     expect(events.listeners.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("a read that nobody waits for", () => {
+  const page = (lists: RepoLists) => ({
+    listing: lists.listing,
+    slow: lists.slow,
+    refreshing: lists.refreshing,
+  });
+  const afterSlowNotice = () => vi.advanceTimersByTimeAsync(1600);
+
+  it.each([
+    ["an event", () => events.emit({ type: "repo_lists_changed" })],
+    ["a resync", () => events.resync()],
+  ])(
+    "shows no slow notice while it reads again on %s",
+    async (_name, trigger) => {
+      const lists = make();
+      await lists.load({});
+      await expectQuietReload({
+        api,
+        status: () => lists.status,
+        shown: () => page(lists),
+        trigger,
+        wait: afterSlowNotice,
+      });
+    },
+  );
+
+  it("shows no slow notice while it reads after a refresh", async () => {
+    const lists = make();
+    await lists.load({});
+    await expectQuietReload({
+      api,
+      status: () => lists.status,
+      shown: () => page(lists),
+      trigger: () => lists.refresh(),
+      wait: afterSlowNotice,
+    });
+  });
+
+  it("shows no slow notice while it retries a failed quiet read", async () => {
+    const lists = make();
+    await lists.load({});
+    api.down = true;
+    events.emit({ type: "repo_lists_changed" });
+    await vi.advanceTimersByTimeAsync(10);
+    api.down = false;
+    await expectQuietReload({
+      api,
+      status: () => lists.status,
+      shown: () => page(lists),
+      trigger: () => vi.advanceTimersByTimeAsync(31_000),
+      wait: afterSlowNotice,
+    });
+  });
+
+  it("shows no slow notice while it reads when a host that said to wait allows it", async () => {
+    api.sources = [repoSource({ state: "stale", retry_at: clock + 60_000 })];
+    const lists = make();
+    await lists.load({ identity: 1 });
+    clock += 61_000;
+    await expectQuietReload({
+      api,
+      status: () => lists.status,
+      shown: () => page(lists),
+      trigger: () => vi.advanceTimersByTimeAsync(61_000),
+      wait: afterSlowNotice,
+    });
   });
 });

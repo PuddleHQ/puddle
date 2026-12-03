@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { TerminalSession } from "#lib/terminal/session.svelte.ts";
   import type { Size } from "#lib/terminal/wire.ts";
 
@@ -74,11 +74,25 @@
     canCopy = screen.hasSelection();
     const box = (host as HTMLDivElement).getBoundingClientRect();
     menu = { x: event.clientX - box.left, y: event.clientY - box.top };
-    queueMicrotask(() =>
+    void tick().then(() => {
+      clampMenu(box);
       menuEl
         ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-        ?.focus(),
-    );
+        ?.focus();
+    });
+  }
+
+  // Keeps the whole menu inside the part of the terminal box that is on screen.
+  function clampMenu(box: DOMRect) {
+    const right = Math.min(box.width, window.innerWidth - box.left);
+    const bottom = Math.min(box.height, window.innerHeight - box.top);
+    menu =
+      menu && menuEl
+        ? {
+            x: Math.max(0, Math.min(menu.x, right - menuEl.offsetWidth)),
+            y: Math.max(0, Math.min(menu.y, bottom - menuEl.offsetHeight)),
+          }
+        : menu;
   }
 
   function closeMenu(refocus = true) {
@@ -132,6 +146,7 @@
       style:left="{menu.x}px"
       style:top="{menu.y}px"
       onkeydown={menuKey}
+      onpointerdown={(e) => e.preventDefault()}
       onfocusout={(e) => {
         if (!menuEl?.contains(e.relatedTarget as Node | null)) closeMenu(false);
       }}

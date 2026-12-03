@@ -153,6 +153,32 @@ describe("the activity page", () => {
       workspaces.status = "loading";
     }
   });
+  it("labels a filtered workspace that is gone with the name its entries kept", async () => {
+    workspaces.status = "ready";
+    try {
+      api.entries = [
+        {
+          ...connection(9, {
+            workspace_id: "w-gone",
+            host: "github.com",
+            ts: Date.now() - 500,
+          }),
+          workspace_name: "Old shop",
+        },
+      ];
+      window.history.replaceState({}, "", "/activity?workspace=w-gone");
+      render(ActivityPage);
+      await waitFor(() =>
+        expect(
+          [
+            ...screen.getByLabelText("Workspace").querySelectorAll("option"),
+          ].map((o) => o.textContent),
+        ).toContain("Old shop (deleted)"),
+      );
+    } finally {
+      workspaces.status = "loading";
+    }
+  });
   it("reads again on a select change and keeps the address in step", async () => {
     await open();
     await fireEvent.change(screen.getByLabelText("Outcome"), {

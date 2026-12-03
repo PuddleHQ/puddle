@@ -3,12 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
-import {
-  workspaces,
-  type ActionResult,
-} from "#lib/stores/workspaces.svelte.ts";
+import { type ActionResult } from "#lib/stores/workspaces.svelte.ts";
 import type { Workspace } from "#lib/workspaces/model.ts";
-import { savedDraft } from "#lib/workspaces/draft.ts";
+import { saveDraft, savedDraft } from "#lib/workspaces/draft.ts";
+import { newRow } from "#lib/workspaces/repo-rows.ts";
 import { session } from "#lib/session/session.svelte.ts";
 import CreateWorkspaceForm from "./CreateWorkspaceForm.svelte";
 
@@ -349,8 +347,13 @@ describe("CreateWorkspaceForm", () => {
   });
 
   it("checks the name only for empty, too long, a control character and another workspace's name", async () => {
-    workspaces.list = [workspace("a", { name: "Web shop" })];
-    const { create } = mount();
+    const create = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create, list: [workspace("a", { name: "Web shop" })] },
+        settings: settings(),
+      },
+    } as never);
     await screen.findByRole("region");
     await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
     for (const [text, problem] of [
@@ -364,7 +367,6 @@ describe("CreateWorkspaceForm", () => {
       expect(field("Name")).toHaveFocus();
     }
     expect(create).not.toHaveBeenCalled();
-    workspaces.list = [];
   });
 
   it("names the workspace after the repository until a name is typed", async () => {
@@ -727,6 +729,81 @@ describe("CreateWorkspaceForm", () => {
   });
 
   describe("an unsent draft", () => {
+    const draftOf = (over: Record<string, unknown>) => ({
+      rows: [newRow(1, "https://github.com/acme/web.git")],
+      name: "mine",
+      nameTouched: true,
+      image: "",
+      memoryGib: "",
+      cpusChosen: null,
+      startFolder: "",
+      ...over,
+    });
+
+    it("comes back with a CPU count no higher than the maximum now", async () => {
+      saveDraft(draftOf({ cpusChosen: 8 }));
+      const { create } = mountWithLimits({ max_cpus: 4, host_cpus: 4 });
+      await screen.findByRole("region");
+      expect(screen.getByRole("slider")).toHaveValue("4");
+      expect(document.querySelector("output")).toHaveTextContent("4");
+      await fireEvent.click(submit());
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ cpus: 4 }));
+    });
+
+    it("comes back without an identity that was deleted meanwhile, and without a push block", async () => {
+      const row = newRow(1, "https://github.com/acme/web.git");
+      row.identity = "9";
+      row.pushBlock = "archived";
+      saveDraft(draftOf({ rows: [row] }));
+      const create = vi.fn(async (_body: unknown) => ({
+        ok: true as const,
+        value: workspace("made", { busy: "creating", status: "created" }),
+      }));
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create },
+          settings: settings(),
+          identities: {
+            identities: [],
+            status: "ready",
+            ensureLoaded: vi.fn(async () => {}),
+          },
+        },
+      } as never);
+      await screen.findByRole("region");
+      await fireEvent.click(submit());
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      const sent = (create.mock.calls[0]?.[0] as { repositories: object[] })
+        .repositories[0];
+      expect(sent).not.toHaveProperty("identity_id");
+      expect(sent).not.toHaveProperty("push_block");
+    });
+
+    it("says that a repository handed in replaced it", async () => {
+      saveDraft(draftOf({}));
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create: vi.fn() },
+          settings: settings(),
+          prefill: { url: "https://github.com/acme/api.git", identity: null },
+        },
+      } as never);
+      expect(await screen.findByText(/replaced the draft/)).toBeInTheDocument();
+    });
+
+    it("does not say so when there was no draft", async () => {
+      render(CreateWorkspaceForm, {
+        props: {
+          store: { create: vi.fn() },
+          settings: settings(),
+          prefill: { url: "https://github.com/acme/api.git", identity: null },
+        },
+      } as never);
+      await screen.findByRole("region");
+      expect(screen.queryByText(/replaced the draft/)).toBeNull();
+    });
+
     const again = () =>
       render(CreateWorkspaceForm, {
         props: { store: { create: vi.fn() }, settings: settings() },

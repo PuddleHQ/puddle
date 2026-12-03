@@ -2,6 +2,8 @@
 // The inbox with 500 open requests (the fixture's `spread` step opens them): it must show them
 // at once.
 import type { Page } from "@playwright/test";
+import { availableParallelism, loadavg } from "node:os";
+import { loadFactor } from "../scripts/load-budget.ts";
 import { slowdown } from "./cpu-throttle.ts";
 import { expect, test, type Backend } from "./fixture";
 
@@ -83,11 +85,14 @@ test.describe("500 open requests", () => {
       type: "inbox-500",
       description: `best of ${LOADS}: first paint ${first.toFixed(0)} ms, all rows ${all.toFixed(0)} ms (runs: ${runs.map((r) => r.first.toFixed(0)).join(", ")})`,
     });
+    // The bars grow with the machine's load the way inbox-at-volume's do (scripts/load-budget.ts):
+    // an idle machine keeps them, a host mid-build gets up to four times as long.
+    const load = loadFactor(loadavg()[0] ?? 0, availableParallelism());
     expect(first, "data to first paint").toBeLessThan(
-      FIRST_PAINT_TARGET_MS * 3 * SLOWDOWN,
+      FIRST_PAINT_TARGET_MS * 3 * SLOWDOWN * load,
     );
     expect(all, "data to all 501 rows painted").toBeLessThan(
-      ALL_ROWS_BAR_MS * SLOWDOWN,
+      ALL_ROWS_BAR_MS * SLOWDOWN * load,
     );
   });
 });
@@ -105,5 +110,14 @@ test("a 500-row inbox is still driven by the keyboard", async ({
   await page.locator("main").focus();
   await page.keyboard.press("j");
   await page.keyboard.press("j");
-  await expect(page.locator("li.req[aria-current='true']")).toBeFocused();
+  const current = page.locator("li.req[aria-current='true']");
+  await expect(current).toBeFocused();
+  // Two presses of j: the third row (index 2) is current, not just some row.
+  await expect
+    .poll(() =>
+      current.evaluate((el) =>
+        [...document.querySelectorAll("li.req")].indexOf(el),
+      ),
+    )
+    .toBe(2);
 });

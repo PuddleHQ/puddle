@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! How the host tells the agent to run the browser editor's server (code-server).
 //!
-//! The host sets four environment variables on the agent ([`EditorServer::env`]); the agent reads
+//! The host sets the environment variables below on the agent ([`EditorServer::env`]); the agent reads
 //! them back with [`EditorServer::from_lookup`]. Without [`ENV_DIR`] the agent starts no server.
 //! One definition keeps the names and the limits the same on both sides.
 //!
@@ -17,6 +17,7 @@
 //! | [`ENV_KIND`] | which server: unset or `code-server`, or `microsoft` (Microsoft's own, which the agent downloads) |
 //! | [`ENV_TELEMETRY`] | `1` or `0`: whether Microsoft's server may send telemetry (only with `microsoft`) |
 //! | [`ENV_AUTO_UPDATE`] | `1` or `0`: whether the agent looks for newer builds of Microsoft's server (only with `microsoft`; unset is `1`) |
+//! | [`ENV_USER`] | the user the server runs as (unset: root, the agent's own user) |
 //!
 //! For Microsoft's server [`ENV_DIR`] is the folder its builds are unpacked into, one folder per
 //! build, on the workspace volume: the host mounts no release, the agent fetches one.

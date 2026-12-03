@@ -38,10 +38,13 @@ fn ports_refusals_map_to_the_status_a_client_can_act_on() {
 fn store_errors_map_to_client_statuses() {
     let cases = [
         (
-            StoreError::UnknownPending(PendingId(1)),
+            StoreError::UnknownPending(PendingId::from_stored(1)),
             StatusCode::NOT_FOUND,
         ),
-        (StoreError::UnknownRule(RuleId(1)), StatusCode::NOT_FOUND),
+        (
+            StoreError::UnknownRule(RuleId::from_stored(1)),
+            StatusCode::NOT_FOUND,
+        ),
         (StoreError::UnknownRequestRule(1), StatusCode::NOT_FOUND),
         (
             StoreError::RequestRuleInvalid("x".into()),
@@ -69,7 +72,7 @@ fn store_errors_map_to_client_statuses() {
         ),
         (
             StoreError::PendingNotOpen {
-                id: PendingId(1),
+                id: PendingId::from_stored(1),
                 state: puddle_store::PendingState::Allowed,
             },
             StatusCode::CONFLICT,
@@ -209,4 +212,124 @@ fn a_service_that_is_unavailable_or_ended_answers_with_the_status_a_client_can_a
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
     let ended = ApiError::from(TerminalError::Ended(TerminalEnd::of(EndReason::BootFailed)));
     assert_eq!(ended.status(), StatusCode::CONFLICT);
+}
+
+#[test]
+fn the_body_displays_its_message_and_the_reason_is_the_detail_when_there_is_one() {
+    let refused = ApiError::bad_request("the name is empty");
+    assert_eq!(refused.body.to_string(), "the name is empty");
+    assert_eq!(refused.reason(), "the name is empty");
+    let internal = ApiError::internal(&"disk on fire");
+    assert_eq!(internal.reason(), "disk on fire");
+    assert_eq!(internal.message(), "internal error; see Puddle's log");
+}
+
+#[tokio::test]
+async fn the_response_has_the_status_the_body_and_the_headers_of_the_refusal() {
+    use axum::body::to_bytes;
+
+    let response = ApiError::too_many("slow down", 30).into_response();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "30");
+    assert!(!response.headers().contains_key(header::WWW_AUTHENTICATE));
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["error"], "rate_limited");
+    assert_eq!(json["message"], "slow down");
+
+    let plain = ApiError::not_found("no such thing").into_response();
+    assert_eq!(plain.status(), StatusCode::NOT_FOUND);
+    assert!(!plain.headers().contains_key(header::RETRY_AFTER));
+
+    let unauthorized = ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        ErrorCode::Unauthorized,
+        "no token",
+    )
+    .into_response();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        unauthorized.headers()[header::WWW_AUTHENTICATE],
+        "Bearer realm=\"puddle\""
+    );
+}
+
+#[test]
+fn two_identities_that_collide_are_a_409_with_their_own_code() {
+    use puddle_secrets::{AccountName, HostName, SourceSpec};
+    use puddle_store::{
+        Author, Coverage, CredentialBinding, IdentityDraft, Limits, ManualClock, Owner, Store,
+        UserId,
+    };
+
+    let store =
+        Store::open_in_memory(std::sync::Arc::new(ManualClock::new(1)), Limits::default()).unwrap();
+    let ws = puddle_types::WorkspaceId::new("shop").unwrap();
+    puddle_store::testing::own(&store, &ws);
+    let made = |label: &str| {
+        let host = HostName::new("github.com").unwrap();
+        let source = SourceSpec::Gh {
+            host: host.clone(),
+            account: AccountName::new("me").unwrap(),
+        };
+        let covers = Coverage::new([Owner::new("acme").unwrap()].into(), false).unwrap();
+        store
+            .create_identity(
+                UserId::OWNER,
+                IdentityDraft {
+                    label: label.into(),
+                    author: Author::new("Me", "me@example.com").unwrap(),
+                    credentials: vec![CredentialBinding::new(&host, source, covers).unwrap()],
+                },
+            )
+            .unwrap()
+            .id
+    };
+    store.attach_identity(&ws, made("First"), None).unwrap();
+    let collision = store.attach_identity(&ws, made("Twin"), None).unwrap_err();
+    let message = collision.to_string();
+    let err = ApiError::from(collision);
+    assert_eq!(err.status(), StatusCode::CONFLICT);
+    assert_eq!(err.code(), ErrorCode::IdentityCollision);
+    assert_eq!(err.message(), message);
+}
+
+async fn rejection(content_type: Option<&str>, body: axum::body::Body) -> JsonRejection {
+    use axum::extract::FromRequest as _;
+
+    let mut request = axum::http::Request::builder().method("POST").uri("/");
+    if let Some(content_type) = content_type {
+        request = request.header(header::CONTENT_TYPE, content_type);
+    }
+    let request = request.body(body).unwrap();
+    Json::<serde_json::Value>::from_request(request, &())
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn a_body_that_is_not_json_too_large_or_malformed_gets_its_own_status() {
+    use axum::body::Body;
+    use http_body_util::Limited;
+
+    let err = ApiError::from(rejection(None, Body::from("{}")).await);
+    assert_eq!(err.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(err.code(), ErrorCode::UnsupportedMediaType);
+    assert_eq!(err.message(), "the body must be application/json");
+
+    let too_large = Body::new(Limited::new(Body::from(r#"{"a": 1, "b": 2}"#), 4));
+    let err = ApiError::from(rejection(Some("application/json"), too_large).await);
+    assert_eq!(err.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(err.code(), ErrorCode::PayloadTooLarge);
+    assert_eq!(err.message(), "the body is too large");
+
+    let err = ApiError::from(rejection(Some("application/json"), Body::from("{not json")).await);
+    assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+
+    let broken = Body::from_stream(futures_util::stream::iter([Err::<Vec<u8>, _>(
+        std::io::Error::other("connection reset"),
+    )]));
+    let err = ApiError::from(rejection(Some("application/json"), broken).await);
+    assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(err.code(), ErrorCode::BadRequest);
 }

@@ -64,6 +64,9 @@ const KEEPALIVE_FACTOR: f64 = 3.0;
 /// the test then records the figure and passes while it misses, and fails when it meets the bar, so
 /// the fix gets noticed and this marker is deleted with it.
 const KNOWN_FAILING_HERE: bool = cfg!(windows);
+/// While the known failure stands, a request may cost at most this many milliseconds (twice the
+/// recorded 15.5): a worse figure fails the run instead of only printing.
+const KNOWN_FAILING_CEILING_MS: f64 = 31.0;
 
 struct Rig {
     runtime: MsbRuntime,
@@ -199,9 +202,15 @@ async fn vm_perf_keepalive_request_costs_within_three_times_linux() {
     let cost = report.per_request_ms().expect("1000 requests");
     match (cost <= bar, KNOWN_FAILING_HERE) {
         (true, false) => {}
-        (false, true) => eprintln!(
-            "keepalive cost: {cost:.3} ms misses the bar of {bar:.2} ms, a known failure here"
-        ),
+        (false, true) => {
+            eprintln!(
+                "keepalive cost: {cost:.3} ms misses the bar of {bar:.2} ms, a known failure here"
+            );
+            assert!(
+                cost <= KNOWN_FAILING_CEILING_MS,
+                "a kept-alive request costs {cost:.3} ms, over the known-failure ceiling of {KNOWN_FAILING_CEILING_MS} ms"
+            );
+        }
         (false, false) => panic!("a kept-alive request costs {cost:.3} ms, the bar is {bar:.2} ms"),
         (true, true) => panic!(
             "a kept-alive request costs {cost:.3} ms, within the bar of {bar:.2} ms: the known failure is fixed, delete KNOWN_FAILING_HERE"

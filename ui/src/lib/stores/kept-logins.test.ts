@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it, vi } from "vitest";
 import { KeptLogins } from "./kept-logins.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Reply = { data?: unknown; error?: { message: string }; status?: number };
 
@@ -24,7 +25,7 @@ describe("kept logins", () => {
     const api = scripted([
       { data: { logins: [claude, github], store_readable: true } },
     ]);
-    const kept = new KeptLogins(api as never);
+    const kept = new KeptLogins(stubApi(api));
     expect(kept.status).toBe("loading");
     await kept.load("demo");
     expect(kept.status).toBe("ready");
@@ -37,7 +38,7 @@ describe("kept logins", () => {
 
   it("keeps an unreadable store apart from an empty list", async () => {
     const kept = new KeptLogins(
-      scripted([{ data: { logins: [], store_readable: false } }]) as never,
+      stubApi(scripted([{ data: { logins: [], store_readable: false } }])),
     );
     await kept.load("demo");
     expect(kept.status).toBe("ready");
@@ -47,11 +48,13 @@ describe("kept logins", () => {
 
   it("fails with the API's words, with no service, and a quiet reload keeps what is shown", async () => {
     const kept = new KeptLogins(
-      scripted([
-        { error: { message: "no such workspace" }, status: 404 },
-        { data: { logins: [claude], store_readable: true } },
-        { error: { message: "boom" } },
-      ]) as never,
+      stubApi(
+        scripted([
+          { error: { message: "no such workspace" }, status: 404 },
+          { data: { logins: [claude], store_readable: true } },
+          { error: { message: "boom" } },
+        ]),
+      ),
     );
     await kept.load("demo");
     expect(kept.status).toBe("failed");
@@ -61,12 +64,14 @@ describe("kept logins", () => {
     expect(kept.status).toBe("ready");
     expect(kept.logins).toHaveLength(1);
 
-    const down = new KeptLogins({
-      GET: async () => {
-        throw new TypeError("down");
-      },
-      DELETE: vi.fn(),
-    } as never);
+    const down = new KeptLogins(
+      stubApi({
+        GET: async () => {
+          throw new TypeError("down");
+        },
+        DELETE: vi.fn(),
+      }),
+    );
     await down.load("demo");
     expect(down.status).toBe("failed");
     expect(down.reason).toBe("Puddle's service isn't answering.");
@@ -85,7 +90,7 @@ describe("kept logins", () => {
         { status: 204 },
       ],
     );
-    const kept = new KeptLogins(api as never);
+    const kept = new KeptLogins(stubApi(api));
     await kept.load("demo");
     const refused = await kept.forget("claude");
     expect(refused).toEqual({
@@ -106,7 +111,7 @@ describe("kept logins", () => {
       [{ data: { logins: [claude], store_readable: true } }],
       [{ error: { message: "no login service" }, status: 404 }],
     );
-    const kept = new KeptLogins(api as never);
+    const kept = new KeptLogins(stubApi(api));
     await kept.load("demo");
     expect(await kept.forget("claude")).toEqual({ ok: true });
     expect(kept.logins).toEqual([]);
@@ -131,7 +136,7 @@ describe("kept logins", () => {
         .mockImplementationOnce(() => slow),
       DELETE: vi.fn(async () => ({ response: { status: 204 } })),
     };
-    const kept = new KeptLogins(api as never);
+    const kept = new KeptLogins(stubApi(api));
     await kept.load("demo");
     const reading = kept.load("demo", true);
     await kept.forget("claude");
@@ -141,5 +146,33 @@ describe("kept logins", () => {
     });
     await reading;
     expect(kept.logins).toEqual([]);
+  });
+});
+
+describe("forgetting a login after the page moved to another workspace", () => {
+  it("keeps the other workspace's list and its read", async () => {
+    let answerGet!: (v: unknown) => void;
+    const api = {
+      GET: vi.fn(() => new Promise((resolve) => (answerGet = resolve))),
+      DELETE: vi.fn(async () => ({ response: { status: 204 } })),
+    };
+    const kept = new KeptLogins(stubApi(api));
+    kept.logins = [claude];
+    const first = kept.load("one");
+    answerGet({
+      data: { logins: [claude], store_readable: true },
+      response: { status: 200 },
+    });
+    await first;
+    const forgetting = kept.forget("claude");
+    const second = kept.load("two");
+    await forgetting;
+    answerGet({
+      data: { logins: [claude, github], store_readable: true },
+      response: { status: 200 },
+    });
+    await second;
+    expect(kept.status).toBe("ready");
+    expect(kept.logins.map((l) => l.service)).toEqual(["claude", "github"]);
   });
 });

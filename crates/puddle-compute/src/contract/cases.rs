@@ -76,16 +76,18 @@ cases! {
     exec_as_an_unknown_user_is_refused => "an exec as a user the image does not have fails (msb: \"guest user not found\"); root works",
     signal_killed_exec_is_a_failure => "a SIGKILLed command reports a failure code, not success",
     exec_timeout_is_enforced => "a command that outlives its timeout fails with ExecTimeout",
+    exec_output_is_capped => "output past the request's max_output is cut to the cap and flagged truncated, per stream; output within it is whole",
     exec_needs_a_running_sandbox => "exec on a stopped sandbox is refused",
     create_env_reaches_exec => "create-time env is visible in exec",
     stdin_reaches_exec => "stdin bytes reach the command",
+    restarting_a_sandbox_with_a_checkout_is_refused => "a sandbox that mounts a checkout is never started again: start is refused with InvalidSpec and the sandbox stays Stopped",
     file_mount_is_read_only => "a file mount is read-only in the guest",
     dir_mount_is_read_only => "a directory mount is read-only in the guest",
     root_disk_survives_restart_not_remove => "root disk files persist across a restart and go with remove",
     owned_disk_survives_restart_not_remove => "an owned disk is kept across a restart and goes with the sandbox",
     named_volume_survives_restart_and_remove => "volume data is kept across restart, recreate and remove; a plain named mount reattaches it",
     volume_capacity_reads_back => "a volume's capacity reads back",
-    second_attach_is_refused_naming_the_holder => "a second attach is refused and leaves a Stopped record; the holder is named by Puddle (ADR 0006 point 8)",
+    second_attach_is_refused_naming_the_holder => "a second attach is refused and leaves no record behind; the holder is named by Puddle (ADR 0006 point 8)",
     failed_create_leaves_no_stale_dir => "a create that fails its volume check leaves no stale directory behind",
     missing_volume_fails_create => "a named volume that does not exist fails create and is not created implicitly",
     ssh_server_speaks_first => "the SSH banner arrives first, also with several first connections at once; full SSH exec is covered by the VM tests",
@@ -313,9 +315,24 @@ async fn stop_then_start_boots_again<R: Runtime>(c: &Case<'_, R>) -> Outcome {
         "exec after start: {}",
         out.status.code
     );
+    let err = fails(
+        "exec through the handle of the earlier boot",
+        first.exec(ExecRequest::sh("exit 0")),
+    )
+    .await?;
     check!(
-        first.exec(ExecRequest::sh("exit 0")).await.is_err(),
-        "the handle of the earlier boot still runs commands"
+        matches!(err, ComputeError::StaleHandle { .. }),
+        "want StaleHandle from exec through the earlier boot's handle, got {err:?}"
+    );
+    let err = fails("stop through the handle of the earlier boot", first.stop()).await?;
+    check!(
+        matches!(err, ComputeError::StaleHandle { .. }),
+        "want StaleHandle from stop through the earlier boot's handle, got {err:?}"
+    );
+    let status = step("status", second.status()).await?;
+    check!(
+        status == WorkspaceStatus::Running,
+        "a stale stop ended the new boot: status {status}"
     );
     Ok(())
 }
@@ -494,6 +511,47 @@ async fn exec_timeout_is_enforced<R: Runtime>(c: &Case<'_, R>) -> Outcome {
     Ok(())
 }
 
+async fn exec_output_is_capped<R: Runtime>(c: &Case<'_, R>) -> Outcome {
+    const CAP: usize = 16;
+    const LEN: usize = 200;
+    let sb = step("create", c.runtime().create(spec(c, &c.sandbox("a")?))).await?;
+    let script = format!("echo {}", "x".repeat(LEN));
+    let cut = step(
+        "echo past the cap",
+        sb.exec(
+            ExecRequest::sh(script.clone())
+                .as_user("root")
+                .with_max_output(CAP),
+        ),
+    )
+    .await?;
+    check!(cut.status.success(), "echo failed: {}", cut.status.code);
+    check!(
+        cut.stdout.len() == CAP && cut.stdout_truncated,
+        "stdout is {} bytes, truncated {}; want {CAP} bytes, truncated",
+        cut.stdout.len(),
+        cut.stdout_truncated
+    );
+    check!(
+        !cut.stderr_truncated,
+        "stderr, which wrote nothing, is flagged truncated"
+    );
+    let whole = step(
+        "echo within the cap",
+        sb.exec(
+            ExecRequest::sh(script)
+                .as_user("root")
+                .with_max_output(4 * LEN),
+        ),
+    )
+    .await?;
+    check!(
+        whole.stdout.len() == LEN + 1 && !whole.stdout_truncated,
+        "stdout within the cap came back cut or short"
+    );
+    Ok(())
+}
+
 async fn exec_needs_a_running_sandbox<R: Runtime>(c: &Case<'_, R>) -> Outcome {
     let sb = step("create", c.runtime().create(spec(c, &c.sandbox("a")?))).await?;
     step("stop", sb.stop()).await?;
@@ -557,6 +615,35 @@ async fn stdin_reaches_exec<R: Runtime>(c: &Case<'_, R>) -> Outcome {
         out.stdout == b"hello\n",
         "cat echoed {:?}",
         out.stdout_text()
+    );
+    Ok(())
+}
+
+async fn restarting_a_sandbox_with_a_checkout_is_refused<R: Runtime>(c: &Case<'_, R>) -> Outcome {
+    let rt = c.runtime();
+    let name = c.sandbox("a")?;
+    // A checkout lies outside the guest share, so it is made in a temp directory of its own.
+    let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let git = root.path().join(".git");
+    for dir in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(dir)).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(git.join("HEAD"), b"ref: refs/heads/main\n").map_err(|e| e.to_string())?;
+    // `dunce`, as the msb adapter's own check: std's canonical form on Windows is the `\\?\` path
+    // that the check refuses as another spelling of the folder.
+    let git = dunce::canonicalize(git).map_err(|e| e.to_string())?;
+    let s = spec(c, &name).with_file_mount(FileMount::checkout(git, path("/puddle/import")?));
+    let sb = step("create with a checkout", rt.create(s)).await?;
+    step("stop", sb.stop()).await?;
+    let err = fails("start a sandbox that mounts a checkout", rt.start(&name)).await?;
+    check!(
+        matches!(err, ComputeError::InvalidSpec { .. }),
+        "want InvalidSpec, got {err:?}"
+    );
+    let listed = status_in_list(rt, &name).await?;
+    check!(
+        listed.is_some_and(WorkspaceStatus::is_down),
+        "the refused start left the sandbox {listed:?}"
     );
     Ok(())
 }
@@ -784,8 +871,8 @@ async fn second_attach_is_refused_naming_the_holder<R: Runtime>(c: &Case<'_, R>)
     );
     let leftover = status_in_list(rt, &b).await?;
     check!(
-        leftover.is_none_or(WorkspaceStatus::is_down),
-        "the refused sandbox is {leftover:?}"
+        leftover.is_none(),
+        "a refused attach must leave no record, the list shows {b} as {leftover:?}"
     );
     step("stop first", first.stop()).await?;
     let info = step("volume", rt.volume(&vol)).await?;
@@ -793,9 +880,6 @@ async fn second_attach_is_refused_naming_the_holder<R: Runtime>(c: &Case<'_, R>)
         info.as_ref().is_some_and(|i| i.holder.is_none()),
         "holder after stop: {info:?}"
     );
-    if leftover.is_some() {
-        step("remove the refused sandbox", rt.remove(&b)).await?;
-    }
     let _second = step(
         "create second after the first stopped",
         rt.create(attach(&b)),

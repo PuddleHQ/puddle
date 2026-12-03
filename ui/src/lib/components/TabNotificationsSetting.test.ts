@@ -39,6 +39,27 @@ describe("TabNotificationsSetting", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("stays off when it is turned off while the permission prompt is open", async () => {
+    const fake = browser("default");
+    let answer!: () => void;
+    fake.requestPermission = vi.fn(
+      () =>
+        new Promise<NotificationPermission>((resolve) => {
+          answer = () => {
+            fake.permission = "granted";
+            resolve("granted");
+          };
+        }),
+    );
+    render(TabNotificationsSetting);
+    await fireEvent.click(box());
+    await fireEvent.click(box());
+    answer();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(tabNotifications.chosen).toBe(false);
+    expect(box()).not.toBeChecked();
+  });
+
   it("says so when the browser blocks notifications", async () => {
     browser("default", "denied");
     render(TabNotificationsSetting);

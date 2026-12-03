@@ -185,6 +185,33 @@ describe("the Add repository dialog", () => {
     expect(screen.queryByText("The directory is taken.")).toBeNull();
   });
 
+  it("drops a refusal that answers after the dialog was closed and opened again", async () => {
+    let answer: (refusal: string | null) => void = () => {};
+    const onSubmit = vi.fn(
+      (_body: AddRepository) =>
+        new Promise<string | null>((resolve) => (answer = resolve)),
+    );
+    const { rerender } = render(AddRepositoryDialog, {
+      props: {
+        open: true,
+        entries: [],
+        onDisk: [],
+        identities: { identities: [work], ensureLoaded: async () => {} },
+        onSubmit,
+      },
+    } as never);
+    await screen.findByRole("dialog");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await fireEvent.click(clone());
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    await rerender({ open: false });
+    await rerender({ open: true });
+    answer("The first clone was refused.");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("The first clone was refused.")).toBeNull();
+    expect(clone()).toBeEnabled();
+  });
+
   it("says what is wrong when the address or the directory is empty or malformed", async () => {
     const onSubmit = open();
     await screen.findByRole("dialog");

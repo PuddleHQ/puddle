@@ -16,6 +16,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::PROXY_ANSWER;
 use puddle_ca::{CaBuilder, WorkspaceCa};
 use puddle_e2e::lab::{GitHost, GitHostOptions, LOCAL, Versions, clean_git};
 use puddle_inject::testing::World;
@@ -141,14 +142,24 @@ impl GitRig {
 
     /// As [`Self::new`], with a host the options describe.
     pub(crate) async fn with_options(options: GitHostOptions) -> Self {
-        Self::build(GitHost::start_with(&options).await, None, None).await
+        Self::build(GitHost::start_with(&options).await, None, None, None).await
     }
 
     /// As [`Self::new`], with the proxy reaching the host at `reach` (a link in front of it that
     /// the test controls) instead of at the host's own address.
     #[cfg(target_os = "linux")]
     pub(crate) async fn behind(host: GitHost, reach: SocketAddr) -> Self {
-        Self::build(host, None, Some(reach)).await
+        Self::build(host, None, Some(reach), None).await
+    }
+
+    /// As [`Self::behind`], with the proxy's limits and timeouts set to `limits`.
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn behind_with_limits(
+        host: GitHost,
+        reach: SocketAddr,
+        limits: &puddle_proxy::ProxyConfig,
+    ) -> Self {
+        Self::build(host, None, Some(reach), Some(limits)).await
     }
 
     /// As [`Self::new`], with the proxy's upstream leg going through the company proxy that the
@@ -168,10 +179,15 @@ impl GitRig {
         auth: Arc<dyn ProxyAuth>,
         trust: Option<Vec<rustls::pki_types::CertificateDer<'static>>>,
     ) -> Self {
-        Self::build(host, Some((hops, auth, trust)), None).await
+        Self::build(host, Some((hops, auth, trust)), None, None).await
     }
 
-    async fn build(host: GitHost, via: Option<Via>, reach: Option<SocketAddr>) -> Self {
+    async fn build(
+        host: GitHost,
+        via: Option<Via>,
+        reach: Option<SocketAddr>,
+        limits: Option<&puddle_proxy::ProxyConfig>,
+    ) -> Self {
         host.accept_token(WORK);
         host.accept_token(PERSONAL);
         // Private: need a token. Public: anyone reads, a push needs a token.
@@ -224,6 +240,9 @@ impl GitRig {
                 )
                 .unwrap(),
             );
+        if let Some(limits) = limits {
+            proxy = proxy.with_config(*limits);
+        }
         if let Some((hops, auth, _)) = via {
             let os = FakeOs::new(ProxyConfig {
                 pac_url: Some("http://pac.corp/proxy.pac".into()),
@@ -328,10 +347,18 @@ impl GitRig {
         .unwrap();
         let mut head = Vec::new();
         let mut byte = [0_u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            conn.read_exact(&mut byte).await.unwrap();
-            head.push(byte[0]);
-        }
+        let read_head = async {
+            while !head.ends_with(b"\r\n\r\n") {
+                conn.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+            }
+        };
+        tokio::time::timeout(PROXY_ANSWER, read_head)
+            .await
+            .map_err(|_| {
+                format!("no CONNECT answer from the proxy for {authority} within {PROXY_ANSWER:?}")
+            })
+            .unwrap();
         let head = String::from_utf8_lossy(&head).into_owned();
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         conn
@@ -348,7 +375,7 @@ impl GitRig {
     pub(crate) async fn records_where(&self, ready: impl Fn(&[Value]) -> bool) -> Vec<Value> {
         puddle_test_kit::eventually(
             "the records the test waits for",
-            Duration::from_secs(5),
+            puddle_test_kit::MAX_WAIT,
             || {
                 let records: Vec<Value> = self
                     .world

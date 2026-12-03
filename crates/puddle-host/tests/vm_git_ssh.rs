@@ -743,9 +743,11 @@ fn shell_quote(text: &str) -> String {
 const SSH_CLONE_MAX_PERCENT: u64 = 135;
 
 /// Bar: a 50 MB repository's SSH clone stays within 1.35 times the HTTPS clone through Puddle
-/// (median of five each, alternating, same VM, same lab).
+/// (median of five each, alternating, same VM, same lab). Named `vm_perf_` so it runs on the nightly
+/// only (`ci/vm-filter.sh`): a wall-clock ratio is too noisy on a shared runner to gate a merge.
+/// The functional SSH clone stays on the pull-request tier (the first test of this file).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_git_ssh_a_clone_is_within_1_2_times_https() {
+async fn vm_perf_git_ssh_clone_within_1_35_times_https() {
     let fake = git_host().await;
     fake.add_repo("acme/big", true);
     on_host(

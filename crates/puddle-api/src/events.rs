@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::response::sse;
@@ -26,8 +25,6 @@ pub const DEFAULT_EVENT_BUFFER: usize = 1024;
 #[derive(Debug)]
 pub struct EventHub {
     tx: broadcast::Sender<Event>,
-    /// Receivers the server itself holds, which are not streams.
-    taps: Arc<AtomicUsize>,
     /// The server's own lossless feeds ([`EventHub::follow`]), each with the events it wants.
     followers: Mutex<Vec<Follower>>,
 }
@@ -39,15 +36,6 @@ struct Follower {
     tx: mpsc::UnboundedSender<Event>,
 }
 
-/// Keeps a tap from being counted as a stream while it lives.
-pub(crate) struct Tap(Arc<AtomicUsize>);
-
-impl Drop for Tap {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 impl EventHub {
     /// A hub buffering `capacity` events per subscriber (at least 1).
     #[must_use]
@@ -55,24 +43,14 @@ impl EventHub {
         let (tx, _) = broadcast::channel(capacity.max(1));
         Self {
             tx,
-            taps: Arc::new(AtomicUsize::new(0)),
             followers: Mutex::new(Vec::new()),
         }
     }
 
-    /// How many SSE streams are open (the server's own taps, `EventHub::tap`, are not).
+    /// How many SSE streams are open (the server's own followers, `EventHub::follow`, are not).
     #[must_use]
     pub fn subscribers(&self) -> usize {
-        self.tx
-            .receiver_count()
-            .saturating_sub(self.taps.load(Ordering::SeqCst))
-    }
-
-    /// A receiver for the server's own use; it does not count in [`EventHub::subscribers`] while
-    /// the returned [`Tap`] lives.
-    pub(crate) fn tap(&self) -> (broadcast::Receiver<Event>, Tap) {
-        self.taps.fetch_add(1, Ordering::SeqCst);
-        (self.tx.subscribe(), Tap(self.taps.clone()))
+        self.tx.receiver_count()
     }
 
     /// A receiver of every event emitted from now on. One that falls behind by more than the
@@ -210,6 +188,55 @@ fn lagged(missed: u64) -> sse::Event {
         .event("lagged")
         .json_data(Lagged { missed })
         .unwrap_or_else(|_| sse::Event::default().event("lagged").data("{}"))
+}
+
+/// The most event streams one user may hold open at once.
+pub(crate) const MAX_STREAMS_PER_USER: usize = 16;
+
+/// How many event streams each user holds open. A stream keeps a connection for as long as it
+/// lives, so without a cap per user one user's streams take every connection.
+#[derive(Debug, Default)]
+pub(crate) struct StreamBudget {
+    open: Mutex<HashMap<UserId, usize>>,
+}
+
+/// A place among a user's open streams; the place frees when this is dropped.
+#[derive(Debug)]
+pub(crate) struct StreamPlace {
+    budget: Arc<StreamBudget>,
+    user: UserId,
+}
+
+impl StreamBudget {
+    /// A place for one more stream of `user`, or `None` at [`MAX_STREAMS_PER_USER`].
+    pub(crate) fn take(self: &Arc<Self>, user: UserId) -> Option<StreamPlace> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = open.entry(user).or_default();
+        if *count >= MAX_STREAMS_PER_USER {
+            return None;
+        }
+        *count += 1;
+        Some(StreamPlace {
+            budget: self.clone(),
+            user,
+        })
+    }
+}
+
+impl Drop for StreamPlace {
+    fn drop(&mut self) {
+        let mut open = self
+            .budget
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = open.get_mut(&self.user) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.user);
+            }
+        }
+    }
 }
 
 /// The SSE stream for one subscriber. It ends when the hub is dropped, the server shuts down or

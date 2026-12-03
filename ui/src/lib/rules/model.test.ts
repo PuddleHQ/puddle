@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { rule } from "#lib/testing/fake-rules.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import {
   actorLabel,
   DEFAULT_SORT,
@@ -10,15 +11,31 @@ import {
   isExpired,
   isOwn,
   matches,
-  patternLabel,
   ruleName,
   scopeLabel,
   view,
   workspaceNameError,
   workspacesIn,
 } from "./model.ts";
+import { patternLabel } from "./pattern.ts";
 
 const NOW = 10_000_000;
+
+describe("a rule scoped to a workspace that is gone", () => {
+  it("names it by its id and (deleted) once the list was read", () => {
+    const before = workspaces.status;
+    workspaces.status = "ready";
+    try {
+      expect(
+        scopeLabel(
+          rule(9, { scope: { type: "workspace", workspace: "w-gone" } }),
+        ),
+      ).toBe("w-gone (deleted)");
+    } finally {
+      workspaces.status = before;
+    }
+  });
+});
 
 const set = [
   rule(1, { pattern: "a.example.com", created_at: 100 }),
@@ -43,6 +60,9 @@ describe("reading a rule", () => {
     expect(patternLabel(set[0]!)).toBe("a.example.com");
     expect(patternLabel(set[1]!)).toBe("*.example.org");
     expect(patternLabel({ pattern: "x.org", pattern_kind: "suffix" })).toBe(
+      "*.x.org",
+    );
+    expect(patternLabel({ pattern: "*.x.org", pattern_kind: "suffix" })).toBe(
       "*.x.org",
     );
     expect(scopeLabel(set[0]!)).toBe("Every workspace");
@@ -72,6 +92,10 @@ describe("filtering", () => {
 
   it("keeps everything with no filter", () => {
     expect(keep({})).toEqual([1, 2, 3]);
+  });
+  it("matches what the table shows for a suffix rule", () => {
+    expect(keep({ host: "*.example.org" })).toEqual([2]);
+    expect(keep({ host: ".example.org" })).toEqual([2]);
   });
   it("matches the host as a case-insensitive substring of the pattern", () => {
     expect(keep({ host: "EXAMPLE.o" })).toEqual([2]);

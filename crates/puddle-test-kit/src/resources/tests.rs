@@ -221,3 +221,21 @@ fn a_test_dir_is_unique_labelled_and_removed_on_drop() {
     drop(one);
     assert!(!path.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn the_port_claim_folder_is_this_users_alone_and_a_planted_symlink_is_skipped() {
+    use std::os::unix::fs::PermissionsExt;
+    let port = quiet_port();
+    let dir = claim_dir();
+    assert!(dir.ends_with(format!("puddle-test-ports-{}", my_uid())));
+    drop(claim(port));
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "the folder lets other users in");
+    let planted = 1;
+    let link = dir.join(planted.to_string());
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink("/nonexistent/target", &link).unwrap();
+    assert!(claim(planted).is_none(), "a symlink was followed");
+    std::fs::remove_file(&link).unwrap();
+}

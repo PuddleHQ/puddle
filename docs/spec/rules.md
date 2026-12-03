@@ -139,7 +139,7 @@ expires when its workspace is deleted (R-21): a waiting request never lapses by 
   rules decide it as for any `CONNECT` (R-2, so a rule for the name covers every port), a request
   with no rule goes pending as that host and port, and an allowed one is spliced end to end. UDP other than DNS is refused the same way, inside the
   workspace, before it leaves; the workspace's agent reports where each refused datagram was going
-  and the proxy records it as `blocked` with reason `udp_unsupported` (never pending, never
+  and the proxy records it as `blocked` with reason `udp_unsupported` (`ipv6_unsupported` for an IPv6 destination, which is refused the same way; never pending, never
   approvable; one record per destination at most every ten seconds).
   *Changed 2026-10-06: the exact-IP case was added, following the principle that a local destination
   needs an exact name or IP entry; before, only an exact name rule or an approval counted.*
@@ -255,7 +255,7 @@ readable as JSONL (one record per line).
   workspace still reads as the user knew it. The line itself is unchanged.
 - **R-24 Record types** in `puddle-store`: `connection` (written by the proxy: `workspace_id`, `host`, `port`,
   `resolved_ip`, `category` (`company_network` for a destination in that category, `null` otherwise and in older records), `signal` (`pac_direct`, `dns_suffix`, `private_access_cgnat` or `vpn_route`: the signal that put it there, `null` when none is known), `decision` (`allow`, `deny`, `pending`, `blocked`), `outcome` (how reaching the destination went after an allow: `connected`, `upstream_refused`, `connect_failed`, `timeout`; `null` where nothing was attempted and in older records), `reason` (`rule`, `no_rule`,
-  `toggle:<category>` (`toggle:company_network` for the company network), `puddle_endpoint`, `ssh_unsupported`, `udp_unsupported`, `local_address`, `settings_unreadable`,
+  `toggle:<category>` (`toggle:company_network` for the company network), `puddle_endpoint`, `ssh_unsupported`, `udp_unsupported`, `ipv6_unsupported`, `local_address`, `settings_unreadable`,
   `pki_distribution_point`, `policy_unavailable`, `request_rule` (R-54), `sni_mismatch`, `token_endpoint_spliced`, `guest_tls_rejected`, `certificate_unavailable`, `limit:<code>`, `connection_limit`, `bad_git_path` (a Git path Puddle does not read, over HTTPS or SSH), `ssh_command_unsupported` (an SSH command that is not `git-upload-pack` or `git-receive-pack`), `ssh_channel_refused` (an SSH channel request Puddle does not allow), `workspace_not_running` (the host holds no termination for the workspace), `suppressed`, `merged`, ...), `rule_id`, `rule_set` (the set whose entry decided, R-43), `request_rule` (the rule on method and path that refused the request, R-54), `refused_address` and `refused_reason` (the first address of the answer that an IP rule denied (`ip_rule`), else the first the address guard refused, and its reason code; visibility only, the connection still goes to the allowed addresses; `null` when none was refused and in older records), `pending_id`, `binding_id`, `injected`, `unswapped_stand_ins` (the ids of the secret stand-ins that
   went out unchanged: to a host outside their hosts, or in the path or query; also `stale-stand-in:secret:<name>` and
   `stale-stand-in:github` for a value shaped like a stand-in that the workspace does not hold),

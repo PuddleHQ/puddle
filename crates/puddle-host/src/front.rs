@@ -69,6 +69,19 @@ impl Guests for HostGuests {
             flavour,
         })
     }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        port_is_served(&self.ports, workspace, port)
+    }
+}
+
+/// Whether `ports` lists `port` of `workspace` as listening or forwarded.
+fn port_is_served(ports: &Ports, workspace: &WorkspaceId, port: u16) -> bool {
+    ports.view(workspace).is_ok_and(|view| {
+        view.ports
+            .iter()
+            .any(|row| row.guest_port == port && (row.listening || row.forwarded))
+    })
 }
 
 /// The background problem raised when the front could not keep its port.
@@ -112,16 +125,7 @@ pub(crate) fn serve(
                 "the browser editor's usual port is taken, so its address changes this run; \
                  a browser editor opened before starts with empty browser storage"
             );
-            problems.raise(Problem::new(
-                MOVED_KEY,
-                "The browser editor's address changed",
-                format!(
-                    "Its usual port was taken, so it now runs on port {port}. A workspace opened \
-                     in the browser before starts with empty browser storage (settings, open \
-                     tabs); its files are untouched. Free the old port and restart Puddle to get \
-                     the old address back."
-                ),
-            ));
+            problems.raise(moved_problem(port));
         }
         // The front works without the file; the next run just takes another port.
         if let Err(err) = puddle_fs::private::write_atomic(&file, port.to_string().as_bytes()) {
@@ -129,6 +133,20 @@ pub(crate) fn serve(
         }
     }
     Ok((front, guests, halves))
+}
+
+/// The problem that tells the user the address moved. The new port is written to the port file,
+/// so the text promises no way back to the old address.
+fn moved_problem(port: u16) -> Problem {
+    Problem::new(
+        MOVED_KEY,
+        "The browser editor's address changed",
+        format!(
+            "Its usual port was taken, so it now runs on port {port}, and Puddle keeps that port \
+             from now on. A workspace opened in the browser before starts with empty browser \
+             storage (settings, open tabs); its files are untouched."
+        ),
+    )
 }
 
 /// The port kept by an earlier run; a missing or unreadable file means there is none.

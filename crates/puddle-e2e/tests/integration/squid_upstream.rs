@@ -131,10 +131,8 @@ async fn a_wrong_or_missing_password_is_a_502_naming_upstream_auth_and_squid_nev
     let Some(squid) = Squid::start(&SquidOptions::basic(&[echo.port()])) else {
         return;
     };
-    for auth in [
-        basic(USER, &puddle_types::fixture::password("not-the")),
-        Arc::new(BasicAuth::new()),
-    ] {
+    let wrong = puddle_types::fixture::password("not-the");
+    for auth in [basic(USER, &wrong), Arc::new(BasicAuth::new())] {
         let rig = rig(vec![Hop::Proxy(squid_addr(&squid)), Hop::Direct], auth).await;
         allow(&rig.store, "echo.corp.test");
         let (code, headers, body) = status_and_body(
@@ -152,9 +150,13 @@ async fn a_wrong_or_missing_password_is_a_502_naming_upstream_auth_and_squid_nev
                 .any(|h| h == "x-puddle-blocked-by: upstream-auth"),
             "{headers:?}"
         );
-        assert!(!body.contains("not-the-password"));
+        assert!(!body.contains(&wrong), "the 502 page echoes the password");
     }
     let log = squid.access_log_with("TCP_DENIED/407");
+    assert!(
+        !log.contains(&wrong),
+        "the access log holds the password:\n{log}"
+    );
     assert!(log.contains("TCP_DENIED/407"), "{log}");
     assert!(
         !log.contains("TCP_TUNNEL"),

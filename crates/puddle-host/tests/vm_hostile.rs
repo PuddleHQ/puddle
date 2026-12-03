@@ -169,23 +169,6 @@ async fn workspace_that_reaches_127_0_0_1(
     sandbox
 }
 
-/// The connection records of `workspace` to `host`, newest first.
-async fn connections(api: &Api, workspace: &str, host: &str) -> Vec<serde_json::Value> {
-    let page = api
-        .get(&format!(
-            "/api/audit?workspace={workspace}&type=connection&host_contains={host}&limit=50"
-        ))
-        .await
-        .json();
-    page.get("entries")
-        .and_then(serde_json::Value::as_array)
-        .unwrap()
-        .iter()
-        .filter_map(|e| e.get("record").cloned())
-        .filter(|r| r.get("host").is_some_and(|h| h == host))
-        .collect()
-}
-
 /// Stops the workspace through the API and the host after it.
 async fn stop(host: Host<puddle_compute_msb::MsbRuntime>, api: &Api, names: &[&str]) {
     for name in names {
@@ -206,6 +189,7 @@ async fn stop(host: Host<puddle_compute_msb::MsbRuntime>, api: &Api, names: &[&s
 /// own gets what the agent got: the same answers (a rule's allow carries data to the server, no
 /// rule is refused and the server never sees a connection), and every connection is the
 /// workspace's own, in its own audit trail and under no other name, whatever the guest writes.
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_identity() {
     let VmHost {
@@ -290,8 +274,8 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
         "this workspace's records for both destinations",
         Duration::from_secs(30),
         || async {
-            let allowed_rows = connections(&api, &name, "127.0.0.1").await;
-            let refused_rows = connections(&api, &name, "127.0.0.2").await;
+            let allowed_rows = vm_support::connections(&api, &name, "127.0.0.1").await;
+            let refused_rows = vm_support::connections(&api, &name, "127.0.0.2").await;
             if allowed_rows.iter().any(|r| r["decision"] == "allow")
                 && !refused_rows.is_empty()
                 && refused_rows.iter().all(|r| r["decision"] != "allow")
@@ -310,8 +294,12 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
         .await
         .json();
     let everyone = everyone["entries"].as_array().unwrap().len();
-    let mine = connections(&api, &name, "127.0.0.1").await.len()
-        + connections(&api, &name, "127.0.0.2").await.len();
+    let mine = vm_support::connections(&api, &name, "127.0.0.1")
+        .await
+        .len()
+        + vm_support::connections(&api, &name, "127.0.0.2")
+            .await
+            .len();
     eprintln!("records of the two destinations: {everyone}, this workspace's: {mine}");
     assert!(mine > 0, "no record of this workspace");
     assert_eq!(
@@ -322,12 +310,12 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
     stop(host, &api, &[&name]).await;
 }
 
-/// Streams the hostile guest asks for at once: above the per-workspace cap, so the host must
-/// refuse some.
+/// Streams the hostile guest asks for at once: above the per-workspace cap (which equals the
+/// session's own stream cap), so the host must refuse some.
 const FLOOD_STREAMS: usize = 4096 + 512;
 
 /// Opens `FLOOD` streams through the yamux client's session, all `CONNECT <authority>`, waits for
-/// every status line, writes the counts to `/tmp/hg11.out`, and holds the streams open until
+/// every status line or reset, writes the counts to `/tmp/hg11.out`, and holds the streams open until
 /// `/tmp/hg11.release` exists.
 const FLOOD_SCRIPT: &str = r#"
 use strict; use warnings; use Socket;
@@ -373,6 +361,9 @@ eval {
     if ($type == 2) { reply_to_ping($flags, $len); next; }
     my $data = $type == 0 && $len ? read_exactly($len) : "";
     next unless $sid % 2 == 1;
+    # A stream past the session's own cap is reset (a window update with the RST flag): a refusal
+    # with no status line.
+    if ($type == 1 && ($flags & 8) && !$seen{$sid}) { $seen{$sid} = 1; $count{rst}++; next; }
     $buffer{$sid} .= $data;
     if (!$seen{$sid} && $buffer{$sid} =~ /\r\n\r\n/) {
       $seen{$sid} = 1;
@@ -402,7 +393,8 @@ until (-e "/tmp/hg11.release") {
 "#;
 
 /// A flood from one workspace's guest, speaking yamux itself with more streams than the cap:
-/// the host holds the workspace at its cap and refuses the rest with the `503` that names it,
+/// the host holds the workspace at its cap and resets the rest (one session's cap is the
+/// workspace's, so the proxy's `503` that names it is not reached; `hostile_floods` covers it),
 /// and while that workspace is held at the cap another workspace's connection finishes inside
 /// the transparency bar. When the flood ends, the first workspace's slots are free again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -461,7 +453,7 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
     eprintln!("flood counts: {counts}");
     assert_eq!(
         counts.trim(),
-        format!("200={cap} 503={} seen={FLOOD_STREAMS}", FLOOD_STREAMS - cap),
+        format!("200={cap} rst={} seen={FLOOD_STREAMS}", FLOOD_STREAMS - cap),
         "the host did not hold the workspace at its cap"
     );
 

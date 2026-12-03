@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MS_TERMS_VERSION } from "#lib/settings/model.ts";
 import { FakeSettings } from "#lib/testing/fake-settings.ts";
 import { GlobalSettings } from "./global-settings.svelte.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSettings;
 let store: GlobalSettings;
 
 beforeEach(() => {
   api = new FakeSettings();
-  store = new GlobalSettings(api as never);
+  store = new GlobalSettings(stubApi(api));
 });
 
 describe("loading", () => {
@@ -148,7 +150,7 @@ describe("saving", () => {
     });
     expect(await store.save({ layer: { memory: 1 } })).toEqual({
       ok: false,
-      message: "too small",
+      message: "Too small.",
     });
     api.refuse.set("PUT /api/settings", {
       status: 422,
@@ -255,7 +257,16 @@ describe("Microsoft's server", () => {
     });
     expect(await store.grantMicrosoft(false)).toEqual({
       ok: false,
+      message: "No.",
+    });
+    api.refuse.set("PUT /api/consents/{kind}", {
+      status: 422,
+      error: "invalid",
       message: "no",
+    });
+    expect(await store.withdrawMicrosoft()).toEqual({
+      ok: false,
+      message: "No.",
     });
     api.down = true;
     expect((await store.grantMicrosoft(false)).ok).toBe(false);
@@ -263,4 +274,44 @@ describe("Microsoft's server", () => {
     expect(store.view?.vscode_server.server).toBeNull();
     expect(api.consent.state).toBe("not_asked");
   });
+});
+
+describe("withdrawing Microsoft's terms", () => {
+  it("says so when the settings can't be read again, as the page would show the old server", async () => {
+    await store.load();
+    await store.grantMicrosoft(false);
+    api.refuse.set("GET /api/settings", {
+      status: 500,
+      error: "failed",
+      message: "boom",
+    });
+    const result = await store.withdrawMicrosoft();
+    expect(result.ok).toBe(false);
+    expect(store.view?.vscode_server.server).toBe("microsoft");
+    expect(store.consents?.vscode_server.state).toBe("declined");
+  });
+});
+
+describe("a read after a save", () => {
+  it.each([
+    ["withdrawing Microsoft's terms", () => store.withdrawMicrosoft()],
+    [
+      "a save that another client's change refused",
+      () => {
+        api.ui = { ...api.ui, sound: true };
+        return store.save({ ui: { badge: false } });
+      },
+    ],
+  ])(
+    "keeps the page as it is while it reads again after %s",
+    async (_name, trigger) => {
+      await store.load();
+      await expectQuietReload({
+        api,
+        status: () => store.status,
+        shown: () => store.view,
+        trigger,
+      });
+    },
+  );
 });

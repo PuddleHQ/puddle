@@ -4,12 +4,12 @@
 //! They carry a precedence like every rule (R-59), which the proxy weighs against the host
 //! rule that allowed the request (R-60).
 
-use puddle_types::{Event, HostPattern, Methods, PathPattern, WorkspaceId};
+use puddle_types::{Event, HostPattern, Methods, PathPattern, RequestRuleId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{AllUsers, Store, append_for, lock, users};
 use crate::audit::{
-    AuditRecord, RequestRuleWire, RequestRuleWireScope, RuleDeleteReason, RuleSwitchKind, actor_str,
+    ActorWire, AuditRecord, RequestRuleWire, RequestRuleWireScope, RuleDeleteReason, RuleSwitchKind,
 };
 use crate::error::StoreError;
 use crate::rule::{Actor, Precedence};
@@ -22,7 +22,7 @@ pub const MAX_REQUEST_RULES: usize = 500;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestRule {
     /// Row id, never reused.
-    pub id: i64,
+    pub id: RequestRuleId,
     /// Whose it is: a global rule applies to every workspace of this user and no other.
     pub user: UserId,
     /// The workspace it applies to; `None` for every workspace of [`RequestRule::user`].
@@ -46,7 +46,7 @@ pub struct RequestRule {
 impl RequestRule {
     fn wire(&self) -> RequestRuleWire {
         RequestRuleWire {
-            id: self.id,
+            id: self.id.get(),
             scope: if self.workspace.is_some() {
                 RequestRuleWireScope::Workspace
             } else {
@@ -104,7 +104,7 @@ fn row_to_rule(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<RequestRule, 
     let precedence: i64 = row.get(9)?;
     Ok((|| {
         Ok(RequestRule {
-            id,
+            id: RequestRuleId::from_stored(id),
             user: UserId::from_stored(user),
             workspace: workspace
                 .map(|w| WorkspaceId::new(&w).map_err(|e| corrupt(id, e.to_string())))
@@ -124,23 +124,23 @@ fn row_to_rule(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<RequestRule, 
     })())
 }
 
-fn load(conn: &Connection, id: i64) -> Result<RequestRule, StoreError> {
+fn load(conn: &Connection, id: RequestRuleId) -> Result<RequestRule, StoreError> {
     conn.query_row(
         &format!("SELECT {COLUMNS} FROM request_rules WHERE id = ?1"),
-        [id],
+        [id.get()],
         row_to_rule,
     )
     .optional()?
-    .ok_or(StoreError::UnknownRequestRule(id))?
+    .ok_or(StoreError::UnknownRequestRule(id.get()))?
 }
 
 /// [`load`] for `user`'s rule: another user's reads as one that does not exist.
-fn load_of(conn: &Connection, user: UserId, id: i64) -> Result<RequestRule, StoreError> {
+fn load_of(conn: &Connection, user: UserId, id: RequestRuleId) -> Result<RequestRule, StoreError> {
     let rule = load(conn, id)?;
     if rule.user == user {
         Ok(rule)
     } else {
-        Err(StoreError::UnknownRequestRule(id))
+        Err(StoreError::UnknownRequestRule(id.get()))
     }
 }
 
@@ -177,7 +177,7 @@ pub(super) fn delete_workspace_rows(
                 ts: now,
                 rule: rule.wire(),
                 reason: RuleDeleteReason::WorkspaceDeleted,
-                actor: actor_str(Actor::System),
+                actor: ActorWire::from(Actor::System),
             },
             rule.user,
         )?;
@@ -244,11 +244,11 @@ impl Store {
     ///
     /// # Errors
     /// A database error.
-    pub fn request_rule_owner(&self, id: i64) -> Result<Option<UserId>, StoreError> {
+    pub fn request_rule_owner(&self, id: RequestRuleId) -> Result<Option<UserId>, StoreError> {
         let user: Option<i64> = lock(&self.conn)
             .query_row(
                 "SELECT user_id FROM request_rules WHERE id = ?1",
-                [id],
+                [id.get()],
                 |r| r.get(0),
             )
             .optional()?;
@@ -307,7 +307,7 @@ impl Store {
                     new.precedence.get(),
                 ],
             )?;
-            let rule = load(tx, tx.last_insert_rowid())?;
+            let rule = load(tx, RequestRuleId::from_stored(tx.last_insert_rowid()))?;
             append_for(
                 tx,
                 &AuditRecord::RequestRuleCreated {
@@ -319,7 +319,7 @@ impl Store {
             fx.push(Event::RequestRulesChanged {});
             Ok(rule)
         })?;
-        tracing::info!(rule = rule.id, host = %rule.host, "request rule created");
+        tracing::info!(rule = %rule.id, host = %rule.host, "request rule created");
         Ok(rule)
     }
 
@@ -333,7 +333,7 @@ impl Store {
     pub(super) fn set_request_rule_enabled_by(
         &self,
         user: UserId,
-        id: i64,
+        id: RequestRuleId,
         enabled: bool,
         actor: Actor,
     ) -> Result<RequestRule, StoreError> {
@@ -347,7 +347,7 @@ impl Store {
             }
             tx.execute(
                 "UPDATE request_rules SET enabled = ?1 WHERE id = ?2",
-                params![i64::from(enabled), id],
+                params![i64::from(enabled), id.get()],
             )?;
             let rule = load(tx, id)?;
             append_for(
@@ -355,19 +355,19 @@ impl Store {
                 &AuditRecord::RuleSwitched {
                     ts: now,
                     kind: RuleSwitchKind::RequestRule,
-                    id: Some(id),
+                    id: Some(id.get()),
                     set_id: None,
                     pattern: rule.host.to_string(),
                     workspace_id: rule.workspace.as_ref().map(ToString::to_string),
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;
             fx.push(Event::RequestRulesChanged {});
             Ok(rule)
         })?;
-        tracing::info!(rule = id, enabled, "request rule switched");
+        tracing::info!(rule = %id, enabled, "request rule switched");
         Ok(rule)
     }
 
@@ -379,7 +379,7 @@ impl Store {
     pub(super) fn delete_request_rule_by(
         &self,
         user: UserId,
-        id: i64,
+        id: RequestRuleId,
         actor: Actor,
     ) -> Result<RequestRule, StoreError> {
         if actor == Actor::System {
@@ -387,21 +387,21 @@ impl Store {
         }
         let rule = self.change(|tx, now, fx| {
             let rule = load_of(tx, user, id)?;
-            tx.execute("DELETE FROM request_rules WHERE id = ?1", [id])?;
+            tx.execute("DELETE FROM request_rules WHERE id = ?1", [id.get()])?;
             append_for(
                 tx,
                 &AuditRecord::RequestRuleDeleted {
                     ts: now,
                     rule: rule.wire(),
                     reason: RuleDeleteReason::User,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;
             fx.push(Event::RequestRulesChanged {});
             Ok(rule)
         })?;
-        tracing::info!(rule = id, "request rule deleted");
+        tracing::info!(rule = %id, "request rule deleted");
         Ok(rule)
     }
 }

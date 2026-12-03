@@ -180,10 +180,19 @@ describe("rule sets and System managed (rules spec §7)", () => {
     await fireEvent.click(
       within(plain).getByRole("button", { name: "Cancel" }),
     );
-    await fireEvent.click(
+    const del = () =>
       within(card).getByRole("button", {
         name: "Delete x.example from Client X",
-      }),
+      });
+    // It asks first; Cancel leaves the rule alone.
+    await fireEvent.click(del());
+    const ask = await screen.findByRole("alertdialog");
+    await fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.calls).not.toContain("DELETE /api/rules/{id}");
+    await fireEvent.click(del());
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Delete rule" }),
     );
     await waitFor(() => expect(api.calls).toContain("DELETE /api/rules/{id}"));
   });

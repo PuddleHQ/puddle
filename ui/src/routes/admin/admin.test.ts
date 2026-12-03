@@ -176,6 +176,7 @@ describe("the admin page", () => {
     expect(screen.getByText(/Loading/)).toBeInTheDocument();
     cleanup();
     store.status = "failed";
+    store.users = [];
     store.reason = "Puddle's service isn't answering.";
     render(Page);
     expect(
@@ -183,6 +184,23 @@ describe("the admin page", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/isn't answering/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add user" })).toBeNull();
+    store.load.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(store.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the users and the Add user button when a quiet reload fails, with the failure as a banner", async () => {
+    store.status = "failed";
+    store.reason = "Puddle's service isn't answering.";
+    render(Page);
+    expect(
+      screen.getByText(/Couldn't refresh the admin data/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Users" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add user" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't read the admin data.")).toBeNull();
     store.load.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(store.load).toHaveBeenCalledTimes(1);
@@ -247,6 +265,9 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(store.reissue).toHaveBeenCalledWith(2);
     expect(
       await screen.findByRole("dialog", { name: "Invite link for Sam" }),
@@ -257,7 +278,50 @@ describe("the admin page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset password for Sam" }),
     );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reset password" }),
+    );
     expect(await screen.findByText("Not now.")).toBeInTheDocument();
+  });
+
+  it("asks before signing an active user out, and never sends a second reissue while one is out", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    store.reissue.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve)),
+    );
+    render(Page);
+    const button = screen.getByRole("button", {
+      name: "Reset password for Sam",
+    });
+    await fireEvent.click(button);
+    expect(store.reissue).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Sign Sam out and end their password?");
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset password" }),
+    );
+    await vi.waitFor(() => expect(button).toBeDisabled());
+    await fireEvent.click(button);
+    expect(store.reissue).toHaveBeenCalledTimes(1);
+    release({ ok: true, invite });
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
+    expect(button).not.toBeDisabled();
+  });
+
+  it("sends a new invite link for an invited user at once, with no confirmation", async () => {
+    store.users = [owner, user({ state: "invited" })];
+    store.reissue.mockResolvedValue({ ok: true, invite });
+    render(Page);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New invite link for Sam" }),
+    );
+    expect(store.reissue).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      await screen.findByRole("dialog", { name: "Invite link for Sam" }),
+    ).toBeInTheDocument();
   });
 
   it("deletes only after the name is typed", async () => {

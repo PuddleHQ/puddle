@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it } from "vitest";
 import { FirstRunStore, type FirstRun } from "./first-run.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const open: FirstRun = {
   completed: false,
@@ -42,7 +43,7 @@ const post = async () => {
   return answer;
 };
 const withPost = { ...api, POST: post };
-const make = () => new FirstRunStore(withPost as never);
+const make = () => new FirstRunStore(stubApi(withPost));
 
 beforeEach(() => {
   posts = 0;
@@ -179,7 +180,7 @@ describe("FirstRunStore", () => {
       "throw",
     );
     await store.trust();
-    expect(store.trustError).toBe("no thanks");
+    expect(store.trustError).toBe("No thanks.");
     await store.trust();
     expect(store.trustError).toBe("Puddle refused that.");
     await store.trust();
@@ -187,9 +188,37 @@ describe("FirstRunStore", () => {
     expect(store.state?.dev_certificate).toBe("not_checked");
   });
 
+  it("shows the system's message as a sentence", async () => {
+    const store = make();
+    await store.load();
+    answers.push(
+      {
+        error: { error: "internal", message: "Windows said no" },
+        response: { status: 500 },
+      },
+      {
+        error: { error: "internal", message: "no thanks." },
+        response: { status: 500 },
+      },
+    );
+    await store.trust();
+    expect(store.trustError).toBe("Windows said no.");
+    await store.trust();
+    expect(store.trustError).toBe("No thanks.");
+  });
+
   it("keeps no state of its own when the state was never read", async () => {
     const store = make();
     await store.trust();
     expect(store.state).toBeNull();
+  });
+
+  it("records the step it is on, and never throws when that fails", async () => {
+    const store = make();
+    answers = [{ data: open, response: { status: 200 } }];
+    await store.recordStep("trust" as never);
+    expect(bodies).toEqual([{ step: "trust" }]);
+    answers = ["throw"];
+    await expect(store.recordStep("trust" as never)).resolves.toBeUndefined();
   });
 });

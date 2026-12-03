@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, signIn, test, watchCsp, staysEmpty } from "./support";
+import { expect, signIn, test, watchCsp, staysEmpty, boxSide } from "./support";
 
 // Computed-style and box-size checks of the visual identity, in place of screenshot baselines.
 
@@ -44,9 +44,8 @@ test.describe("the visual identity, served by the real API", () => {
     await page.goto("/workspaces");
     const duck = page.locator(".sidebar .brand svg");
     await expect(duck).toBeVisible();
-    const box = await duck.boundingBox();
-    expect(box?.width).toBe(28);
-    expect(box?.height).toBe(28);
+    await boxSide(duck, "width").toBe(28);
+    await boxSide(duck, "height").toBe(28);
     await expect(duck).toHaveAttribute("aria-hidden", "true");
     await expect(page.locator(".sidebar .brand")).toContainText("Puddle");
     const icon = page.locator('link[rel="icon"]');

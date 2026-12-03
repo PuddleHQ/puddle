@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use puddle_store::{Clock, Store, UserId};
 use puddle_types::{Event, EventSink, PendingSummary};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 
 use crate::events::EventHub;
 use puddle_services::wire::{ClientKind, PresenceReport};
@@ -144,8 +144,8 @@ pub(crate) fn start(state: &crate::routes::AppState) -> tokio::task::JoinHandle<
 }
 
 /// Follows the hub until the server stops and, after each new request, says who is to be told.
-/// The task holds a tap on the hub that [`EventHub::subscribers`] does not count, and only a weak
-/// reference to it, so it also ends when the hub is gone.
+/// The task follows the hub ([`EventHub::follow`], which [`EventHub::subscribers`] does not count)
+/// and holds only a weak reference to it, so it also ends when the hub is gone.
 pub(crate) fn spawn_picker(
     events: &Arc<EventHub>,
     store: Arc<Store>,
@@ -153,21 +153,21 @@ pub(crate) fn spawn_picker(
     clock: Arc<dyn Clock>,
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
-    let (mut rx, tap) = events.tap();
+    // Lossless: a lagging broadcast receiver would drop requests, and their owners would never be told.
+    let mut rx = events.follow(|event| matches!(event, Event::PendingOpened { .. }));
     let events = Arc::downgrade(events);
     tokio::spawn(async move {
-        let _tap = tap;
         loop {
             let received = tokio::select! {
                 received = rx.recv() => received,
                 _ = shutdown.wait_for(|stop| *stop) => return,
             };
             match received {
-                Ok(Event::PendingOpened { request }) => {
+                Some(Event::PendingOpened { request }) => {
                     notify_about(&events, &store, &presence, clock.as_ref(), request).await;
                 }
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => return,
+                Some(_) => {}
+                None => return,
             }
         }
     })

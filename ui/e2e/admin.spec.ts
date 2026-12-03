@@ -149,10 +149,9 @@ test.describe("with several users on", () => {
       .getByRole("dialog")
       .getByRole("button", { name: "Add user" })
       .click();
-    await expect(page.getByRole("alert")).toBeVisible();
-    await expect(
-      page.getByRole("dialog", { name: "Add a user" }),
-    ).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Add a user" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("alert")).toContainText(/name is taken/i);
   });
 
   test.describe("at 390 px wide", () => {
@@ -167,13 +166,23 @@ test.describe("with several users on", () => {
         page,
         "A-very-long-user-name-that-must-wrap-somewhere-sensible",
       );
-      expect((await overflow(page)).by, "invite dialog").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, {
+          message: "invite dialog",
+        })
+        .toBeLessThanOrEqual(0);
       await page.getByRole("button", { name: "Done" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      expect((await overflow(page)).by, "list").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, { message: "list" })
+        .toBeLessThanOrEqual(0);
       await page.getByRole("button", { name: /^Delete A-very/ }).click();
       await expect(page.getByRole("alertdialog")).toBeVisible();
-      expect((await overflow(page)).by, "delete dialog").toBeLessThanOrEqual(0);
+      await expect
+        .poll(async () => (await overflow(page)).by, {
+          message: "delete dialog",
+        })
+        .toBeLessThanOrEqual(0);
     });
   });
 });

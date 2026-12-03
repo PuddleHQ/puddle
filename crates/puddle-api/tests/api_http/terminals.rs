@@ -5,7 +5,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use puddle_api::ApiConfig;
 use puddle_api::{PublicHost, Remote, RemoteServing};
 use puddle_services::{
-    terminals::EndReason, terminals::MAX_IN_ALL, terminals::MAX_MESSAGE_BYTES,
+    terminals::EndReason, terminals::MAX_MESSAGE_BYTES, terminals::MAX_PER_USER,
     terminals::MAX_PER_WORKSPACE, terminals::SUBPROTOCOL, terminals::TerminalEnd,
     terminals::TerminalError,
 };
@@ -350,10 +350,10 @@ async fn a_ticket_runs_out_after_thirty_seconds() {
 }
 
 #[tokio::test]
-async fn the_limits_are_eight_for_a_workspace_and_thirty_two_in_all_and_a_closed_socket_frees_its_place()
+async fn the_limits_are_eight_for_a_workspace_and_sixteen_for_a_user_and_a_closed_socket_frees_its_place()
  {
     let api = start().await;
-    let names = ["a", "b", "c", "d", "e"];
+    let names = ["a", "b", "c"];
     for name in names {
         workspace(&api, name).await;
     }
@@ -382,19 +382,18 @@ async fn the_limits_are_eight_for_a_workspace_and_thirty_two_in_all_and_a_closed
     })
     .await;
 
-    for name in &names[1..4] {
-        for _ in 0..MAX_PER_WORKSPACE {
-            ticket(&api, name).await;
-        }
+    // The install token's workspaces all belong to one user, so that user's share is the limit that
+    // bites before the install-wide thirty-two, which `puddle-services` covers with several users.
+    for _ in 0..MAX_PER_USER - MAX_PER_WORKSPACE {
+        ticket(&api, "b").await;
     }
-    assert_eq!(MAX_IN_ALL, 4 * MAX_PER_WORKSPACE);
-    let all = ask(&api, "e").await;
-    assert_eq!(all.status, 409, "{}", all.body);
+    let user = ask(&api, "c").await;
+    assert_eq!(user.status, 409, "{}", user.body);
     assert!(
-        all.json()["message"]
+        user.json()["message"]
             .as_str()
             .unwrap()
-            .contains(&MAX_IN_ALL.to_string())
+            .contains(&MAX_PER_USER.to_string())
     );
 }
 
@@ -762,4 +761,58 @@ async fn a_page_that_vanishes_as_its_socket_opens_frees_its_terminals_place() {
     })
     .await;
     api.running.shutdown().await;
+}
+
+/// A guest that stops reading its input must not keep the socket from seeing a shutdown: the pump
+/// used to wait inside the send and watched nothing meanwhile.
+#[tokio::test]
+async fn a_shutdown_reaches_a_terminal_whose_guest_stopped_reading() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let (terminal, ticket) = ticket(&api, "shop").await;
+    let mut socket = connect(&api, "shop", terminal, &ticket).await;
+    read_until(&mut socket, "$ ").await;
+    socket
+        .send(Message::Binary(b"stall\r".to_vec().into()))
+        .await
+        .unwrap();
+    // Enough to fill the session's input queue several times over.
+    for _ in 0..300 {
+        socket
+            .send(Message::Binary(b"x".to_vec().into()))
+            .await
+            .unwrap();
+    }
+    // Gives the pump time to read until the guest's queue is full and it waits; a stop that
+    // arrives earlier is seen between messages and proves nothing.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    tokio::time::timeout(STEP, api.running.shutdown())
+        .await
+        .expect("shutdown returned although the guest does not read");
+    loop {
+        match next(&mut socket).await {
+            Message::Binary(_) => {}
+            Message::Text(text) => {
+                let ended: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(ended["reason"], "quitting", "{ended}");
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+/// Opening a session waits for the workspace to start; a shutdown must not wait with it.
+#[tokio::test]
+async fn a_shutdown_reaches_a_terminal_that_is_still_opening() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    api.terminals.hang_next_open();
+    let (terminal, ticket) = ticket(&api, "shop").await;
+    let mut socket = connect(&api, "shop", terminal, &ticket).await;
+    tokio::time::timeout(STEP, api.running.shutdown())
+        .await
+        .expect("shutdown returned although the session never opened");
+    let ended = ended_message(&mut socket).await;
+    assert_eq!(ended["reason"], "quitting", "{ended}");
 }

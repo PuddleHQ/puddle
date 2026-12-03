@@ -68,6 +68,7 @@ export function asCredentialEvent(
       str(raw["host"]) &&
       str(raw["owner"]) &&
       str(raw["repo"]) &&
+      str(raw["shown"]) &&
       (access === "push" || access === "pull")
       ? (raw as GitAccessDenied)
       : null;

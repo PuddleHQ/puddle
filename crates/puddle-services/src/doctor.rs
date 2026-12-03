@@ -57,7 +57,7 @@ pub type RunChecks = Arc<dyn Fn(bool) -> puddle_doctor::Report + Send + Sync>;
 /// test machines at once.
 pub struct HostDoctor {
     run: RunChecks,
-    turn: tokio::sync::Mutex<()>,
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl std::fmt::Debug for HostDoctor {
@@ -72,7 +72,7 @@ impl HostDoctor {
     pub fn new(run: RunChecks) -> Self {
         Self {
             run,
-            turn: tokio::sync::Mutex::new(()),
+            turn: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 }
@@ -80,11 +80,16 @@ impl HostDoctor {
 impl DoctorService for HostDoctor {
     fn run(&self, boot: bool) -> BoxFuture<'_, Result<DoctorReport, DoctorError>> {
         Box::pin(async move {
-            let _turn = self.turn.lock().await;
+            let turn = Arc::clone(&self.turn).lock_owned().await;
             let run = self.run.clone();
-            let report = tokio::task::spawn_blocking(move || run(boot))
-                .await
-                .map_err(|err| DoctorError::Crashed(err.to_string()))?;
+            // The turn moves into the blocking closure: a request dropped by the route's time
+            // limit must not free it while its test machine is still running.
+            let report = tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                run(boot)
+            })
+            .await
+            .map_err(|err| DoctorError::Crashed(err.to_string()))?;
             Ok(DoctorReport::from(&report))
         })
     }

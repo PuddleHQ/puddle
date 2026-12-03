@@ -220,13 +220,8 @@ fn ssh_signs_in_with_the_key_the_account_holds_and_checks_the_servers_host_key()
 #[test]
 fn a_chosen_port_and_a_file_added_through_the_api_show_in_a_clone() {
     // The port a script needs fixed (443 on the nightly's runner, so a clone URL has none). A free
-    // one stands in for it here; another process taking it in between fails the start, by design.
-    // flake-ok: the port is only picked here, and the test is one start on it, so a clash fails loudly.
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // one stands in for it here, claimed so no other test process picks it.
+    let port = puddle_test_kit::quiet_port();
     // skip-ok: start_on fails when PUDDLE_REQUIRE_FORGEJO is set and Forgejo is missing, as start does.
     let Some(forgejo) = Forgejo::start_on(NAME, port) else {
         return;

@@ -9,8 +9,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{
-    LOCAL, Prefix, READY, Requirement, StartCost, StartSlot, configured_or_skip, procs, read,
-    require_file, stop, wait_ready,
+    KillOnDrop, LOCAL, Prefix, READY, Requirement, StartCost, StartSlot, configured_or_skip, procs,
+    read, require_file, stop, wait_ready,
 };
 
 /// The test root of one interceptor: made before the proxy starts and handed to it, so a test
@@ -31,6 +31,11 @@ impl Root {
         let key = rcgen::KeyPair::generate().unwrap();
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        // A real root says it may sign certificates; Python 3.13 and newer refuse one that does not.
+        params.key_usages = vec![
+            rcgen::KeyUsagePurpose::KeyCertSign,
+            rcgen::KeyUsagePurpose::CrlSign,
+        ];
         params.distinguished_name.push(
             rcgen::DnType::CommonName,
             format!("Puddle lab interceptor root {}", prefix.as_str()),
@@ -68,6 +73,17 @@ fn split_dns(names: &[(&str, Option<u16>)]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     include_str!("split_dns_addon.py").replace("{__NAMES__}", &format!("{{{set}}}"))
+}
+
+/// The NTLM addon: it answers `502` for a `.invalid` name it does not know, and passes the
+/// `names` the split-DNS addon resolves on to their server.
+fn ntlm_addon(names: &[(&str, Option<u16>)]) -> String {
+    let set = names
+        .iter()
+        .map(|(n, _)| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    include_str!("ntlm_proxy_addon.py").replace("{__NAMES__}", &format!("{{{set}}}"))
 }
 
 /// Names without a port of their own.
@@ -177,20 +193,22 @@ impl Mitm {
             command.arg("-s").arg(path);
         }
         let log = fs::File::create(dir.path().join("mitm.log")).unwrap();
-        let mut child = command
-            .args(extra)
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut child = KillOnDrop::new(super::track(
+            command
+                .args(extra)
+                .stdout(log.try_clone().unwrap())
+                .stderr(log)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        ));
         let log_path = dir.path().join("mitm.log");
-        let port = wait_listening(&mut child, &log_path, READY);
+        let port = wait_listening(child.child(), &log_path, READY);
         drop(slot);
-        wait_ready(port, Some(&mut child), READY, || read(&log_path));
-        let started = StartCost::measure(&prefix, begun, Some(&child));
+        wait_ready(port, Some(child.child()), READY, || read(&log_path));
+        let started = StartCost::measure(&prefix, begun, Some(child.child()));
         Some(Self {
-            child,
+            child: child.release(),
             port,
             prefix,
             dir,
@@ -265,10 +283,8 @@ impl Interceptor {
     #[must_use]
     pub fn start_signing_in_on_ports(names: &[(String, Option<u16>)]) -> Option<Self> {
         let root = Root::generate(&Prefix::new("root"));
-        let addons = [
-            include_str!("ntlm_proxy_addon.py").to_owned(),
-            split_dns(&borrowed(names)),
-        ];
+        let names = borrowed(names);
+        let addons = [ntlm_addon(&names), split_dns(&names)];
         let mitm = Mitm::spawn("interceptor", Some(&root), &[], &addons)?;
         Some(Self { mitm, root })
     }
@@ -337,7 +353,7 @@ pub enum NtlmLeg {
         /// `DOMAIN\user` from the Type 3 message.
         user: String,
         /// Whether the response was NTLMv2-sized.
-        ntlmv2: bool,
+        long_response: bool,
     },
 }
 
@@ -364,14 +380,12 @@ impl NtlmProxy {
     /// When mitmproxy is required but missing, or does not start.
     #[must_use]
     pub fn start_on_ports(names: &[(String, Option<u16>)]) -> Option<Self> {
+        let names = borrowed(names);
         Mitm::spawn(
             "ntlm",
             None,
             &["--ignore-hosts".into(), ".*".into()],
-            &[
-                include_str!("ntlm_proxy_addon.py").into(),
-                split_dns(&borrowed(names)),
-            ],
+            &[ntlm_addon(&names), split_dns(&names)],
         )
         .map(|mitm| Self { mitm })
     }
@@ -430,7 +444,7 @@ fn parse_leg(line: &str) -> Option<NtlmLeg> {
             Some(NtlmLeg::Accepted {
                 conn,
                 user,
-                ntlmv2: rest.contains("ntlmv2=True"),
+                long_response: rest.contains("long_response=True"),
             })
         }
         "407" => Some(NtlmLeg::Demand { conn }),

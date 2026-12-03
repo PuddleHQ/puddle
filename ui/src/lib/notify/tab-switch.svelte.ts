@@ -13,7 +13,7 @@ export interface PermissionApi {
 }
 
 /** What turning the switch on came to. */
-export type EnableResult = "on" | "denied" | "unsupported";
+export type EnableResult = "on" | "off" | "denied" | "unsupported";
 
 export class TabNotificationSwitch {
   /** The person's choice, kept in this browser. */
@@ -21,6 +21,8 @@ export class TabNotificationSwitch {
   /** The browser's permission as last read; `unsupported` where there is no `Notification`. */
   permission = $state<NotificationPermission | "unsupported">("unsupported");
 
+  /** Counts the switch being turned off, so a prompt that answers late cannot undo it. */
+  #offs = 0;
   readonly #storage: Pick<Storage, "getItem" | "setItem"> | undefined;
   readonly #given: PermissionApi | null | undefined;
 
@@ -55,6 +57,7 @@ export class TabNotificationSwitch {
   async enable(): Promise<EnableResult> {
     const api = this.#api;
     if (!api) return "unsupported";
+    const offs = this.#offs;
     if (api.permission !== "granted") {
       try {
         await api.requestPermission();
@@ -63,6 +66,8 @@ export class TabNotificationSwitch {
       }
     }
     this.permission = api.permission;
+    // Turned off while the prompt was open: that choice stands.
+    if (offs !== this.#offs) return "off";
     if (this.permission !== "granted") {
       this.#keep(false);
       return "denied";
@@ -72,6 +77,7 @@ export class TabNotificationSwitch {
   }
 
   disable(): void {
+    this.#offs++;
     this.#keep(false);
   }
 

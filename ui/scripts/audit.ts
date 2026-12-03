@@ -94,6 +94,7 @@ export function main(argv: string[] = []): number {
       {
         cwd: root,
         encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
         shell: process.platform === "win32",
       },
     );
@@ -107,7 +108,14 @@ export function main(argv: string[] = []): number {
     }
     output = stdout;
   }
-  const report = JSON.parse(output) as Report;
+  let report: Report;
+  try {
+    report = JSON.parse(output) as Report;
+  } catch (error) {
+    if (!json) throw error;
+    console.error(`ui-audit: npm audit printed no JSON: ${String(error)}`);
+    return 2;
+  }
   if (report.error) {
     console.error(
       `ui-audit: npm audit failed: ${report.error.summary ?? JSON.stringify(report.error)}`,

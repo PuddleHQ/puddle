@@ -21,7 +21,7 @@ use puddle_e2e::lab::{
     git_available,
 };
 use puddle_upstream::{BasicAuth, Credentials, Hop, NegotiateAuth, ProxyAddr};
-use rig::{GitRig, HandBuiltNtlmSource, NAME};
+use rig::{GitRig, HandBuiltNtlmSource, NAME, WORK, basic_authorization};
 
 #[tokio::test]
 async fn git_clones_and_pushes_through_a_squid_that_asks_for_a_basic_sign_in() {
@@ -63,13 +63,12 @@ async fn git_clones_and_pushes_through_a_squid_that_asks_for_a_basic_sign_in() {
     assert!(seen.len() >= 4, "{seen:#?}");
     for request in &seen {
         assert_eq!(
-            request.headers_named("authorization").len(),
-            1,
+            request.headers_named("authorization"),
+            [basic_authorization(WORK)],
             "{} {}",
             request.method,
             request.target
         );
-        assert!(request.headers_named("authorization")[0].starts_with("Basic "));
     }
     assert!(
         seen.iter().any(|r| r.target.contains("git-receive-pack")),
@@ -154,7 +153,7 @@ async fn clone_and_push(rig: &GitRig, diagnostics: impl Fn() -> String) {
     assert!(seen.len() >= 4, "{seen:#?}");
     assert!(
         seen.iter()
-            .all(|r| r.headers_named("authorization").len() == 1),
+            .all(|r| r.headers_named("authorization") == [basic_authorization(WORK)]),
         "every request carries the injected credential: {seen:#?}"
     );
     assert!(
@@ -186,7 +185,7 @@ async fn git_clones_and_pushes_through_a_proxy_that_demands_ntlm() {
     .await;
     clone_and_push(&rig, || proxy.log()).await;
     assert!(
-        matches!(proxy.legs().last(), Some(NtlmLeg::Accepted { user, ntlmv2: true, .. }) if user == "LAB\\alice"),
+        matches!(proxy.legs().last(), Some(NtlmLeg::Accepted { user, long_response: true, .. }) if user == "LAB\\alice"),
         "{:?}\n{}",
         proxy.legs(),
         proxy.log()

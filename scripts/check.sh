@@ -394,7 +394,14 @@ run_gate() {
     deny) "$cargo" deny --locked check bans licenses sources ;;
     # ci/deny-fresh.sh fetches the advisory database and registry index first, so a crate yanked since the last
     # fetch fails here as it does in the scheduled job (and says so when the database was over a day old).
-    advisories) DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories ;;
+    # fuzz/ is its own workspace with its own lock file, so the root run never sees it. Both runs happen, so one
+    # report shows every failing lock; the second reuses the database the first one fetched.
+    advisories)
+        rc=0
+        DENY="$cargo deny" ci/deny-fresh.sh --locked check advisories || rc=1
+        DENY="$cargo deny" DENY_FETCH=0 ci/deny-fresh.sh --manifest-path fuzz/Cargo.toml --locked check advisories || rc=1
+        return $rc
+        ;;
     notices)
         # Every shipped dependency has a licence entry in the third-party notices (cargo-about).
         # The verdict is a function of the dependency manifests and lock, the cargo-about config, the
@@ -420,7 +427,8 @@ run_gate() {
         # The committed API contract (openapi.json, schema.d.ts) matches the routes (ADR 0004).
         # The TypeScript half needs Node; without it locally the gate says so and checks the JSON
         # only. In CI (CI set) a missing Node fails.
-        scripts/check-wire-docs.sh --self-test && scripts/check-wire-docs.sh
+        scripts/check-wire-docs.sh --self-test
+        scripts/check-wire-docs.sh
         "$cargo" run --quiet --locked -p xtask -- openapi --check
         ;;
     ui)
@@ -478,6 +486,8 @@ run_gate() {
     test)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
         "$cargo" nextest run --workspace $skip_app --all-features --locked
+        # vendor/tokio-yamux is a `[patch]` path crate, not a workspace member, so `--workspace` skips its tests
+        "$cargo" nextest run -p tokio-yamux --locked
         ;;
     rustdoc)
         # The doc build with every rustdoc warning an error (a public item whose docs link to a private one, a broken intra-doc link). It is
@@ -504,9 +514,24 @@ run_gate() {
         # workspace crate is neither (scripts/coverage-crates.txt). The lcov report stays whole: the diff gate reads it.
         python3 -I scripts/coverage-crates.py --self-test
         totals_ignore=$(CARGO="$plain_cargo" python3 -I scripts/coverage-crates.py)
+        tests_rc=0
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
         scripts/coverage-run.sh "$plain_cargo" --workspace $skip_app --all-features --locked \
-            --profile "${NEXTEST_PROFILE:-default}"
+            --profile "${NEXTEST_PROFILE:-default}" || tests_rc=$?
+        if [ "$tests_rc" != 0 ]; then
+            # A red run still states the full-coverage verdict, so a line that lands uncovered during a red period is
+            # seen at once and not only after the tests are green. The ratchet and diff-coverage stay off: a failed
+            # test's own lines would count against them. The gate fails with the tests' status either way.
+            echo "coverage: the tests failed (status $tests_rc); the full-coverage verdict of this run follows. A line only a failing test reaches is listed too." >&2
+            if "$plain_cargo" llvm-cov report --lcov --output-path "$target/lcov.info" &&
+                node ui/scripts/full-coverage.ts --lcov "$target/lcov.info" \
+                    --crates scripts/full-coverage-crates.txt --exclusions scripts/full-coverage-exclusions.txt; then
+                echo "coverage: full-coverage verdict of the red run: ok" >&2
+            else
+                echo "coverage: full-coverage verdict of the red run: lines never ran (or no report could be made); see above" >&2
+            fi
+            return "$tests_rc"
+        fi
         "$plain_cargo" llvm-cov report --lcov --output-path "$target/lcov.info"
         "$plain_cargo" llvm-cov report --summary-only --ignore-filename-regex "$totals_ignore"
         "$plain_cargo" llvm-cov report --json --summary-only --ignore-filename-regex "$totals_ignore" --output-path "$target/coverage-summary.json"

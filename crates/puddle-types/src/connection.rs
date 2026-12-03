@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BlockReason, CompanySignal, Decision, EgressRequest, FailedRequestCode, Host, LimitCode,
-    PassThroughCode, PendingId, ReasonCode, RuleId, RuleSetId, WorkspaceId,
+    PassThroughCode, PendingId, ReasonCode, RequestRuleId, RuleId, RuleSetId, WorkspaceId,
 };
 
 /// How the proxy handled a connection (R-24).
@@ -202,7 +202,7 @@ impl From<BlockReason> for RefusedReason {
 }
 
 /// Why the proxy decided as it did (R-24). Serialised as a string: `rule`, `no_rule`, a
-/// [`BlockReason::code`] (`toggle:<category>`, `puddle_endpoint`, `ssh_unsupported`, `udp_unsupported`,
+/// [`BlockReason::code`] (`toggle:<category>`, `puddle_endpoint`, `ssh_unsupported`, `udp_unsupported`, `ipv6_unsupported`,
 /// `local_address`, `settings_unreadable`), `policy_unavailable`, `puddle_request`, `pki_distribution_point`, `sni_mismatch`, `guest_tls_rejected`, `certificate_unavailable`,
 /// `connection_limit`, `request_rule`, `suppressed`, `merged`, `limit:<code>` (a limit ended the connection or cut a stream of it), `pass_through:<code>` (a host the workspace decrypts only because it decrypts every host was passed through untouched), `puddle_request_failed:<code>` or, for a request the credential rules refused on a decrypted connection, the
 /// refusal's code (`push_denied`, `pull_denied`, `credential_unavailable`, `token_endpoint_spliced`, ...).
@@ -421,7 +421,7 @@ pub struct ConnectionEvent {
     /// The rule on method and path that refused a request of the connection, or for a tunnel
     /// refused because its host has such rules the lowest-numbered of them (R-24, R-49, R-54).
     /// Its own numbering, apart from [`Self::rule_id`].
-    pub request_rule: Option<RuleId>,
+    pub request_rule: Option<RequestRuleId>,
     /// The pending row, when pending.
     pub pending_id: Option<PendingId>,
     /// The credential binding used, by id only. Never the credential.
@@ -540,11 +540,11 @@ impl ConnectionEvent {
     /// );
     /// let event = ConnectionEvent::decided(
     ///     &request,
-    ///     &Decision::Pending(PendingOutcome::New(PendingId(7))),
+    ///     &Decision::Pending(PendingOutcome::New(PendingId::from_stored(7))),
     /// );
     /// assert_eq!(event.decision, ConnectionDecision::Pending);
     /// assert_eq!(event.reason, ConnectionReason::NoRule);
-    /// assert_eq!(event.pending_id, Some(PendingId(7)));
+    /// assert_eq!(event.pending_id, Some(PendingId::from_stored(7)));
     /// ```
     #[must_use]
     pub fn decided(request: &EgressRequest, decision: &Decision) -> Self {

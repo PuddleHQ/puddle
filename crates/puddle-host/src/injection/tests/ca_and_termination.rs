@@ -53,7 +53,7 @@ async fn refresh_applies_a_new_host_to_the_running_workspace_with_the_same_ca() 
     assert!(!decrypts(&terminations, &ws, "gitlab.com"));
 
     attach(&store, &ws, "ada", "gitlab.com");
-    assert!(injection.resync(&ws).unwrap().is_some());
+    assert!(injection.resync(&ws).await.unwrap().is_some());
     assert!(decrypts(&terminations, &ws, "gitlab.com"));
     // The CA the guest was given at boot is the one that still signs.
     let ca_after = terminations
@@ -97,8 +97,8 @@ async fn the_rules_on_method_and_path_follow_the_store_and_their_hosts_are_decry
     injection.begin(&ws, false).await.unwrap();
     assert!(delete_refused(&terminations, "global.example", "/a").is_some());
     assert_eq!(
-        delete_refused(&terminations, "own.example", "/b/c").map(|id| id.0),
-        Some(own.id)
+        delete_refused(&terminations, "own.example", "/b/c").map(puddle_types::RequestRuleId::get),
+        Some(own.id.get())
     );
     assert!(
         delete_refused(&terminations, "beta.example", "/a").is_none(),
@@ -115,7 +115,7 @@ async fn the_rules_on_method_and_path_follow_the_store_and_their_hosts_are_decry
         .delete_request_rule(own.id, puddle_store::Actor::Api)
         .unwrap();
     add(Some(&ws), "new.example", "/n");
-    injection.resync(&ws).unwrap();
+    injection.resync(&ws).await.unwrap();
     assert!(delete_refused(&terminations, "own.example", "/b/c").is_none());
     assert!(delete_refused(&terminations, "new.example", "/n").is_some());
 }
@@ -217,13 +217,13 @@ async fn the_switch_and_the_never_decrypt_names_apply_to_the_running_workspace_a
     store
         .set_workspace_mode(&ws, Some(InterceptionMode::KnownOnly))
         .unwrap();
-    assert!(injection.resync(&ws).unwrap().is_some());
+    assert!(injection.resync(&ws).await.unwrap().is_some());
     assert_eq!(mode(&terminations), (false, None, None), "switched off");
     store
         .set_workspace_mode(&ws, Some(InterceptionMode::All))
         .unwrap();
     store.set_never_decrypt(&ws, &[]).unwrap();
-    injection.resync(&ws).unwrap();
+    injection.resync(&ws).await.unwrap();
     assert_eq!(
         mode(&terminations),
         (true, None, Some(PassThroughCode::NeverDecrypt))
@@ -245,13 +245,13 @@ async fn a_stopped_sandbox_has_no_ca_and_decrypts_nothing() {
     let ws = workspace("alpha");
     attach(&store, &ws, "ada", "github.com");
     injection.begin(&ws, false).await.unwrap();
-    injection.end(&ws);
+    injection.end(&ws).await;
     assert!(terminations.termination(&ws).is_none());
     assert_eq!(injection.running_workspaces(), []);
     // A change to a workspace that is not running touches nothing.
-    assert!(injection.resync(&ws).unwrap().is_none());
+    assert!(injection.resync(&ws).await.unwrap().is_none());
     assert!(terminations.termination(&ws).is_none());
-    injection.end(&ws);
+    injection.end(&ws).await;
 }
 #[tokio::test]
 async fn a_new_start_replaces_the_ca_of_the_earlier_one() {

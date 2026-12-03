@@ -317,6 +317,15 @@ const BACKUP_UNDER_LOAD_LIMIT: Duration = Duration::from_secs(30);
 const BACKUP_UNDER_LOAD_BYTES: u64 = 64 * 1024 * 1024;
 /// The longest a busy workspace's answer may stall while the backup runs.
 const BUSY_STALL_LIMIT: Duration = Duration::from_secs(5);
+/// How long each busy workspace's asker rests between questions. Without a rest the four askers
+/// ran flat out (about 1 800 questions a second) and took every CPU of a 4-vCPU Windows runner:
+/// the backup thread, which does latency-bound file work, then waited for a CPU at each step and
+/// took 32 to 38 s (limit 30 s) for a 20 MB database that backs up in 1.0 to 1.3 s on the same
+/// runner with the askers stopped, using 0.9 to 1.5 s of CPU either way (measured on windows
+/// runs of this test, phases: copy 0.2 to 5.7 s, secrets 0.4 to 4.8 s, integrity check 0.5 to
+/// 20 s). With the rest the backup took 1.03 s with the askers running and 1.03 s without, and no
+/// answer took over 12 ms. The backup is not slower under real traffic; the test's load was.
+const BUSY_PAUSE: Duration = Duration::from_millis(5);
 
 /// A backup of a running install with eight workspaces and a 100 000 record audit, taken while
 /// four of the workspaces are busy, is made within the stated time and size, holds every record,
@@ -353,7 +362,8 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
         assert_eq!(end["step"], "done", "{end}");
     }
 
-    // Four workspaces are busy: each is asked about as fast as its answers come.
+    // Four workspaces are busy: each is asked about again as soon as its answer has come and a
+    // short rest has passed.
     let stop = Arc::new(AtomicBool::new(false));
     let asked = Arc::new(AtomicUsize::new(0));
     let busy: Vec<_> = NAMES[..4]
@@ -363,6 +373,7 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
             tokio::spawn(async move {
                 let mut slowest = Duration::ZERO;
                 let mut asked = 0_u32;
+                // flake-ok: a load generator that asks until the test stops it, not a wait for a condition
                 while !stop.load(Ordering::Relaxed) {
                     let began = std::time::Instant::now();
                     let reply = api.get(&format!("/api/workspaces/{name}")).await;
@@ -370,6 +381,7 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
                     slowest = slowest.max(began.elapsed());
                     asked += 1;
                     total.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(BUSY_PAUSE).await;
                 }
                 (slowest, asked)
             })

@@ -2,9 +2,14 @@
 // Forgetting a login Puddle kept, from the notice that says it can't be used (fixture scenario
 // `lived-in`). The whole path runs by keyboard; the store's refusal shows its way out in the
 // dialog. Layout is checked by computed styles and box sizes, never by pictures.
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
-import { boxSide, expectNoAxeViolations, insideBy } from "./support";
+import {
+  boxSide,
+  expectNoAxeViolations,
+  insideBy,
+  staysEmpty,
+} from "./support";
 
 const notices = (page: Page) => page.getByRole("region", { name: "Notices" });
 const forgetButton = (page: Page) =>
@@ -17,6 +22,34 @@ const capturedOff = {
   service: "Claude Code",
   kind: "capture_off",
 };
+
+/** The services the host keeps a login for in web-shop, read from the service, not the page. */
+async function keptServices(backend: Backend, request: APIRequestContext) {
+  const answer = await request.get("/api/workspaces/web-shop/logins", {
+    headers: { Authorization: `Bearer ${backend.token}` },
+  });
+  expect(answer.ok()).toBe(true);
+  const { logins } = (await answer.json()) as {
+    logins: { service: string }[];
+  };
+  return logins.map((login) => login.service).sort();
+}
+
+/** Seeds what the notice is about: a Claude Code login and a GitHub one the test leaves alone. */
+async function keepLogins(backend: Backend, request: APIRequestContext) {
+  await backend.control.step({
+    do: "kept_logins",
+    workspace: "web-shop",
+    logins: [
+      { service: "claude", name: "Claude Code" },
+      { service: "github", name: "GitHub" },
+    ],
+    store_readable: true,
+  });
+  await expect
+    .poll(() => keptServices(backend, request))
+    .toEqual(["claude", "github"]);
+}
 
 async function open(page: Page, backend: Backend) {
   await backend.control.reset("lived-in");
@@ -33,8 +66,10 @@ async function open(page: Page, backend: Backend) {
 test("a kept login is forgotten by keyboard, after a confirmation that says what goes", async ({
   page,
   backend,
+  request,
 }) => {
   await open(page, backend);
+  await keepLogins(backend, request);
   await expectNoAxeViolations(page);
 
   await forgetButton(page).focus();
@@ -61,26 +96,37 @@ test("a kept login is forgotten by keyboard, after a confirmation that says what
   // The notice and its button are gone: the focus is on the page, not lost.
   await expect(page.locator("#main")).toBeFocused();
   await expectNoAxeViolations(page);
+  // The host forgot the Claude Code login and only that one.
+  await expect.poll(() => keptServices(backend, request)).toEqual(["github"]);
 });
 
 test("Escape leaves the login and its notice alone", async ({
   page,
   backend,
+  request,
 }) => {
   await open(page, backend);
+  await keepLogins(backend, request);
   await forgetButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(forgetButton(page)).toBeVisible();
+  // Neither login left the host: a read of what is missing stays empty over several reads.
+  await staysEmpty(page, async () => {
+    const kept = await keptServices(backend, request);
+    return ["claude", "github"].filter((service) => !kept.includes(service));
+  });
 });
 
 test("a store that refuses shows its way out in the dialog and keeps the notice, and the next try works", async ({
   page,
   backend,
+  request,
 }) => {
   await open(page, backend);
+  await keepLogins(backend, request);
   await backend.control.step({ do: "login_store_refuses", refuses: true });
   await forgetButton(page).focus();
   await page.keyboard.press("Enter");
@@ -133,6 +179,7 @@ test("a store that refuses shows its way out in the dialog and keeps the notice,
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   await expect(notices(page).getByText(/can't be used/)).toHaveCount(0);
+  await expect.poll(() => keptServices(backend, request)).toEqual(["github"]);
 });
 
 test("the Forget button of a notice is a target big enough to hit and does not overflow the notice", async ({

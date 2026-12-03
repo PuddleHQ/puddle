@@ -384,9 +384,8 @@ fn scp_like(url: &str) -> Option<(&str, &str)> {
     if url.contains("://") {
         return None;
     }
-    let colon = url.find(':')?;
-    let slash = url.find('/').unwrap_or(usize::MAX);
-    (colon > 1 && colon < slash).then(|| (&url[..colon], &url[colon + 1..]))
+    let (host, path) = url.split_once(':')?;
+    (host.len() > 1 && !host.contains('/')).then_some((host, path))
 }
 
 /// One checkout an import clones.

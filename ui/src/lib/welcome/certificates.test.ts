@@ -231,6 +231,8 @@ describe("the company roots line", () => {
           cert("HOME-PC", "root"),
           cert("Some Intermediate", "intermediate"),
           cert(null, "root"),
+          cert("Corp CA", "root"),
+          cert("Lab CA", "root"),
         ],
       }),
       false,
@@ -238,5 +240,24 @@ describe("the company roots line", () => {
     expect(line.text).toMatch(
       /Includes WatchGuard, AutoHotkey, HOME-PC and 2 more\.$/,
     );
+  });
+
+  it("says no more when two certificates share one name", () => {
+    const cert = {
+      subject: "Corp CA",
+      fingerprint: "a",
+      kind: "root" as const,
+      not_after: 0,
+      sources: [],
+    };
+    const line = rootsLine(
+      roots({
+        synced: true,
+        roots: 2,
+        certificates: [cert, { ...cert, fingerprint: "b" }],
+      }),
+      false,
+    );
+    expect(line.text).toMatch(/Includes Corp CA\.$/);
   });
 });

@@ -13,7 +13,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -239,7 +239,13 @@ fn word(m: &[u8], at: usize) -> usize {
     usize::from(u16::from_be_bytes([m[at], m[at + 1]]))
 }
 
-fn parse(m: &[u8]) -> Reply {
+fn parse(m: &[u8], id: u16) -> Reply {
+    assert_eq!(
+        word(m, 0),
+        usize::from(id),
+        "the reply carries another query's id"
+    );
+    assert_ne!(word(m, 2) & 0x8000, 0, "the datagram is not a response");
     let mut at = 12;
     while m[at] != 0 {
         at += 1 + usize::from(m[at]);
@@ -272,7 +278,7 @@ async fn dns(server: SocketAddr, name: &str, qtype: u16) -> Reply {
         if let Ok(Ok((n, _))) =
             tokio::time::timeout(Duration::from_secs(2), socket.recv_from(&mut buf)).await
         {
-            return parse(&buf[..n]);
+            return parse(&buf[..n], 7);
         }
         assert!(attempt < 4, "no answer for {name}");
     }
@@ -317,6 +323,21 @@ async fn a_wildcard_rule_allows_the_names_below_it() {
     let reply = dns(udp, "wild.example.org", TYPE_A).await;
     assert_eq!((reply.rcode, reply.answers), (0, 1));
     assert_eq!(rig.counted.resolver.lookups(), 1);
+    // The pattern is a suffix on a label boundary: neither of these is below `example.org`.
+    for name in ["example.org.evil.test", "evilexample.org"] {
+        let reply = dns(udp, name, TYPE_A).await;
+        assert_eq!((reply.rcode, reply.answers), (0, 1), "{name}");
+        let table = rig.agent.stand_ins().unwrap();
+        assert!(
+            table.name_for(ip_of(&reply)).as_deref() == Some(name),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        rig.counted.resolver.lookups(),
+        1,
+        "a denied name caused a host lookup"
+    );
 }
 
 #[tokio::test]
@@ -387,15 +408,31 @@ async fn a_hundred_thousand_random_denied_names_cause_no_host_lookup_and_no_rows
                     i.wrapping_mul(2_654_435_761)
                 );
                 let qtype = [TYPE_A, TYPE_AAAA, TYPE_TXT][usize::try_from(i % 3).unwrap()];
-                loop {
-                    socket.send_to(&query(1, &name, qtype), udp).await.unwrap();
-                    if let Ok(Ok(_)) =
+                let id = u16::try_from(i & 0xFFFF).unwrap();
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+                let reply = loop {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "no answer for {name} within 30 s"
+                    );
+                    socket.send_to(&query(id, &name, qtype), udp).await.unwrap();
+                    if let Ok(Ok((n, _))) =
                         tokio::time::timeout(Duration::from_millis(500), socket.recv_from(&mut buf))
                             .await
                     {
-                        break;
+                        // A late duplicate of the previous name's retry is not this answer.
+                        if word(&buf, 0) == usize::from(id) {
+                            break parse(&buf[..n], id);
+                        }
                     }
-                }
+                };
+                // A answers with a stand-in; AAAA and TXT with an empty NOERROR.
+                let expected = u16::from(qtype == TYPE_A);
+                assert_eq!(
+                    (reply.rcode, reply.answers),
+                    (0, expected),
+                    "{name} type {qtype}"
+                );
                 answered.fetch_add(1, Ordering::SeqCst);
             }
         }));
@@ -440,7 +477,7 @@ async fn srv_and_txt_are_forwarded_for_an_allowed_name_with_a_stand_in_for_each_
     stream.read_exact(&mut len).await.unwrap();
     let mut answer = vec![0u8; usize::from(u16::from_be_bytes(len))];
     stream.read_exact(&mut answer).await.unwrap();
-    assert_eq!(parse(&answer).answers, 1);
+    assert_eq!(parse(&answer, 3).answers, 1);
     // The service name is decided as the cluster's name: an unallowed one gets no records.
     let none = dns(udp, "_mongodb._tcp.other.example.net", TYPE_SRV).await;
     assert_eq!((none.rcode, none.answers), (0, 0));
@@ -513,7 +550,7 @@ async fn an_srv_query_for_an_unmatched_name_raises_one_request_for_its_base_name
 }
 
 #[tokio::test]
-async fn a_flood_of_srv_queries_for_random_names_opens_one_row_each_up_to_the_cap() {
+async fn a_flood_of_srv_queries_for_random_names_opens_one_row_each() {
     let rig = rig().await;
     let (udp, _) = rig.agent.dns_addrs().unwrap();
     for i in 0..400 {
@@ -526,7 +563,7 @@ async fn a_flood_of_srv_queries_for_random_names_opens_one_row_each_up_to_the_ca
         .len();
     assert_eq!(
         open, 400,
-        "every name waits, none is refused for the volume"
+        "every name waits, none is refused for the volume (the cap is held by `hostile_flood_names`)"
     );
     assert_eq!(rig.counted.records.lookups(), 0);
 }
@@ -664,7 +701,13 @@ async fn a_guest_that_speaks_to_the_route_directly_gets_the_same_answers_and_no_
         // The host stops reading after the bad line.
         let _ = tokio::time::timeout(Duration::from_secs(10), stream.write_all(&bytes)).await;
         let mut back = Vec::new();
-        let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        // A reset counts as ended; only a stream the host holds open runs out the timeout.
+        let ended =
+            tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut back)).await;
+        assert!(
+            ended.is_ok(),
+            "the host must end a stream that sent garbage"
+        );
         assert_eq!(back, Vec::<u8>::new());
     }
     assert!(ask("api.example.com", RecordType::A).await.is_ok());
@@ -732,7 +775,7 @@ async fn a_burst_of_five_hundred_distinct_names_all_resolve_for_a_client_with_gl
                 if let Ok(Ok((n, _))) =
                     tokio::time::timeout(Duration::from_secs(5), socket.recv_from(&mut buf)).await
                 {
-                    return Some(parse(&buf[..n]));
+                    return Some(parse(&buf[..n], 1));
                 }
             }
             None
@@ -756,22 +799,43 @@ async fn a_burst_of_five_hundred_distinct_names_all_resolve_for_a_client_with_gl
 
 #[tokio::test]
 async fn a_guest_that_floods_lookups_of_an_allowed_name_over_a_stuck_resolver_hits_the_caps() {
-    // A resolver that never answers: the workspace's lookup cap (32) and the session cap (64) hold.
-    struct Stuck;
-    impl puddle_proxy::Resolver for Stuck {
+    // A resolver that never answers: at most 32 lookups (the workspace's cap) run at once, however
+    // many names the guest asks for. Every answer is `Unavailable` with or without a cap (the 2 s
+    // lookup timeout ends each one), so the cap shows only in how many lookups ran together.
+    #[derive(Default)]
+    struct Stuck {
+        running: AtomicUsize,
+        peak: AtomicUsize,
+    }
+    struct Running(Arc<Stuck>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            self.0.running.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    struct Probe(Arc<Stuck>);
+    impl puddle_proxy::Resolver for Probe {
         fn resolve<'a>(
             &'a self,
             _name: &'a puddle_types::DomainName,
             _port: u16,
         ) -> puddle_proxy::BoxFuture<'a, std::io::Result<Vec<SocketAddr>>> {
-            Box::pin(std::future::pending())
+            let stuck = &self.0;
+            let now = stuck.running.fetch_add(1, Ordering::SeqCst) + 1;
+            stuck.peak.fetch_max(now, Ordering::SeqCst);
+            let running = Running(Arc::clone(stuck));
+            Box::pin(async move {
+                let _running = running;
+                std::future::pending().await
+            })
         }
     }
+    let stuck = Arc::new(Stuck::default());
     let store = Arc::new(Store::open_in_memory(Arc::new(SystemClock), Limits::default()).unwrap());
     puddle_store::testing::own(&store, &workspace());
     allow(&store, ".example.com");
     let proxy = Proxy::new(store.clone(), Arc::new(NullSink))
-        .with_resolver(Arc::new(Stuck))
+        .with_resolver(Arc::new(Probe(Arc::clone(&stuck))))
         .with_address_check(Arc::new(AnyAddress))
         .with_config(ProxyConfig::default().with_lookup_limits(Duration::from_secs(2), 32));
     let root = IpcRoot::new().unwrap();
@@ -797,7 +861,13 @@ async fn a_guest_that_floods_lookups_of_an_allowed_name_over_a_stuck_resolver_hi
             unavailable += 1;
         }
     }
-    // All 200 are refused or time out: none hangs the host, and every one gets an answer.
+    // All 200 time out: none hangs the host, and every one gets an answer.
     assert_eq!(unavailable, 200);
+    // The flood filled every slot the cap allows and never passed it.
+    assert_eq!(
+        stuck.peak.load(Ordering::SeqCst),
+        32,
+        "lookups running at once against a resolver that never answers"
+    );
     driver.abort();
 }

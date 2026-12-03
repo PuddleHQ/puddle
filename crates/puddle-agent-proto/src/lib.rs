@@ -11,7 +11,9 @@
 //! | a [`kind`] preamble `\0puddle-resolve/1\n` | one name lookup for the guest's stub DNS ([`resolve`]) | [`host::StreamHandler::resolve`] |
 //! | a [`kind`] preamble `\0puddle-forward/1\n`, opened by the **host** | one connection to a port on the guest's loopback ([`forward`]) | [`host::StreamHandler::guest_link`] hands out the way to open it |
 //! | a [`kind`] preamble `\0puddle-editor/1\n`, opened by the **host** | one connection to the guest's editor server, or its password ([`editor_stream`]) | [`host::StreamHandler::guest_link`] hands out the way to open it |
-//! | another [`kind`] preamble (`connect`, `ssh-agent`: reserved) or an unknown one | — | closed with a logged reason |
+//! | a [`kind`] preamble `\0puddle-ssh-agent/1\n` | one client of the guest's SSH agent socket, the agent protocol both ways ([`host::AgentStream`]) | [`host::StreamHandler::ssh_agent`] |
+//! | a [`kind`] preamble `\0puddle-host-control/1\n`, opened by the **host** | one [`host_control::HostMessage`] line, one reply line ([`host_control`]) | the agent serves it; the host sends it with [`forward::GuestLink::send`] |
+//! | another [`kind`] preamble (`connect`: reserved) or an unknown one | — | closed with a logged reason |
 //! | anything else (an HTTP request line) | one proxied guest connection: `CONNECT host:port` or an absolute-form request | handed to the caller's [`host::StreamHandler`] (the proxy) |
 //!
 //! [`ssh`] recognises an SSH client by its identification line, which the proxy refuses. [`origin`]

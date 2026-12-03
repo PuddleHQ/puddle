@@ -700,6 +700,78 @@ pub fn ssh_bridge(endpoint: Option<&str>) -> std::process::ExitCode {
     }
 }
 
+/// The `main` of a plain VM test program (`harness = false`): answers `--list` and the `ssh-bridge`
+/// helper mode, and runs the cases whose name matches an argument, by equality under `--exact`
+/// (what nextest passes) and by substring otherwise.
+#[expect(
+    clippy::print_stdout,
+    reason = "the libtest-style lines nextest reads from a program without the harness"
+)]
+pub fn run_cases(cases: &[(&str, fn())]) -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("ssh-bridge") {
+        return ssh_bridge(args.get(1).map(String::as_str));
+    }
+    if args.iter().any(|a| a == "--list") {
+        if !args.iter().any(|a| a == "--ignored") {
+            for (name, _) in cases {
+                println!("{name}: test");
+            }
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
+    let exact = args.iter().any(|a| a == "--exact");
+    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    for (name, body) in cases {
+        let selected = wanted.is_empty()
+            || wanted.iter().any(|w| {
+                if exact {
+                    name == w
+                } else {
+                    name.contains(w.as_str())
+                }
+            });
+        if selected {
+            body();
+            println!("test {name} ... ok");
+        }
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// The unpacked code-server release the editor tests install (`ci/fetch-code-server.sh`).
+#[expect(
+    clippy::expect_used,
+    reason = "a missing release fails the test, it does not skip it"
+)]
+pub fn code_server_release() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
+        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
+    ))
+}
+
+#[expect(clippy::expect_used, reason = "a malformed audit page fails the test")]
+/// The connection records of `workspace` to `host`, newest first.
+pub async fn connections(
+    api: &crate::support::Api,
+    workspace: &str,
+    host: &str,
+) -> Vec<serde_json::Value> {
+    let page = api
+        .get(&format!(
+            "/api/audit?workspace={workspace}&type=connection&host_contains={host}&limit=50"
+        ))
+        .await
+        .json();
+    page.get("entries")
+        .and_then(serde_json::Value::as_array)
+        .expect("an entries list")
+        .iter()
+        .filter_map(|e| e.get("record").cloned())
+        .filter(|r| r.get("host").is_some_and(|h| h == host))
+        .collect()
+}
+
 /// `create_workspace` with `extra` fields (an image, a memory size) in the request.
 pub async fn create_workspace_from(
     vm: &VmHost,

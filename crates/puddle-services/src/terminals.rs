@@ -25,6 +25,8 @@ use crate::owned::OwnedWorkspace;
 pub const TICKET_LIFETIME: Duration = Duration::from_secs(30);
 /// Terminals one workspace can have open.
 pub const MAX_PER_WORKSPACE: usize = 8;
+/// Terminals one user can have open, so one user cannot take the whole install-wide budget.
+pub const MAX_PER_USER: usize = 16;
 /// Terminals Puddle can have open in all.
 pub const MAX_IN_ALL: usize = 32;
 /// The most output the host holds that the page has not acknowledged.
@@ -184,11 +186,12 @@ impl TerminalService for NoTerminals {
 #[cfg(any(test, feature = "testing"))]
 /// An in-memory service for tests and the UI fixture: every workspace runs and the shell is a
 /// stand-in that echoes what it is typed. `exit N` ends it with status `N`; `size` prints the
-/// rows and columns it was last given; `hostname` prints the id of the workspace it belongs to; `colors` prints a sample in ANSI colours; `vanish` drops the session without an end.
+/// rows and columns it was last given; `hostname` prints the id of the workspace it belongs to; `colors` prints a sample in ANSI colours; `vanish` drops the session without an end; `stall` stops reading its input.
 #[derive(Debug, Default)]
 pub struct FakeTerminals {
     stopped: Mutex<Vec<WorkspaceId>>,
     refuse_next: Mutex<Option<TerminalError>>,
+    hang_next: Mutex<bool>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -216,6 +219,17 @@ impl FakeTerminals {
             .refuse_next
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(error);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl FakeTerminals {
+    /// Makes the next `open` wait for ever, as a workspace that never finishes starting does.
+    pub fn hang_next_open(&self) {
+        *self
+            .hang_next
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = true;
     }
 }
 
@@ -250,8 +264,17 @@ impl TerminalService for FakeTerminals {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        let hang = std::mem::take(
+            &mut *self
+                .hang_next
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
         Box::pin(async move {
             checked.await?;
+            if hang {
+                std::future::pending::<()>().await;
+            }
             if let Some(error) = refused {
                 return Err(error);
             }
@@ -264,6 +287,17 @@ impl TerminalService for FakeTerminals {
 /// What `colors` prints: red, bold green, a 256-colour cell, a true-colour cell and underline,
 /// each followed by a reset, one per line.
 const COLOR_SAMPLE: &[u8] = b"\x1b[31mred-text\x1b[0m\r\n\x1b[1;32mbold-green\x1b[0m\r\n\x1b[38;5;208mpalette-orange\x1b[0m\r\n\x1b[38;2;12;200;250mtrue-cyan\x1b[0m\r\n\x1b[4munderlined\x1b[0m\r\n";
+
+#[cfg(any(test, feature = "testing"))]
+async fn stall(
+    to_page: mpsc::Sender<TerminalOutput>,
+    from_page: mpsc::Receiver<TerminalInput>,
+    answer: Vec<u8>,
+) {
+    let _ = to_page.send(TerminalOutput::Bytes(answer)).await;
+    let _held = (to_page, from_page);
+    std::future::pending::<()>().await;
+}
 
 #[cfg(any(test, feature = "testing"))]
 fn fake_shell(workspace: WorkspaceId, mut size: TerminalSize) -> TerminalLink {
@@ -304,6 +338,12 @@ fn fake_shell(workspace: WorkspaceId, mut size: TerminalSize) -> TerminalLink {
                             if text == "vanish" {
                                 return;
                             }
+                            if text == "stall" {
+                                // Stops reading, as a guest that does not drain its input does,
+                                // yet keeps the channel open.
+                                stall(to_page, from_page, answer).await;
+                                return;
+                            }
                             if text == "colors" {
                                 answer.extend_from_slice(COLOR_SAMPLE);
                             }
@@ -336,6 +376,8 @@ fn fake_shell(workspace: WorkspaceId, mut size: TerminalSize) -> TerminalLink {
 pub enum Limit {
     /// The `Workspace` case.
     Workspace,
+    /// The `User` case.
+    User,
     /// The `All` case.
     All,
 }
@@ -346,6 +388,10 @@ impl fmt::Display for Limit {
             Self::Workspace => write!(
                 f,
                 "this workspace has {MAX_PER_WORKSPACE} terminals open, the most one can have; close one first"
+            ),
+            Self::User => write!(
+                f,
+                "you have {MAX_PER_USER} terminals open, the most one user can have; close one first"
             ),
             Self::All => write!(
                 f,
@@ -380,7 +426,7 @@ impl Registry {
     /// Makes a terminal and its ticket (64 hex characters).
     ///
     /// # Errors
-    /// An invalid-request [`crate::ApiError`] (422) when a value is not valid.
+    /// A [`Limit`] when the machine, the user or the workspace already has its most terminals.
     pub fn create(
         &self,
         workspace: &OwnedWorkspace,
@@ -404,6 +450,15 @@ impl Registry {
             >= MAX_PER_WORKSPACE
         {
             return Err(Limit::Workspace);
+        }
+        if inner
+            .entries
+            .values()
+            .filter(|e| e.workspace.user() == workspace.user())
+            .count()
+            >= MAX_PER_USER
+        {
+            return Err(Limit::User);
         }
         inner.next += 1;
         let id = inner.next;

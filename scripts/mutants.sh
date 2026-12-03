@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Mutation testing with cargo-mutants (docs/STANDARDS.md, "Mutation testing"). Usage:
 #   scripts/mutants.sh diff [<base>]       the mutants on lines the change adds or changes, in the
-#                                          listed crates only (the per-landing gate; `check.sh mutants`)
+#                                          listed crates only (the per-landing gate; `check.sh mutants`);
+#                                          lines that only moved (below) are not changes
 #   scripts/mutants.sh sweep [options]     every mutant of the listed crates (the nightly run)
 #       --shard K/N      run shard K of N (cargo-mutants splits the mutant list; K counts from 0)
 #       --crate NAME     only this crate (it need not be in the list: how a new crate is triaged)
@@ -22,7 +23,16 @@
 # the shards are of equal size), for a crate whose sweep does not fit one job's time limit; each shard has its own
 # cache entry and the run fails when any shard has a missed mutant or a timeout. Settings are in .cargo/mutants.toml. Results go to
 # $MUTANTS_OUT (default <target dir>/mutants-out); a survivor or a timeout fails the run (exit 2 or 3
-# from cargo-mutants, passed on), and the missed mutants are printed as `file:line: description`.
+# from cargo-mutants, passed on), and the missed mutants are printed as `file:line: description`. Exit 4 (the unmutated
+# tree fails its tests) prints `baseline failed` and the failing tests instead; no mutant was tested then.
+#
+# Moved lines (`diff` only): a file split cuts code out of one place and pastes it in another, and a diff shows every
+# pasted line as added, so a PR that only moves the largest files would mutate all of them (PR #1961 held 287 mutants for a
+# split with no logic change). An added line is dropped from the patch when it is a run of lines the same diff removes
+# elsewhere: the trimmed text equal, each removed line used once (a copy, whose original stays, is not a move), the run
+# of adjacent added lines at least 20 letters and digits long (git's own `--color-moved` bar, so a lone `}` never counts).
+# A function that moved whole and unchanged then has no changed line and no mutant; one edited line in it keeps the
+# function's mutants. The run's order on the removed side is not checked: its lines are unchanged text either way.
 #
 # Cache (a sweep only): a crate's result is reused only when every input that can change it is
 # byte-identical to the last passing run: the committed trees of the crate and of every workspace crate
@@ -43,8 +53,9 @@
 # Temp dir: cargo-mutants copies the tree once per job (and each copy builds its own target dir), by default into
 # the system temp dir; on a host where /tmp is a RAM-backed tmpfs a run filled it (7 and 13 GB copies at once) and
 # every other process that wrote there failed. `diff` and `sweep` therefore set TMPDIR to a fresh directory under
-# the target dir (MUTANTS_TMPDIR=DIR uses DIR/mutants-tmp.* instead), removed when the run ends, which also holds
-# the private cargo home. The jobs are capped so the copies fit: MUTANTS_JOBS (default 2) is lowered to the free
+# /var/tmp/puddle-mutants-UID (disk, not tmpfs; MUTANTS_TMPDIR=DIR uses DIR/mutants-tmp.* instead), removed when the
+# run ends, which also holds the private cargo home. The default is short on purpose: under a long target path the boot
+# tests' socket paths pass the 107-byte limit and the unmutated baseline of puddle-host fails with PathTooLong. The jobs are capped so the copies fit: MUTANTS_JOBS (default 2) is lowered to the free
 # space of that directory divided by MUTANTS_JOB_GB (default 14, at least 1 job); MUTANTS_FREE_GB overrides the
 # measured free space (the self-test uses it). The copies and the builds stay there, but the test processes get the
 # TMPDIR the caller had (PUDDLE_TEST_TMPDIR, read by scripts/cap-test-memory.sh), so a host that keeps TMPDIR in RAM
@@ -52,7 +63,23 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-cargo="${CARGO:-cargo}"
+# The real cargo: CARGO if set, else the first `cargo` on PATH that is not mbx's wrapper (a directory with `mbx-target`) and not a
+# mise `command-wrappers/bin`: under those the cargo-mutants copies fail with "could not find the real Cargo". Plain `cargo` if none.
+find_cargo() {
+    ifs_saved=$IFS
+    IFS=:
+    for dir in $PATH; do
+        [ -n "$dir" ] && [ -x "$dir/cargo" ] || continue
+        [ ! -e "$dir/mbx-target" ] || continue
+        case $dir in */command-wrappers/bin) continue ;; esac
+        IFS=$ifs_saved
+        echo "$dir/cargo"
+        return
+    done
+    IFS=$ifs_saved
+    echo cargo
+}
+cargo="${CARGO:-$(find_cargo)}"
 unset CARGO
 target="${CARGO_TARGET_DIR:-target}"
 out="${MUTANTS_OUT:-$target/mutants-out}"
@@ -137,6 +164,16 @@ crate_key() {
 }
 
 report() {
+    # $1 is the run's mutants.out, $2 the exit status of cargo-mutants. Status 4 is a failing unmutated baseline: no mutant was tested,
+    # so the result files are empty; say that, with the failing tests from the baseline log, instead of listing survivors.
+    if [ "${2:-0}" = 4 ]; then
+        echo "mutants: baseline failed: the tests fail in the unmutated tree, so no mutant was tested ($1)" >&2
+        [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=mutants baseline failed::the tests fail in the unmutated tree; no mutant was tested" >&2
+        if [ -f "$1/log/baseline.log" ]; then
+            grep -E '^[[:space:]]*FAIL |^test .* \.\.\. FAILED$' "$1/log/baseline.log" | sed 's/^[[:space:]]*/  failing: /' | sort -u >&2 || true
+        fi
+        return 0
+    fi
     # Prints the survivors of the run in $1 as `file:line: what`.
     for f in missed.txt timeout.txt; do
         [ -s "$1/$f" ] || continue
@@ -145,13 +182,67 @@ report() {
     done
 }
 
+# Reads `git diff -U0 --no-renames` on stdin and writes a patch of the added lines that did not only move (see the
+# header): one hunk per run of kept lines, `@@ -0,0 +N,K @@`, under its file's headers. A file with nothing kept is left out.
+drop_moved() {
+    awk '
+    function trim(t) { gsub(/^[ \t]+|[ \t]+$/, "", t); return t }
+    function alnum(t) { gsub(/[^A-Za-z0-9]/, "", t); return length(t) }
+    function flush_block(   k) {
+        # One block of adjacent matchable added lines is a move when it is long enough; else give its lines back.
+        if (bn == 0) return
+        if (balnum >= 20) { for (k = 0; k < bn; k++) moved[bidx[k]] = 1 }
+        else { for (k = 0; k < bn; k++) avail[btext[k]]++ }
+        bn = 0; balnum = 0
+    }
+    BEGIN { bn = 0; balnum = 0 }
+    /^diff --git / { inhunk = 0; path = ""; next }
+    !inhunk && /^\+\+\+ / { path = ($0 == "+++ /dev/null") ? "" : substr($0, 7); next }
+    !inhunk && /^--- / { next }
+    /^@@ / {
+        inhunk = 1; hunk++
+        n = $3; sub(/^\+/, "", n); sub(/,.*/, "", n); newno = n + 0
+        next
+    }
+    inhunk && /^-/ { t = trim(substr($0, 2)); avail[t]++; next }
+    inhunk && /^\+/ {
+        na++; apath[na] = path; aline[na] = newno; ahunk[na] = hunk; atext[na] = trim(substr($0, 2)); raw[na] = substr($0, 2)
+        newno++
+        next
+    }
+    END {
+        prev = 0
+        for (i = 1; i <= na; i++) {
+            adjacent = (i > 1 && ahunk[i] == ahunk[i - 1])
+            if (!adjacent) { flush_block() }
+            if (avail[atext[i]] > 0) {
+                avail[atext[i]]--
+                btext[bn] = atext[i]; bidx[bn] = i; bn++; balnum += alnum(atext[i])
+            } else { flush_block() }
+        }
+        flush_block()
+        cur = ""; last = -1
+        for (i = 1; i <= na; i++) {
+            if (moved[i] || apath[i] == "") continue
+            if (apath[i] != cur) {
+                cur = apath[i]; last = -1
+                printf "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n", cur, cur, cur, cur
+            }
+            j = i; while (j + 1 <= na && !moved[j + 1] && apath[j + 1] == cur && aline[j + 1] == aline[j] + 1 && ahunk[j + 1] == ahunk[i]) j++
+            printf "@@ -0,0 +%d,%d @@\n", aline[i], j - i + 1
+            for (k = i; k <= j; k++) print "+" raw[k]
+            i = j
+        }
+    }'
+}
+
 # Removes what the run made; the private cargo home sits inside the private TMPDIR.
 cleanup() { rm -rf "${work_tmp:-}"; }
 
 # Points TMPDIR at a fresh directory under the target dir (see the header) and lowers $jobs to what fits there.
 private_tmp() {
     [ -z "${work_tmp:-}" ] || return 0
-    base="${MUTANTS_TMPDIR:-$target}"
+    base="${MUTANTS_TMPDIR:-/var/tmp/puddle-mutants-$(id -u)}"
     case $base in /*) ;; *) base="$PWD/$base" ;; esac
     mkdir -p "$base"
     work_tmp=$(mktemp -d "$base/mutants-tmp.XXXXXX")
@@ -213,7 +304,8 @@ diff)
     [ -n "$base" ] || base=$(git merge-base HEAD origin/develop)
     mkdir -p "$out"
     patch="$out/change.diff"
-    : >"$patch"
+    raw="$out/change-raw.diff"
+    : >"$raw"
     status=0
     args=
     for c in $(crates); do
@@ -221,17 +313,22 @@ diff)
         paths=
         for f in $(files_of "$c"); do paths="$paths crates/$c/$f"; done
         # shellcheck disable=SC2086 # paths are words by design (no spaces in the list)
-        git diff "$base" -- ${paths:-crates/$c/} >>"$patch"
+        git diff -U0 --no-renames "$base" -- ${paths:-crates/$c/} >>"$raw"
     done
-    if ! grep -q '^@@' "$patch"; then
+    if ! grep -q '^@@' "$raw"; then
         echo "mutants: no change in the listed crates ($(crates | tr '\n' ' ')), nothing to mutate"
+        exit 0
+    fi
+    drop_moved <"$raw" >"$patch"
+    if ! grep -q '^@@' "$patch"; then
+        echo "mutants: the change in the listed crates only moves lines, nothing to mutate"
         exit 0
     fi
     private_tmp
     private_cargo_home
     # shellcheck disable=SC2086 # -p flags are words by design
     "$cargo" mutants $args --in-diff "$patch" -j "$jobs" --output "$out/diff" || status=$?
-    report "$out/diff/mutants.out"
+    report "$out/diff/mutants.out" "$status"
     exit "$status"
     ;;
 sweep)
@@ -289,7 +386,7 @@ sweep)
         rc=0
         # shellcheck disable=SC2086 # shard_args and file_args are words by design
         "$cargo" mutants -p "$c" -j "$jobs" $shard_args $file_args --output "$dir" </dev/null || rc=$?
-        report "$dir/mutants.out"
+        report "$dir/mutants.out" "$rc"
         if [ "$rc" -ne 0 ]; then
             status=$rc
             [ -n "$key" ] && [ -e "$cache/$name-$key.ok" ] &&

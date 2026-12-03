@@ -147,10 +147,10 @@ impl ConnectionRecord {
                 .company_network
                 .map(|_| LocalCategory::CompanyNetwork.key().to_owned()),
             signal: event.company_network.map(|s| s.code().to_owned()),
-            rule_id: event.rule_id.map(|id| id.0),
+            rule_id: event.rule_id.map(puddle_types::RuleId::get),
             rule_set: event.rule_set.map(|set| set.to_string()),
-            request_rule: event.request_rule.map(|id| id.0),
-            pending_id: event.pending_id.map(|id| id.0),
+            request_rule: event.request_rule.map(puddle_types::RequestRuleId::get),
+            pending_id: event.pending_id.map(puddle_types::PendingId::get),
             binding_id: event.binding_id.clone(),
             injected: event.injected,
             unswapped_stand_ins: event.unswapped_stand_ins.clone(),

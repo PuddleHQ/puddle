@@ -14,7 +14,7 @@ mod window;
 pub use connection::ConnectionRecord;
 pub(crate) use window::ConnectionWindow;
 
-use puddle_types::{ConnectionDecision, ConnectionOrigin, request_path};
+use puddle_types::{ConnectionDecision, ConnectionOrigin, UserSetId, request_path};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -152,10 +152,10 @@ fn default_precedence() -> u8 {
 impl From<&Rule> for RuleWire {
     fn from(rule: &Rule) -> Self {
         Self {
-            id: rule.id.0,
+            id: rule.id.get(),
             scope: RuleWireScope::from(&rule.scope),
             workspace_id: rule.scope.workspace().map(ToString::to_string),
-            set_id: rule.scope.set(),
+            set_id: rule.scope.set().map(UserSetId::get),
             pattern_kind: match rule.pattern {
                 Pattern::Exact(_) => RuleWirePatternKind::Exact,
                 Pattern::Suffix(_) => RuleWirePatternKind::Suffix,
@@ -165,7 +165,7 @@ impl From<&Rule> for RuleWire {
             expires_at: rule.expires_at,
             created_at: rule.created_at,
             created_by: rule.created_by.into(),
-            source_pending_id: rule.source_pending_id.map(|id| id.0),
+            source_pending_id: rule.source_pending_id.map(puddle_types::PendingId::get),
             precedence: rule.precedence.get(),
         }
     }
@@ -209,7 +209,7 @@ pub struct PendingWire {
 impl From<&PendingRow> for PendingWire {
     fn from(row: &PendingRow) -> Self {
         Self {
-            id: row.id.0,
+            id: row.id.get(),
             workspace_id: row.workspace.to_string(),
             host: row.host.to_string(),
             port: row.port,
@@ -219,7 +219,7 @@ impl From<&PendingRow> for PendingWire {
             state: row.state,
             decided_at: row.decided_at,
             decided_by: row.decided_by.map(ActorWire::from),
-            rule_id: row.rule_id.map(|id| id.0),
+            rule_id: row.rule_id.map(puddle_types::RuleId::get),
             rule_set: row.rule_set.clone(),
             program: row.program.as_ref().map(ToString::to_string),
         }
@@ -427,7 +427,7 @@ pub enum AuditRecord {
         /// The rule after.
         rule: RuleWire,
         /// Who changed it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule, a rule on method and path, or a built-in entry switched on or off (R-65).
     RuleSwitched {
@@ -447,7 +447,7 @@ pub enum AuditRecord {
         /// The new state.
         enabled: bool,
         /// Who switched it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule deleted.
     RuleDeleted {
@@ -458,7 +458,7 @@ pub enum AuditRecord {
         /// User or workspace deletion.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule removed by the sweeper after it expired (R-19).
     RuleExpired {
@@ -483,7 +483,7 @@ pub enum AuditRecord {
         /// User or workspace deletion.
         reason: RuleDeleteReason,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set made by the user (R-43).
     RuleSetCreated {
@@ -492,7 +492,7 @@ pub enum AuditRecord {
         /// The set.
         rule_set: RuleSetWire,
         /// Who made it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set renamed or described anew.
     RuleSetUpdated {
@@ -503,7 +503,7 @@ pub enum AuditRecord {
         /// The set after.
         rule_set: RuleSetWire,
         /// Who changed it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set deleted, with its entries (each also gets a `rule_deleted`).
     RuleSetDeleted {
@@ -512,7 +512,7 @@ pub enum AuditRecord {
         /// The set as it was.
         rule_set: RuleSetWire,
         /// Who deleted it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A rule set switched on or off, or back to following the next level (R-37).
     RuleSetSwitched {
@@ -526,7 +526,7 @@ pub enum AuditRecord {
         /// On, off, or `null` to follow the next level.
         enabled: Option<bool>,
         /// Who switched it.
-        actor: String,
+        actor: ActorWire,
     },
     /// A Puddle update changed a built-in set's entries (R-36).
     RuleSetChanged {
@@ -564,7 +564,7 @@ pub enum AuditRecord {
         /// How it ended.
         outcome: WorkspaceOpOutcome,
         /// Who asked: `cli`, `ui`, `api` or `system`.
-        actor: String,
+        actor: ActorWire,
         /// A short plain sentence: why it failed, or what the operation touched (the new name,
         /// the repository, the identity's label). Never a secret. Absent when there is nothing
         /// to add.
@@ -919,11 +919,6 @@ fn capped_field(mut text: String) -> String {
     let keep = text.floor_char_boundary(MAX_FIELD_BYTES);
     text.truncate(keep);
     text
-}
-
-/// Maps a stored actor to the wire string.
-pub(crate) fn actor_str(actor: Actor) -> String {
-    actor.as_str().to_owned()
 }
 
 #[cfg(test)]

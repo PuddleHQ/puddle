@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import {
-    entryPattern,
     globalState,
     isOn,
     type RuleSet,
@@ -19,6 +19,7 @@
   let {
     set,
     workspaces,
+    pending = false,
     onSwitch,
     onAddEntry,
     onRename,
@@ -29,6 +30,8 @@
     set: RuleSet;
     /** Workspace ids a rule names, listed with the live ones for a per-workspace switch. */
     workspaces: string[];
+    /** The switch for every workspace has a call out: it waits for the answer. */
+    pending?: boolean;
     onSwitch: (
       set: RuleSet,
       workspace: string | null,
@@ -85,20 +88,33 @@
   const shown = $derived(listed ?? set.entries);
   const total = $derived(matches ?? set.entry_count);
 
+  // The newest read wins: an older answer arriving late is dropped, and "Show more" waits for the
+  // read that is out, so a page is never asked for or appended twice.
+  let ticket = 0;
+  let reading = $state(false);
+
   async function load(more: boolean) {
+    if (more && reading) return;
+    const call = ++ticket;
     loadProblem = null;
     const text = query.trim();
     if (!more && text === "") {
+      reading = false;
       listed = null;
       matches = null;
       return;
     }
+    reading = true;
     try {
       const page = await loadEntries(set, text, more ? shown.length : 0);
+      if (call !== ticket) return;
       listed = more ? [...shown, ...page.entries] : page.entries;
       matches = page.total;
     } catch {
+      if (call !== ticket) return;
       loadProblem = "Puddle couldn't read the entries.";
+    } finally {
+      if (call === ticket) reading = false;
     }
   }
 
@@ -127,6 +143,7 @@
         type="checkbox"
         role="switch"
         checked={everywhere}
+        disabled={pending}
         onchange={(e) => {
           const next = e.currentTarget.checked;
           e.currentTarget.checked = everywhere;
@@ -213,13 +230,13 @@
             <span class="chip {entry.effect}">
               {entry.effect === "allow" ? "Allow" : "Deny"}
             </span>
-            <HostName host={entryPattern(entry)} />
+            <HostName host={patternLabel(entry)} />
             {#if entry.note !== ""}<span class="muted">{entry.note}</span>{/if}
             {#if mine}
               <button
                 type="button"
                 class="btn"
-                aria-label="Delete {entryPattern(entry)} from {set.name}"
+                aria-label="Delete {patternLabel(entry)} from {set.name}"
                 onclick={() => onDeleteEntry(set, entry)}
               >
                 Delete
@@ -234,7 +251,12 @@
         Showing {shown.length} of {total}{matches !== null ? " matches" : ""}.
       </p>
       {#if shown.length < total}
-        <button type="button" class="btn" onclick={() => void load(true)}>
+        <button
+          type="button"
+          class="btn"
+          disabled={reading}
+          onclick={() => void load(true)}
+        >
           Show more
         </button>
       {/if}

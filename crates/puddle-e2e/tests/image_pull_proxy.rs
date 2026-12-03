@@ -148,9 +148,36 @@ fn decoy_environment() -> std::net::TcpListener {
     decoy
 }
 
+/// Every spelling of the token a trace log or an error could carry: the plain token, the
+/// base64 of the `user:token` userinfo of `proxy_url` (what a client sends in
+/// `Proxy-Authorization`) and the `Basic` header value built from it.
+fn token_spellings(proxy_url: &str, token: &str) -> Vec<String> {
+    use base64::Engine as _;
+    let userinfo = proxy_url
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('@'))
+        .map(|(userinfo, _)| userinfo)
+        .unwrap();
+    assert!(
+        userinfo.ends_with(token),
+        "{userinfo} does not end in the token"
+    );
+    let bare = base64::engine::general_purpose::STANDARD.encode(userinfo);
+    vec![token.to_owned(), format!("Basic {bare}"), bare]
+}
+
+fn assert_no_spelling(spellings: &[String], text: &str, what: &str) {
+    for spelling in spellings {
+        assert!(
+            !text.contains(spelling.as_str()),
+            "{what} carries the token as {spelling}"
+        );
+    }
+}
+
 /// The pulls are in the audit as Puddle's own connections: no workspace, the address connected to,
 /// and the bytes that went through.
-async fn assert_pulls_are_audited(store: &Store, token: &str) {
+async fn assert_pulls_are_audited(store: &Store, spellings: &[String]) {
     // connected to, and the bytes that went through.
     let puddle_only = AuditFilter {
         origin: Some(ConnectionOrigin::Puddle),
@@ -175,7 +202,7 @@ async fn assert_pulls_are_audited(store: &Store, token: &str) {
         assert_eq!(record.reason, "puddle_request");
         assert_eq!(record.resolved_ip.as_deref(), Some("127.0.0.1"));
         assert_eq!(record.upstream, None, "no company proxy is configured");
-        assert!(!format!("{record:?}").contains(token));
+        assert_no_spelling(spellings, &format!("{record:?}"), "an audit record");
     }
     assert!(
         records.iter().any(|r| r.bytes_up > 0 && r.bytes_down > 0),
@@ -235,6 +262,7 @@ fn image_pulls_go_through_the_pull_proxy_and_trust_only_the_given_roots() {
         .with_connection_log(store.clone());
     let token = proxy.token().expose().to_owned();
     let proxy_url = proxy.proxy_url().expose().to_owned();
+    let spellings = token_spellings(&proxy_url, &token);
 
     let (root, tls) = pull_lab::lab_pki();
     let tls = Arc::new(tls);
@@ -264,7 +292,7 @@ fn image_pulls_go_through_the_pull_proxy_and_trust_only_the_given_roots() {
             reason.contains("certificate") || reason.contains("unknownissuer"),
             "P1 must fail on the certificate: {reason}"
         );
-        assert!(!format!("{err:?}").contains(&token));
+        assert_no_spelling(&spellings, &format!("{err:?}"), "the pull error");
         assert!(seen.handshakes_failed.load(Ordering::SeqCst) >= 1);
         assert!(seen.requests().is_empty(), "{:?}", seen.requests());
 
@@ -297,7 +325,7 @@ fn image_pulls_go_through_the_pull_proxy_and_trust_only_the_given_roots() {
             requests.len(),
             "served from the cache"
         );
-        assert_pulls_are_audited(&store, &token).await;
+        assert_pulls_are_audited(&store, &spellings).await;
         route.shutdown().await;
     });
 
@@ -306,7 +334,7 @@ fn image_pulls_go_through_the_pull_proxy_and_trust_only_the_given_roots() {
         logs.contains("image-pull connection") && logs.contains(REGISTRY),
         "the pulls went through the pull proxy:\n{logs}"
     );
-    assert!(!logs.contains(&token), "a log line carries the token");
+    assert_no_spelling(&spellings, &logs, "the captured logs");
 
     assert_token_in_no_environment(&token, &decoy);
 }

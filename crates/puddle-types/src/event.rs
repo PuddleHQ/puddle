@@ -285,6 +285,14 @@ pub enum Event {
         /// What went wrong and what to do, for the user.
         reason: String,
     },
+    /// A workspace started and its pinned forwards could not be read, so none was restored. The
+    /// pins stay stored for the next start. `reason` may quote the store's error.
+    WorkspacePortPinsUnreadable {
+        /// The workspace.
+        workspace: WorkspaceId,
+        /// What went wrong, for the user.
+        reason: String,
+    },
     /// A port began to listen in a workspace and Puddle either forwarded it to this computer on
     /// its own (`host_port` is the number here) or only offers to (`host_port` is `null`: the
     /// workspace's setting is off, or its automatic forwards are at the cap). The app raises a
@@ -334,6 +342,9 @@ pub enum Event {
         owner: String,
         /// `repo`, or `project/repo` on Azure DevOps.
         repo: String,
+        /// `repo` in the case the request spelled it, for the notice's text (`repo` is the
+        /// table's lower-case key).
+        shown: String,
         /// What was refused.
         access: GitAccess,
     },
@@ -742,6 +753,7 @@ impl Event {
             | Self::WorkspaceSshRecovered { workspace }
             | Self::WorkspacePortsChanged { workspace }
             | Self::WorkspacePortForwardFailed { workspace, .. }
+            | Self::WorkspacePortPinsUnreadable { workspace, .. }
             | Self::WorkspacePortListening { workspace, .. }
             | Self::PassThroughLearned { workspace, .. } => Some(workspace),
             Self::PendingOpened { request } | Self::PendingNotify { request, .. } => {

@@ -64,6 +64,8 @@ export class SessionStore {
   #token: string | undefined;
   #timer: unknown = null;
   #recovering: Promise<boolean> | null = null;
+  /** Counts sign-outs, so a refresh begun before one cannot sign the browser in again. */
+  #forgotten = 0;
   readonly #api: SessionApi;
   readonly #bootstrap: () => string | undefined;
   readonly #now: () => number;
@@ -151,14 +153,34 @@ export class SessionStore {
     try {
       const { data, response } = await this.#api.GET("/api/auth/status");
       if (!data) {
-        // No sign-in under this address: the loopback address wants the install token, which a
-        // development proxy adds itself.
-        this.mode = response.status === 503 ? "unavailable" : "local";
+        // No sign-in under this address (404, or 401 where the loopback address wants the
+        // install token before it answers anything): the token comes from the app window or a
+        // development proxy. Any other answer (a 502 from a proxy while the service restarts)
+        // says nothing about accounts, so the app must not load without a token.
+        this.mode =
+          response.status === 404 || response.status === 401
+            ? "local"
+            : "unavailable";
         return;
       }
       this.passwordLogin = data.password_login;
-      if (!data.setup_open && (await this.#refresh()) === "signed-in") return;
-      this.mode = data.setup_open ? "setup" : "signed-out";
+      if (data.setup_open) {
+        this.mode = "setup";
+        return;
+      }
+      const outcome = await this.#refresh();
+      if (outcome === "signed-in") return;
+      if (outcome === "unreachable") {
+        // The cookie may be valid: no sign-in form, and ask again soon.
+        this.mode = "unavailable";
+        this.#cancelTimer();
+        this.#timer = this.#setTimer(() => {
+          this.#timer = null;
+          void this.start();
+        }, RETRY_MS);
+        return;
+      }
+      this.mode = "signed-out";
     } catch {
       this.mode = "unavailable";
     }
@@ -280,8 +302,10 @@ export class SessionStore {
    * the browser keeps what it has and asks again soon.
    */
   async #refresh(): Promise<"signed-in" | "refused" | "unreachable"> {
+    const begun = this.#forgotten;
     try {
       const { data, response } = await this.#api.POST("/api/auth/refresh");
+      if (begun !== this.#forgotten) return "refused";
       if (data) {
         this.#accept(data);
         return "signed-in";
@@ -319,6 +343,7 @@ export class SessionStore {
   }
 
   #forget(): void {
+    this.#forgotten += 1;
     this.#cancelTimer();
     this.#token = undefined;
     this.user = null;

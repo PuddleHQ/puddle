@@ -52,10 +52,10 @@ impl Marker {
     }
 
     /// The marker of `workspace` in the folder `dir`: one file named by a hash of the workspace's
-    /// name, so no name can reach outside the folder.
+    /// id, so no name can reach outside the folder.
     #[must_use]
     pub fn for_workspace(dir: &Path, workspace: &WorkspaceId) -> Self {
-        Self::in_file(dir.join(format!("{}.kept", workspace_hash(workspace.as_str()))))
+        Self::in_file(dir.join(format!("{}.kept", workspace_hash(workspace))))
     }
 
     /// No marker: every start with capture off asks the credential store.

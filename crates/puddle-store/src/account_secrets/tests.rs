@@ -172,7 +172,7 @@ fn the_owner_cannot_take_another_users_name() {
     store.add_user(&UserName::new("ann").unwrap()).unwrap();
     assert!(matches!(
         secrets.create_owner(&UserName::new("ANN").unwrap(), "$argon2id$x"),
-        Err(StoreError::UserName(_))
+        Err(StoreError::NameRefused(_))
     ));
     assert!(!secrets.setup_done().unwrap(), "nothing was written");
 }

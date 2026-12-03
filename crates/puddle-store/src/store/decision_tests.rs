@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! How the store decides a request and what it logs when it does, with the database working.
 
-use puddle_types::{PatternKind, RuleSetId};
+use puddle_types::{PatternKind, RuleSetId, UserSetId};
 
 use super::test_fixtures::{new_pending, request, store, store_with, workspace_rule};
 use super::*;
@@ -78,7 +78,7 @@ fn a_rule_in_a_set_that_is_off_leaves_the_open_requests_it_matches_open() {
     let created = store
         .create_rule_set(UserId::OWNER, "Blocks", "", None, Actor::Ui)
         .unwrap();
-    let set: i64 = created.id.to_string()[5..].parse().unwrap();
+    let set = UserSetId::from_stored(created.id.to_string()[5..].parse().unwrap());
     store
         .switch_rule_set(
             UserId::OWNER,

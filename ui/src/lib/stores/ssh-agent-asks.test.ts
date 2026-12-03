@@ -4,12 +4,15 @@ import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { FakeSshAgent, ask } from "#lib/testing/fake-ssh-agent.ts";
 import { live } from "./live.svelte.ts";
 import { SshAgentAsksStore } from "./ssh-agent-asks.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSshAgent;
 let source: FakeSource;
 let counts: number[];
 const make = () =>
-  new SshAgentAsksStore(api as never, source, (n) => counts.push(n));
+  new SshAgentAsksStore(stubApi(api), source, (n) => counts.push(n));
 
 beforeEach(() => {
   api = new FakeSshAgent();
@@ -20,7 +23,7 @@ beforeEach(() => {
 describe("reading", () => {
   it("tells the app's badge by default", async () => {
     api.asks = [ask(1), ask(2), ask(3)];
-    await new SshAgentAsksStore(api as never, source).load();
+    await new SshAgentAsksStore(stubApi(api), source).load();
     expect(live.asks).toBe(3);
     live.setAsks(0);
   });
@@ -87,7 +90,7 @@ describe("reading", () => {
     source.emit({ type: "something_else" });
     source.emit("not an event");
     source.emit(null);
-    await Promise.resolve();
+    await settle();
     expect(store.asks).toHaveLength(0);
     source.emit({ type: "ssh_agent_asks_changed", workspace: "demo" });
     await vi.waitFor(() => expect(store.asks).toHaveLength(1));
@@ -98,7 +101,7 @@ describe("reading", () => {
     api.asks = [];
     source.emit({ type: "ssh_agent_asks_changed", workspace: "demo" });
     source.resync();
-    await Promise.resolve();
+    await settle();
     expect(store.asks).toHaveLength(2);
   });
 });
@@ -150,5 +153,32 @@ describe("answering", () => {
       message: "Puddle's service isn't answering.",
     });
     expect(store.asks).toHaveLength(1);
+  });
+});
+
+describe("a live update or an answer", () => {
+  it.each([
+    [
+      "an event",
+      (_store: SshAgentAsksStore) =>
+        source.emit({ type: "ssh_agent_asks_changed", workspace: "demo" }),
+    ],
+    ["a resync", (_store: SshAgentAsksStore) => source.resync()],
+    [
+      "an answer",
+      (store: SshAgentAsksStore) => store.answer(store.asks[0]!, "deny"),
+    ],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    api.asks = [ask(1), ask(2)];
+    const store = make();
+    const stop = store.start();
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.asks.map((a) => a.id).filter((id) => id !== 1),
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

@@ -89,7 +89,7 @@ fn handshake_log_lines_parse_into_legs() {
     let lines = [
         "[10:00:00.1] NTLM 407 a1b2c3d4 echo.corp.test",
         "[10:00:00.2] NTLM leg1 a1b2c3d4 -> challenge TlRMTVNTUAAC",
-        "[10:00:00.3] NTLM leg3 a1b2c3d4 accepted user=LAB\\alice ntlmv2=True",
+        "[10:00:00.3] NTLM leg3 a1b2c3d4 accepted user=LAB\\alice long_response=True",
         "[10:00:00.4] unrelated line",
         "[10:00:00.5] NTLM leg9 a1b2c3d4 -> something new",
     ];
@@ -106,7 +106,7 @@ fn handshake_log_lines_parse_into_legs() {
             NtlmLeg::Accepted {
                 conn: "a1b2c3d4".into(),
                 user: "LAB\\alice".into(),
-                ntlmv2: true
+                long_response: true
             },
         ]
     );

@@ -40,6 +40,8 @@ export class PresenceReporter {
   readonly #deps: ReporterDeps;
   readonly #now: () => number;
   #lastInput: number;
+  /** Set when the page said it is going away: a report still waiting then must not follow it. */
+  #left = false;
   #sent: { visible: boolean; notify: boolean } | null = null;
 
   constructor(deps: ReporterDeps) {
@@ -55,7 +57,12 @@ export class PresenceReporter {
     const onInput = () => {
       this.#lastInput = this.#now();
     };
-    const onChange = () => this.refresh();
+    // A page brought forward without a pointer or key event is in use from this moment.
+    const onChange = () => {
+      if (doc.visibilityState === "visible") onInput();
+      this.#left = false;
+      this.refresh();
+    };
     for (const type of INPUT)
       doc.addEventListener(type, onInput, { passive: true });
     for (const type of CHANGE) doc.addEventListener(type, onChange);
@@ -98,9 +105,9 @@ export class PresenceReporter {
 
   /** Sends one report. Never throws. */
   async report(): Promise<void> {
+    if (this.#left) return;
     const facts = this.#facts();
     this.#sent = facts;
-    // A page being looked at is in use at this moment, whatever the last input event was.
     const idle = Math.max(0, this.#now() - this.#lastInput);
     await this.#send({
       visible: facts.visible,
@@ -111,6 +118,7 @@ export class PresenceReporter {
 
   /** The page is going away: say so, so the service stops picking it before its report expires. */
   #leave(): void {
+    this.#left = true;
     this.#sent = { visible: false, notify: false };
     void this.#send(
       { visible: false, idle_ms: LEFT_IDLE_MS, notify: false },

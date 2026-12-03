@@ -308,6 +308,7 @@ impl PullProxy {
             streams: Arc::new(Semaphore::new(self.config.max_streams_per_workspace)),
             upstream: self.upstream,
             log: self.log,
+            lane: crate::lane::Lane::new(),
             config: self.config,
         });
         let task = tokio::spawn(accept_loop(listener, shared));
@@ -361,6 +362,8 @@ struct Shared {
     streams: Arc<Semaphore>,
     upstream: Option<Upstream>,
     log: Arc<dyn ConnectionLog>,
+    /// The threads of the connection record, so it never waits in the app-wide blocking pool.
+    lane: crate::lane::Lane,
     config: ProxyConfig,
 }
 
@@ -467,10 +470,7 @@ async fn serve(shared: &Shared, stream: TcpStream) {
         "image-pull connection closed"
     );
     let log = Arc::clone(&shared.log);
-    if tokio::task::spawn_blocking(move || log.record(&event))
-        .await
-        .is_err()
-    {
+    if shared.lane.run(move || log.record(&event)).await.is_err() {
         tracing::warn!("connection log panicked; record lost");
     }
 }
@@ -663,6 +663,7 @@ fn blocked(
         BlockReason::CompanyNetwork(_) => Some(LocalCategory::CompanyNetwork),
         BlockReason::SshUnsupported
         | BlockReason::UdpUnsupported
+        | BlockReason::Ipv6Unsupported
         | BlockReason::PuddleEndpoint
         | BlockReason::LocalAddress
         | BlockReason::SettingsUnreadable => None,

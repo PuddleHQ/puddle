@@ -6,7 +6,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use puddle_agent_proto::forward::{GuestLink, OpenError};
-use puddle_ports::Ports;
 use puddle_types::WorkspaceId;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -31,8 +30,9 @@ pub trait Editor: Send + Sync {
     /// Opens a connection to the server.
     fn connect(&self) -> BoxFuture<'_, Result<Io, Unreachable>>;
 
-    /// Opens a connection to `port` on the guest's loopback: Puddle's forward of that port. The
-    /// way in is the one the Ports tab's forwards use, so the agent's own ports are refused there.
+    /// Opens a connection to `port` on the guest's loopback: a port the caller has checked with
+    /// [`Guests::serves_port`]. The way in is the one the Ports tab's forwards use, so the agent's
+    /// own ports are refused there.
     fn connect_port(&self, port: u16) -> BoxFuture<'_, Result<Io, Unreachable>>;
 
     /// The server's password for this boot of the sandbox.
@@ -93,35 +93,9 @@ impl std::fmt::Debug for Target {
 pub trait Guests: Send + Sync {
     /// The editor of `workspace`, `None` while the workspace is not running.
     fn target(&self, workspace: &WorkspaceId) -> Option<Target>;
-}
 
-/// The workspaces [`Ports`] holds an agent link for: a workspace is served while its agent is
-/// connected. Which server runs there is the caller's to say.
-pub struct PortsGuests {
-    ports: Ports,
-    flavour: Box<dyn Fn(&WorkspaceId) -> Flavour + Send + Sync>,
-}
-
-impl PortsGuests {
-    /// Serves the workspaces of `ports`, each with the server `flavour` names.
-    #[must_use]
-    pub fn new(
-        ports: Ports,
-        flavour: impl Fn(&WorkspaceId) -> Flavour + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            ports,
-            flavour: Box::new(flavour),
-        }
-    }
-}
-
-impl Guests for PortsGuests {
-    fn target(&self, workspace: &WorkspaceId) -> Option<Target> {
-        let link = self.ports.guest_link(workspace)?;
-        Some(Target {
-            editor: Arc::new(link),
-            flavour: (self.flavour)(workspace),
-        })
-    }
+    /// Whether `port` of `workspace` may be reached through the front's port route: the agent
+    /// reports a process listening on it, or a forward to it is open. Any other port of the
+    /// guest's loopback is not the front's to open.
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool;
 }

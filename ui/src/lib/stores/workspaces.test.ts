@@ -7,6 +7,7 @@ import {
   workspace,
 } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceStore, type Settled } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -19,7 +20,7 @@ beforeEach(() => {
   source = new FakeSource();
   settled = [];
   store = new WorkspaceStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 777,
     pollMs: 1000,
@@ -42,6 +43,20 @@ const step = (
   workspace,
   step: name,
   detail,
+});
+
+describe("the words for a workspace", () => {
+  it("adds the id to a name another listed workspace shares, and to no other", async () => {
+    api.list = [
+      workspace("shop"),
+      workspace("shop", { id: "w-shop-2" }),
+      workspace("site"),
+    ];
+    await store.refresh();
+    expect(store.spokenLabelOf("w-shop")).toBe("shop (w-shop)");
+    expect(store.spokenLabelOf("w-shop-2")).toBe("shop (w-shop-2)");
+    expect(store.spokenLabelOf("w-site")).toBe("site");
+  });
 });
 
 describe("reading the list", () => {
@@ -76,6 +91,12 @@ describe("reading the list", () => {
     await reading;
     await vi.waitFor(() =>
       expect(store.byId("w-b-site")?.name).toBe("Renamed"),
+    );
+    // The overtaken read is not trusted: the list is read once more.
+    await vi.waitFor(() =>
+      expect(api.calls.filter((c) => c === "GET /api/workspaces")).toHaveLength(
+        2,
+      ),
     );
   });
 
@@ -171,6 +192,15 @@ describe("events", () => {
     expect(store.oom["w-a-shop"]).toEqual({ process: "node", pid: 9, at: 777 });
   });
 
+  it("shows a new status at once for a workspace in the middle of an operation", async () => {
+    api.list = api.list.map((w) =>
+      w.id === "w-b-site" ? { ...w, busy: "starting" } : w,
+    );
+    await store.refresh();
+    store.handleEvent(status("w-b-site", "running"));
+    expect(store.byId("w-b-site")?.status).toBe("running");
+  });
+
   it("keeps the last tool install state of a workspace and drops it when the workspace goes down", () => {
     store.handleEvent({
       type: "workspace_tools",
@@ -189,6 +219,20 @@ describe("events", () => {
       status: "stopped",
     });
     expect(store.tools["w-a-shop"]).toBeUndefined();
+  });
+
+  it("keeps the tool install state through a status change that is not down, and of other workspaces", () => {
+    for (const workspace of ["w-a-shop", "w-b-site"]) {
+      store.handleEvent({
+        type: "workspace_tools",
+        workspace,
+        state: { phase: "ready" },
+      });
+    }
+    store.handleEvent(status("w-a-shop", "running"));
+    expect(store.tools["w-a-shop"]).toEqual({ phase: "ready" });
+    store.handleEvent(status("w-a-shop", "stopped"));
+    expect(store.tools["w-b-site"]).toEqual({ phase: "ready" });
   });
 
   it("reads the list again when a disk reaches the warning threshold", async () => {
@@ -386,13 +430,13 @@ describe("actions", () => {
     async (sent, field) => {
       api.refuse.set("POST /api/workspaces", {
         status: 422,
-        message: "words that name no field at all",
+        message: "Words that name no field at all.",
         field: sent,
       });
       const result = await store.create({ name: "x", repositories: [] });
       expect(result).toEqual({
         ok: false,
-        message: "words that name no field at all",
+        message: "Words that name no field at all.",
         field,
       });
     },
@@ -407,14 +451,14 @@ describe("actions", () => {
     async (sent, input) => {
       api.refuse.set("POST /api/workspaces", {
         status: 422,
-        message: "nothing here says which row",
+        message: "Nothing here says which row.",
         field: sent,
         row: 3,
       });
       const result = await store.create({ name: "x", repositories: [] });
       expect(result).toEqual({
         ok: false,
-        message: "nothing here says which row",
+        message: "Nothing here says which row.",
         field: "repo_url",
         at: { row: 3, input },
       });
@@ -424,11 +468,11 @@ describe("actions", () => {
   it("does not read the words: a refusal that names nothing goes to the form", async () => {
     api.refuse.set("POST /api/workspaces", {
       status: 422,
-      message: "the start folder, the image and the name are all in this text",
+      message: "The start folder, the image and the name are all in this text.",
     });
     expect(await store.create({ name: "x", repositories: [] })).toEqual({
       ok: false,
-      message: "the start folder, the image and the name are all in this text",
+      message: "The start folder, the image and the name are all in this text.",
       field: "form",
     });
   });
@@ -442,7 +486,7 @@ describe("actions", () => {
     });
     expect(await store.create({ name: "x", repositories: [] })).toEqual({
       ok: false,
-      message: "x",
+      message: "X.",
       field: "image",
     });
   });
@@ -571,12 +615,12 @@ describe("actions", () => {
   it("reads the list again after a 409 and after a 404, and says which", async () => {
     api.refuse.set("POST /api/workspaces/{id}/start", {
       status: 409,
-      message: "already running",
+      message: "Already running.",
     });
     const conflict = await store.startWorkspace("w-b-site");
     expect(conflict).toEqual({
       ok: false,
-      message: "already running",
+      message: "Already running.",
       reason: "conflict",
     });
     const gone = await store.startWorkspace("w-ghost");
@@ -610,12 +654,12 @@ describe("actions", () => {
   it("passes on a refused delete", async () => {
     api.refuse.set("DELETE /api/workspaces/{id}", {
       status: 409,
-      message: "changed since",
+      message: "Changed since.",
     });
     expect(await store.remove("w-b-site", "old")).toMatchObject({
       ok: false,
       reason: "conflict",
-      message: "changed since",
+      message: "Changed since.",
     });
   });
 
@@ -683,6 +727,15 @@ describe("ids and names", () => {
     store.handleEvent(step("w-a-shop", "stopping"));
     expect(Object.keys(store.progress)).toEqual(["w-a-shop"]);
     expect(store.labelOf("w-a-shop")).toBe("Shop");
+  });
+
+  it("names a workspace that is no longer listed by its kept name or its id, then (deleted)", async () => {
+    expect(store.labelOf("w-gone")).toBe("w-gone"); // not read yet: nothing says it is gone
+    await store.refresh();
+    expect(store.labelOf("w-a-shop")).toBe("a-shop");
+    expect(store.labelOf("w-gone")).toBe("w-gone (deleted)");
+    expect(store.labelOf("w-gone", "Old shop")).toBe("Old shop (deleted)");
+    expect(store.labelOf("w-a-shop", "Old shop")).toBe("a-shop");
   });
 
   it("asks for settings by id", async () => {
@@ -756,5 +809,35 @@ describe("listening", () => {
     const reads = api.calls.length;
     await vi.advanceTimersByTimeAsync(120_000);
     expect(api.calls.length).toBe(reads);
+  });
+});
+
+describe("a refusal's words", () => {
+  it("reads as a sentence from a refused action and from a refused direct SSH switch", async () => {
+    await store.refresh();
+    api.refuse.set("POST /api/workspaces/{id}/start", {
+      status: 409,
+      message: "busy right now",
+    });
+    expect(await store.startWorkspace("w-b-site")).toMatchObject({
+      message: "Busy right now.",
+    });
+    api.refuse.set("GET /api/settings/workspaces/{workspace}", {
+      status: 500,
+      message: "no read",
+    });
+    expect(await store.setDirectSsh("w-b-site", true)).toEqual({
+      ok: false,
+      message: "No read.",
+    });
+    api.refuse.clear();
+    api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
+      status: 500,
+      message: "no save",
+    });
+    expect(await store.setDirectSsh("w-b-site", true)).toEqual({
+      ok: false,
+      message: "No save.",
+    });
   });
 });

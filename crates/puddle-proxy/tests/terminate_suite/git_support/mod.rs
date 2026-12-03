@@ -271,6 +271,7 @@ pub(crate) fn denied(
         host: "bound.test".into(),
         owner: owner.into(),
         repo: name.into(),
+        shown: name.into(),
         access,
     }
 }

@@ -264,7 +264,7 @@ async fn connections_land_in_the_store_audit() {
             Value::from("new.test"),
             Value::from("pending"),
             Value::from("no_rule"),
-            Value::from(row.0),
+            Value::from(row.get()),
         ) == fields(r)
     };
     assert!(pending_record(&records[0]), "{}", records[0]);
@@ -656,6 +656,16 @@ async fn ssh_is_refused_never_pending_and_audited_with_its_own_reason() {
             .len(),
         1
     );
+    // Control: the refusal is about SSH, not the host. The same allowed host with a plain
+    // `CONNECT` and no SSH on the wire still reaches its (loopback) server.
+    let echo = echo_server();
+    round_trip(
+        rig.agent.local_addr(),
+        &format!("github.com:{}", echo.port()),
+        0,
+    )
+    .await
+    .expect("a non-SSH connection to an allowed Git host still passes");
 }
 
 /// SSH to a name that is not a Git host is decided by the stored rules like any connection: with
@@ -673,6 +683,10 @@ async fn ssh_to_another_host_waits_in_the_inbox_with_its_port() {
     assert_eq!(exit, puddle_agent::connect::Exit::Failed);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(!stderr.contains("SSH is not supported"), "{stderr}");
+    assert!(
+        stderr.contains("nas.test is waiting for approval in Puddle"),
+        "{stderr}"
+    );
     let pending = rig
         .store
         .open_pending_every_user(&puddle_store::testing::all_users(), None)
@@ -754,6 +768,16 @@ async fn a_captured_raw_ssh_client_is_refused_before_the_rules_and_never_pending
             .len(),
         1
     );
+    // Control: the refusal is about SSH, not the host. The same allowed host with a plain
+    // `CONNECT` and no SSH on the wire still reaches its (loopback) server.
+    let echo = echo_server();
+    round_trip(
+        rig.agent.local_addr(),
+        &format!("github.com:{}", echo.port()),
+        0,
+    )
+    .await
+    .expect("a non-SSH connection to an allowed Git host still passes");
 }
 
 /// UDP the guest's capture rules refused is reported by the agent on its control stream and
@@ -801,13 +825,17 @@ async fn refused_udp_is_audited_with_its_own_reason_and_never_pending() {
         records.iter().any(|r| r["host"] == "192.0.2.77"),
         "the marker is stored: {records:?}"
     );
-    for (host, port) in [("192.0.2.9", 9999), ("2001:db8::9", 443)] {
+    // The report carries no protocol, so the address family picks the reason.
+    for (host, port, reason) in [
+        ("192.0.2.9", 9999, "udp_unsupported"),
+        ("2001:db8::9", 443, "ipv6_unsupported"),
+    ] {
         let record = records
             .iter()
             .find(|r| r["host"] == host && r["port"] == port)
             .unwrap_or_else(|| panic!("{host}:{port}: {records:?}"));
         assert_eq!(record["decision"], "blocked", "{record}");
-        assert_eq!(record["reason"], "udp_unsupported", "{record}");
+        assert_eq!(record["reason"], reason, "{record}");
         assert!(
             record["pending_id"].is_null() && record["rule_id"].is_null(),
             "{record}"
@@ -829,6 +857,9 @@ async fn refused_udp_is_audited_with_its_own_reason_and_never_pending() {
     );
 }
 
+/// The store's limit on connection records per second (see the audit assertions below).
+const MOST_CONNECTION_RECORDS_PER_SECOND: usize = 200;
+
 /// A guest that asks for 100 000 names nobody allowed is answered "waiting for approval" every
 /// time, none of them is denied for the volume, the store lists no more than its cap, and the
 /// request that was there first is still waiting and still answerable. Through the real agent,
@@ -847,6 +878,7 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         .unwrap()[0]
         .id;
 
+    let flood_started = std::time::Instant::now();
     let mut workers = Vec::new();
     for worker in 0..WORKERS {
         workers.push(tokio::spawn(async move {
@@ -873,6 +905,7 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         }
     }
     assert_eq!(refused, WORKERS * PER_WORKER);
+    let flood_took = flood_started.elapsed();
 
     let cap = usize::try_from(Limits::default().max_open_rows).unwrap();
     let (open, cpu) = cpu_time(|| {
@@ -895,4 +928,39 @@ async fn a_hundred_thousand_unknown_names_are_all_told_to_wait_and_the_store_sta
         .as_user(puddle_store::UserId::OWNER)
         .resolve_pending(first, &Resolution::allow(), Actor::Cli)
         .unwrap();
+
+    // The flood bounds the audit log too, not only the open rows. This rig runs on the real
+    // clock, so the limit of 200 connection records per second rolls over: a flood that lasted
+    // `t` seconds touches at most `t + 2` such windows. One `pending_created` line is written per
+    // row the store keeps. A log that grew with the 100 000 names fails here.
+    let windows = usize::try_from(flood_took.as_secs()).unwrap() + 2;
+    let audit: Vec<String> = rig
+        .store
+        .audit_lines(0, 1_000_000)
+        .unwrap()
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    for line in &audit {
+        serde_json::from_str::<Value>(line).unwrap();
+    }
+    let connections = audit.iter().filter(|l| l.contains("\"no_rule\"")).count();
+    assert!(
+        connections <= MOST_CONNECTION_RECORDS_PER_SECOND * windows,
+        "{connections} connection records in {flood_took:?}"
+    );
+    let created = audit
+        .iter()
+        .filter(|l| l.contains("\"pending_created\""))
+        .count();
+    assert!(
+        created <= cap + 2,
+        "{created} rows created for a cap of {cap} open rows"
+    );
+    assert!(
+        audit.len() <= cap + MOST_CONNECTION_RECORDS_PER_SECOND * windows + 10,
+        "{} audit lines for {} names in {flood_took:?}",
+        audit.len(),
+        WORKERS * PER_WORKER
+    );
 }

@@ -3,6 +3,7 @@
 // the shape openapi-fetch returns. It filters by identity and by words and pages like the host
 // does, can be held (a slow list) and records what was asked. Not shipped (tests import it).
 import type { RepoListing, RepoSource, RepoView } from "#lib/repos/model.ts";
+import { copy } from "./copy.ts";
 
 export function repoView(
   owner: string,
@@ -110,7 +111,10 @@ export class FakeRepos {
       ),
       total: matching.length,
     };
-    return { data, response: { status: 200, ok: true } as Response };
+    return {
+      data: copy(data),
+      response: { status: 200, ok: true } as Response,
+    };
   };
 
   POST = async (_path: string, init: { body?: unknown } = {}) => {
@@ -119,7 +123,7 @@ export class FakeRepos {
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.#refused();
     return {
-      data: { sources: this.sources },
+      data: copy({ sources: this.sources }),
       response: { status: 200, ok: true } as Response,
     };
   };

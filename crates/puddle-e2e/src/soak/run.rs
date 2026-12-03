@@ -29,6 +29,15 @@ use super::plan::{Cuts, Event, Profile, Workload, events, rounds};
 use super::sample::{Config, Sampler, Target, W4_RECOVERY_BOUND, descendants};
 use super::series::Series;
 
+/// The exit code a guest round gets when it hit its limit (the one of `timeout(1)`).
+const GUEST_TIMEOUT_CODE: i32 = 124;
+/// The limit of a setup, a probe or a baseline round.
+const SETUP_LIMIT: Duration = Duration::from_mins(30);
+/// The limit of one `--ui` command.
+const UI_LIMIT: Duration = Duration::from_mins(10);
+/// Rounds of a workload skipped in a row that make a MAJOR note.
+const SKIPS_MAJOR: u32 = 3;
+
 /// What a run needs.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -173,6 +182,23 @@ struct Serve {
     api: Target,
 }
 
+impl Serve {
+    /// SIGTERM to the server. A child already reaped has no pid (`id()` is `None`), and `kill -TERM 0`
+    /// would signal the whole process group of the soak, so then nothing is sent.
+    fn term(&self) {
+        if let Some(pid) = self.child.id() {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status();
+        }
+    }
+
+    /// The processes below the server; none once it is reaped (`descendants(0)` is the whole machine).
+    fn descendants(&self) -> Vec<u32> {
+        self.child.id().map(descendants).unwrap_or_default()
+    }
+}
+
 /// A program folder laid out as an install: `puddle`, and `runtime` with a link to each file of
 /// the msb runtime folder and to the guest agent.
 fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
@@ -290,6 +316,8 @@ struct Run {
     spaces: Vec<Space>,
     loops: Vec<(Workload, JoinHandle<()>)>,
     loop_failures: Arc<Mutex<Vec<String>>>,
+    /// Rounds skipped in a row per workload, because the last one still runs.
+    skips: Vec<(Workload, u32)>,
     cuts: Cuts,
     crashes: u32,
 }
@@ -477,7 +505,7 @@ impl Run {
     /// Runs `script` (a file of the scripts folder) with `args` in the workspace as the session
     /// user, as a terminal of the workspace does, and returns its exit code and output.
     async fn guest(&self, space: &Space, script: &str, args: &[String]) -> (i32, String) {
-        guest(&self.opts, &self.data, space, script, args).await
+        guest(&self.opts, &self.data, space, script, args, SETUP_LIMIT).await
     }
 
     async fn setup_web(&mut self) {
@@ -520,14 +548,29 @@ impl Run {
         Ok(())
     }
 
+    /// Counts one more skipped round of `w` in a row.
+    fn skip(&mut self, w: Workload) -> u32 {
+        if let Some((_, n)) = self.skips.iter_mut().find(|(x, _)| *x == w) {
+            *n += 1;
+            return *n;
+        }
+        self.skips.push((w, 1));
+        1
+    }
+
     fn start_round(&mut self, w: Workload, round: u64) {
-        if let Some((_, h)) = self.loops.iter().find(|(x, h)| *x == w && !h.is_finished()) {
-            let _ = h;
-            self.log.line(&format!(
-                "{w:?} round {round} skipped: the last one still runs"
-            ));
+        if self.loops.iter().any(|(x, h)| *x == w && !h.is_finished()) {
+            let n = self.skip(w);
+            let text =
+                format!("{w:?} round {round} skipped: the last one still runs ({n} in a row)");
+            if n == SKIPS_MAJOR {
+                self.major(text);
+            } else {
+                self.minor(text);
+            }
             return;
         }
+        self.skips.retain(|(x, _)| *x != w);
         self.loops.retain(|(x, _)| *x != w);
         let Some(space) = self.space(w.workspace()) else {
             return;
@@ -539,9 +582,19 @@ impl Run {
             self.loop_failures.clone(),
         );
         let cuts = self.cuts.clone();
+        // Twice the loop's period: a round that takes longer is stuck, not slow.
+        let limit = Duration::from_secs(2 * w.period() * opts.profile.hour_secs / 60);
         let handle = tokio::spawn(async move {
             let started = Instant::now();
-            let (code, out) = guest(&opts, &data, &space, w.script(), &[round.to_string()]).await;
+            let (code, out) = guest(
+                &opts,
+                &data,
+                &space,
+                w.script(),
+                &[round.to_string()],
+                limit,
+            )
+            .await;
             let took = started.elapsed().as_secs();
             // A planned restart or kill that began while the round ran ends its exec session: that
             // is the event working, and the rounds after it show the workspace came back.
@@ -641,10 +694,7 @@ impl Run {
                 // The forwarded port is the server's: it cannot answer while the server is down,
                 // by plan. The restart's own time limits judge that gap, not the 1 % line.
                 self.sampler.lock().await.w4_paused(true);
-                let pid = self.serve.child.id().unwrap_or_default();
-                let _ = std::process::Command::new("kill")
-                    .args(["-TERM", &pid.to_string()])
-                    .status();
+                self.serve.term();
                 match tokio::time::timeout(Duration::from_mins(2), self.serve.child.wait()).await {
                     Ok(Ok(status)) if status.success() => {}
                     other => self.major(format!("puddle serve did not quit cleanly: {other:?}")),
@@ -656,8 +706,7 @@ impl Run {
             }
             Event::HardKill => {
                 self.sampler.lock().await.w4_paused(true);
-                let pid = self.serve.child.id().unwrap_or_default();
-                let started = descendants(pid);
+                let started = self.serve.descendants();
                 let _ = self.serve.child.kill().await;
                 // The bar itself: whatever still runs 5 s after the kill fails it.
                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -699,18 +748,25 @@ impl Run {
             return;
         };
         let api = self.api();
-        let out = Command::new("sh")
-            .args(["-c", &cmd])
-            .env("PUDDLE_SOAK_URL", format!("http://{}", api.addr))
-            .env("PUDDLE_SOAK_TOKEN", api.token.unwrap_or_default())
-            .env("PUDDLE_SOAK_EVENT", e.name())
-            .env("PUDDLE_SOAK_OUT", &self.opts.out)
-            .stdin(Stdio::null())
-            .output()
-            .await;
+        let out = limited_output(
+            Command::new("sh")
+                .args(["-c", &cmd])
+                .env("PUDDLE_SOAK_URL", format!("http://{}", api.addr))
+                .env("PUDDLE_SOAK_TOKEN", api.token.unwrap_or_default())
+                .env("PUDDLE_SOAK_EVENT", e.name())
+                .env("PUDDLE_SOAK_OUT", &self.opts.out)
+                .stdin(Stdio::null()),
+            UI_LIMIT,
+        )
+        .await;
         match out {
-            Ok(o) if o.status.success() => self.log.line(&format!("{}: passed", e.name())),
-            Ok(o) => {
+            Ok(None) => self.major(format!(
+                "the {} event timed out after {} s and its command was killed",
+                e.name(),
+                UI_LIMIT.as_secs()
+            )),
+            Ok(Some(o)) if o.status.success() => self.log.line(&format!("{}: passed", e.name())),
+            Ok(Some(o)) => {
                 let text = format!(
                     "{}{}",
                     String::from_utf8_lossy(&o.stdout),
@@ -850,10 +906,7 @@ impl Run {
             )
             .await;
         }
-        let pid = self.serve.child.id().unwrap_or_default();
-        let _ = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .status();
+        self.serve.term();
         let _ = tokio::time::timeout(Duration::from_mins(2), self.serve.child.wait()).await;
         let _ = self.serve.child.kill().await;
     }
@@ -941,12 +994,25 @@ fn append(path: &Path, text: &str) {
     }
 }
 
+/// Runs `cmd` to its end, or kills it after `limit` and returns `None`.
+async fn limited_output(
+    cmd: &mut Command,
+    limit: Duration,
+) -> io::Result<Option<std::process::Output>> {
+    cmd.kill_on_drop(true);
+    match tokio::time::timeout(limit, cmd.output()).await {
+        Ok(out) => out.map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
 async fn guest(
     opts: &Options,
     data: &Path,
     space: &Space,
     script: &str,
     args: &[String],
+    limit: Duration,
 ) -> (i32, String) {
     let (Some(runtime), Some(scripts)) = (&opts.runtime, &opts.scripts) else {
         return (127, "no runtime or scripts".to_owned());
@@ -961,16 +1027,25 @@ async fn guest(
         .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
         .collect();
     let inner = format!("cd && set -- {} && {}", quoted.join(" "), body);
-    let out = Command::new(runtime.join("msb"))
-        .args(["exec", &space.id, "--", "su", "-l", "agent", "-c", &inner])
-        .env("MSB_HOME", &home)
-        .env("MSB_CONFIG_PATH", home.join("config.json"))
-        .env("MSB_PATH", runtime.join("msb"))
-        .stdin(Stdio::null())
-        .output()
-        .await;
+    let out = limited_output(
+        Command::new(runtime.join("msb"))
+            .args(["exec", &space.id, "--", "su", "-l", "agent", "-c", &inner])
+            .env("MSB_HOME", &home)
+            .env("MSB_CONFIG_PATH", home.join("config.json"))
+            .env("MSB_PATH", runtime.join("msb"))
+            .stdin(Stdio::null()),
+        limit,
+    )
+    .await;
     match out {
-        Ok(o) => (
+        Ok(None) => (
+            GUEST_TIMEOUT_CODE,
+            format!(
+                "{script}: timed out after {} s and was killed",
+                limit.as_secs()
+            ),
+        ),
+        Ok(Some(o)) => (
             o.status.code().unwrap_or(-1),
             format!(
                 "{}{}",
@@ -1076,6 +1151,7 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
         spaces: Vec::new(),
         loops: Vec::new(),
         loop_failures: Arc::new(Mutex::new(Vec::new())),
+        skips: Vec::new(),
         cuts: Cuts::default(),
         crashes: 0,
     };

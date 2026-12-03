@@ -99,6 +99,8 @@ struct Registry {
     started: Mutex<BTreeSet<String>>,
     /// Layer requests cancelled because their connection was busy.
     cancelled: AtomicUsize,
+    /// The connection each layer's body was served on.
+    layer_connection: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Registry {
@@ -112,8 +114,8 @@ impl Registry {
 }
 
 /// Layer bodies in progress on one connection.
-#[derive(Default)]
 struct Connection {
+    id: usize,
     layer_bodies: AtomicUsize,
 }
 
@@ -165,6 +167,11 @@ async fn serve_layer(
         return;
     }
     connection.layer_bodies.fetch_add(1, Ordering::SeqCst);
+    registry
+        .layer_connection
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(digest.to_owned(), connection.id);
     let headers = [
         ("content-type", "application/octet-stream".to_owned()),
         ("content-length", blob.len().to_string()),
@@ -236,8 +243,10 @@ async fn serve(listener: TcpListener, tls: rustls::ServerConfig, registry: Arc<R
     let mut tls = tls;
     tls.alpn_protocols = vec![b"h2".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(tls));
+    let next_id = Arc::new(AtomicUsize::new(0));
     while let Ok((tcp, _)) = listener.accept().await {
         let (acceptor, registry) = (acceptor.clone(), Arc::clone(&registry));
+        let id = next_id.fetch_add(1, Ordering::SeqCst);
         tokio::spawn(async move {
             let Ok(tls) = acceptor.accept(tcp).await else {
                 return;
@@ -245,7 +254,10 @@ async fn serve(listener: TcpListener, tls: rustls::ServerConfig, registry: Arc<R
             let Ok(mut conn) = h2::server::handshake(tls).await else {
                 return;
             };
-            let connection = Arc::new(Connection::default());
+            let connection = Arc::new(Connection {
+                id,
+                layer_bodies: AtomicUsize::new(0),
+            });
             while let Some(Ok((request, respond))) = conn.accept().await {
                 let (registry, connection) = (Arc::clone(&registry), Arc::clone(&connection));
                 tokio::spawn(answer(registry, connection, request, respond));
@@ -263,6 +275,7 @@ async fn layers_that_would_queue_behind_each_other_on_one_connection_still_pull(
         config,
         started: Mutex::default(),
         cancelled: AtomicUsize::new(0),
+        layer_connection: Mutex::default(),
     });
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
@@ -295,5 +308,29 @@ async fn layers_that_would_queue_behind_each_other_on_one_connection_still_pull(
         let cancelled = registry.cancelled.load(Ordering::SeqCst);
         panic!("pull failed ({cancelled} layer requests cancelled on a busy connection): {err}")
     });
+    // A client that retries a cancelled layer can still finish after `ALL_STARTED_CAP`, so success
+    // alone does not show the layers had a connection each: no request may have been cancelled.
+    assert_eq!(
+        registry.cancelled.load(Ordering::SeqCst),
+        0,
+        "layer requests the registry cancelled because their connection carried another layer"
+    );
     assert_eq!(pulled.env_var("PUDDLE_LAB"), Some("layers"));
+    assert_eq!(
+        registry.cancelled.load(Ordering::SeqCst),
+        0,
+        "a layer request landed on a connection that already carried a layer body and was cancelled; the pull only passed on a retry"
+    );
+    let connections = registry.layer_connection.lock().unwrap();
+    let distinct: BTreeSet<usize> = connections.values().copied().collect();
+    assert_eq!(
+        connections.len(),
+        registry.layers.len(),
+        "every layer is served"
+    );
+    assert_eq!(
+        distinct.len(),
+        connections.len(),
+        "each layer needs its own connection: {connections:?}"
+    );
 }

@@ -9,7 +9,7 @@ use puddle_types::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::audit::{AuditOutcome, AuditRecord, ConnectionRecord, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditOutcome, AuditRecord, ConnectionRecord, RuleWire};
 use crate::error::StoreError;
 use crate::store::AllUsers;
 use crate::users::UserId;
@@ -95,7 +95,7 @@ impl Store {
                     op: op.op,
                     workspace_id: op.workspace.as_ref().map(|w| w.as_str().to_owned()),
                     outcome: op.outcome,
-                    actor: actor_str(op.actor),
+                    actor: ActorWire::from(op.actor),
                     detail: op.detail.clone(),
                 },
                 op.user,
@@ -148,7 +148,7 @@ impl Store {
                 .collect::<Result<Vec<_>, _>>()?;
             drop(stmt);
             for rule in &rules {
-                tx.execute("DELETE FROM rules WHERE id = ?1", [rule.id.0])?;
+                tx.execute("DELETE FROM rules WHERE id = ?1", [rule.id.get()])?;
                 append_for(
                     tx,
                     &AuditRecord::RuleExpired {

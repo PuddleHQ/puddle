@@ -45,7 +45,8 @@ function rowAt(input: WindowInput, y: number): number {
     const openTop = openIndex * rowHeight;
     const openEnd = openTop + rowHeight + detailHeight;
     if (position >= openEnd) position -= detailHeight;
-    else if (position > openTop + rowHeight) position = openTop + rowHeight - 1;
+    else if (position >= openTop + rowHeight)
+      position = openTop + rowHeight - 1;
   }
   return Math.min(rowCount - 1, Math.max(0, Math.floor(position / rowHeight)));
 }

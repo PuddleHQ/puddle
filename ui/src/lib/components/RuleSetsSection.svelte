@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import LoadNotice from "./LoadNotice.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import type { Fill } from "#lib/rules/fill.ts";
@@ -36,17 +37,26 @@
   let dialogOpen = $state(false);
   let dialogMode = $state<"create" | "rename">("create");
   let renaming = $state<RuleSet | null>(null);
-  let switching = $state<RuleSet | null>(null);
+  let switching = $state<{ set: RuleSet; enabled: boolean | null } | null>(
+    null,
+  );
   let switchOpen = $state(false);
   let deleting = $state<RuleSet | null>(null);
   let deleteOpen = $state(false);
+  /** Sets whose switch for every workspace has a call out: that switch waits for the answer. */
+  const savingEverywhere = new SvelteSet<string>();
 
   async function doSwitch(
     set: RuleSet,
     workspace: string | null,
     enabled: boolean | null,
   ) {
-    const result = await store.switchSet(set.id, workspace, enabled);
+    if (workspace === null) savingEverywhere.add(set.id);
+    const result = await store
+      .switchSet(set.id, workspace, enabled)
+      .finally(() => {
+        if (workspace === null) savingEverywhere.delete(set.id);
+      });
     if (!result.ok) {
       toasts.push(result.message, { tone: "error", ms: 8000 });
       return;
@@ -73,17 +83,24 @@
       workspace === null &&
       (enabled === true || (enabled === null && set.default_on));
     if (widens) {
-      switching = set;
+      switching = { set, enabled };
       switchOpen = true;
       return;
     }
     void doSwitch(set, workspace, enabled);
   }
 
+  /** What turning the set on does to its entries: only deny entries block, only allow entries allow. */
+  function verb(set: RuleSet) {
+    const effects = new Set(set.entries.map((entry) => entry.effect));
+    if (effects.has("deny")) return effects.has("allow") ? "apply" : "block";
+    return "allow";
+  }
+
   function confirmSwitch() {
-    const set = switching;
+    const pending = switching;
     switching = null;
-    if (set) void doSwitch(set, null, true);
+    if (pending) void doSwitch(pending.set, null, pending.enabled);
   }
 
   async function submitDialog(
@@ -157,6 +174,7 @@
           <RuleSetCard
             {set}
             {workspaces}
+            pending={savingEverywhere.has(set.id)}
             {onSwitch}
             {onAddEntry}
             {onDeleteEntry}
@@ -193,7 +211,7 @@
   bind:open={switchOpen}
   title="Turn on for every workspace?"
   summary={switching
-    ? `${switching.name}: allow its ${switching.entries.length} ${switching.entries.length === 1 ? "entry" : "entries"} in every workspace`
+    ? `${switching.set.name}: ${verb(switching.set)} its ${switching.set.entries.length} ${switching.set.entries.length === 1 ? "entry" : "entries"} in every workspace`
     : ""}
   detail="This covers every workspace you have now and any you create later, except those you switch off. Your own rules still decide first."
   confirmLabel="Turn on everywhere"

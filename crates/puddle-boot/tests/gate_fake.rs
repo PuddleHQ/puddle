@@ -113,6 +113,9 @@ async fn hook_runs_after_create_before_any_user_exec() {
     );
     sb.stop().await.unwrap();
     assert_eq!(gate.state(), GateState::Down);
+    // The gated stop reaches the VM, not only the gate.
+    assert_eq!(sb.status().await.unwrap(), WorkspaceStatus::Stopped);
+    assert!(rt.calls().iter().any(|c| c.op == Op::Stop));
 }
 
 #[tokio::test(start_paused = true)]

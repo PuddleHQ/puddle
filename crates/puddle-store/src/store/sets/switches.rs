@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Switching a set, or one built-in entry, on or off.
 
-use puddle_types::{Event, PendingId, RuleSetId, WorkspaceId};
+use puddle_types::{Event, PendingId, RuleSetId, UserSetId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::index::{load_hidden, load_index, parse_rule_set};
 use super::user_sets::require_user_set;
-use crate::audit::{AuditRecord, RuleSwitchKind, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleSwitchKind};
 use crate::catalogue::{self};
 use crate::engine::RuleIndex;
 use crate::error::StoreError;
@@ -20,7 +20,7 @@ use crate::users::UserId;
 /// into a set that is off there would not allow the request (R-38).
 pub(in crate::store) fn require_on(
     conn: &Connection,
-    id: i64,
+    id: UserSetId,
     workspace: &WorkspaceId,
 ) -> Result<(), StoreError> {
     let index = load_index(conn)?;
@@ -135,7 +135,7 @@ impl Store {
                 set_id: key,
                 workspace_id: name.map(str::to_owned),
                 enabled,
-                actor: actor_str(actor),
+                actor: ActorWire::from(actor),
             };
             append_for(tx, &record, user)?;
             let index = load_index(tx)?;
@@ -221,7 +221,7 @@ impl Store {
                     pattern,
                     workspace_id: None,
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 user,
             )?;

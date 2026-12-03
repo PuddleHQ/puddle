@@ -25,6 +25,19 @@ const total = (r: ReturnType<typeof visibleRange>, input: WindowInput) =>
     : 0) +
   r.padBottom;
 
+describe("visibleRange at the open row's detail boundary", () => {
+  it("maps the first pixel below the open row to the detail, not the next row", () => {
+    const input: WindowInput = {
+      ...base,
+      overscan: 0,
+      scrollTop: 36,
+      viewportHeight: 1,
+      openIndex: 0,
+    };
+    expect(visibleRange(input)).toMatchObject({ start: 0, end: 1 });
+  });
+});
+
 describe("visibleRange", () => {
   it("draws nothing for an empty list", () => {
     expect(visibleRange({ ...base, rowCount: 0 })).toEqual({

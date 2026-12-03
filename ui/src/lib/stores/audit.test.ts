@@ -4,6 +4,8 @@ import { NO_FILTER, type Filter } from "#lib/audit/filter.ts";
 import { FakeAudit, connection } from "#lib/testing/fake-audit.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { AuditStore } from "./audit.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const ALL: Filter = { ...NO_FILTER, range: "all" };
 let api: FakeAudit;
@@ -11,7 +13,7 @@ let source: FakeSource;
 
 function make() {
   return new AuditStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 2_000_000_000,
   });
@@ -22,10 +24,6 @@ function fill(count: number, first = 1) {
 }
 
 const ids = (store: AuditStore) => store.entries.map((e) => e.id);
-
-async function settle() {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
-}
 
 beforeEach(() => {
   api = new FakeAudit();
@@ -85,7 +83,7 @@ describe("reading the log", () => {
       api.entries.push(connection(i, { ts: 1_999_999_000 + i }));
     let clock = 2_000_000_000;
     const store = new AuditStore({
-      api: api as never,
+      api: stubApi(api),
       source,
       now: () => clock,
     });
@@ -127,6 +125,36 @@ describe("reading the log", () => {
     await Promise.all([first, second]);
     expect(ids(store)).toEqual([2]);
     expect(store.reloading).toBe(false);
+  });
+  it("starts out idle, following the tail, with nothing older or held back", () => {
+    const store = make();
+    expect(store).toMatchObject({
+      hasMore: false,
+      loadingMore: false,
+      following: true,
+      reloading: false,
+      held: [],
+    });
+  });
+  it("clears held records and the older-page state the moment a new filter is asked for", async () => {
+    fill(450);
+    const store = make();
+    store.start();
+    await store.load(ALL);
+    expect(store.hasMore).toBe(true);
+    store.setFollowing(false);
+    api.entries.push(connection(451));
+    source.emit({ type: "audit_appended", id: 451 });
+    await settle();
+    expect(store.held).toHaveLength(1);
+    void store.loadMore();
+    expect(store.loadingMore).toBe(true);
+    const reload = store.load({ ...ALL, q: "h1" });
+    expect(store.held).toEqual([]);
+    expect(store.hasMore).toBe(false);
+    expect(store.loadingMore).toBe(false);
+    expect(store.reloading).toBe(true);
+    await reload;
   });
   it("starts a new list at the top, following the tail again", async () => {
     fill(3);
@@ -268,6 +296,41 @@ describe("the live tail", () => {
     expect(ids(store)[0]).toBe(1102);
     expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(3);
   });
+  it("tails with the filter it loaded, not the text a caller is still typing into the same object", async () => {
+    api.entries.push(connection(1, { host: "a.test" }));
+    const store = make();
+    store.start();
+    const filter = { ...ALL, q: "a.test" };
+    await store.load(filter);
+    filter.q = "zzz";
+    api.entries.push(connection(2, { host: "a.test" }));
+    source.emit({ type: "audit_appended", id: 2 });
+    await settle();
+    expect(api.queries.at(-1)).toMatchObject({ q: "a.test", after: 1 });
+    expect(store.applied?.q).toBe("a.test");
+    expect(ids(store)).toEqual([2, 1]);
+  });
+  it("does not read a page twice when a later page of one catch-up throws", async () => {
+    fill(2);
+    const store = make();
+    store.start();
+    await store.load(ALL);
+    fill(700, 3);
+    const read = api.GET;
+    let tailReads = 0;
+    api.GET = async (path, init) => {
+      if (init?.params?.query?.after !== undefined) {
+        tailReads += 1;
+        if (tailReads === 2) throw new TypeError("down");
+      }
+      return read(path, init);
+    };
+    await store.catchUp();
+    api.GET = read;
+    await store.catchUp();
+    expect(store.entries).toHaveLength(702);
+    expect(new Set(ids(store)).size).toBe(702);
+  });
   it("holds records back while the view is away from the top, and shows them on return", async () => {
     fill(3);
     const store = make();
@@ -339,13 +402,28 @@ describe("the live tail", () => {
     await reload;
     api.down = true;
     await store.catchUp();
+    expect(store.loadError).toBe("Puddle's service isn't answering.");
     api.down = false;
     api.failNext = 500;
     await store.catchUp();
+    expect(store.loadError).toBe("Refused.");
     expect(ids(store)).toEqual([1]);
     api.entries.push(connection(2));
     await store.catchUp();
+    expect(store.loadError).toBeNull();
     expect(ids(store)).toEqual([2, 1]);
+  });
+  it("reads at most twenty pages in one catch-up and takes the rest on the next", async () => {
+    fill(1);
+    const store = make();
+    await store.load(ALL);
+    fill(10_001, 2);
+    await store.catchUp();
+    expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(20);
+    expect(store.entries.length + store.held.length).toBe(10_001);
+    await store.catchUp();
+    expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(21);
+    expect(store.entries.length + store.held.length).toBe(10_002);
   });
   it("drops a tail answer that belongs to an earlier filter", async () => {
     fill(2);
@@ -359,7 +437,7 @@ describe("the live tail", () => {
     expect(store.held).toEqual([]);
   });
   it("starts without a source", async () => {
-    const store = new AuditStore({ api: api as never });
+    const store = new AuditStore({ api: stubApi(api) });
     expect(store.start()).toBeTypeOf("function");
   });
 });

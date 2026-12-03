@@ -68,6 +68,9 @@ pub enum Exposed {
     Mode(u32),
     /// A Windows access list that isn't the current user's alone, and why.
     Acl(String),
+    /// Unix: another user owns the file (this is its user id), so its mode says nothing about who
+    /// else can change it or what it holds.
+    Owner(u32),
 }
 
 impl fmt::Display for Exposed {
@@ -75,6 +78,7 @@ impl fmt::Display for Exposed {
         match self {
             Self::Mode(mode) => write!(f, "mode {mode:o}; it must be 0600"),
             Self::Acl(why) => write!(f, "{why}; it must be accessible to its owner only"),
+            Self::Owner(uid) => write!(f, "owned by user {uid}, not by you; it must be yours"),
         }
     }
 }
@@ -162,7 +166,7 @@ fn tighten_file_within(
 }
 
 /// Writes `body` to `path` owner-only and atomically: a temporary owner-only file in the same
-/// folder, synced, then renamed over `path`, so a reader never sees half of it. Creates the
+/// folder, synced, then renamed over `path` and the folder synced (on Unix), so a reader never sees half of it. Creates the
 /// folder if needed. The temporary file is removed on failure.
 ///
 /// # Errors
@@ -185,7 +189,9 @@ pub fn write_atomic(path: &Path, body: &[u8]) -> io::Result<()> {
         file.write_all(body)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        // Without this the rename itself can be lost in a power cut, and the old file comes back.
+        platform::sync_dir(dir)
     })();
     if result.is_err() {
         // Best effort: the temporary file may hold a secret, so don't leave it behind.

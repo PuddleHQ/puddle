@@ -2,6 +2,7 @@
 // Whether the first-run flow has been through, as the API keeps it (in Puddle's settings).
 import { api as defaultApi, type ApiClient } from "#lib/api/client.ts";
 import type { components } from "#lib/api/schema.d.ts";
+import { sentence } from "#lib/format/sentence.ts";
 
 export type FirstRun = components["schemas"]["FirstRun"];
 export type Status = "loading" | "ready" | "failed";
@@ -62,7 +63,9 @@ export class FirstRunStore {
           this.state = { ...base, dev_certificate: data.dev_certificate };
         this.trustResult = { waiting: data.waiting, detail: data.detail };
       } else {
-        this.trustError = error?.message ?? "Puddle refused that.";
+        this.trustError = error?.message
+          ? sentence(error.message)
+          : "Puddle refused that.";
       }
     } catch {
       this.trustError = "Puddle's service isn't answering.";

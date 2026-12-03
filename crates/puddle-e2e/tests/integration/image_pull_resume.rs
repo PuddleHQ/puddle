@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -98,10 +99,12 @@ pub(crate) struct Registry {
     /// Layer requests so far: the `Range` header each carried.
     layer_requests: Mutex<Vec<Option<String>>>,
     cut_count: AtomicUsize,
+    /// The client's cache folder: a cut waits until its `.part` files grow.
+    client_home: PathBuf,
 }
 
 impl Registry {
-    fn new(cuts: usize, cut_after: usize) -> Arc<Self> {
+    fn new(cuts: usize, cut_after: usize, client_home: PathBuf) -> Arc<Self> {
         let (manifest, blobs) = image();
         let layer_digest = blobs
             .iter()
@@ -116,6 +119,7 @@ impl Registry {
             cut_after,
             layer_requests: Mutex::default(),
             cut_count: AtomicUsize::new(0),
+            client_home,
         })
     }
 
@@ -125,6 +129,26 @@ impl Registry {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+}
+
+/// The bytes held by every `.part` file under `dir` (the client's partial layer downloads).
+fn part_file_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                part_file_bytes(&path)
+            } else if path.extension().is_some_and(|ext| ext == "part") {
+                entry.metadata().map_or(0, |m| m.len())
+            } else {
+                0
+            }
+        })
+        .sum()
 }
 
 /// Sends `data` on `stream` as flow control allows.
@@ -220,12 +244,18 @@ async fn answer(
         let mut out = respond
             .send_response(response(status, &headers), false)
             .unwrap();
-        let cut = is_layer && registry.cut_count.load(Ordering::SeqCst) < registry.cuts;
+        // One atomic step, so two layer requests in flight cannot both take the last cut.
+        let cut = is_layer && registry.cut_count.fetch_add(1, Ordering::SeqCst) < registry.cuts;
         if cut {
-            registry.cut_count.fetch_add(1, Ordering::SeqCst);
+            let before = part_file_bytes(&registry.client_home);
             send_all(&mut out, body.slice(..registry.cut_after.min(body.len()))).await;
-            // The client reads what was sent before the stream goes away.
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            // The client keeps what it read before the stream goes away.
+            puddle_test_kit::eventually(
+                "the client writes part of the cut layer to disk",
+                Duration::from_secs(60),
+                || part_file_bytes(&registry.client_home) > before,
+            )
+            .await;
             out.send_reset(Reason::CANCEL);
         } else {
             send_all(&mut out, body).await;
@@ -280,7 +310,8 @@ pub(crate) async fn lab_behind_a_link() -> Lab {
 }
 
 async fn lab_with(cuts: usize, cut_after: usize, with_link: bool) -> Lab {
-    let registry = Registry::new(cuts, cut_after);
+    let home = puddle_test_kit::private_tempdir();
+    let registry = Registry::new(cuts, cut_after, home.path().join("msb-home"));
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     #[cfg(target_os = "linux")]
@@ -304,7 +335,6 @@ async fn lab_with(cuts: usize, cut_after: usize, with_link: bool) -> Lab {
         .with_resolver(Arc::new(pull_lab::LabResolver(reach)));
     let proxy_url = proxy.proxy_url().expose().to_owned();
     let route = proxy.serve().unwrap();
-    let home = puddle_test_kit::private_tempdir();
     // Pulling needs no msb binary: the paths only go into msb's config.json.
     let config = MsbConfig::new(
         home.path().join("msb-home"),
@@ -347,7 +377,7 @@ async fn a_layer_download_cancelled_midway_resumes_and_the_pull_succeeds() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_registry_that_keeps_cancelling_fails_the_pull_with_the_reason() {
-    let lab = lab(usize::MAX, 0).await;
+    let lab = lab(usize::MAX, 1024).await;
     let err = lab.runtime.pull_image(&lab.image).await.unwrap_err();
     let ComputeError::ImagePull { reason, .. } = &err else {
         panic!("expected an image-pull error, got {err:?}");

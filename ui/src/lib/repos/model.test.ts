@@ -122,6 +122,12 @@ describe("waiting for a host", () => {
     expect(retryText(repoSource(), NOW)).toBeNull();
   });
 
+  it("says soon, not just now, for a wait under ten seconds", () => {
+    expect(retryText(repoSource({ retry_at: NOW + 5_000 }), NOW)).toBe(
+      "Puddle asks again soon.",
+    );
+  });
+
   it("asks again a second after the soonest wait ends, within bounds", () => {
     const wait = (ms: number | null) =>
       repoSource({ retry_at: ms === null ? null : NOW + ms });

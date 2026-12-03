@@ -137,6 +137,7 @@ test("an Azure DevOps project with a space is listed and creates a workspace", a
 }) => {
   await open(page, backend, WORK);
   const row = rowOf(page, "contoso/Shop Floor/scanner");
+  await expect(row).toBeVisible();
   await expect(row.getByTestId("repo-table-warning")).toHaveCount(0);
   await create(page, "contoso/Shop Floor/scanner").click();
   await expect(dialog(page).getByLabel("Git repository (HTTPS)")).toHaveValue(

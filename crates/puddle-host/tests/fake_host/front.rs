@@ -122,10 +122,20 @@ async fn a_forwarded_port_s_origin_reaches_that_guest_port_through_the_agent() {
     let api = api(&host);
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
-    let editor = editor_stand_in(&rig, "acme").await;
+    // The front serves a guest port only while the agent reports it listening: the stand-in's
+    // agent reads a socket table of our own, which lists the app below.
+    let table = support::scratch_dir();
+    std::fs::write(table.path().join("tcp"), "  sl  local_address\n").unwrap();
+    let editor = editor_stand_in_watching(&rig, "acme", Some(table.path())).await;
     // An app of the workspace on its loopback (the agent stand-in shares this computer's).
     let app = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let app_port = app.local_addr().unwrap().port();
+    let word = u32::from_ne_bytes([127, 0, 0, 1]);
+    std::fs::write(
+        table.path().join("tcp"),
+        format!("  sl  local_address rem_address   st\n   0: {word:08X}:{app_port:04X} 00000000:0000 0A\n"),
+    )
+    .unwrap();
     tokio::spawn(async move {
         while let Ok((mut conn, _)) = app.accept().await {
             tokio::spawn(async move {
@@ -157,11 +167,11 @@ async fn a_forwarded_port_s_origin_reaches_that_guest_port_through_the_agent() {
         0,
         "the editor was not asked"
     );
-    // The agent's own ports (its proxy) are refused by the agent, as for a forward: the
-    // answer says so, where a free port would say that nothing listens.
+    // The agent never reports its own ports (its proxy), so the front answers for one as for any
+    // port nothing listens on.
     let proxy = window_gets(&origin.replacen("http://", "http://3128.", 1)).await;
-    assert!(proxy.starts_with("HTTP/1.1 502"), "{proxy}");
-    assert!(proxy.contains("belongs to Puddle's agent"), "{proxy}");
+    assert!(proxy.starts_with("HTTP/1.1 404"), "{proxy}");
+    assert!(proxy.contains("neither listening nor forwarded"), "{proxy}");
     host.shutdown().await;
 }
 
@@ -215,4 +225,54 @@ async fn the_front_serves_code_server_without_the_key_cookie_and_closes_with_the
             .is_none_or(|a| !a.starts_with("HTTP/1.1 200")),
         "the front's listener is gone after shutdown: {after:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_workspaces_origin_reaches_only_its_own_editor() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    create(&api, &mut events, "beta").await;
+    let acme = editor_stand_in(&rig, "acme").await;
+    let beta = editor_stand_in(&rig, "beta").await;
+    let acme_origin = browser_origin(&rig, &api, "acme").await;
+    let beta_origin = browser_origin(&rig, &api, "beta").await;
+    assert_ne!(acme_origin, beta_origin);
+
+    let got = puddle_test_kit::eventually_async(
+        "the front carries a request to acme's editor",
+        Duration::from_secs(20),
+        || async {
+            let answer = window_gets(&acme_origin).await;
+            answer.starts_with("HTTP/1.1 200").then_some(answer)
+        },
+    )
+    .await;
+    assert!(got.ends_with("hello"), "{got}");
+    assert_eq!(acme.accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        beta.accepted.load(Ordering::SeqCst),
+        0,
+        "acme's origin reached beta's editor"
+    );
+
+    let got = puddle_test_kit::eventually_async(
+        "the front carries a request to beta's editor",
+        Duration::from_secs(20),
+        || async {
+            let answer = window_gets(&beta_origin).await;
+            answer.starts_with("HTTP/1.1 200").then_some(answer)
+        },
+    )
+    .await;
+    assert!(got.ends_with("hello"), "{got}");
+    assert_eq!(beta.accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        acme.accepted.load(Ordering::SeqCst),
+        1,
+        "beta's origin reached acme's editor"
+    );
+    host.shutdown().await;
 }

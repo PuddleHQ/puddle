@@ -113,7 +113,7 @@ impl Probe for EncryptedHost {
             version: "fixed for this test".into(),
         }
     }
-    fn credential_store(&self) -> CredentialStoreFacts {
+    fn credential_store(&self, _limit: Duration) -> CredentialStoreFacts {
         CredentialStoreFacts::Os {
             recorded: true,
             health: self.1,

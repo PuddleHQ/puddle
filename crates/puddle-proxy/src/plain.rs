@@ -26,10 +26,12 @@ use puddle_types::{
     HttpRequestLine, ProtocolHint, ReasonCode,
 };
 use puddle_upstream::RouteWatch;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::counted::ByteCounts;
 use crate::http::{Body, Head};
+use crate::lookahead::{Lookahead, ReadAhead};
+use crate::proxy::audit::AuditGuard;
 use crate::proxy::{
     ClientReader, Proxy, ProxyConfig, Refusal, Seen, WorkspaceHandler, admit, parse_request,
     read_request, refuse, refuse_by_request_rule, refuse_not_running,
@@ -170,7 +172,7 @@ impl Kept {
 pub(crate) async fn serve<S>(
     handler: &WorkspaceHandler,
     reader: ClientReader<S>,
-    counts: &ByteCounts,
+    counts: &Arc<ByteCounts>,
     first: Incoming,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -178,7 +180,7 @@ pub(crate) async fn serve<S>(
     let proxy = &handler.proxy;
     let config = proxy.config;
     let (read, mut writer) = tokio::io::split(reader);
-    let mut reader = BufReader::new(read);
+    let mut reader = Lookahead::new(read);
     let mut kept: Option<Kept> = None;
     let mut next = Some(first);
     let mut served: usize = 0;
@@ -190,27 +192,27 @@ pub(crate) async fn serve<S>(
             reader: &mut reader,
             writer: &mut writer,
         };
-        let (flow, mut event) = one_request(handler, &mut guest, &mut kept, &incoming, last).await;
-        let now = (counts.read(), counts.written());
-        event.bytes_up = now.0 - mark.0;
-        event.bytes_down = now.1 - mark.1;
-        mark = now;
+        // A request cut mid-flight (the session ends, the task panics) still leaves its record.
+        let audit = AuditGuard::new(proxy, counts).since(mark);
+        let (flow, event) =
+            one_request(handler, &mut guest, &mut kept, &incoming, last, &audit).await;
+        mark = (counts.read(), counts.written());
         match flow {
             Flow::Continue => {
                 // The record waits on the audit's thread; the next request need not wait on it.
                 let (read_next, ()) = tokio::join!(
                     next_request(handler, &mut reader, &mut writer, &config),
-                    proxy.record(event),
+                    audit.finish(event),
                 );
                 next = read_next;
             }
             Flow::Close => {
-                proxy.record(event).await;
+                audit.finish(event).await;
                 if let Err(err) = writer.shutdown().await {
                     tracing::debug!(error = %err, "guest went away before the close");
                 }
             }
-            Flow::Stop => proxy.record(event).await,
+            Flow::Stop => audit.finish(event).await,
         }
     }
 }
@@ -272,9 +274,10 @@ async fn one_request<R, W>(
     kept: &mut Option<Kept>,
     incoming: &Incoming,
     last: bool,
+    audit: &AuditGuard,
 ) -> (Flow, ConnectionEvent)
 where
-    R: AsyncBufRead + Unpin + Send,
+    R: ReadAhead + Send,
     W: AsyncWrite + Unpin + Send,
 {
     let proxy = &handler.proxy;
@@ -282,6 +285,17 @@ where
     let request = EgressRequest::new(handler.workspace.clone(), target.host.clone(), target.port)
         .with_protocol(ProtocolHint::Http);
     let seen = proxy.seen(&request.workspace);
+    // Until the decision is made the snapshot is the fail-closed one `admit` starts from.
+    let mut fail_closed = ConnectionEvent::new(
+        &request,
+        ConnectionDecision::Blocked,
+        ConnectionReason::PolicyUnavailable,
+    );
+    fail_closed.http = Some(HttpRequestLine::new(
+        incoming.head.method.as_str(),
+        &incoming.parsed.target,
+    ));
+    audit.snapshot(&fail_closed);
     if matches!(seen, Seen::NotRunning) {
         return (
             Flow::Stop,
@@ -303,6 +317,7 @@ where
         incoming.head.method.as_str(),
         &incoming.parsed.target,
     ));
+    audit.snapshot(&event);
     let admitted = match admitted {
         Ok(admitted) => admitted,
         Err(refusal) => {
@@ -343,6 +358,7 @@ where
     event.outcome = Some(ConnectionOutcome::Connected);
     event.resolved_ip = conn.addr.map(|addr| addr.ip());
     event.upstream.clone_from(&conn.hop);
+    audit.snapshot(&event);
     let flow = exchange(&proxy.config, guest, &mut conn, incoming, last).await;
     if flow == Flow::Continue {
         *kept = Some(conn);
@@ -392,7 +408,7 @@ pub(crate) async fn forward_once<S>(
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let (read, mut writer) = tokio::io::split(reader);
-    let mut reader = BufReader::new(read);
+    let mut reader = Lookahead::new(read);
     let mut conn = match Kept::begin(out, &incoming.target, ended).await {
         Ok(conn) => conn,
         Err(refusal) => {
@@ -421,7 +437,7 @@ async fn exchange<R, W>(
     last: bool,
 ) -> Flow
 where
-    R: AsyncBufRead + Unpin + Send,
+    R: ReadAhead + Send,
     W: AsyncWrite + Unpin + Send,
 {
     let parsed = &incoming.parsed;

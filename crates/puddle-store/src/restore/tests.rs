@@ -402,6 +402,10 @@ fn add_keeps_what_is_here_and_adds_what_is_missing() {
         1
     );
     assert_eq!(outcome.user_map.len(), 2);
+    // Both ends of the map and the owner are user ids, not bare numbers.
+    assert_eq!(outcome.owner_id, UserId::OWNER);
+    let owner_pair = (UserId::OWNER, UserId::OWNER);
+    assert!(outcome.user_map.contains(&owner_pair));
     // The inputs are as they were.
     assert_eq!(count(&there, "SELECT count(*) FROM pending"), 1);
 }
@@ -974,7 +978,13 @@ fn a_backup_user_named_like_the_owner_never_becomes_the_owner() {
         ),
         1
     );
-    assert_eq!(outcome.user_map, vec![(1, 1), (2, 2)]);
+    assert_eq!(
+        outcome.user_map,
+        vec![
+            (UserId::from_stored(1), UserId::from_stored(1)),
+            (UserId::from_stored(2), UserId::from_stored(2)),
+        ]
+    );
     // Preview equals apply: a second restore of the same backup adds nothing.
     let again = dir.path().join("again.db");
     restore_database(&dest, &there, &again, RestoreMode::Add).unwrap();

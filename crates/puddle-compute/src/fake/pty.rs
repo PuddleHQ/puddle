@@ -14,6 +14,8 @@
 //! | `hostname` | the name of the sandbox that serves the connection (empty when started with [`serve`]) |
 //! | `term` | the `TERM` the pty was asked for |
 //! | `command` | the command the shell was started with (an exec request), empty for a plain shell request |
+//! | `late-exit N` | EOF, then the exit status `N`, then the channel closes (the other order RFC 4254 allows) |
+//! | `stall` | stops reading: no later input is taken and no window is granted |
 //! | `flood` | output without end, until the connection closes (a program like `yes`) |
 //! | anything else | nothing, then a new prompt |
 //!
@@ -44,6 +46,7 @@ struct Shell {
     started_with: String,
     line: Vec<u8>,
     flood: Option<JoinHandle<()>>,
+    stalled: bool,
 }
 
 impl Drop for Shell {
@@ -173,6 +176,10 @@ impl Handler for Shell {
                     if !self.run(channel, line.trim(), session)? {
                         return Ok(());
                     }
+                    if self.stalled {
+                        // Never returns, so russh grants the client no more window.
+                        std::future::pending::<()>().await;
+                    }
                 }
                 _ => {
                     self.line.push(byte);
@@ -214,6 +221,17 @@ impl Shell {
                 session.eof(channel)?;
                 session.close(channel)?;
                 return Ok(false);
+            }
+            ("late-exit", status) => {
+                let status = status.trim().parse().unwrap_or(0);
+                session.eof(channel)?;
+                session.exit_status_request(channel, status)?;
+                session.close(channel)?;
+                return Ok(false);
+            }
+            ("stall", _) => {
+                self.stalled = true;
+                return Ok(true);
             }
             ("kill", _) => {
                 session.exit_signal_request(channel, russh::Sig::KILL, false, "", "")?;
@@ -279,6 +297,7 @@ pub async fn serve_for<S: SshStream>(stream: S, host: &str) -> Result<(), String
         started_with: String::new(),
         line: Vec::new(),
         flood: None,
+        stalled: false,
     };
     let session = russh::server::run_stream(Arc::new(config), stream, shell)
         .await

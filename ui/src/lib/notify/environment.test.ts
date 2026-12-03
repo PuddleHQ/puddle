@@ -60,6 +60,26 @@ describe("a kept forward that could not be opened", () => {
   });
 });
 
+describe("kept forwards that could not be read", () => {
+  it("says no forward was opened and names no port", () => {
+    expect(
+      notices.handle({
+        type: "workspace_port_pins_unreadable",
+        workspace: "web",
+        reason: "the database is locked",
+      }),
+    ).toBe(true);
+    expect(center.items[0]).toMatchObject({
+      key: "port-pins:web",
+      tone: "warning",
+      title:
+        "The kept port forwards of web could not be read, so none was opened.",
+      link: { href: "/workspaces/web/settings/ports" },
+    });
+    expect(center.items[0]?.title).not.toContain("127.0.0.1:0");
+  });
+});
+
 describe("a port that began to listen", () => {
   const listening = {
     type: "workspace_port_listening",

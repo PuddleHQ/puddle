@@ -3,7 +3,7 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use super::{CheckError, Exposed};
@@ -41,6 +41,11 @@ pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+/// Flushes the folder's entries, so a rename inside it survives a power cut.
+pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
 pub(super) fn create_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
@@ -50,7 +55,20 @@ pub(super) fn create_file(path: &Path) -> io::Result<File> {
 }
 
 pub(super) fn check(file: &File) -> Result<(), CheckError> {
-    let mode = file.metadata()?.permissions().mode() & 0o777;
+    let meta = file.metadata()?;
+    check_meta(
+        meta.permissions().mode() & 0o777,
+        meta.uid(),
+        rustix::process::geteuid().as_raw(),
+    )
+}
+
+/// The owner comes first: a mode with no group or other bit still lets the owner (and root) read
+/// and rewrite the file, so a file another user owns is not private to this one.
+fn check_meta(mode: u32, owner: u32, user: u32) -> Result<(), CheckError> {
+    if owner != user {
+        return Err(CheckError::Exposed(Exposed::Owner(owner)));
+    }
     // No group or other bit: the low six bits are clear.
     if mode.trailing_zeros() >= 6 {
         Ok(())
@@ -89,6 +107,10 @@ pub(super) fn tighten_file(path: &Path) -> io::Result<Option<Exposed>> {
     match check(&file) {
         Ok(()) => Ok(None),
         Err(CheckError::Io(err)) => Err(err),
+        Err(CheckError::Exposed(was @ Exposed::Owner(_))) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            was.to_string(),
+        )),
         Err(CheckError::Exposed(was)) => {
             // Through the open handle, so a swap of the path after the check changes nothing.
             file.set_permissions(fs::Permissions::from_mode(0o600))?;

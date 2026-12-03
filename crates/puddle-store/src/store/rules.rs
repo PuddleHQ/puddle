@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Changing rules: add, edit, switch, expire, delete and undo a decision.
 
-use puddle_types::{Decision, Event, Host, RuleId, SuffixAllows, WorkspaceId};
+use puddle_types::{Decision, Event, Host, RuleId, SuffixAllows, UserSetId, WorkspaceId};
 use rusqlite::{Transaction, params};
 
-use crate::audit::{AuditRecord, RuleSwitchKind, RuleWire, actor_str};
+use crate::audit::{ActorWire, AuditRecord, RuleSwitchKind, RuleWire};
 use crate::engine::Hit;
 use crate::error::StoreError;
 use crate::pattern::Pattern;
@@ -170,7 +170,7 @@ impl Store {
             let before = load_rule(tx, id)?;
             tx.execute(
                 "UPDATE rules SET expires_at = ?1 WHERE id = ?2",
-                params![expires_at.map(sql_ts), id.0],
+                params![expires_at.map(sql_ts), id.get()],
             )?;
             let after = load_rule(tx, id)?;
             if after == before {
@@ -182,7 +182,7 @@ impl Store {
                     ts: now,
                     before: RuleWire::from(&before),
                     rule: RuleWire::from(&after),
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 after.user,
             )?;
@@ -239,13 +239,13 @@ impl Store {
                 params![
                     edit.scope.as_str(),
                     edit.scope.workspace().map(WorkspaceId::as_str),
-                    edit.scope.set(),
+                    edit.scope.set().map(UserSetId::get),
                     kind,
                     edit.pattern.to_string(),
                     edit.effect.as_str(),
                     edit.expires_at.map(sql_ts),
                     precedence.get(),
-                    id.0,
+                    id.get(),
                 ],
             )?;
             let rule = load_rule(tx, id)?;
@@ -258,7 +258,7 @@ impl Store {
                     ts: now,
                     before: RuleWire::from(&before),
                     rule: RuleWire::from(&rule),
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;
@@ -293,7 +293,7 @@ impl Store {
             }
             tx.execute(
                 "UPDATE rules SET enabled = ?1 WHERE id = ?2",
-                params![i64::from(enabled), id.0],
+                params![i64::from(enabled), id.get()],
             )?;
             let rule = load_rule(tx, id)?;
             append_for(
@@ -301,12 +301,12 @@ impl Store {
                 &AuditRecord::RuleSwitched {
                     ts: now,
                     kind: RuleSwitchKind::Rule,
-                    id: Some(id.0),
+                    id: Some(id.get()),
                     set_id: rule.scope.set().map(|set| format!("user:{set}")),
                     pattern: rule.pattern.to_string(),
                     workspace_id: rule.scope.workspace().map(ToString::to_string),
                     enabled,
-                    actor: actor_str(actor),
+                    actor: ActorWire::from(actor),
                 },
                 rule.user,
             )?;

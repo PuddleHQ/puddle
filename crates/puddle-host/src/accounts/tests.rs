@@ -67,11 +67,15 @@ fn an_added_user_is_invited_listed_and_audited_and_a_taken_name_is_refused() {
 
     assert!(matches!(
         add_user(&paths, "ann"),
-        Err(AccountError::Store(puddle_store::StoreError::UserName(_)))
+        Err(AccountError::Store(puddle_store::StoreError::NameRefused(
+            _
+        )))
     ));
     assert!(matches!(
         add_user(&paths, ""),
-        Err(AccountError::Store(puddle_store::StoreError::UserName(_)))
+        Err(AccountError::Store(puddle_store::StoreError::NameRefused(
+            _
+        )))
     ));
     let lines = reopen(&paths).admin_audit(10).unwrap();
     assert_eq!(lines.len(), 1, "a refused add leaves no line");

@@ -64,6 +64,28 @@ async fn a_guest_that_deletes_or_edits_the_table_is_restored_and_reported() {
     };
     assert_eq!(strip(&before), strip(&after));
 
+    // A table switched dormant keeps its rules but stops filtering: the guard puts it back.
+    let reports = w.seen.tampered.lock().unwrap().len();
+    ok(
+        "nft",
+        &["add", "table", "inet", "puddle", "{ flags dormant; }"],
+    )
+    .await;
+    eventually_async(
+        "the dormant table to be restored and reported",
+        WAIT,
+        || async {
+            let told = w.seen.tampered.lock().unwrap().len();
+            let now = listing().await;
+            if told > reports && !now.contains("dormant") {
+                Ok(())
+            } else {
+                Err(format!("reports {reports} -> {told}\n{now}"))
+            }
+        },
+    )
+    .await;
+
     // And it still captures.
     let (success, line) =
         bash(r#"exec 3<>/dev/tcp/192.0.2.7/5432; printf 'ping\n' >&3; read -t 3 l <&3; echo "$l""#)
@@ -97,7 +119,7 @@ async fn the_rules_outlive_the_agent_and_come_back_with_the_same_stand_ins() {
             )
             .env("PUDDLE_AGENT_OOM", "0")
             .env("PUDDLE_AGENT_BRIDGE", "off")
-            .env("PUDDLE_AGENT_LISTEN", "127.0.0.1:0")
+            .env("PUDDLE_AGENT_LISTEN", "127.0.0.1:7122")
             .env("PUDDLE_AGENT_CAPTURE", "on")
             .env("PUDDLE_AGENT_DNS_TABLE", &table)
             .env("PUDDLE_AGENT_CAPTURE_POLL_MS", "100")

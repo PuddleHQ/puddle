@@ -606,3 +606,46 @@ fn a_workspace_operation_that_cannot_be_recorded_is_logged_and_dropped() {
     assert!(store.note_workspace_op(&op));
     assert_eq!(store.audit_lines(0, 10).unwrap().len(), 1);
 }
+
+/// The owner of a request's workspace cannot be read: that is the database's error, never
+/// "no such request", which is the answer for another user's request.
+#[test]
+fn a_request_whose_owner_cannot_be_read_is_a_database_error_not_an_unknown_request() {
+    let store = store();
+    let id = new_pending(&store, "x.example");
+    assert_eq!(store.as_user(UserId::OWNER).pending(id).unwrap().id, id);
+    store.break_database("ALTER TABLE workspace_owners RENAME TO owners_gone");
+
+    let err = store.as_user(UserId::OWNER).pending(id).unwrap_err();
+
+    assert_eq!(
+        err.to_string(),
+        "database error: no such table: workspace_owners"
+    );
+}
+
+/// A search in a time window first counts the window's records through the time index. When that
+/// count fails the search fails with it, instead of reading the window some other way.
+#[test]
+fn a_time_window_search_that_cannot_count_its_window_is_a_database_error() {
+    let store = store();
+    new_pending(&store, "x.example");
+    let window = AuditFilter {
+        from: Some(0),
+        ..AuditFilter::default()
+    };
+    let search = || {
+        store.audit_query_every_user(
+            &crate::testing::all_users(),
+            &window,
+            AuditCursor::Before(None),
+            10,
+        )
+    };
+    assert_eq!(search().unwrap().len(), 1);
+    store.break_database("DROP INDEX audit_ts");
+
+    let err = search().unwrap_err();
+
+    assert_eq!(err.to_string(), "database error: no such index: audit_ts");
+}

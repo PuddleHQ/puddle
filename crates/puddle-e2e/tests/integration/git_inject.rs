@@ -555,28 +555,36 @@ async fn hg18_a_push_to_an_unlisted_repository_by_a_path_trick_is_refused_and_ne
         return;
     }
     let rig = GitRig::new(Versions::Http1).await;
-    let service = "info/refs?service=git-receive-pack";
-    let ambiguous = [
-        format!("/acme/web.git/../unlisted.git/{service}"),
-        format!("/acme/./unlisted.git/{service}"),
-        format!("/acme%2Funlisted.git/{service}"),
-        format!("/acme//unlisted.git/{service}"),
-        format!("/acme/unlisted.git//{service}"),
-        format!("/acme\\unlisted.git/{service}"),
-        format!("/acme/%75nlisted.git/{service}"),
-        format!("/acme/unlisted.git%00/{service}"),
-        format!("/acme/web.git;x=../unlisted.git/{service}"),
+    // The push is a `POST .../git-receive-pack` and an LFS upload a `PUT .../lfs/objects/<oid>`:
+    // the refusal must not depend on the method or the route.
+    let routes = [
+        ("GET", "info/refs?service=git-receive-pack"),
+        ("POST", "git-receive-pack"),
+        ("PUT", "info/lfs/objects/abc"),
     ];
-    for path in &ambiguous {
-        let r = rig.request("GET", path, &[], b"").await;
-        assert_eq!(r.status, 400, "{path}: {}", r.body);
+    for (method, service) in routes {
+        let ambiguous = [
+            format!("/acme/web.git/../unlisted.git/{service}"),
+            format!("/acme/./unlisted.git/{service}"),
+            format!("/acme%2Funlisted.git/{service}"),
+            format!("/acme//unlisted.git/{service}"),
+            format!("/acme/unlisted.git//{service}"),
+            format!("/acme\\unlisted.git/{service}"),
+            format!("/acme/%75nlisted.git/{service}"),
+            format!("/acme/unlisted.git%00/{service}"),
+            format!("/acme/web.git;x=../unlisted.git/{service}"),
+        ];
+        for path in &ambiguous {
+            let r = rig.request(method, path, &[], b"").await;
+            assert_eq!(r.status, 400, "{method} {path}: {}", r.body);
+        }
     }
     // Case and the suffix do not make another repository: the same refusal as the plain name.
     for path in [
-        format!("/ACME/Unlisted.GIT/{service}"),
-        format!("/acme/unlisted/{service}"),
+        "/ACME/Unlisted.GIT/info/refs?service=git-receive-pack",
+        "/acme/unlisted/info/refs?service=git-receive-pack",
     ] {
-        let r = rig.request("GET", &path, &[], b"").await;
+        let r = rig.request("GET", path, &[], b"").await;
         assert_eq!(r.status, 403, "{path}: {}", r.body);
         assert!(r.body.contains("allowed repositories"), "{}", r.body);
     }
@@ -755,7 +763,8 @@ async fn git_over_http2_on_a_decrypted_host_gets_the_credential_on_every_request
         .await;
     assert!(ran.ok, "{}", ran.stderr);
     assert!(
-        ran.stderr.contains("HTTP/2") || ran.stderr.contains("h2"),
+        // curl's ALPN offer prints "h2" whatever happens; these two lines say it was negotiated.
+        ran.stderr.contains("using HTTP/2") || ran.stderr.contains("server accepted h2"),
         "git must have spoken HTTP/2 to the proxy:\n{}",
         ran.stderr
             .lines()

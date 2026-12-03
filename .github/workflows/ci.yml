@@ -141,7 +141,7 @@ jobs:
       - name: free disk space on a runner that starts low
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       - name: disk after the toolchain (evidence, never a gate)
         if: ${{ always() }}
         timeout-minutes: 3
@@ -331,9 +331,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # guest/boot.sh as root (ci/boot-sh-root.sh). Light CI mode skips this job on pull requests; it runs on the push to develop and by hand.
+      # The limit covers a cold build of the test binary (3 min 5 s measured; no other step builds it); the script bounds the root run itself.
       - name: boot.sh as root
         if: ${{ !cancelled() }}
-        timeout-minutes: 3
+        timeout-minutes: 10
         env:
           PUDDLE_REQUIRE_ROOT: "1"
         run: ci/boot-sh-root.sh
@@ -396,7 +397,7 @@ jobs:
       - name: free disk space on a runner that starts low
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustc --version
+        run: ci/install-toolchain.sh
       # The same save and drop rules as the `rust` job, for this job's own entry (key `gates`; the drop prefix
       # must not match the `linux` entry's `v0-rust-linux-`). The queue-tested job looks this entry up by the same key.
       - name: Free the Rust cache entry the save below replaces (develop only)

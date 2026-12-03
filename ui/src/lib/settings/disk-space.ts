@@ -30,7 +30,7 @@ export function parseFreeGb(
 /** Why two lines cannot be saved together, or null: the failure line may not be above the warning line. */
 export function linesProblem(warn: number, fail: number): string | null {
   return fail > warn
-    ? `The failure line (${fail} GB) cannot be above the warning line (${warn} GB).`
+    ? `The failure line (${fail} GB) cannot be above the warning line (${warn} GB). Raise the warning line first, or lower the failure line first.`
     : null;
 }
 

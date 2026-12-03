@@ -67,3 +67,12 @@ fn a_stop_the_vm_did_not_answer_is_ended_by_a_kill_and_any_other_failure_is_not(
         assert!(!stop_went_unanswered(&e), "{e}");
     }
 }
+
+#[test]
+fn an_exec_deadline_that_overflows_saturates_instead_of_panicking() {
+    assert_eq!(exec_deadline(Duration::MAX), Duration::MAX);
+    assert_eq!(
+        exec_deadline(Duration::from_secs(5)),
+        Duration::from_secs(5) + EXEC_GRACE
+    );
+}

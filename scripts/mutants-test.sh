@@ -132,6 +132,77 @@ scripts/mutants.sh diff HEAD~2 >/dev/null
 grep -q 'h2.rs' "$MUTANTS_OUT/change.diff" || fail "the diff must hold the listed file"
 grep -q 'unlisted.rs' "$MUTANTS_OUT/change.diff" && fail "the diff must hold listed files only"
 
+# diff and moved lines: code cut out of one listed file and pasted into another is no change. A move alone starts
+# no run; a move with one edited line runs, and the patch holds the edited line only; a copy (the original stays) is a
+# change; short lines (`}`) that match a removed one are not a move.
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(2).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+fn stays_here() -> u32 {
+    7
+}
+F
+: >crates/puddle-b/src/http.rs
+git add crates && git commit -qm base-for-moves
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn stays_here() -> u32 {
+    7
+}
+F
+cat >crates/puddle-b/src/http.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(2).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam move-only
+: >"$FAKE_RUNS"
+out=$(scripts/mutants.sh diff HEAD~1)
+[ "$(runs)" = 0 ] || fail "a move alone must not start cargo-mutants"
+echo "$out" | grep -q 'only moves lines' || fail "a move alone must say so: $out"
+grep -q '^@@' "$MUTANTS_OUT/change.diff" && fail "the patch of a move alone must hold no hunk"
+
+# A move with one edited line: only that line stays in the patch, at its line number in the new file.
+cat >crates/puddle-b/src/http.rs <<'F'
+fn first_moved_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(3).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam move-and-edit
+scripts/mutants.sh diff HEAD~2 >/dev/null
+[ "$(runs)" = 1 ] || fail "a move with an edited line must run once"
+[ "$(grep -c '^+[^+]' "$MUTANTS_OUT/change.diff")" = 1 ] || fail "only the edited line may stay: $(cat "$MUTANTS_OUT/change.diff")"
+grep -q '^+    let doubled = value.checked_mul(3)' "$MUTANTS_OUT/change.diff" || fail "the edited line must stay"
+grep -q '^@@ -0,0 +2,1 @@' "$MUTANTS_OUT/change.diff" || fail "the kept line must keep its number: $(cat "$MUTANTS_OUT/change.diff")"
+
+# A copy: the original line stays, so nothing was removed and every added line is a change.
+cat >crates/puddle-b/src/h2.rs <<'F'
+fn stays_here() -> u32 {
+    7
+}
+fn copied_function(value: u32) -> u32 {
+    let doubled = value.checked_mul(3).unwrap_or(u32::MAX);
+    doubled.saturating_add(first_constant_in_this_file())
+}
+F
+git commit -qam copy
+: >"$FAKE_RUNS"
+scripts/mutants.sh diff HEAD~1 >/dev/null
+[ "$(runs)" = 1 ] || fail "a copy must run"
+grep -q 'saturating_add(first_constant_in_this_file())' "$MUTANTS_OUT/change.diff" || fail "a copy must stay in the patch"
+
+# Short lines are no move: a `}` added where another `}` was removed is a change.
+printf 'fn a() {\n    1\n}\n\nfn b() {\n    2\n}\n' >crates/puddle-b/src/http.rs
+git commit -qam shape
+printf 'fn a() {\n    1\n}\n\nfn b() {\n    2\n}\nfn c() {\n}\n' >crates/puddle-b/src/http.rs
+git commit -qam short
+: >"$FAKE_RUNS"
+scripts/mutants.sh diff HEAD~1 >/dev/null
+[ "$(runs)" = 1 ] || fail "short lines must not make a move"
+
 # The job matrix: a list of objects whose fields are strings, and the workflow spreads it with `include:` (a
 # list of objects under `matrix.crate` made the first nightly fail with "A mapping was not expected").
 printf 'puddle-a\npuddle-b src/h2.rs\n' >scripts/mutants-crates.txt
@@ -255,7 +326,7 @@ rc=0
 wait "$p1" || rc=1
 wait "$p2" || rc=1
 [ "$rc" = 1 ] || fail "MUTANTS_SHARED_CARGO_HOME=1 must keep the shared home (the control: its sweeps wait on one lock)"
-# Temp dir: cargo-mutants runs with TMPDIR under the target dir (never the system temp dir), removed when the run
+# Temp dir: cargo-mutants runs with TMPDIR under /var/tmp/puddle-mutants-UID (never the system temp dir, never a long target path), removed when the run
 # ends, and the jobs are capped to what the free space holds.
 unset MUTANTS_SHARED_CARGO_HOME
 export CARGO_TARGET_DIR="$tmp/target"
@@ -276,7 +347,8 @@ export CARGO="$tmp/fake-cargo-tmp" FAKE_TMPS="$tmp/tmps"
 MUTANTS_JOBS=4 MUTANTS_FREE_GB=1000 scripts/mutants.sh sweep >/dev/null 2>&1
 grep -q -e ' -j 4 ' "$FAKE_TMPS" || fail "with room for every job the cap must not lower them"
 used=$(sed 's/^TMPDIR=\([^ ]*\) .*/\1/' "$FAKE_TMPS")
-case $used in "$tmp"/target/mutants-tmp.*) ;; *) fail "TMPDIR must be a mutants-tmp dir under the target dir, was $used" ;; esac
+case $used in /var/tmp/puddle-mutants-"$(id -u)"/mutants-tmp.*) ;; *) fail "TMPDIR must be a mutants-tmp dir under the short default /var/tmp/puddle-mutants-UID, was $used" ;; esac
+[ "${#used}" -lt 60 ] || fail "the default TMPDIR must stay short (socket path limit), was $used"
 [ ! -e "$used" ] || fail "the private TMPDIR must be removed when the run ends"
 grep -q "CARGO_HOME=$used/" "$FAKE_TMPS" || fail "the private cargo home must sit inside the private TMPDIR"
 : >"$FAKE_TMPS"
@@ -292,7 +364,7 @@ grep -q "^TMPDIR=$tmp/elsewhere/mutants-tmp\." "$FAKE_TMPS" || fail "MUTANTS_TMP
 [ -z "$(ls "$tmp/elsewhere")" ] || fail "MUTANTS_TMPDIR must be left empty after the run"
 : >"$FAKE_TMPS"
 MUTANTS_SHARED_CARGO_HOME=1 MUTANTS_FREE_GB=1000 scripts/mutants.sh sweep >/dev/null 2>&1
-grep -q "^TMPDIR=$tmp/target/mutants-tmp\." "$FAKE_TMPS" || fail "the private TMPDIR must not depend on the cargo home choice"
+grep -q "^TMPDIR=/var/tmp/puddle-mutants-$(id -u)/mutants-tmp\." "$FAKE_TMPS" || fail "the private TMPDIR must not depend on the cargo home choice"
 # The tests' own scratch directory is the caller's TMPDIR (RAM on the hosts that set one), kept apart from the copies' disk.
 mkdir -p "$tmp/callers-tmp"
 : >"$FAKE_TMPS.test"
@@ -318,4 +390,46 @@ for empty in '' 1; do
     [ "$(runs)" = 1 ] || fail "a sweep with no usable cargo tree must still run the crate"
     [ -z "$(ls "$tmp/cache-badtree$empty" 2>/dev/null)" ] || fail "a sweep with no usable cargo tree must not record a passing run"
 done
+
+# An unmutated tree that fails its tests (cargo-mutants exit 4, no mutant tested) is reported as `baseline failed` with the failing
+# test, not as survivors from empty result files; the exit status is passed on.
+printf 'puddle-a\n' >scripts/mutants-crates.txt && git commit -qam one-crate
+cat >fake-cargo-baseline <<'F'
+#!/bin/sh
+case $1 in
+tree) echo "$3 v0.0.0" ;;
+mutants)
+    [ "$2" = --version ] && { echo "cargo-mutants 0.0.0"; exit 0; }
+    echo "$*" >>"$FAKE_RUNS"
+    while [ "$#" -gt 0 ]; do [ "$1" = --output ] && o=$2; shift; done
+    mkdir -p "$o/mutants.out/log"
+    : >"$o/mutants.out/missed.txt"
+    printf '        FAIL [   0.1s] puddle-a tests::stale_premise\ntest other::broken ... FAILED\n' >"$o/mutants.out/log/baseline.log"
+    exit 4
+    ;;
+esac
+F
+chmod +x fake-cargo-baseline
+rc=0
+out=$(CARGO="$tmp/fake-cargo-baseline" sweep) || rc=$?
+[ "$rc" = 4 ] || fail "a failing baseline must pass exit 4 on, got $rc"
+echo "$out" | grep -q 'baseline failed' || fail "a failing baseline must say 'baseline failed': $out"
+echo "$out" | grep -q 'puddle-a tests::stale_premise' || fail "the failing nextest test must be named: $out"
+echo "$out" | grep -q 'other::broken' || fail "the failing libtest test must be named: $out"
+echo "$out" | grep -q -e '--- missed' && fail "a failing baseline must not list survivors"
+echo z >crates/puddle-a/lib.rs && git commit -qam change-for-diff
+rc=0
+out=$(CARGO="$tmp/fake-cargo-baseline" scripts/mutants.sh diff HEAD~1 2>&1) || rc=$?
+[ "$rc" = 4 ] || fail "diff must pass exit 4 on, got $rc"
+echo "$out" | grep -q 'baseline failed' || fail "diff must report a failing baseline too: $out"
+
+# With no CARGO set, the real cargo is the first one on PATH that is not mbx's wrapper (a directory with mbx-target) or a mise wrapper.
+mkdir -p "$tmp/path/mbx" "$tmp/path/mise/command-wrappers/bin" "$tmp/path/real"
+touch "$tmp/path/mbx/mbx-target"
+for d in mbx mise/command-wrappers/bin; do printf '#!/bin/sh\necho "could not find the real Cargo" >&2\nexit 99\n' >"$tmp/path/$d/cargo"; chmod +x "$tmp/path/$d/cargo"; done
+cp fake-cargo "$tmp/path/real/cargo"
+: >"$FAKE_RUNS"
+(unset CARGO; PATH="$tmp/path/mbx:$tmp/path/mise/command-wrappers/bin:$tmp/path/real:$PATH" scripts/mutants.sh sweep --uncached >/dev/null 2>&1) ||
+    fail "with no CARGO the wrapper directories must be skipped"
+[ "$(runs)" = 1 ] || fail "the real cargo on PATH must run cargo-mutants, ran $(runs)"
 echo "mutants-test: ok"

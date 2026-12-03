@@ -8,10 +8,9 @@
 //! - the guest's git extension asks the window for a GitHub token and the window answers with a canary
 //!   token a test extension hands out (it replaces the `github` provider), so the token reaches the
 //!   guest as documented while no real credential is in play;
-//! - Developer: Reload Window with a terminal running replaces the guest's server and ends the terminal
-//!   (`remote.SSH.useLocalServer` off, the default);
-//! - the same reload with `remote.SSH.useLocalServer` on leaves the terminal's process alive, so the
-//!   notes on Reload Window name the setting and not a fixed behaviour;
+//! - Developer: Reload Window with a terminal running reconnects to the guest's running server and
+//!   leaves the terminal's process alive (`remote.SSH.useLocalServer` off, the default);
+//! - the same reload with `remote.SSH.useLocalServer` on leaves it alive too;
 //! - code the guest put in its editor server opens a local terminal on this computer and runs a command;
 //! - with no `github` provider on this side the guest gets no token, and that code still runs.
 //!
@@ -94,8 +93,7 @@ mod story {
     const GIT_ASK: &str = "getSessions repo,workflow,user:email,read:user";
 
     /// The guest user's VS Code server folder, as a shell variable `S`.
-    const SERVER: &str =
-        "S=$(ls -d /home/agent/.vscode-server/cli/servers/Stable-*/server | tail -n 1)";
+    const SERVER: &str = "S=$(ps -eo args | grep -e '--connection-token=remotessh' | grep -v grep | grep -o '/home/agent/.vscode-server/cli/servers/Stable-[0-9a-f]*/server' | head -n 1)";
 
     /// What the git extension's askpass would be asked in a terminal of the window, asked from outside
     /// it as the guest's root can: through the extension's own socket, with the extension's own
@@ -293,15 +291,41 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
+        let before = shell(runtime, sandbox, SERVER_PIDS).await;
         let back = reload_or_report(window, out, logs, "u7c")
             .await
             .expect("the window comes back");
         assert!(!back.folders.is_empty(), "{back:?}");
-        eventually_async("the patched extension ran in the guest", SHOWS, || async {
-            let marker = shell(runtime, sandbox, "cat /tmp/u7c-ran 2>/dev/null || true").await;
-            marker.trim().parse::<u64>().ok()
-        })
+        let ran = std::panic::AssertUnwindSafe(eventually_async(
+            "the patched extension ran in the guest",
+            SHOWS,
+            || async {
+                let marker = shell(runtime, sandbox, "cat /tmp/u7c-ran 2>/dev/null || true").await;
+                marker.trim().parse::<u64>().ok()
+            },
+        ))
+        .catch_unwind()
         .await;
+        if let Err(panic) = ran {
+            let after = shell(runtime, sandbox, SERVER_PIDS).await;
+            let guest = shell(
+                runtime,
+                sandbox,
+                &format!(
+                    "{SERVER}; ps -eo pid,etimes,args | grep -E 'server-main|vscode-server' | grep -v grep | cut -c1-200; \
+                     ls -l $S/extensions/git/dist/main.js; grep -c u7c-ran $S/extensions/git/dist/main.js; \
+                     ls -d /tmp/vscode-git-*.sock; \
+                     for f in $(ls -d /home/agent/.vscode-server/data/logs/*/exthost*/remoteexthost.log 2>/dev/null); do echo == $f; tail -n 25 $f; done"
+                ),
+            )
+            .await;
+            let _ = std::fs::write(
+                out.join("u7c-guest.txt"),
+                format!("servers before [{before}], after [{after}]\n{guest}"),
+            );
+            let _ = window.screenshot(&out.join("u7c-no-patch.png")).await;
+            std::panic::resume_unwind(panic);
+        }
         // A bare timeout is all a run left when the local terminal never ran the command (nightly 2026-11-25):
         // on a timeout the screenshot, the dialogs, the extension's own error and the window logs go into
         // the artifact first, then the wait's own panic goes on.
@@ -435,7 +459,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         let mut window = phase_attach(&story).await;
         phase_guard_on(&story, &mut window).await;
         phase_trusted_mode(&story, &mut window).await;
-        phase_reload_ends_terminal(&story, &mut window).await;
+        phase_reload_keeps_terminal(&story, &mut window).await;
         let window = phase_local_server_keeps_terminal(&story, window).await;
         let who = phase_hostile_code(&story, window).await;
         phase_profile_without_sign_in(&story, &who).await;
@@ -651,8 +675,9 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         );
     }
 
-    /// U8: Reload Window ends a terminal, because the reload replaces the guest's server.
-    async fn phase_reload_ends_terminal(s: &Story, window: &mut VsCodeWindow) {
+    /// U8: Reload Window leaves a terminal's process running, and the window reconnects to the guest's
+    /// running server, as stock Remote-SSH does.
+    async fn phase_reload_keeps_terminal(s: &Story, window: &mut VsCodeWindow) {
         let opened = window
             .terminal("echo $$ > /tmp/u8.pid; exec sleep 100000")
             .await;
@@ -686,15 +711,22 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .expect("the window comes back");
         let after = s.shell(SERVER_PIDS).await;
         assert!(
-            !s.alive(pid).await,
-            "the terminal's process {pid} survived the reload (servers before [{before}], after [{after}]): with the default settings a reload used to replace the server and end it; the notes on Reload Window need the new fact"
+            s.alive(pid).await,
+            "the terminal's process {pid} ended in a reload (servers before [{before}], after [{after}]): the runtime keeps a session's setsid children, so the editor server and the terminal outlive the connection, as with Remote-SSH on any Linux host"
+        );
+        let kept_one = before
+            .split(',')
+            .any(|p| !p.is_empty() && after.split(',').any(|a| a == p));
+        assert!(
+            kept_one,
+            "the reload started a new server instead of reusing the running one (servers before [{before}], after [{after}])"
         );
     }
 
-    /// U8, the other setting: with `remote.SSH.useLocalServer` on, the reload reconnects to the server
-    /// that is still running, so a terminal's process outlives it. The default phase above shows the
-    /// opposite, so a mapping that dropped or flipped the setting fails one of the two. Closes the
-    /// default window and returns one started with the setting on.
+    /// U8, the other setting: with `remote.SSH.useLocalServer` on, a terminal's process also outlives
+    /// the reload. Since the runtime keeps a session's setsid children the default phase above shows the
+    /// same, so this one only shows that the setting does not break the reload. Closes the default
+    /// window and returns one started with the setting on.
     async fn phase_local_server_keeps_terminal(s: &Story, window: VsCodeWindow) -> VsCodeWindow {
         window.close().await.expect("the default window closes");
         // The window reads its settings file at its start, and `prepare` wrote the default ones: write

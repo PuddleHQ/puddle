@@ -38,6 +38,7 @@ describe("mutants", () => {
       'import { x } from "y"; // true',
       "type T = a && b;",
       "export type U = true;",
+      "  | { ok: true; decided: Decided }",
     ].join("\n");
     expect(mutants(source)).toEqual([]);
   });

@@ -413,6 +413,18 @@ describe("the live tail", () => {
     expect(store.loadError).toBeNull();
     expect(ids(store)).toEqual([2, 1]);
   });
+  it("reads at most twenty pages in one catch-up and takes the rest on the next", async () => {
+    fill(1);
+    const store = make();
+    await store.load(ALL);
+    fill(10_001, 2);
+    await store.catchUp();
+    expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(20);
+    expect(store.entries.length + store.held.length).toBe(10_001);
+    await store.catchUp();
+    expect(api.queries.filter((q) => q.after !== undefined)).toHaveLength(21);
+    expect(store.entries.length + store.held.length).toBe(10_002);
+  });
   it("drops a tail answer that belongs to an earlier filter", async () => {
     fill(2);
     const store = make();

@@ -197,3 +197,37 @@ fn the_network_listener_leaves_an_eighth_of_the_connections_to_loopback() {
     assert_eq!(network_share(7), 7);
     assert!(network_share(8) < 8);
 }
+
+#[tokio::test]
+async fn dropping_a_running_api_aborts_a_task_that_ignores_the_stop_signal() {
+    /// Tells `ended` when the task's future is dropped, which an abort does and a detached task never.
+    struct Guard(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(ended) = self.0.take() {
+                let _ = ended.send(());
+            }
+        }
+    }
+    let (ended_tx, ended) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let _guard = Guard(Some(ended_tx));
+        std::future::pending::<()>().await;
+    });
+    // Let the task start, so its guard exists.
+    tokio::task::yield_now().await;
+    let (stop, _stop_rx) = watch::channel(false);
+    let running = RunningApi {
+        addr: SocketAddr::new(ip("127.0.0.1"), 1),
+        network_addr: None,
+        stop,
+        tasks: vec![task],
+        sockets: crate::routes::Sockets::default(),
+        _held: Vec::new(),
+    };
+    drop(running);
+    tokio::time::timeout(Duration::from_secs(30), ended)
+        .await
+        .expect("the task was aborted when the API was dropped")
+        .unwrap();
+}

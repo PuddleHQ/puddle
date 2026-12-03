@@ -409,6 +409,7 @@ until (-e "/tmp/hg11.release") {
 /// and while that workspace is held at the cap another workspace's connection finishes inside
 /// the transparency bar. When the flood ends, the first workspace's slots are free again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_not_slowed() {
     let VmHost {
         host,

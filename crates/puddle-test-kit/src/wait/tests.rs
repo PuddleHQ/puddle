@@ -167,7 +167,7 @@ async fn a_wait_whose_count_stops_gives_up_after_the_stall_bound() {
         "the count",
         Duration::from_secs(3),
         Duration::from_secs(60),
-        move || async move { Err::<(), _>((start.elapsed().as_secs().min(4), "stuck".to_string())) },
+        move || async move { Err::<(), _>((start.elapsed().as_secs().min(4), "stuck".to_owned())) },
     ));
     assert!(wait.await.is_err(), "the wait must panic");
     assert_eq!(

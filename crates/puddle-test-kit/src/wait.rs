@@ -145,9 +145,10 @@ pub async fn eventually_progressing_async<T, F: Future<Output = Result<T, (u64, 
             }
             Err(_elapsed) => give_up(what, total, Some(&seen)),
         }
-        if moved_at.elapsed() >= stall {
-            panic!("{what}: no progress for {stall:?}; last seen: {seen}");
-        }
+        assert!(
+            moved_at.elapsed() < stall,
+            "{what}: no progress for {stall:?}; last seen: {seen}"
+        );
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             give_up(what, total, Some(&seen));

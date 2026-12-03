@@ -16,8 +16,9 @@
 //! - the **runtime pair** (`msb` + `libkrunfw`) from `PUDDLE_VM_RUNTIME_DIR` ([`RuntimePair`]),
 //!   the flat layout of msb's release archive. Ambient `MSB_*` variables are refused, because
 //!   they would silently override the explicit pair;
-//! - an SDK backend scoped to the test ([`VmEnv::scope`]): SDK calls inside the scope use the
-//!   private home, without touching process-wide state.
+//! - an SDK context on the private home ([`VmEnv::context`]): a test makes every SDK call through
+//!   it (its collections, or the builders and handles that come from them), so nothing reaches
+//!   the SDK's process-wide default context.
 //!
 //! # Conventions
 //!

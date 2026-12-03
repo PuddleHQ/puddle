@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use microsandbox::sandbox::{SandboxHandle, SandboxStatus as SdkStatus};
-use microsandbox::volume::Volume;
-use microsandbox::{Backend, LocalBackend, MicrosandboxError, Sandbox};
+use microsandbox::sandbox::{SandboxListBuilder, SandboxRecord, SandboxStatus as SdkStatus};
+use microsandbox::{Context, LocalContext, MicrosandboxError, Sandbox};
 use puddle_compute::{
     Capabilities, ComputeError, ImageConfig, RootDiskGrowth, Runtime, SandboxInfo, SandboxSpec,
     VolumeInfo, VolumeSpec, VsockRoute,
@@ -29,8 +28,8 @@ use crate::{
 
 struct Inner {
     config: MsbConfig,
-    backend: Arc<dyn Backend>,
-    local: Arc<LocalBackend>,
+    context: Arc<dyn Context>,
+    local: LocalContext,
     sandboxes_dir: PathBuf,
     /// One lock per sandbox name and per volume name, held from a check to the act it guards.
     locks: KeyedLocks,
@@ -141,7 +140,7 @@ impl MsbRuntime {
             .map_err(|e| runtime("open", &e))?;
         // The runtime pair and home are arguments and the environment is ignored, so a user's own
         // `MSB_*` variables never reach msb and Puddle never edits its own environment.
-        let mut builder = LocalBackend::builder()
+        let mut builder = LocalContext::builder()
             .home(&config.home)
             .config_path(config.config_path())
             .msb_path(&config.msb)
@@ -150,17 +149,22 @@ impl MsbRuntime {
         if let Some(proxy) = &config.registry_proxy {
             builder = builder.registry_proxy(proxy.expose());
         }
+        // `build` only reads and checks the config; the catalog opens on first use. It is opened
+        // here, so a database that does not open fails `open` (with the evidence) and not the
+        // first call that needs it.
         let opening = Instant::now();
-        let local = Box::pin(builder.build())
+        let local = builder
+            .build()
+            .map_err(|e| open_failure(&config.home, opening.elapsed(), &e))?;
+        Box::pin(local.db())
             .await
             .map_err(|e| open_failure(&config.home, opening.elapsed(), &e))?;
-        let local = Arc::new(local);
         let sandboxes_dir = local.sandboxes_dir();
-        let backend: Arc<dyn Backend> = local.clone();
+        let context = local.clone_shared();
         Ok(Self {
             inner: Arc::new(Inner {
                 config,
-                backend,
+                context,
                 local,
                 sandboxes_dir,
                 locks: KeyedLocks::default(),
@@ -174,22 +178,33 @@ impl MsbRuntime {
         &self.inner.config
     }
 
-    /// Runs an SDK future with this runtime's backend (task-local, so other runtimes in the
-    /// process are unaffected). Boxed: the SDK's futures are large.
+    /// Runs an SDK future, boxed: the SDK's futures are large. Every SDK call goes through this
+    /// runtime's [`Context`] (or a handle that retains it), so other runtimes in the process are
+    /// unaffected and the SDK's process-wide default context is never used.
     pub(crate) async fn sdk<F: Future>(&self, future: F) -> F::Output {
-        microsandbox::with_backend(Arc::clone(&self.inner.backend), Box::pin(future)).await
+        Box::pin(future).await
     }
 
-    /// The persisted record of `name`, or `None`.
-    pub(crate) async fn record(&self, name: &str) -> Result<Option<SandboxHandle>, ComputeError> {
-        match self.sdk(Sandbox::get(name)).await {
+    /// This runtime's msb context.
+    pub(crate) fn context(&self) -> &dyn Context {
+        self.inner.context.as_ref()
+    }
+
+    /// The persisted record of `name`, or `None`. A record is the SDK's observation of the
+    /// catalog row (status and stored config read without I/O), not a handle that prepares the VM.
+    pub(crate) async fn record(&self, name: &str) -> Result<Option<SandboxRecord>, ComputeError> {
+        let context = &self.inner.context;
+        match self
+            .sdk(context.sandbox_ops().get(Arc::clone(context), name))
+            .await
+        {
             Ok(handle) => Ok(Some(handle)),
             Err(MicrosandboxError::SandboxNotFound(_)) => Ok(None),
             Err(e) => Err(map("look up", name, e)),
         }
     }
 
-    async fn existing(&self, name: &SandboxName) -> Result<SandboxHandle, ComputeError> {
+    async fn existing(&self, name: &SandboxName) -> Result<SandboxRecord, ComputeError> {
         self.record(name.as_str())
             .await?
             .ok_or_else(|| ComputeError::NotFound {
@@ -198,19 +213,19 @@ impl MsbRuntime {
     }
 
     /// Every sandbox record, across all pages.
-    async fn records(&self) -> Result<Vec<SandboxHandle>, ComputeError> {
+    async fn records(&self) -> Result<Vec<SandboxRecord>, ComputeError> {
+        let context = &self.inner.context;
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
         loop {
-            let next = cursor.clone();
+            let query =
+                SandboxListBuilder::default().limit(microsandbox::sandbox::MAX_SANDBOX_LIST_LIMIT);
+            let query = match cursor.take() {
+                Some(c) => query.cursor(c),
+                None => query,
+            };
             let page = self
-                .sdk(Sandbox::list_with(move |l| {
-                    let l = l.limit(microsandbox::sandbox::MAX_SANDBOX_LIST_LIMIT);
-                    match next {
-                        Some(c) => l.cursor(c),
-                        None => l,
-                    }
-                }))
+                .sdk(context.sandbox_ops().list(Arc::clone(context), query))
                 .await
                 .map_err(|e| map("list", "", e))?;
             out.extend(page.sandboxes);
@@ -244,10 +259,9 @@ impl MsbRuntime {
         }
         let held = self.volume_holders().await?;
         for (volume, ensure_mib) in mounts {
-            match self.sdk(Volume::get(volume)).await {
+            match self.sdk(self.context().volumes().get(volume)).await {
                 Ok(handle) => {
-                    let existing =
-                        crate::volume::size_mib(handle.capacity_bytes(), handle.quota_mib());
+                    let existing = crate::volume::capacity(&handle);
                     if let Some(want) = ensure_mib
                         && existing.as_mib() != *want
                     {
@@ -340,7 +354,7 @@ impl MsbRuntime {
                     Ok(())
                 };
                 let remove = created.then_some(async {
-                    self.sdk(Sandbox::remove(name.as_str()))
+                    self.sdk(self.context().sandboxes().remove(name.as_str()))
                         .await
                         .map_err(|e| map("remove", name.as_str(), e))
                 });
@@ -534,7 +548,9 @@ impl Runtime for MsbRuntime {
             // have taken a volume (msb would only refuse that at boot, without naming the holder).
             self.check_mounts(&spec)?;
             self.check_volumes(name.as_str(), &mounts).await?;
-            let created = self.sdk(spec::builder(&spec).create()).await;
+            let created = self
+                .sdk(spec::builder(self.context(), &spec).create())
+                .await;
             match created {
                 Ok(sdk) => Box::pin(self.hand_out(&name, sdk, true)).await,
                 Err(e) => {
@@ -580,7 +596,9 @@ impl Runtime for MsbRuntime {
                 .await;
             self.check_volumes(name.as_str(), &mounts).await?;
             self.prune_grow_orphans(name.as_str());
-            let started = self.sdk(Sandbox::start(name.as_str())).await;
+            let started = self
+                .sdk(self.context().sandboxes().start(name.as_str()))
+                .await;
             match started {
                 Ok(sdk) => Box::pin(self.hand_out(name, sdk, false)).await,
                 Err(e) => {
@@ -754,7 +772,7 @@ impl Runtime for MsbRuntime {
                 });
             }
             self.keep_logs(name.as_str());
-            self.sdk(Sandbox::remove(name.as_str()))
+            self.sdk(self.context().sandboxes().remove(name.as_str()))
                 .await
                 .map_err(|e| map("remove", name.as_str(), e))
         })
@@ -824,7 +842,9 @@ impl Runtime for MsbRuntime {
             let name = spec.name.as_str();
             let created = self
                 .sdk(
-                    Volume::builder(name)
+                    self.context()
+                        .volumes()
+                        .builder(name)
                         .disk()
                         .size(spec.size.as_mib())
                         .create(),
@@ -838,7 +858,10 @@ impl Runtime for MsbRuntime {
                 })?;
             Ok(VolumeInfo {
                 name: created.name().to_owned(),
-                size: crate::volume::size_mib(created.capacity_bytes(), None),
+                size: crate::volume::size_mib(
+                    created.local_state().and_then(|l| l.capacity_bytes),
+                    None,
+                ),
                 used: None,
                 holder: None,
             })
@@ -850,7 +873,7 @@ impl Runtime for MsbRuntime {
         name: &VolumeName,
     ) -> impl Future<Output = Result<Option<VolumeInfo>, ComputeError>> + Send {
         Box::pin(async move {
-            match self.sdk(Volume::get(name.as_str())).await {
+            match self.sdk(self.context().volumes().get(name.as_str())).await {
                 Ok(handle) => Ok(Some(info(&handle, &self.volume_holders().await?))),
                 Err(MicrosandboxError::VolumeNotFound(_)) => Ok(None),
                 Err(e) => Err(map("look up volume", name.as_str(), e)),
@@ -861,7 +884,7 @@ impl Runtime for MsbRuntime {
     fn list_volumes(&self) -> impl Future<Output = Result<Vec<VolumeInfo>, ComputeError>> + Send {
         Box::pin(async move {
             let handles = self
-                .sdk(Volume::list())
+                .sdk(self.context().volumes().list())
                 .await
                 .map_err(|e| map("list volumes", "", e))?;
             let held = self.volume_holders().await?;
@@ -878,7 +901,7 @@ impl Runtime for MsbRuntime {
         Box::pin(async move {
             let volume = name.as_str();
             let _held = self.inner.locks.lock([volume_key(volume)]).await;
-            match self.sdk(Volume::get(volume)).await {
+            match self.sdk(self.context().volumes().get(volume)).await {
                 Ok(_) => {}
                 Err(MicrosandboxError::VolumeNotFound(_)) => {
                     return Err(ComputeError::VolumeNotFound {
@@ -893,7 +916,7 @@ impl Runtime for MsbRuntime {
                     holder,
                 });
             }
-            self.sdk(Volume::remove(volume))
+            self.sdk(self.context().volumes().remove(volume))
                 .await
                 .map_err(|e| map("remove volume", volume, e))
         })
@@ -929,7 +952,7 @@ fn dir_names(
 /// The msb calls of a root-disk grow on one sandbox record.
 struct MsbGrow<'a> {
     runtime: &'a MsbRuntime,
-    record: &'a SandboxHandle,
+    record: &'a SandboxRecord,
     name: &'a str,
     mib: u32,
 }

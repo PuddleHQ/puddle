@@ -8,7 +8,6 @@ use puddle_compute_msb_test_support as support;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use microsandbox::Sandbox as SdkSandbox;
 use puddle_compute::{DiskSize, FileMount, OwnedDisk, Runtime, Sandbox, VolumeMount, VsockRoute};
 use puddle_ipc::IpcRoot;
 use puddle_test_kit::{eventually, eventually_async};
@@ -127,10 +126,7 @@ async fn vm_memory_is_set_and_max_memory_never() {
     let sb = rt.create(s).await.expect("create");
     let harness = &harness;
     let resources = |name: String| async move {
-        let handle = harness
-            .scope(Box::pin(SdkSandbox::get(&name)))
-            .await
-            .unwrap();
+        let handle = harness.record(&name).await.unwrap();
         let config = handle.config().unwrap();
         (
             config.spec.resources.memory_mib,
@@ -231,16 +227,15 @@ async fn vm_ssh_reports_a_signal_killed_command_as_a_failure() {
     let s = spec(&settings, "sshsig");
     let n = s.name.clone();
     let sb = rt.create(s).await.expect("create");
-    let statuses = harness
-        .scope(Box::pin(async {
-            let live = SdkSandbox::get(n.as_str()).await?.connect().await?;
-            let client = live.ssh().open_client().await?;
-            let killed = client.exec("kill -9 $$").await?.status;
-            let seven = client.exec("exit 7").await?.status;
-            client.close().await?;
-            Ok::<_, microsandbox::MicrosandboxError>((killed, seven))
-        }))
-        .await;
+    let statuses = Box::pin(async {
+        let live = harness.record(n.as_str()).await?.connect().await?;
+        let client = live.ssh().open_client().await?;
+        let killed = client.exec("kill -9 $$").await?.status;
+        let seven = client.exec("exit 7").await?.status;
+        client.close().await?;
+        Ok::<_, microsandbox::MicrosandboxError>((killed, seven))
+    })
+    .await;
     sb.stop().await.unwrap();
     cleanup(&rt, &[&n]).await;
     let (killed, seven) = statuses.expect("SSH exec through the SDK client");
@@ -265,12 +260,9 @@ async fn vm_a_stop_the_vm_never_answers_ends_by_force() {
     let n = s.name.clone();
     let sb = rt.create(s).await.expect("create");
     let pid = harness
-        .scope(Box::pin(async {
-            SdkSandbox::get(n.as_str())
-                .await
-                .map(|h| h.local().and_then(|l| l.pid))
-        }))
+        .record(n.as_str())
         .await
+        .map(|h| h.local_state().and_then(|l| l.pid))
         .expect("the sandbox's record")
         .expect("the record names the VM process");
     let pid = Pid::from_raw(pid).expect("a process id");
@@ -648,18 +640,18 @@ async fn vm_a_stopped_grow_leaves_no_orphaned_root_image_after_the_next_start() 
     };
     let mut at_most = Vec::new();
     for mib in [8192_u32, 16384] {
-        harness
-            .scope(Box::pin(async {
-                SdkSandbox::get(n.as_str())
-                    .await?
-                    .modify()
-                    .root_disk_size(mib)
-                    .next_start()
-                    .apply()
-                    .await
-            }))
-            .await
-            .expect("grow the stopped root");
+        Box::pin(async {
+            harness
+                .record(n.as_str())
+                .await?
+                .modify()
+                .root_disk_size(mib)
+                .next_start()
+                .apply()
+                .await
+        })
+        .await
+        .expect("grow the stopped root");
         let grown = disks(&dir);
         let sb = rt.start(&n).await.expect("start after the grow");
         let size = sh(&sb, "df -k / | tail -1 | tr -s ' ' | cut -d' ' -f2").await;

@@ -104,11 +104,11 @@ async fn status(rt: &MsbRuntime, name: &SandboxName) -> Option<WorkspaceStatus> 
 
 /// The VMM process msb recorded for `name`.
 async fn vmm_pid(env: &VmEnv, name: &SandboxName) -> u32 {
-    let handle = env
-        .scope(Box::pin(microsandbox::Sandbox::get(name.as_str())))
-        .await
-        .expect("sandbox record");
-    let pid = handle.local().and_then(|l| l.pid).expect("recorded pid");
+    let handle = env.record(name.as_str()).await.expect("sandbox record");
+    let pid = handle
+        .local_state()
+        .and_then(|l| l.pid)
+        .expect("recorded pid");
     u32::try_from(pid).unwrap()
 }
 
@@ -602,7 +602,7 @@ async fn vm_reconcile_touches_only_what_puddle_owns() {
     let left_running = rt.create(spec(&sb("running"))).await.unwrap();
     // Foreign: created without Puddle's owner label, then stopped.
     let foreign = sb("foreign");
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let s = env
             .sandbox("foreign", IMAGE)
             .unwrap()
@@ -612,7 +612,7 @@ async fn vm_reconcile_touches_only_what_puddle_owns() {
         s.stop_with_timeout(Duration::from_secs(30))
             .await
             .expect("stop foreign");
-    }))
+    })
     .await;
     // Stale directories: one with a Puddle name, one foreign.
     let sandboxes_dir = env.settings().home().join("sandboxes");

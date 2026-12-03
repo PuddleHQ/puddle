@@ -740,7 +740,7 @@ async fn tools_reach_the_fixture(env: &VmEnv) -> Result<Vec<Outcome>, HarnessErr
         .cpus(2)
         .memory(3072u32)
         .volume("/vmcache", |m| m.bind(&cache));
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let started = Instant::now();
         let sb = create_from_registry(TOOLS_IMAGE, CREATE_BUDGET, builder.create()).await?;
         eprintln!("create (pull + boot) {} s", started.elapsed().as_secs());
@@ -798,9 +798,9 @@ async fn tools_reach_the_fixture(env: &VmEnv) -> Result<Vec<Outcome>, HarnessErr
         }
 
         within("stop", STEP_BUDGET, sb.stop()).await??;
-        within("remove", STEP_BUDGET, Sandbox::remove(sb.name())).await??;
+        within("remove", STEP_BUDGET, sb.backend().sandboxes().remove(sb.name())).await??;
         Ok(outcomes)
-    }))
+    })
     .await
 }
 

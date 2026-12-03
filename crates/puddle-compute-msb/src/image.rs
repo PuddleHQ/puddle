@@ -2,11 +2,11 @@
 //! Pulling an image into msb's cache without creating a sandbox, and its config.
 //!
 //! The SDK 0.7.7 pulls only inside `create`; its image crate does the work, so the adapter calls
-//! it the same way `create` does: cache first, then the registry with the backend's registry
+//! it the same way `create` does: cache first, then the registry with the context's registry
 //! settings (anonymous unless Puddle's `config.json` says otherwise, which it doesn't), plus
 //! Puddle's registry roots ([`crate::MsbConfig::registry_roots`]).
 //!
-//! The registry client's proxy is the SDK backend's own setting (`LocalBackendBuilder::registry_proxy`,
+//! The registry client's proxy is the SDK context's own setting (`LocalContextBuilder::registry_proxy`,
 //! from [`crate::MsbConfig::registry_proxy`]): Puddle's image-pull proxy (`puddle_proxy::PullProxy`).
 //! It comes back in the resolved registry settings and replaces the process environment for the
 //! client, so nothing sets `HTTPS_PROXY`.
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use microsandbox::LocalBackend;
+use microsandbox::LocalContext;
 use microsandbox::config::RegistryOptions;
 use microsandbox_image::PullProgress as MsbPull;
 use microsandbox_image::{
@@ -32,7 +32,7 @@ use tokio::time::Instant;
 
 /// Makes sure `image` is in `local`'s cache and returns its config.
 pub(crate) async fn pull(
-    local: &LocalBackend,
+    local: &LocalContext,
     roots: &[String],
     image: &ImageRef,
     report: Option<PullReport<'_>>,

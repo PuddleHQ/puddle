@@ -933,10 +933,11 @@ async fn a_client_behind_the_guest_is_captured_the_same_way_and_its_udp_is_refus
         }
     };
 
-    // Its DNS goes to the stub whatever resolver it names, and the stand-in it gets is captured
-    // in prerouting: the proxy is asked by name.
+    // Its DNS goes to the stub whatever outside resolver it names (the guest's own address is no
+    // outside resolver: a DNS server there answers for itself), and the stand-in it gets is
+    // captured in prerouting: the proxy is asked by name.
     let (success, page) = inside(
-        r"a=$(dig +short +time=1 +tries=1 @172.18.0.1 web.test | head -n1);
+        r"a=$(dig +short +time=1 +tries=1 @8.8.8.8 web.test | head -n1);
            exec 3<>/dev/tcp/$a/8080; printf 'GET / HTTP/1.0\r\n\r\n' >&3; cat <&3",
     )
     .await;

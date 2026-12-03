@@ -542,6 +542,7 @@ fn block_at(
         BlockReason::CompanyNetwork(signal) => company_network_message(host, ip, Some(signal)),
         BlockReason::SshUnsupported
         | BlockReason::UdpUnsupported
+        | BlockReason::Ipv6Unsupported
         | BlockReason::PuddleEndpoint
         | BlockReason::LocalAddress
         | BlockReason::LocalToggle(_)

@@ -217,6 +217,10 @@ pub enum BlockReason {
     /// UDP other than DNS is not supported: the workspace's capture rules refused the datagram
     /// at once and the agent reported where it was going (audit reason `udp_unsupported`).
     UdpUnsupported,
+    /// IPv6 is not supported: the workspace's capture rules refused the connection at once and
+    /// the agent reported where it was going (audit reason `ipv6_unsupported`). Never pending,
+    /// never approvable.
+    Ipv6Unsupported,
     /// The destination is one of Puddle's own endpoints (`puddle_endpoint`).
     PuddleEndpoint,
     /// Every address of the destination is local and the checker has no toggles to offer
@@ -243,6 +247,7 @@ impl BlockReason {
         match self {
             Self::SshUnsupported => "ssh_unsupported",
             Self::UdpUnsupported => "udp_unsupported",
+            Self::Ipv6Unsupported => "ipv6_unsupported",
             Self::PuddleEndpoint => "puddle_endpoint",
             Self::LocalAddress => "local_address",
             Self::LocalToggle(category) => category.audit_reason(),

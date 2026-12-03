@@ -44,3 +44,13 @@ fn a_prefix_and_a_failed_request_code_are_their_wire_names() {
         assert_eq!(code.to_string(), code.as_str());
     }
 }
+
+#[test]
+fn the_ipv6_refusal_reason_round_trips_through_the_wire_name() {
+    use crate::policy::BlockReason;
+    let code = BlockReason::Ipv6Unsupported.code();
+    assert_eq!(code, "ipv6_unsupported");
+    let parsed: ReasonCode = serde_json::from_value(serde_json::json!(code)).unwrap();
+    assert_eq!(parsed, ReasonCode::Ipv6Unsupported);
+    assert_eq!(wire(parsed), code);
+}

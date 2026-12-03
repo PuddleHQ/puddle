@@ -663,6 +663,7 @@ fn blocked(
         BlockReason::CompanyNetwork(_) => Some(LocalCategory::CompanyNetwork),
         BlockReason::SshUnsupported
         | BlockReason::UdpUnsupported
+        | BlockReason::Ipv6Unsupported
         | BlockReason::PuddleEndpoint
         | BlockReason::LocalAddress
         | BlockReason::SettingsUnreadable => None,

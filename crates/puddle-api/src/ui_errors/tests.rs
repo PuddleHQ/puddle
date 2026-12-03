@@ -366,7 +366,7 @@ fn only_a_cookie_name_takes_every_word_to_the_end_of_the_line() {
     );
     assert_eq!(
         scrub_line("Cookie: a=1; b=2 tail"),
-        "Cookie: [redacted] [redacted] [redacted]"
+        "Cookie: [redacted]; [redacted] [redacted]"
     );
 }
 

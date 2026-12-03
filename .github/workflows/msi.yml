@@ -46,6 +46,12 @@
 # build, so the proxy there is mitmproxy doing both jobs.
 # What only a person can still check (SmartScreen, a real company network, how it reads) is not here. A red nightly opens
 # "Nightly red: msi" through nightly-signal.yml. Never retried.
+#
+# Release dry run: the dispatch input `release_tag` (`vX.Y.Z`) builds and tests the MSI as the release of that tag
+# would: every program and the package report X.Y.Z (ci/build-msi.sh), the install test checks `puddle --version`
+# against it, the upgrade job upgrades to it, the release pin check (`cargo xtask release-pins`) runs, and the
+# MSI's SHA256SUMS is kept as the artifact `release-dry-run-sha256sums`. It cannot publish: no tag exists or is
+# made, every job here has `contents: read` and no secret, so its token can neither push a tag nor create a release.
 name: msi
 
 on:
@@ -94,6 +100,10 @@ on:
       - ci/lab/requirements.txt
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "Release dry run: build, stamp and test the MSI as the release of this tag (vX.Y.Z) would, and keep its SHA256SUMS; makes no tag and publishes nothing"
+        required: false
+        default: ""
       msi_run_id:
         description: "Run only the usable job, on the MSI that this earlier run of the workflow kept (skips the build)"
         required: false
@@ -124,6 +134,8 @@ env:
   RUST_BACKTRACE: 1
   # ci/build-msi.sh: while the workspace is 0.0.0, programs and MSIs of this workflow report 0.0.<run number>.
   BUILD_NUMBER: ${{ github.run_number }}
+  # The release dry run's tag (empty otherwise): ci/build-msi.sh stamps its version instead of the one above.
+  RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
   msi:
@@ -218,6 +230,15 @@ jobs:
           ls -l "$RUNNER_TEMP/msi-out" "$RUNNER_TEMP/msi-upgrade"
           echo "FIRST_MSI=$(cygpath -w "$RUNNER_TEMP/msi-out/Puddle_${current}_x64_en-US.msi")" >>"$GITHUB_ENV"
           echo "NEXT_MSI=$(cygpath -w "$RUNNER_TEMP/msi-upgrade/Puddle_${next}_x64_en-US.msi")" >>"$GITHUB_ENV"
+      - name: release dry run (the pin check and SHA256SUMS)
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        shell: bash
+        run: |
+          cargo xtask release-pins --os windows
+          cd "$RUNNER_TEMP/msi-out"
+          sha256sum -- *.msi >SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
       - name: WiX download cache (save on a miss)
         if: ${{ !cancelled() && steps.changed.outputs.run == 'true' && steps.wix-cache.outputs.cache-hit != 'true' && steps.pack.outcome == 'success' }}
         continue-on-error: true
@@ -256,6 +277,13 @@ jobs:
           path: ${{ runner.temp }}/msi-out/*.msi
           retention-days: 14
           if-no-files-found: ignore
+      - name: upload the release dry run's SHA256SUMS
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run-sha256sums
+          path: ${{ runner.temp }}/msi-out/SHA256SUMS
+          retention-days: 14
       # For the upgrade job only: the same program as the kept MSI, under the next package version.
       - name: upload the newer MSI for the upgrade job
         if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}

@@ -89,7 +89,7 @@ fn own_use(vm: &VmHost) -> u64 {
             text.split_whitespace()
                 .next()
                 .and_then(|n| n.parse::<u64>().ok())
-                .unwrap_or_else(|| panic!("du printed no total for {}: {text:?}", dir.display()))
+                .expect("du printed a total for the folder")
         })
         .sum()
 }

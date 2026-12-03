@@ -323,8 +323,9 @@ async fn a_client_past_the_session_cap_is_refused_and_a_freed_place_is_reused() 
 
     // One client leaves: its place is free again.
     let mut left = clients.pop().unwrap();
-    left.stdin.shutdown().await.unwrap();
-    echo.release.add_permits(1);
+    // Every held session goes on to read; only the one that gets its four bytes ends.
+    echo.release.add_permits(MAX_SESSIONS);
+    left.stdin.write_all(b"ping").await.unwrap();
     timeout(WAIT, left.bridge).await.unwrap().unwrap().unwrap();
     // The place is freed when the left client's task ends, a moment after its bridge did.
     let mut served_again = false;
@@ -339,7 +340,6 @@ async fn a_client_past_the_session_cap_is_refused_and_a_freed_place_is_reused() 
         }
     }
     assert!(served_again, "the freed place was never reused");
-    echo.release.add_permits(MAX_SESSIONS);
     endpoint.close().await;
 }
 

@@ -8,13 +8,14 @@ import {
   limitGroups,
   type Row,
 } from "./pending.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 function setup(over: { pollMs?: number; slowPollMs?: number } = {}) {
   const inbox = new FakeInbox();
   const source = new FakeSource();
   const counts: number[] = [];
   const store = new PendingStore({
-    api: inbox as never,
+    api: stubApi(inbox),
     source,
     now: () => 42,
     onCount: (n) => counts.push(n),
@@ -354,7 +355,7 @@ describe("polling", () => {
 
   it("works without a source", async () => {
     const inbox = new FakeInbox();
-    const store = new PendingStore({ api: inbox as never, pollMs: 500 });
+    const store = new PendingStore({ api: stubApi(inbox), pollMs: 500 });
     const stop = store.start();
     await vi.advanceTimersByTimeAsync(600);
     expect(inbox.calls.length).toBeGreaterThan(1);
@@ -385,7 +386,7 @@ describe("polling", () => {
 
   it("stopped before the first load finishes, it never schedules a poll", async () => {
     const inbox = new FakeInbox();
-    const store = new PendingStore({ api: inbox as never, pollMs: 500 });
+    const store = new PendingStore({ api: stubApi(inbox), pollMs: 500 });
     const stop = store.start();
     stop();
     await vi.advanceTimersByTimeAsync(5000);
@@ -450,7 +451,7 @@ describe("decide", () => {
       },
     });
     const again = new PendingStore({
-      api: slow as never,
+      api: stubApi(slow),
       source,
       now: () => 42,
     });
@@ -757,7 +758,7 @@ describe("PendingStore.start shared by several screens", () => {
         response: new Response(),
       }),
     };
-    const store = new PendingStore({ api: api as never, pollMs: 60_000 });
+    const store = new PendingStore({ api: stubApi(api), pollMs: 60_000 });
     const stopA = store.start();
     const stopB = store.start();
     expect(calls).toHaveLength(1);

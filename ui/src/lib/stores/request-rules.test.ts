@@ -6,12 +6,13 @@ import {
   requestRule,
 } from "#lib/testing/fake-request-rules.ts";
 import { RequestRulesStore } from "./request-rules.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeRequestRules;
 let source: FakeSource;
 
 const make = (pollMs = 60_000) =>
-  new RequestRulesStore({ api: api as never, source, pollMs });
+  new RequestRulesStore({ api: stubApi(api), source, pollMs });
 
 beforeEach(() => {
   api = new FakeRequestRules();

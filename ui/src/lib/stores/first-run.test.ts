@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it } from "vitest";
 import { FirstRunStore, type FirstRun } from "./first-run.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const open: FirstRun = {
   completed: false,
@@ -42,7 +43,7 @@ const post = async () => {
   return answer;
 };
 const withPost = { ...api, POST: post };
-const make = () => new FirstRunStore(withPost as never);
+const make = () => new FirstRunStore(stubApi(withPost));
 
 beforeEach(() => {
   posts = 0;

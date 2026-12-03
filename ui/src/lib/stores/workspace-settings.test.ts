@@ -2,13 +2,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeWorkspaces } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceSettings } from "./workspace-settings.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let settings: WorkspaceSettings;
 
 beforeEach(() => {
   api = new FakeWorkspaces();
-  settings = new WorkspaceSettings(api as never);
+  settings = new WorkspaceSettings(stubApi(api));
 });
 
 describe("loading", () => {

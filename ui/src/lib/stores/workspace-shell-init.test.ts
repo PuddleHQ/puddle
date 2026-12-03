@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvApi } from "#lib/testing/fake-environment.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { ShellInitStore } from "./workspace-shell-init.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
 let source: FakeSource;
-const make = () => new ShellInitStore(api as never, source);
+const make = () => new ShellInitStore(stubApi(api), source);
 
 beforeEach(() => {
   api = new FakeEnvApi();
@@ -87,7 +88,7 @@ describe("reading", () => {
   });
 
   it("starts without a live source", async () => {
-    const store = new ShellInitStore(api as never, undefined);
+    const store = new ShellInitStore(stubApi(api), undefined);
     store.start("web")();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });

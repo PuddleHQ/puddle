@@ -8,12 +8,13 @@ import {
 } from "#lib/testing/fake-identities.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { WorkspaceGitStore } from "./workspace-git.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeIdentities;
 let source: FakeSource;
 
 const refresh = vi.fn(async () => {});
-const make = () => new WorkspaceGitStore(api as never, source, refresh);
+const make = () => new WorkspaceGitStore(stubApi(api), source, refresh);
 
 beforeEach(() => {
   api = new FakeIdentities();
@@ -158,7 +159,7 @@ describe("reading", () => {
   });
 
   it("starts without a live source", async () => {
-    const store = new WorkspaceGitStore(api as never, undefined);
+    const store = new WorkspaceGitStore(stubApi(api), undefined);
     store.start("web")();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });

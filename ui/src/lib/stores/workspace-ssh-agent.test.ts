@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { FakeSshAgent, KEY_A } from "#lib/testing/fake-ssh-agent.ts";
 import { WorkspaceSshAgentStore } from "./workspace-ssh-agent.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSshAgent;
 let source: FakeSource;
-const make = () => new WorkspaceSshAgentStore(api as never, source);
+const make = () => new WorkspaceSshAgentStore(stubApi(api), source);
 
 beforeEach(() => {
   api = new FakeSshAgent();

@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvApi, port } from "#lib/testing/fake-environment.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { WorkspacePortsStore } from "./workspace-ports.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
 let source: FakeSource;
-const make = () => new WorkspacePortsStore(api as never, source);
+const make = () => new WorkspacePortsStore(stubApi(api), source);
 
 beforeEach(() => {
   api = new FakeEnvApi();
@@ -90,7 +91,7 @@ describe("reading", () => {
   });
 
   it("starts without a live source", async () => {
-    const store = new WorkspacePortsStore(api as never, undefined);
+    const store = new WorkspacePortsStore(stubApi(api), undefined);
     store.start("web")();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });

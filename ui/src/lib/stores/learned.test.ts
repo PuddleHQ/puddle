@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { decryptAgain } from "#lib/interception/learned.ts";
 import type { LiveListener } from "./live.svelte.ts";
 import { LearnedLimitsStore, LearnedList } from "./learned.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Reply = {
   data?: unknown;
@@ -112,7 +113,7 @@ beforeEach(() => {
 
 describe("LearnedList", () => {
   it("reads the hosts", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     expect(list.status).toBe("loading");
     await list.load("web");
     expect(list.status).toBe("ready");
@@ -126,7 +127,7 @@ describe("LearnedList", () => {
   });
 
   it("decrypts one host again and shows the list the API holds", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     await list.load("web");
     expect(await list.decryptAgain("pinned.example")).toEqual({ ok: true });
     expect(list.hosts.map((h) => h.host)).toEqual(["other.example"]);
@@ -139,7 +140,7 @@ describe("LearnedList", () => {
   });
 
   it("makes a host permanent for the workspace or for every workspace and shows the list the API holds", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     await list.load("web");
     expect(await list.makePermanent("pinned.example", "workspace")).toEqual({
       ok: true,
@@ -155,7 +156,7 @@ describe("LearnedList", () => {
   });
 
   it("says why making a host permanent was refused and keeps the list", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     await list.load("web");
     api.refuse = { status: 422, message: "the list is full" };
     expect(await list.makePermanent("pinned.example", "workspace")).toEqual({
@@ -171,7 +172,7 @@ describe("LearnedList", () => {
   });
 
   it("says why a refusal happened and keeps the list", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     await list.load("web");
     api.refuse = { status: 500, message: "the list is locked" };
     expect(await list.decryptAgain("pinned.example")).toEqual({
@@ -190,7 +191,7 @@ describe("LearnedList", () => {
   });
 
   it("fails to load without a service or with a refusal, and keeps an old list on a quiet reload", async () => {
-    const list = new LearnedList(api as never);
+    const list = new LearnedList(stubApi(api));
     api.down = true;
     await list.load("web");
     expect(list.status).toBe("failed");
@@ -208,7 +209,7 @@ describe("LearnedList", () => {
 
   it("reads again on the event of its own workspace and on a resync, and stops listening", async () => {
     const source = new Source();
-    const list = new LearnedList(api as never, source);
+    const list = new LearnedList(stubApi(api), source);
     const stop = list.start("web");
     await Promise.resolve();
     expect(api.calls).toHaveLength(1);
@@ -237,27 +238,27 @@ describe("LearnedList", () => {
   });
 
   it("reads again when the notice decrypts a host in its workspace, and not once stopped", async () => {
-    const stubApi = {
+    const stub = {
       DELETE: async () => ({ response: { ok: true, status: 204 } }),
     };
-    const list = new LearnedList(api as never, new Source());
+    const list = new LearnedList(stubApi(api), new Source());
     const stop = list.start("web");
     await Promise.resolve();
     expect(api.calls).toHaveLength(1);
-    await decryptAgain(stubApi as never, "other", "x.example");
+    await decryptAgain(stubApi(stub), "other", "x.example");
     expect(api.calls).toHaveLength(1);
-    await decryptAgain(stubApi as never, "web", "x.example");
+    await decryptAgain(stubApi(stub), "web", "x.example");
     await new Promise((r) => setTimeout(r, 0));
     expect(api.calls).toHaveLength(2);
     stop();
-    await decryptAgain(stubApi as never, "web", "x.example");
+    await decryptAgain(stubApi(stub), "web", "x.example");
     await new Promise((r) => setTimeout(r, 0));
     expect(api.calls).toHaveLength(2);
   });
 
   it("ignores a slow read that a newer one has overtaken, whether it answers or fails", async () => {
     const { api: slow, waiting } = held();
-    const list = new LearnedList(slow as never, undefined);
+    const list = new LearnedList(stubApi(slow), undefined);
     const stale = list.load("a");
     const failing = list.load("b");
     const fresh = list.load("c");
@@ -277,7 +278,7 @@ describe("LearnedList", () => {
 
 describe("LearnedLimitsStore", () => {
   it("reads and saves the limits and shows what the API answers", async () => {
-    const store = new LearnedLimitsStore(api as never);
+    const store = new LearnedLimitsStore(stubApi(api));
     await store.load();
     expect(store.status).toBe("ready");
     expect(store.limits).toEqual({ ttl_secs: 43_200, cap: 1024 });
@@ -287,7 +288,7 @@ describe("LearnedLimitsStore", () => {
   });
 
   it("says why a save was refused and keeps the limits", async () => {
-    const store = new LearnedLimitsStore(api as never);
+    const store = new LearnedLimitsStore(stubApi(api));
     await store.load();
     api.refuse = { status: 422, message: "the size must be 1 to 10000 hosts" };
     expect(await store.save({ ttl_secs: 3600, cap: 0 })).toEqual({
@@ -301,7 +302,7 @@ describe("LearnedLimitsStore", () => {
   });
 
   it("fails to load", async () => {
-    const store = new LearnedLimitsStore(api as never);
+    const store = new LearnedLimitsStore(stubApi(api));
     api.down = true;
     await store.load();
     expect(store.status).toBe("failed");
@@ -313,7 +314,7 @@ describe("LearnedLimitsStore", () => {
 
   it("ignores a slow read that a newer one has overtaken, whether it answers or fails", async () => {
     const { api: slow, waiting } = held();
-    const store = new LearnedLimitsStore(slow as never);
+    const store = new LearnedLimitsStore(stubApi(slow));
     const stale = store.load();
     const failing = store.load();
     const fresh = store.load();
@@ -330,7 +331,7 @@ describe("LearnedLimitsStore", () => {
 
   it("keeps the limits of a newer read when a slow save answers after it", async () => {
     const { api: slow, waiting } = held();
-    const store = new LearnedLimitsStore(slow as never);
+    const store = new LearnedLimitsStore(stubApi(slow));
     const saving = store.save({ ttl_secs: 5, cap: 5 });
     const reading = store.load();
     waiting[1]!.ok(reply({ ttl_secs: 60, cap: 2 }));

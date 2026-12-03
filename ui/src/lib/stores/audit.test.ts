@@ -4,6 +4,7 @@ import { NO_FILTER, type Filter } from "#lib/audit/filter.ts";
 import { FakeAudit, connection } from "#lib/testing/fake-audit.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { AuditStore } from "./audit.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 const ALL: Filter = { ...NO_FILTER, range: "all" };
 let api: FakeAudit;
@@ -11,7 +12,7 @@ let source: FakeSource;
 
 function make() {
   return new AuditStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 2_000_000_000,
   });
@@ -85,7 +86,7 @@ describe("reading the log", () => {
       api.entries.push(connection(i, { ts: 1_999_999_000 + i }));
     let clock = 2_000_000_000;
     const store = new AuditStore({
-      api: api as never,
+      api: stubApi(api),
       source,
       now: () => clock,
     });
@@ -394,7 +395,7 @@ describe("the live tail", () => {
     expect(store.held).toEqual([]);
   });
   it("starts without a source", async () => {
-    const store = new AuditStore({ api: api as never });
+    const store = new AuditStore({ api: stubApi(api) });
     expect(store.start()).toBeTypeOf("function");
   });
 });

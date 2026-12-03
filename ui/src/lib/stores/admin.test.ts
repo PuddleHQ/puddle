@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { user } from "#lib/testing/fake-admin.ts";
 import { AdminStore } from "./admin.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type Answer =
   | {
@@ -32,7 +33,7 @@ const api = {
   POST: (path: string, init?: unknown) => next(`POST ${path}`, init),
   DELETE: (path: string, init?: unknown) => next(`DELETE ${path}`, init),
 };
-const make = () => new AdminStore(api as never);
+const make = () => new AdminStore(stubApi(api));
 
 const stats = {
   users: 2,

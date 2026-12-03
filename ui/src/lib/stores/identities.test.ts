@@ -10,12 +10,13 @@ import {
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { describeSource } from "#lib/identities/model.ts";
 import { IdentitiesStore } from "./identities.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeIdentities;
 let source: FakeSource;
 
 function make(pollMs = 60_000) {
-  return new IdentitiesStore({ api: api as never, source, pollMs });
+  return new IdentitiesStore({ api: stubApi(api), source, pollMs });
 }
 
 const request = (label: string) => ({
@@ -102,7 +103,7 @@ describe("changing identities", () => {
       GET: async () => ({ data: { identities: [made] } }),
       POST: () => late,
     };
-    const store = new IdentitiesStore({ api: fake as never, source });
+    const store = new IdentitiesStore({ api: stubApi(fake), source });
     const creating = store.create(request("Work"));
     await store.refresh();
     answer({ data: made });
@@ -173,7 +174,7 @@ describe("changing identities", () => {
       },
       DELETE: api.DELETE,
     };
-    const store = new IdentitiesStore({ api: slow as never, source });
+    const store = new IdentitiesStore({ api: stubApi(slow), source });
     const reading = store.refresh();
     await vi.waitFor(() => expect(held).toBe(true));
     expect(await store.remove(1)).toEqual({ ok: true, value: [] });
@@ -688,7 +689,7 @@ describe("staying current", () => {
   });
 
   it("works without a live source", async () => {
-    const store = new IdentitiesStore({ api: api as never });
+    const store = new IdentitiesStore({ api: stubApi(api) });
     const stop = store.start();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     stop();

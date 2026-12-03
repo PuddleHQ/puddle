@@ -376,7 +376,7 @@ eval {
       my ($line) = split /\r\n/, $buffer{$sid};
       $count{(split / /, $line)[1]}++;
       delete $buffer{$sid};
-      if (keys %seen % 64 == 0) {
+      if (scalar(keys %seen) % 64 == 0) {
         open(my $p, ">", "/tmp/hg11.progress") or die;
         print $p scalar(keys %seen);
         close $p;
@@ -445,7 +445,8 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
     .await;
     // The flood's pace depends on the host, so the wait follows the count of answered streams: it
     // gives up when that stops moving, not after a fixed time.
-    let started = std::time::Instant::now();
+    let started = Instant::now();
+    let printed = std::cell::Cell::new(u64::MAX);
     let counts = puddle_test_kit::eventually_progressing_async(
         "the flood's counts",
         FLOOD_STALL,
@@ -460,11 +461,10 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
             let seen = out
                 .strip_prefix("pending ")
                 .map(|rest| rest.split_whitespace().next().and_then(|n| n.parse().ok()));
-            eprintln!(
-                "flood progress: {:.1} s, {}",
-                started.elapsed().as_secs_f64(),
-                out.lines().next().unwrap_or_default()
-            );
+            let second = started.elapsed().as_secs();
+            if printed.replace(second) != second {
+                eprintln!("flood progress: {second} s, {}", out.lines().next().unwrap_or_default());
+            }
             match seen {
                 None => Ok(out),
                 Some(count) => Err((count.unwrap_or(0), out)),

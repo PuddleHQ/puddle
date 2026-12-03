@@ -8,7 +8,13 @@ import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import { availableParallelism, loadavg } from "node:os";
 import { loadFactor } from "../scripts/load-budget.ts";
-import { hostName, pickFromRowMenu, staysEmpty } from "./support";
+import {
+  contentShown,
+  hostName,
+  pickFromRowMenu,
+  staysEmpty,
+  staysFalse,
+} from "./support";
 import {
   INBOX_SHORTCUTS,
   type InboxShortcutId,
@@ -104,20 +110,22 @@ test.describe("Allow and Deny, and the keys they name", () => {
       "Allow ctrlallow.example.com for every workspace, permanently",
     );
     // Nothing is written before the confirm.
-    expect(
+    await staysFalse(page, async () =>
       (await rules(request, backend)).some(
         (r) => r.pattern === "ctrlallow.example.com",
       ),
-    ).toBe(false);
+    );
     await confirm
       .getByRole("button", { name: "Allow in every workspace" })
       .click();
     await expect(row).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "ctrlallow.example.com",
-      ),
-    ).toMatchObject({ effect: "allow", scope: { type: "global" } });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern === "ctrlallow.example.com",
+        ),
+      )
+      .toMatchObject({ effect: "allow", scope: { type: "global" } });
   });
 
   test("the keys the shortcuts table names do what the buttons do, and the buttons carry no tooltip", async ({
@@ -214,6 +222,7 @@ test("a UDP attempt the agent reported shows 'UDP is not supported' in Activity,
   await expect(
     page.getByRole("heading", { level: 1, name: "Inbox" }),
   ).toBeVisible();
+  await contentShown(page, "/inbox");
   await expect(
     page.locator("li.req", { hasText: "voice.example.com" }),
   ).toHaveCount(0);
@@ -328,15 +337,17 @@ test.describe("five workspaces whose id differs from the name, 50 waiting reques
     await expect(
       page.getByRole("heading", { name: "All quiet" }),
     ).toBeVisible();
-    expect(
-      (await rules(request, backend)).filter((r) => r.effect === "deny"),
-    ).toMatchObject([
-      {
-        pattern: ".example.net",
-        pattern_kind: "suffix",
-        scope: { type: "global" },
-      },
-    ]);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).filter((r) => r.effect === "deny"),
+      )
+      .toMatchObject([
+        {
+          pattern: "*.example.net",
+          pattern_kind: "suffix",
+          scope: { type: "global" },
+        },
+      ]);
   });
 
   test("a suffix deny for one workspace clears that workspace's 10 and leaves the other 40", async ({
@@ -500,7 +511,9 @@ test.describe("1000 rules", () => {
         `${seeded + 1 + i} rules`,
       );
     }
-    expect((await rules(request, backend)).length).toBe(seeded + 20);
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(seeded + 20);
     for (let i = 0; i < 20; i += 1) {
       const row = page.locator("tbody tr", {
         has: hostName(page.locator("td.host"), `added${i}.volume.example.org`),

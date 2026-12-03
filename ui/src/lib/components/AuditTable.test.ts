@@ -9,6 +9,8 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connection } from "#lib/testing/fake-audit.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+import { workspace } from "#lib/testing/fake-workspaces.ts";
 import AuditTable from "./AuditTable.svelte";
 
 afterEach(cleanup);
@@ -130,6 +132,33 @@ describe("AuditTable", () => {
     expect(screen.getByText("Puddle")).toBeInTheDocument();
     expect(screen.getByText("5 older records deleted")).toBeInTheDocument();
   });
+  it("shows the kept name of a workspace that is gone, else its id, then (deleted); a listed one keeps its current name", () => {
+    const status = workspaces.status;
+    const list = workspaces.list;
+    workspaces.status = "ready";
+    workspaces.list = [workspace("live", { name: "Live now" })];
+    try {
+      render(AuditTable, {
+        entries: [
+          {
+            ...connection(3, { workspace_id: "w-gone" }),
+            workspace_name: "Old",
+          },
+          connection(2, { workspace_id: "w-bare" }),
+          {
+            ...connection(1, { workspace_id: "w-live" }),
+            workspace_name: "Live then",
+          },
+        ],
+        now: NOW,
+      });
+      const cells = [...body()].map((r) => r.children[1]?.textContent?.trim());
+      expect(cells).toEqual(["Old (deleted)", "w-bare (deleted)", "Live now"]);
+    } finally {
+      workspaces.status = status;
+      workspaces.list = list;
+    }
+  });
   it("draws only a window of a long list, with the rest as padding", () => {
     render(AuditTable, { entries: many(5000), now: NOW });
     const drawn = body().length;
@@ -237,6 +266,31 @@ describe("AuditTable", () => {
     expect(
       screen.queryByRole("link", { name: "Make a rule from this" }),
     ).toBeNull();
+  });
+  it("does not toggle a row when the click ends a text selection", async () => {
+    render(AuditTable, { entries: many(3), now: NOW });
+    const spy = vi
+      .spyOn(window, "getSelection")
+      .mockReturnValue({ isCollapsed: false } as Selection);
+    await fireEvent.click(body()[0] as HTMLElement);
+    expect(document.querySelectorAll("tr.detail")).toHaveLength(0);
+    spy.mockRestore();
+    await fireEvent.click(body()[0] as HTMLElement);
+    expect(document.querySelectorAll("tr.detail")).toHaveLength(1);
+  });
+  it("names the opened details only while open and gives the detail row no row index", async () => {
+    render(AuditTable, { entries: many(3), now: NOW });
+    const button = screen.getAllByRole("button", {
+      name: /^Show the details/,
+    })[0] as HTMLElement;
+    expect(button).not.toHaveAttribute("aria-controls");
+    await fireEvent.click(button);
+    expect(
+      screen.getByRole("button", { name: /^Hide the details/ }),
+    ).toHaveAttribute("aria-controls", "raw-3");
+    expect(document.querySelector("tr.detail")).not.toHaveAttribute(
+      "aria-rowindex",
+    );
   });
   it("opens one row at a time, from a click anywhere on the row too", async () => {
     render(AuditTable, { entries: many(3), now: NOW });

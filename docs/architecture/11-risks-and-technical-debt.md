@@ -64,7 +64,7 @@ right in each case.
   "Link-local addresses", "Instance metadata") and the decision labels
   (`ui/src/lib/decision/local-labels.ts`: "Link-local", "Cloud metadata").
 - The module docs of `crates/puddle-compute-msb/src/lib.rs` name the fork tag `v0.7.7-puddle.N`; the
-  root `Cargo.toml` pins `v0.7.12-puddle.8`. The docs of `crates/puddle/src/lib.rs` list the commands
+  root `Cargo.toml` pins `v0.8.4-puddle.1`. The docs of `crates/puddle/src/lib.rs` list the commands
   without `backup`, `audit` and `secrets`.
 - [STANDARDS.md](../STANDARDS.md) says `puddle-runtime` sets the proxy environment for image pulls;
   the pull proxy reaches msb through the SDK's own setting (`crates/puddle-proxy/src/pull.rs`). Its

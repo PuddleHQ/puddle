@@ -17,8 +17,10 @@
     toSearch,
     type Filter,
   } from "#lib/audit/filter.ts";
+  import { download } from "#lib/download.ts";
   import { exportName } from "#lib/audit/model.ts";
   import { requestRulesStore } from "#lib/stores/request-rules.svelte.ts";
+  import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { auditStore as store } from "#lib/stores/audit.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import Toast from "#lib/components/Toast.svelte";
@@ -30,6 +32,8 @@
 
   let now = $state(Date.now());
   let filter = $state<Filter>({ ...NO_FILTER });
+  /** The filter the table was last read with; `filter` is also what the Search box is mid-typing. */
+  let applied = $state<Filter>({ ...NO_FILTER });
   let heading = $state<HTMLElement>();
   let table = $state<{ scrollToTop: () => void }>();
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -37,12 +41,19 @@
   let exported = $state(0);
   let cancelExport = false;
 
-  const workspaces = $derived(
+  const choices = $derived(
     filter.workspace !== "" &&
       !store.workspaces.some((w) => w.id === filter.workspace)
       ? [
           ...store.workspaces,
-          { id: filter.workspace, label: filter.workspace },
+          {
+            id: filter.workspace,
+            label: workspaces.labelOf(
+              filter.workspace,
+              store.entries.find((e) => e.workspace_name !== null)
+                ?.workspace_name,
+            ),
+          },
         ].sort((a, b) => a.label.localeCompare(b.label))
       : store.workspaces,
   );
@@ -71,8 +82,8 @@
   $effect(() => {
     week = null;
     if (store.status !== "ready" || total !== 0) return;
-    if (filter.range !== "1h" && filter.range !== "24h") return;
-    const wider: Filter = { ...filter, range: "7d" };
+    if (applied.range !== "1h" && applied.range !== "24h") return;
+    const wider: Filter = { ...applied, range: "7d" };
     let stale = false;
     void store.count(wider).then((n) => {
       if (!stale) week = n;
@@ -89,6 +100,7 @@
 
   onMount(() => {
     filter = fromSearch(window.location.search);
+    applied = { ...filter };
     void store.load(filter);
     const stop = store.start();
     const stopRules = requestRulesStore.start();
@@ -96,6 +108,7 @@
       now = Date.now();
     }, 60_000);
     return () => {
+      cancelExport = true;
       stop();
       stopRules();
       clearInterval(clock);
@@ -108,6 +121,7 @@
   function apply() {
     clearTimeout(typing);
     now = Date.now();
+    applied = { ...filter };
     void store.load(filter);
     try {
       replaceState(`${window.location.pathname}${toSearch(filter)}`, {});
@@ -137,7 +151,7 @@
     exported = 0;
     cancelExport = false;
     const result = await store.export({
-      filter,
+      filter: store.applied ?? filter,
       onProgress: (n) => {
         exported = n;
       },
@@ -157,16 +171,16 @@
       return;
     }
     const name = exportName(Date.now());
-    const url = URL.createObjectURL(
-      new Blob(result.lines, { type: "application/x-ndjson" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    try {
+      download(
+        new Blob(result.lines, { type: "application/x-ndjson" }),
+        name,
+        60_000,
+      );
+    } catch {
+      toasts.push("This browser could not save the export.", { tone: "error" });
+      return;
+    }
     toasts.push(
       `Saved ${result.records.toLocaleString()} ${result.records === 1 ? "record" : "records"} as ${name}.`,
     );
@@ -222,7 +236,7 @@
     <label for="f-workspace">Workspace</label>
     <select id="f-workspace" bind:value={filter.workspace} onchange={apply}>
       <option value="">All workspaces</option>
-      {#each workspaces as w (w.id)}<option value={w.id}>
+      {#each choices as w (w.id)}<option value={w.id}>
           {w.label}
         </option>{/each}
     </select>

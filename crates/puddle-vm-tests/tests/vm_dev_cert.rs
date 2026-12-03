@@ -147,7 +147,7 @@ echo \"vite-style: $(test -r \"$DEV_CERT_PEM\" && test -r \"$DEV_KEY_PEM\" && ec
 
 async fn node_run(env: &VmEnv) -> Result<(), HarnessError> {
     let builder = env.sandbox("devcert-node", NODE_IMAGE)?;
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(NODE_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let first = trust();
         let file = |t: &GuestTrust, p: &str| {
@@ -234,9 +234,9 @@ async fn node_run(env: &VmEnv) -> Result<(), HarnessError> {
         assert_eq!(out.lines().filter(|l| l.starts_with("old")).count(), 2, "{out}");
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within("remove", STOP_BUDGET, sandbox.backend().sandboxes().remove(sandbox.name())).await??;
         Ok(())
-    }))
+    })
     .await
 }
 
@@ -279,7 +279,7 @@ async fn dotnet_run(env: &VmEnv) -> Result<(), HarnessError> {
         .sandbox("devcert-dotnet", DOTNET_IMAGE)?
         .cpus(2)
         .memory(3072u32);
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox = create_from_registry(DOTNET_IMAGE, CREATE_BUDGET, builder.create()).await?;
         let (code, out) = sh(
             &sandbox,
@@ -340,9 +340,9 @@ dotnet new web -o /tmp/app >/dev/null && cd /tmp/app && dotnet build -c Release 
         assert_ne!(served_now, served, "the renewed certificate was not served");
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within("remove", STOP_BUDGET, sandbox.backend().sandboxes().remove(sandbox.name())).await??;
         Ok(())
-    }))
+    })
     .await
 }
 

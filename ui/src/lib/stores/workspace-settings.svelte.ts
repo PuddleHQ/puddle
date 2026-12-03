@@ -17,6 +17,9 @@ type StoreApi = Pick<ApiClient, "GET" | "PUT">;
 export type Status = "loading" | "ready" | "failed";
 export type SaveResult = { ok: true } | { ok: false; message: string };
 
+const CHANGED_ELSEWHERE =
+  "This workspace's settings were changed somewhere else (another window or the command line), so nothing was saved. The page now shows the current values; make your change again to apply it on top.";
+
 export class WorkspaceSettings {
   status = $state<Status>("loading");
   overrides = $state.raw<Layer | null>(null);
@@ -36,6 +39,8 @@ export class WorkspaceSettings {
   /** Why the settings can't be read, when the API says (a damaged settings file). */
   reason = $state<string | null>(null);
   #id = "";
+  /** The `revision` of the settings as last read or saved; a save sends it back so a change made elsewhere is refused. */
+  #revision: string | null = null;
   /** Calls to `load` and `change` in order, so a slow answer never overwrites a newer one. */
   #ticket = 0;
   /** The save in progress (or done); the next one starts when it settles. */
@@ -63,6 +68,7 @@ export class WorkspaceSettings {
       ]);
       if (ticket !== this.#ticket) return;
       if (mine.data && global.data) {
+        this.#revision = mine.data.revision;
         this.overrides = mine.data.overrides;
         this.tools = mine.data.tools;
         this.ports = mine.data.ports;
@@ -89,9 +95,22 @@ export class WorkspaceSettings {
     }
   }
 
-  /** Saves one override (or several); `null` makes a setting inherit again. */
-  change(patch: Partial<Layer>): Promise<SaveResult> {
-    return this.#put((overrides) => ({ ...overrides, ...patch }), {}, {});
+  /**
+   * Saves one override (or several); `null` makes a setting inherit again. A function builds the
+   * patch from the overrides as they stand when the save runs, for a patch that replaces a whole
+   * group (the API replaces it) and must not start from a stale copy.
+   */
+  change(
+    patch: Partial<Layer> | ((overrides: Layer) => Partial<Layer>),
+  ): Promise<SaveResult> {
+    return this.#put(
+      (overrides) => ({
+        ...overrides,
+        ...(typeof patch === "function" ? patch(overrides) : patch),
+      }),
+      {},
+      {},
+    );
   }
 
   /** Saves the tool switches; `null` is Puddle's default again. */
@@ -135,16 +154,24 @@ export class WorkspaceSettings {
             overrides: layer(this.overrides),
             tools: { ...this.tools, ...tools },
             ports: { ...this.ports, ...ports },
+            revision: this.#revision,
           },
         },
       );
       if (!data) {
+        if (error?.error === "settings_changed") {
+          // Someone else saved since this page read the settings: show theirs, keep the form on
+          // screen. Saving again applies only the user's change on top.
+          await this.load(this.#id, true);
+          return { ok: false, message: CHANGED_ELSEWHERE };
+        }
         return {
           ok: false,
           message: sentence(error?.message ?? "Puddle couldn't save that."),
         };
       }
       if (ticket === this.#ticket) {
+        this.#revision = data.revision;
         this.overrides = data.overrides;
         this.tools = data.tools;
         this.ports = data.ports;

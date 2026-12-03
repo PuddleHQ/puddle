@@ -5,14 +5,14 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use puddle_boot::{BootHook, GatedError, GatedSandbox};
 use puddle_compute::{Sandbox, SshStream};
 use puddle_ipc::{Connection, Endpoint, IpcError, Listener};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::{info, warn};
@@ -26,6 +26,16 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// How long writing the hello or a refusal line may take; a client that doesn't read is
 /// dropped.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
+
+/// The most bytes read from a client while it waits to be admitted. An SSH client sends its
+/// identification line at once; those bytes are handed to the server after the admission.
+const EARLY_LIMIT: usize = 4096;
+
+/// The most clients one endpoint serves (or holds waiting for admission) at once. Each one holds
+/// a connection and a task on the host and an SSH connection in the guest, and the endpoint is
+/// owner-only, so this guards against a runaway script of the user's own, not against an
+/// attacker. A client over it is refused with a reason.
+pub const MAX_SESSIONS: usize = 128;
 
 /// What an [`SshEndpoint`] serves its clients with.
 ///
@@ -94,8 +104,8 @@ impl<S: Sandbox> SshTarget for GatedSandbox<S> {
 /// A sandbox's SSH endpoint: accepts clients on its [`Listener`] and serves each one with its
 /// own connection from an [`SshTarget`], until [`SshEndpoint::close`] (or drop).
 ///
-/// A refused client gets one [refusal line](crate::refusal_line) and a close. No session has a
-/// timeout. Sessions end when the client or the server ends them, or when the endpoint closes.
+/// A refused client gets one [refusal line](crate::refusal_line) and a close, and so does every
+/// client past [`MAX_SESSIONS`]. No session has a timeout. Sessions end when the client or the server ends them, or when the endpoint closes.
 #[derive(Debug)]
 pub struct SshEndpoint {
     endpoint: Endpoint,
@@ -163,6 +173,7 @@ async fn accept_loop<T: SshTarget>(
     // Owns every session: dropping or shutting it down ends them.
     let mut sessions = JoinSet::new();
     let mut next_id = 0_u64;
+    let live = Arc::new(AtomicUsize::new(0));
     let mut accept_failing = false;
     loop {
         tokio::select! {
@@ -172,7 +183,14 @@ async fn accept_loop<T: SshTarget>(
                 Ok(conn) => {
                     accept_recovered(|| target.recovered(), &mut accept_failing);
                     next_id += 1;
-                    sessions.spawn(session(target.clone(), conn, next_id));
+                    if live.load(Ordering::Acquire) >= MAX_SESSIONS {
+                        warn!(sandbox = %label, endpoint, session = next_id, "ssh client refused: too many sessions");
+                        sessions.spawn(refuse(conn, TOO_MANY.to_owned()));
+                    } else {
+                        live.fetch_add(1, Ordering::AcqRel);
+                        let slot = Slot(Arc::clone(&live));
+                        sessions.spawn(session(target.clone(), conn, next_id, slot));
+                    }
                 }
                 Err(e @ IpcError::Closed { .. }) => {
                     warn!(sandbox = %label, endpoint, error = %e, "ssh endpoint stopped accepting");
@@ -219,8 +237,34 @@ fn accept_recovered(report: impl FnOnce(), failing: &mut bool) {
     }
 }
 
+/// What a client past [`MAX_SESSIONS`] is shown.
+const TOO_MANY: &str =
+    "too many SSH sessions are open to this workspace; close one and connect again";
+
+/// One of the [`MAX_SESSIONS`] places: freed when the session's task ends, however it ends.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Tells a client past the cap why it is refused: the hello, a refusal line and a close. Bounded by
+/// [`WRITE_LIMIT`], so a flood of such clients holds nothing for long.
+async fn refuse(mut conn: Connection, reason: String) {
+    let line = refusal_line(&reason);
+    let _written = tokio::time::timeout(WRITE_LIMIT, async {
+        conn.write_all(HELLO.as_bytes()).await?;
+        conn.write_all(line.as_bytes()).await?;
+        conn.flush().await?;
+        conn.shutdown().await
+    })
+    .await;
+}
+
 /// One client: admitted and served with its own SSH connection, or refused with a reason.
-async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
+async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64, _slot: Slot) {
     let label = target.label();
     let hello = tokio::time::timeout(WRITE_LIMIT, async {
         conn.write_all(HELLO.as_bytes()).await?;
@@ -231,7 +275,15 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
         info!(sandbox = %label, session = id, "ssh client left before the hello");
         return;
     }
-    if let Err(reason) = target.admit().await {
+    let mut early = Vec::new();
+    let admitted = tokio::select! {
+        admitted = target.admit() => admitted,
+        () = client_left(&mut conn, &mut early) => {
+            info!(sandbox = %label, session = id, "ssh client left while waiting to be admitted");
+            return;
+        }
+    };
+    if let Err(reason) = admitted {
         let reason = reason.to_string();
         info!(sandbox = %label, session = id, reason, "ssh client refused");
         let line = refusal_line(&reason);
@@ -248,7 +300,7 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
         return;
     }
     info!(sandbox = %label, session = id, "ssh session started");
-    let (conn, client_closed) = ClientWatch::new(conn);
+    let (conn, client_closed) = ClientWatch::new(conn, early);
     match target.serve(conn).await {
         Ok(()) => info!(sandbox = %label, session = id, "ssh session ended"),
         // A client that stops at a host key prompt or after a refused login, or that is killed,
@@ -266,17 +318,33 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64) {
     }
 }
 
+/// Completes when the client's side of `conn` ends or fails. What it sends meanwhile, up to
+/// [`EARLY_LIMIT`] bytes, is kept in `early`; after that it reads no more and never completes.
+async fn client_left<R: AsyncRead + Unpin>(conn: &mut R, early: &mut Vec<u8>) {
+    let mut chunk = [0_u8; 512];
+    while early.len() < EARLY_LIMIT {
+        match conn.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => early.extend_from_slice(chunk.get(..n).unwrap_or_default()),
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
 /// A client's stream that notes when the client closed its side: a read that ends the stream.
 struct ClientWatch<S> {
     inner: S,
+    /// Bytes the client sent before the stream was handed over: read first.
+    early: io::Cursor<Vec<u8>>,
     closed: Arc<AtomicBool>,
 }
 
 impl<S> ClientWatch<S> {
-    fn new(inner: S) -> (Self, Arc<AtomicBool>) {
+    fn new(inner: S, early: Vec<u8>) -> (Self, Arc<AtomicBool>) {
         let closed = Arc::new(AtomicBool::new(false));
         let watch = Self {
             inner,
+            early: io::Cursor::new(early),
             closed: Arc::clone(&closed),
         };
         (watch, closed)
@@ -289,6 +357,11 @@ impl<S: AsyncRead + Unpin> AsyncRead for ClientWatch<S> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        let taken = io::Read::read(&mut self.early, buf.initialize_unfilled())?;
+        if taken > 0 {
+            buf.advance(taken);
+            return Poll::Ready(Ok(()));
+        }
         let before = buf.filled().len();
         let polled = Pin::new(&mut self.inner).poll_read(cx, buf);
         // Ready with nothing added to a buffer that had room is the end of the stream.

@@ -7,6 +7,7 @@ import {
   workspace,
 } from "#lib/testing/fake-workspaces.ts";
 import { WorkspaceStore, type Settled } from "./workspaces.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -19,7 +20,7 @@ beforeEach(() => {
   source = new FakeSource();
   settled = [];
   store = new WorkspaceStore({
-    api: api as never,
+    api: stubApi(api),
     source,
     now: () => 777,
     pollMs: 1000,
@@ -42,6 +43,20 @@ const step = (
   workspace,
   step: name,
   detail,
+});
+
+describe("the words for a workspace", () => {
+  it("adds the id to a name another listed workspace shares, and to no other", async () => {
+    api.list = [
+      workspace("shop"),
+      workspace("shop", { id: "w-shop-2" }),
+      workspace("site"),
+    ];
+    await store.refresh();
+    expect(store.spokenLabelOf("w-shop")).toBe("shop (w-shop)");
+    expect(store.spokenLabelOf("w-shop-2")).toBe("shop (w-shop-2)");
+    expect(store.spokenLabelOf("w-site")).toBe("site");
+  });
 });
 
 describe("reading the list", () => {
@@ -76,6 +91,12 @@ describe("reading the list", () => {
     await reading;
     await vi.waitFor(() =>
       expect(store.byId("w-b-site")?.name).toBe("Renamed"),
+    );
+    // The overtaken read is not trusted: the list is read once more.
+    await vi.waitFor(() =>
+      expect(api.calls.filter((c) => c === "GET /api/workspaces")).toHaveLength(
+        2,
+      ),
     );
   });
 
@@ -171,6 +192,15 @@ describe("events", () => {
     expect(store.oom["w-a-shop"]).toEqual({ process: "node", pid: 9, at: 777 });
   });
 
+  it("shows a new status at once for a workspace in the middle of an operation", async () => {
+    api.list = api.list.map((w) =>
+      w.id === "w-b-site" ? { ...w, busy: "starting" } : w,
+    );
+    await store.refresh();
+    store.handleEvent(status("w-b-site", "running"));
+    expect(store.byId("w-b-site")?.status).toBe("running");
+  });
+
   it("keeps the last tool install state of a workspace and drops it when the workspace goes down", () => {
     store.handleEvent({
       type: "workspace_tools",
@@ -189,6 +219,20 @@ describe("events", () => {
       status: "stopped",
     });
     expect(store.tools["w-a-shop"]).toBeUndefined();
+  });
+
+  it("keeps the tool install state through a status change that is not down, and of other workspaces", () => {
+    for (const workspace of ["w-a-shop", "w-b-site"]) {
+      store.handleEvent({
+        type: "workspace_tools",
+        workspace,
+        state: { phase: "ready" },
+      });
+    }
+    store.handleEvent(status("w-a-shop", "running"));
+    expect(store.tools["w-a-shop"]).toEqual({ phase: "ready" });
+    store.handleEvent(status("w-a-shop", "stopped"));
+    expect(store.tools["w-b-site"]).toEqual({ phase: "ready" });
   });
 
   it("reads the list again when a disk reaches the warning threshold", async () => {
@@ -683,6 +727,15 @@ describe("ids and names", () => {
     store.handleEvent(step("w-a-shop", "stopping"));
     expect(Object.keys(store.progress)).toEqual(["w-a-shop"]);
     expect(store.labelOf("w-a-shop")).toBe("Shop");
+  });
+
+  it("names a workspace that is no longer listed by its kept name or its id, then (deleted)", async () => {
+    expect(store.labelOf("w-gone")).toBe("w-gone"); // not read yet: nothing says it is gone
+    await store.refresh();
+    expect(store.labelOf("w-a-shop")).toBe("a-shop");
+    expect(store.labelOf("w-gone")).toBe("w-gone (deleted)");
+    expect(store.labelOf("w-gone", "Old shop")).toBe("Old shop (deleted)");
+    expect(store.labelOf("w-a-shop", "Old shop")).toBe("a-shop");
   });
 
   it("asks for settings by id", async () => {

@@ -15,7 +15,6 @@ import {
   parseGrace,
   serverNote,
   serverOf,
-  toggleOn,
 } from "./model.ts";
 
 async function view() {
@@ -135,18 +134,23 @@ describe("choices", () => {
       message: "Enter a whole number of seconds.",
     });
   });
-
-  it("toggleOn treats unset as off", () => {
-    expect([
-      toggleOn(true),
-      toggleOn(false),
-      toggleOn(null),
-      toggleOn(undefined),
-    ]).toEqual([true, false, false, false]);
-  });
 });
 
 describe("bodyFrom", () => {
+  it("merges a patched editor field into the stored editor group", async () => {
+    const v = await view();
+    v.workspace_defaults.editor = {
+      ...v.workspace_defaults.editor,
+      colour_theme: "Solarized",
+      font_size: null,
+    } as never;
+    const body = bodyFrom(v, { layer: { editor: { font_size: 16 } } });
+    expect(body.workspace_defaults.editor).toMatchObject({
+      colour_theme: "Solarized",
+      font_size: 16,
+    });
+  });
+
   it("keeps what is stored and replaces only the patched parts", async () => {
     const v = await view();
     const body = bodyFrom(v, {

@@ -38,6 +38,21 @@ export async function pendingCount(
   return ((await response.json()) as { requests: unknown[] }).requests.length;
 }
 
+/** How many requests wait for one workspace, as the API says: the count the page must come to. */
+export async function pendingFor(
+  request: APIRequestContext,
+  backend: Backend,
+  workspace: string,
+): Promise<number> {
+  const response = await request.get("/api/pending", {
+    headers: auth(backend),
+  });
+  const { requests } = (await response.json()) as {
+    requests: { workspace?: string }[];
+  };
+  return requests.filter((r) => r.workspace === workspace).length;
+}
+
 /** Every test starts from the `lived-in` scenario on its worker's own backend. */
 export function installReset() {
   test.beforeEach(async ({ backend }) => {
@@ -73,6 +88,22 @@ export async function stopFromRow(page: Page, row: Locator, name: string) {
 
 export const toast = (page: Page, text: string | RegExp): Locator =>
   page.getByRole("status").filter({ hasText: text });
+
+/**
+ * Runs a fixture script until `shown` is on the page: the event stream may connect after the
+ * page loaded, and an event sent before that is not heard. The notices are keyed, so a repeat
+ * does not make a second one.
+ */
+export async function scriptUntilShown(
+  backend: Backend,
+  name: string,
+  shown: Locator,
+): Promise<void> {
+  await expect(async () => {
+    await backend.control.script(name);
+    await expect(shown).toBeVisible({ timeout: 500 });
+  }).toPass();
+}
 
 export async function openDetail(
   page: Page,

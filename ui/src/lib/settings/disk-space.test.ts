@@ -31,7 +31,7 @@ describe("linesProblem", () => {
     expect(linesProblem(20, 5)).toBeNull();
     expect(linesProblem(5, 5)).toBeNull();
     expect(linesProblem(5, 6)).toBe(
-      "The failure line (6 GB) cannot be above the warning line (5 GB).",
+      "The failure line (6 GB) cannot be above the warning line (5 GB). Raise the warning line first, or lower the failure line first.",
     );
   });
 });

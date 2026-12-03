@@ -30,6 +30,16 @@ async function fill(label: RegExp | string, value: string) {
 }
 
 describe("SignInGate: signing in", () => {
+  it("refuses a name of spaces without asking the service", async () => {
+    const session = fake();
+    mount(session);
+    await fill("User name", "   ");
+    await fill("Password", "correct horse battery");
+    await fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(session.signIn).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a user name.");
+  });
+
   it("stays on the page it is on after a plain sign-in", async () => {
     navigation.goto.mockClear();
     const session = fake();

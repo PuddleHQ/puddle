@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import HostName from "./HostName.svelte";
   import {
     SYSTEM_INTRO,
     byReason,
-    entryPattern,
     systemScope,
     type SystemHost,
   } from "#lib/rules/sets.ts";
@@ -33,7 +33,7 @@
           {#each group.hosts as host (host.pattern)}
             <li>
               <HostName
-                host={entryPattern({
+                host={patternLabel({
                   pattern: host.pattern,
                   pattern_kind: host.pattern.startsWith("*")
                     ? "suffix"

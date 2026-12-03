@@ -133,6 +133,9 @@ struct Entry {
     /// Ports the user stopped the forward of while they listen: not forwarded again on their own
     /// until the listener goes.
     declined: BTreeSet<u16>,
+    /// Ports that began to listen after the first report and before the workspace was running:
+    /// [`Ports::started`] forwards them, as nothing else would.
+    began_in_boot: BTreeSet<u16>,
     link: Option<LinkCell>,
     forwards: BTreeMap<u16, Active>,
     failed: BTreeMap<u16, Failed>,
@@ -322,12 +325,25 @@ impl Ports {
     /// taken is not opened; the user is told ([`Event::WorkspacePortForwardFailed`]) and the pin
     /// stays for the next start.
     pub async fn started(&self, workspace: &WorkspaceId) {
+        let booted = self.restore_pins(workspace).await;
+        if self.auto_forward.is_some() && !booted.is_empty() {
+            self.auto_forward(workspace, &booted, &[]).await;
+        }
+    }
+
+    /// The part of [`Self::started`] under the lock; it returns the ports that began to listen
+    /// during boot.
+    async fn restore_pins(&self, workspace: &WorkspaceId) -> Vec<u16> {
         let _changing = self.inner.changing.lock().await;
-        {
+        let booted = {
             let mut entries = self.entries();
             self.stopped_set().remove(workspace);
-            entries.entry(workspace.clone()).or_default().running = true;
-        }
+            let entry = entries.entry(workspace.clone()).or_default();
+            entry.running = true;
+            std::mem::take(&mut entry.began_in_boot)
+                .into_iter()
+                .collect()
+        };
         match self.inner.pins.pinned(workspace) {
             Ok(pins) => {
                 for pin in pins {
@@ -339,15 +355,14 @@ impl Ports {
             }
             Err(err) => {
                 tracing::warn!(%workspace, error = %err, "the pinned forwards could not be read");
-                self.inner.events.emit(Event::WorkspacePortForwardFailed {
+                self.inner.events.emit(Event::WorkspacePortPinsUnreadable {
                     workspace: workspace.clone(),
-                    guest_port: 0,
-                    host_port: 0,
-                    reason: format!("the pinned forwards could not be restored: {err}"),
+                    reason: err.to_string(),
                 });
             }
         }
         self.changed(workspace);
+        booted
     }
 
     fn fail(&self, workspace: &WorkspaceId, pin: Pin, reason: String) {
@@ -433,6 +448,14 @@ impl Ports {
             }
             self.changed(workspace);
         }
+    }
+
+    /// The workspace was deleted: [`Self::stopped`] and then the end of what is kept about it, so
+    /// the set of stopped workspaces does not grow with every workspace ever deleted. Its pins
+    /// are the store's to delete. Idempotent.
+    pub async fn forgotten(&self, workspace: &WorkspaceId) {
+        self.stopped(workspace).await;
+        self.stopped_set().remove(workspace);
     }
 
     /// What the Ports tab shows for `workspace`.
@@ -739,6 +762,10 @@ impl GuestWatcher for Ports {
                     .filter(|p| !ports.contains(p))
                     .collect();
                 entry.declined.retain(|p| ports.contains(p));
+                entry.began_in_boot.retain(|p| ports.contains(p));
+                if !entry.running {
+                    entry.began_in_boot.extend(fresh.iter().copied());
+                }
                 entry.reported = true;
                 entry.listening = ports;
                 (true, fresh, gone)

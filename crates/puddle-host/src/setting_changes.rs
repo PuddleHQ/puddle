@@ -20,17 +20,21 @@ use tokio::task::{JoinHandle, JoinSet};
 
 /// What a running workspace does with a change to its Git settings, environment or shell init.
 pub(crate) trait Changes: Clone + Send + Sync + 'static {
-    /// Recomputes what the workspace decrypts, which is quick and must not wait for anything. The
-    /// settings when the workspace runs, else `None`.
-    fn decrypt_changed(&self, workspace: &WorkspaceId) -> Option<WorkspaceGit>;
+    /// Recomputes what the workspace decrypts. The store reads run off the async threads, so a
+    /// store held by a backup holds up only this call. The settings when the workspace runs, else
+    /// `None`.
+    fn decrypt_changed(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> impl Future<Output = Option<WorkspaceGit>> + Send;
 
     /// Brings the commit authors in the workspace's guest in line with its settings as they are
     /// when this runs, which can take as long as the guest needs to answer.
     fn rewrite_authors(&self, workspace: WorkspaceId) -> impl Future<Output = ()> + Send;
 
     /// Reads the rules on method and path again for every running workspace, after one changed.
-    /// Quick, like [`Changes::decrypt_changed`]: the next request sees the new rules.
-    fn all_request_rules_changed(&self);
+    /// Like [`Changes::decrypt_changed`]: the next request sees the new rules.
+    fn all_request_rules_changed(&self) -> impl Future<Output = ()> + Send;
 
     /// Brings a running workspace's stand-ins and the hosts they need decrypted up to date with its
     /// environment, which can take as long as the credential store needs to answer.
@@ -93,7 +97,7 @@ pub(crate) fn follow<G: Changes>(
             tokio::select! {
                 event = events.recv() => match event {
                     Some(Event::WorkspaceGitChanged { workspace }) => {
-                        if service.decrypt_changed(&workspace).is_some() {
+                        if service.decrypt_changed(&workspace).await.is_some() {
                             queue(workspace, Change::Authors, &mut queues);
                         }
                     }
@@ -108,7 +112,7 @@ pub(crate) fn follow<G: Changes>(
                             queue(workspace, Change::Environment, &mut queues);
                         }
                     }
-                    Some(Event::RequestRulesChanged {}) => service.all_request_rules_changed(),
+                    Some(Event::RequestRulesChanged {}) => service.all_request_rules_changed().await,
                     Some(Event::PendingClosed { workspace, id, state, .. }) => {
                         service.pending_closed(&workspace, id, state == PendingEnd::Allowed);
                     }

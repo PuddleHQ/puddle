@@ -52,7 +52,7 @@ fn added_users_are_plain_users_with_unique_names() {
     assert_ne!(ann.id, UserId::OWNER);
     assert_eq!(store.user(ann.id).unwrap(), ann);
     let err = store.add_user(&name("ANN")).unwrap_err();
-    assert!(matches!(err, StoreError::UserName(_)));
+    assert!(matches!(err, StoreError::NameRefused(_)));
     let ids: Vec<UserId> = store.users().unwrap().iter().map(|u| u.id).collect();
     assert_eq!(ids, [UserId::OWNER, ann.id]);
     assert!(matches!(
@@ -212,4 +212,17 @@ fn a_stored_role_that_is_unknown_is_corruption() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_released_workspace_is_nobodys_and_another_user_can_take_it() {
+    let store = store();
+    let ann = store.add_user(&name("ann")).unwrap().id;
+    let bob = store.add_user(&name("bob")).unwrap().id;
+    store.set_workspace_owner(&ws("a"), ann).unwrap();
+    assert!(!store.release_workspace_owner(&ws("a"), bob).unwrap());
+    assert_eq!(store.workspace_owner(&ws("a")).unwrap(), Some(ann));
+    assert!(store.release_workspace_owner(&ws("a"), ann).unwrap());
+    assert_eq!(store.workspace_owner(&ws("a")).unwrap(), None);
+    store.set_workspace_owner(&ws("a"), bob).unwrap();
 }

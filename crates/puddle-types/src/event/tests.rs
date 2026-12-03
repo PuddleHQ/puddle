@@ -412,6 +412,14 @@ fn port_events_have_fixed_shapes() {
             r#"{"type":"workspace_port_forward_failed","workspace":"box","guest_port":3000,"host_port":3001,"reason":"port 3001 is in use"}"#,
             Some(WorkspaceId::new("box").unwrap()),
         ),
+        (
+            Event::WorkspacePortPinsUnreadable {
+                workspace: WorkspaceId::new("box").unwrap(),
+                reason: "the database is locked".into(),
+            },
+            r#"{"type":"workspace_port_pins_unreadable","workspace":"box","reason":"the database is locked"}"#,
+            Some(WorkspaceId::new("box").unwrap()),
+        ),
     ] {
         assert_eq!(serde_json::to_string(&event).unwrap(), json);
         assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
@@ -682,6 +690,7 @@ fn openapi_schema_is_the_tagged_union() {
             "workspace_repositories_changed",
             "workspace_ports_changed",
             "workspace_port_forward_failed",
+            "workspace_port_pins_unreadable",
             "workspace_port_listening",
             "pass_through_learned",
             "credential_sign_in_needed",

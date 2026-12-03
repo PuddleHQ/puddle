@@ -334,6 +334,10 @@ fn what_a_file_exposes_is_said_in_words() {
         "Everyone may read; it must be accessible to its owner only"
     );
     assert_eq!(
+        Exposed::Owner(1001).to_string(),
+        "owned by user 1001, not by you; it must be yours"
+    );
+    assert_eq!(
         CheckError::Exposed(Exposed::Mode(0o640)).to_string(),
         "readable by other users (mode 640; it must be 0600)"
     );
@@ -359,4 +363,12 @@ fn check_refuses_a_file_others_can_read() {
         matches!(err, CheckError::Exposed(Exposed::Mode(0o644))),
         "{err}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_can_be_synced_and_a_missing_one_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    platform::sync_dir(dir.path()).unwrap();
+    assert!(platform::sync_dir(&dir.path().join("missing")).is_err());
 }

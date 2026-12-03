@@ -11,8 +11,6 @@
 use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr};
 
-use futures_util::StreamExt as _;
-use puddle_agent_proto::tokio_yamux::Session;
 use puddle_e2e::lab::{BASIC_USER, Squid, SquidOptions, basic_password};
 use puddle_proxy::testing::StaticResolver;
 use puddle_upstream::{Config as DiscoveryConfig, EnvOs};
@@ -79,18 +77,9 @@ impl Met {
 /// One `CONNECT TARGET:port` from `workspace`'s guest over the workspace's proxy route, then
 /// `ping` through the tunnel when it opens.
 async fn guest_connect(rig: &Rig, workspace: &str, port: u16) -> Met {
-    let sandbox = WorkspaceId::new(workspace).unwrap().sandbox_name();
-    let routes = rig.runtime.routes(&sandbox);
-    let conn = puddle_ipc::connect(&routes.first().unwrap().host)
-        .await
-        .unwrap();
-    let mut session = Session::new_client(conn, puddle_agent_proto::yamux::client_config());
-    let mut control = session.control();
-    let driver = tokio::spawn(async move { while let Some(Ok(_)) = session.next().await {} });
-    let mut stream = control.open_stream().await.unwrap();
     let authority = format!("{TARGET}:{port}");
-    let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
-    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut tunnel = guest_connect_stream(rig, workspace, &authority).await;
+    let stream = &mut tunnel.stream;
     let answered = tokio::time::timeout(Duration::from_secs(20), async {
         let mut reply = Vec::new();
         let mut chunk = [0_u8; 1024];
@@ -120,7 +109,6 @@ async fn guest_connect(rig: &Rig, workspace: &str, port: u16) -> Met {
         met
     })
     .await;
-    driver.abort();
     assert!(
         answered.is_ok(),
         "no answer to the guest's CONNECT {authority}"

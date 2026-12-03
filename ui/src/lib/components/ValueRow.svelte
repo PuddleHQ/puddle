@@ -47,8 +47,9 @@
   let seen = $state<string | null>(null);
   $effect.pre(() => {
     if (seen !== value) {
+      // A draft the user has started stays; only an untouched field follows the stored value.
+      if (seen === null || text === seen) text = value;
       seen = value;
-      text = value;
     }
   });
   let busy = $state(false);
@@ -62,8 +63,13 @@
     event.preventDefault();
     if (!changed || !parsed.ok || busy) return;
     busy = true;
-    await onsave(parsed.value);
-    busy = false;
+    try {
+      await onsave(parsed.value);
+    } catch {
+      // Treated as a refusal: the draft stays and Save works again.
+    } finally {
+      busy = false;
+    }
   }
 </script>
 

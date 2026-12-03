@@ -42,6 +42,16 @@ describe("ConfirmDialog", () => {
     );
   });
 
+  it("ignores Cancel and Escape while the confirmed work is under way", async () => {
+    const { onCancel } = mount({ working: true });
+    await screen.findByRole("alertdialog");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    await frames(3);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
   it("confirms with the action button", async () => {
     const { onConfirm, onCancel } = mount();
     await fireEvent.click(

@@ -47,7 +47,7 @@ async fn each_start_makes_new_host_keys_the_workspace_serves_and_the_guest_lists
     // Another workspace has other keys, and a restart of the first makes new ones.
     assert_ne!(served_keys(&terminations, &b), served);
     assert!(other.ssh.is_some());
-    injection.end(&a);
+    injection.end(&a).await;
     injection.begin(&a, false).await.unwrap();
     assert_ne!(served_keys(&terminations, &a), served);
 }
@@ -67,7 +67,7 @@ async fn a_change_to_the_identities_keeps_the_keys_and_changes_the_names() {
             .contains("git.corp.example")
     );
     attach(&store, &ws, "ada", "git.corp.example");
-    injection.resync(&ws).unwrap();
+    injection.resync(&ws).await.unwrap();
     assert_eq!(served_keys(&terminations, &ws), before);
     assert!(
         terminations

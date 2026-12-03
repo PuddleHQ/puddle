@@ -22,3 +22,19 @@ fn maintenance_names_fit_every_workspace_id() {
     assert!(!is_maintenance_name("m--"));
     assert!(!is_maintenance_name("m---a"));
 }
+
+#[test]
+fn a_volume_is_mounted_with_its_size_to_ensure_only_when_the_size_is_known() {
+    let volume = VolumeName::new("ws-acme").unwrap();
+    let info = |mib| VolumeInfo {
+        name: "ws-acme".to_owned(),
+        size: DiskSize::mib(mib),
+        used: None,
+        holder: None,
+    };
+    assert_eq!(mount_for(&volume, &info(0)).unwrap().ensure_size, None);
+    assert_eq!(
+        mount_for(&volume, &info(1)).unwrap().ensure_size,
+        Some(DiskSize::mib(1))
+    );
+}

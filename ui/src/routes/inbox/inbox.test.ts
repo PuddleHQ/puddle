@@ -81,6 +81,29 @@ describe("the inbox page", () => {
     }
   });
 
+  it("finds and focuses a notification's request below the first slice", async () => {
+    shrinkSlices();
+    for (let i = 1; i <= 10; i++) {
+      inbox.add(
+        request(i, { host: `h${i}.example.com`, first_seen: 10_000 - i }),
+        `d${i}.org`,
+      );
+    }
+    window.history.replaceState(null, "", "/inbox?request=9");
+    try {
+      render(InboxPage);
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-request-id="9"]')).toHaveFocus(),
+      );
+      expect(document.querySelector('[data-request-id="9"]')).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("keeps the first request current for a request that is gone or a link that is no id", async () => {
     seed();
     for (const query of ["?request=99", "?request=abc", "?request=-2"]) {
@@ -151,7 +174,7 @@ describe("the inbox page", () => {
       within(list).getByRole("link", {
         name: "Turn the single keys off in Settings",
       }),
-    ).toHaveAttribute("href", "/settings/notifications#set-confirm-global");
+    ).toHaveAttribute("href", "/settings/notifications#set-inbox-keys");
   });
 
   it("never holds a workspace's requests back: a long list has no held-back line (R-44)", async () => {

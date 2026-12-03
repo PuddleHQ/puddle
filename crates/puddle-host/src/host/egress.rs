@@ -17,7 +17,7 @@ use puddle_proxy::{GitSsh, GitSshHttps, Proxy, TcpPortProbe, Terminations, Upstr
 use puddle_repos::{HostApi, Repos};
 use puddle_secrets::{ReadLog, SecretCache, SecretStore, Sources, ToolPaths};
 use puddle_services::{network_health::HostNetworkHealth, proxy_sign_in::ProxySignInService};
-use puddle_store::{ConnectionRecorder, Store, SystemClock};
+use puddle_store::{Clock, ConnectionRecorder, Store};
 use puddle_types::{ConnectionLog, Event, EventSink, Problem, Problems, WorkspaceId};
 use puddle_upstream::{AuthList, BasicAuth, Chain, ChainConfig, Discovery, TlsClient, system_auth};
 
@@ -55,7 +55,7 @@ pub(super) fn pem_of(roots: &CorporateRoots) -> Vec<String> {
 pub(super) fn network_health_of(
     chain: &Arc<Chain>,
     discovery: &Arc<Discovery>,
-    clock: &Arc<SystemClock>,
+    clock: &Arc<dyn Clock>,
     roots: &CorporateRoots,
     sign_ins: Arc<dyn ProxySignInService>,
     signals: Arc<dyn CompanySignals>,
@@ -97,7 +97,7 @@ impl Injecting {
     pub(super) fn repos(
         &self,
         chain: &Arc<Chain>,
-        clock: &Arc<SystemClock>,
+        clock: &Arc<dyn Clock>,
         log: Arc<dyn ConnectionLog>,
         events: &Arc<EventHub>,
     ) -> Arc<Repos> {
@@ -180,21 +180,28 @@ impl Injecting {
 /// long time to answer and starting must not wait for it. Until it has, a proxy that asks for Basic
 /// is answered as if no sign-in were stored.
 pub(super) fn load_proxy_passwords(passwords: Arc<ProxyPasswords>, problems: Arc<Problems>) {
+    tokio::task::spawn_blocking(move || read_proxy_passwords(&passwords, &problems));
+}
+
+/// Reads the stored proxy sign-ins and raises or clears `proxy-sign-in-store` to match. Blocks
+/// on the credential store: the start runs it on a blocking thread and the first-run banner's
+/// Retry, which is one, runs it once the store answers.
+pub(crate) fn read_proxy_passwords(passwords: &ProxyPasswords, problems: &Problems) {
     const PROBLEM: &str = "proxy-sign-in-store";
-    tokio::task::spawn_blocking(move || match passwords.load() {
+    match passwords.load() {
         Ok(count) => {
             tracing::debug!(count, "proxy sign-ins loaded");
             problems.clear(PROBLEM);
-            crate::proxy_sign_ins::report_lost(&passwords, &problems);
+            crate::proxy_sign_ins::report_lost(passwords, problems);
         }
         Err(_) => problems.raise(Problem::new(
             PROBLEM,
             "Puddle could not read the company proxy sign-ins",
             "The operating system's credential store did not answer, so a proxy that asks for a \
-             user name and password is not signed in to. Unlock the credential store and restart \
-             Puddle.",
+             user name and password is not signed in to. Unlock the credential store and press \
+             Retry on its banner, or restart Puddle.",
         )),
-    });
+    }
 }
 
 /// What the way out is given besides the settings: the machinery for decrypted hosts and the stored

@@ -111,6 +111,7 @@ test("a store that refuses shows its way out in the dialog and keeps the row, an
   await backend.control.step({ do: "login_store_refuses", refuses: true });
   await forget(page, "Claude Code").focus();
   await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(dialog(page).getByRole("alert")).toContainText(
@@ -161,10 +162,10 @@ test("a hostile name is text that wraps inside its row, and the buttons are big 
   backend,
 }) => {
   await open(page, backend, [{ service: "claude", name: HOSTILE }]);
-  // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
+  await expect(section(page)).toContainText("<img src=x");
+  // eslint-disable-next-line no-restricted-syntax -- absence: the row is on screen (the line above), so the markup it would have become is already drawn
   expect(await page.title()).not.toBe("owned");
   await expect(section(page).locator("img")).toHaveCount(0);
-  await expect(section(page)).toContainText("<img src=x");
   const button = section(page).getByRole("button");
   await insideBy(
     section(page),

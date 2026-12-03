@@ -427,7 +427,7 @@ async fn the_token_route_refuses_what_the_other_routes_refuse_without_quoting_th
         "application/json",
         format!(
             r#"{{"host":"github.com","token":"{}"}}"#,
-            "a".repeat(70 * 1024)
+            "a".repeat(1100 * 1024)
         ),
     )
     .await;

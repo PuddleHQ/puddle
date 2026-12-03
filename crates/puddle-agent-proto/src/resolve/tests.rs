@@ -171,3 +171,34 @@ proptest! {
         let _ = ResolveAnswer::from_line(&bytes);
     }
 }
+
+#[test]
+fn a_query_and_an_answer_line_of_exactly_the_limit_fit_and_one_byte_more_does_not() {
+    assert_eq!(MAX_QUERY_LINE, 512);
+    assert_eq!(MAX_ANSWER_LINE, 16 * 1024);
+    let query = |n: usize| ResolveQuery::new("a".repeat(n), RecordType::A);
+    let base = query(0).to_line().unwrap().len();
+    assert_eq!(
+        query(MAX_QUERY_LINE - base).to_line().unwrap().len(),
+        MAX_QUERY_LINE
+    );
+    assert!(matches!(
+        query(MAX_QUERY_LINE - base + 1).to_line(),
+        Err(ResolveError::TooLong)
+    ));
+    let answer = |n: usize| ResolveAnswer::Records {
+        records: vec![Record::Txt {
+            strings: vec!["t".repeat(n)],
+        }],
+        ttl: 1,
+    };
+    let base = answer(0).to_line().unwrap().len();
+    assert_eq!(
+        answer(MAX_ANSWER_LINE - base).to_line().unwrap().len(),
+        MAX_ANSWER_LINE
+    );
+    assert!(matches!(
+        answer(MAX_ANSWER_LINE - base + 1).to_line(),
+        Err(ResolveError::TooLong)
+    ));
+}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import {
+  deletionFor,
+  deletionLabel,
   growthLabel,
   isLarge,
   largeWarning,
@@ -71,5 +73,58 @@ describe("the days typed in", () => {
         message: "Type a whole number of days.",
       });
     }
+  });
+});
+
+describe("what a new number of days deletes", () => {
+  const now = Date.UTC(2026, 10, 20);
+  const old = {
+    ...size,
+    records: 100,
+    records_last_day: 4,
+    records_last_week: 30,
+  };
+
+  it("deletes nothing when the oldest record is inside the new days", () => {
+    expect(deletionFor(old, 30, now)).toEqual({ deletes: false });
+    expect(deletionFor({ ...old, oldest_ts: null }, 1, now)).toEqual({
+      deletes: false,
+    });
+    expect(deletionLabel({ deletes: false }, 30)).toBe("");
+  });
+
+  it("counts at least the records older than a day for one day", () => {
+    expect(deletionFor(old, 1, now)).toEqual({
+      deletes: true,
+      atLeast: 96,
+      oldestDays: 10,
+    });
+  });
+
+  it("counts at least the records older than a week for two to seven days", () => {
+    expect(deletionFor(old, 7, now)).toEqual({
+      deletes: true,
+      atLeast: 70,
+      oldestDays: 10,
+    });
+  });
+
+  it("has no count past a week, only the age of the oldest record", () => {
+    expect(deletionFor(old, 9, now)).toEqual({
+      deletes: true,
+      atLeast: 0,
+      oldestDays: 10,
+    });
+  });
+
+  it("says it in words", () => {
+    expect(
+      deletionLabel({ deletes: true, atLeast: 96, oldestDays: 10 }, 1),
+    ).toBe(
+      "Saving deletes at least 96 records, and every other one older than 1 day (the oldest is 10 days old). They can't be brought back.",
+    );
+    expect(deletionLabel({ deletes: true, atLeast: 0, oldestDays: 1 }, 9)).toBe(
+      "Saving deletes every record older than 9 days (the oldest is 1 day old). They can't be brought back.",
+    );
   });
 });

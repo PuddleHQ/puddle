@@ -260,6 +260,11 @@ async fn a_physical_lan_address_stays_with_the_private_toggle_when_the_company_o
         refusal.contains("x-puddle-blocked: toggle:private"),
         "{refusal}"
     );
+    assert!(
+        access.carried().is_empty(),
+        "the guard decides before any connection: {:?}",
+        access.carried()
+    );
 }
 
 #[tokio::test]
@@ -281,5 +286,10 @@ async fn without_the_client_the_same_answer_is_plain_private() {
     assert!(
         refusal.contains("x-puddle-blocked: toggle:private"),
         "{refusal}"
+    );
+    assert!(
+        access.carried().is_empty(),
+        "the guard decides before any connection: {:?}",
+        access.carried()
     );
 }

@@ -18,14 +18,16 @@
 //! This binary is its own `ProxyCommand`, as `vm_desktop_attach` is, and runs on Windows only: Linux
 //! has no desktop VS Code in the VM tier. It is not in any partition (`ci/vm-filter.sh`); one job of
 //! `vm-windows.yml` runs it on the nightly and on a dispatch.
-#![expect(
-    clippy::print_stdout,
-    reason = "a plain test program for a VM: a failed step fails the run; nothing else prints"
+#![cfg_attr(
+    windows,
+    expect(
+        clippy::print_stdout,
+        reason = "a plain test program for a VM: a failed step fails the run; nothing else prints"
+    )
 )]
 
 #[cfg(windows)]
 use puddle_host_test_support::support;
-#[cfg(windows)]
 use puddle_host_test_support::vm_support;
 
 use std::process::ExitCode;
@@ -42,27 +44,7 @@ const CASES: &[Case] = &[(
 const CASES: &[Case] = &[];
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(windows)]
-    if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return vm_support::ssh_bridge(args.get(1).map(String::as_str));
-    }
-    if args.iter().any(|a| a == "--list") {
-        if !args.iter().any(|a| a == "--ignored") {
-            for (name, _) in CASES {
-                println!("{name}: test");
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
-    let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    for (name, body) in CASES {
-        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str())) {
-            body();
-            println!("test {name} ... ok");
-        }
-    }
-    ExitCode::SUCCESS
+    vm_support::run_cases(CASES)
 }
 
 #[cfg(windows)]
@@ -146,6 +128,35 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
                 copy_tree(&path, &to.join(entry.file_name()));
             } else {
                 let _ = std::fs::copy(&path, to.join(entry.file_name()));
+            }
+        }
+    }
+
+    /// Runs Reload Window and waits until the window is attached again. When it is not, the picture of
+    /// the window, what its dialogs say and the window logs (Remote - SSH's output has the ssh
+    /// client's stderr, so it says whether the new window ever started a connection) go into the
+    /// artifact before the test fails: a nightly lost its window after a reload (2026-12-03) and left
+    /// only "no Explorer row in 240 s", because the logs were copied before the reload.
+    async fn reload_or_report(
+        window: &mut VsCodeWindow,
+        out: &Path,
+        logs: &Path,
+        name: &str,
+    ) -> Result<Attached, String> {
+        match window
+            .reload(UP, &out.join(format!("{name}-reload.png")))
+            .await
+        {
+            Ok(back) => Ok(back),
+            Err(error) => {
+                let _ = window
+                    .screenshot(&out.join(format!("{name}-after.png")))
+                    .await;
+                let shows = window_shows(window).await;
+                copy_tree(logs, &out.join(format!("vsc-logs-{name}")));
+                Err(format!(
+                    "{name}: the window did not come back after the reload: {error}; the window shows {shows}"
+                ))
             }
         }
     }
@@ -282,8 +293,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
-        let back = window
-            .reload(UP, &out.join("u7c-reload.png"))
+        let back = reload_or_report(window, out, logs, "u7c")
             .await
             .expect("the window comes back");
         assert!(!back.folders.is_empty(), "{back:?}");
@@ -357,6 +367,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     }
 
     impl Story {
+        /// The window's own log folder.
+        fn vsc_logs(&self) -> PathBuf {
+            self.scratch.path().join("vsc-user").join("logs")
+        }
+
         fn launch(&self, profile: Option<&str>, canary: bool) -> VsCodeLaunch {
             self.launch_with(profile, canary, None)
         }
@@ -666,8 +681,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             "the terminal's process {pid} is not running before the reload"
         );
         let before = s.shell(SERVER_PIDS).await;
-        window
-            .reload(UP, &s.out.join("u8-reload.png"))
+        reload_or_report(window, &s.out, &s.vsc_logs(), "u8")
             .await
             .expect("the window comes back");
         let after = s.shell(SERVER_PIDS).await;
@@ -726,8 +740,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             s.alive(pid).await,
             "the terminal's process {pid} is not running before the reload"
         );
-        window
-            .reload(UP, &s.out.join("u8b-reload.png"))
+        reload_or_report(&mut window, &s.out, &s.vsc_logs(), "u8b")
             .await
             .expect("the window comes back");
         assert!(

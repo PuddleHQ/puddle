@@ -590,7 +590,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 8192 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
+        "summary": "Gives Puddle an image of the user's own to use as the app icon. The body is the image file\n(PNG, JPEG or WebP, at most 8 MB, 32 to 4096 pixels on each side). It is checked and stored as\na 256 pixel square PNG, replacing an earlier one; one that is not square is fitted on a clear\nsquare. This does not choose it: set `ui.app_icon` to `custom` for that.",
         "operationId": "put_custom_icon",
         "requestBody": {
           "description": "the image file",
@@ -3233,6 +3233,16 @@
           },
           "421": {
             "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "the user already has 16 event streams open",
             "content": {
               "application/json": {
                 "schema": {
@@ -6566,6 +6576,16 @@
               }
             }
           },
+          "408": {
+            "description": "no part of the file arrived for a minute; nothing is staged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "413": {
             "description": "the file is larger than a backup can be; nothing is staged",
             "content": {
@@ -8383,7 +8403,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Replaces one workspace's overrides; `null` inherits the global value.",
+        "summary": "Replaces one workspace's overrides; `null` inherits the global value. With the `revision` of\nthe read the save was made from, a save over settings that changed since is refused.",
         "operationId": "put_workspace_settings",
         "parameters": [
           {
@@ -8438,7 +8458,7 @@
             }
           },
           "403": {
-            "description": "forbidden origin",
+            "description": "a signed-in user who is not the install's owner changed the local-destination toggles, wildcards-reach-local or direct SSH: those open the computer Puddle runs on to the workspace",
             "content": {
               "application/json": {
                 "schema": {
@@ -8458,7 +8478,7 @@
             }
           },
           "409": {
-            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "description": "written by a newer Puddle (newer_settings), damaged (settings_unreadable), or changed since the read named by `revision` (settings_changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13458,7 +13478,7 @@
             }
           },
           "409": {
-            "description": "the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which)",
+            "description": "the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14580,8 +14600,8 @@
             "description": "The name."
           },
           "role": {
-            "type": "string",
-            "description": "`owner` or `user`."
+            "$ref": "#/components/schemas/UserRole",
+            "description": "What the account is."
           },
           "state": {
             "$ref": "#/components/schemas/AdminUserState",
@@ -15418,7 +15438,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who changed it."
               },
               "before": {
@@ -15459,7 +15479,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who switched it."
               },
               "enabled": {
@@ -15522,7 +15542,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "reason": {
@@ -15613,7 +15633,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "reason": {
@@ -15649,7 +15669,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who made it."
               },
               "rule_set": {
@@ -15682,7 +15702,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who changed it."
               },
               "before": {
@@ -15718,7 +15738,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who deleted it."
               },
               "rule_set": {
@@ -15752,7 +15772,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who switched it."
               },
               "enabled": {
@@ -15890,7 +15910,7 @@
             ],
             "properties": {
               "actor": {
-                "type": "string",
+                "$ref": "#/components/schemas/Actor",
                 "description": "Who asked: `cli`, `ui`, `api` or `system`."
               },
               "detail": {
@@ -15969,7 +15989,7 @@
             }
           }
         ],
-        "description": "One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come\nfrom the guest, so escape them when rendering. Records written by an older Puddle lack the\nfields added since, which read as `null`."
+        "description": "One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come\nfrom the guest, so escape them when rendering. Records written by an older Puddle lack the\nfields added since, which read as `null`. A value from a newer Puddle that this version has no\nname for reads as the field's default: left out of a list, `null` in an optional field,\n`blocked` for a `decision` and `workspace` for an `origin`; `reason` is free text and stays."
       },
       "AuditRequestRule": {
         "type": "object",
@@ -16382,7 +16402,8 @@
           "new": {
             "type": "string",
             "format": "password",
-            "description": "The new password: at least 12 characters."
+            "description": "The new password: at least 12 characters.",
+            "minLength": 12
           }
         },
         "additionalProperties": false
@@ -16843,7 +16864,9 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "The new user's name: 1 to 64 characters, unique ignoring case."
+            "description": "The new user's name: 1 to 64 characters, unique ignoring case.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -17100,7 +17123,7 @@
               "string",
               "null"
             ],
-            "description": "A suffix of the host (`example.com`, `.example.com` or `*.example.com`) to cover every\nname under it; left out or `null` means the exact host. A public suffix is refused."
+            "description": "A suffix of the host (`example.com` or `*.example.com`) to cover every\nname under it; left out or `null` means the exact host. A public suffix is refused."
           }
         },
         "additionalProperties": false
@@ -18540,6 +18563,31 @@
           },
           {
             "type": "object",
+            "description": "A workspace started and its pinned forwards could not be read, so none was restored. The\npins stay stored for the next start. `reason` may quote the store's error.",
+            "required": [
+              "workspace",
+              "reason",
+              "type"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "What went wrong, for the user."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "workspace_port_pins_unreadable"
+                ]
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "A port began to listen in a workspace and Puddle either forwarded it to this computer on\nits own (`host_port` is the number here) or only offers to (`host_port` is `null`: the\nworkspace's setting is off, or its automatic forwards are at the cap). The app raises a\nnotice that names the port; with `null` it carries a Forward button. Ports below 1024 and\nports of a host that never forwards on its own raise nothing.",
             "required": [
               "workspace",
@@ -19348,7 +19396,8 @@
             "items": {
               "type": "string"
             },
-            "description": "The names, as for a workspace; sorted. On saving, replaces the whole list. At most 500."
+            "description": "The names, as for a workspace; sorted. On saving, replaces the whole list. At most 500.",
+            "maxItems": 500
           }
         },
         "additionalProperties": false
@@ -19356,17 +19405,22 @@
       "GlobalSettingsRequest": {
         "type": "object",
         "description": "New global settings. Replaces every value listed here; unknown stored fields are kept.",
+        "required": [
+          "workspace_defaults",
+          "vscode_server",
+          "ui",
+          "tools",
+          "limits",
+          "revision"
+        ],
         "properties": {
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "The limits; omitted or `null` falls back to the computer's cores."
           },
           "revision": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The `revision` of the settings this save was made from. When it no longer matches, nothing\nis written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored."
+            "type": "string",
+            "description": "The `revision` of the settings this save was made from. Required: when it no longer\nmatches, nothing is written and the answer is 409 `settings_changed`."
           },
           "tools": {
             "$ref": "#/components/schemas/GlobalTools",
@@ -19382,7 +19436,7 @@
           },
           "workspace_defaults": {
             "$ref": "#/components/schemas/SettingsLayer",
-            "description": "Defaults for every workspace."
+            "description": "Defaults for every workspace. Required, so an empty body never clears them."
           }
         },
         "additionalProperties": false
@@ -19831,7 +19885,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Replaces the workspace's never-decrypt names. Each is a host name or `*.` followed by a\ndomain with at least two labels; no IP addresses. At most 500."
+            "description": "Replaces the workspace's never-decrypt names. Each is a host name or `*.` followed by a\ndomain with at least two labels; no IP addresses. At most 500.",
+            "maxItems": 500
           }
         },
         "additionalProperties": false
@@ -19986,7 +20041,8 @@
           "password": {
             "type": "string",
             "format": "password",
-            "description": "The new password: at least 12 characters."
+            "description": "The new password: at least 12 characters.",
+            "minLength": 12
           },
           "secret": {
             "type": "string",
@@ -20457,7 +20513,8 @@
             "items": {
               "type": "string"
             },
-            "description": "HTTP methods (letters and digits, case does not matter); left out or empty for every\nmethod. At most 16."
+            "description": "HTTP methods (letters and digits, case does not matter); left out or empty for every\nmethod. At most 16.",
+            "maxItems": 16
           },
           "path": {
             "type": "string",
@@ -20501,7 +20558,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is\nrefused)."
+            "description": "`example.com` (exact), or `*.example.com` (suffix; a public suffix is\nrefused)."
           },
           "precedence": {
             "type": [
@@ -20537,7 +20594,8 @@
           },
           "description": {
             "type": "string",
-            "description": "At most 500 characters."
+            "description": "At most 500 characters.",
+            "maxLength": 500
           },
           "fill": {
             "oneOf": [
@@ -20552,7 +20610,9 @@
           },
           "name": {
             "type": "string",
-            "description": "1 to 64 characters, not used by another set."
+            "description": "1 to 64 characters, not used by another set.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -21083,7 +21143,9 @@
         "properties": {
           "client": {
             "type": "string",
-            "description": "A random id the client made for itself (1 to 64 characters: letters, digits, `-`, `_`).\nA browser tab keeps one for as long as it is open."
+            "description": "A random id the client made for itself (1 to 64 characters: letters, digits, `-`, `_`).\nA browser tab keeps one for as long as it is open.",
+            "maxLength": 64,
+            "minLength": 1
           },
           "idle_ms": {
             "type": "integer",
@@ -21390,6 +21452,7 @@
           "puddle_endpoint",
           "ssh_unsupported",
           "udp_unsupported",
+          "ipv6_unsupported",
           "local_address",
           "settings_unreadable",
           "policy_unavailable",
@@ -21944,8 +22007,8 @@
             "minimum": 0
           },
           "created_by": {
-            "type": "string",
-            "description": "`cli`, `ui` or `api`."
+            "$ref": "#/components/schemas/Actor",
+            "description": "Who made it."
           },
           "enabled": {
             "type": "boolean",
@@ -22650,7 +22713,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact) or `.example.com` (suffix)."
+            "description": "`example.com` (exact) or `*.example.com` (suffix)."
           },
           "pattern_kind": {
             "$ref": "#/components/schemas/PatternKind",
@@ -22832,7 +22895,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com`, or `.example.com` for every name under it (a built-in entry is written\n`*.example.com`)."
+            "description": "`example.com`, or `*.example.com` for every name under it."
           },
           "pattern_kind": {
             "$ref": "#/components/schemas/PatternKind",
@@ -23013,7 +23076,8 @@
           },
           "description": {
             "type": "string",
-            "description": "At most 500 characters."
+            "description": "At most 500 characters.",
+            "maxLength": 500
           },
           "fill": {
             "oneOf": [
@@ -23028,7 +23092,9 @@
           },
           "name": {
             "type": "string",
-            "description": "1 to 64 characters, not used by another set."
+            "description": "1 to 64 characters, not used by another set.",
+            "maxLength": 64,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -23370,7 +23436,7 @@
           },
           "editor": {
             "$ref": "#/components/schemas/EditorSettings",
-            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Left out,\nit means nothing is set at this level."
+            "description": "The editor's colour theme, font size, preinstalled extensions and key bindings. Required;\nall-`null` means nothing is set at this level."
           },
           "local_toggles": {
             "$ref": "#/components/schemas/LocalToggles",
@@ -23442,7 +23508,8 @@
           "password": {
             "type": "string",
             "format": "password",
-            "description": "The password: at least 12 characters."
+            "description": "The password: at least 12 characters.",
+            "minLength": 12
           }
         },
         "additionalProperties": false
@@ -23830,6 +23897,9 @@
       "SshAgentHostRequest": {
         "type": "object",
         "description": "Which keys a host may use.",
+        "required": [
+          "keys"
+        ],
         "properties": {
           "keys": {
             "type": [
@@ -23839,7 +23909,8 @@
             "items": {
               "type": "string"
             },
-            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); absent or\n`null` for every key the agent holds."
+            "description": "SHA-256 fingerprints (`SHA256:` and 43 base64 characters, at most 64 of them); `null` for\nevery key the agent holds. Required, so an empty body never widens a restricted list.",
+            "maxItems": 64
           }
         },
         "additionalProperties": false
@@ -24889,7 +24960,7 @@
           },
           "pattern": {
             "type": "string",
-            "description": "`example.com` (exact), or `.example.com` / `*.example.com` (suffix; a public suffix is\nrefused)."
+            "description": "`example.com` (exact), or `*.example.com` (suffix; a public suffix is\nrefused)."
           },
           "precedence": {
             "type": [
@@ -24906,6 +24977,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "UserRole": {
+        "type": "string",
+        "description": "What an account is.",
+        "enum": [
+          "owner",
+          "user"
+        ]
       },
       "UserView": {
         "type": "object",
@@ -24926,8 +25005,8 @@
             "description": "The name."
           },
           "role": {
-            "type": "string",
-            "description": "`owner` or `user`."
+            "$ref": "#/components/schemas/UserRole",
+            "description": "What the account is."
           }
         }
       },
@@ -25436,14 +25515,24 @@
       "WorkspaceSettingsRequest": {
         "type": "object",
         "description": "New overrides for one workspace. Replaces every value listed; `null` inherits.",
+        "required": [
+          "overrides"
+        ],
         "properties": {
           "overrides": {
             "$ref": "#/components/schemas/SettingsLayer",
-            "description": "The overrides."
+            "description": "The overrides. Required, so an empty body never clears them."
           },
           "ports": {
             "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its port switches."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `revision` of the settings this save was made from. When it no longer matches, nothing\nis written and the answer is 409 `settings_changed`. Omit it to replace whatever is stored."
           },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",
@@ -25461,7 +25550,8 @@
           "tools",
           "ports",
           "effective",
-          "unknown_fields"
+          "unknown_fields",
+          "revision"
         ],
         "properties": {
           "effective": {
@@ -25475,6 +25565,10 @@
           "ports": {
             "$ref": "#/components/schemas/WorkspacePortSwitches",
             "description": "Its own port switches; `null` is the default."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Names the values above that a save replaces. Send it back as `revision` in the save: if\nanother client changed them in between, the save is refused (409 `settings_changed`)."
           },
           "tools": {
             "$ref": "#/components/schemas/WorkspaceTools",

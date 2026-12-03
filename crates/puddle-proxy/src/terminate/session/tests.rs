@@ -47,16 +47,22 @@ mod stream_failures {
     //! A guest stream that fails at one exact point, scripted with
     //! [`tokio_test::io::Builder`]: the connection ends, and nothing more is written to it.
     use std::io;
+    use std::sync::OnceLock;
 
     use puddle_ca::CaBuilder;
     use puddle_test_kit::capture_logs;
-    use puddle_types::{Host, NullSink, WorkspaceId};
+    use puddle_types::{Host, LimitCode, NullSink, WorkspaceId};
     use tokio_test::io::Builder;
 
+    use super::super::h1::{H1Wire, Stop};
     use super::super::*;
     use crate::opened::ESTABLISHED;
+    use crate::proxy::Proxy;
+    use crate::request_target::Target;
     use crate::terminate::{NoInjection, Termination, TerminationSet};
     use crate::testing::{AnyAddress, StaticPolicy};
+    use crate::upstream::Admitted;
+    use puddle_upstream::TlsClient;
 
     fn reset() -> io::Error {
         io::Error::from(io::ErrorKind::ConnectionReset)
@@ -88,6 +94,62 @@ mod stream_failures {
         })
     }
 
+    #[test]
+    fn a_snapshot_shows_what_was_noted_and_leaves_it_in_place() {
+        let shared = SharedOutcome::default();
+        shared.with(|o| o.connect = Some(ConnectionOutcome::Connected));
+        let seen = shared.snapshot();
+        assert_eq!(seen.connect, Some(ConnectionOutcome::Connected));
+        assert_eq!(shared.snapshot().connect, seen.connect, "still there");
+    }
+
+    #[test]
+    fn taking_the_outcome_leaves_the_default_behind() {
+        let shared = SharedOutcome::default();
+        shared.with(|o| o.sni_mismatch = true);
+        assert!(shared.take().sni_mismatch);
+        assert!(!shared.take().sni_mismatch);
+    }
+
+    #[test]
+    fn a_clone_of_the_handle_writes_to_the_same_outcome() {
+        let shared = SharedOutcome::default();
+        let other = shared.clone();
+        other.with(|o| o.ssh = true);
+        assert!(shared.snapshot().ssh);
+    }
+
+    #[test]
+    fn the_attached_scrub_notes_and_limit_are_in_every_read_as_they_stand() {
+        let shared = SharedOutcome::default();
+        let notes = Arc::new(ScrubNotes::default());
+        let limit: Arc<OnceLock<LimitCode>> = Arc::default();
+        shared.attach_notes(
+            Arc::clone(&notes),
+            Arc::new(AnswerReport::of(&context(Mode::Bound))),
+        );
+        shared.attach_limit(Arc::clone(&limit));
+        assert_eq!(shared.snapshot().scrubbed_stand_ins, Vec::<String>::new());
+        assert_eq!(shared.snapshot().ended, None);
+
+        notes.note("stand-in:secret:S1");
+        limit.set(LimitCode::StreamIdle).unwrap();
+        let seen = shared.snapshot();
+        assert_eq!(seen.scrubbed_stand_ins, ["stand-in:secret:S1"]);
+        assert_eq!(seen.ended, Some(LimitCode::StreamIdle));
+        let taken = shared.take();
+        assert_eq!(taken.scrubbed_stand_ins, ["stand-in:secret:S1"]);
+        assert_eq!(taken.ended, Some(LimitCode::StreamIdle));
+    }
+
+    #[test]
+    fn a_limit_the_connection_noted_itself_survives_an_attached_limit_that_is_unset() {
+        let shared = SharedOutcome::default();
+        shared.attach_limit(Arc::default());
+        shared.with(|o| o.ended = Some(LimitCode::StreamIdle));
+        assert_eq!(shared.snapshot().ended, Some(LimitCode::StreamIdle));
+    }
+
     #[tokio::test]
     async fn a_guest_that_resets_before_its_hello_is_logged_and_nothing_is_passed_through() {
         let (logs, _guard) = capture_logs();
@@ -100,7 +162,9 @@ mod stream_failures {
             early: Vec::new(),
             answered: false,
         };
-        let outcome = run(context(Mode::Everything), opened).await;
+        let outcome = SharedOutcome::default();
+        run(context(Mode::Everything), opened, &outcome).await;
+        let outcome = outcome.take();
         assert!(
             logs.text()
                 .contains("guest connection failed before a TLS hello"),
@@ -123,9 +187,11 @@ mod stream_failures {
         let cx = context(Mode::Bound);
         let budget = cx.proxy.config.guest_handshake_timeout;
         let started = tokio::time::Instant::now();
-        let outcome = tokio::time::timeout(budget * 2, run(cx, opened))
+        let outcome = SharedOutcome::default();
+        tokio::time::timeout(budget * 2, run(cx, opened, &outcome))
             .await
             .expect("the guest was held past its budget");
+        let outcome = outcome.take();
         assert_eq!(started.elapsed(), budget);
         assert!(
             logs.text().contains("guest TLS hello timed out"),
@@ -149,7 +215,7 @@ mod stream_failures {
             close: false,
             upgrade: false,
         };
-        let mut reader = BufReader::new(Builder::new().build());
+        let mut reader = Lookahead::new(Builder::new().build());
         let mut writer = Builder::new().write_error(reset()).build();
         let mut wire = H1Wire {
             cx: &cx,

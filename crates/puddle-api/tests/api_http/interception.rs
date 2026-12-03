@@ -331,6 +331,26 @@ async fn the_learned_hosts_are_listed_and_decrypted_again_one_at_a_time_or_all()
 }
 
 #[tokio::test]
+async fn an_unreadable_learned_history_is_a_server_error_not_an_empty_list() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    api.learned.learn(&shop(), "pinned.example", 600);
+    api.learned.break_history();
+    let listed = api
+        .send("GET", "/api/workspaces/shop/interception/learned", None)
+        .await;
+    assert_eq!(listed.status, 500, "{}", listed.body);
+    let permanent = api
+        .send(
+            "POST",
+            "/api/workspaces/shop/interception/learned/pinned.example/permanent",
+            Some(&json!({"scope": "workspace"})),
+        )
+        .await;
+    assert_eq!(permanent.status, 500, "{}", permanent.body);
+}
+
+#[tokio::test]
 async fn a_learned_host_is_made_permanent_for_the_workspace_or_for_every_workspace() {
     let api = start().await;
     workspace(&api, "shop").await;
@@ -501,6 +521,22 @@ async fn the_learned_limits_default_to_twelve_hours_and_1024_hosts_and_refuse_va
         put.json()
     );
 
+    for good in [
+        json!({"ttl_secs": 60, "cap": 1}),
+        json!({"ttl_secs": 2_592_000, "cap": 10_000}),
+    ] {
+        let saved = api
+            .send("PUT", "/api/interception/learned-limits", Some(&good))
+            .await;
+        assert_eq!(saved.status, 200, "{good}: {}", saved.body);
+        assert_eq!(saved.json(), good);
+    }
+    api.send(
+        "PUT",
+        "/api/interception/learned-limits",
+        Some(&json!({"ttl_secs": 3600, "cap": 64})),
+    )
+    .await;
     for bad in [
         json!({"ttl_secs": 59, "cap": 64}),
         json!({"ttl_secs": 2_592_001, "cap": 64}),
@@ -517,4 +553,28 @@ async fn the_learned_limits_default_to_twelve_hours_and_1024_hosts_and_refuse_va
         json!({"ttl_secs": 3600, "cap": 64}),
         "a refusal changes nothing"
     );
+}
+
+#[tokio::test]
+async fn a_wildcard_name_needs_two_labels_after_the_star_and_deeper_ones_are_kept() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let put = |name: &'static str| {
+        let api = &api;
+        async move {
+            api.send(
+                "PUT",
+                "/api/workspaces/shop/interception",
+                Some(&json!({"mode": "all", "never_decrypt": [name]})),
+            )
+            .await
+        }
+    };
+    let one_label = put("*.example").await;
+    assert_eq!(one_label.status, 422, "{}", one_label.body);
+    for kept in ["*.example.com", "*.a.example.com"] {
+        let reply = put(kept).await;
+        assert_eq!(reply.status, 200, "{kept}: {}", reply.body);
+        assert_eq!(reply.json()["never_decrypt"], json!([kept]));
+    }
 }

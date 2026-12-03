@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine as _;
@@ -75,6 +76,7 @@ pub enum Versions {
 struct State {
     name: String,
     repos: PathBuf,
+    accepts: AtomicUsize,
     seen: Mutex<Vec<Seen>>,
     tokens: Mutex<HashSet<String>>,
     private: Mutex<HashSet<String>>,
@@ -238,6 +240,7 @@ impl GitHost {
         let state = Arc::new(State {
             name: name.to_owned(),
             repos,
+            accepts: AtomicUsize::new(0),
             seen: Mutex::new(Vec::new()),
             tokens: Mutex::new(HashSet::new()),
             private: Mutex::new(HashSet::new()),
@@ -334,6 +337,12 @@ impl GitHost {
         self.state.repos.join(format!("{repo}.git"))
     }
 
+    /// How many TCP connections the host has accepted, whether or not the TLS handshake finished.
+    #[must_use]
+    pub fn accepts(&self) -> usize {
+        self.state.accepts.load(Ordering::SeqCst)
+    }
+
     /// Every request answered so far.
     #[must_use]
     pub fn seen(&self) -> Vec<Seen> {
@@ -405,11 +414,15 @@ pub(super) fn tls_config(
 }
 
 async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, state: Arc<State>) {
+    // Dropped with this task when `Drop` aborts it, which aborts the connections it still serves.
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let (tcp, _) = listener.accept().await.unwrap();
+        let tcp = super::accepted(&listener).await;
+        while connections.try_join_next().is_some() {}
+        state.accepts.fetch_add(1, Ordering::SeqCst);
         let acceptor = acceptor.clone();
         let state = state.clone();
-        tokio::spawn(async move {
+        connections.spawn(async move {
             let Ok(tls) = acceptor.accept(tcp).await else {
                 return;
             };
@@ -510,11 +523,31 @@ fn authenticate(state: &State, authorization: Option<&str>) -> Option<String> {
 fn split_repo(path: &str) -> Option<(String, &str)> {
     let rest = path.strip_prefix('/')?;
     let (owner, rest) = rest.split_once('/')?;
-    let (name, tail) = rest.split_once(".git")?;
+    let end = rest
+        .find(".git/")
+        .or_else(|| rest.strip_suffix(".git").map(str::len))?;
+    let (name, tail) = (&rest[..end], &rest[end + ".git".len()..]);
     if owner.is_empty() || name.is_empty() || name.contains('/') {
         return None;
     }
     Some((format!("{owner}/{name}"), tail))
+}
+
+/// `git http-backend` with the host's own `HOME` and global config, so the developer's `~/.gitconfig`
+/// (`uploadpack.hideRefs`, `core.hooksPath`, ...) does not configure the fake server.
+fn http_backend_command(repos: &Path) -> Command {
+    let home = repos.parent().unwrap_or(repos).join("home");
+    let mut command = Command::new("git");
+    for key in REPOSITORY_VARIABLES {
+        command.env_remove(key);
+    }
+    command
+        .arg("http-backend")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"));
+    command
 }
 
 async fn answer(
@@ -643,13 +676,8 @@ async fn backend(
         }
         body = plain;
     }
-    let mut command = Command::new("git");
-    for key in REPOSITORY_VARIABLES {
-        command.env_remove(key);
-    }
+    let mut command = http_backend_command(&state.repos);
     command
-        .arg("http-backend")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_PROJECT_ROOT", &state.repos)
         .env("GIT_HTTP_EXPORT_ALL", "1")
         .env("REQUEST_METHOD", method)
@@ -800,12 +828,14 @@ impl NameProxy {
         let outage = Arc::new(tokio::sync::watch::channel(false).0);
         let outage_for_self = outage.clone();
         let task = tokio::spawn(async move {
+            let mut connections = tokio::task::JoinSet::new();
             loop {
-                let (mut client, _) = listener.accept().await.unwrap();
+                let mut client = super::accepted(&listener).await;
+                while connections.try_join_next().is_some() {}
                 let seen = seen.clone();
                 let names = names.clone();
                 let outage = outage.clone();
-                tokio::spawn(async move {
+                connections.spawn(async move {
                     // A client that signs in to the proxy first (Kerberos, on Windows) sends a
                     // probe request for a name that does not exist and waits for any answer on
                     // the same connection, before it sends the real request.
@@ -891,9 +921,11 @@ impl NameProxy {
     }
 
     /// Sends tunnels for `name` (or for `name:port` only, which wins over the bare name) to
-    /// `target` from now on.
+    /// `target` from now on, replacing an earlier route for the same name.
     pub fn route(&self, name: &str, target: SocketAddr) {
-        lock(&self.names).push((name.to_owned(), target));
+        let mut names = lock(&self.names);
+        names.retain(|(n, _)| n != name);
+        names.push((name.to_owned(), target));
     }
 
     /// Takes the route down (`true`) or brings it back (`false`), as a portable computer that lost its

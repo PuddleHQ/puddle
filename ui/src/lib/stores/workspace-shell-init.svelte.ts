@@ -74,7 +74,8 @@ export class ShellInitStore {
 
   /**
    * Saves the script. A running workspace runs it once first, and a script that prints, fails or
-   * runs too long is refused with what was seen, in `message`, as the service wrote it.
+   * runs too long is refused with what was seen, in `message`, as the service wrote it (the
+   * script's own output, which `sentence()` would mangle).
    */
   async save(content: string): Promise<Result<SavedShellInit>> {
     try {

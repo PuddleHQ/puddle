@@ -61,14 +61,47 @@ describe("the activity log card", () => {
     expect(await screen.findByText("No records yet")).toBeInTheDocument();
   });
 
-  it("saves the days and says so", async () => {
+  const save = () =>
+    screen.getByRole("button", {
+      name: "Save how long the activity log is kept",
+    });
+
+  it("saves a longer keep that deletes nothing without asking", async () => {
+    show();
+    const days = await box();
+    await fireEvent.input(days, { target: { value: "36500" } });
+    await fireEvent.click(save());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.bodies).toEqual([{ days: 36500 }]);
+    expect(api.auditSize.retention_days).toBe(36500);
+  });
+
+  it("says what fewer days delete before Save, and asks before it deletes", async () => {
+    show();
+    const days = await box();
+    expect(screen.queryByText(/Saving deletes/)).toBeNull();
+    await fireEvent.input(days, { target: { value: "1" } });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Saving deletes at least 1,160 records, and every other one older than 1 day/,
+    );
+    await fireEvent.click(save());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Delete older activity records?");
+    expect(api.bodies).toEqual([]);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.bodies).toEqual([]);
+    expect(days.value).toBe("1");
+  });
+
+  it("saves the days and says so once the deletion is confirmed", async () => {
     show();
     const days = await box();
     await fireEvent.input(days, { target: { value: "30" } });
+    await fireEvent.click(save());
     await fireEvent.click(
-      screen.getByRole("button", {
-        name: "Save how long the activity log is kept",
-      }),
+      await screen.findByRole("button", { name: "Delete them and save" }),
     );
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
     expect(api.bodies).toEqual([{ days: 30 }]);
@@ -93,6 +126,17 @@ describe("the activity log card", () => {
       "The log is kept for 1 to 3650 days (0 given).",
     );
     expect(screen.queryByText("Saved.")).toBeNull();
+  });
+
+  it("keeps digits typed while a newer size arrives", async () => {
+    const store = new AuditRetentionStore(api as never);
+    render(AuditRetention, { store });
+    const days = await box();
+    await fireEvent.input(days, { target: { value: "45" } });
+    store.size = { ...api.auditSize, retention_days: 60 };
+    await waitFor(() => expect(store.size?.retention_days).toBe(60));
+    await Promise.resolve();
+    expect(days.value).toBe("45");
   });
 
   it("does not send a box that is not a whole number", async () => {

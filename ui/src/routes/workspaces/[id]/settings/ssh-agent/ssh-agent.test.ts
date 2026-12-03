@@ -62,6 +62,34 @@ const keysBox = () =>
 const turnOn = () => screen.getByRole("button", { name: "Turn on" });
 
 describe("the SSH agent tab", () => {
+  it("keeps a field edited while turning a host on", async () => {
+    render(Page);
+    const host = await hostBox();
+    await fireEvent.input(host, { target: { value: "build.example.com" } });
+    const real = api.PUT;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    api.PUT = (async (...args: Parameters<typeof real>) => {
+      await gate;
+      return real(...args);
+    }) as typeof real;
+    try {
+      await fireEvent.click(turnOn());
+      await fireEvent.input(host, { target: { value: "other.example.com" } });
+      await fireEvent.input(keysBox(), { target: { value: `${key}\n` } });
+      release();
+      await waitFor(() =>
+        expect(toasts.items.map((t) => t.message)).toContain(
+          "Turned the SSH agent on for build.example.com.",
+        ),
+      );
+      expect(host).toHaveValue("other.example.com");
+      expect(keysBox()).toHaveValue(`${key}\n`);
+    } finally {
+      api.PUT = real;
+    }
+  });
+
   it("says it is off for every host until one is turned on, and what it will never do", async () => {
     render(Page);
     await hostBox();
@@ -119,7 +147,7 @@ describe("the SSH agent tab", () => {
     await fireEvent.input(await hostBox(), { target: { value: "h.example" } });
     api.nextStatus = 422;
     await fireEvent.click(turnOn());
-    expect(await screen.findByRole("alert")).toHaveTextContent("refused");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refused.");
     expect(await hostBox()).toHaveValue("h.example");
   });
 

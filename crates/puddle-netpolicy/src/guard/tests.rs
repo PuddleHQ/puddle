@@ -243,6 +243,12 @@ fn block_messages_name_what_would_change_them() {
             "UDP to {host} is not supported yet; only TCP and DNS leave a workspace, and no rule or setting changes this"
         )
     );
+    assert_eq!(
+        block_message(&host, workspace().as_str(), &[BlockReason::Ipv6Unsupported]),
+        format!(
+            "IPv6 to {host} is not supported yet; only IPv4 leaves a workspace, and no rule or setting changes this"
+        )
+    );
     assert!(
         block_message(&host, workspace().as_str(), &[BlockReason::LocalAddress])
             .contains("local address")

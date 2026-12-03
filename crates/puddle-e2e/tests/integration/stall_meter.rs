@@ -223,10 +223,10 @@ fn sh(cmd: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs only inside the namespace the case above makes"]
 async fn kernel_drop_inner() {
-    if std::env::var_os(INNER).is_none() {
-        // skip-ok: a helper role; only the case below runs it, in the namespace it makes
-        return;
-    }
+    assert!(
+        std::env::var_os(INNER).is_some(),
+        "run through `a_kernel_drop_and_its_backoff_are_not_a_stall`: this case needs the namespace it makes"
+    );
     println!("INNER-RAN");
     sh("ip link set lo up");
     let iptables = std::env::var(IPTABLES).unwrap_or_else(|_| "iptables".into());

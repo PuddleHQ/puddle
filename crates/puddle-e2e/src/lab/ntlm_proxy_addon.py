@@ -13,6 +13,7 @@ import time
 
 from mitmproxy import ctx, http
 
+KNOWN = {__NAMES__}  # names the split-DNS addon resolves: replaced when the fixture writes the file
 AUTHED = set()  # client connection ids that finished the handshake
 
 
@@ -69,7 +70,7 @@ def let_through(flow: http.HTTPFlow) -> bool:
             return False
         if kind == 3:
             AUTHED.add(cid)
-            ctx.log.info(f"NTLM leg3 {cid[:8]} accepted user={type3_user(raw)} ntlmv2={len(raw) > 200}")
+            ctx.log.info(f"NTLM leg3 {cid[:8]} accepted user={type3_user(raw)} long_response={len(raw) > 200}")
             return True
     ctx.log.info(f"NTLM 407 {cid[:8]} {flow.request.host}")
     flow.response = http.Response.make(
@@ -84,8 +85,9 @@ class NtlmProxyAuth:
     def requestheaders(self, flow: http.HTTPFlow) -> None:
         # Plain HTTP through this proxy runs the same handshake on its connection (a tunnel's requests
         # arrive on a connection that has already finished it).
-        if flow.request.method != "CONNECT" and let_through(flow) and flow.request.pretty_host.endswith(".invalid"):
-            # A name no resolver knows (the client's probe on a signed-in connection): answer as a proxy
+        if flow.request.method != "CONNECT" and let_through(flow) and flow.request.pretty_host.endswith(".invalid") \
+                and flow.request.pretty_host not in KNOWN:
+            # A name no resolver knows, split DNS included (the client's probe on a signed-in connection): answer as a proxy
             # does when it cannot resolve it, and keep the connection, which holds the sign-in.
             flow.response = http.Response.make(
                 502, b"", {"Content-Length": "0", "Connection": "keep-alive"})

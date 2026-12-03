@@ -16,6 +16,7 @@
 //! events, move the clock, run a script, restart the API (open event streams end) or reset the
 //! data.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -74,7 +75,7 @@ pub use scenario::{
 };
 
 /// The built-in scenarios (`ui/e2e/fixtures/*.json`), by name.
-const BUILT_IN: [(&str, &str); 21] = [
+const BUILT_IN: [(&str, &str); 22] = [
     (
         "default",
         include_str!("../../../../ui/e2e/fixtures/default.json"),
@@ -154,6 +155,10 @@ const BUILT_IN: [(&str, &str); 21] = [
     (
         "ids-differ",
         include_str!("../../../../ui/e2e/fixtures/ids-differ.json"),
+    ),
+    (
+        "inbox-workspaces",
+        include_str!("../../../../ui/e2e/fixtures/inbox-workspaces.json"),
     ),
     (
         "two-running",
@@ -351,6 +356,8 @@ impl Fixture {
                 state.clock.clone(),
             )
             .with_workspaces(Arc::new(state.workspaces.clone()))
+            // The server's own jobs (the system-managed plan) list every user's workspaces; without this reach they raise a problem at start.
+            .with_all_users(Arc::new(puddle_store::testing::all_users()))
             .with_network_health(state.network.clone())
             // A private-access client is active, so an address in 100.64.0.0/10 is the company's.
             .with_company_signals(Arc::new(StaticSignals::new().with_private_access_client()))
@@ -559,9 +566,10 @@ impl Fixture {
 pub fn watch_drop_dir(fixture: Arc<Fixture>, dir: PathBuf) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let _ = tokio::fs::create_dir_all(&dir).await;
+        let mut unreadable = HashSet::new();
         // flake-ok: a poller that runs until the task is aborted, not a wait for a condition.
         loop {
-            drain_drop_dir(&fixture, &dir).await;
+            drain_drop_dir(&fixture, &dir, &mut unreadable).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
@@ -571,21 +579,33 @@ pub fn watch_drop_dir(fixture: Arc<Fixture>, dir: PathBuf) -> tokio::task::JoinH
     clippy::print_stderr,
     reason = "a dev tool: a bad control file is reported on stderr, there is nobody else to tell"
 )]
-async fn drain_drop_dir(fixture: &Fixture, dir: &Path) {
+async fn drain_drop_dir(fixture: &Fixture, dir: &Path, unreadable: &mut HashSet<PathBuf>) {
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;
     };
+    let mut paths = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "json") {
-            continue;
+        if path.extension().is_some_and(|ext| ext == "json") {
+            paths.push(path);
         }
+    }
+    // Name order, so `a-1.json` applies before `a-2.json` whatever order the directory lists.
+    paths.sort();
+    unreadable.retain(|path| paths.contains(path));
+    for path in paths {
         // Writers rename a finished file into place; a file that doesn't read or parse yet is
-        // left for the next round.
+        // left for the next round, and said once so a typo isn't silent.
         let Ok(text) = tokio::fs::read_to_string(&path).await else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            if unreadable.insert(path.clone()) {
+                eprintln!(
+                    "fixture: control file {} is not JSON yet; it stays until it parses",
+                    path.display()
+                );
+            }
             continue;
         };
         let items = match value {
@@ -705,7 +725,12 @@ impl State {
     fn apply(&self, step: &Step) -> Result<(), String> {
         let now = self.clock.now_ms();
         match step {
-            Step::Emit { event } => self.events.emit(event.clone()),
+            Step::Emit { event } => {
+                if let Some(workspace) = event.workspace() {
+                    self.own(workspace)?;
+                }
+                self.events.emit(event.clone());
+            }
             Step::Advance { ms } => self.step_advance(*ms)?,
             // Handled by the caller: it must not hold the state while it sleeps.
             Step::Wait { .. } => {}
@@ -810,6 +835,20 @@ impl State {
             Step::Connection(connection) => self.connection(connection, now)?,
             Step::HoldWorkspaces => self.workspaces.hold(),
             Step::ReleaseWorkspaces => self.workspaces.release(),
+            Step::ChangeUnsavedWork {
+                workspace: id,
+                other,
+            } => {
+                self.workspaces
+                    .set_unsaved_other(
+                        &workspace(id)?,
+                        Listing {
+                            items: other.clone(),
+                            more: 0,
+                        },
+                    )
+                    .map_err(|err| err.to_string())?;
+            }
             Step::FailWorkspace { operation, reason } => {
                 self.step_fail_workspace(*operation, reason);
             }
@@ -975,6 +1014,7 @@ impl State {
 
     fn step_listening(&self, name: &str, ports: &[u16]) -> Result<(), String> {
         let name = workspace(name)?;
+        self.own(&name)?;
         self.ports.set_listening(&name, ports);
         self.events
             .emit(Event::WorkspacePortsChanged { workspace: name });
@@ -990,6 +1030,7 @@ impl State {
         now: u64,
     ) -> Result<(), String> {
         let name = workspace(name)?;
+        self.own(&name)?;
         let count = count.unwrap_or(1);
         self.learned.learn_with_history(
             &name,
@@ -1379,6 +1420,7 @@ impl State {
             "puddle_endpoint" => ConnectionReason::Blocked(BlockReason::PuddleEndpoint),
             "ssh_unsupported" => ConnectionReason::Blocked(BlockReason::SshUnsupported),
             "udp_unsupported" => ConnectionReason::Blocked(BlockReason::UdpUnsupported),
+            "ipv6_unsupported" => ConnectionReason::Blocked(BlockReason::Ipv6Unsupported),
             "local_address" => ConnectionReason::Blocked(BlockReason::LocalAddress),
             "toggle:company_network" => {
                 ConnectionReason::Blocked(BlockReason::LocalToggle(LocalCategory::CompanyNetwork))

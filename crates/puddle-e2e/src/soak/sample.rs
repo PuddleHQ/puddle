@@ -169,27 +169,32 @@ pub async fn read_events(target: Target, state: Arc<SseState>) {
 
 /// [`read_events`] against whatever `slot` holds at each connect.
 pub async fn read_events_at(slot: ApiSlot, state: Arc<SseState>) {
-    let mut first = true;
+    let mut served = false;
     // flake-ok: a reader that reconnects for ever until stopped, not a wait for a condition
     loop {
-        if !first {
-            state.reconnected();
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        first = false;
         let target = slot.lock().unwrap().clone();
-        let Ok(stream) = open_stream(&target).await else {
-            continue;
-        };
-        let mut lines = BufReader::new(stream).lines();
-        let mut in_body = false;
-        while let Ok(Some(line)) = lines.next_line().await {
-            if !in_body {
-                in_body = line.is_empty();
-            } else if !line.is_empty() {
-                state.alive();
+        if let Ok(stream) = open_stream(&target).await {
+            let mut lines = BufReader::new(stream).lines();
+            let mut in_body = false;
+            let mut ok = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if !in_body {
+                    if line.starts_with("HTTP/") {
+                        ok = line.split_whitespace().nth(1) == Some("200");
+                        // A reconnect counts once the API answers the stream again: a refused
+                        // connect or an error reply is no reconnect and no sign of life.
+                        if ok && served {
+                            state.reconnected();
+                        }
+                        served |= ok;
+                    }
+                    in_body = line.is_empty();
+                } else if ok && !line.is_empty() {
+                    state.alive();
+                }
             }
         }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 

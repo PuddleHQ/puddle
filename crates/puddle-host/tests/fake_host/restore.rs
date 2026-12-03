@@ -263,8 +263,8 @@ async fn a_restore_never_overwrites_a_list_entry_or_takes_a_disk_a_sandbox_holds
         .iter()
         .map(|w| w["name"].as_str().unwrap().to_owned())
         .collect();
-    // The disk's first checkout names the entry (this fake guest lists one set for every disk).
-    assert_eq!(names, ["acme", "api"]);
+    // The disk holds no checkout (each sandbox's volume is its own), so its id names the entry.
+    assert_eq!(names, ["acme", "twice"]);
 
     // No such disk.
     let none = api1.post("/api/orphan-volumes/nothing/restore", "{}").await;
@@ -447,5 +447,30 @@ async fn a_disk_whose_id_is_retired_is_not_restored_and_stays_unclaimed() {
     let listed = api.get("/api/workspaces").await.json();
     assert_eq!(listed["workspaces"], json!([]), "{listed}");
     assert_eq!(volume_names(&rig).await, ["ws-lost"]);
+    host.shutdown().await;
+}
+
+/// A retired id's disk cannot be restored, so the list of restorable disks and the notice leave
+/// it out instead of offering it to be refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_whose_id_is_retired_is_left_out_of_the_orphan_list_and_notice() {
+    let rig = Rig::new();
+    let paths = HostPaths::new(rig.dir.path().join("data"));
+    add_unclaimed_volume(&rig, "lost").await;
+    add_unclaimed_volume(&rig, "gone").await;
+    std::fs::create_dir_all(paths.workspace_book().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.workspace_book(),
+        r#"{"version": 3, "workspaces": [], "retired_ids": ["gone"]}"#,
+    )
+    .unwrap();
+    let host = rig.start().await;
+    let api = api(&host);
+
+    assert_eq!(orphan_ids(&api).await, ["lost"]);
+    let problems = problems_of(&api).await;
+    let detail = orphan_problem(&problems).expect("a notice");
+    assert!(detail.contains("ws-lost"), "{detail}");
+    assert!(!detail.contains("ws-gone"), "{detail}");
     host.shutdown().await;
 }

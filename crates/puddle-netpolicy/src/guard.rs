@@ -272,6 +272,7 @@ pub fn block_message(host: &Host, workspace: &str, reasons: &[BlockReason]) -> S
             BlockReason::LocalToggle(c) => Some(*c),
             BlockReason::SshUnsupported
             | BlockReason::UdpUnsupported
+            | BlockReason::Ipv6Unsupported
             | BlockReason::PuddleEndpoint
             | BlockReason::LocalAddress
             | BlockReason::SettingsUnreadable
@@ -290,6 +291,7 @@ pub fn block_message(host: &Host, workspace: &str, reasons: &[BlockReason]) -> S
             BlockReason::CompanyNetwork(signal) => Some(*signal),
             BlockReason::SshUnsupported
             | BlockReason::UdpUnsupported
+            | BlockReason::Ipv6Unsupported
             | BlockReason::PuddleEndpoint
             | BlockReason::LocalAddress
             | BlockReason::LocalToggle(_)
@@ -304,6 +306,9 @@ pub fn block_message(host: &Host, workspace: &str, reasons: &[BlockReason]) -> S
             Some(BlockReason::SshUnsupported) => ssh_unsupported_message(host),
             Some(BlockReason::UdpUnsupported) => format!(
                 "UDP to {host} is not supported yet; only TCP and DNS leave a workspace, and no rule or setting changes this"
+            ),
+            Some(BlockReason::Ipv6Unsupported) => format!(
+                "IPv6 to {host} is not supported yet; only IPv4 leaves a workspace, and no rule or setting changes this"
             ),
             _ => format!("{host} is a local address Puddle does not connect to"),
         };

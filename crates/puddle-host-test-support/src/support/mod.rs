@@ -62,6 +62,60 @@ pub fn is_ram_mount(mount_point: &str) -> bool {
     })
 }
 
+/// Tops a settings save up with the keys the route requires (as `null`), so a test of anything
+/// else names only the field it sets. Any other request, or a body that is not a JSON object,
+/// comes back as it is.
+fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
+    let layer = if path == "/api/settings" {
+        "workspace_defaults"
+    } else if path.starts_with("/api/settings/workspaces/") {
+        "overrides"
+    } else {
+        return body.to_owned();
+    };
+    let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(body) else {
+        return body.to_owned();
+    };
+    if method != "PUT" {
+        return body.to_owned();
+    }
+    let empty = || Value::Object(serde_json::Map::new());
+    if path == "/api/settings" {
+        for key in ["vscode_server", "ui", "tools", "limits"] {
+            object.entry(key).or_insert_with(empty);
+        }
+    }
+    if let Value::Object(layer) = object.entry(layer).or_insert_with(empty) {
+        layer.entry("editor").or_insert_with(empty);
+        for key in [
+            "memory",
+            "cpus",
+            "reconnection_grace",
+            "zoom_hotkeys",
+            "wildcards_reach_local",
+            "clipboard_read",
+            "direct_ssh",
+            "capture_logins",
+            "warn_foreign_credentials",
+        ] {
+            layer.entry(key).or_insert(Value::Null);
+        }
+        if let Value::Object(toggles) = layer.entry("local_toggles").or_insert_with(empty) {
+            for key in [
+                "loopback",
+                "private",
+                "link_local",
+                "metadata",
+                "special",
+                "company_network",
+            ] {
+                toggles.entry(key).or_insert(Value::Null);
+            }
+        }
+    }
+    Value::Object(object).to_string()
+}
+
 /// A client of one host's API.
 pub struct Api {
     addr: SocketAddr,
@@ -105,7 +159,11 @@ impl Api {
         } else {
             String::new()
         };
-        let body = body.unwrap_or("");
+        let mut filled = fill_settings_keys(method, path, body.unwrap_or(""));
+        if method == "PUT" && path == "/api/settings" {
+            filled = self.with_current_revision(&filled).await;
+        }
+        let body = filled.as_str();
         let content = if body.is_empty() {
             String::new()
         } else {
@@ -120,6 +178,28 @@ impl Api {
         );
         self.exchange(head.as_bytes(), body.as_bytes(), REQUEST_BOUND)
             .await
+    }
+
+    /// A global settings save topped up with the `revision` of a read made now, unless it names
+    /// one, so a test of anything else names only the field it sets. Any other body comes back
+    /// as it is.
+    async fn with_current_revision(&self, body: &str) -> String {
+        let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(body) else {
+            return body.to_owned();
+        };
+        if !object.contains_key("revision") {
+            let head = format!(
+                "GET /api/settings HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+                self.addr, self.token
+            );
+            let read = self
+                .exchange(head.as_bytes(), b"", REQUEST_BOUND)
+                .await
+                .json();
+            let revision = read["revision"].as_str().unwrap_or_default();
+            object.insert("revision".to_owned(), revision.into());
+        }
+        Value::Object(object).to_string()
     }
 
     /// A `POST` whose body is `bytes` (a file), with the token.
@@ -567,6 +647,9 @@ pub fn hermetic_options() -> HostOptions {
     }));
     options.front_resolver = Some(Arc::new(puddle_api::NoNames));
     options.az_search_path = Some(std::ffi::OsString::new());
+    // Never the machine's own credential store or a vault key under the real config folder; a test
+    // that wants another store sets `secret_store` itself.
+    options.secret_store = Some(Arc::new(puddle_secrets::MemoryStore::new()));
     options
 }
 

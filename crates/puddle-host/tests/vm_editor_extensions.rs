@@ -75,9 +75,7 @@ exit $status
 /// host nobody pinned.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_radar_editor_extensions_python_and_eslint_ask_only_for_the_pinned_hosts() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let vm = start_vm_host_config("pop", named_id_options(), |config| {
         config.guest.code_server = Some(release);
     })
@@ -146,9 +144,7 @@ async fn vm_radar_editor_extensions_python_and_eslint_ask_only_for_the_pinned_ho
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_editor_installs_an_extension_from_open_vsx_with_no_rule_added() {
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let VmHost {
         host,
         runtime,
@@ -269,9 +265,7 @@ async fn vm_radar_company_squid_carries_pip_a_build_and_an_open_vsx_install() {
     let Some(squid) = Squid::start(&SquidOptions::open(&[80, 443]).live()) else {
         return;
     };
-    let release = std::path::PathBuf::from(std::env::var_os("PUDDLE_CODE_SERVER_DIR").expect(
-        "PUDDLE_CODE_SERVER_DIR: the unpacked code-server release (ci/fetch-code-server.sh)",
-    ));
+    let release = vm_support::code_server_release();
     let options = through_company_proxy_port(named_id_options(), squid.port());
     let vm = start_vm_host_config("sqd", options, |config| {
         config.guest.code_server = Some(release);

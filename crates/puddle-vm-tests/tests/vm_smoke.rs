@@ -4,7 +4,6 @@
 
 use std::time::{Duration, Instant};
 
-use microsandbox::Sandbox;
 use puddle_vm_tests::{DEBIAN_DEVCONTAINER, HarnessError, VmEnv, create_from_registry, within};
 
 /// Cold pull of the devcontainer image plus first boot: 7-12 s on `windows-2025`,
@@ -22,7 +21,7 @@ struct Timings {
 async fn boot_and_exec_true(env: &VmEnv) -> Result<Timings, HarnessError> {
     let builder = env.sandbox("smoke", DEBIAN_DEVCONTAINER)?;
     // Boxed: the SDK's futures are large (clippy::large_futures).
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let started = Instant::now();
         let sandbox =
             create_from_registry(DEBIAN_DEVCONTAINER, CREATE_BUDGET, builder.create()).await?;
@@ -40,9 +39,14 @@ async fn boot_and_exec_true(env: &VmEnv) -> Result<Timings, HarnessError> {
         assert!(output.status().success);
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within(
+            "remove",
+            STOP_BUDGET,
+            sandbox.backend().sandboxes().remove(sandbox.name()),
+        )
+        .await??;
         Ok(Timings { create, exec })
-    }))
+    })
     .await
 }
 

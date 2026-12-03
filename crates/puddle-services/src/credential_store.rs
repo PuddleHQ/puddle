@@ -22,3 +22,6 @@ impl CredentialStoreService for NoCredentialStore {
         None
     }
 }
+
+#[cfg(test)]
+mod tests;

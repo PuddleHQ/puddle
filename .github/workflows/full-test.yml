@@ -64,7 +64,7 @@ jobs:
         run: |
           PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             cargo nextest run -p puddle-host --profile vm --locked --no-fail-fast --no-tests=fail \
-              -E 'test(/(^|::)vm_radar_(private_feeds|artifacts_credential_provider|token_placements)_/)'
+              -E 'test(/(^|::)vm_radar_(private_feeds|publish_to_a_private_feed|artifacts_credential_provider|token_placements)_/)'
       - name: Squid (the company proxy of the tools-through-a-proxy radar test)
         run: |
           ci/apt-setup.sh
@@ -81,7 +81,7 @@ jobs:
         run: |
           PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             cargo nextest run -p puddle-host --features puddle-settings/mise --profile vm --locked --no-fail-fast \
-              -E 'test(/(^|::)vm_radar_/) & not test(/(^|::)vm_radar_forgejo_/) & not (test(/(^|::)vm_radar_(private_feeds|artifacts_credential_provider|token_placements)_/))'
+              -E 'test(/(^|::)vm_radar_/) & not test(/(^|::)vm_radar_forgejo_/) & not (test(/(^|::)vm_radar_(private_feeds|publish_to_a_private_feed|artifacts_credential_provider|token_placements)_/))'
       - name: stage msb logs that still exist
         if: ${{ !cancelled() }}
         shell: bash
@@ -150,7 +150,7 @@ jobs:
         run: |
           PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             cargo nextest run -p puddle-host --profile vm --locked --no-fail-fast --no-tests=fail \
-              -E 'test(/(^|::)vm_radar_(private_feeds|artifacts_credential_provider|token_placements)_/)'
+              -E 'test(/(^|::)vm_radar_(private_feeds|publish_to_a_private_feed|artifacts_credential_provider|token_placements)_/)'
       - name: upload test results and msb logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

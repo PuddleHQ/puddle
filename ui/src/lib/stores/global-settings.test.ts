@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MS_TERMS_VERSION } from "#lib/settings/model.ts";
 import { FakeSettings } from "#lib/testing/fake-settings.ts";
 import { GlobalSettings } from "./global-settings.svelte.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSettings;
 let store: GlobalSettings;
 
 beforeEach(() => {
   api = new FakeSettings();
-  store = new GlobalSettings(api as never);
+  store = new GlobalSettings(stubApi(api));
 });
 
 describe("loading", () => {
@@ -286,5 +288,30 @@ describe("withdrawing Microsoft's terms", () => {
     const result = await store.withdrawMicrosoft();
     expect(result.ok).toBe(false);
     expect(store.view?.vscode_server.server).toBe("microsoft");
+    expect(store.consents?.vscode_server.state).toBe("declined");
   });
+});
+
+describe("a read after a save", () => {
+  it.each([
+    ["withdrawing Microsoft's terms", () => store.withdrawMicrosoft()],
+    [
+      "a save that another client's change refused",
+      () => {
+        api.ui = { ...api.ui, sound: true };
+        return store.save({ ui: { badge: false } });
+      },
+    ],
+  ])(
+    "keeps the page as it is while it reads again after %s",
+    async (_name, trigger) => {
+      await store.load();
+      await expectQuietReload({
+        api,
+        status: () => store.status,
+        shown: () => store.view,
+        trigger,
+      });
+    },
+  );
 });

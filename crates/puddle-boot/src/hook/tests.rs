@@ -167,6 +167,14 @@ fn stderr_keeps_its_end() {
     assert!(t.ends_with("the error"));
     assert!(t.len() <= STDERR_LIMIT + 3);
     assert_eq!(tail("short"), "short");
+    // Exactly the limit is kept whole; one byte more is cut.
+    // A cut that lands inside a character moves on to the next boundary.
+    let straddling = format!("a\u{e9}{}", "b".repeat(8191));
+    assert_eq!(tail(&straddling), format!("...{}", "b".repeat(8191)));
+    assert_eq!(STDERR_LIMIT, 8192);
+    let exact = "a".repeat(8192);
+    assert_eq!(tail(&exact), exact);
+    assert_eq!(tail(&format!("b{exact}")), format!("...{exact}"));
 }
 
 #[test]
@@ -242,4 +250,55 @@ fn hostile_replaced_and_entrypoint_lines_are_cut_and_clean() {
     assert!(failure.starts_with("1: ?x"));
     assert_eq!(failure.chars().count(), MAX_LEFT_REASON_CHARS);
     assert!(!failure.chars().any(char::is_control));
+}
+
+#[test]
+fn a_runtime_error_that_is_not_a_missing_program_stays_an_exec_failure() {
+    let other = ComputeError::Runtime {
+        op: "exec",
+        message: "the VM went away".into(),
+    };
+    assert_eq!(classify(Err(other.clone())), Err(BootFailure::Exec(other)));
+    assert!(spawn_not_found("spawn x: No such file or directory"));
+    assert!(spawn_not_found("x: NOT FOUND"));
+    assert!(!spawn_not_found("the VM went away"));
+}
+
+#[test]
+fn a_failed_boot_says_whether_its_sandbox_may_still_run() {
+    let stop = || {
+        Some(Box::new(ComputeError::Runtime {
+            op: "stop",
+            message: "vm stuck".into(),
+        }))
+    };
+    let failure = || {
+        Box::new(BootFailure::Exited {
+            code: 1,
+            stderr: String::new(),
+        })
+    };
+    let hook = |stop_error| BootError::Hook {
+        sandbox: "a".into(),
+        failure: failure(),
+        stop_error,
+    };
+    let not_kept = |stop_error| BootError::NotKept {
+        sandbox: "a".into(),
+        reason: "shutting down".into(),
+        stop_error,
+    };
+    assert!(hook(stop()).left_running());
+    assert!(not_kept(stop()).left_running());
+    assert!(!hook(None).left_running());
+    assert!(!not_kept(None).left_running());
+
+    assert_eq!(
+        hook(None).to_string(),
+        "workspace \"a\" failed its boot hook and was stopped: boot hook exited with status 1: "
+    );
+    assert_eq!(
+        not_kept(stop()).to_string(),
+        "workspace \"a\" was not taken over and could not be stopped either (runtime failed to stop: vm stuck), so it may still be running: shutting down"
+    );
 }

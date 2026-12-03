@@ -6,6 +6,8 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::response::sse::{KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
+use futures_util::StreamExt;
+use puddle_services::ApiError;
 use puddle_types::WorkspaceId;
 use serde::Deserialize;
 
@@ -36,7 +38,8 @@ pub(crate) struct EventsQuery {
     params(("workspace" = Option<WorkspaceId>, Query, description = "only this workspace's events; global events always come through")),
     responses(
         (status = OK, description = "the event stream", content_type = "text/event-stream", body = String),
-        (status = BAD_REQUEST, description = "invalid workspace name", body = puddle_services::error::ApiErrorBody)
+        (status = BAD_REQUEST, description = "invalid workspace name", body = puddle_services::error::ApiErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "the user already has 16 event streams open", body = puddle_services::error::ApiErrorBody)
     )
 )]
 pub(crate) async fn events(
@@ -44,6 +47,17 @@ pub(crate) async fn events(
     principal: Principal,
     Query(query): Query<EventsQuery>,
 ) -> Response {
+    // A stream holds a connection for life: a user over their cap is told, not queued.
+    let Some(place) = state.streams.take(principal.user) else {
+        return ApiError::too_many(
+            format!(
+                "you have {} event streams open, the most one user can have; close one first",
+                crate::events::MAX_STREAMS_PER_USER
+            ),
+            5,
+        )
+        .into_response();
+    };
     #[cfg(feature = "soak-planted-leak")]
     planted_leak();
     // A signed-in browser's stream ends when its device is signed out.
@@ -58,19 +72,30 @@ pub(crate) async fn events(
         query.workspace,
         state.shutdown.clone(),
         ended,
-    );
+    )
+    // The place frees when the stream is dropped, with the connection.
+    .map(move |event| {
+        let _ = &place;
+        event
+    });
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
         .into_response()
 }
 
+/// What the soak canary has kept so far.
+#[cfg(feature = "soak-planted-leak")]
+static KEPT: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
 /// The soak canary's leak: a buffer per connect, never freed. Filled with ones so every page is
 /// written and counts in the resident size.
 #[cfg(feature = "soak-planted-leak")]
 fn planted_leak() {
-    static KEPT: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
     const BYTES: usize = 4 * 1024 * 1024;
     if let Ok(mut kept) = KEPT.lock() {
         kept.push(vec![1_u8; BYTES]);
     }
 }
+
+#[cfg(all(test, feature = "soak-planted-leak"))]
+mod leak_tests;

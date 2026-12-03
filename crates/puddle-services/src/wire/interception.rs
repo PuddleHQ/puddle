@@ -70,6 +70,7 @@ pub struct InterceptionRequest {
     /// Replaces the workspace's never-decrypt names. Each is a host name or `*.` followed by a
     /// domain with at least two labels; no IP addresses. At most 500.
     #[serde(default)]
+    #[schema(max_items = 500)]
     pub never_decrypt: Option<Vec<String>>,
 }
 
@@ -112,6 +113,7 @@ pub struct InterceptionSettingsRequest {
 #[serde(deny_unknown_fields)]
 pub struct GlobalNeverDecrypt {
     /// The names, as for a workspace; sorted. On saving, replaces the whole list. At most 500.
+    #[schema(max_items = 500)]
     pub never_decrypt: Vec<String>,
 }
 

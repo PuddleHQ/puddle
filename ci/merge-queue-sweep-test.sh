@@ -44,7 +44,7 @@ pr() {
           autoMergeRequest: (if $a == 1 then {enabledAt: $t} else null end), mergeQueueEntry: (if $q == 1 then {state: "QUEUED"} else null end),
           commits: {nodes: [{commit: {statusCheckRollup: {contexts: {nodes: [{__typename: "CheckRun", completedAt: $t}, {__typename: "StatusContext"}]}}}}]}}'
 }
-wrap() { jq -s '{data: {repository: {pullRequests: {nodes: .}}}}'; }
+wrap() { jq -s --argjson more "${MORE:-false}" '{data: {repository: {pullRequests: {pageInfo: {hasNextPage: $more}, nodes: .}}}}'; }
 
 # the calls that change something, one per line: the enqueue mutation as "enqueue <id> <sha>", `gh pr merge` as is
 calls() { grep -E 'mutation\(|^pr merge' "$tmp/log" | sed -E 's/^api graphql -F id=([^ ]+) -F sha=([^ ]+) .*/enqueue \1 \2/'; }
@@ -78,6 +78,8 @@ run "re-arm fails twice after the disable: said loudly, exit 1" 1 "$e1"$'\n'"$a1
 run "unreadable GitHub: exit 1, nothing changed" 1 "" FAKE_READ_FAIL=1
 { pr 8 1 1 false CLEAN 30; pr 9 0 0 false CLEAN 30; } | wrap >"$tmp/prs"
 run "nothing stuck" 0 "" FAKE_X=1
+{ pr 1 1 0 false CLEAN 30; } | MORE=true wrap >"$tmp/prs"
+run "a second page of open pull requests: exit 1, nothing changed" 1 "" FAKE_X=1
 echo '{"data": {}}' >"$tmp/prs"
 run "unexpected answer: exit 1" 1 "" FAKE_X=1
 

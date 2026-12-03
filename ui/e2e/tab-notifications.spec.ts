@@ -4,8 +4,9 @@
 // Notification that opens the request. The page's `Notification` is replaced by a recorder, so
 // what is asserted is exactly what the page asked the browser to show.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
-import { staysEmpty } from "./support";
+import { contentShown, staysEmpty } from "./support";
 
 interface Shown {
   title: string;
@@ -62,7 +63,9 @@ test("a new request shows one notification in the tab the service picked, and a 
     host: "registry.example.org",
   });
   await expect
-    .poll(async () => (await shownOn(page)).length, { timeout: 15_000 })
+    .poll(async () => (await shownOn(page)).length, {
+      timeout: 15_000 * slowdown(),
+    })
     .toBe(1);
   const [notice] = await shownOn(page);
   expect(notice?.title).toMatch(/ is asking for access$/);
@@ -81,14 +84,20 @@ test("a new request shows one notification in the tab the service picked, and a 
 
 test("a tab with its switch off is not told", async ({ page, backend }) => {
   await open(page, backend, false);
+  // Go to the inbox inside this document (the recorder is installed per document, so a load would
+  // drop what the page had shown), and wait there for the new row: it comes from the same event
+  // stream the notifier listens to, so once it is drawn the page has been told.
+  await page.locator('a[href="/inbox"]').first().click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await contentShown(page, "/inbox");
   await backend.control.step({
     do: "request",
     workspace: "web-shop",
     host: "quiet.example.org",
   });
-  // The request is in the inbox, which is the proof that the event went past the page.
-  await page.goto("/inbox");
-  await expect(page.locator("li.req .host").first()).toBeVisible();
+  await expect(
+    page.locator("li.req .host", { hasText: "quiet.example.org" }),
+  ).toBeVisible();
   await staysEmpty(page, async () => (await shownOn(page)).map((n) => n.title));
 });
 

@@ -55,6 +55,7 @@ async fn site(remote: bool, seeded: &[(&str, &str)]) -> Site {
         clock,
     )
     .with_front_resolver(Arc::new(NoNames))
+    .with_all_users(Arc::new(puddle_store::testing::all_users()))
     .with_workspaces(workspaces.clone())
     .with_account_secrets(store.take_account_secrets().unwrap());
     let mut config = ApiConfig::default();

@@ -238,7 +238,12 @@ fn an_editor_update_problem_is_its_own_problem_beside_the_install_one() {
         .unwrap();
     assert_eq!(
         update.title,
-        "The browser editor in The box could not update: the newer build exited before it started, so the previous one runs again"
+        "The browser editor in The box could not update"
+    );
+    assert!(
+        update.detail.starts_with("The workspace said: \"the newer build exited before it started, so the previous one runs again\". "),
+        "{}",
+        update.detail
     );
     assert!(
         update.detail.contains("keeps working on the build it has"),
@@ -282,9 +287,12 @@ fn an_editor_run_as_root_is_its_own_problem_that_ends_with_the_report_and_with_t
         .iter()
         .find(|p| p.key == "editor-session-user:box")
         .unwrap();
-    assert_eq!(
-        root.title,
-        "The browser editor in The box runs as root: the user agent is missing in the guest"
+    assert_eq!(root.title, "The browser editor in The box runs as root");
+    assert!(
+        root.detail
+            .starts_with("The workspace said: \"the user agent is missing in the guest\". "),
+        "{}",
+        root.detail
     );
     assert!(root.detail.contains("belong to root"), "{}", root.detail);
     assert!(
@@ -362,7 +370,14 @@ fn a_refused_editor_install_is_a_problem_that_names_the_reason_and_ends_when_it_
     assert_eq!(raised[0].key, "editor-install:box");
     assert_eq!(
         raised[0].title,
-        "The browser editor could not be installed in The box: the download does not match"
+        "The browser editor could not be installed in The box"
+    );
+    assert!(
+        raised[0]
+            .detail
+            .starts_with("The workspace said: \"the download does not match\". "),
+        "{}",
+        raised[0].detail
     );
     assert!(
         raised[0]
@@ -522,7 +537,14 @@ fn capture_rules_that_cannot_be_installed_are_a_problem_naming_the_reason_until_
     assert_eq!(raised.key, "capture-unavailable:box");
     assert_eq!(
         raised.title,
-        "Tools in The box that ignore proxy settings are offline: no nf_tables"
+        "Tools in The box that ignore proxy settings are offline"
+    );
+    assert!(
+        raised
+            .detail
+            .starts_with("The workspace said: \"no nf_tables\". "),
+        "{}",
+        raised.detail
     );
     desk.report(&box_, tampered());
     assert_eq!(problems.list().len(), 2, "the two are separate problems");

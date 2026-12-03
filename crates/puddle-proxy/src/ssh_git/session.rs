@@ -24,7 +24,7 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 use super::cutoff::{CutOnDrop, Cutoff, Cuttable};
 use super::grammar::{self, Command, GitHost, Refused, Repository};
 use super::{GitSsh, GitSshCommand, GitSshContext, GitSshLimits, GitSshUpstream};
-use crate::proxy::{ClientReader, WorkspaceHandler, admit, apply_reason, refuse};
+use crate::proxy::{AuditGuard, ClientReader, WorkspaceHandler, admit, apply_reason, refuse};
 use crate::terminate::{
     InjectContext, InjectDecision, InjectRefusal, Injector, MAX_UNSWAPPED_STAND_INS, Outcome,
     Prefixed, RequestView, Termination,
@@ -92,15 +92,17 @@ impl Ctx {
 enum Phase {
     /// Before authentication: the handshake limit runs.
     Handshake,
-    /// Authenticated, no channel open: the idle limit runs.
+    /// Authenticated, no command running: the idle limit runs, whether or not a channel is open.
     Idle,
-    /// At least one channel open.
+    /// At least one command or shell running.
     Busy,
 }
 
 /// The open session channels and the phase they put the connection in.
 struct Open {
     channels: Mutex<HashSet<ChannelId>>,
+    /// The channels a command or shell runs on; a channel with none is held open by the guest alone.
+    running: Mutex<HashSet<ChannelId>>,
     phase: watch::Sender<Phase>,
 }
 
@@ -120,8 +122,21 @@ impl Open {
         self.update();
     }
 
+    /// A command or shell starts on channel `id`.
+    fn start(&self, id: ChannelId) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id);
+        self.update();
+    }
+
     fn remove(&self, id: ChannelId) {
         self.channels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        self.running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&id);
@@ -134,7 +149,12 @@ impl Open {
     }
 
     fn update(&self) {
-        let phase = if self.count() == 0 {
+        let running = self
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        let phase = if running == 0 {
             Phase::Idle
         } else {
             Phase::Busy
@@ -155,6 +175,7 @@ pub(crate) async fn serve<S>(
     git: &GitSsh,
     termination: &Termination,
     host: GitHost,
+    audit: &AuditGuard,
 ) -> ConnectionEvent
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -169,6 +190,7 @@ where
         refuse(reader.get_mut(), &refusal).await;
         return event;
     }
+    audit.snapshot(&event);
     let early = reader.buffer().to_vec();
     let mut stream = reader.into_inner();
     // A guest that is gone fails the handshake below, which ends the connection the same way.
@@ -188,6 +210,7 @@ where
         summary: Mutex::new(Summary::default()),
         open: Open {
             channels: Mutex::new(HashSet::new()),
+            running: Mutex::new(HashSet::new()),
             phase,
         },
     });
@@ -203,7 +226,18 @@ where
         tasks: JoinSet::new(),
         limits: git.limits,
     };
+    // A cut reads the session's state as it stands, through the same mapping the end uses.
+    audit.on_cut({
+        let ctx = Arc::clone(&ctx);
+        move |cut| apply_session(cut, &ctx)
+    });
     watch_connection(&ctx, config, stream, conn, &mut watching, git.limits).await;
+    apply_session(&mut event, &ctx);
+    event
+}
+
+/// Puts what the SSH session and its HTTPS legs did on the connection's record.
+fn apply_session(event: &mut ConnectionEvent, ctx: &Ctx) {
     let summary = ctx.summary();
     event.http = summary
         .refused
@@ -211,8 +245,8 @@ where
         .map(|(line, _)| line.clone())
         .or_else(|| summary.first.clone());
     event.injected = summary.injected;
-    event.binding_id = summary.binding_id.clone();
-    apply_legs(&mut event, &ctx.route.legs());
+    event.binding_id.clone_from(&summary.binding_id);
+    apply_legs(event, &ctx.route.legs());
     if let Some(refused) = ctx.route.refused_leg() {
         // The rules refused an HTTPS leg's host before it opened: the record says so, not the
         // SSH name's allow.
@@ -221,8 +255,12 @@ where
         event.rule_id = refused.rule_id;
         event.rule_set = refused.rule_set;
         event.pending_id = refused.pending_id;
-        event.refused_address = refused.refused_address.or(event.refused_address);
-        event.company_network = refused.company_network.or(event.company_network);
+        event.refused_address = refused
+            .refused_address
+            .or_else(|| event.refused_address.take());
+        event.company_network = refused
+            .company_network
+            .or_else(|| event.company_network.take());
     }
     // A refusal Puddle's own server gave is the connection's reason, over a rule's refusal
     // inside an HTTPS leg.
@@ -230,7 +268,6 @@ where
         event.decision = ConnectionDecision::Blocked;
         event.reason = ConnectionReason::Refused(*code);
     }
-    event
 }
 
 /// Puts what the HTTPS legs of the commands saw on the connection's record, as a decrypted
@@ -537,6 +574,7 @@ impl russh::server::Handler for Conn {
             return Ok(());
         };
         session.channel_success(channel)?;
+        self.ctx.open.start(channel);
         let ctx = Arc::clone(&self.ctx);
         let command = std::str::from_utf8(command).map(str::to_owned).ok();
         tracing::debug!(workspace = %self.ctx.workspace, command = command.as_deref().unwrap_or("(not text)"), "ssh exec request");
@@ -558,6 +596,7 @@ impl russh::server::Handler for Conn {
             return Ok(());
         };
         session.channel_success(channel)?;
+        self.ctx.open.start(channel);
         let ctx = Arc::clone(&self.ctx);
         self.spawn(async move {
             run_shell(&ctx, taken.channel).await;

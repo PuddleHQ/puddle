@@ -190,12 +190,23 @@ function Find-DialogProblems($Dialogs) {
     if (-not (@($Dialogs) | Where-Object { ($_.Texts -join ' ') -match 'Puddle' })) { 'no dialog names Puddle' }
 }
 
+# The transient pages that precede whatever a run is about: WixUI's PrepareDlg and Windows Installer's own
+# "Preparing to install..." box. How many of them a sampler catches before the page that matters depends on
+# timing (0 to 2 samples), so no check may take the first sample for the first page.
+function Skip-PreparingDialogs($Dialogs) {
+    @($Dialogs) | Where-Object { ($_.Texts -join ' ') -notmatch 'prepares to guide you|^Preparing to install' }
+}
+
 # What is wrong with the pages of the installer's own wizard (crates/puddle-app/wix/main.wxs): the first page
 # offers Install and Custom setup, the Custom setup path shows its page, WixUI's folder and ready pages never
 # appear (Default setup has three pages), and the last page says Puddle is installed. $Flow is 'default' or 'custom'.
 function Find-WizardProblems($Dialogs, [string]$Flow) {
     $all = @($Dialogs)
-    $first = $all | Select-Object -First 1
+    # Windows Installer first shows WixUI's PrepareDlg ("Please wait while the Setup Wizard prepares to guide
+    # you", Cancel only) while it computes space, and a run started without a wizard-first UI can show Windows
+    # Installer's own "Preparing to install..." box (title 'Windows Installer', Cancel only) before that; the
+    # first page a person acts on is the one after them.
+    $first = @(Skip-PreparingDialogs $all) | Select-Object -First 1
     $names = if ($first) { @($first.Buttons | ForEach-Object { $_.Name }) } else { @() }
     if (-not ($names -match '^&?Install$') -or -not ($names -match '^&?Custom setup$')) {
         "the first page does not offer Install and Custom setup; its buttons: $($names -join ', ')"
@@ -212,6 +223,13 @@ function Find-WizardProblems($Dialogs, [string]$Flow) {
 
 function Test-RefusalShown($Dialogs) {
     [bool](@($Dialogs) | Where-Object { (($_.Texts -join ' ') -replace '\s+', ' ').Contains($RefusalText) })
+}
+
+# The finish page prints the log's path in the short (8.3) form the Temp variable carries, C:\Users\RUNNER~1\...,
+# while Get-ChildItem returns the long one, C:\Users\runneradmin\...: the two name one file, so match on the
+# file's own name, which is unique (MSI + random + .LOG).
+function Find-NamedLogs($Logs, [string]$FinishText) {
+    @($Logs | Where-Object { $FinishText.IndexOf($_.Name, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 
 # The first install as a person makes it: the installer's dialogs, Next to Finish, under a minute.
@@ -244,7 +262,7 @@ function Test-CustomSetupAndLog([string]$Package) {
     $logs = @(Get-ChildItem -LiteralPath $temp -Filter 'MSI*.LOG' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-5) } | Sort-Object LastWriteTime)
     Expect ($logs.Count -ge 1) "the run, started without /l, left no MSI*.LOG in $temp (the package's MsiLogging)"
     $finish = @($ui.Dialogs | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' }) | Select-Object -Last 1
-    $named = @($logs | Where-Object { ($finish.Texts -join ' ').Contains($_.FullName) })
+    $named = @(Find-NamedLogs $logs ($finish.Texts -join ' '))
     Expect ($named.Count -ge 1) "the finish page does not name the setup log; it reads: $($finish.Texts -join ' / '); logs found: $(($logs | ForEach-Object FullName) -join ', ')"
     Expect (@($finish.Buttons | Where-Object { $_.Name -match 'Open the &?log' }).Count -eq 1) "the finish page has no 'Open the log' button; its buttons: $(($finish.Buttons | ForEach-Object Name) -join ', ')"
     Copy-Item -LiteralPath $named[0].FullName -Destination (Join-Path $LogDir 'msi-custom-setup-package.log') -Force
@@ -259,9 +277,11 @@ function Assert-UpgradeRefusalDialog([string]$UpgradeMsi, [string]$FirstVersion)
     $digest = Get-TreeDigest
     $ui = Invoke-MsiexecWithUi @('/i', "`"$UpgradeMsi`"") 'msi-upgrade-refused-ui.log' 180
     Expect ($ui.Code -ne 0) 'the interactive upgrade went ahead with the program running; it must refuse'
-    $dialogs = @($ui.Dialogs)
-    $shown = ($dialogs | ForEach-Object { "'$($_.Title)': $($_.Texts -join ' / ')" }) -join ' || '
-    Expect ($dialogs.Count -ge 1 -and (Test-RefusalShown @($dialogs[0]))) "the first dialog did not show '$RefusalText'; the dialogs: $shown"
+    $sampled = @($ui.Dialogs)
+    $shown = ($sampled | ForEach-Object { "'$($_.Title)': $($_.Texts -join ' / ')" }) -join ' || '
+    # The preparing page may be sampled before the refusal; the refusal is the first page after it.
+    $dialogs = @(Skip-PreparingDialogs $sampled)
+    Expect ($dialogs.Count -ge 1 -and (Test-RefusalShown @($dialogs[0]))) "the first dialog after the preparing pages did not show '$RefusalText'; all $($sampled.Count) samples in order: $shown"
     Expect (-not (@($dialogs[0].Buttons) | Where-Object { $_.Name -match '^&?(Install|Custom setup)$' })) "the first dialog offers Install; the refusal must come before the wizard's first page: $shown"
     Expect ($dialogs.Count -eq 1) "the refusal is not the last page; the dialogs: $shown"
     Expect (((Get-TreeDigest) -join "`n") -eq ($digest -join "`n")) 'the refused interactive upgrade changed the install folder'

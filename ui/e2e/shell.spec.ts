@@ -3,6 +3,7 @@ import { test as isolated } from "./fixture";
 import {
   expect,
   expectNoAxeViolations,
+  openRoute,
   signIn,
   staysEmpty,
   test,
@@ -116,8 +117,8 @@ test.describe("the app shell, served by the real API", () => {
     for (const { path } of sections) {
       test(`axe finds nothing on ${path} in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        // The shared server holds the default scenario: a page without its data shows its empty state.
+        await openRoute(page, path, { content: false });
         await expectNoAxeViolations(page, `${path} (${scheme})`);
       });
     }
@@ -140,7 +141,9 @@ test.describe("the origin and the token", () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(page.headers()["x-frame-options"]).toBe("DENY");
-    expect((await request.get("/api/pending")).status()).toBe(401);
+    await expect
+      .poll(async () => (await request.get("/api/pending")).status())
+      .toBe(401);
   });
 
   test("without a token the shell says it cannot sign in, and stays usable", async ({
@@ -180,6 +183,7 @@ isolated.describe("the theme choice is kept by Puddle, not by the page", () => {
       await page.getByLabel("Theme", { exact: true }).selectOption("light");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
       const lightBg = await bg();
+      // eslint-disable-next-line e2e/awaited-read -- the data-theme attribute is asserted above, so the background has settled
       expect(lightBg).not.toBe(darkBg);
 
       await storedTheme;

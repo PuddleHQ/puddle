@@ -125,6 +125,66 @@ async fn bad_udp_and_tcp_input_gets_an_error_or_nothing_and_the_server_carries_o
     assert_eq!(fake.asks.load(Ordering::SeqCst), 1);
 }
 
+/// A stream that supplies one query and then takes no write at all, like a client whose receive
+/// window is full.
+struct NeverDrains {
+    unread: io::Cursor<Vec<u8>>,
+}
+
+impl tokio::io::AsyncRead for NeverDrains {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        if self.unread.position() >= self.unread.get_ref().len() as u64 {
+            return std::task::Poll::Pending;
+        }
+        std::pin::Pin::new(&mut self.unread).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for NeverDrains {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        _buf: &[u8],
+    ) -> std::task::Poll<io::Result<usize>> {
+        std::task::Poll::Pending
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tcp_client_that_never_reads_its_answer_is_closed() {
+    let query = query_bytes(1, "a.example.com", TYPE_A, None);
+    let mut framed = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    framed.extend_from_slice(&query);
+    let (stub, _, _) = answers_with(stand_in());
+    let stream = NeverDrains {
+        unread: io::Cursor::new(framed),
+    };
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        tcp_connection(stream, stub, Duration::from_secs(3)),
+    )
+    .await
+    .expect("the connection ends once its answer cannot be written within the idle time");
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_idle_tcp_connection_is_closed() {
     let (server, _) = serve(

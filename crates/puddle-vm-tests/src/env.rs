@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! One isolated msb world per test process: settings, private home, scoped SDK backend.
+//! One isolated msb world per test process: settings, private home, an SDK context on it.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use microsandbox::sandbox::SandboxBuilder;
-use microsandbox::{Backend, LocalBackend, Sandbox};
+use microsandbox::sandbox::{SandboxBuilder, SandboxListBuilder, SandboxRecord};
+use microsandbox::{Context, LocalContext, MicrosandboxError};
 use puddle_types::SandboxName;
 
 use crate::error::HarnessError;
@@ -134,11 +134,15 @@ impl Settings {
     }
 
     /// Where [`VmEnv::cleanup`] keeps the logs of the sandboxes it removes:
-    /// `<root>/<prefix>-kept/<sandbox>/logs/`. A sibling of [`Self::home`], so a later passing
-    /// test's [`VmEnv::remove_home`] doesn't delete a failed test's evidence.
+    /// `<root>/<prefix>-kept/<test>/<sandbox>/logs/`, one `<test>` folder per running test
+    /// ([`test_owner`], made safe as a file name). A sibling of [`Self::home`], so a failed
+    /// test's evidence survives, and [`VmEnv::remove_home`] of a passing test deletes only its
+    /// own folder, never another test's.
     #[must_use]
     pub fn kept_logs(&self) -> PathBuf {
-        self.root.join(format!("{}-kept", self.prefix.as_str()))
+        self.root
+            .join(format!("{}-kept", self.prefix.as_str()))
+            .join(kept_name(&test_owner(), std::process::id()))
     }
 
     /// Creates the root owner-only. msb refuses a home with an ancestor other accounts can write
@@ -166,6 +170,30 @@ impl Settings {
     }
 }
 
+/// The longest `<test>` folder name of [`Settings::kept_logs`].
+const KEPT_NAME_MAX: usize = 100;
+
+/// `owner` as one folder name: anything but letters, digits, `-` and `_` (the `::` of a module
+/// path) becomes `_`, cut to [`KEPT_NAME_MAX`]. An unnamed test thread (`main`: the owner of a
+/// test on the main thread, which another process's test shares) gets the process id too, so
+/// two such tests never share a folder.
+fn kept_name(owner: &str, pid: u32) -> String {
+    if owner == "main" {
+        return format!("main-{pid}");
+    }
+    owner
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(KEPT_NAME_MAX)
+        .collect()
+}
+
 /// The name of the running test, for [`Settings::claim_scratch_home`]: libtest runs each test on
 /// a thread named after it (nextest runs one test per process, so this is its name). A test
 /// run on the main thread (`--test-threads=1` in plain `cargo test`) can't be told apart from
@@ -179,11 +207,11 @@ fn config_path(home: &Path) -> PathBuf {
     home.join("config.json")
 }
 
-/// A ready VM test environment: settings, runtime pair and an SDK backend on the private home.
+/// A ready VM test environment: settings, runtime pair and an SDK context on the private home.
 pub struct VmEnv {
     settings: Settings,
     runtime: RuntimePair,
-    backend: Arc<dyn Backend>,
+    context: Arc<dyn Context>,
     sandboxes_dir: PathBuf,
 }
 
@@ -193,7 +221,7 @@ impl VmEnv {
     /// # Errors
     ///
     /// Anything [`Settings::from_lookup`] or [`Settings::prepare`] reports, or
-    /// [`HarnessError::Sdk`] when the backend can't open its database.
+    /// [`HarnessError::Sdk`] when the context can't read its config or open its database.
     pub async fn from_env() -> Result<Self, HarnessError> {
         Self::new(Settings::from_lookup(|var| std::env::var(var).ok())?).await
     }
@@ -206,16 +234,17 @@ impl VmEnv {
     pub async fn new(settings: Settings) -> Result<Self, HarnessError> {
         let runtime = settings.prepare()?;
         let home = settings.home();
-        let local = LocalBackend::builder()
+        let local = LocalContext::builder()
             .home(&home)
             .config_path(config_path(&home))
-            .build()
-            .await?;
+            .build()?;
+        // `build` opens the database lazily; opened here so a broken one fails the set-up.
+        Box::pin(local.db()).await?;
         Ok(Self {
             settings,
             runtime,
             sandboxes_dir: local.sandboxes_dir(),
-            backend: Arc::new(local),
+            context: local.clone_shared(),
         })
     }
 
@@ -248,7 +277,10 @@ impl VmEnv {
     /// [`HarnessError::InvalidName`] for a bad `tag`.
     pub fn sandbox(&self, tag: &str, image: &str) -> Result<SandboxBuilder, HarnessError> {
         let name = self.sandbox_name(tag)?;
-        Ok(Sandbox::builder(name.as_str())
+        Ok(self
+            .context
+            .sandboxes()
+            .builder(name.as_str())
             .image(image)
             .cpus(1)
             .memory(SANDBOX_MEMORY_MIB)
@@ -269,28 +301,50 @@ impl VmEnv {
     /// [`HarnessError::Sdk`] when msb has no such sandbox, [`HarnessError::NoVmProcess`] when its
     /// record holds no process id (the sandbox is not running).
     pub async fn process_id_of(&self, name: &str) -> Result<u32, HarnessError> {
-        let handle = self.scope(Box::pin(Sandbox::get(name))).await?;
-        pid_of_record(handle.local().and_then(|local| local.pid), name)
+        let handle = self.record(name).await?;
+        pid_of_record(handle.local_state().and_then(|local| local.pid), name)
     }
 
-    /// Runs `future` with this environment's backend as the SDK default (task-local, so other
-    /// tests in the process are unaffected).
-    pub async fn scope<F: Future>(&self, future: F) -> F::Output {
-        microsandbox::with_backend(Arc::clone(&self.backend), future).await
+    /// This environment's SDK context. Every SDK call of a test goes through it (its
+    /// collections, or a builder or handle that came from them), never through the SDK's
+    /// unqualified calls, which use the process-wide default context on the user's home.
+    #[must_use]
+    pub fn context(&self) -> &dyn Context {
+        self.context.as_ref()
+    }
+
+    /// msb's record of the sandbox `name`: its catalog row (status, stored config, VM process)
+    /// as read now, without preparing or connecting to the VM.
+    ///
+    /// # Errors
+    ///
+    /// The SDK's error, [`MicrosandboxError::SandboxNotFound`] for no such sandbox.
+    pub async fn record(&self, name: &str) -> Result<SandboxRecord, MicrosandboxError> {
+        // Boxed: the SDK's futures are large (clippy::large_futures).
+        Box::pin(
+            self.context
+                .sandbox_ops()
+                .get(Arc::clone(&self.context), name),
+        )
+        .await
     }
 
     /// Stops and removes every sandbox of this run, including ones a failed test left behind.
     /// Returns the names it removed. Each sandbox's msb logs are copied to
     /// [`Settings::kept_logs`] first, so a boot that failed keeps its evidence for the CI
-    /// artefact; [`VmEnv::remove_home`] deletes them after a passing test.
+    /// artefact; [`VmEnv::remove_home`] of a failed test never runs, so they stay.
     ///
     /// # Errors
     ///
     /// The first [`HarnessError::Sdk`] error; it still tries every sandbox.
     pub async fn cleanup(&self) -> Result<Vec<String>, HarnessError> {
         // Boxed: the SDK's futures are large (clippy::large_futures).
-        self.scope(Box::pin(async {
-            let page = Sandbox::list().await?;
+        Box::pin(async {
+            let page = self
+                .context
+                .sandbox_ops()
+                .list(Arc::clone(&self.context), SandboxListBuilder::default())
+                .await?;
             let mut removed = Vec::new();
             let mut first_error = None;
             for handle in page.sandboxes {
@@ -308,7 +362,7 @@ impl VmEnv {
                     &self.sandboxes_dir.join(&name).join(MSB_LOGS_DIR),
                     &self.settings.kept_logs().join(&name).join(MSB_LOGS_DIR),
                 );
-                match Sandbox::remove(&name).await {
+                match self.context.sandboxes().remove(&name).await {
                     Ok(()) => removed.push(name),
                     Err(e) => {
                         first_error.get_or_insert_with(|| HarnessError::from(e));
@@ -316,16 +370,19 @@ impl VmEnv {
                 }
             }
             first_error.map_or(Ok(removed), Err)
-        }))
+        })
         .await
     }
 
-    /// Deletes the private home (image cache, database, logs). Call it only after a passing
-    /// test, so a failure keeps msb's logs for the CI artefact.
+    /// Deletes the private home (image cache, database, logs) and this test's kept-logs folder
+    /// ([`Settings::kept_logs`]). Call it only after a passing test, so a failure keeps msb's
+    /// logs for the CI artefact. Another test's kept-logs folder stays: it may hold a failed
+    /// test's evidence.
     ///
-    /// Takes the environment by value: the backend's database must be closed first, because
+    /// Takes the environment by value: the context's database must be closed first, because
     /// Windows refuses to delete an open file ("being used by another process"). Files
-    /// msb or SQLite release a moment later are retried for up to 5 s.
+    /// msb or SQLite release a moment later are retried for up to 5 s. A [`SandboxBuilder`] from
+    /// [`VmEnv::sandbox`] holds the backend too: drop it first.
     ///
     /// # Errors
     ///

@@ -63,7 +63,7 @@ async fn settled(host: &Host<FakeRuntime>, rig: &Rig, what: &str) {
     puddle_test_kit::eventually_async(what, Duration::from_secs(10), || async {
         let busy: Vec<String> = host
             .workspaces()
-            .list()
+            .list(puddle_store::UserId::OWNER)
             .await
             .unwrap()
             .iter()
@@ -343,6 +343,10 @@ async fn a_dropped_create_whose_list_cannot_be_saved_is_still_gone() {
         .await
     };
     assert!(!ended, "the create waited in its git setup");
-    let listed = host.workspaces().list().await.unwrap();
+    let listed = host
+        .workspaces()
+        .list(puddle_store::UserId::OWNER)
+        .await
+        .unwrap();
     assert!(listed.is_empty(), "{listed:?}");
 }

@@ -107,8 +107,7 @@ pub struct RuleSetOverride {
 /// One entry of a rule set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RuleSetEntry {
-    /// `example.com`, or `.example.com` for every name under it (a built-in entry is written
-    /// `*.example.com`).
+    /// `example.com`, or `*.example.com` for every name under it.
     pub pattern: String,
     /// Exact or suffix.
     pub pattern_kind: PatternKind,
@@ -225,7 +224,7 @@ impl RuleSetEntry {
             } else {
                 PatternKind::Exact
             },
-            pattern,
+            pattern: super::rules::wire_pattern(&pattern),
             effect: effect.into(),
             note,
             enabled,
@@ -274,9 +273,11 @@ pub struct RuleSetList {
 #[serde(deny_unknown_fields)]
 pub struct NewRuleSetRequest {
     /// 1 to 64 characters, not used by another set.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
     /// At most 500 characters.
     #[serde(default)]
+    #[schema(max_length = 500)]
     pub description: String,
     /// The colour; left out for the default of the set's number.
     #[serde(default)]
@@ -291,9 +292,11 @@ pub struct NewRuleSetRequest {
 #[serde(deny_unknown_fields)]
 pub struct RuleSetUpdateRequest {
     /// 1 to 64 characters, not used by another set.
+    #[schema(min_length = 1, max_length = 64)]
     pub name: String,
     /// At most 500 characters.
     #[serde(default)]
+    #[schema(max_length = 500)]
     pub description: String,
     /// The new colour; left out keeps the one the set has.
     #[serde(default)]
@@ -336,3 +339,6 @@ pub struct RuleSetSwitched {
     /// Open requests the set now decides, closed the same way.
     pub closed: Vec<i64>,
 }
+
+#[cfg(test)]
+mod tests;

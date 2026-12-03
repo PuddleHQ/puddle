@@ -7,6 +7,7 @@ import type { components } from "#lib/api/schema.d.ts";
 import type { EnvVariable } from "#lib/environment/model.ts";
 import type { Rule } from "#lib/rules/model.ts";
 import type { PortEntry } from "#lib/workspaces/ports.ts";
+import { copy } from "./copy.ts";
 
 type Init = {
   params?: { path: Record<string, string | number> };
@@ -77,7 +78,7 @@ export class FakeEnvApi {
 
   private reply(status: number, data?: unknown, message = "refused") {
     const response = { status, ok: status < 400 } as Response;
-    if (status < 400) return { data, response };
+    if (status < 400) return { data: copy(data), response };
     return { error: { error: "invalid", message }, response };
   }
 
@@ -151,7 +152,7 @@ export class FakeEnvApi {
           ports: [],
         };
         // A copy, as the wire gives one: the page compares by identity.
-        return this.reply(200, structuredClone(state));
+        return this.reply(200, copy(state));
       }
       case "/api/rules":
         return this.reply(200, { rules: this.rules });

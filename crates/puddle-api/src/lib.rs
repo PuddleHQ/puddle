@@ -7,8 +7,9 @@
 //! Every request, the spec included, passes three checks before any handler runs, in this
 //! order, and each refusal is a JSON [`ApiErrorBody`](puddle_services::ApiErrorBody):
 //!
-//! 1. **`Host`** must be `127.0.0.1:<port>` or `localhost:<port>` for the bound port (421
-//!    otherwise). This defeats DNS rebinding: a page on `evil.example` that rebinds its name to
+//! 1. **`Host`** must be one of the API's own names (421 otherwise): `127.0.0.1:<port>` or
+//!    `localhost:<port>` for the bound port, and with remote serving also the configured public
+//!    hosts. This defeats DNS rebinding: a page on `evil.example` that rebinds its name to
 //!    `127.0.0.1` still sends `Host: evil.example`.
 //! 2. **`Origin`**, when present, must be the API's own origin or one listed in
 //!    [`ApiConfig::extra_origins`] (403 otherwise; `null` is refused). There is no CORS: a
@@ -52,6 +53,8 @@ mod authz;
 mod events;
 mod extract;
 mod front;
+#[cfg(test)]
+mod log_capture;
 mod openapi;
 mod presence;
 mod remote;

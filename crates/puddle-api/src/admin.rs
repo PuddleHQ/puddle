@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use puddle_store::{AdminAction, Role, Store, UserFacts, UserId};
+use puddle_store::{AdminAction, Role, Store, StoreError, UserFacts, UserId};
 use puddle_types::{WorkspaceId, WorkspaceStatus};
 use tokio::sync::{Notify, watch};
 
@@ -42,6 +42,7 @@ pub(crate) struct AdminService {
     store: Arc<Store>,
     sign_in: Arc<SignIn>,
     workspaces: Arc<dyn WorkspaceService>,
+    all_users: Option<Arc<puddle_store::AllUsers>>,
     reap: Notify,
     reap_every: Duration,
 }
@@ -86,19 +87,25 @@ impl AdminService {
         store: Arc<Store>,
         sign_in: Arc<SignIn>,
         workspaces: Arc<dyn WorkspaceService>,
+        all_users: Option<Arc<puddle_store::AllUsers>>,
         reap_every: Duration,
     ) -> Self {
         Self {
             store,
             sign_in,
             workspaces,
+            all_users,
             reap: Notify::new(),
             reap_every,
         }
     }
 
     async fn all_workspaces(&self) -> Result<Vec<WorkspaceRecord>, ApiError> {
-        Ok(self.workspaces.list().await?)
+        Ok(crate::routes::every_user_workspaces(
+            self.workspaces.as_ref(),
+            self.all_users.as_deref(),
+        )
+        .await?)
     }
 
     fn view(facts: &UserFacts, has_password: bool, mine: &[&WorkspaceRecord]) -> AdminUser {
@@ -113,7 +120,7 @@ impl AdminService {
         AdminUser {
             id: facts.user.id.get(),
             name: facts.user.name.clone(),
-            role: facts.user.role.as_str().to_owned(),
+            role: facts.user.role.into(),
             state,
             created_at: facts.user.created_at,
             last_sign_in: facts.last_sign_in,
@@ -176,7 +183,7 @@ impl AdminService {
             user: AdminUser {
                 id: user.id.get(),
                 name: user.name.clone(),
-                role: user.role.as_str().to_owned(),
+                role: user.role.into(),
                 state: AdminUserState::Invited,
                 created_at: user.created_at,
                 last_sign_in: None,
@@ -233,9 +240,12 @@ impl AdminService {
             return Err(conflict("you can't delete your own account"));
         }
         let store = self.store.clone();
-        let user = blocking(move || Ok(store.user(target)?))
-            .await
-            .map_err(|_| ApiError::not_found(format!("no user {}", target.get())))?;
+        let user = blocking(move || {
+            store
+                .user(target)
+                .map_err(|err| user_lookup_error(err, target))
+        })
+        .await?;
         if confirm != user.name {
             return Err(ApiError::invalid(
                 "type the user's name exactly to confirm the deletion",
@@ -340,6 +350,14 @@ impl AdminService {
                 _ = shutdown.changed() => return,
             }
         }
+    }
+}
+
+/// A missing user is a 404; any other store failure keeps its own answer instead of posing as one.
+fn user_lookup_error(err: StoreError, target: UserId) -> ApiError {
+    match err {
+        StoreError::UnknownUser(_) => ApiError::not_found(format!("no user {}", target.get())),
+        other => ApiError::from(other),
     }
 }
 

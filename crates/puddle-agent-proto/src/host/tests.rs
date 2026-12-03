@@ -120,7 +120,15 @@ fn start() -> Harness {
 }
 
 impl Harness {
+    /// A control stream that has said its hello, as a real agent does first.
     async fn control_stream(&mut self) -> StreamHandle {
+        let mut s = self.bare_control_stream().await;
+        send(&mut s, &AgentMessage::hello()).await;
+        s
+    }
+
+    /// A control stream with its preamble sent and nothing after it.
+    async fn bare_control_stream(&mut self) -> StreamHandle {
         let mut s = self.control.open_stream().await.unwrap();
         s.write_all(PREAMBLE).await.unwrap();
         s
@@ -547,7 +555,7 @@ async fn a_guest_agent_on_another_protocol_is_reported_once_and_nothing_else_it_
     Logs::capture();
     let heard = Arc::new(Heard::default());
     let mut h = start_handler(Arc::new(Hearing(Arc::clone(&heard))), HostConfig::default());
-    let mut c = h.control_stream().await;
+    let mut c = h.bare_control_stream().await;
     let other = AgentMessage::Hello {
         agent_version: "0.9.0\u{7}".to_owned(),
         protocol: PROTOCOL_VERSION + 1,
@@ -615,3 +623,133 @@ use lookups::Logs;
 mod link;
 mod lookups;
 mod streams;
+
+#[tokio::test]
+async fn nothing_a_control_stream_sends_before_its_hello_counts() {
+    let mut h = start();
+    let mut c = h.bare_control_stream().await;
+    send(&mut c, &AgentMessage::oom_kill(Some(1), None)).await;
+    send(&mut c, &AgentMessage::hello()).await;
+    send(&mut c, &AgentMessage::oom_kill(Some(2), None)).await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 2, "unknown"));
+    h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_control_preamble_at_another_version_is_reported_as_a_mismatch() {
+    let heard = Arc::new(Heard::default());
+    let mut h = start_handler(Arc::new(Hearing(Arc::clone(&heard))), HostConfig::default());
+    let mut s = h.control.open_stream().await.unwrap();
+    s.write_all(b"\0puddle-control/2\n").await.unwrap();
+    let reports = eventually("the mismatch is reported", WAIT, || {
+        let reports = heard.told.reports.lock().unwrap();
+        (!reports.is_empty()).then(|| reports.clone())
+    })
+    .await;
+    assert_eq!(
+        reports,
+        [AgentReport::ProtocolMismatch {
+            agent_version: "unknown".to_owned(),
+            protocol: 2,
+        }]
+    );
+    // The refused stream took no control slot: a right one still works.
+    let mut c = h.control_stream().await;
+    send(&mut c, &AgentMessage::oom_kill(Some(3), None)).await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 3, "unknown"));
+    h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn guest_text_in_an_error_or_a_process_name_is_cut_and_cleaned() {
+    Logs::capture();
+    let mut h = start();
+    let mut c = h.control_stream().await;
+    let long = "x".repeat(2000);
+    c.write_all(
+        format!("{{\"type\":\"hello\",\"agent_version\":\"1\",\"protocol\":\"{long}\"}}\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    send(
+        &mut c,
+        &AgentMessage::oom_kill(Some(4), Some("a\u{202e}b\u{200b}c".into())),
+    )
+    .await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 4, "a?b?c"));
+    h.close().await.unwrap();
+    let text = Logs::text();
+    assert!(text.contains("invalid control message"), "{text}");
+    assert!(!text.contains('\u{202e}'), "{text}");
+    assert!(!text.contains(&"x".repeat(MAX_ERROR_CHARS + 1)), "{text}");
+}
+
+#[test]
+fn a_log_interval_logs_the_first_hit_and_the_first_after_the_interval_with_what_it_skipped() {
+    let t0 = Instant::now();
+    let every = Duration::from_secs(10);
+    let mut log = LogInterval::default();
+    assert_eq!(log.hit(t0, every), Some(0));
+    assert_eq!(log.hit(t0 + Duration::from_secs(1), every), None);
+    assert_eq!(log.hit(t0 + Duration::from_secs(9), every), None);
+    // The interval is over exactly when `interval` has passed since the last logged hit.
+    assert_eq!(log.hit(t0 + every, every), Some(2));
+    assert_eq!(log.hit(t0 + every + Duration::from_secs(1), every), None);
+    assert_eq!(log.hit(t0 + every * 2, every), Some(1));
+}
+
+/// A writer that records what reaches it.
+#[derive(Default)]
+struct Recorder {
+    written: Vec<u8>,
+    flushes: u32,
+    shutdowns: u32,
+}
+
+impl AsyncWrite for Recorder {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.written.extend_from_slice(buf);
+        Poll::Ready(Ok(buf.len()))
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.flushes += 1;
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.shutdowns += 1;
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn a_prefixed_stream_passes_writes_flushes_and_shutdowns_to_its_stream() {
+    let mut s = Prefixed {
+        first: Some(b'x'),
+        inner: Recorder::default(),
+    };
+    assert_eq!(s.write(b"abc").await.unwrap(), 3);
+    s.write_all(b"de").await.unwrap();
+    s.flush().await.unwrap();
+    s.shutdown().await.unwrap();
+    assert_eq!(s.inner.written, b"abcde");
+    assert_eq!(s.inner.flushes, 1);
+    assert_eq!(s.inner.shutdowns, 1);
+}
+
+#[tokio::test]
+async fn a_prefixed_stream_gives_its_byte_back_only_to_a_read_with_room() {
+    let mut s = Prefixed {
+        first: Some(b'x'),
+        inner: &b"yz"[..],
+    };
+    // A read into nothing takes nothing: the put-back byte is still there.
+    assert_eq!(s.read(&mut []).await.unwrap(), 0);
+    let mut all = Vec::new();
+    s.read_to_end(&mut all).await.unwrap();
+    assert_eq!(all, b"xyz");
+}

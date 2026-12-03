@@ -170,6 +170,49 @@ describe("on the Rules screen", () => {
     );
   });
 
+  it("keeps the confirm open and waiting while the rule for every workspace is out, then closes it", async () => {
+    await mount();
+    await fireEvent.click(addButton());
+    await fill("api.example.com", "/repos/**");
+    await fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    let release!: () => void;
+    api.hold = new Promise((resolve) => (release = resolve));
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Refuse in every workspace?",
+    });
+    const action = within(confirm).getByRole("button", {
+      name: "Refuse in every workspace",
+    });
+    await fireEvent.click(action);
+    await waitFor(() => expect(action).toBeDisabled());
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    // Cancel while the call is out does not bring the form back under it.
+    await fireEvent.click(
+      within(confirm).getByRole("button", { name: "Cancel" }),
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      api.calls.filter((c) => c === "POST /api/request-rules"),
+    ).toHaveLength(1);
+  });
+
+  it("disables a rule's switch while its call is out", async () => {
+    api.rules = [requestRule(1), requestRule(2)];
+    await mount();
+    const [first, second] = screen.getAllByRole("switch");
+    let release!: () => void;
+    api.hold = new Promise((resolve) => (release = resolve));
+    await fireEvent.click(first!);
+    await waitFor(() => expect(first).toBeDisabled());
+    expect(second).toBeEnabled();
+    release();
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(api.calls.filter((c) => c.startsWith("PUT"))).toHaveLength(1);
+  });
+
   it("brings the form back with the refusal when the API refuses a confirmed rule", async () => {
     await mount();
     await fireEvent.click(addButton());

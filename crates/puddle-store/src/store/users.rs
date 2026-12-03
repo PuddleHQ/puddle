@@ -135,7 +135,7 @@ impl Store {
     /// install adds users through [`Store::admin_add_user`], so the two cannot drift.
     ///
     /// # Errors
-    /// [`StoreError::UserName`] when another user has the name (ignoring ASCII case), or a
+    /// [`StoreError::NameRefused`] when another user has the name (ignoring ASCII case), or a
     /// database error.
     #[cfg(any(test, feature = "testing"))]
     pub fn add_user(&self, name: &crate::users::UserName) -> Result<User, StoreError> {
@@ -147,7 +147,9 @@ impl Store {
             |r| r.get(0),
         )?;
         if taken {
-            return Err(StoreError::UserName("that user name is taken".to_owned()));
+            return Err(StoreError::NameRefused(
+                "that user name is taken".to_owned(),
+            ));
         }
         conn.execute(
             "INSERT INTO users (role, name, created_at) VALUES ('user', ?1, ?2)",
@@ -225,6 +227,27 @@ impl Store {
                     Ok(())
                 }
             }
+        })
+    }
+
+    /// Takes back the record [`Store::set_workspace_owner`] wrote for `workspace`, when it is
+    /// still `user`'s: for a restore of a workspace disk that failed before the workspace was
+    /// listed, so the disk is nobody's again and any user can restore it. Returns whether a
+    /// record was removed.
+    ///
+    /// # Errors
+    /// A database error.
+    pub fn release_workspace_owner(
+        &self,
+        workspace: &WorkspaceId,
+        user: UserId,
+    ) -> Result<bool, StoreError> {
+        self.change(|conn, _now, _fx| {
+            let removed = conn.execute(
+                "DELETE FROM workspace_owners WHERE workspace_id = ?1 AND user_id = ?2",
+                params![workspace.as_str(), user.get()],
+            )?;
+            Ok(removed > 0)
         })
     }
 }

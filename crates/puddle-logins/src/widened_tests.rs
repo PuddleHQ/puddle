@@ -186,7 +186,7 @@ async fn forgetting_deletes_every_resources_entry() {
     assert_eq!(rig.logins.kept().len(), 0);
     for resource in ["arm", "graph"] {
         let id = slot_id(
-            "alpha",
+            &WorkspaceId::new("alpha").unwrap(),
             "wide",
             Slot {
                 role: Role::Access,
@@ -226,7 +226,14 @@ fn every_built_in_slot_resource_fits_an_entry_name() {
                     profile.id
                 );
             }
-            assert!(slot_id("a-very-long-workspace-name-indeed", profile.id, slot).is_some());
+            assert!(
+                slot_id(
+                    &WorkspaceId::new("a-very-long-workspace-name-indeed").unwrap(),
+                    profile.id,
+                    slot
+                )
+                .is_some()
+            );
         }
     }
 }
@@ -330,16 +337,20 @@ fn the_shipped_profiles_keep_their_slots_names_scopes_and_entry_names() {
         "claude-refresh"
     );
     assert_eq!(
-        slot_id("alpha", "github", Role::Access),
-        slot_id("alpha", "github", Slot::of(Role::Access))
+        slot_id(&WorkspaceId::new("alpha").unwrap(), "github", Role::Access),
+        slot_id(
+            &WorkspaceId::new("alpha").unwrap(),
+            "github",
+            Slot::of(Role::Access)
+        )
     );
     assert_eq!(
         GITHUB.slot_name_of(Slot::of(Role::Copilot)),
         "github-copilot"
     );
-    let id = slot_id("alpha", "github", Role::Copilot).unwrap();
+    let id = slot_id(&WorkspaceId::new("alpha").unwrap(), "github", Role::Copilot).unwrap();
     assert!(id.as_str().ends_with("-github-copilot"), "{}", id.as_str());
-    let id = slot_id("alpha", "github", Role::Refresh).unwrap();
+    let id = slot_id(&WorkspaceId::new("alpha").unwrap(), "github", Role::Refresh).unwrap();
     assert!(id.as_str().ends_with("-github-refresh"), "{}", id.as_str());
     // Each field's path is the flat name it always had.
     let paths: Vec<&str> = CLAUDE.fields().map(|(_, f)| f.path).collect();

@@ -99,6 +99,23 @@ async function api(method, path, body) {
   return { status: response.status, body: text, json };
 }
 
+// Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.
+async function saveGlobalSettings(patch) {
+  const view = (await api("GET", "/api/settings")).json;
+  // One level deeper than a section: `local_toggles` must go back with all its keys, not just the one changed.
+  const merge = (base, over) =>
+    Object.fromEntries(Object.entries({ ...base, ...over }).map(([k, v]) => [k, v && typeof v === "object" && !Array.isArray(v) && base?.[k] && over?.[k] ? merge(base[k], over[k]) : v]));
+  const section = (key) => merge(view[key], patch[key]);
+  return api("PUT", "/api/settings", {
+    workspace_defaults: section("workspace_defaults"),
+    vscode_server: section("vscode_server"),
+    ui: section("ui"),
+    tools: section("tools"),
+    limits: section("limits"),
+    revision: view.revision,
+  });
+}
+
 // ---- the guest, through the runtime's own msb -----------------------------------------------------
 
 const runtimeDir = join(dirname(exe), "runtime");
@@ -381,7 +398,7 @@ try {
   // The consent setting, then the choice of Microsoft's server (the API checks the consent first); updates off for the run.
   const consent = await api("PUT", "/api/consents/vscode_server", { decision: "granted", terms_version: MICROSOFT_TERMS });
   check("the consent to Microsoft's server terms is recorded", consent.status === 200, `${consent.status} ${consent.body.slice(0, 200)}`);
-  const chosen = await api("PUT", "/api/settings", { vscode_server: { server: "microsoft", telemetry: false, auto_update: false } });
+  const chosen = await saveGlobalSettings({ vscode_server: { server: "microsoft", telemetry: false, auto_update: false } });
   check("Microsoft's VS Code server is chosen, automatic updates off", chosen.status === 200, `${chosen.status} ${chosen.body.slice(0, 200)}`);
 
   // A workspace with no repository; the two checkouts are made in the guest below (as the browser-editor VM test does).

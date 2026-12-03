@@ -25,13 +25,14 @@ use hyper::body::Incoming;
 use puddle_types::{ForeignCredentialKind, HttpRequestLine};
 use zeroize::Zeroizing;
 
+use super::context::Context;
 use super::exchange::{
     AnswerBody, AnswerError, Exchange, MAX_EXCHANGE_BODY, read_answer, swap_request_body,
 };
 use super::inject::{InjectContext, Injection, RequestView, Unauthorized};
 use super::request::{self, UpstreamVersion};
 use super::request_rules::{self, Refused};
-use super::session::{Context, Outcome, stale_kind};
+use super::session::{Outcome, stale_kind};
 use super::stand_in::{
     AnswerReport, NotScrubbed, ScrubNotes, Swapped, answer_encoding_refusal, answer_failed_refusal,
     limit_accept_encoding, scan_answer, scrub_answer, withhold_ranges,
@@ -364,3 +365,6 @@ pub(crate) async fn answer(
         })?;
     Ok(scan_answer(stand_ins, scrubbed, head_only, unknown))
 }
+
+#[cfg(test)]
+mod tests;

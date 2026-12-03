@@ -305,21 +305,35 @@ fn check_now(probe: &Probe, reconnect: bool, problems: &Problems) -> Option<Stor
 pub(crate) struct StoreRetry {
     probe: Probe,
     problems: Arc<Problems>,
+    /// Read again once the store answers: they were read once, at start, and a store that was
+    /// locked then left them empty.
+    proxy_passwords: Option<Arc<crate::ProxyPasswords>>,
 }
 
 impl Chosen {
     /// The check the first-run banner's Retry runs against the store this start chose.
-    pub(crate) fn retry_check(&self, problems: Arc<Problems>) -> StoreRetry {
+    pub(crate) fn retry_check(
+        &self,
+        problems: Arc<Problems>,
+        proxy_passwords: Arc<crate::ProxyPasswords>,
+    ) -> StoreRetry {
         StoreRetry {
             probe: self.probe.clone(),
             problems,
+            proxy_passwords: Some(proxy_passwords),
         }
     }
 }
 
 impl CredentialStoreService for StoreRetry {
     fn retry(&self) -> Option<bool> {
-        check_now(&self.probe, true, &self.problems).map(|health| health == StoreHealth::Working)
+        let health = check_now(&self.probe, true, &self.problems)?;
+        if health == StoreHealth::Working
+            && let Some(passwords) = &self.proxy_passwords
+        {
+            crate::host::read_proxy_passwords(passwords, &self.problems);
+        }
+        Some(health == StoreHealth::Working)
     }
 }
 
@@ -340,7 +354,7 @@ pub(crate) enum SweepEnd {
 /// Waits up to `within` for the sweep started by [`sweep_in_background`], and logs a panic or a
 /// sweep that is still running.
 pub(crate) async fn finish_sweep(
-    sweep: tokio::task::JoinHandle<()>,
+    sweep: impl Future<Output = Result<(), tokio::task::JoinError>> + Unpin,
     within: std::time::Duration,
 ) -> SweepEnd {
     let end = match tokio::time::timeout(within, sweep).await {

@@ -24,7 +24,6 @@
 
 use std::time::Duration;
 
-use microsandbox::Sandbox as SdkSandbox;
 use puddle_compute::{DiskSize, ExecRequest, Runtime, Sandbox, SandboxSpec};
 use puddle_compute_msb::{MsbConfig, MsbRuntime};
 use puddle_types::{ImageRef, MemoryMib, SandboxName, WorkspaceId};
@@ -100,11 +99,14 @@ async fn vm_perf_guest_fsync_reaches_flushfilebuffers_on_the_volume_image() {
 
     let pid = {
         let harness = VmEnv::new(settings.clone()).await.unwrap();
-        let handle = harness
-            .scope(Box::pin(SdkSandbox::get(name.as_str())))
-            .await
-            .unwrap();
-        u32::try_from(handle.local().and_then(|l| l.pid).expect("the VM pid")).unwrap()
+        let handle = harness.record(name.as_str()).await.unwrap();
+        u32::try_from(
+            handle
+                .local_state()
+                .and_then(|l| l.pid)
+                .expect("the VM pid"),
+        )
+        .unwrap()
     };
     let xml = trace.stop().expect("stop and read the trace");
     eprintln!("trace: {} bytes of XML, VMM pid {pid}", xml.len());

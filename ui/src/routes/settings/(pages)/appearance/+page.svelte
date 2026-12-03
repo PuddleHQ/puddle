@@ -48,11 +48,11 @@
     const ui = store.view?.ui;
     if (!ui) return;
     const stored = ui.theme ?? "system";
-    if (isThemeChoice(stored)) theme.preview(stored);
+    if (isThemeChoice(stored)) theme.remember(stored);
     const density_ = ui.density ?? "comfortable";
-    if (isDensityChoice(density_)) density.preview(density_);
+    if (isDensityChoice(density_)) density.remember(density_);
     const stored_palette = ui.palette ?? "pond";
-    palette.preview(
+    palette.remember(
       isPaletteChoice(stored_palette) ? stored_palette : "pond",
       storedColours(ui),
     );

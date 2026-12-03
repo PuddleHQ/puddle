@@ -151,3 +151,80 @@ async fn a_task_that_finished_before_the_run_did_is_a_major_note() {
     assert!(ended_early(&live, "sampler").is_none());
     live.abort();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_past_its_limit_is_killed_and_reported() {
+    let out = limited_output(
+        Command::new("sh").args(["-c", "sleep 30"]),
+        Duration::from_millis(200),
+    )
+    .await
+    .unwrap();
+    assert!(out.is_none());
+    let out = limited_output(
+        Command::new("sh").args(["-c", "echo hi"]),
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hi\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_guest_round_that_sleeps_ends_as_a_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    let scripts = dir.path().join("scripts");
+    std::fs::create_dir_all(&runtime).unwrap();
+    std::fs::create_dir_all(&scripts).unwrap();
+    let msb = runtime.join("msb");
+    puddle_test_kit::write_executable(&msb, "#!/bin/sh\nsleep 30\n");
+    std::fs::write(scripts.join("round.sh"), "true\n").unwrap();
+    let opts = Options {
+        puddle: dir.path().join("no-program"),
+        runtime: Some(runtime),
+        agent: None,
+        out: dir.path().to_owned(),
+        profile: super::super::plan::SMOKE,
+        scripts: Some(scripts),
+        ui: None,
+        port: 0,
+        min_ram_gib: 0,
+        min_disk_gib: 0,
+    };
+    let space = Space {
+        name: "qa-soak-build",
+        id: "x".to_owned(),
+    };
+    let (code, text) = guest(
+        &opts,
+        dir.path(),
+        &space,
+        "round.sh",
+        &[],
+        Duration::from_millis(300),
+    )
+    .await;
+    assert_eq!(code, GUEST_TIMEOUT_CODE);
+    assert!(text.contains("timed out"), "{text}");
+}
+
+#[tokio::test]
+async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
+    let mut child = Command::new("true").spawn().unwrap();
+    child.wait().await.unwrap();
+    assert_eq!(child.id(), None);
+    let serve = Serve {
+        child,
+        api: Target {
+            addr: "127.0.0.1:0".to_owned(),
+            token: None,
+        },
+    };
+    // `kill -TERM 0` here would end this test process with its whole group.
+    serve.term();
+    assert_eq!(serve.descendants(), Vec::<u32>::new());
+}

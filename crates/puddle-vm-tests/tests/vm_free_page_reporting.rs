@@ -53,19 +53,6 @@ async fn guest(sandbox: &Sandbox, what: &'static str, script: &str) -> Result<()
     Ok(())
 }
 
-async fn host_pid(sandbox: &Sandbox) -> Result<u32, HarnessError> {
-    let handle = Sandbox::get(sandbox.name()).await?;
-    handle
-        .local()
-        .and_then(|local| local.pid)
-        .and_then(|pid| u32::try_from(pid).ok())
-        .ok_or_else(|| HarnessError::Io {
-            action: "find the host process of",
-            path: sandbox.name().into(),
-            source: std::io::Error::other("the running sandbox has no process id"),
-        })
-}
-
 /// Host resident memory, in bytes, at three points.
 struct Readings {
     pid: u32,
@@ -79,10 +66,10 @@ async fn fill_and_free(env: &VmEnv) -> Result<Readings, HarnessError> {
         .sandbox("freepage", DEBIAN_DEVCONTAINER)?
         .memory(GUEST_MEMORY_MIB);
     // Boxed: the SDK's futures are large (clippy::large_futures).
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox =
             create_from_registry(DEBIAN_DEVCONTAINER, CREATE_BUDGET, builder.create()).await?;
-        let pid = host_pid(&sandbox).await?;
+        let pid = env.process_id_of(sandbox.name()).await?;
         let block = BLOCK_MIB * MIB;
         let half = block / 2;
         let before = resident_bytes(pid)?;
@@ -128,14 +115,19 @@ async fn fill_and_free(env: &VmEnv) -> Result<Readings, HarnessError> {
         .await;
 
         within("stop", STOP_BUDGET, sandbox.stop()).await??;
-        within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within(
+            "remove",
+            STOP_BUDGET,
+            sandbox.backend().sandboxes().remove(sandbox.name()),
+        )
+        .await??;
         Ok(Readings {
             pid,
             before,
             peak,
             after,
         })
-    }))
+    })
     .await
 }
 

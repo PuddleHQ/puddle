@@ -26,7 +26,9 @@
   } = $props();
 
   async function pick(select: HTMLSelectElement) {
-    const accepted = await onchange(select.value);
+    const accepted = await Promise.resolve(onchange(select.value)).catch(
+      () => false,
+    );
     if (accepted === false) select.value = value;
   }
 </script>

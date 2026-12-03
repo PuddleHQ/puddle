@@ -8,6 +8,9 @@
 //! (`unshare`), so the host, the msb runtime and the VM of that test see the small disk, and
 //! nothing outside the namespace is touched. The volume and root-disk test needs no small disk:
 //! it fills the disks of the workspace itself.
+//!
+//! Linux only: the host-disk test needs `unshare` and a private mount namespace. The volume and
+//! root-disk test has no such need; a Windows run of it needs a Windows VM run to confirm.
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::expect_used,
@@ -85,7 +88,7 @@ fn in_small_disk(fn_name: &str, gib: u64, body: impl FnOnce(PathBuf)) -> Option<
         .arg(&root)
         .arg(gib.to_string())
         .arg(std::env::current_exe().unwrap())
-        .args([fn_name, "--exact", "--nocapture", "--test-threads=1"])
+        .args(puddle_test_kit::rerun_args(fn_name))
         .env(INSIDE, "1")
         .env(vm_root_var(), SMALL_DISK)
         .output()
@@ -96,7 +99,9 @@ fn in_small_disk(fn_name: &str, gib: u64, body: impl FnOnce(PathBuf)) -> Option<
         String::from_utf8_lossy(&out.stderr)
     );
     eprintln!("{text}");
-    Some((out.status.success(), text))
+    // A name that matches no test exits 0 having run nothing: that is a failure, not a pass.
+    let ran_one = puddle_test_kit::passed_count(&text) == Some(1);
+    Some((out.status.success() && ran_one, text))
 }
 
 fn vm_root_var() -> &'static str {

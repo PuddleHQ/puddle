@@ -14,6 +14,8 @@ import {
   identity,
 } from "#lib/testing/fake-identities.ts";
 import { FakeRepos, repoSource, repoView } from "#lib/testing/fake-repos.ts";
+import { saveDraft } from "#lib/workspaces/draft.ts";
+import { newRow } from "#lib/workspaces/repo-rows.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { type ActionResult } from "#lib/stores/workspaces.svelte.ts";
 import type { Identity } from "#lib/identities/model.ts";
@@ -305,6 +307,45 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     await type("Git repository (HTTPS)", "https://github.com/acme/web");
     expect(screen.getByLabelText("Push")).toBeEnabled();
     expect(screen.queryByText(/archived on its Git host/)).toBeNull();
+  });
+
+  it("greys out Push on a restored draft for an archived repository, with the reason a live pick gives", async () => {
+    const repos = new FakeRepos();
+    repos.repos = [
+      repoView("acme", "old", { archived: true }),
+      repoView("acme", "docs", { role: "read" }),
+    ];
+    repos.sources = [repoSource({ repo_count: 2 })];
+    h.repos = repos;
+    saveDraft({
+      rows: [
+        newRow(1, "https://github.com/acme/old.git"),
+        newRow(2, "https://github.com/acme/docs"),
+        newRow(3, "not an address"),
+      ],
+      name: "mine",
+      nameTouched: true,
+      image: "",
+      memoryGib: "",
+      cpusChosen: null,
+      startFolder: "",
+    });
+    open();
+    await screen.findByRole("region");
+    await vi.waitFor(() =>
+      expect(screen.getAllByLabelText("Push")[0]).toBeDisabled(),
+    );
+    const [archived, readOnly, unparsable] = screen.getAllByLabelText("Push");
+    expect(archived).not.toBeChecked();
+    expect(readOnly).toBeDisabled();
+    // An address that does not parse names no repository, so nothing blocks its push.
+    expect(unparsable).toBeEnabled();
+    expect(
+      screen.getByText(/archived on its Git host, so it is read-only/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/can only read this repository/),
+    ).toBeInTheDocument();
   });
 
   it("greys out Push for a repository the account can only read", async () => {
@@ -633,6 +674,49 @@ describe("CreateWorkspaceForm with several repositories", () => {
     expect(part(2, "Directory")).toHaveFocus();
   });
 
+  it("keeps the rows as they were while the create request is out, so a refusal lands on the row it names", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    const create = vi.fn(
+      () => new Promise<ActionResult<Workspace>>((r) => (finish = r)),
+    );
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create },
+        identities: { identities: [], ensureLoaded: async () => {} },
+      },
+    } as never);
+    await screen.findByRole("region");
+    await fireEvent.click(add());
+    await fireEvent.click(add());
+    await fireEvent.input(url(1), {
+      target: { value: "https://github.com/acme/a.git" },
+    });
+    await fireEvent.input(url(2), {
+      target: { value: "https://github.com/acme/b.git" },
+    });
+    await fireEvent.input(url(3), {
+      target: { value: "https://github.com/acme/c.git" },
+    });
+    await fireEvent.click(submit());
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(url(1)).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Remove repository 1" }),
+    ).toBeDisabled();
+    expect(add()).toBeDisabled();
+    finish({
+      ok: false,
+      message: "repository 2 cannot be reached",
+      field: "repo_url",
+      at: { row: 2, input: "url" },
+    });
+    await vi.waitFor(() =>
+      expect(url(2)).toHaveAttribute("aria-invalid", "true"),
+    );
+    expect(url(2).value).toBe("https://github.com/acme/b.git");
+    expect(url(3)).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   it("puts a refusal about an address at the form when it names no row of several", async () => {
     open({ ok: false, message: "the host is unreachable", field: "repo_url" });
     await screen.findByRole("region");
@@ -661,6 +745,9 @@ describe("CreateWorkspaceForm with several repositories", () => {
     });
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(field("Start folder")).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "the start folder is odd",
+    );
   });
 
   it("gives one warning for the repositories no identity covers, and counts the rest", async () => {

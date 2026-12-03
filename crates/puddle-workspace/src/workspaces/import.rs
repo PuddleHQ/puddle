@@ -105,9 +105,7 @@ impl Workspaces {
         // The size is for a volume the import makes; one that exists keeps its own.
         let mount = match existing {
             Some(info) => {
-                if info.size != size {
-                    info!(workspace = %id, size = %info.size, "workspace volume exists; keeping its size");
-                }
+                info!(workspace = %id, size = %info.size, requested = %size, "workspace volume exists; keeping its size");
                 mount_for(&id.volume_name(), info)?
             }
             None => VolumeMount::named(id.volume_name(), layout.mount().clone()).ensure_size(size),

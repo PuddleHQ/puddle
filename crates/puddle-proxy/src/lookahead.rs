@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! A guest read side that can be polled while nobody consumes it.
+//!
+//! A yamux stream only learns that the peer opened its window again by being read, so a response
+//! writer that is stuck on a full window needs the guest's read side polled even while the guest
+//! is only waiting for the answer. Whatever the guest sends meanwhile (its next pipelined request)
+//! must still be there afterwards, in order, so it is moved into a bounded buffer instead of being
+//! dropped or left unread.
+
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, ready};
+
+use tokio::io::{AsyncBufRead, AsyncRead, BufReader, ReadBuf};
+
+/// The most bytes read ahead. Past it the guest is back-pressured, as with an idle reader.
+const AHEAD_CAP: usize = 64 * 1024;
+const CHUNK: usize = 8 * 1024;
+
+/// A buffered reader that can also read ahead of its consumer.
+///
+/// Order of the bytes: the inner buffer, then `held`, then the stream.
+pub(crate) struct Lookahead<R> {
+    inner: BufReader<R>,
+    held: Vec<u8>,
+    pos: usize,
+    /// The stream ended or failed while reading ahead; the next real read reports it.
+    ended: bool,
+}
+
+impl<R: AsyncRead> Lookahead<R> {
+    pub(crate) fn new(read: R) -> Self {
+        Self {
+            inner: BufReader::new(read),
+            held: Vec::new(),
+            pos: 0,
+            ended: false,
+        }
+    }
+}
+
+/// A guest read side that [`keep_reading`](crate::terminate::h1::keep_reading) can poll.
+pub(crate) trait ReadAhead: AsyncBufRead + Unpin {
+    /// Moves whatever the stream has ready into the held buffer and reports that it polled.
+    /// `Pending` also when the buffer is full: nothing is read then.
+    fn poll_ahead(&mut self, cx: &mut Context<'_>) -> Poll<()>;
+}
+
+impl<R: AsyncRead + Unpin> ReadAhead for Lookahead<R> {
+    fn poll_ahead(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        if self.ended || self.held.len() - self.pos >= AHEAD_CAP {
+            return Poll::Pending;
+        }
+        let mut chunk = [0_u8; CHUNK];
+        let mut buf = ReadBuf::new(&mut chunk);
+        // Bypasses the inner buffer: its bytes are older than anything read here.
+        let read = ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buf));
+        self.ended = read.is_err() || buf.filled().is_empty();
+        self.held.extend_from_slice(buf.filled());
+        Poll::Ready(())
+    }
+}
+
+impl<R: AsyncRead + Unpin> AsyncBufRead for Lookahead<R> {
+    fn poll_fill_buf(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<&[u8]>> {
+        let this = self.get_mut();
+        if !this.inner.buffer().is_empty() || this.pos >= this.held.len() {
+            return Pin::new(&mut this.inner).poll_fill_buf(cx);
+        }
+        Poll::Ready(Ok(this.held.get(this.pos..).unwrap_or_default()))
+    }
+
+    fn consume(self: Pin<&mut Self>, amt: usize) {
+        let this = self.get_mut();
+        if !this.inner.buffer().is_empty() {
+            Pin::new(&mut this.inner).consume(amt);
+            return;
+        }
+        this.pos = (this.pos + amt).min(this.held.len());
+        if this.pos == this.held.len() {
+            this.held.clear();
+            this.pos = 0;
+        }
+    }
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Lookahead<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let filled = ready!(self.as_mut().poll_fill_buf(cx))?;
+        let n = filled.len().min(out.remaining());
+        out.put_slice(filled.get(..n).unwrap_or_default());
+        self.consume(n);
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod tests;

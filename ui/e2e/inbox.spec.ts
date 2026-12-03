@@ -3,6 +3,7 @@
 // app ships in. Every test starts from the `default` scenario (one pending request, demo ->
 // registry.example.org) on its worker's own backend, so a test may decide anything it likes.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
 import {
   INBOX_SHORTCUTS,
@@ -15,8 +16,11 @@ import {
   RECONNECT_WAIT_MS,
   watchCsp,
   staysEmpty,
+  boxSide,
+  staysFalse,
   hostName,
   showArrived,
+  staysEqual,
 } from "./support";
 
 interface Rule {
@@ -75,6 +79,8 @@ test.describe("the program that asked", () => {
     page,
     backend,
   }) => {
+    // A workspace that is not listed reads "(deleted)", so list the one that asks.
+    await backend.control.reset("inbox-workspaces");
     await ask(backend, "shop", "listed.example.com", { program: "pip" });
     await ask(backend, "shop", "plain.example.com");
     await openInbox(page, backend);
@@ -97,6 +103,7 @@ test.describe("deciding", () => {
     request,
     backend,
   }) => {
+    await backend.control.reset("inbox-workspaces");
     await ask(backend, "shop", "allow.example.com");
     await openInbox(page, backend);
     const row = rowFor(page, "allow.example.com");
@@ -129,14 +136,16 @@ test.describe("deciding", () => {
       .getByRole("button", { name: "Deny deny.example.com for shop" })
       .click();
     await expect(rowFor(page, "deny.example.com")).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "deny.example.com",
-      ),
-    ).toMatchObject({
-      effect: "deny",
-      scope: { type: "workspace", workspace: "shop" },
-    });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern === "deny.example.com",
+        ),
+      )
+      .toMatchObject({
+        effect: "deny",
+        scope: { type: "workspace", workspace: "shop" },
+      });
   });
 
   test("every workspace asks first; Cancel changes nothing, Confirm decides", async ({
@@ -159,11 +168,11 @@ test.describe("deciding", () => {
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row).toHaveCount(1);
-    expect(
+    await staysFalse(page, async () =>
       (await rules(request, backend)).some(
         (r) => r.pattern === "global.example.com",
       ),
-    ).toBe(false);
+    );
 
     dialog = await openOptions(row, page);
     await dialog.getByRole("radio", { name: /^Every workspace/ }).check();
@@ -172,11 +181,13 @@ test.describe("deciding", () => {
       .getByRole("button", { name: "Allow in every workspace" })
       .click();
     await expect(row).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "global.example.com",
-      ),
-    ).toMatchObject({ effect: "allow", scope: { type: "global" } });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern === "global.example.com",
+        ),
+      )
+      .toMatchObject({ effect: "allow", scope: { type: "global" } });
   });
 
   test("every workspace, denied, is confirmed as a deny", async ({
@@ -197,11 +208,13 @@ test.describe("deciding", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Deny in every workspace" }).click();
     await expect(rowFor(page, "globaldeny.example.com")).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "globaldeny.example.com",
-      ),
-    ).toMatchObject({ effect: "deny", scope: { type: "global" } });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern === "globaldeny.example.com",
+        ),
+      )
+      .toMatchObject({ effect: "deny", scope: { type: "global" } });
   });
 
   test("Ctrl+click on Deny skips the chevron and asks about every workspace", async ({
@@ -220,11 +233,13 @@ test.describe("deciding", () => {
     ).toContainText("Deny ctrl.example.com for every workspace, permanently");
     await page.getByRole("button", { name: "Deny in every workspace" }).click();
     await expect(row).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "ctrl.example.com",
-      ),
-    ).toMatchObject({ effect: "deny", scope: { type: "global" } });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern === "ctrl.example.com",
+        ),
+      )
+      .toMatchObject({ effect: "deny", scope: { type: "global" } });
   });
 
   test("a suffix rule covers the registrable domain and closes the other rows it decides", async ({
@@ -251,13 +266,17 @@ test.describe("deciding", () => {
     await expect(page.getByRole("status")).toContainText(
       "also closed 1 other request",
     );
-    expect(
-      (await rules(request, backend)).find((r) => r.pattern_kind === "suffix"),
-    ).toMatchObject({
-      pattern: ".example.com",
-      effect: "allow",
-      scope: { type: "workspace", workspace: "shop" },
-    });
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).find(
+          (r) => r.pattern_kind === "suffix",
+        ),
+      )
+      .toMatchObject({
+        pattern: "*.example.com",
+        effect: "allow",
+        scope: { type: "workspace", workspace: "shop" },
+      });
   });
 
   test("a duration sets an expiry", async ({ page, request, backend }) => {
@@ -290,18 +309,23 @@ test.describe("deciding", () => {
       .getByRole("button", { name: /^Allow/ })
       .click();
     await expect(rowFor(page, "undo.example.com")).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).some(
-        (r) => r.pattern === "undo.example.com",
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "undo.example.com",
+        ),
+      )
+      .toBe(true);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Undone");
-    expect(
-      (await rules(request, backend)).some(
-        (r) => r.pattern === "undo.example.com",
-      ),
-    ).toBe(false);
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "undo.example.com",
+        ),
+      )
+      .toBe(false);
     // The request is back, and the service lists it too (a reload shows it).
     await expect(rowFor(page, "undo.example.com")).toHaveCount(1);
     await page.reload();
@@ -328,10 +352,11 @@ test.describe("deciding", () => {
     // The toast lives 5 s; 15 s is three lives for a starved browser.
     await expect(
       page.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveCount(0, { timeout: 15_000 });
+    ).toHaveCount(0, { timeout: 15_000 * slowdown() });
     await list
       .getByRole("button", { name: /^Undo: Denied undolist\.example\.com/ })
       .click();
+    // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
     await expect
       .poll(async () =>
         (await rules(request, backend)).some(
@@ -531,11 +556,14 @@ test.describe("a name that looks like another", () => {
       pattern_kind: "exact",
       scope: { type: "workspace", workspace: "shop" },
     });
-    expect(
-      (await rules(request, backend)).filter((r) =>
-        /[^\x20-\x7e]/.test(r.pattern),
-      ),
-    ).toEqual([]);
+    await staysEqual(
+      page,
+      async () =>
+        (await rules(request, backend)).filter((r) =>
+          /[^\x20-\x7e]/.test(r.pattern),
+        ),
+      [],
+    );
   });
 });
 
@@ -634,11 +662,14 @@ test.describe("keyboard only", () => {
       await expect(rowFor(page, hosts[2])).toBeFocused();
       await page.keyboard.press(s.keys[0]!);
       await expect(dialog).toHaveAccessibleName(`Choices for ${hosts[2]}`);
-      expect(
-        (await rules(request, backend)).filter((r) =>
-          hosts.includes(r.pattern),
-        ),
-      ).toEqual([]);
+      await staysEqual(
+        page,
+        async () =>
+          (await rules(request, backend)).filter((r) =>
+            hosts.includes(r.pattern),
+          ),
+        [],
+      );
     },
     everywhere: async (s, { page, request, backend, hosts }) => {
       expect(s.keys).toEqual(["Ctrl", "click"]);
@@ -691,6 +722,9 @@ test.describe("keyboard only", () => {
         await ask(backend, "shop", host);
       }
       await openInbox(page, backend);
+      await expect(
+        page.locator("li.req .host", { hasText: /^s\d\.example\.com/ }),
+      ).toHaveCount(3);
       await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
       const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
       const line = list.locator(`[data-shortcut="${shortcut.id}"]`);
@@ -702,7 +736,7 @@ test.describe("keyboard only", () => {
       const listed = (await page.locator("li.req .host").allTextContents())
         .map((host) => host.replace(/:\d+$/, ""))
         .filter((host) => /^s\d\.example\.com$/.test(host));
-      // flake-ok: the rows were on screen before the shortcuts list opened and nothing changes them
+      // flake-ok: the three rows were counted before the shortcuts list opened and nothing changes them
       expect(listed).toHaveLength(3);
       const hosts = listed as unknown as readonly [string, string, string];
       await reach(page, hosts[0]);
@@ -774,11 +808,11 @@ test.describe("keyboard only", () => {
     await expect(first).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(chevron).toBeFocused();
-    expect(
+    await staysFalse(page, async () =>
       (await rules(request, backend)).some(
         (r) => r.pattern === "form.example.com",
       ),
-    ).toBe(false);
+    );
   });
 
   test("Enter on a row opens its options; every workspace by keyboard is confirmed with Cancel focused first", async ({
@@ -805,11 +839,11 @@ test.describe("keyboard only", () => {
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
-    expect(
+    await staysFalse(page, async () =>
       (await rules(request, backend)).some(
         (r) => r.pattern === "kglobal.example.com",
       ),
-    ).toBe(false);
+    );
     // The second time, confirm with the keyboard.
     await page.keyboard.press("Enter");
     const again = page.getByRole("dialog", { name: /^Choices for/ });
@@ -820,11 +854,14 @@ test.describe("keyboard only", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(rowFor(page, "kglobal.example.com")).toHaveCount(0);
-    expect(
-      (await rules(request, backend)).find(
-        (r) => r.pattern === "kglobal.example.com",
-      )?.scope,
-    ).toEqual({ type: "global" });
+    await expect
+      .poll(
+        async () =>
+          (await rules(request, backend)).find(
+            (r) => r.pattern === "kglobal.example.com",
+          )?.scope,
+      )
+      .toEqual({ type: "global" });
   });
 
   test("shortcuts do nothing while a field has focus or a dialog is open", async ({
@@ -842,11 +879,11 @@ test.describe("keyboard only", () => {
     await page.keyboard.press("d");
     await page.keyboard.press("a");
     await expect(row).toHaveCount(1);
-    expect(
+    await staysFalse(page, async () =>
       (await rules(request, backend)).some(
         (r) => r.pattern === "inert.example.com",
       ),
-    ).toBe(false);
+    );
   });
 });
 
@@ -949,9 +986,8 @@ test.describe("accessibility", () => {
       page.getByRole("button", { name: "Keyboard shortcuts" }),
     ];
     for (const button of buttons) {
-      const box = await button.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      await boxSide(button, "width").toBeGreaterThanOrEqual(24);
+      await boxSide(button, "height").toBeGreaterThanOrEqual(24);
     }
   });
 });

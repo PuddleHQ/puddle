@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The stream events the workspace screens act on, narrowed from the generated `Event`.
 import type { components } from "#lib/api/schema.d.ts";
+import { isStatus, isStep } from "./model.ts";
 
 type Event = components["schemas"]["Event"];
 
@@ -52,7 +53,9 @@ export function asWorkspaceEvent(raw: unknown): WorkspaceEvent | null {
   if (!isObject(raw) || typeof raw["workspace"] !== "string") return null;
   switch (raw["type"]) {
     case "status_changed":
-      return typeof raw["status"] === "string" ? (raw as StatusChanged) : null;
+      return typeof raw["status"] === "string" && isStatus(raw["status"])
+        ? (raw as StatusChanged)
+        : null;
     case "oom_kill":
       return typeof raw["process"] === "string" &&
         typeof raw["pid"] === "number"
@@ -64,7 +67,7 @@ export function asWorkspaceEvent(raw: unknown): WorkspaceEvent | null {
         ? (raw as DiskNearlyFull)
         : null;
     case "workspace_progress":
-      return typeof raw["step"] === "string"
+      return typeof raw["step"] === "string" && isStep(raw["step"])
         ? (raw as WorkspaceProgress)
         : null;
     case "workspace_repositories_changed":

@@ -3,7 +3,7 @@
   // The Restore part of Settings: choose a backup file, read what a restore would do on this
   // machine, choose the mode, confirm twice, and see what happened after the restart. The safety
   // copies a restore makes are listed here with their sizes; only the user removes one.
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
   import RestorePreviewFacts from "#lib/components/RestorePreviewFacts.svelte";
   import { sizeText } from "#lib/settings/backup.ts";
@@ -38,11 +38,18 @@
   let copiesProblem = $state<string | null>(null);
   let deleting = $state<SafetyCopy | null>(null);
   let deleteError = $state<string | null>(null);
+  let removing = $state(false);
+
+  // Only the newest refresh may show its answer: an older one can finish later with an older list.
+  let refreshTicket = 0;
 
   async function refresh() {
+    const ticket = ++refreshTicket;
     const found = await loadResult();
+    if (ticket !== refreshTicket) return;
     if (found.ok) result = found.value;
     const list = await loadSafetyCopies();
+    if (ticket !== refreshTicket) return;
     if (list.ok) {
       copies = list.value;
       copiesProblem = null;
@@ -50,6 +57,41 @@
   }
 
   onMount(() => void refresh());
+
+  // After a confirmed apply the service restarts and writes what the restore did. The page does
+  // not reload, so ask again until a result that was not already shown turns up (the service is
+  // unreachable while it restarts: those reads fail and the next one tries again).
+  const RESULT_POLL_MS = 2000;
+  let shownBeforeApply: string | null = null;
+  let poll: ReturnType<typeof setInterval> | null = null;
+
+  function stopPolling() {
+    if (poll) clearInterval(poll);
+    poll = null;
+  }
+
+  function startPolling() {
+    shownBeforeApply = JSON.stringify(result);
+    stopPolling();
+    poll = setInterval(() => void pollResult(), RESULT_POLL_MS);
+  }
+
+  async function pollResult() {
+    const found = await loadResult();
+    if (
+      waiting &&
+      found.ok &&
+      found.value &&
+      JSON.stringify(found.value) !== shownBeforeApply
+    ) {
+      result = found.value;
+      waiting = null;
+      stopPolling();
+      await refresh();
+    }
+  }
+
+  onDestroy(stopPolling);
 
   async function choose(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -60,6 +102,7 @@
     problem = null;
     preview = null;
     waiting = null;
+    stopPolling();
     const read = await previewRestore(file);
     reading = false;
     if (read.ok) {
@@ -83,6 +126,7 @@
       confirming = false;
       waiting = done.value.safetyCopy;
       preview = null;
+      startPolling();
     } else applyError = done.reason;
   }
 
@@ -92,7 +136,10 @@
   }
 
   async function remove(copy: SafetyCopy) {
+    if (removing) return;
+    removing = true;
     const done = await deleteSafetyCopy(copy.name);
+    removing = false;
     if (done.ok) {
       deleting = null;
       deleteError = null;
@@ -276,6 +323,7 @@
     tone="deny"
     error={deleteError}
     holdOpen
+    working={removing}
     onConfirm={() => void remove(copy)}
     onCancel={() => (deleting = null)}
   />

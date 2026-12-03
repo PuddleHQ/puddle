@@ -8,6 +8,7 @@ import {
   limitGroups,
   type Row,
 } from "./pending.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
 import { stubApi } from "#lib/testing/stub-api.ts";
 
 function setup(over: { pollMs?: number; slowPollMs?: number } = {}) {
@@ -43,6 +44,16 @@ describe("groupRows", () => {
     const groups = groupRows(rows);
     expect(groups.map((g) => g.domain)).toEqual(["c.com", "a.com", "b.com"]);
     expect(groups[1]?.rows.map((r) => r.request.id)).toEqual([3, 1]);
+  });
+
+  it("orders rows first seen at the same time by id, newest first", () => {
+    const at = { first_seen: 5 };
+    const groups = groupRows([
+      { request: request(1, at), domain: "a.com" },
+      { request: request(3, at), domain: "a.com" },
+      { request: request(2, at), domain: "a.com" },
+    ]);
+    expect(groups[0]?.rows.map((r) => r.request.id)).toEqual([3, 2, 1]);
   });
 
   it("is empty for no rows", () => {
@@ -619,7 +630,7 @@ describe("undo", () => {
       domain: "example.com",
       request: { state: "requested", first_seen: 1_000_002 },
     });
-    expect(store.decided).toHaveLength(1);
+    expect(store.decided).toEqual([second.decided]);
     expect(store.groups[0]?.rows.map((r) => r.request.host)).toEqual([
       "h2.example.com",
       "h1.example.com",
@@ -729,6 +740,29 @@ describe("undo", () => {
     expect(store.rows.map((r) => r.request.host)).toContain("h1.example.com");
   });
 
+  it("asks the service for the group of a request this page did not decide", async () => {
+    const { store, inbox } = setup();
+    inbox.add(request(1));
+    inbox.add(request(2));
+    await store.refresh();
+    const decided = await store.decide(
+      rowOf(store, 2),
+      narrowest("allow"),
+      false,
+    );
+    if (!decided.ok) throw new Error("decide failed");
+    expect(store.rows.map((r) => r.request.host)).toEqual(["h1.example.com"]);
+    expect(await store.undo({ ...decided.decided, closed: [] })).toEqual({
+      ok: true,
+    });
+    await vi.waitFor(() =>
+      expect(store.rows.map((r) => r.request.host).sort()).toEqual([
+        "h1.example.com",
+        "h2.example.com",
+      ]),
+    );
+  });
+
   it("keeps the entry and says so when the service refuses or is down", async () => {
     const { store, inbox } = setup();
     inbox.add(request(1));
@@ -752,7 +786,7 @@ describe("undo", () => {
 });
 
 describe("PendingStore.start shared by several screens", () => {
-  it("polls once for two holders and stops when the last lets go", () => {
+  it("polls once for two holders and stops when the last lets go", async () => {
     const calls: string[] = [];
     const api = {
       GET: async (path: string) => {
@@ -771,6 +805,11 @@ describe("PendingStore.start shared by several screens", () => {
     expect(calls).toHaveLength(1);
     stopA();
     stopA();
-    stopB();
+    // Releasing twice counts once: after B lets go nobody holds the poll, and a new start polls again.
+    expect(() => stopB()).not.toThrow();
+    await settle();
+    const again = store.start();
+    expect(calls).toHaveLength(2);
+    again();
   });
 });

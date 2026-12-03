@@ -409,7 +409,9 @@ async fn an_h2_connection_is_not_reused_after_the_company_proxy_leaves_the_route
 // A route that is lost while a WebSocket is piped or HTTP/2 streams are in flight
 
 mod route_lost {
-    use super::{Network, Pki, RigBuilder, Upstream, terminate_support};
+    use super::{
+        FakeServer, Flaw, Network, Pki, Reply, RigBuilder, Upstream, connects, terminate_support,
+    };
 
     use std::sync::Arc;
     use std::time::Duration;
@@ -624,6 +626,73 @@ mod route_lost {
         assert!(
             matches!(next, Some(Err(_))),
             "the stream was not reset: {next:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_h2_guest_request_in_flight_to_an_http11_server_is_reset_when_the_route_loses_its_hop()
+     {
+        let pki = Pki::new();
+        let reached = Arc::new(Notify::new());
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let (seen, held) = (Arc::clone(&reached), Arc::clone(&gate));
+        let server = FakeServer::tls(
+            pki.server_config("bound.test", Flaw::None),
+            Arc::new(move |request| {
+                if request.target == "/slow" {
+                    seen.notify_one();
+                    Reply::ok("old route").held_by(&held)
+                } else {
+                    Reply::ok("new route")
+                }
+            }),
+        )
+        .await;
+        let proxy = FakeProxy::start(Behaviour::Open).await;
+        proxy.resolve_name("bound.test", server.addr);
+        let (network, up) = Network::through(&proxy);
+        let rig = RigBuilder::new(&pki)
+            .name("bound.test", server.addr)
+            .via(up)
+            .build();
+        let mut guest = rig.guest();
+        let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+        let mut sender = client.sender.clone();
+        let request = http::Request::builder()
+            .uri("https://bound.test/slow")
+            .body(terminate_support::h2_rig::full(Bytes::new()))
+            .unwrap();
+        let waiting = tokio::spawn(async move {
+            match sender.send_request(request).await {
+                Ok(response) => Ok(response.status().as_u16()),
+                Err(err) => Err(err.to_string()),
+            }
+        });
+        tokio::time::timeout(LIMIT, reached.notified())
+            .await
+            .expect("the request reached the server");
+
+        network.flip(vec![Hop::Direct]);
+        let ended = tokio::time::timeout(LIMIT, waiting)
+            .await
+            .expect("the stream is still waiting on the old route")
+            .unwrap();
+        gate.add_permits(1);
+        assert!(
+            matches!(ended, Err(_) | Ok(502)),
+            "the stream was not ended: {ended:?}"
+        );
+        let next = client.get("bound.test", "/next").await;
+        assert_eq!((next.status, next.text()), (200, "new route".to_owned()));
+        assert_eq!(
+            connects(&proxy),
+            1,
+            "the next request used the company proxy"
+        );
+        assert_eq!(
+            server.accepted(),
+            2,
+            "the next went out on a new connection"
         );
     }
 }

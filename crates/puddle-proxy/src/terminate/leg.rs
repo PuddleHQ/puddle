@@ -74,9 +74,28 @@ pub(crate) struct H1Conn {
     /// Fires when the network changes and the route no longer has the hop this connection was
     /// made over; `None` without an upstream configured.
     pub(crate) watch: Option<RouteWatch>,
+    /// Closes the connection when `watch` fires; see [`Self::close_with_route`].
+    route_guard: Option<JoinHandle<()>>,
 }
 
 impl H1Conn {
+    /// Sets the route watch and ends the connection with the route it was made over, as a spliced
+    /// tunnel ends: the driver is aborted, so a request in flight fails at once instead of being
+    /// answered from the old route, and the socket closes.
+    pub(crate) fn close_with_route(&mut self, watch: Option<RouteWatch>) {
+        if let Some(mut route_watch) = watch.clone() {
+            let driver = self.driver.abort_handle();
+            self.route_guard = Some(tokio::spawn(async move {
+                route_watch.changed().await;
+                tracing::info!(
+                    "upstream HTTP/1.1 connection cut: the route it was made over is gone"
+                );
+                driver.abort();
+            }));
+        }
+        self.watch = watch;
+    }
+
     /// Whether a network change happened since the connection was made: it is not reused then,
     /// so the next request takes the new route.
     pub(crate) fn route_moved(&self) -> bool {
@@ -87,6 +106,9 @@ impl H1Conn {
 impl Drop for H1Conn {
     fn drop(&mut self) {
         self.driver.abort();
+        if let Some(guard) = self.route_guard.take() {
+            guard.abort();
+        }
     }
 }
 
@@ -391,7 +413,7 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
             let mut conn = h1(io, &cx.proxy.upstream_ended)
                 .await
                 .map_err(setup_failed)?;
-            conn.watch = watch;
+            conn.close_with_route(watch);
             Connected::H1(conn)
         }
         Proto::H2 => {
@@ -467,6 +489,7 @@ where
         driver,
         slot: None,
         watch: None,
+        route_guard: None,
     })
 }
 

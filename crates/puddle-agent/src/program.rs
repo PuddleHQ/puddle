@@ -42,8 +42,12 @@ const INTERPRETERS: [&str; 7] = ["python", "ruby", "perl", "sh", "bash", "dash",
 
 /// The program of `client`, found on a blocking thread. `None` when it cannot be told.
 pub async fn of_client(client: &TcpStream) -> Option<Program> {
+    of_client_in(&RESOLVER, client).await
+}
+
+async fn of_client_in(resolver: &'static Resolver, client: &TcpStream) -> Option<Program> {
     let peer = client.peer_addr().ok()?;
-    tokio::task::spawn_blocking(move || RESOLVER.resolve(peer))
+    tokio::task::spawn_blocking(move || resolver.resolve(peer))
         .await
         .ok()
         .flatten()

@@ -20,6 +20,7 @@
 #   - workflow-yaml
 #   - spawn
 #   - test-hooks
+#   - vm-tags
 #   - secrets
 #   - clippy
 #   - dormant
@@ -321,6 +322,8 @@ run_gate() {
     layering) python3 -I scripts/check-layering.py --self-test && python3 -I scripts/check-layering.py ;;
     spawn) python3 -I scripts/check-spawn.py --self-test && python3 -I scripts/check-spawn.py ;;
     test-hooks) scripts/check-test-hooks.sh --self-test && scripts/check-test-hooks.sh ;;
+    # Two VM tests that create a workspace with the same tag clash on the runtime (the second is named `-2` and the test waits 600 s).
+    vm-tags) python3 -I scripts/check-vm-tags.py --self-test && python3 -I scripts/check-vm-tags.py ;;
     secrets)
         # gitleaks with the reviewed allowlist (.gitleaks.toml) over HEAD's commits its base lacks
         # (all of HEAD's history when CI is set; scripts/check-secrets.sh has the scope rules); needs the pinned
@@ -655,7 +658,8 @@ silent-skips
 early-exit-pipes
 spawn
 workflow-yaml
-test-hooks"
+test-hooks
+vm-tags"
 all_gates="$fast_gates
 quality
 layering

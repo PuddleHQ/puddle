@@ -172,7 +172,7 @@ impl Mitm {
             .args(["--listen-host", &LOCAL.to_string(), "--listen-port", "0"])
             .arg("--set")
             .arg(format!("confdir={}", confdir.display()))
-            .args(["--set", "flow_detail=1", "--set", "termlog_verbosity=info"])
+            .args(["--set", "flow_detail=3", "--set", "termlog_verbosity=debug"])
             // The origins in tests have certificates of their own roots; the interceptor's
             // upstream leg does not check them (a client's own check is what a test measures).
             .args(["--set", "ssl_insecure=true"]);

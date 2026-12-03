@@ -9,6 +9,7 @@ import {
   workspace,
 } from "#lib/testing/fake-workspaces.ts";
 import { CheckoutsStore, touchesCheckouts } from "./checkouts.svelte.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 
 let api: FakeWorkspaces;
 let source: FakeSource;
@@ -204,5 +205,41 @@ describe("changing the list", () => {
       ok: false,
       message: "Puddle's service isn't answering.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      () =>
+        source.emit({
+          type: "workspace_repositories_changed",
+          workspace: "w-dev",
+        }),
+    ],
+    ["a resync", () => source.resync()],
+    [
+      "a clone",
+      () =>
+        store.add({
+          kind: "clone",
+          url: "https://github.com/acme/web.git",
+          directory: "web",
+        }),
+    ],
+    ["a clone again", () => store.cloneAgain(entryOf("dev"))],
+    ["a removal", () => store.remove(entryOf("dev"))],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    api.checkouts["w-dev"] = listing([checkout("api")]);
+    const stop = store.start("w-dev");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.listing,
+      trigger,
+    });
+    stop();
   });
 });

@@ -924,7 +924,12 @@ async fn serve_connection<S>(
                     let response = hyper::service::Service::call(&api, request).await;
                     if matches!(&response, Ok(response) if response.status() == StatusCode::SWITCHING_PROTOCOLS)
                     {
-                        drop(slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take());
+                        drop(
+                            slots
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .take(),
+                        );
                     }
                     response
                 }

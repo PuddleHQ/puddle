@@ -6,6 +6,7 @@
 //! connection that carries every stream, or HTTP/1.1 connections that carry one request at a time
 //! (one for an HTTP/1.1 guest, a small pool for an HTTP/2 guest talking to an HTTP/1.1 server).
 
+use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context as TaskContext, Poll};
@@ -131,6 +132,20 @@ struct NoteSettings<S> {
     inner: S,
     head: Vec<u8>,
     offered: Option<signal::Sender<Option<bool>>>,
+    /// Ready once the route the connection was made over is gone: every read and write then fails.
+    cut: Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+impl<S> NoteSettings<S> {
+    fn check_cut(&mut self, task: &mut TaskContext<'_>) -> std::io::Result<()> {
+        if self.cut.as_mut().poll(task).is_ready() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "the route this connection was made over is gone",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for NoteSettings<S> {
@@ -139,6 +154,9 @@ impl<S: AsyncRead + Unpin> AsyncRead for NoteSettings<S> {
         task: &mut TaskContext<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
+        if let Err(err) = self.check_cut(task) {
+            return Poll::Ready(Err(err));
+        }
         let before = buf.filled().len();
         let polled = Pin::new(&mut self.inner).poll_read(task, buf);
         if self.offered.is_some() {
@@ -161,6 +179,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for NoteSettings<S> {
         task: &mut TaskContext<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
+        if let Err(err) = self.check_cut(task) {
+            return Poll::Ready(Err(err));
+        }
         Pin::new(&mut self.inner).poll_write(task, buf)
     }
 
@@ -282,6 +303,40 @@ pub(crate) async fn connect(cx: &Context, alpn: &[&[u8]]) -> Result<Made, Refusa
     connect_noting(cx, alpn).await.map_err(|err| err.refusal)
 }
 
+/// Runs an upstream HTTP/2 connection until it ends. It ends with the route it was made over, as
+/// a spliced tunnel does: `cut` is set, the socket then fails, and every stream still on it is
+/// reset (a piped WebSocket included).
+fn drive_h2<C>(
+    connection: C,
+    mut route_watch: Option<RouteWatch>,
+    cut: signal::Sender<bool>,
+    ended: Arc<std::sync::atomic::AtomicU64>,
+) where
+    C: Future<Output = Result<(), hyper::Error>> + Send + 'static,
+{
+    tokio::spawn(async move {
+        tokio::pin!(connection);
+        let route_gone = async {
+            match route_watch.as_mut() {
+                Some(watch) => watch.changed().await,
+                None => std::future::pending().await,
+            }
+        };
+        let done = tokio::select! {
+            done = connection.as_mut() => done,
+            () = route_gone => {
+                tracing::info!("upstream HTTP/2 connection cut: the route it was made over is gone");
+                cut.send_replace(true);
+                connection.await
+            }
+        };
+        if let Err(err) = done {
+            tracing::debug!(error = %err, "upstream HTTP/2 connection ended");
+        }
+        ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+
 /// As [`connect`], saying what kind of failure it was and whether the server asked for a client
 /// certificate.
 ///
@@ -341,10 +396,15 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
         }
         Proto::H2 => {
             let (offered, connect_protocol) = signal::channel(None);
+            let (cut, mut cut_seen) = signal::channel(false);
             let io = TokioIo::new(NoteSettings {
                 inner: io.into_inner(),
                 head: Vec::new(),
                 offered: Some(offered),
+                cut: Box::pin(async move {
+                    // `Err` means the driver task (the only sender) ended: the connection is over either way
+                    let _ = cut_seen.wait_for(|cut| *cut).await;
+                }),
             });
             let (sender, connection) = http2::Builder::new(TokioExecutor::new())
                 .timer(TokioTimer::new())
@@ -357,13 +417,12 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
                 .handshake::<_, UpBody>(io)
                 .await
                 .map_err(setup_failed)?;
-            let ended = Arc::clone(&cx.proxy.upstream_ended);
-            tokio::spawn(async move {
-                if let Err(err) = connection.await {
-                    tracing::debug!(error = %err, "upstream HTTP/2 connection ended");
-                }
-                ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            });
+            drive_h2(
+                connection,
+                watch.clone(),
+                cut,
+                Arc::clone(&cx.proxy.upstream_ended),
+            );
             Connected::H2(H2Conn {
                 sender,
                 connect_protocol,

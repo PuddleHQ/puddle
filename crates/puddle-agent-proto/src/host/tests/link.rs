@@ -38,6 +38,8 @@ async fn the_handler_gets_the_link_at_hello_and_the_ports_clamped_to_what_a_port
         reach.link.lock().unwrap().is_some()
     })
     .await;
+    let given = reach.link.lock().unwrap().clone().unwrap();
+    assert_eq!(format!("{given:?}"), "GuestLink { .. }");
     // A hostile report: unsorted, 600 entries (the most a line holds), then repeats and a zero.
     let many: Vec<u16> = (10_001..=10_600).rev().collect();
     let line = format!(

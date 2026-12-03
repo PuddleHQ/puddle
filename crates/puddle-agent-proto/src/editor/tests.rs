@@ -182,6 +182,21 @@ fn unusable_values_name_their_variable() {
     );
 }
 
+#[test]
+fn defaults_are_empty_only_when_nothing_is_set() {
+    assert!(EditorDefaults::default().is_empty());
+    let set = |f: fn(&mut EditorDefaults)| {
+        let mut d = EditorDefaults::default();
+        f(&mut d);
+        d
+    };
+    assert!(!set(|d| d.colour_theme = Some("Dark".into())).is_empty());
+    assert!(!set(|d| d.font_size = Some(14)).is_empty());
+    assert!(!set(|d| d.extensions.push("a.b".into())).is_empty());
+    assert!(!set(|d| d.keybindings = Some("[]".into())).is_empty());
+    assert!(!set(|d| d.settings = Some("{}".into())).is_empty());
+}
+
 /// The module doc table is the reference for the variables; it must list every one.
 #[test]
 fn module_docs_list_every_environment_variable() {

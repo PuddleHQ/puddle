@@ -459,3 +459,125 @@ async fn a_proxied_stream_gets_the_full_window_once_the_host_reads_it() {
     let sent = bytes_before_stall(&mut s, 4 << 20).await;
     assert!(sent >= 4 << 20, "the guest could send only {sent} bytes");
 }
+
+/// The drop count is logged once, when the next message gets through, and only when something
+/// was dropped; a stream that ends with nothing left over logs nothing more.
+#[tokio::test(start_paused = true)]
+async fn dropped_control_messages_are_counted_in_one_line_when_the_next_gets_through() {
+    use super::lookups::Logs;
+    Logs::capture();
+    let mut h = start_with(HostConfig {
+        control_burst: 3,
+        control_per_second: 1,
+        ..HostConfig::default()
+    });
+    let mut c = h.control_stream().await;
+    for pid in 1..=4 {
+        send(&mut c, &AgentMessage::oom_kill(Some(pid), None)).await;
+    }
+    // The hello and two kills got through, the other two were dropped.
+    for pid in 1..=2 {
+        assert_eq!(
+            h.next_event().await,
+            Event::oom_kill(name(), pid, "unknown")
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        !Logs::text().contains("over the rate limit"),
+        "{}",
+        Logs::text()
+    );
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    send(&mut c, &AgentMessage::oom_kill(Some(5), None)).await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 5, "unknown"));
+    let text = Logs::text();
+    assert_eq!(text.matches("over the rate limit").count(), 1, "{text}");
+    assert!(text.contains("dropped=2"), "{text}");
+    c.shutdown().await.unwrap();
+    drop(c);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let text = Logs::text();
+    assert_eq!(text.matches("over the rate limit").count(), 1, "{text}");
+    h.close().await.unwrap();
+}
+
+/// A flood that stops reports its count when the stream ends.
+#[tokio::test(start_paused = true)]
+async fn a_flood_that_stops_logs_its_count_when_the_stream_ends() {
+    use super::lookups::Logs;
+    Logs::capture();
+    let mut h = start_with(HostConfig {
+        control_burst: 3,
+        control_per_second: 0,
+        ..HostConfig::default()
+    });
+    let mut c = h.control_stream().await;
+    for pid in 1..=7 {
+        send(&mut c, &AgentMessage::oom_kill(Some(pid), None)).await;
+    }
+    c.shutdown().await.unwrap();
+    drop(c);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let text = Logs::text();
+    assert_eq!(text.matches("over the rate limit").count(), 1, "{text}");
+    assert!(text.contains("dropped=5"), "{text}");
+    h.close().await.unwrap();
+}
+
+/// A second hello on one control stream is ignored: the first one stands.
+#[tokio::test]
+async fn a_second_hello_does_not_reach_the_handler_again() {
+    struct Counting(std::sync::atomic::AtomicU32);
+    impl StreamHandler for Counting {
+        async fn handle(&self, _stream: GuestStream) {}
+
+        async fn guest_link(&self, _link: GuestLink) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let handler = Arc::new(Counting(std::sync::atomic::AtomicU32::new(0)));
+    let mut h = start_handler(Arc::clone(&handler), HostConfig::default());
+    // `control_stream` says the first hello.
+    let mut c = h.control_stream().await;
+    send(&mut c, &AgentMessage::hello()).await;
+    send(&mut c, &AgentMessage::oom_kill(Some(1), None)).await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 1, "unknown"));
+    assert_eq!(handler.0.load(Ordering::SeqCst), 1);
+    h.close().await.unwrap();
+}
+
+/// An entrypoint that exits 0 is news at info level; any other status is a warning.
+#[tokio::test]
+async fn an_entrypoint_exit_is_logged_by_its_status() {
+    use super::lookups::Logs;
+    Logs::capture();
+    let told = Arc::new(Told::default());
+    let mut h = start_handler(
+        Arc::new(Listening(Arc::clone(&told))),
+        HostConfig::default(),
+    );
+    let mut c = h.control_stream().await;
+    send(&mut c, &AgentMessage::entrypoint_exited(0, String::new())).await;
+    eventually("the zero exit is handled", WAIT, || {
+        told.reports.lock().unwrap().len() == 1
+    })
+    .await;
+    let text = Logs::text();
+    assert!(
+        text.contains("INFO") && text.contains("exited with status 0"),
+        "{text}"
+    );
+    assert!(!text.contains("exited with a failure"), "{text}");
+    send(&mut c, &AgentMessage::entrypoint_exited(2, "boom".into())).await;
+    eventually("the failure is handled", WAIT, || {
+        told.reports.lock().unwrap().len() == 2
+    })
+    .await;
+    let text = Logs::text();
+    assert!(
+        text.contains("WARN") && text.contains("exited with a failure"),
+        "{text}"
+    );
+    h.close().await.unwrap();
+}

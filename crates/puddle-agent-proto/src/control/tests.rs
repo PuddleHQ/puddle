@@ -251,3 +251,13 @@ proptest! {
         prop_assert_eq!(AgentMessage::from_line(&line).unwrap(), msg);
     }
 }
+
+#[test]
+fn a_line_of_exactly_the_limit_fits_and_one_byte_more_does_not() {
+    assert_eq!(MAX_LINE, 4096);
+    let with = |n: usize| AgentMessage::oom_kill(Some(1), Some("x".repeat(n)));
+    let base = with(0).to_line().unwrap().len();
+    let fits = with(MAX_LINE - base).to_line().unwrap();
+    assert_eq!(fits.len(), MAX_LINE);
+    assert_eq!(with(MAX_LINE - base + 1).to_line(), Err(LineError::TooLong));
+}

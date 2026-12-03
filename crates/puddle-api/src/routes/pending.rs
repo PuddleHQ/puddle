@@ -50,6 +50,12 @@ fn company_signal(host: &Host, signals: &dyn CompanySignals) -> Option<&'static 
     }
 }
 
+/// Whether some open row is to a local destination: the only case that reads settings.
+fn any_open_local(rows: &[PendingRow], signals: &dyn CompanySignals) -> bool {
+    rows.iter()
+        .any(|r| r.state == PendingState::Requested && local_category(&r.host, signals).is_some())
+}
+
 /// Maps rows to wire requests, naming for each open one the local-destination toggle that blocks
 /// its approval. Settings are read only if some open row is to a local destination; a workspace
 /// whose settings can't be read counts as unblocked (the decision itself never depends on this).
@@ -58,10 +64,7 @@ pub(super) async fn present(
     rows: Vec<PendingRow>,
 ) -> Result<Vec<PendingRequest>, ApiError> {
     let signals = state.company_signals.as_ref();
-    let wanted = rows
-        .iter()
-        .any(|r| r.state == PendingState::Requested && local_category(&r.host, signals).is_some());
-    let blocked: HashMap<PendingId, LocalCategory> = if wanted {
+    let blocked: HashMap<PendingId, LocalCategory> = if any_open_local(&rows, signals) {
         let _lock = state.settings.lock().await;
         let settings = state.settings.clone();
         let candidates: Vec<(PendingId, WorkspaceId, LocalCategory)> = rows
@@ -234,6 +237,18 @@ pub(crate) async fn deny(
     decide(state, principal, id, body, Effect::Deny).await
 }
 
+/// What a decision needs beyond the route's own check. The request is the principal's (checked on
+/// the route). A rule beyond its workspace is a global rule or a set entry of the workspace's user,
+/// which the store makes it; changing those is an action of its own.
+fn beyond_the_workspace(scope: ScopeChoice) -> Option<(Action, ResourceRef)> {
+    match scope {
+        ScopeChoice::Workspace => None,
+        ScopeChoice::Global | ScopeChoice::Set(_) => {
+            Some((Action::ChangeGlobalRules, ResourceRef::Own))
+        }
+    }
+}
+
 async fn decide(
     State(state): State<AppState>,
     principal: Principal,
@@ -242,17 +257,8 @@ async fn decide(
     effect: Effect,
 ) -> Result<Json<DecisionOutcome>, ApiError> {
     let resolution = body.into_resolution(effect)?;
-    // The request is the principal's (checked on the route). A rule beyond its workspace is a
-    // global rule or a set entry of the workspace's user, which the store makes it; changing those
-    // is an action of its own.
-    if resolution.scope != ScopeChoice::Workspace {
-        authz::check(
-            &state,
-            principal,
-            Action::ChangeGlobalRules,
-            ResourceRef::Own,
-        )
-        .await?;
+    if let Some((action, resource)) = beyond_the_workspace(resolution.scope) {
+        authz::check(&state, principal, action, resource).await?;
     }
     let decided = blocking(move || {
         Ok(state.store.as_user(principal.user).resolve_pending(
@@ -264,3 +270,6 @@ async fn decide(
     .await?;
     Ok(Json(DecisionOutcome::from_store(decided)?))
 }
+
+#[cfg(test)]
+mod tests;

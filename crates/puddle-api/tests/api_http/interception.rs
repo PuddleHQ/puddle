@@ -521,6 +521,22 @@ async fn the_learned_limits_default_to_twelve_hours_and_1024_hosts_and_refuse_va
         put.json()
     );
 
+    for good in [
+        json!({"ttl_secs": 60, "cap": 1}),
+        json!({"ttl_secs": 2_592_000, "cap": 10_000}),
+    ] {
+        let saved = api
+            .send("PUT", "/api/interception/learned-limits", Some(&good))
+            .await;
+        assert_eq!(saved.status, 200, "{good}: {}", saved.body);
+        assert_eq!(saved.json(), good);
+    }
+    api.send(
+        "PUT",
+        "/api/interception/learned-limits",
+        Some(&json!({"ttl_secs": 3600, "cap": 64})),
+    )
+    .await;
     for bad in [
         json!({"ttl_secs": 59, "cap": 64}),
         json!({"ttl_secs": 2_592_001, "cap": 64}),
@@ -537,4 +553,28 @@ async fn the_learned_limits_default_to_twelve_hours_and_1024_hosts_and_refuse_va
         json!({"ttl_secs": 3600, "cap": 64}),
         "a refusal changes nothing"
     );
+}
+
+#[tokio::test]
+async fn a_wildcard_name_needs_two_labels_after_the_star_and_deeper_ones_are_kept() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let put = |name: &'static str| {
+        let api = &api;
+        async move {
+            api.send(
+                "PUT",
+                "/api/workspaces/shop/interception",
+                Some(&json!({"mode": "all", "never_decrypt": [name]})),
+            )
+            .await
+        }
+    };
+    let one_label = put("*.example").await;
+    assert_eq!(one_label.status, 422, "{}", one_label.body);
+    for kept in ["*.example.com", "*.a.example.com"] {
+        let reply = put(kept).await;
+        assert_eq!(reply.status, 200, "{kept}: {}", reply.body);
+        assert_eq!(reply.json()["never_decrypt"], json!([kept]));
+    }
 }

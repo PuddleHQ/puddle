@@ -540,10 +540,13 @@ impl H1Pool {
                 .unwrap_or_else(PoisonError::into_inner)
                 .pop();
             let Some(mut conn) = idle else { break };
-            // `ready` waits until the connection has settled after its last response, so one the
-            // server closed (or fed stray bytes) is seen as closed here.
-            // A connection that does not settle is as good as closed.
+            // hyper 1.13 answers `ready` at once on a connection whose driver has not run yet, so
+            // let the driver read first: one the server closed (or fed stray bytes) is then
+            // closed here. After that `ready` waits until the connection has settled after its
+            // last response. A connection that does not settle is as good as closed.
+            tokio::task::yield_now().await;
             if !conn.route_moved()
+                && !conn.sender.is_closed()
                 && matches!(
                     tokio::time::timeout(READY_WAIT, conn.sender.ready()).await,
                     Ok(Ok(()))

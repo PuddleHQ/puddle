@@ -470,3 +470,44 @@ async fn a_workspaces_identity_and_repository_changes_are_in_the_activity_log() 
     assert_eq!(page["entries"].as_array().unwrap().len(), 6);
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_token_two_credentials_read_is_left_once_and_every_other_pasted_token_is_left_too() {
+    let vault = std::sync::Arc::new(puddle_secrets::MemoryStore::new());
+    let real = puddle_services::credentials::HostCredentials::new(
+        puddle_secrets::ToolPaths::new(None, None),
+        vault.clone(),
+    );
+    let api = crate::common::start_with_credentials(std::sync::Arc::new(real)).await;
+    let (first, second) = (paste(&api).await, paste(&api).await);
+    let stored = |id: &str, owners: &[&str]| {
+        json!({
+            "host": "github.com",
+            "source": {"kind": "stored", "id": id, "host": "github.com", "org": null},
+            "covers": {"owners": owners, "rest_of_host": false}
+        })
+    };
+    let mut draft = body("One", &["a"], false);
+    draft["credentials"] = json!([
+        stored(&first, &["a"]),
+        stored(&first, &["b"]),
+        stored(&second, &["c"]),
+    ]);
+    let made = api.send("POST", "/api/identities", Some(&draft)).await;
+    assert_eq!(made.status, 201, "{}", made.body);
+    let id = made.json()["id"].as_i64().unwrap();
+
+    vault.break_it();
+    let gone = api
+        .send("DELETE", &format!("/api/identities/{id}"), None)
+        .await;
+    assert_eq!(gone.status, 200, "{}", gone.body);
+    assert_eq!(
+        gone.json()["tokens_left"],
+        json!([
+            {"id": first, "host": "github.com", "org": null},
+            {"id": second, "host": "github.com", "org": null},
+        ])
+    );
+    api.running.shutdown().await;
+}

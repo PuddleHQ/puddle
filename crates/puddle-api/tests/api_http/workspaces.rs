@@ -760,3 +760,49 @@ async fn create_refuses_a_taken_name_and_a_failed_create_leaves_nothing() {
     assert_eq!(api.get("/api/workspaces/bad").await.status, 404);
     api.running.shutdown().await;
 }
+
+/// A folder that looks like a checkout of `origin`: `.git/HEAD` and a `url = ` line in its config.
+fn checkout_folder(origin: &str) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let git = folder.path().join(".git");
+    std::fs::create_dir(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        git.join("config"),
+        format!("[remote \"origin\"]\n\turl = {origin}\n"),
+    )
+    .unwrap();
+    folder
+}
+
+#[tokio::test]
+async fn a_folder_is_looked_at_only_when_the_list_is_small_enough_to_create() {
+    let api = start().await;
+    let folder = checkout_folder("https://github.com/acme/mine.git");
+    let local = folder.path().display().to_string();
+    let body = |count: usize| {
+        let mut repositories: Vec<Value> = (1..count)
+            .map(|n| json!({"url": format!("https://github.com/acme/r{n}.git")}))
+            .collect();
+        repositories.push(json!({"local_path": local}));
+        json!({"name": "many", "repositories": repositories})
+    };
+
+    let at_limit = api.send("POST", "/api/workspaces", Some(&body(100))).await;
+    assert_eq!(at_limit.status, 202, "{}", at_limit.body);
+    assert_eq!(
+        api.workspaces.local_looks(),
+        1,
+        "a full list is still looked at"
+    );
+    api.workspaces.idle().await;
+
+    let over = api.send("POST", "/api/workspaces", Some(&body(101))).await;
+    assert_eq!(over.status, 422, "{}", over.body);
+    assert_eq!(
+        api.workspaces.local_looks(),
+        1,
+        "a list that is refused anyway costs no disk reads"
+    );
+    api.running.shutdown().await;
+}

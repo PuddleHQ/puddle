@@ -465,3 +465,46 @@ async fn without_host_signals_a_cgnat_address_is_plain_private() {
     assert_eq!(one["blocked_by"], "private");
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_search_text_and_a_host_needle_may_be_as_long_as_the_limit_and_no_longer() {
+    let api = start().await;
+    for (name, most) in [("q", 200), ("host_contains", 253)] {
+        let at_limit = api
+            .get(&format!("/api/audit?{name}={}", "a".repeat(most)))
+            .await;
+        assert_eq!(at_limit.status, 200, "{name}: {}", at_limit.body);
+        let over = api
+            .get(&format!("/api/audit?{name}={}", "a".repeat(most + 1)))
+            .await;
+        assert_eq!(over.status, 422, "{name}: {}", over.body);
+    }
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_page_that_is_not_full_has_no_older_page_and_a_full_one_has() {
+    let api = start().await;
+    let id = api.request("box", "a.example.com");
+    api.send(
+        "POST",
+        &format!("/api/pending/{id}/approve"),
+        Some(&json!({})),
+    )
+    .await;
+    let all = api.get("/api/audit?limit=500").await.json();
+    let count = all["entries"].as_array().unwrap().len();
+    assert!(count >= 3, "{all}");
+    // Fewer records than the limit: this is the oldest page.
+    assert_eq!(all["next_before"], json!(null), "{all}");
+    // Exactly as many as the limit fills the page, so an older one may exist.
+    let full = api.get(&format!("/api/audit?limit={count}")).await.json();
+    let oldest = full["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .min();
+    assert_eq!(full["next_before"].as_i64(), oldest, "{full}");
+    api.running.shutdown().await;
+}

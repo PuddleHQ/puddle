@@ -250,15 +250,16 @@ exclude_re = [
     # `-` and `_`, so such a run never parses as a number (`+5` would, and cannot be in an id) and the result
     # is the owner as before.
     'stored_ids\.rs:\d+:\d+: replace && with \|\| in user_of',
+    # `planted_leak` (the soak canary's 4 MiB buffer per connect) exists only with the cargo feature
+    # `soak-planted-leak`, which a sweep leaves off, so cargo-mutants edits source that is never
+    # compiled and no test can see it. With the feature on, `leak_tests` in `events.rs` holds its size
+    # and its effect, and the soak workflow's `canary` job proves the leak is found.
+    'events\.rs:\d+:\d+: replace (planted_leak with \(\)|\* with [+/] in planted_leak)',
     # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
     # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
     'replace <impl LearnedService for NoLearned>::list -> Result<Vec<LearnedHost>, StoreError> with Ok\(vec!\[\]\)',
     'replace <impl ProxySignInService for NoProxySignIns>::list -> Vec<StoredSignIn> with vec!\[\]',
     'replace <impl WorkspaceService for NoWorkspaces>::names -> Vec<\(WorkspaceId, String\)> with vec!\[\]',
-    # `free_directory` cuts the stem to `MAX_LEN - suffix.len()` so that stem and `-N` still fit. With `+` a
-    # stem at the length limit never fits, so every candidate is refused and the search never ends: the
-    # mutant hangs instead of giving a wrong answer, and no test can fail it before the timeout.
-    'repositories\.rs:\d+:\d+: replace - with \+ in free_directory',
 ]
 
 # The first failing test decides a mutant: stop the rest. Without it, a mutant that makes a test

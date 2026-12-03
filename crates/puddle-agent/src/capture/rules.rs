@@ -150,6 +150,9 @@ pub enum Match {
     FibOutIf(String),
     /// Conntrack says the connection was destination-NATed (by us, or by Docker's port publishing).
     CtDnat,
+    /// Conntrack says the packet belongs to a connection already seen both ways or a related one:
+    /// the reply of a flow that came in, which is not ours to refuse.
+    CtEstablished,
 }
 
 /// What a rule does; the last one is the verdict.
@@ -360,6 +363,9 @@ fn refuse_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
         priority: 0,
         rules: [
             Some(rule(vec![Match::CtDnat], vec![Stmt::Accept])),
+            // What a guest service answers on a connection that came in over the outbound
+            // interface leaves by it too; it is not an outbound connection to refuse.
+            (hook == Hook::Output).then(|| rule(vec![Match::CtEstablished], vec![Stmt::Accept])),
             Some(rule(vec![Match::Ipv4, host(s.stub)], vec![Stmt::Accept])),
             log_udp(vec![Match::Ipv4, stand_ins.clone()]),
             Some(rule(
@@ -391,6 +397,7 @@ impl fmt::Display for Match {
             Self::InIf(name) => write!(f, "iifname \"{name}\""),
             Self::FibOutIf(name) => write!(f, "fib daddr oifname \"{name}\""),
             Self::CtDnat => f.write_str("ct status dnat"),
+            Self::CtEstablished => f.write_str("ct state established,related"),
         }
     }
 }

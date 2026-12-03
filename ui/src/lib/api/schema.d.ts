@@ -18902,7 +18902,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which) */
+            /** @description the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which) */
             409: {
                 headers: {
                     [name: string]: unknown;

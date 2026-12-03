@@ -80,7 +80,7 @@ struct Ended<'a> {
     responses(
         (status = CREATED, description = "the terminal and its ticket", body = TerminalTicket),
         (status = NOT_FOUND, description = "no such workspace", body = ApiErrorBody),
-        (status = CONFLICT, description = "the workspace is not running or starting, or the limit of 8 terminals for it or 32 in all is reached (the message says which)", body = ApiErrorBody),
+        (status = CONFLICT, description = "the workspace is not running or starting, or the limit of 8 terminals for it, 16 for the user or 32 in all is reached (the message says which)", body = ApiErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "a size outside 2 to 500 columns and 1 to 300 rows", body = ApiErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "terminals are not available in this build", body = ApiErrorBody)
     )

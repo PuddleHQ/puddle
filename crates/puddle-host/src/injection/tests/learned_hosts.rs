@@ -104,7 +104,7 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
     assert_eq!(service.list(&handle(&ws)).unwrap().len(), 0);
 }
 #[tokio::test]
-async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_lists_it() {
+async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_reports_the_failure() {
     use puddle_services::learned::LearnedService;
 
     let dir = tempfile::tempdir().unwrap();
@@ -142,22 +142,17 @@ async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_
         }],
         "the user is told, with a count of one"
     );
-    let listed = service.list(&handle(&ws)).unwrap();
-    assert_eq!(
-        listed
-            .iter()
-            .map(|h| (h.host.as_str(), h.passed_through, h.count))
-            .collect::<Vec<_>>(),
-        [("pinned.example", true, 1)],
-        "a host passed through is listed even without its history"
+    assert!(
+        service.list(&handle(&ws)).is_err(),
+        "an unreadable history is an error, not an empty list"
     );
     assert!(
         !service.discard(&handle(&ws), "not a host").unwrap(),
         "not a name: nothing to discard"
     );
     assert!(
-        service.discard(&handle(&ws), "pinned.example").unwrap(),
-        "it was passed through, so it is discarded although its history cannot be dropped"
+        service.discard(&handle(&ws), "pinned.example").is_err(),
+        "the history cannot be dropped, and the caller is told"
     );
     assert!(!learned.contains(&Host::parse_normalised("pinned.example").unwrap()));
 }

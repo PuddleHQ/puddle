@@ -864,7 +864,13 @@ async fn a_bad_port_a_stopped_workspace_and_a_broken_store_are_refused_in_words(
     assert!(rig.ports.view(&rig.workspace).is_err());
     rig.events();
     rig.started().await;
-    assert!(rig.events().iter().any(|e| matches!(e, Event::WorkspacePortForwardFailed { reason, .. } if reason.contains("could not be restored"))));
+    let events = rig.events();
+    assert!(events.iter().any(|e| matches!(e, Event::WorkspacePortPinsUnreadable { reason, .. } if reason.contains("the database is locked"))));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::WorkspacePortForwardFailed { .. }))
+    );
 }
 
 #[tokio::test]

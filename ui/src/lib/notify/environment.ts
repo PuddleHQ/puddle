@@ -4,7 +4,11 @@
 // that could not be opened again at a start. Each says why and links to the tab that fixes it.
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { asEnvFailed } from "#lib/environment/events.ts";
-import { asPortForwardFailed, asPortListening } from "#lib/workspaces/ports.ts";
+import {
+  asPortForwardFailed,
+  asPortListening,
+  asPortPinsUnreadable,
+} from "#lib/workspaces/ports.ts";
 import { tabHref } from "#lib/workspaces/tabs.ts";
 import type { Notifier } from "./notifier.ts";
 
@@ -40,6 +44,20 @@ export class EnvironmentNotices {
         detail: port.reason,
         link: {
           href: tabHref(port.workspace, "ports"),
+          label: "Open the ports",
+        },
+      });
+      return true;
+    }
+    const pins = asPortPinsUnreadable(raw);
+    if (pins) {
+      this.#notifier.notify({
+        key: `port-pins:${pins.workspace}`,
+        tone: "warning",
+        title: `The kept port forwards of ${workspaces.labelOf(pins.workspace)} could not be read, so none was opened.`,
+        detail: `${pins.reason}. They stay saved and are tried again at the next start.`,
+        link: {
+          href: tabHref(pins.workspace, "ports"),
           label: "Open the ports",
         },
       });

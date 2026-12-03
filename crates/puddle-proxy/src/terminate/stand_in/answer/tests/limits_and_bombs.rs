@@ -187,11 +187,18 @@ async fn scrubbed_frames(encoding: &str, body: Vec<u8>) -> Result<Vec<usize>, St
 
 #[tokio::test]
 async fn a_frame_that_inflates_a_lot_reaches_the_guest_in_bounded_pieces() {
-    const SIZE: usize = 32 * 1024 * 1024;
-    for (encoding, packed) in bombs(SIZE)
-        .into_iter()
-        .filter(|(c, _)| !matches!(*c, "zstd" | "br"))
-    {
+    // A step of `DECODE_STEP` input bytes inflates to about 4 MiB at most (deflate gives at best
+    // 1032 to 1), so this is several steps. Scrubbing runs at a few MB/s in a debug build: a bigger
+    // body took the test over its 120 s limit on one loaded CPU (nightly stress, 2026-12-03).
+    const SIZE: usize = 5 * 1024 * 1024;
+    let zeros = vec![0_u8; SIZE];
+    // Only the codings that inflate lazily are packed: packing brotli and zstd as well was wasted
+    // work, and their steps are covered below.
+    for (encoding, packed) in [
+        ("gzip", gzip(&zeros)),
+        ("deflate", zlib(&zeros)),
+        ("deflate", raw_deflate(&zeros)),
+    ] {
         let sizes = scrubbed_frames(encoding, packed).await.unwrap();
         assert_eq!(
             sizes.iter().sum::<usize>(),
@@ -201,6 +208,12 @@ async fn a_frame_that_inflates_a_lot_reaches_the_guest_in_bounded_pieces() {
         let largest = sizes.iter().max().copied().unwrap_or_default();
         assert!(
             largest <= MAX_DECODED_STEP,
+            "{encoding}: a frame of {largest} bytes"
+        );
+        // One step of input inflates to 1032 times its size at most (deflate's best ratio), far
+        // under `MAX_DECODED_STEP`: a frame past that means a step took more than `DECODE_STEP`.
+        assert!(
+            largest <= DECODE_STEP * 1032,
             "{encoding}: a frame of {largest} bytes"
         );
         assert!(sizes.len() > 1, "{encoding}: {} frames", sizes.len());

@@ -292,15 +292,45 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
-        let back = reload_or_report(window, out, logs, "u7c")
+        // The git extension reads the patch when its extension host starts. A reload no longer starts a
+        // new one on its own: the runtime keeps the guest's server (and, with the local server on, the
+        // connection to it) across a reload, so the extension host is restarted explicitly, and the
+        // processes before and after go into the artifact.
+        let before = shell(runtime, sandbox, SERVER_PIDS).await;
+        window
+            .palette("Developer: Restart Extension Host")
             .await
-            .expect("the window comes back");
-        assert!(!back.folders.is_empty(), "{back:?}");
-        eventually_async("the patched extension ran in the guest", SHOWS, || async {
-            let marker = shell(runtime, sandbox, "cat /tmp/u7c-ran 2>/dev/null || true").await;
-            marker.trim().parse::<u64>().ok()
-        })
+            .expect("the palette restarts the extension host");
+        let ran = std::panic::AssertUnwindSafe(eventually_async(
+            "the patched extension ran in the guest",
+            SHOWS,
+            || async {
+                let marker = shell(runtime, sandbox, "cat /tmp/u7c-ran 2>/dev/null || true").await;
+                marker.trim().parse::<u64>().ok()
+            },
+        ))
+        .catch_unwind()
         .await;
+        if let Err(panic) = ran {
+            let after = shell(runtime, sandbox, SERVER_PIDS).await;
+            let guest = shell(
+                runtime,
+                sandbox,
+                &format!(
+                    "{SERVER}; ps -eo pid,etimes,args | grep -E 'server-main|vscode-server' | grep -v grep | cut -c1-200; \
+                     ls -l $S/extensions/git/dist/main.js; grep -c u7c-ran $S/extensions/git/dist/main.js; \
+                     ls -d /tmp/vscode-git-*.sock; \
+                     for f in $(ls -d /home/agent/.vscode-server/data/logs/*/exthost*/remoteexthost.log 2>/dev/null); do echo == $f; tail -n 25 $f; done"
+                ),
+            )
+            .await;
+            let _ = std::fs::write(
+                out.join("u7c-guest.txt"),
+                format!("servers before [{before}], after [{after}]\n{guest}"),
+            );
+            let _ = window.screenshot(&out.join("u7c-no-patch.png")).await;
+            std::panic::resume_unwind(panic);
+        }
         // A bare timeout is all a run left when the local terminal never ran the command (nightly 2026-11-25):
         // on a timeout the screenshot, the dialogs, the extension's own error and the window logs go into
         // the artifact first, then the wait's own panic goes on.

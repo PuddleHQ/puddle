@@ -372,6 +372,58 @@ async fn a_clone_of_a_host_passed_through_for_its_certificate_says_windows_does_
     host.shutdown().await;
 }
 
+/// The clone of `FORGE` into a workspace whose proxy passed the forge through for its certificate
+/// `age_ms` ago: the one problem it leaves, as its text.
+async fn clone_problem_after_a_pass_through(age_ms: u64) -> String {
+    use puddle_types::{
+        ConnectionDecision, ConnectionEvent, ConnectionReason, Host, PassThroughCode,
+    };
+    const FORGE: &str = "https://forge.corp.example/acme/docs.git";
+    let rig = Rig::named_ids();
+    let clock = rig.manual_clock();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "adds").await;
+    *rig.guest.fail_clone_of.lock().unwrap() = Some(FORGE.to_owned());
+    let mut passed = ConnectionEvent::puddle(
+        Host::parse_normalised("forge.corp.example").unwrap(),
+        443,
+        ConnectionDecision::Allow,
+        ConnectionReason::PassedThrough(PassThroughCode::ServerCertificate),
+    );
+    passed.origin = puddle_types::ConnectionOrigin::Workspace;
+    passed.workspace = Some(WorkspaceId::new("adds").unwrap());
+    host.store().record_connection(&passed).unwrap();
+    clock.advance(age_ms);
+
+    let reply = add_and_wait(
+        &api,
+        &mut events,
+        "adds",
+        json!({"kind": "clone", "url": FORGE}),
+    )
+    .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let problems = problems_of(&api).await;
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    let text = problems[0].3.clone();
+    host.shutdown().await;
+    text
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_through_for_the_certificate_blames_it_for_ten_minutes_and_not_after() {
+    const MINUTE: u64 = 60 * 1000;
+    let inside = clone_problem_after_a_pass_through(10 * MINUTE).await;
+    assert!(
+        inside.starts_with("Windows does not trust forge.corp.example's certificate"),
+        "{inside}"
+    );
+    let outside = clone_problem_after_a_pass_through(10 * MINUTE + 1).await;
+    assert!(!outside.contains("does not trust"), "{outside}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_added_clone_keeps_its_entry_and_one_problem_and_cloning_again_clears_it() {
     const DOWN: &str = "https://unreachable.example/acme/docs.git";

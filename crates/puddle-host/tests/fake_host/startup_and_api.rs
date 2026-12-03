@@ -34,9 +34,7 @@ async fn start_runs_the_steps_in_the_documented_order() {
     let prepared = prepare(rig.config(), &platform).unwrap();
     assert_eq!(prepared.steps(), PREPARE_STEPS);
     let factory = FakeFactory::new(&rig.runtime, &rig.log);
-    let host = Host::start(prepared, &factory, hermetic_options())
-        .await
-        .unwrap();
+    let host = rig.start_prepared(prepared, &factory, |_| {}).await;
     assert_eq!(host.steps(), START_STEPS);
     // The machine was asked in dependency order and the runtime opened last of those.
     assert_eq!(
@@ -70,14 +68,7 @@ async fn a_missing_agent_stops_the_start_before_anything_is_reconciled() {
     let rig = Rig::new();
     let mut config = rig.config();
     config.guest = GuestSettings::new(rig.dir.path().join("no-agent"));
-    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&rig.runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig.try_start_on(config, |_| {}).await.unwrap_err();
     assert!(matches!(err, HostError::AgentMissing { .. }), "{err}");
     assert!(!rig.calls().contains(&"open_runtime".to_owned()));
     assert!(rig.runtime.calls().is_empty());
@@ -145,19 +136,58 @@ async fn a_taken_api_port_is_reported_and_nothing_was_stopped_or_removed() {
     config.api.port = first.url().port().unwrap();
     let second_runtime = FakeRuntime::new();
     let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
-    let err = Host::start(
-        prepared,
-        &FakeFactory::new(&second_runtime, &rig.log),
-        hermetic_options(),
-    )
-    .await
-    .unwrap_err();
+    let err = rig
+        .try_start_prepared(
+            prepared,
+            &FakeFactory::new(&second_runtime, &rig.log),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(err, HostError::Api(_)), "{err}");
 
     assert_eq!(rig.runtime.calls(), calls_before);
     let still = rig.runtime.list().await.unwrap();
     assert_eq!(still.iter().filter(|s| !s.status.is_down()).count(), 1);
     assert_eq!(api.get("/api/health").await.status, 200);
+    first.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_after_its_sweeps_began_ends_them() {
+    let rig = Rig::new();
+    let first = rig.start().await;
+    let mut config = rig.config();
+    config.paths = HostPaths::new(rig.dir.path().join("other-data"));
+    config.api.port = first.url().port().unwrap();
+    // A deleted workspace's id is left: the start sweeps it in the background, and that sweep
+    // makes the runtime call the test holds.
+    let book = config.paths.workspace_book();
+    std::fs::create_dir_all(book.parent().unwrap()).unwrap();
+    std::fs::write(
+        &book,
+        r#"{"version": 3, "workspaces": [], "retired_ids": ["old"]}"#,
+    )
+    .unwrap();
+    let mut held = rig.runtime.hold_next_call(Op::Remove);
+    let prepared = prepare(config, &FakePlatform::new(&rig.log)).unwrap();
+    let err = Host::start(
+        prepared,
+        &FakeFactory::new(&rig.runtime, &rig.log),
+        hermetic_options(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, HostError::Api(_)), "{err}");
+    // The failed start returns only once its sweeps are gone. A sweep that had not been polled
+    // yet never makes its call, so the call may not have been reached; one that was reached
+    // must have been dropped while it waited.
+    if held.is_reached() {
+        assert!(
+            held.caller_is_gone(),
+            "the sweep's held call outlived the failed start"
+        );
+    }
     first.shutdown().await;
 }
 
@@ -548,14 +578,16 @@ async fn the_network_health_report_is_the_hosts_own_and_follows_a_network_change
     let mut platform = FakePlatform::new(&rig.log);
     platform.roots = company_roots();
     let prepared = prepare(rig.config(), &platform).unwrap();
-    let mut options = hermetic_options();
-    options.discovery = Some(Discovery::new(
-        os.clone(),
-        puddle_upstream::Config::default(),
-    ));
-    let host = Host::start(prepared, &FakeFactory::new(&rig.runtime, &rig.log), options)
-        .await
-        .unwrap();
+    let discovery = Discovery::new(os.clone(), puddle_upstream::Config::default());
+    let host = rig
+        .start_prepared(
+            prepared,
+            &FakeFactory::new(&rig.runtime, &rig.log),
+            |options| {
+                options.discovery = Some(discovery);
+            },
+        )
+        .await;
     let api = api(&host);
 
     assert_eq!(

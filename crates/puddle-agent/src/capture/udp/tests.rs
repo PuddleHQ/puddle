@@ -55,3 +55,22 @@ fn the_table_of_destinations_stays_bounded() {
     }
     assert!(r.seen.len() <= TRACKED);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_socket_buffer_is_lost_datagrams_and_other_errors_are_not() {
+    assert!(lost_some(&std::io::Error::from_raw_os_error(libc::ENOBUFS)));
+    assert!(!lost_some(&std::io::Error::from_raw_os_error(libc::EBADF)));
+    assert!(!lost_some(&std::io::Error::other("closed")));
+}
+
+#[test]
+fn udp_and_ipv6_tcp_are_reported_but_ipv4_tcp_is_not() {
+    let v4 = IpAddr::from([93, 184, 216, 1]);
+    let v6: IpAddr = "2606:4700:4700::1111".parse().unwrap();
+    assert!(reportable(v4, 17));
+    assert!(reportable(v6, 17));
+    assert!(reportable(v6, 6));
+    assert!(!reportable(v4, 6));
+    assert!(!reportable(v6, 1));
+}

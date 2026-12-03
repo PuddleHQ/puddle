@@ -363,7 +363,7 @@ async fn operations_on_unknown_workspaces_are_not_found() {
         Err(WorkspaceError::NotFound(_))
     ));
     assert!(!fake.set_unsaved(&ghost, Unsaved::default()));
-    assert_eq!(fake.list().await.unwrap(), []);
+    assert_eq!(fake.list(UserId::OWNER).await.unwrap(), []);
 }
 
 #[tokio::test]
@@ -561,4 +561,28 @@ async fn an_attach_names_the_origin_and_the_ssh_alias_by_the_id() {
         "{seen:?}"
     );
     assert_eq!(seen[1], "puddle-k7m2x9qa");
+}
+
+#[tokio::test]
+async fn a_list_holds_only_the_asking_users_workspaces() {
+    let (fake, _) = fake();
+    let other = UserId::from_stored(2);
+    seeded(&fake, "mine", WorkspaceStatus::Stopped);
+    fake.seed(
+        WorkspaceRecord::new(
+            id("theirs"),
+            other,
+            DisplayName::parse("theirs").unwrap(),
+            Vec::new(),
+        ),
+        Unsaved::default(),
+    );
+    let ids = |records: Vec<WorkspaceRecord>| records.into_iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(ids(fake.list(UserId::OWNER).await.unwrap()), [id("mine")]);
+    assert_eq!(ids(fake.list(other).await.unwrap()), [id("theirs")]);
+    let every = fake
+        .list_every_user(&puddle_store::testing::all_users())
+        .await
+        .unwrap();
+    assert_eq!(ids(every), [id("mine"), id("theirs")]);
 }

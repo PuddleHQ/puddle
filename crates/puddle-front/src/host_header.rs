@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The one routing rule: a request belongs to workspace `name` when its `Host` is exactly
 //! `name.localhost:<the front's port>`, and to one port of that workspace's guest when it is
-//! `<port>.name.localhost:<the front's port>` (Puddle's own forward of that port, where the editor's
-//! `/proxy/<port>/` links go). Anything else is refused, so a page that was tricked into asking for
+//! `<port>.name.localhost:<the front's port>` (a route to that port, served only while it is listening or
+//! forwarded, where the editor's `/proxy/<port>/` links go). Anything else is refused, so a page that was tricked into asking for
 //! a Puddle address by another name (DNS rebinding) or by the IP address reaches nothing.
 
 use puddle_types::WorkspaceId;

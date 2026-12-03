@@ -71,6 +71,7 @@ const REASON_WORDS: Record<ReasonCode, string> = {
   puddle_endpoint: "Puddle's own address",
   ssh_unsupported: "SSH is not supported",
   udp_unsupported: "UDP is not supported",
+  ipv6_unsupported: "IPv6 is not supported",
   local_address: "a local address",
   settings_unreadable: "unreadable settings",
   policy_unavailable: "the rules could not be checked",

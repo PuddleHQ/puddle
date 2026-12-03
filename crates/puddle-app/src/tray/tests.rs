@@ -149,24 +149,20 @@ fn the_icon_is_made_with_a_menu_and_shows_the_waiting_count() {
     )
     .unwrap();
     let display = format!(":{}", ready.trim());
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "tray::tests::the_icon_is_made_with_a_menu_and_shows_the_waiting_count",
-            "--nocapture",
-        ])
-        .env(INNER, "1")
-        .env("DISPLAY", &display)
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .status()
-        .unwrap();
+    let output = puddle_test_kit::rerun(&puddle_test_kit::test_path(
+        module_path!(),
+        "the_icon_is_made_with_a_menu_and_shows_the_waiting_count",
+    ))
+    .env(INNER, "1")
+    .env("DISPLAY", &display)
+    .env_remove("DBUS_SESSION_BUS_ADDRESS")
+    .output()
+    .unwrap();
     xvfb.kill().unwrap();
     xvfb.wait().unwrap();
-    assert!(
-        status.success(),
-        "the run on the display failed; if the log says libayatana-appindicator3.so.1 cannot be opened, \
-             install apt package libayatana-appindicator3-1"
-    );
+    // If the log says libayatana-appindicator3.so.1 cannot be opened, install apt package
+    // libayatana-appindicator3-1.
+    puddle_test_kit::assert_one_test_passed(&output);
 }
 
 /// What the test above runs on the virtual display.

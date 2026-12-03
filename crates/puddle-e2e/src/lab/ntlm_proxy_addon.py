@@ -69,7 +69,7 @@ def let_through(flow: http.HTTPFlow) -> bool:
             return False
         if kind == 3:
             AUTHED.add(cid)
-            ctx.log.info(f"NTLM leg3 {cid[:8]} accepted user={type3_user(raw)} ntlmv2={len(raw) > 200}")
+            ctx.log.info(f"NTLM leg3 {cid[:8]} accepted user={type3_user(raw)} long_response={len(raw) > 200}")
             return True
     ctx.log.info(f"NTLM 407 {cid[:8]} {flow.request.host}")
     flow.response = http.Response.make(

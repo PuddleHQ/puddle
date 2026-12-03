@@ -182,3 +182,25 @@ fn a_separating_space_never_makes_the_reason_longer_than_the_limit() {
     assert_eq!(sanitize_reason(&reason), format!("{} b", "a".repeat(1022)));
     assert_eq!(sanitize_reason(&reason).chars().count(), 1024);
 }
+
+#[test]
+fn invisible_format_characters_outside_the_first_ranges_are_replaced() {
+    for c in [
+        '\u{061C}',
+        '\u{00AD}',
+        '\u{180E}',
+        '\u{E0000}',
+        '\u{E0041}',
+        '\u{E007F}',
+        '\u{FFF9}',
+        '\u{FFFA}',
+        '\u{FFFB}',
+    ] {
+        assert_eq!(
+            sanitize_reason(&format!("a{c}b")),
+            "a b",
+            "U+{:04X}",
+            c as u32
+        );
+    }
+}

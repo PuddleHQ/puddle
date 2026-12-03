@@ -324,6 +324,25 @@ impl Drop for DrainingServer {
 
 impl DrainingServer {
     pub(crate) async fn start(pki: &Pki, name: &str, answer_later: bool) -> Self {
+        Self::start_offering(pki, name, answer_later, false).await
+    }
+
+    /// As [`start`](Self::start), with the first connection's SETTINGS offering extended `CONNECT`
+    /// (RFC 8441); a later connection never does.
+    pub(crate) async fn start_offering_connect_first(
+        pki: &Pki,
+        name: &str,
+        answer_later: bool,
+    ) -> Self {
+        Self::start_offering(pki, name, answer_later, true).await
+    }
+
+    async fn start_offering(
+        pki: &Pki,
+        name: &str,
+        answer_later: bool,
+        first_offers_connect: bool,
+    ) -> Self {
         let mut config = Arc::into_inner(pki.server_config(name, super::Flaw::None))
             .expect("one owner of a fresh config");
         config.alpn_protocols = vec![b"h2".to_vec()];
@@ -350,7 +369,11 @@ impl DrainingServer {
                         let Ok(tls) = acceptor.accept(tcp).await else {
                             return;
                         };
-                        let Ok(mut conn) = h2::server::handshake(tls).await else {
+                        let mut builder = h2::server::Builder::new();
+                        if first_offers_connect && goaway_read.is_some() {
+                            builder.enable_connect_protocol();
+                        }
+                        let Ok(mut conn) = builder.handshake(tls).await else {
                             return;
                         };
                         match goaway_read {

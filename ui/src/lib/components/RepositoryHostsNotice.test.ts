@@ -83,4 +83,26 @@ describe("RepositoryHostsNotice", () => {
     expect(screen.queryByTestId("hosts-new")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("keeps the blocked box when a later check throws", async () => {
+    vi.useFakeTimers();
+    try {
+      const check = vi
+        .fn<() => Promise<RepositoryHost[]>>()
+        .mockResolvedValueOnce([host("github.com", "blocked", "Blocked.")])
+        .mockRejectedValueOnce(new Error("network"));
+      const { rerender } = render(RepositoryHostsNotice, {
+        props: { urls: ["https://github.com/acme/web.git"], check, delay: 10 },
+      } as never);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(screen.getByTestId("hosts-blocked")).toBeInTheDocument();
+      await rerender({ urls: ["https://github.com/acme/other.git"] });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("hosts-blocked")).toBeInTheDocument();
+      expect(screen.queryByTestId("hosts-pending")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

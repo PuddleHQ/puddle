@@ -214,7 +214,12 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
            done
            s=$(now)
            if timeout 10 bash -c 'echo > /dev/tcp/2606:4700:4700::1111/443' 2>/dev/null; then r=connected; else r=failed; fi
-           echo "v6 $r ms=$(($(now) - s))""#
+           echo "v6 $r ms=$(($(now) - s))"
+           wan=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+           ip -6 route add default dev "$wan" 2>&1 || sudo -n ip -6 route add default dev "$wan" 2>&1
+           curl --noproxy '*' -sS -k -o /dev/null --connect-timeout 5 --max-time 8 'https://[2606:4700:4700::1111]/' 2>&1
+           echo "curl6=$?"
+           echo "routes6: $(ip -6 route 2>&1 | tr '\n' ';')""#
             .into(),
     )
     .await;
@@ -226,6 +231,31 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
     let v6 = fast.lines().find(|l| l.starts_with("v6 ")).unwrap();
     assert!(v6.contains(" failed "), "{fast}");
     assert!(field(v6, "ms=").parse::<u64>().unwrap() < 1000, "{fast}");
+    // The guest has no IPv6 route of its own (above: it fails before anything leaves), so the
+    // script gave it one over the outbound interface; the refused connection then leaves a
+    // blocked audit record, never an inbox row.
+    assert_ne!(field(&fast, "curl6="), "0", "{fast}");
+    eventually(
+        "an ipv6_unsupported audit record",
+        Duration::from_secs(20),
+        || {
+            let lines = vm.host.store().audit_lines(0, 100_000).unwrap();
+            lines
+                .iter()
+                .map(|(_, line)| {
+                    serde_json::from_str::<serde_json::Value>(line).unwrap_or_default()
+                })
+                .find(|r| {
+                    r["type"] == "connection"
+                        && r["host"] == "2606:4700:4700::1111"
+                        && r["decision"] == "blocked"
+                        && r["reason"] == "ipv6_unsupported"
+                })
+                .map(|_| ())
+                .ok_or_else(|| format!("{} audit lines, none for the IPv6 literal", lines.len()))
+        },
+    )
+    .await;
 
     // SSH from a client that ignores ssh_config reaches Puddle's own server for a Git host, which
     // the rules decide as they decide the host's HTTPS: no rule allows github.com here, so the

@@ -151,3 +151,4 @@ mod git_injector;
 mod learned_hosts;
 mod sign_in_notices;
 mod ssh_host_keys;
+mod store_stall;

@@ -8,7 +8,7 @@ use puddle_types::{
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::audit::{
-    AuditRecord, PendingExpiryReason, PendingWire, RuleDeleteReason, RuleWire, actor_str,
+    ActorWire, AuditRecord, PendingExpiryReason, PendingWire, RuleDeleteReason, RuleWire,
 };
 use crate::engine::Hit;
 use crate::error::StoreError;
@@ -174,7 +174,7 @@ pub(super) fn delete_rule_row(
         ts: now,
         rule: RuleWire::from(&rule),
         reason: RuleDeleteReason::User,
-        actor: actor_str(actor),
+        actor: ActorWire::from(actor),
     };
     append_for(tx, &record, rule.user)?;
     Ok(rule)

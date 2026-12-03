@@ -14,15 +14,21 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(any(test, feature = "testing"))]
 use puddle_types::WorkspaceId;
 
+use puddle_store::StoreError;
+
 use crate::owned::OwnedWorkspace;
 use crate::wire::LearnedHost;
 
-/// What the learned list asks of the host. Workspaces are named by their stored name; a
+/// What the learned list asks of the host. Workspaces are named by their id; a
 /// workspace that does not run passes nothing through but keeps its history.
 pub trait LearnedService: Send + Sync {
     /// The workspace's learned hosts: the ones passed through now first (soonest to expire
-    /// first), then the others, the most recently refused first.
-    fn list(&self, workspace: &OwnedWorkspace) -> Vec<LearnedHost>;
+    /// first), then the others, the most recently refused first. An error when the history
+    /// cannot be read, so the caller never shows an empty list for a failed read.
+    ///
+    /// # Errors
+    /// The store failed to read the history.
+    fn list(&self, workspace: &OwnedWorkspace) -> Result<Vec<LearnedHost>, StoreError>;
 
     /// Makes `host` (already normalised) decrypted again from the next connection; its history
     /// stays. `false` when it was not passed through.
@@ -32,8 +38,12 @@ pub trait LearnedService: Send + Sync {
     fn clear(&self, workspace: &OwnedWorkspace) -> usize;
 
     /// Removes `host` (already normalised) from the list altogether, history included, once the
-    /// caller has made it permanent elsewhere. `false` when it was not listed.
-    fn discard(&self, workspace: &OwnedWorkspace, host: &str) -> bool;
+    /// caller has made it permanent elsewhere. `false` when it was not listed; an error when
+    /// the history cannot be changed.
+    ///
+    /// # Errors
+    /// The store failed to change the history.
+    fn discard(&self, workspace: &OwnedWorkspace, host: &str) -> Result<bool, StoreError>;
 }
 
 /// The service when none is wired in: nothing is ever learned.
@@ -41,8 +51,8 @@ pub trait LearnedService: Send + Sync {
 pub struct NoLearned;
 
 impl LearnedService for NoLearned {
-    fn list(&self, _: &OwnedWorkspace) -> Vec<LearnedHost> {
-        Vec::new()
+    fn list(&self, _: &OwnedWorkspace) -> Result<Vec<LearnedHost>, StoreError> {
+        Ok(Vec::new())
     }
 
     fn forget(&self, _: &OwnedWorkspace, _: &str) -> bool {
@@ -53,8 +63,8 @@ impl LearnedService for NoLearned {
         0
     }
 
-    fn discard(&self, _: &OwnedWorkspace, _: &str) -> bool {
-        false
+    fn discard(&self, _: &OwnedWorkspace, _: &str) -> Result<bool, StoreError> {
+        Ok(false)
     }
 }
 
@@ -64,6 +74,7 @@ impl LearnedService for NoLearned {
 #[derive(Debug, Default)]
 pub struct FakeLearned {
     state: Mutex<BTreeMap<WorkspaceId, Vec<LearnedHost>>>,
+    broken: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -72,6 +83,23 @@ impl FakeLearned {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Makes every later `list` and `discard` fail as an unreadable history does.
+    pub fn break_history(&self) {
+        self.broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn check_history(&self) -> Result<(), StoreError> {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) {
+            Err(StoreError::Corrupt {
+                table: "learned_hosts",
+                id: 0,
+                reason: "the fake history is broken".to_owned(),
+            })
+        } else {
+            Ok(())
+        }
     }
 
     /// Adds `host` to `workspace`'s list, passed through with `expires_in_secs` left, refused
@@ -107,7 +135,8 @@ impl FakeLearned {
 
 #[cfg(any(test, feature = "testing"))]
 impl LearnedService for FakeLearned {
-    fn list(&self, workspace: &OwnedWorkspace) -> Vec<LearnedHost> {
+    fn list(&self, workspace: &OwnedWorkspace) -> Result<Vec<LearnedHost>, StoreError> {
+        self.check_history()?;
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let mut rows = state.get(workspace.id()).cloned().unwrap_or_default();
         rows.sort_by(|a, b| {
@@ -121,7 +150,7 @@ impl LearnedService for FakeLearned {
             };
             key(a).cmp(&key(b))
         });
-        rows
+        Ok(rows)
     }
 
     fn forget(&self, workspace: &OwnedWorkspace, host: &str) -> bool {
@@ -161,14 +190,15 @@ impl LearnedService for FakeLearned {
         cleared
     }
 
-    fn discard(&self, workspace: &OwnedWorkspace, host: &str) -> bool {
+    fn discard(&self, workspace: &OwnedWorkspace, host: &str) -> Result<bool, StoreError> {
+        self.check_history()?;
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(rows) = state.get_mut(workspace.id()) else {
-            return false;
+            return Ok(false);
         };
         let before = rows.len();
         rows.retain(|row| row.host != host);
-        rows.len() != before
+        Ok(rows.len() != before)
     }
 }
 

@@ -9,6 +9,7 @@ import {
   takeRecommendedMode,
   WorkspaceInterception,
 } from "./interception.svelte.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 type View = components["schemas"]["InterceptionView"];
 
@@ -103,7 +104,7 @@ const answer = (data: unknown) => ({
 
 describe("WorkspaceInterception", () => {
   it("reads the mode and both lists", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     expect(store.status).toBe("loading");
     await store.load("ws-1");
     expect(store.status).toBe("ready");
@@ -114,7 +115,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("sends only the mode when it is chosen, and shows what the API answers", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     await store.load("ws-1");
     expect(await store.setMode("all")).toEqual({ ok: true });
     expect(api.bodies).toEqual([{ mode: "all" }]);
@@ -123,7 +124,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("sends only the names when they are saved", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     await store.load("ws-1");
     await store.saveNames(["a.io"]);
     expect(api.bodies).toEqual([{ never_decrypt: ["a.io"] }]);
@@ -131,7 +132,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("keeps the old state and says why when the API refuses a name", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     await store.load("ws-1");
     api.refuse = { status: 422, message: "10.0.0.1 is an IP address" };
     const result = await store.saveNames(["10.0.0.1"]);
@@ -143,7 +144,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("fails to load without a service and with a refusal", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     api.down = true;
     await store.load("ws-1");
     expect(store.status).toBe("failed");
@@ -159,7 +160,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("reads again quietly: what is shown stays while it reads and when it fails", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     await store.load("ws-1");
     api.view = { ...api.view, never_decrypt: ["pinned.example"] };
     const reading = store.load("ws-1", true);
@@ -178,7 +179,7 @@ describe("WorkspaceInterception", () => {
   });
 
   it("a save when the service is down reports it", async () => {
-    const store = new WorkspaceInterception(api as never);
+    const store = new WorkspaceInterception(stubApi(api));
     await store.load("ws-1");
     api.down = true;
     expect(await store.setMode("all")).toEqual({
@@ -187,9 +188,31 @@ describe("WorkspaceInterception", () => {
     });
   });
 
+  it("shows an accepted save although a later save was refused", async () => {
+    const view = new Stub().view;
+    const puts: Array<(r: unknown) => void> = [];
+    const held = {
+      GET: async () => answer(view),
+      PUT: () => new Promise((ok) => puts.push(ok)),
+    };
+    const store = new WorkspaceInterception(stubApi(held));
+    await store.load("ws-1");
+    const first = store.setMode("all");
+    const second = store.saveNames(["bad"]);
+    puts[1]!({
+      data: undefined,
+      error: { message: "bad is not a host" },
+      response: { status: 422 },
+    });
+    expect((await second).ok).toBe(false);
+    puts[0]!(answer({ ...view, mode: "all", effective_mode: "all" }));
+    expect(await first).toEqual({ ok: true });
+    expect(store.mode).toBe("all");
+  });
+
   it("ignores a slow load that a newer one has overtaken", async () => {
     const { held, waiting } = heldGets();
-    const store = new WorkspaceInterception(held as never);
+    const store = new WorkspaceInterception(stubApi(held));
     const stale = store.load("ws-1");
     const fresh = store.load("ws-2");
     waiting[1]!.ok(answer({ ...new Stub().view, never_decrypt: ["new.io"] }));
@@ -202,7 +225,7 @@ describe("WorkspaceInterception", () => {
 
   it("ignores a slow load that fails after a newer one has answered", async () => {
     const { held, waiting } = heldGets();
-    const store = new WorkspaceInterception(held as never);
+    const store = new WorkspaceInterception(stubApi(held));
     const stale = store.load("ws-1");
     const fresh = store.load("ws-2");
     waiting[1]!.ok(answer({ ...new Stub().view, never_decrypt: ["new.io"] }));
@@ -217,7 +240,7 @@ describe("WorkspaceInterception", () => {
 
 describe("GlobalNeverDecrypt", () => {
   it("reads and replaces the list", async () => {
-    const store = new GlobalNeverDecrypt(api as never);
+    const store = new GlobalNeverDecrypt(stubApi(api));
     await store.load();
     expect(store.status).toBe("ready");
     expect(store.names).toEqual(["bank.example"]);
@@ -227,7 +250,7 @@ describe("GlobalNeverDecrypt", () => {
   });
 
   it("fails to load and to save", async () => {
-    const store = new GlobalNeverDecrypt(api as never);
+    const store = new GlobalNeverDecrypt(stubApi(api));
     api.down = true;
     await store.load();
     expect(store.status).toBe("failed");
@@ -246,7 +269,7 @@ describe("GlobalNeverDecrypt", () => {
 
   it("ignores a slow load that a newer one has overtaken", async () => {
     const { held, waiting } = heldGets();
-    const store = new GlobalNeverDecrypt(held as never);
+    const store = new GlobalNeverDecrypt(stubApi(held));
     const stale = store.load();
     const fresh = store.load();
     waiting[1]!.ok(answer({ never_decrypt: ["new.io"] }));
@@ -259,7 +282,7 @@ describe("GlobalNeverDecrypt", () => {
 
   it("ignores a slow load that fails after a newer one has answered", async () => {
     const { held, waiting } = heldGets();
-    const store = new GlobalNeverDecrypt(held as never);
+    const store = new GlobalNeverDecrypt(stubApi(held));
     const stale = store.load();
     const fresh = store.load();
     waiting[1]!.ok(answer({ never_decrypt: ["new.io"] }));
@@ -285,10 +308,12 @@ describe("GlobalInterception saves", () => {
       response: { ok: true, status: 200 },
     });
     const releases: ((v: unknown) => void)[] = [];
-    const g = new GlobalInterception({
-      GET: async () => view("known_only", true),
-      PUT: () => new Promise((r) => releases.push(r)),
-    } as never);
+    const g = new GlobalInterception(
+      stubApi({
+        GET: async () => view("known_only", true),
+        PUT: () => new Promise((r) => releases.push(r)),
+      }),
+    );
     const first = g.setMode("all");
     const second = g.setLearning(false);
     releases[1]!(view("all", false));
@@ -311,12 +336,18 @@ const ok = (data: unknown) => ({ data, response: { status: 200 } });
 
 describe("GlobalInterception reads", () => {
   it("shows what the API answers", async () => {
-    const g = new GlobalInterception({
-      GET: async () =>
-        ok(
-          settings({ mode: "all", chosen: true, learn_from_rejections: false }),
-        ),
-    } as never);
+    const g = new GlobalInterception(
+      stubApi({
+        GET: async () =>
+          ok(
+            settings({
+              mode: "all",
+              chosen: true,
+              learn_from_rejections: false,
+            }),
+          ),
+      }),
+    );
     expect(g.status).toBe("loading");
     await g.load();
     expect(g.status).toBe("ready");
@@ -328,46 +359,54 @@ describe("GlobalInterception reads", () => {
   });
 
   it("fails with the API's words when the read is refused, and says the service is down when it throws", async () => {
-    const refused = new GlobalInterception({
-      GET: async () => ({
-        error: { message: "only the owner may do that" },
-        response: { status: 403 },
+    const refused = new GlobalInterception(
+      stubApi({
+        GET: async () => ({
+          error: { message: "only the owner may do that" },
+          response: { status: 403 },
+        }),
       }),
-    } as never);
+    );
     await refused.load();
     expect(refused.status).toBe("failed");
     expect(refused.reason).toBe("Only the owner may do that.");
 
-    const down = new GlobalInterception({
-      GET: async () => {
-        throw new TypeError("fetch failed");
-      },
-    } as never);
+    const down = new GlobalInterception(
+      stubApi({
+        GET: async () => {
+          throw new TypeError("fetch failed");
+        },
+      }),
+    );
     await down.load();
     expect(down.status).toBe("failed");
     expect(down.reason).toBe("Puddle's service isn't answering.");
   });
 
   it("does not show the answer of a refused save", async () => {
-    const g = new GlobalInterception({
-      GET: async () => ok(settings()),
-      PUT: async () => ({
-        error: { message: "no" },
-        response: { status: 400 },
+    const g = new GlobalInterception(
+      stubApi({
+        GET: async () => ok(settings()),
+        PUT: async () => ({
+          error: { message: "no" },
+          response: { status: 400 },
+        }),
       }),
-    } as never);
+    );
     await g.load();
     expect(await g.setMode("all")).toEqual({ ok: false, message: "No." });
     expect(g.mode).toBe("known_only");
   });
 
   it("says the service is down when a save does not arrive", async () => {
-    const g = new GlobalInterception({
-      GET: async () => ok(settings()),
-      PUT: async () => {
-        throw new TypeError("fetch failed");
-      },
-    } as never);
+    const g = new GlobalInterception(
+      stubApi({
+        GET: async () => ok(settings()),
+        PUT: async () => {
+          throw new TypeError("fetch failed");
+        },
+      }),
+    );
     expect(await g.setLearning(false)).toEqual({
       ok: false,
       message: "Puddle's service isn't answering.",
@@ -377,10 +416,12 @@ describe("GlobalInterception reads", () => {
   it("settles the one-time notice when a save answers chosen, and leaves it when neither flag is set", async () => {
     notices.add({ key: INTERCEPTION_NOTICE_KEY, tone: "info", title: "New" });
     let answer = settings();
-    const g = new GlobalInterception({
-      GET: async () => ok(settings()),
-      PUT: async () => ok(answer),
-    } as never);
+    const g = new GlobalInterception(
+      stubApi({
+        GET: async () => ok(settings()),
+        PUT: async () => ok(answer),
+      }),
+    );
     await g.setLearning(false);
     expect(notices.items.map((n) => n.key)).toEqual([INTERCEPTION_NOTICE_KEY]);
     answer = settings({ chosen: true });

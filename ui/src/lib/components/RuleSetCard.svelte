@@ -19,6 +19,7 @@
   let {
     set,
     workspaces,
+    pending = false,
     onSwitch,
     onAddEntry,
     onRename,
@@ -29,6 +30,8 @@
     set: RuleSet;
     /** Workspace ids a rule names, listed with the live ones for a per-workspace switch. */
     workspaces: string[];
+    /** The switch for every workspace has a call out: it waits for the answer. */
+    pending?: boolean;
     onSwitch: (
       set: RuleSet,
       workspace: string | null,
@@ -140,6 +143,7 @@
         type="checkbox"
         role="switch"
         checked={everywhere}
+        disabled={pending}
         onchange={(e) => {
           const next = e.currentTarget.checked;
           e.currentTarget.checked = everywhere;

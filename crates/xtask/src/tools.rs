@@ -88,10 +88,13 @@ pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<String> {
                 format!("cannot start: {e}")
             })
         })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // a tool that exits without reading its input closes the pipe; its exit status says why
-        let _ = stdin.write_all(input);
-    }
+    // a tool that exits without reading its input closes the pipe; when it also failed, its exit
+    // status says why, and when it succeeded the lost input is the error (a token config that
+    // never arrived must not pass as an anonymous call that worked)
+    let write_error = child
+        .stdin
+        .take()
+        .and_then(|mut stdin| stdin.write_all(input).err());
     let out = child
         .wait_with_output()
         .map_err(|e| tool_error(format!("cannot read its output: {e}")))?;
@@ -105,6 +108,9 @@ pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<String> {
                 .collect()
         };
         return Err(tool_error(format!("{}\n{tail}", out.status)));
+    }
+    if let Some(e) = write_error {
+        return Err(tool_error(format!("cannot write its input: {e}")));
     }
     String::from_utf8(out.stdout).map_err(|e| XtaskError::parse(format!("output of `{shown}`"), e))
 }

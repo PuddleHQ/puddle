@@ -30,13 +30,13 @@ use puddle_agent::config::Target;
 use puddle_agent::editor::EditorConfig;
 use puddle_agent::{Agent, Config};
 use puddle_agent_proto::editor::EditorServer;
-use puddle_front::{FileHalves, Flavour, Front, PortsGuests};
+use puddle_front::{FileHalves, Flavour, Front, Guests, Target as FrontTarget};
 use puddle_ipc::IpcRoot;
 use puddle_netpolicy::{LocalAccess, NetPolicy, PuddleEndpoints};
 use puddle_ports::{MemoryPins, Ports};
 use puddle_proxy::testing::StaticResolver;
 use puddle_proxy::{Proxy, Route};
-use puddle_store::{Limits, ManualClock, Store};
+use puddle_store::{Actor, Effect, Limits, ManualClock, NewRule, Pattern, Scope, Store};
 use puddle_types::{LocalCategory, NullSink, WorkspaceId};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -46,6 +46,7 @@ const PASSWORD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 
 struct Rig {
     agent: Agent,
+    store: Arc<Store>,
     ports: Ports,
     endpoints: PuddleEndpoints,
     workspace: WorkspaceId,
@@ -72,7 +73,7 @@ async fn rig() -> Rig {
         .with_wildcards_reach_local(true);
     let guard = NetPolicy::new(Arc::new(access)).with_endpoints(endpoints.clone());
     let proxy = Arc::new(
-        Proxy::new(store, Arc::new(NullSink))
+        Proxy::new(store.clone(), Arc::new(NullSink))
             .with_resolver(Arc::new(
                 StaticResolver::new()
                     .with("e2e-front.localhost", &[Ipv4Addr::LOCALHOST.into()])
@@ -133,6 +134,7 @@ async fn rig() -> Rig {
     ports_started(&ports, &workspace).await;
     Rig {
         agent,
+        store,
         ports,
         endpoints,
         workspace,
@@ -151,20 +153,45 @@ async fn ports_started(ports: &Ports, workspace: &WorkspaceId) {
     .await;
 }
 
+/// Serves the workspaces the rig's ports hold an agent link for, with the code-server flavour.
+struct PortsGuests(Ports);
+
+impl Guests for PortsGuests {
+    fn target(&self, workspace: &WorkspaceId) -> Option<FrontTarget> {
+        let link = self.0.guest_link(workspace)?;
+        Some(FrontTarget {
+            editor: Arc::new(link),
+            flavour: Flavour::CodeServer,
+        })
+    }
+
+    fn serves_port(&self, workspace: &WorkspaceId, port: u16) -> bool {
+        self.0.view(workspace).is_ok_and(|view| {
+            view.ports
+                .iter()
+                .any(|row| row.guest_port == port && (row.listening || row.forwarded))
+        })
+    }
+}
+
 fn front_for(rig: &Rig, endpoints: &PuddleEndpoints) -> (Front, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let front = Front::bind(
         None,
         endpoints,
-        Arc::new(PortsGuests::new(rig.ports.clone(), |_| Flavour::CodeServer)),
+        Arc::new(PortsGuests(rig.ports.clone())),
         Arc::new(FileHalves::new(dir.path())),
     )
     .unwrap();
     (front, dir)
 }
 
-/// The status line and headers of the answer to `CONNECT authority` through the agent.
-async fn connect_via(agent: SocketAddr, authority: &str) -> io::Result<(u16, Vec<String>)> {
+/// The status line and headers of the answer to `CONNECT authority` through the agent, with the
+/// connection still open behind them.
+async fn connect_head(
+    agent: SocketAddr,
+    authority: &str,
+) -> io::Result<(u16, Vec<String>, BufReader<TcpStream>)> {
     let mut conn = TcpStream::connect(agent).await?;
     conn.write_all(format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n").as_bytes())
         .await?;
@@ -185,6 +212,12 @@ async fn connect_via(agent: SocketAddr, authority: &str) -> io::Result<(u16, Vec
         }
         headers.push(h.trim_end().to_ascii_lowercase());
     }
+    Ok((code, headers, reader))
+}
+
+/// The status line and headers of the answer to a refused `CONNECT authority` through the agent.
+async fn connect_via(agent: SocketAddr, authority: &str) -> io::Result<(u16, Vec<String>)> {
+    let (code, headers, mut reader) = connect_head(agent, authority).await?;
     // The proxy closes a refused connection when its handler ends, so reading to the end means
     // the handler has finished: a dial it made after answering has happened by now.
     let mut rest = Vec::new();
@@ -212,6 +245,19 @@ async fn from_outside(front: &Front, workspace: &WorkspaceId) -> String {
         .expect("the front did not answer")
         .unwrap();
     String::from_utf8_lossy(&answer).into_owned()
+}
+
+fn allow_address(store: &Store, host: &str) {
+    store
+        .as_user(puddle_store::UserId::OWNER)
+        .add_rule(&NewRule {
+            scope: Scope::Workspace(WorkspaceId::new("e2e-front").unwrap()),
+            pattern: Pattern::parse(host).unwrap(),
+            effect: Effect::Allow,
+            expires_at: None,
+            created_by: Actor::Cli,
+        })
+        .unwrap();
 }
 
 fn spellings(port: u16) -> [String; 6] {
@@ -278,10 +324,14 @@ async fn negative_control_a_front_outside_the_registry_is_not_refused_as_a_puddl
     // Bound against a registry the guard never reads: the one thing the real front does that
     // keeps the guest out is missing.
     let (front, _dir) = front_for(&rig, &PuddleEndpoints::new());
+    // An allow rule for the address, so the only thing between the guest and the front is the
+    // guard: a refusal for any other reason (no rule, a pending approval) is not this control.
+    allow_address(&rig.store, "127.0.0.1");
     let authority = format!("127.0.0.1:{}", front.local_addr().port());
-    let (_, headers) = connect_via(rig.agent.local_addr(), &authority)
+    let (code, headers, _open) = connect_head(rig.agent.local_addr(), &authority)
         .await
         .unwrap();
+    assert_eq!(code, 200, "{headers:?}");
     assert!(
         !headers.contains(&"x-puddle-blocked: puddle_endpoint".to_owned()),
         "the test cannot tell a registered front from an unregistered one: {headers:?}"

@@ -25,8 +25,14 @@
   } = $props();
 
   const id = $props.id();
-  // The text is the stored list until typed over, and follows the list when that changes.
-  let text = $derived(formatNames(names));
+  // The text is the stored list until typed over, and follows the list when its content changes
+  // (the store answers with a new array every time, so a draft survives an answer that says the same).
+  let seen: readonly string[] | null = null;
+  let text = $state("");
+  $effect.pre(() => {
+    if (seen === null || !sameNames(seen, names)) text = formatNames(names);
+    seen = names;
+  });
   let failure = $state<string | null>(null);
   let saved = $state(false);
   let working = $state(false);

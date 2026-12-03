@@ -7,6 +7,7 @@ fn a_refused_reason_has_the_code_the_audit_records() {
     assert_eq!(RefusedReason::IpRule.code(), "ip_rule");
     assert_eq!(guard(BlockReason::SshUnsupported), "ssh_unsupported");
     assert_eq!(guard(BlockReason::UdpUnsupported), "udp_unsupported");
+    assert_eq!(guard(BlockReason::Ipv6Unsupported), "ipv6_unsupported");
     assert_eq!(guard(BlockReason::PuddleEndpoint), "puddle_endpoint");
     assert_eq!(guard(BlockReason::LocalAddress), "local_address");
     assert_eq!(
@@ -85,6 +86,10 @@ fn reasons_serialise_as_documented() {
         (
             ConnectionReason::Blocked(BlockReason::UdpUnsupported),
             "udp_unsupported",
+        ),
+        (
+            ConnectionReason::Blocked(BlockReason::Ipv6Unsupported),
+            "ipv6_unsupported",
         ),
         (
             ConnectionReason::Blocked(BlockReason::LocalAddress),

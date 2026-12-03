@@ -4,6 +4,36 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_given_up_on_and_called_again_records_each_step_once() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    // The caller's own limit ends the first shutdown while a sandbox stop is held.
+    let mut held = rig.runtime.hold_next_call(Op::Stop);
+    let first = tokio::time::timeout(Duration::from_millis(500), host.shutdown()).await;
+    assert!(first.is_err(), "the held stop ended the first call");
+    held.wait_reached().await;
+
+    let down = host.shutdown().await;
+    assert_eq!(down.steps, SHUTDOWN_STEPS);
+    assert_eq!(
+        host.steps()
+            .iter()
+            .filter(|s| **s == Step::WorkspacesClosed)
+            .count(),
+        1
+    );
+    assert_eq!(down.operations_ended, 0);
+    assert_eq!(
+        host.shutdown().await,
+        down,
+        "a call after the end returns the same result"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn shutdown_runs_the_steps_in_order_and_trims_then_stops_every_sandbox() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
@@ -272,9 +302,9 @@ async fn shutdown_ends_an_operation_that_outlasts_the_grace_period() {
         Duration::from_secs(30),
         PullWatch::new(true),
     );
-    let host = Host::start(prepared, &SlowFactory(slow), hermetic_options())
-        .await
-        .unwrap();
+    let host = rig
+        .start_prepared(prepared, &SlowFactory(slow), |_| {})
+        .await;
     let api = api_slow(&host);
     let mut events = api.events().await;
     api.post("/api/workspaces", &new_workspace("acme")).await;
@@ -324,9 +354,9 @@ async fn shutdown_ends_a_background_download_that_no_operation_counts() {
     let watch = PullWatch::new(false);
     let slow = SlowPull(rig.runtime.clone(), Duration::from_secs(60), watch.clone());
     let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
-    let host = Host::start(prepared, &SlowFactory(slow), hermetic_options())
-        .await
-        .unwrap();
+    let host = rig
+        .start_prepared(prepared, &SlowFactory(slow), |_| {})
+        .await;
     let api = api_slow(&host);
     let mut events = api.events().await;
     let made = api.post("/api/workspaces", &new_workspace("acme")).await;

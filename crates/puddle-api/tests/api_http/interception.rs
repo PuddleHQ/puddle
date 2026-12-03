@@ -331,6 +331,26 @@ async fn the_learned_hosts_are_listed_and_decrypted_again_one_at_a_time_or_all()
 }
 
 #[tokio::test]
+async fn an_unreadable_learned_history_is_a_server_error_not_an_empty_list() {
+    let api = start().await;
+    workspace(&api, "shop").await;
+    api.learned.learn(&shop(), "pinned.example", 600);
+    api.learned.break_history();
+    let listed = api
+        .send("GET", "/api/workspaces/shop/interception/learned", None)
+        .await;
+    assert_eq!(listed.status, 500, "{}", listed.body);
+    let permanent = api
+        .send(
+            "POST",
+            "/api/workspaces/shop/interception/learned/pinned.example/permanent",
+            Some(&json!({"scope": "workspace"})),
+        )
+        .await;
+    assert_eq!(permanent.status, 500, "{}", permanent.body);
+}
+
+#[tokio::test]
 async fn a_learned_host_is_made_permanent_for_the_workspace_or_for_every_workspace() {
     let api = start().await;
     workspace(&api, "shop").await;

@@ -46,6 +46,10 @@ use super::streams::{
 use super::watch::Watch;
 use super::ws;
 use crate::proxy::Refusal;
+pub(crate) use bodies::Sent;
+use bodies::{GuestBody, UpstreamBody, release};
+use check::header_lines;
+pub(crate) use check::{Checked, check};
 
 /// Streams a guest may have open at once (RFC 9113 §6.5.2). Real tools open a few dozen; the
 /// bar is the hundreds the spec names for connections.
@@ -68,6 +72,24 @@ const MAX_LOCAL_ERROR_RESETS: usize = 128;
 /// grow to 16 MiB on a connection that then stops being read.
 const GUEST_STREAM_WINDOW: u32 = 512 * 1024;
 const GUEST_CONNECTION_WINDOW: u32 = 2 * 1024 * 1024;
+
+/// The most [`serve`] waits for an HTTP/2 server's SETTINGS. The server sends them right after its
+/// connection preface, so they are normally in by the time the guest's own handshake is done and
+/// the wait ends at once; the limit only covers a server that sends nothing.
+const SETTINGS_WAIT: Duration = Duration::from_secs(1);
+
+/// Whether the guest is told it may open a WebSocket as an extended `CONNECT` (RFC 8441). An
+/// HTTP/1.1 server gets the `Upgrade` handshake of RFC 6455 instead, so it is always yes; an
+/// HTTP/2 server must offer it itself, or a guest that opens one anyway fails where it would have
+/// fallen back to HTTP/1.1 without Puddle.
+async fn guest_may_extend_connect(first: Option<&Connected>) -> bool {
+    let Some(Connected::H2(conn)) = first else {
+        return true;
+    };
+    let mut offered = conn.connect_protocol.clone();
+    let seen = tokio::time::timeout(SETTINGS_WAIT, offered.wait_for(Option::is_some)).await;
+    matches!(seen, Ok(Ok(ref value)) if **value == Some(true))
+}
 
 /// What an HTTP/1.1 pool checkout may wait for a free connection.
 const POOL_WAIT: Duration = Duration::from_secs(30);
@@ -151,7 +173,9 @@ impl Shared {
 
     fn usable(&self) -> Option<Usable> {
         match &*self.leg.lock().unwrap_or_else(PoisonError::into_inner) {
-            LegState::H2(conn) if !conn.sender.is_closed() => Some(Usable::H2(conn.sender.clone())),
+            LegState::H2(conn) if !conn.sender.is_closed() && !conn.route_moved() => {
+                Some(Usable::H2(conn.sender.clone()))
+            }
             LegState::H1(pool) => Some(Usable::Pool(pool.clone())),
             LegState::None | LegState::H2(_) => None,
         }
@@ -244,6 +268,7 @@ pub(crate) async fn serve<IO>(
     IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let config = cx.proxy.config;
+    let extended_connect = guest_may_extend_connect(first.as_ref()).await;
     let leg = match first {
         Some(Connected::H2(conn)) => LegState::H2(conn),
         Some(Connected::H1(conn)) => LegState::H1(H1Pool::new(conn, Arc::clone(&cx.connections))),
@@ -281,8 +306,10 @@ pub(crate) async fn serve<IO>(
         .max_pending_accept_reset_streams(MAX_PENDING_ACCEPT_RESETS)
         .max_local_error_reset_streams(MAX_LOCAL_ERROR_RESETS)
         .keep_alive_interval(leg::PING_INTERVAL)
-        .keep_alive_timeout(leg::PING_TIMEOUT)
-        .enable_connect_protocol();
+        .keep_alive_timeout(leg::PING_TIMEOUT);
+    if extended_connect {
+        builder.enable_connect_protocol();
+    }
     let watched = Watch::new(io, config.head_timeout, Arc::clone(&limit_hit));
     let connection = builder.serve_connection(TokioIo::new(watched), service);
     tokio::pin!(connection);
@@ -387,133 +414,6 @@ fn refusal_response(refusal: &Refusal) -> Response<RespBody> {
     response
 }
 
-/// What the checks learn about a request.
-#[derive(Debug)]
-pub(crate) struct Checked {
-    pub(crate) method: Method,
-    /// Path and query, starting with `/`.
-    pub(crate) path: String,
-    /// The `:protocol` of an extended `CONNECT` (RFC 8441), if any.
-    pub(crate) protocol: Option<hyper::ext::Protocol>,
-}
-
-/// Checks an HTTP/2 request the way the strict HTTP/1.1 parser checks one: the request must be
-/// for the connection's own host, in origin form, with nothing that only makes sense on an
-/// HTTP/1.1 connection.
-pub(crate) fn check<B>(
-    request: &Request<B>,
-    target: &crate::request_target::Target,
-) -> Result<Checked, Refusal> {
-    let protocol = request.extensions().get::<hyper::ext::Protocol>().cloned();
-    let method = request.method().clone();
-    if method == Method::CONNECT && protocol.is_none() {
-        return Err(bad("CONNECT inside a tunnel is not supported"));
-    }
-    if protocol.is_some() && method != Method::CONNECT {
-        return Err(bad("a :protocol on a request that is not CONNECT"));
-    }
-    let headers = request.headers();
-    let uri = request.uri();
-    let mut hosts = headers.get_all(header::HOST).iter();
-    let host = hosts.next();
-    if hosts.next().is_some() {
-        return Err(bad("more than one Host header"));
-    }
-    let host = host
-        .map(|value| value.to_str().map_err(|_| bad("malformed Host header")))
-        .transpose()?;
-    let authority = uri.authority().map(::http::uri::Authority::as_str);
-    if authority.is_none() && host.is_none() {
-        return Err(bad("missing :authority"));
-    }
-    for named in authority.into_iter().chain(host) {
-        if named.contains('@') {
-            return Err(bad("userinfo (user@host) is not allowed"));
-        }
-        if !request::authority_is(named, target) {
-            return Err(misdirected(target));
-        }
-    }
-    match uri.scheme_str() {
-        None | Some("https") => {}
-        Some(_) => return Err(bad("an absolute http:// target inside an https connection")),
-    }
-    let path = uri
-        .path_and_query()
-        .map(|path| path.as_str().to_owned())
-        .unwrap_or_default();
-    if !path.starts_with('/') {
-        return Err(bad("the request target must be a path"));
-    }
-    // Connection-specific fields have no meaning on HTTP/2 and are how a request is smuggled
-    // past a proxy that translates it to HTTP/1.1 (RFC 9113 §8.2.2).
-    for name in [
-        header::CONNECTION,
-        HeaderName::from_static("keep-alive"),
-        HeaderName::from_static("proxy-connection"),
-        header::TRANSFER_ENCODING,
-        header::UPGRADE,
-    ] {
-        if headers.contains_key(&name) {
-            return Err(bad(format!("the {name} header does not exist in HTTP/2")));
-        }
-    }
-    for value in headers.get_all(header::TE) {
-        if !value.as_bytes().eq_ignore_ascii_case(b"trailers") {
-            return Err(bad("TE other than trailers does not exist in HTTP/2"));
-        }
-    }
-    let mut lengths = headers.get_all(header::CONTENT_LENGTH).iter().map(|value| {
-        value
-            .to_str()
-            .ok()
-            .and_then(|text| text.parse::<u64>().ok())
-    });
-    if let Some(first) = lengths.next() {
-        let Some(first) = first else {
-            return Err(bad("invalid Content-Length"));
-        };
-        if lengths.any(|length| length != Some(first)) {
-            return Err(bad("conflicting Content-Length headers"));
-        }
-    }
-    // `Expect: 100-continue` is accepted but never answered with a `100` on HTTP/2: hyper's
-    // HTTP/2 server cannot send an interim response. The client sends its body when its own wait
-    // runs out (curl: 1 s) and the request goes on as usual; HTTP/1.1 does get the `100`.
-    for value in headers.get_all(header::EXPECT) {
-        if !value.as_bytes().eq_ignore_ascii_case(b"100-continue") {
-            return Err(Refusal::new(
-                "417 Expectation Failed",
-                "only Expect: 100-continue is supported",
-            )
-            .coded(ReasonCode::ExpectationUnsupported));
-        }
-    }
-    Ok(Checked {
-        method,
-        path,
-        protocol,
-    })
-}
-
-/// The request's header lines for the injector: the same `name: value` lines the HTTP/1.1 head
-/// has, with the `Host` the HTTP/2 request names in `:authority`.
-fn header_lines(headers: &HeaderMap, host: &str) -> Vec<String> {
-    let mut lines = Vec::with_capacity(headers.len() + 1);
-    lines.push(format!("host: {host}"));
-    for (name, value) in headers {
-        if name == header::HOST {
-            continue;
-        }
-        lines.push(format!(
-            "{}: {}",
-            name.as_str(),
-            String::from_utf8_lossy(value.as_bytes())
-        ));
-    }
-    lines
-}
-
 async fn exchange(
     shared: &Arc<Shared>,
     mut request: Request<Incoming>,
@@ -559,7 +459,13 @@ async fn exchange(
     let activity = guard.activity();
     let sent = Arc::new(Sent::default());
     let body = request_body(body, prefetched, injection.as_ref(), &activity, &sent);
-    let upstream_request = build_request(cx, version, checked.method, path, headers, body)?;
+    let upstream_request = match build_request(cx, version, checked.method, path, headers, body) {
+        Ok(request) => request,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let response = send(shared, &mut route, upstream_request, &sent).await?;
     if let Some(refusal) = pipeline::replaced_401(cx, response.status(), unauthorized.as_ref()) {
         return Err(refusal);
@@ -765,20 +671,15 @@ enum Late {
     Silent,
 }
 
-/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
-/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
-/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
-async fn websocket(
-    shared: &Arc<Shared>,
-    guest_upgrade: hyper::upgrade::OnUpgrade,
+/// The upstream request of a WebSocket, and the key of the proxy's own that an HTTP/1.1 server
+/// must answer.
+fn websocket_request(
+    cx: &Context,
+    version: UpstreamVersion,
     checked: &Checked,
     path: &str,
-    mut route: Route,
     mut headers: HeaderMap,
-    guard: StreamGuard,
-) -> Result<Response<RespBody>, Refusal> {
-    let cx = &shared.cx;
-    let version = route.version();
+) -> Result<(Request<UpBody>, Option<String>), Refusal> {
     let mut key = None;
     let method = match version {
         UpstreamVersion::H2 => Method::CONNECT,
@@ -800,12 +701,37 @@ async fn websocket(
     let empty: UpBody = http_body_util::Empty::<Bytes>::new()
         .map_err(|never| match never {})
         .boxed_unsync();
-    let mut upstream_request = build_request(cx, version, method, path, headers, empty)?;
+    let mut request = build_request(cx, version, method, path, headers, empty)?;
     if version == UpstreamVersion::H2
         && let Some(protocol) = &checked.protocol
     {
-        upstream_request.extensions_mut().insert(protocol.clone());
+        request.extensions_mut().insert(protocol.clone());
     }
+    Ok((request, key))
+}
+
+/// An extended `CONNECT` for a WebSocket (RFC 8441): to an HTTP/2 server it is passed on as it is;
+/// to an HTTP/1.1 server it becomes the `Upgrade` handshake of RFC 6455 with a key of the
+/// proxy's own. Either way the answer is a `200` and the two connections become a byte pipe.
+async fn websocket(
+    shared: &Arc<Shared>,
+    guest_upgrade: hyper::upgrade::OnUpgrade,
+    checked: &Checked,
+    path: &str,
+    mut route: Route,
+    headers: HeaderMap,
+    guard: StreamGuard,
+) -> Result<Response<RespBody>, Refusal> {
+    let cx = &shared.cx;
+    let version = route.version();
+    // Nothing is sent before the request is built: a refusal up to here gives the lease back.
+    let (upstream_request, key) = match websocket_request(cx, version, checked, path, headers) {
+        Ok(built) => built,
+        Err(refusal) => {
+            route.unused();
+            return Err(refusal);
+        }
+    };
     let finished = Sent::default();
     finished.finish();
     let mut response = send(shared, &mut route, upstream_request, &finished).await?;
@@ -997,289 +923,7 @@ impl Wire for H2Wire<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Bodies
-
-/// Whether the request body has been taken up and read to its end, and the waits for that.
-#[derive(Debug, Default)]
-pub(crate) struct Sent {
-    begun: AtomicBool,
-    done: AtomicBool,
-    notify: Notify,
-}
-
-impl Sent {
-    /// The upstream took the request up: its stream is open and it reads the body.
-    fn begin(&self) {
-        self.begun.store(true, Ordering::SeqCst);
-        self.notify.notify_waiters();
-    }
-
-    fn finish(&self) {
-        self.done.store(true, Ordering::SeqCst);
-        self.begin();
-    }
-
-    async fn started(&self) {
-        loop {
-            let notified = self.notify.notified();
-            if self.begun.load(Ordering::SeqCst) {
-                return;
-            }
-            notified.await;
-        }
-    }
-
-    fn is_done(&self) -> bool {
-        self.done.load(Ordering::SeqCst)
-    }
-
-    async fn wait(&self) {
-        loop {
-            let notified = self.notify.notified();
-            if self.is_done() {
-                return;
-            }
-            notified.await;
-        }
-    }
-}
-
-fn timed_out(activity: &Activity) -> BoxError {
-    activity.note_limit(ended::STREAM_IDLE);
-    tracing::info!("an HTTP/2 stream moved no frame for too long and was reset");
-    Box::new(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "the stream was idle for too long",
-    ))
-}
-
-/// The guest's request body on its way upstream.
-///
-/// A guest may end a stream with `RST_STREAM(NO_ERROR)` after fewer bytes than its
-/// `Content-Length`; the HTTP/2 library reports that as a clean end. Forwarded as it is, the
-/// upstream request would be framed as complete with a body shorter than it declared, which is how
-/// a server that translates HTTP/2 to HTTP/1.1 behind us gets desynchronised. So the bytes are
-/// counted and a body that ends short is an error, which resets the upstream stream.
-struct GuestBody<B> {
-    inner: B,
-    activity: Arc<Activity>,
-    sent: Arc<Sent>,
-    /// The `Content-Length` the guest declared, if any.
-    expected: Option<u64>,
-    received: u64,
-    /// Headers the proxy sets itself: a guest may not send them in a trailer either.
-    injected: Vec<HeaderName>,
-}
-
-impl<B: Body<Data = Bytes>> GuestBody<B> {
-    fn new(
-        inner: B,
-        activity: &Arc<Activity>,
-        sent: &Arc<Sent>,
-        injected: Vec<HeaderName>,
-    ) -> Self {
-        if inner.is_end_stream() {
-            sent.finish();
-        }
-        activity.touch();
-        Self {
-            expected: inner.size_hint().exact(),
-            received: 0,
-            injected,
-            inner,
-            activity: Arc::clone(activity),
-            sent: Arc::clone(sent),
-        }
-    }
-
-    /// Whether the bytes seen are the `Content-Length` the guest declared (or none was declared).
-    fn complete(&self) -> bool {
-        self.expected
-            .is_none_or(|expected| expected == self.received)
-    }
-}
-
-/// Takes out of a trailer block what must not travel there (RFC 9110 §6.5.1: framing, routing and
-/// authentication fields) and what the proxy injected into the head.
-fn scrub_trailers(trailers: &mut HeaderMap, injected: &[HeaderName]) {
-    let names: Vec<HeaderName> = trailers
-        .keys()
-        .filter(|name| {
-            request::is_proxy_owned(name)
-                || matches!(
-                    name.as_str(),
-                    "authorization"
-                        | "cookie"
-                        | "content-encoding"
-                        | "content-type"
-                        | "content-range"
-                )
-                || injected.contains(name)
-        })
-        .cloned()
-        .collect();
-    for name in names {
-        trailers.remove(&name);
-    }
-}
-
-fn body_ended_short() -> BoxError {
-    Box::new(io::Error::new(
-        io::ErrorKind::UnexpectedEof,
-        "the request body ended before its Content-Length",
-    ))
-}
-
-impl<B> Body for GuestBody<B>
-where
-    B: Body<Data = Bytes> + Unpin,
-    B::Error: std::error::Error + Send + Sync + 'static,
-{
-    type Data = Bytes;
-    type Error = BoxError;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskContext<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
-        let this = &mut *self;
-        // The upstream polls the body once it has a stream for it.
-        this.sent.begin();
-        match Pin::new(&mut this.inner).poll_frame(cx) {
-            Poll::Ready(Some(Ok(mut frame))) => {
-                this.activity.touch();
-                if let Some(data) = frame.data_ref() {
-                    this.received = this
-                        .received
-                        .saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
-                }
-                if let Some(trailers) = frame.trailers_mut() {
-                    scrub_trailers(trailers, &this.injected);
-                }
-                if this.inner.is_end_stream() && this.complete() {
-                    this.sent.finish();
-                }
-                Poll::Ready(Some(Ok(frame)))
-            }
-            Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(Box::new(err)))),
-            Poll::Ready(None) => {
-                if !this.complete() {
-                    return Poll::Ready(Some(Err(body_ended_short())));
-                }
-                this.sent.finish();
-                Poll::Ready(None)
-            }
-            Poll::Pending => {
-                if this.activity.poll_expired(cx).is_ready() {
-                    Poll::Ready(Some(Err(timed_out(&this.activity))))
-                } else {
-                    Poll::Pending
-                }
-            }
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
-    }
-}
-
-/// The upstream's response body on its way to the guest. It holds the HTTP/1.1 connection it
-/// came over, which goes back to the pool once the body ended cleanly and the request was fully
-/// sent.
-struct UpstreamBody<B> {
-    inner: B,
-    activity: Arc<Activity>,
-    sent: Arc<Sent>,
-    lease: Option<Lease>,
-    _guard: StreamGuard,
-}
-
-impl<B: Body<Data = Bytes>> UpstreamBody<B> {
-    fn new(inner: B, sent: &Arc<Sent>, lease: Option<Lease>, guard: StreamGuard) -> Self {
-        let activity = guard.activity();
-        activity.touch();
-        let mut body = Self {
-            inner,
-            activity,
-            sent: Arc::clone(sent),
-            lease,
-            _guard: guard,
-        };
-        if body.inner.is_end_stream() {
-            body.finished();
-        }
-        body
-    }
-
-    /// The response ended: the connection is reusable only if the request ended too.
-    fn finished(&mut self) {
-        release(self.lease.take(), &self.sent);
-    }
-}
-
-/// Gives an HTTP/1.1 connection back to its pool when the request it carried was sent in full.
-fn release(lease: Option<Lease>, sent: &Sent) {
-    if let Some(mut lease) = lease
-        && sent.is_done()
-    {
-        lease.mark_reusable();
-    }
-}
-
-impl<B> Body for UpstreamBody<B>
-where
-    B: Body<Data = Bytes> + Unpin,
-    B::Error: Into<BoxError>,
-{
-    type Data = Bytes;
-    type Error = BoxError;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskContext<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
-        let this = &mut *self;
-        match Pin::new(&mut this.inner).poll_frame(cx) {
-            Poll::Ready(Some(Ok(frame))) => {
-                this.activity.touch();
-                if this.inner.is_end_stream() {
-                    this.finished();
-                }
-                Poll::Ready(Some(Ok(frame)))
-            }
-            Poll::Ready(Some(Err(err))) => {
-                this.lease = None;
-                Poll::Ready(Some(Err(err.into())))
-            }
-            Poll::Ready(None) => {
-                this.finished();
-                Poll::Ready(None)
-            }
-            Poll::Pending => {
-                if this.activity.poll_expired(cx).is_ready() {
-                    this.lease = None;
-                    Poll::Ready(Some(Err(timed_out(&this.activity))))
-                } else {
-                    Poll::Pending
-                }
-            }
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
-    }
-}
-
+mod bodies;
+mod check;
 #[cfg(test)]
 mod tests;

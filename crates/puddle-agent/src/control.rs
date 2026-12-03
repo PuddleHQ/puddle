@@ -58,8 +58,11 @@ pub async fn run(upstream: Arc<Upstream>, mut reports: mpsc::Receiver<AgentMessa
                     }
                 }
             };
+            let Some(line) = line_of(&msg) else {
+                continue;
+            };
             state.note(&msg);
-            if let Err(err) = write(&mut stream, &msg).await {
+            if let Err(err) = write_line(&mut stream, &line).await {
                 tracing::info!(error = %err, "control stream lost, reopening");
                 pending = Some(msg);
                 break;
@@ -121,10 +124,29 @@ impl State {
     }
 }
 
+/// The line to send for `msg`. A message that can't be written as a line would fail the same way
+/// on every attempt, so it is dropped (and logged) instead of being kept to resend in a loop.
+fn line_of(msg: &AgentMessage) -> Option<Vec<u8>> {
+    match msg.to_line() {
+        Ok(line) => Some(line),
+        Err(err) => {
+            tracing::warn!(error = %err, "dropping a control message that can't be written as a line");
+            None
+        }
+    }
+}
+
 async fn write(stream: &mut StreamHandle, msg: &AgentMessage) -> io::Result<()> {
     let line = msg
         .to_line()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    stream.write_all(&line).await?;
+    write_line(stream, &line).await
+}
+
+async fn write_line(stream: &mut StreamHandle, line: &[u8]) -> io::Result<()> {
+    stream.write_all(line).await?;
     stream.flush().await
 }
+
+#[cfg(test)]
+mod tests;

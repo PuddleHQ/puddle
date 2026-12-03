@@ -104,6 +104,8 @@
   }
 
   function toggle(id: number) {
+    // A click that ends a text selection (copying a host or a detail) is not a toggle.
+    if (!getSelection()?.isCollapsed) return;
     openId = openId === id ? null : id;
     rawOpen = false;
   }
@@ -152,7 +154,9 @@
         {@const open = entry.id === openId}
         {@const link = ruleLink(
           entry.record,
-          row.workspace === null ? null : workspaces.labelOf(row.workspace),
+          row.workspace === null
+            ? null
+            : (workspaces.byId(row.workspace)?.name ?? row.workspace),
         )}
         <!-- The toggle button is the keyboard route; the row click is for the pointer. -->
         <tr
@@ -167,7 +171,7 @@
               type="button"
               class="toggle"
               aria-expanded={open}
-              aria-controls="raw-{entry.id}"
+              aria-controls={open ? `raw-${entry.id}` : undefined}
               aria-label="{open
                 ? 'Hide'
                 : 'Show'} the details of {row.type} at {clockTime(
@@ -194,7 +198,10 @@
           <td class="mono" title={row.workspace ?? undefined}>
             {#if row.workspace === null}<span class="muted">
                 Puddle
-              </span>{:else}{workspaces.labelOf(row.workspace)}{/if}
+              </span>{:else}{workspaces.labelOf(
+                row.workspace,
+                entry.workspace_name,
+              )}{/if}
           </td>
           <td>{row.type}</td>
           <td title={row.destination ?? undefined}>
@@ -230,7 +237,7 @@
           </td>
         </tr>
         {#if open}
-          <tr class="detail" aria-rowindex={range.start + i + 2}>
+          <tr class="detail">
             <td colspan="6">
               <div class="raw" id="raw-{entry.id}">
                 <p class="said">{sentence(row)}</p>

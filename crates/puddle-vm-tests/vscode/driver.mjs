@@ -201,13 +201,14 @@ const run = async (command) => {
 const lines = createInterface({ input: process.stdin });
 for await (const line of lines) {
   if (!line.trim()) continue;
+  let command = {};
   try {
-    const command = JSON.parse(line);
+    command = JSON.parse(line);
     if (command.op === "quit") break;
     const result = await run(command);
-    write({ ok: true, result, console: logs.splice(0), pageErrors: errors.splice(0) });
+    write({ seq: command.seq, ok: true, result, console: logs.splice(0), pageErrors: errors.splice(0) });
   } catch (error) {
-    write({ ok: false, error: String(error?.message ?? error), console: logs.splice(0), pageErrors: errors.splice(0) });
+    write({ seq: command.seq, ok: false, error: String(error?.message ?? error), console: logs.splice(0), pageErrors: errors.splice(0) });
   }
 }
 lines.close();

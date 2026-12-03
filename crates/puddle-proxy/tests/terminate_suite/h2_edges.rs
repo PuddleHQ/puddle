@@ -309,7 +309,16 @@ async fn a_connection_the_server_drops_in_the_middle_of_a_request_is_a_502_with_
 #[tokio::test]
 async fn an_extended_connect_for_a_protocol_other_than_websocket_is_not_implemented() {
     let pki = Pki::new();
-    let server = H2Server::recording(&pki, "bound.test", ok("x")).await;
+    // The server offers extended CONNECT, so the guest is told it may use it.
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let handler: terminate_support::h2_rig::Handler = {
+        let reached = Arc::clone(&reached);
+        Arc::new(move |_, _| {
+            reached.store(true, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { reply(200, "x") })
+        })
+    };
+    let server = H2Server::streaming_with_connect(&pki, "bound.test", handler).await;
     let rig = RigBuilder::new(&pki)
         .name("bound.test", server.addr)
         .build();
@@ -323,7 +332,7 @@ async fn an_extended_connect_for_a_protocol_other_than_websocket_is_not_implemen
         .unwrap();
     let response = client.sender.send_request(request).await.unwrap();
     assert_eq!(response.status(), 501);
-    assert!(server.recorded().is_empty());
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 #[tokio::test]
@@ -668,4 +677,32 @@ async fn the_audit_keeps_the_address_of_the_first_connection_when_the_server_is_
     client.close().await;
     let event = &rig.events(1).await[0];
     assert_eq!(event.resolved_ip, Some(first.ip()));
+}
+
+#[tokio::test]
+async fn a_websocket_refused_before_anything_is_sent_leaves_the_http11_connection_for_the_next_stream()
+ {
+    let pki = Pki::new();
+    let server = FakeServer::tls(h1_server_config(&pki), Arc::new(|_| Reply::ok("fine"))).await;
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    assert_eq!(client.get("bound.test", "/one").await.status, 200);
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .header("sec-websocket-version", "8")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    let response = client.sender.send_request(request).await.unwrap();
+    assert_eq!(response.status(), 400);
+    assert_eq!(client.get("bound.test", "/two").await.status, 200);
+    assert_eq!(
+        server.accepted(),
+        1,
+        "the connection the refused stream held was given back, not closed"
+    );
 }

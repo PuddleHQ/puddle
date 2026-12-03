@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvApi, port } from "#lib/testing/fake-environment.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { WorkspacePortsStore } from "./workspace-ports.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
+import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
 let source: FakeSource;
-const make = () => new WorkspacePortsStore(api as never, source);
+const make = () => new WorkspacePortsStore(stubApi(api), source);
 
 beforeEach(() => {
   api = new FakeEnvApi();
@@ -75,7 +78,7 @@ describe("reading", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.ports["web"] = { running: true, ports: [port(1)] };
     source.emit({ type: "workspace_ports_changed", workspace: "docs" });
-    await Promise.resolve();
+    await settle();
     expect(store.ports).toHaveLength(2);
     source.emit({ type: "workspace_ports_changed", workspace: "web" });
     await vi.waitFor(() => expect(store.ports).toHaveLength(1));
@@ -85,12 +88,12 @@ describe("reading", () => {
     stop();
     api.ports["web"] = { running: true, ports: [port(2)] };
     source.resync();
-    await Promise.resolve();
+    await settle();
     expect(store.ports).toHaveLength(0);
   });
 
   it("starts without a live source", async () => {
-    const store = new WorkspacePortsStore(api as never, undefined);
+    const store = new WorkspacePortsStore(stubApi(api), undefined);
     store.start("web")();
     await vi.waitFor(() => expect(store.status).toBe("ready"));
   });
@@ -153,5 +156,32 @@ describe("forwarding", () => {
       ok: false,
       message: "Puddle's service isn't answering.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: WorkspacePortsStore) =>
+        source.emit({ type: "workspace_ports_changed", workspace: "web" }),
+    ],
+    ["a resync", (_store: WorkspacePortsStore) => source.resync()],
+    [
+      "a forward",
+      (store: WorkspacePortsStore) => store.forward(3000, null, false),
+    ],
+    ["a release", (store: WorkspacePortsStore) => store.release(3000)],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start("web");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.ports,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

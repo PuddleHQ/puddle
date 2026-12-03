@@ -6,8 +6,14 @@
 // state; the page clock is the fixture's.
 // Deleting, the detail page, renaming and the network tab.
 import type { Page } from "@playwright/test";
+import { slowdown } from "./cpu-throttle.ts";
 import { expect, test } from "./fixture";
-import { expectNoAxeViolations, staysEqual } from "./support";
+import {
+  expectNoAxeViolations,
+  settled,
+  staysEqual,
+  staysFalse,
+} from "./support";
 import {
   auth,
   card,
@@ -23,6 +29,43 @@ import {
 } from "./workspaces-support";
 
 installReset();
+
+test.describe("ids and deleted workspaces", () => {
+  test("the Overview's copy button copies the id", async ({
+    page,
+    context,
+    backend,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openDetail(page, backend, "web-shop");
+    await expect(page.getByText("Workspace id")).toBeVisible();
+    await page.getByRole("button", { name: "Copy workspace id" }).click();
+    await expect(
+      page.getByRole("button", { name: "Copy workspace id" }),
+    ).toHaveText("Copied");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("web-shop");
+  });
+  test("Activity names a deleted workspace by its kept name or id, then (deleted)", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Delete docs-site?" });
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(page).toHaveURL(/\/workspaces$/);
+    await page.goto("/activity?workspace=docs-site&range=all");
+    await expect(
+      page.getByLabel("Workspace").locator("option:checked"),
+    ).toHaveText(/\(deleted\)$/);
+    await expect(
+      page.locator("tbody tr.row td:nth-child(2)").first(),
+    ).toHaveText(/\(deleted\)$/);
+  });
+});
 
 test.describe("deleting", () => {
   test("lists what would be lost and needs the box ticked", async ({
@@ -81,6 +124,52 @@ test.describe("deleting", () => {
       page,
       async () => (await workspaceList(request, backend)).length,
       3,
+    );
+  });
+
+  test("Cancel and Escape do nothing while the delete request is out, and its failure shows in the dialog", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openDetail(page, backend, "data-tools", "settings");
+    // Hold the request itself: the service answers a delete at once, so only the page can keep it out.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/workspaces/data-tools", async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      await held;
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "internal",
+          message: "the volume is in use",
+        }),
+      });
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    release();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "The volume is in use.",
+    );
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect(dialog).toHaveCount(0);
+    await staysEqual(
+      page,
+      async () =>
+        (await workspaceList(request, backend)).some(
+          (w) => w.name === "data-tools",
+        ),
+      true,
     );
   });
 
@@ -199,7 +288,9 @@ test.describe("deleting", () => {
     expect(removed.ok(), `delete answered ${removed.status()}`).toBe(true);
     // Only the event can do this: the list polls every 60 s. 15 s is the starved browser's ceiling; the
     // whole test took 5 to 10 s there.
-    await expect(page).toHaveURL(/\/workspaces$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/workspaces$/, {
+      timeout: 15_000 * slowdown(),
+    });
     await expect(page.getByRole("article")).toHaveCount(2);
   });
 
@@ -236,8 +327,7 @@ test.describe("the detail page", () => {
     await expect(
       page.getByRole("heading", { name: /Waiting for you/ }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("ws-web-shop")).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
     await expect(page.getByText("State", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Delete workspace" }),
@@ -266,6 +356,7 @@ test.describe("the detail page", () => {
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
     const select = page.getByLabel("Private networks", { exact: true });
+    await settled(page);
     await expect
       .poll(() =>
         select.evaluate((el) => {
@@ -391,8 +482,7 @@ test.describe("renaming", () => {
     // Still running, still the same address, and the id is on the overview.
     await expect(page).toHaveURL(/\/workspaces\/web-shop$/);
     await expect(page.getByText("Running").first()).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("ws-web-shop")).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
     const found = (await workspaceList(request, backend)).find(
       (w) => w.id === "web-shop",
     );
@@ -444,7 +534,7 @@ test.describe("renaming", () => {
       'Another workspace is already called "docs-site".',
     );
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form).toBeVisible();
+    await staysFalse(page, () => form.isHidden(), "the refused dialog closed");
     // Another window names a workspace the page has not heard of yet: the service says no, in
     // the dialog, and the page then reads the list again.
     const raced = await request.patch("/api/workspaces/data-tools", {
@@ -493,8 +583,8 @@ test.describe("renaming", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Shop API \u00fc" }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toHaveCount(0);
-    await expect(page.getByText("shop-api", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByText("shop-api", { exact: true })).toBeVisible();
     // Renaming changes the name and nothing else, and the address survives.
     await rename(page).click();
     const form = dialog(page);
@@ -639,6 +729,8 @@ test.describe("the network tab", () => {
     await expect.poll(() => pendingCount(request, backend)).toBe(total - 1);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(toast(page, /Undone/)).toBeVisible();
+    await expect(rows).toHaveCount(n);
+    await expect.poll(() => pendingCount(request, backend)).toBe(total);
   });
 
   test("Allow all decides every request of the workspace after a confirm and leaves the others", async ({

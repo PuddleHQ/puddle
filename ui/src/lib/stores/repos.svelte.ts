@@ -37,6 +37,8 @@ const QUIET_RETRY_MS = 30_000;
 export class RepoLists {
   /** The newest answer; kept on show while a newer one is read. */
   listing = $state.raw<RepoListing | null>(null);
+  /** The search `listing` answers; the typed box runs ahead of it while a newer read is out. */
+  shownQuery = $state("");
   status = $state<RepoStatus>("idle");
   /** A read has taken longer than a moment: show that Puddle is still asking the Git host. */
   slow = $state(false);
@@ -79,6 +81,7 @@ export class RepoLists {
       if (ticket !== this.#ticket) return;
       if (data) {
         this.listing = data;
+        this.shownQuery = query.query ?? "";
         this.message = null;
         this.status = "ready";
         this.now = this.#clock();
@@ -105,7 +108,7 @@ export class RepoLists {
     const ticket = this.#ticket;
     this.loadingMore = true;
     try {
-      const { data } = await this.#api.GET("/api/repos", {
+      const { data, error } = await this.#api.GET("/api/repos", {
         params: {
           query: {
             ...this.#query,
@@ -117,6 +120,10 @@ export class RepoLists {
       if (data && ticket === this.#ticket && this.listing === shown) {
         this.listing = { ...data, repos: [...shown.repos, ...data.repos] };
         this.now = this.#clock();
+      } else if (!data && ticket === this.#ticket) {
+        this.message = sentence(
+          error?.message ?? "Puddle couldn't read more repositories",
+        );
       }
     } catch {
       this.message = DOWN;
@@ -153,8 +160,9 @@ export class RepoLists {
     await this.load(this.#query, true);
   }
 
-  /** Stops waiting and asking: the screen is gone. */
+  /** Stops waiting and asking: the screen is gone. A read it dropped leaves `idle`, so the next open reads again. */
   stop(): void {
+    if (this.status !== "ready") this.status = "idle";
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
     this.#ticket++;

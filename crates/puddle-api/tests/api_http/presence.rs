@@ -194,14 +194,30 @@ fn shutdown_waits_for_the_picker_to_let_go_of_the_store() {
             || Arc::strong_count(&api.store) != idle,
         )
         .await;
+        let addr = api.addr;
         let Api { running, store, .. } = api;
         let watched = Arc::downgrade(&store);
         let stopping = tokio::spawn(async move {
             running.shutdown().await;
             watched.strong_count()
         });
-        // A shutdown that does not wait for the picker is done well within this.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // The stop reached the server once it refuses new connections. A shutdown that does not
+        // wait for the picker is done as soon as the serving tasks are, so look then.
+        puddle_test_kit::eventually_async(
+            "the server stopped accepting",
+            Duration::from_secs(10),
+            // flake-ok: a stranger taking the freed port keeps connect succeeding, so this wait times out and fails the test loudly; it never passes wrongly
+            || async { tokio::net::TcpStream::connect(addr).await.is_err() },
+        )
+        .await;
+        // flake-ok: a fixed number of yields gives a task that would wrongly finish a chance to run; it waits for no condition
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !stopping.is_finished(),
+            "shutdown returned with the picker still in a request"
+        );
         release.send(()).unwrap();
         let at_return = stopping.await.unwrap();
         holder.await.unwrap().unwrap();

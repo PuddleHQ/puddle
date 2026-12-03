@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { rule } from "#lib/testing/fake-rules.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import {
   actorLabel,
   DEFAULT_SORT,
@@ -19,6 +20,22 @@ import {
 import { patternLabel } from "./pattern.ts";
 
 const NOW = 10_000_000;
+
+describe("a rule scoped to a workspace that is gone", () => {
+  it("names it by its id and (deleted) once the list was read", () => {
+    const before = workspaces.status;
+    workspaces.status = "ready";
+    try {
+      expect(
+        scopeLabel(
+          rule(9, { scope: { type: "workspace", workspace: "w-gone" } }),
+        ),
+      ).toBe("w-gone (deleted)");
+    } finally {
+      workspaces.status = before;
+    }
+  });
+});
 
 const set = [
   rule(1, { pattern: "a.example.com", created_at: 100 }),

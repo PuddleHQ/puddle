@@ -396,8 +396,19 @@ function Get-ExpectedLoginEntry { "`"$(Join-Path $InstallDir 'puddle-app.exe')`"
 # Turns the Settings switch on or off through the running program's API.
 function Set-StartAtLogin($Connection, [bool]$On) {
     $headers = @{ Authorization = "Bearer $($Connection.token)" }
-    $body = @{ ui = @{ start_at_login = $On } } | ConvertTo-Json -Depth 4
-    Invoke-RestMethod -Method Put -Uri "$($Connection.url)/api/settings" -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
+    $uri = "$($Connection.url)/api/settings"
+    # A save replaces every section and names the revision it was read at, as the window does.
+    $view = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers
+    $view.ui.start_at_login = $On
+    $body = [ordered]@{
+        workspace_defaults = $view.workspace_defaults
+        vscode_server      = $view.vscode_server
+        ui                 = $view.ui
+        tools              = $view.tools
+        limits             = $view.limits
+        revision           = $view.revision
+    } | ConvertTo-Json -Depth 20
+    Invoke-RestMethod -Method Put -Uri $uri -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
 }
 
 # Waits for the entry to be $Expected ($null: gone). The program applies the switch within a few seconds.

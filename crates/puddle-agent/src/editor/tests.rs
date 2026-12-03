@@ -405,18 +405,12 @@ async fn a_build_that_listens_after_the_startup_time_is_still_confirmed() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .unwrap();
-    for _ in 0..50 {
-        if confirming.is_finished() {
-            break;
-        }
-        tokio::time::advance(Duration::from_secs(1)).await;
-        tokio::task::yield_now().await;
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    // Await the task itself. With no timer pending the runtime blocks on the socket, so the connect
+    // attempts take as long as the machine needs (a bounded loop of real sleeps raced an attempt
+    // still in flight from before the bind, which Windows refuses only after about a second), and
+    // no virtual timeout can fire ahead of them. A task that never confirms hangs until nextest
+    // ends the test.
+    confirming.await.unwrap();
     drop(listener);
-    assert!(
-        confirming.is_finished(),
-        "the late build was never confirmed"
-    );
     assert!(!microsoft::on_trial(&control.builds));
 }

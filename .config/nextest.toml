@@ -71,6 +71,9 @@ vm = { max-threads = 1 }
 # The transparency suite's cases run one at a time: each asserts no stall over a few seconds, and a
 # gibibyte moving next to them in a debug build is CPU contention, not a stall.
 transparency = { max-threads = 1 }
+# The stall meter's namespace cases sample the kernel's own time under load and assert a 3 s bound
+# on it; the cases run one at a time so another's namespace is not the load that moves a gap.
+stall-meter = { max-threads = 1 }
 # The 100 000-request floods: about 65 CPU-seconds each in a debug build (measured idle, user plus
 # sys), so their wall time is that divided by the share of CPU they get. Three of them side by side
 # on a busy runner took each other's share and hit the 120 s kill (once at 116 s on four CPUs shared
@@ -126,6 +129,10 @@ filter = "(package(puddle-certs) & binary(windows_store)) | binary_id(puddle::do
 test-group = "powershell"
 
 [[profile.default.overrides]]
+filter = "package(puddle-e2e) & test(/^stall_meter::/)"
+test-group = "stall-meter"
+
+[[profile.default.overrides]]
 filter = "binary(transparency) & package(puddle-e2e)"
 test-group = "transparency"
 slow-timeout = { period = "60s", terminate-after = 10 }
@@ -134,6 +141,10 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 platform = "cfg(windows)"
 filter = "(package(puddle-certs) & binary(windows_store)) | binary_id(puddle::doctor) | (package(puddle-e2e) & test(/git_inject::/))"
 test-group = "powershell"
+
+[[profile.ci.overrides]]
+filter = "package(puddle-e2e) & test(/^stall_meter::/)"
+test-group = "stall-meter"
 
 [[profile.ci.overrides]]
 filter = "binary(transparency) & package(puddle-e2e)"

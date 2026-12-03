@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import LoadNotice from "./LoadNotice.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import type { Fill } from "#lib/rules/fill.ts";
@@ -42,13 +43,20 @@
   let switchOpen = $state(false);
   let deleting = $state<RuleSet | null>(null);
   let deleteOpen = $state(false);
+  /** Sets whose switch for every workspace has a call out: that switch waits for the answer. */
+  const savingEverywhere = new SvelteSet<string>();
 
   async function doSwitch(
     set: RuleSet,
     workspace: string | null,
     enabled: boolean | null,
   ) {
-    const result = await store.switchSet(set.id, workspace, enabled);
+    if (workspace === null) savingEverywhere.add(set.id);
+    const result = await store
+      .switchSet(set.id, workspace, enabled)
+      .finally(() => {
+        if (workspace === null) savingEverywhere.delete(set.id);
+      });
     if (!result.ok) {
       toasts.push(result.message, { tone: "error", ms: 8000 });
       return;
@@ -166,6 +174,7 @@
           <RuleSetCard
             {set}
             {workspaces}
+            pending={savingEverywhere.has(set.id)}
             {onSwitch}
             {onAddEntry}
             {onDeleteEntry}

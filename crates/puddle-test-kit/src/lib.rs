@@ -15,6 +15,7 @@
 )]
 
 mod api_client;
+mod child_test;
 mod cpu;
 mod events;
 mod logs;
@@ -27,6 +28,7 @@ mod token;
 mod wait;
 
 pub use api_client::{Api, Events};
+pub use child_test::{assert_one_test_passed, passed_count, rerun, rerun_args, test_path};
 pub use cpu::cpu_time;
 pub use events::{
     EventSource, Read, closes_without_event, next_event_matching, next_event_within, no_event_for,

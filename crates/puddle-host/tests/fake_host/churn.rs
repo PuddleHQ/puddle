@@ -19,22 +19,11 @@ fn alone(test: &str) -> bool {
     if std::env::var_os("NEXTEST").is_some() || std::env::var_os("PUDDLE_CHURN_CHILD").is_some() {
         return true;
     }
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("churn::{test}"),
-            "--test-threads=1",
-            "--nocapture",
-        ])
+    let out = puddle_test_kit::rerun(&puddle_test_kit::test_path(module_path!(), test))
         .env("PUDDLE_CHURN_CHILD", "1")
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    puddle_test_kit::assert_one_test_passed(&out);
     false
 }
 

@@ -136,7 +136,8 @@ async fn an_upstream_that_pauses_for_20_seconds_mid_download_completes_byte_for_
     let rig = rig().await;
     link.pause_once(512 * 1024, Duration::from_secs(20));
     let started = Instant::now();
-    let (body, end) = timeout(Duration::from_secs(120), get(&rig, &link, "/sized"))
+    // Under the runner's 120 s kill, so a hang fails with this message and not as a kill.
+    let (body, end) = timeout(Duration::from_secs(90), get(&rig, &link, "/sized"))
         .await
         .expect("the download did not finish");
     let took = started.elapsed();

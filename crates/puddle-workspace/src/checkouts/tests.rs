@@ -96,6 +96,7 @@ fn malformed_or_unfinished_output_is_refused_whole() {
         ("M\tmany\nD\n", "bad count line"),
         ("M\nD\n", "unexpected output line"),
         ("E\ta\nD\n", "unexpected output line"),
+        ("E\t\tmessage\nD\n", "unexpected output line"),
         ("D\nC\ta\t\t\t\t0\n", "after the end marker"),
         ("D\tx\n", "unexpected output line"),
         // A forged record kind that only differs in case.
@@ -214,6 +215,14 @@ fn a_host_and_path_with_a_colon_is_scp_like_whether_or_not_a_slash_follows() {
     assert!(is_scp_like("host:o/r"));
     assert!(!is_scp_like("c:repo"), "a drive letter is not a host");
     assert!(!is_scp_like("plain"));
+    assert!(
+        !is_scp_like("dir/sub:file"),
+        "a slash before the colon is a path"
+    );
+    assert!(
+        !is_scp_like("https://host:8080/x"),
+        "a scheme is not scp-like"
+    );
 }
 
 #[test]
@@ -243,4 +252,17 @@ fn the_request_runs_the_script_as_root_on_the_mount_point() {
     let names = request(&l, Scope::Names);
     assert_eq!(names.args.last().map(String::as_str), Some("--names"));
     assert_eq!(names.args.len(), 5);
+}
+
+#[test]
+fn an_unexpected_line_is_cut_to_80_characters_and_made_printable() {
+    assert_eq!(truncate("short"), "short");
+    assert_eq!(truncate(&"a".repeat(80)), "a".repeat(80));
+    assert_eq!(truncate(&"a".repeat(81)), "a".repeat(80));
+    assert_eq!(truncate("a\u{7}b"), "a?b");
+    let err = parse(&format!("{}\nD\n", "z".repeat(200))).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!("unexpected output line {:?}", "z".repeat(80))
+    );
 }

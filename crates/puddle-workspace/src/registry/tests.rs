@@ -75,3 +75,16 @@ fn a_borrower_shows_as_holder_and_blocks_attaches() {
     r.give_back(&ws("b"));
     assert!(r.lock().is_empty());
 }
+
+#[test]
+fn a_sandbox_owns_only_the_workspaces_it_has_attached() {
+    let r = Registry::default();
+    r.attach(&ws("a"), &sb("one"));
+    r.attach(&ws("b"), &sb("two"));
+    r.attach(&ws("d"), &sb("one"));
+    // `c` is only being created under `one`: not owned yet.
+    r.reserve(&ws("c"), &sb("one")).unwrap();
+    assert_eq!(r.owned_by(&sb("one")), vec![ws("a"), ws("d")]);
+    assert_eq!(r.owned_by(&sb("two")), vec![ws("b")]);
+    assert_eq!(r.owned_by(&sb("none")), Vec::<WorkspaceId>::new());
+}

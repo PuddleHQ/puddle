@@ -325,3 +325,6 @@ pub fn resolve_ask(exchange: &AskExchange) {
         "expected {wanted:?} for the reply, got {result:?}"
     );
 }
+
+#[cfg(test)]
+mod tests;

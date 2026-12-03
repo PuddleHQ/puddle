@@ -454,6 +454,7 @@ fn insert(
     unit: &str,
 ) -> Result<String, MergeRefusal> {
     let view = blanked.view.as_str();
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let Some(last) = obj.members.last() else {
         let outer = line_indent(view, obj.open);
         let inner = format!("{outer}{unit}");
@@ -465,7 +466,7 @@ fn insert(
                 text,
                 obj.open + 1,
                 obj.close,
-                &format!("\n{inner}{member}\n{outer}"),
+                &format!("\n{inner}{member}\n{outer}").replace('\n', nl),
             )
         } else {
             // Only comments inside: the member goes in front of them.
@@ -473,7 +474,7 @@ fn insert(
                 text,
                 obj.open + 1,
                 obj.open + 1,
-                &format!("\n{inner}{member}"),
+                &format!("\n{inner}{member}").replace('\n', nl),
             )
         };
     };
@@ -486,7 +487,8 @@ fn insert(
         "\n{indent}{}: {}",
         quoted(name),
         pretty(value, unit, indent)
-    );
+    )
+    .replace('\n', nl);
     match end_of_line(text, blanked, last.value_end) {
         // The member goes on the line after the last one, so a comment trailing the last
         // member stays with it.
@@ -527,7 +529,12 @@ fn end_of_line(text: &str, blanked: &Blanked, from: usize) -> Option<(usize, boo
 }
 
 fn in_comment(blanked: &Blanked, at: usize) -> bool {
-    blanked.comments.iter().any(|c| c.contains(&at))
+    // The comments come in scan order and never overlap, so a search finds the one before `at`.
+    let after = blanked.comments.partition_point(|c| c.start <= at);
+    after
+        .checked_sub(1)
+        .and_then(|i| blanked.comments.get(i))
+        .is_some_and(|c| c.contains(&at))
 }
 
 /// Removes `key`, then each object on its path that is left empty and has no comment in it. A

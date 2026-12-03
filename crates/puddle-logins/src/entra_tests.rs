@@ -385,7 +385,7 @@ fn the_entra_profile_pins_its_requests_slots_scopes_and_entry_names() {
     let ids: std::collections::BTreeSet<_> = ENTRA
         .slots()
         .into_iter()
-        .map(|(slot, _)| slot_id("alpha", "entra", slot))
+        .map(|(slot, _)| slot_id(&WorkspaceId::new("alpha").unwrap(), "entra", slot))
         .collect();
     assert_eq!(ids.len(), 7);
     // The hosts the tokens go to.

@@ -59,7 +59,8 @@ fn the_openai_profile_has_four_slots_with_their_scopes_and_entry_names() {
         OPENAI.slot_name_of(Slot::of(Role::IdToken)),
         "openai-id-token"
     );
-    let id = crate::vault::slot_id("alpha", "openai", Role::IdToken).unwrap();
+    let id = crate::vault::slot_id(&WorkspaceId::new("alpha").unwrap(), "openai", Role::IdToken)
+        .unwrap();
     assert!(id.as_str().ends_with("-openai-id-token"), "{}", id.as_str());
 }
 

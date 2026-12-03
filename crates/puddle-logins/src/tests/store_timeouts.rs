@@ -287,7 +287,7 @@ async fn an_entry_that_cannot_be_read_is_not_put_back_and_one_the_store_refuses_
     capture_claude(&logins, REAL_ACCESS, REAL_REFRESH)
         .await
         .unwrap();
-    let access = crate::vault::slot_id(workspace().as_str(), "claude", Role::Access).unwrap();
+    let access = crate::vault::slot_id(&workspace(), "claude", Role::Access).unwrap();
     store
         .inner
         .set(

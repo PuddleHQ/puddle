@@ -176,13 +176,17 @@
 {/if}
 
 <style>
+  /* Columns no wider than the page: a host or URL longer than the window wraps or is cut inside its
+     card instead of widening every card. */
   .stack {
     max-width: var(--page-reading-width);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
   .card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     padding: var(--space-4);
     background: var(--color-surface);

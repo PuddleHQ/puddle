@@ -355,6 +355,12 @@
     padding: 0;
     list-style: none;
   }
+  /* A link alone on its line is a 24 px target (WCAG 2.5.8). */
+  .plain a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
+  }
   .cred {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -367,8 +373,11 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-md);
   }
+  /* One column no wider than the row, so a value that cannot wrap (the tail below) is cut instead of
+     widening the column past the window. */
   .what {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     min-width: 0;
     flex: 1 1 20rem;
@@ -388,6 +397,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .line > b {
+    max-width: 100%;
   }
   .problem {
     color: var(--color-danger);

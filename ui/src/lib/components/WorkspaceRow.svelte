@@ -224,8 +224,10 @@
 </article>
 
 <style>
+  /* One column no wider than the list: a repository URL too long for the row is cut, not widening it. */
   .row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--color-border-subtle);

@@ -289,3 +289,14 @@ async fn a_second_pull_of_an_image_waits_for_the_first_and_another_image_or_cach
     drop(first);
     assert!(same.try_lock().is_ok());
 }
+
+#[test]
+fn a_cache_miss_names_the_missing_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = GlobalCache::new(dir.path()).unwrap();
+    let reference: Reference = "docker.io/library/alpine:3.20".parse().unwrap();
+    assert_eq!(
+        cache_miss_reason(&cache, &reference),
+        "no cache entry for the reference"
+    );
+}

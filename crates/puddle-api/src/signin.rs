@@ -124,7 +124,7 @@ fn check_device_name(device_name: Option<&str>) -> Result<(), ApiError> {
 fn weak(err: PasswordError) -> ApiError {
     match err {
         PasswordError::Weak(why) => ApiError::invalid(why),
-        failed @ (PasswordError::Random(_) | PasswordError::Params(_) | PasswordError::Hash(_)) => {
+        failed @ (PasswordError::Random(_) | PasswordError::Hash(_)) => {
             internal(&failed.to_string())
         }
     }

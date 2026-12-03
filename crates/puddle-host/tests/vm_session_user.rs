@@ -172,14 +172,18 @@ async fn check_identity_and_claude_code(vm: &VmHost, sandbox: &WorkspaceId) {
         "{who}"
     );
 
-    // System packages through sudo, from Debian, then npm's global install through sudo.
+    // System packages through sudo, from Debian, then npm's global install through sudo. Without
+    // the recommended packages: each file Debian serves is one proxied connection and one name
+    // lookup (the proxy keeps no DNS cache), about a second on a host whose first resolver is
+    // down. With the recommends apt fetched 560 files in 11 minutes there and ran out the guest
+    // script's 15 minutes.
     ok_as(
         vm,
         sandbox,
         "agent",
         "export DEBIAN_FRONTEND=noninteractive
          sudo -n -E apt-get update -qq
-         sudo -n -E apt-get install -y -qq nodejs npm python3 python3-pip python3-venv git curl >/tmp/apt.log 2>&1 \
+         sudo -n -E apt-get install -y -qq --no-install-recommends nodejs npm python3 python3-pip python3-venv git curl ca-certificates >/tmp/apt.log 2>&1 \
            || { tail -20 /tmp/apt.log; exit 1; }
          sudo -n npm install -g --no-audit --no-fund @anthropic-ai/claude-code
          claude --version",

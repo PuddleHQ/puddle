@@ -1,4 +1,4 @@
 {
-  "signed": "{\"version\":1,\"project\":\"puddle\",\"sequence\":16,\"issued_at\":1796164799,\"expires_at\":1796769599}",
-  "signature": "VQNJfYSnje+r8izrPfvQrC60uLsmEckAoZJyqypzH/2xa9aDpTK888TsRClev0Fi5kgklY5hrA7M4XZzTc0cCA=="
+  "signed": "{\"version\":1,\"project\":\"puddle\",\"sequence\":17,\"issued_at\":1796269840,\"expires_at\":1796874640}",
+  "signature": "N51+qTYUjwMgVecB/RE5nuGHZusR1x2Z8R28Hcy3+9V0J1DhM2jHE7e3te719lTlJCEfGhWxuVnqXsg4OlWACg=="
 }

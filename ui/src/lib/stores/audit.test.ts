@@ -126,6 +126,36 @@ describe("reading the log", () => {
     expect(ids(store)).toEqual([2]);
     expect(store.reloading).toBe(false);
   });
+  it("starts out idle, following the tail, with nothing older or held back", () => {
+    const store = make();
+    expect(store).toMatchObject({
+      hasMore: false,
+      loadingMore: false,
+      following: true,
+      reloading: false,
+      held: [],
+    });
+  });
+  it("clears held records and the older-page state the moment a new filter is asked for", async () => {
+    fill(450);
+    const store = make();
+    store.start();
+    await store.load(ALL);
+    expect(store.hasMore).toBe(true);
+    store.setFollowing(false);
+    api.entries.push(connection(451));
+    source.emit({ type: "audit_appended", id: 451 });
+    await settle();
+    expect(store.held).toHaveLength(1);
+    void store.loadMore();
+    expect(store.loadingMore).toBe(true);
+    const reload = store.load({ ...ALL, q: "h1" });
+    expect(store.held).toEqual([]);
+    expect(store.hasMore).toBe(false);
+    expect(store.loadingMore).toBe(false);
+    expect(store.reloading).toBe(true);
+    await reload;
+  });
   it("starts a new list at the top, following the tail again", async () => {
     fill(3);
     const store = make();
@@ -372,12 +402,15 @@ describe("the live tail", () => {
     await reload;
     api.down = true;
     await store.catchUp();
+    expect(store.loadError).toBe("Puddle's service isn't answering.");
     api.down = false;
     api.failNext = 500;
     await store.catchUp();
+    expect(store.loadError).toBe("Refused.");
     expect(ids(store)).toEqual([1]);
     api.entries.push(connection(2));
     await store.catchUp();
+    expect(store.loadError).toBeNull();
     expect(ids(store)).toEqual([2, 1]);
   });
   it("drops a tail answer that belongs to an earlier filter", async () => {

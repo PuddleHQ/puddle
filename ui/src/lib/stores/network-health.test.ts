@@ -38,6 +38,8 @@ describe("NetworkHealthStore", () => {
   it("reads the report and is ready", async () => {
     answers.push(ok(1));
     const store = make();
+    expect(store.reading).toBe(false);
+    expect(store.status).toBe("loading");
     await store.refresh();
     expect(store.status).toBe("ready");
     expect(store.report?.proxy.epoch).toBe(1);

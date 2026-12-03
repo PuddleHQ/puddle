@@ -108,6 +108,23 @@ got=$(budget_run 9000); [ "$got" = "23 " ] || bad "budget 9000: deleted '$got', 
 got=$(budget_run 4000); [ "$got" = "22 23 24 " ] || bad "budget 4000: deleted '$got', want '22 23 24 '"
 got=$(budget_run 20000); [ -z "$got" ] || bad "budget 20000: deleted '$got', want nothing"
 
+# The default budget leaves room for one more save of the largest entry: an inventory shaped like the real one
+# (gates 3616 MB, rust-linux 2696, rust-stress 1220, rust-macos-doctor 655; 8.2 GB, under the old 9500 MB budget)
+# must end at or under 10000 MB including one more save of the largest entry.
+cat >"$tmp/real.tsv" <<EOF
+31	refs/heads/develop	v0-rust-gates-0123abcd-4567ef01	$now	$now	3616000000
+32	refs/heads/develop	v0-rust-linux-0123abcd-4567ef01	$now	$now	2696000000
+33	refs/heads/develop	v0-rust-stress-0123abcd-4567ef01	$now	$now	1220000000
+34	refs/heads/develop	v0-rust-macos-doctor-0123abcd-4567ef01	$now	$now	655000000
+35	refs/heads/develop	node-cache-Linux-x64-npm-9	$now	$now	50000000
+EOF
+: >"$tmp/deleted"
+PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/real.tsv" FAKE_DELETED="$tmp/deleted" \
+    "$here/cache-gc.sh" >"$tmp/out" 2>&1 || bad "default budget run failed: $(cat "$tmp/out")"
+left=$(awk -F'\t' -v d="$(tr '\n' ' ' <"$tmp/deleted")" 'BEGIN { n = split(d, a, " "); for (i = 1; i <= n; i++) gone[a[i]] = 1 }
+    !($1 in gone) { t += $6 } END { print int(t / 1000000) }' "$tmp/real.tsv")
+[ $((left + 3616)) -le 10000 ] || bad "default budget: $left MB left, plus one 3616 MB save passes 10000 MB"
+
 if [ "$fail" = 0 ]; then
     echo "cache-gc-test: ok"
 else

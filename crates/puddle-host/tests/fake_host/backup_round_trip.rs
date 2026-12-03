@@ -431,4 +431,5 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
         assert_eq!(shown["status"], "running", "{name}: {shown}");
     }
     host.shutdown().await;
+    panic!("MEASUREMENT ONLY: show the captured PHASE lines");
 }

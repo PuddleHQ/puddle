@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The edges of the file shrink's rule, which the public call fixes at 64 MiB.
 use std::sync::Arc;
+use std::time::Duration;
 
 use puddle_types::{EgressRequest, Host, SuffixAllows, WorkspaceId};
 

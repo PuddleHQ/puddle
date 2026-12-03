@@ -6,7 +6,6 @@
 //! records it wants gone. The size of the file only warns ([`super::Limits::audit_warn_bytes`]).
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 

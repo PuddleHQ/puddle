@@ -15,7 +15,7 @@ writes=': write$|write-all|^ *environment:|secrets[.:]|gh release (create|edit|u
 # check <release.yml> <msi.yml>: prints one line per broken rule, nothing when both are safe.
 check() {
     local release=$1 msi=$2
-    grep -qx 'permissions:' "$release" && grep -A1 -x 'permissions:' "$release" | grep -qx '  contents: read' ||
+    [ "$(awk '/^permissions:$/ { getline; print; exit }' "$release")" = '  contents: read' ] ||
         echo "$release: the workflow's default permission is not contents: read"
     awk -v guard="$guard" -v writes="$writes" -v file="$release" '
         function done_job() {

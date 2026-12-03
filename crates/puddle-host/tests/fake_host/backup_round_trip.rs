@@ -386,10 +386,20 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
     let paths = HostPaths::new(rig.dir.path().join("data"));
     let began = std::time::Instant::now();
     let dest = backup_dir.clone();
-    tokio::task::spawn_blocking(move || puddle_host::backup(&paths, &dest).unwrap())
-        .await
-        .unwrap();
+    let ((), cpu) = tokio::task::spawn_blocking(move || {
+        puddle_test_kit::cpu_time(|| {
+            let t = std::time::Instant::now();
+            puddle_host::backup(&paths, &dest).unwrap();
+            eprintln!("PHASE backup_total {:?}", t.elapsed());
+        })
+    })
+    .await
+    .unwrap();
     let took = began.elapsed();
+    eprintln!(
+        "PHASE took {took:?} backup_thread_cpu {cpu:?} busy_asked_total {}",
+        asked.load(Ordering::SeqCst)
+    );
 
     stop.store(true, Ordering::Relaxed);
     for job in busy {

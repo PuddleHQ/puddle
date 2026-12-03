@@ -67,6 +67,7 @@
 
 mod alt_svc;
 mod body;
+mod context;
 mod exchange;
 mod foreign;
 mod guest;
@@ -102,6 +103,7 @@ use puddle_ca::WorkspaceCa;
 use puddle_ssh_agent::filter::AllowedKeys;
 use puddle_types::{Host, PassThroughCode, WorkspaceId};
 
+pub(crate) use context::Context;
 pub use exchange::{
     AnswerHead, AnswerRewriter, Exchange, ExchangeRewriter, MAX_EXCHANGE_BODY, Rewrite, Want,
 };
@@ -113,18 +115,18 @@ pub use inject::{
 };
 pub use intercept::{Interception, LEARNED_CAP, LEARNED_TTL, PassThrough};
 pub use request_rules::{RequestRule, RequestRules};
-pub(crate) use session::{Context, MAX_UNSWAPPED_STAND_INS, Outcome, SharedOutcome, run};
+pub(crate) use session::{MAX_UNSWAPPED_STAND_INS, Outcome, SharedOutcome, run};
 /// The HTTP/1.1 pieces the plain-HTTP path shares with a decrypted connection: the upstream
 /// client, the guest's body streamed into it, and the response rebuilt for the guest.
 pub(crate) mod h1 {
     pub(crate) use super::body::{Abort, ChannelBody};
     pub(crate) use super::exchange::AnswerBody;
     pub(crate) use super::leg::{
-        BoxError, H1Conn, READY_WAIT, UpBody, h1 as handshake, setup_refusal,
+        BoxError, H1Conn, READY_WAIT, UpBody, h1 as handshake, setup_refusal, short,
     };
     pub(crate) use super::request::{Parsed, framed, upstream_headers};
     pub(crate) use super::response::{Written, write as write_response};
-    pub(crate) use super::session::{keep_reading, send_and_pump, short};
+    pub(crate) use super::session::{keep_reading, send_and_pump};
 }
 pub use set::{PatternError, TerminationSet};
 #[cfg(feature = "fuzzing")]

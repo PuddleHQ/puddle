@@ -403,10 +403,11 @@ fn comment_syntax_is_not_accepted_in_strict_json() {
 fn crlf_files_keep_their_line_breaks() {
     let out = applied(&one("z", &json!(1)), "{\r\n  \"a\": 1 // c\r\n}\r\n", &[]);
     assert!(
-        out.starts_with("{\r\n  \"a\": 1, // c\n  \"z\": 1"),
+        out.starts_with("{\r\n  \"a\": 1, // c\r\n  \"z\": 1"),
         "{out:?}"
     );
     assert!(out.ends_with("\r\n}\r\n"));
+    assert!(!out.replace("\r\n", "").contains('\n'), "{out:?}");
 }
 
 /// Every line of a pretty document gets a trailing comment; a comment opens the file.

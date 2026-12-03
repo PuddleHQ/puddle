@@ -153,10 +153,14 @@ export class SessionStore {
     try {
       const { data, response } = await this.#api.GET("/api/auth/status");
       if (!data) {
-        // No sign-in under this address (404): the loopback address wants the install token,
-        // which a development proxy adds itself. Any other answer (a 502 from a proxy while the
-        // service restarts) says nothing about accounts, so the app must not load without a token.
-        this.mode = response.status === 404 ? "local" : "unavailable";
+        // No sign-in under this address (404, or 401 where the loopback address wants the
+        // install token before it answers anything): the token comes from the app window or a
+        // development proxy. Any other answer (a 502 from a proxy while the service restarts)
+        // says nothing about accounts, so the app must not load without a token.
+        this.mode =
+          response.status === 404 || response.status === 401
+            ? "local"
+            : "unavailable";
         return;
       }
       this.passwordLogin = data.password_login;

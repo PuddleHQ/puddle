@@ -4,7 +4,9 @@
 
 use puddle_types::WorkspaceId;
 
-use crate::store::{AllUsers, Store};
+use std::sync::Arc;
+
+use crate::store::{AllUsers, ConnectionHold, Store};
 use crate::users::UserId;
 
 /// Records the owner as the user of `workspace`, as creating it as the owner does: the one way a
@@ -35,4 +37,11 @@ pub fn break_database(store: &Store, sql: &str) {
     store
         .run_sql_for_testing(sql)
         .unwrap_or_else(|err| panic!("breaking the database with {sql:?}: {err}"));
+}
+
+/// Holds the store's one connection until the hold is dropped, as a backup or a long write does:
+/// every read and write meanwhile waits for it.
+#[must_use]
+pub fn hold_connection(store: &Arc<Store>) -> ConnectionHold {
+    store.hold_for_testing()
 }

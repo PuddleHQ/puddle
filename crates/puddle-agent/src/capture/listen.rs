@@ -125,13 +125,18 @@ async fn connection(mut client: TcpStream, table: StandIns, upstream: Arc<Upstre
         return;
     };
     let marked = client.peer_addr().is_ok_and(origin::from_container);
-    let program = if marked {
-        None
-    } else {
-        crate::program::of_client(&client).await
+    // The program is resolved while the first bytes are awaited and the stream to the host opens,
+    // so the walk over `/proc` is not added to the time the connection waits.
+    let peer = client.peer_addr().ok().filter(|_| !marked);
+    let program = async {
+        match peer {
+            Some(peer) => crate::program::of_peer(peer).await,
+            None => None,
+        }
     };
-    let first = peek(&mut client, FIRST_BYTES).await;
-    let mut stream = match upstream.open().await {
+    let (program, first, stream) =
+        tokio::join!(program, peek(&mut client, FIRST_BYTES), upstream.open());
+    let mut stream = match stream {
         Ok(stream) => stream,
         Err(err) => {
             tracing::warn!(error = %err, "no stream to the host; captured connection reset");

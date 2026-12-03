@@ -249,6 +249,15 @@ export class FakeWorkspaces {
     open_uri: null,
   };
 
+  /** Names a workspace's saved overrides, tools and ports, as the API's revision does. */
+  settingsRevision(key: string): string {
+    return JSON.stringify([
+      this.overrides[key] ?? noLayer(),
+      this.tools[key] ?? { mise: null, repo_code: null },
+      this.ports[key] ?? { auto_forward: null },
+    ]);
+  }
+
   private reply(
     status: number,
     data?: unknown,
@@ -435,6 +444,7 @@ export class FakeWorkspaces {
         const key = String(id);
         return this.reply(200, {
           workspace: key,
+          revision: this.settingsRevision(key),
           overrides: this.overrides[key] ?? noLayer(),
           tools: this.tools[key] ?? { mise: null, repo_code: null },
           ports: this.ports[key] ?? { auto_forward: null },
@@ -745,6 +755,15 @@ export class FakeWorkspaces {
       return this.reply(200, changed);
     }
     const key = init.params.path.workspace;
+    const sent = (init.body as { revision?: string | null }).revision;
+    if (sent != null && sent !== this.settingsRevision(key)) {
+      return this.reply(
+        409,
+        undefined,
+        "The settings changed in the meantime.",
+        "settings_changed",
+      );
+    }
     this.overrides[key] = init.body.overrides;
     this.tools[key] = init.body.tools ?? { mise: null, repo_code: null };
     this.ports[key] = init.body.ports ?? { auto_forward: null };
@@ -755,6 +774,7 @@ export class FakeWorkspaces {
     );
     return this.reply(200, {
       workspace: key,
+      revision: this.settingsRevision(key),
       overrides: this.overrides[key],
       tools: this.tools[key],
       ports: this.ports[key],

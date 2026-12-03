@@ -294,6 +294,58 @@ fn a_file_that_grows_through_reuse_is_compacted_while_running() {
 }
 
 #[test]
+fn compaction_is_handed_to_the_caller_and_keeps_names_added_meanwhile() {
+    let d = dir();
+    let path = d.path().join("table");
+    let t = StandIns::open_with_capacity(Some(&path), 2);
+    // Cross the threshold without running the compaction the lookup would start.
+    let mut job = None;
+    for i in 0..1500 {
+        let mut inner = t.lock();
+        inner.address_for(&format!("n{i}.example")).unwrap();
+        job = inner.job.take();
+        if job.is_some() {
+            break;
+        }
+    }
+    let (job_path, text) = job.expect("a compaction starts once the file is long");
+    let before = fs::read_to_string(&path).unwrap().lines().count();
+    // Lookups while the compaction is out do not wait for it, and their lines are kept.
+    t.address_for("during-a.example").unwrap();
+    let last = t.address_for("during-b.example").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), before);
+    write_table(&job_path, &text).unwrap();
+    t.lock().finish_compaction(Ok(()));
+    let after = fs::read_to_string(&path).unwrap();
+    assert!(after.lines().count() < 10, "{after}");
+    t.address_for("after.example").unwrap();
+    drop(t);
+    let again = StandIns::open_with_capacity(Some(&path), 2);
+    assert_eq!(again.name_for(last).as_deref(), Some("during-b.example"));
+    assert!(after.contains("during-b.example"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_in_a_runtime_compacts_on_the_blocking_pool() {
+    let d = dir();
+    let path = d.path().join("table");
+    let t = StandIns::open_with_capacity(Some(&path), 2);
+    for i in 0..1500 {
+        t.address_for(&format!("n{i}.example")).unwrap();
+    }
+    puddle_test_kit::eventually(
+        "the table file is compacted",
+        std::time::Duration::from_secs(5),
+        || {
+            let lines = fs::read_to_string(&path).unwrap().lines().count();
+            (lines < 1100 && t.lock().pending.is_none()).then_some(())
+        },
+    )
+    .await;
+    assert!(t.address_for("n1499.example").is_ok());
+}
+
+#[test]
 fn a_table_file_that_cannot_be_used_costs_only_persistence() {
     let d = dir();
     // The "file" is a directory: reading and appending both fail.

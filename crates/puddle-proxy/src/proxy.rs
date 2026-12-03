@@ -396,23 +396,22 @@ impl Proxy {
         if !self.pki.covers(&request.host, request.port, method, path) {
             return None;
         }
+        // The exception stands in for "no rule", never over a deny: a deny of the name, or of any
+        // address it resolved to, sends the request to the ordinary decision (R-27). The name's
+        // rule is read before the lookup, so a denied name is never resolved here.
+        let named = self.look_up_rule(request, SuffixAllows::Ignore);
+        if matches!(
+            named,
+            Ok(Some(Decision::Deny { .. } | Decision::SetDeny { .. })) | Err(_)
+        ) {
+            return None;
+        }
         let addrs = resolve_destination(self, &request.host, request.port)
             .await
             .ok()?;
         if !addrs
             .iter()
             .all(|addr| self.addresses.pki_address(&request.host, *addr))
-        {
-            return None;
-        }
-        // The exception stands in for "no rule", never over a deny: a deny of the name, or of any
-        // address it resolved to, sends the request to the ordinary decision (R-27).
-        let named = self.look_up_rule(request, SuffixAllows::Ignore);
-        let name_denied = matches!(
-            named,
-            Ok(Some(Decision::Deny { .. } | Decision::SetDeny { .. })) | Err(_)
-        );
-        if name_denied
             || addrs.iter().any(|addr| {
                 !matches!(
                     admit::ip_rule(self, request, *addr),

@@ -10,10 +10,14 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
     let service = crate::learned::HostLearned::new(Arc::clone(&terminations), Arc::clone(&store));
     let ws = workspace("alpha");
     let host = |h: &str| Host::parse_normalised(h).unwrap();
-    assert_eq!(service.list(&handle(&ws)).len(), 0, "nothing learned yet");
+    assert_eq!(
+        service.list(&handle(&ws)).unwrap().len(),
+        0,
+        "nothing learned yet"
+    );
     assert!(!service.forget(&handle(&ws), "pinned.example"));
     assert_eq!(service.clear(&handle(&ws)), 0);
-    assert!(!service.discard(&handle(&ws), "pinned.example"));
+    assert!(!service.discard(&handle(&ws), "pinned.example").unwrap());
 
     injection.begin(&ws, false).await.unwrap();
     let learned = Arc::clone(
@@ -40,7 +44,7 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
         "each new host once, renewing says nothing"
     );
 
-    let listed = service.list(&handle(&ws));
+    let listed = service.list(&handle(&ws)).unwrap();
     assert_eq!(listed.len(), 2);
     assert!(
         listed.iter().all(|h| h.passed_through
@@ -59,7 +63,7 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
         "no longer passed through"
     );
 
-    let after = service.list(&handle(&ws));
+    let after = service.list(&handle(&ws)).unwrap();
     assert_eq!(
         after
             .iter()
@@ -79,6 +83,7 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
     assert_eq!(
         service
             .list(&handle(&ws))
+            .unwrap()
             .iter()
             .find(|h| h.host == "pinned.example")
             .map(|h| h.count),
@@ -87,19 +92,20 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
 
     assert_eq!(service.clear(&handle(&ws)), 2);
     assert_eq!(
-        service.list(&handle(&ws)).len(),
+        service.list(&handle(&ws)).unwrap().len(),
         2,
         "clearing keeps the history"
     );
-    assert!(service.discard(&handle(&ws), "pinned.example"));
-    assert!(!service.discard(&handle(&ws), "pinned.example"));
-    assert_eq!(service.list(&handle(&ws)).len(), 1);
+    assert!(service.discard(&handle(&ws), "pinned.example").unwrap());
+    assert!(!service.discard(&handle(&ws), "pinned.example").unwrap());
+    assert_eq!(service.list(&handle(&ws)).unwrap().len(), 1);
     assert!(!learned.contains(&host("other.example")));
-    assert!(service.discard(&handle(&ws), "other.example"));
-    assert_eq!(service.list(&handle(&ws)).len(), 0);
+    assert!(service.discard(&handle(&ws), "other.example").unwrap());
+    assert_eq!(service.list(&handle(&ws)).unwrap().len(), 0);
 }
 #[tokio::test]
-async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_lists_it() {
+async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_reports_the_failure()
+ {
     use puddle_services::learned::LearnedService;
 
     let dir = tempfile::tempdir().unwrap();
@@ -137,22 +143,17 @@ async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_
         }],
         "the user is told, with a count of one"
     );
-    let listed = service.list(&handle(&ws));
-    assert_eq!(
-        listed
-            .iter()
-            .map(|h| (h.host.as_str(), h.passed_through, h.count))
-            .collect::<Vec<_>>(),
-        [("pinned.example", true, 1)],
-        "a host passed through is listed even without its history"
+    assert!(
+        service.list(&handle(&ws)).is_err(),
+        "an unreadable history is an error, not an empty list"
     );
     assert!(
-        !service.discard(&handle(&ws), "not a host"),
+        !service.discard(&handle(&ws), "not a host").unwrap(),
         "not a name: nothing to discard"
     );
     assert!(
-        service.discard(&handle(&ws), "pinned.example"),
-        "it was passed through, so it is discarded although its history cannot be dropped"
+        service.discard(&handle(&ws), "pinned.example").is_err(),
+        "the history cannot be dropped, and the caller is told"
     );
     assert!(!learned.contains(&Host::parse_normalised("pinned.example").unwrap()));
 }
@@ -171,9 +172,9 @@ async fn the_history_of_a_refused_host_outlives_the_workspace_run_but_the_pass_t
         .interception()
         .learned()
         .learn(&Host::parse_normalised("pinned.example").unwrap());
-    assert!(service.list(&handle(&ws))[0].passed_through);
-    injection.end(&ws);
-    let kept = service.list(&handle(&ws));
+    assert!(service.list(&handle(&ws)).unwrap()[0].passed_through);
+    injection.end(&ws).await;
+    let kept = service.list(&handle(&ws)).unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(
         (
@@ -187,7 +188,7 @@ async fn the_history_of_a_refused_host_outlives_the_workspace_run_but_the_pass_t
     );
     injection.begin(&ws, false).await.unwrap();
     assert!(
-        !service.list(&handle(&ws))[0].passed_through,
+        !service.list(&handle(&ws)).unwrap()[0].passed_through,
         "a start begins with none passed through"
     );
 }
@@ -219,7 +220,7 @@ async fn the_learned_limits_reach_a_running_workspace_without_forgetting_what_it
             cap: 2,
         })
         .unwrap();
-    injection.resync(&ws).unwrap();
+    injection.resync(&ws).await.unwrap();
     assert_eq!(
         (learned.ttl(), learned.cap()),
         (Duration::from_secs(600), 2)

@@ -73,6 +73,12 @@ impl Reporter {
     }
 }
 
+/// Whether a read failed because the kernel dropped log messages the socket had no room for.
+#[cfg(target_os = "linux")]
+fn lost_some(err: &std::io::Error) -> bool {
+    err.raw_os_error() == Some(libc::ENOBUFS)
+}
+
 /// Reads the log group and reports until the agent stops.
 #[cfg(target_os = "linux")]
 pub async fn watch(group: u16, reports: tokio::sync::mpsc::Sender<AgentMessage>) {
@@ -91,6 +97,9 @@ pub async fn watch(group: u16, reports: tokio::sync::mpsc::Sender<AgentMessage>)
                         let _ = tx.try_send(item);
                     }
                 }
+                // The socket's buffer overflowed after a burst: some datagrams were lost, the
+                // ones after them still arrive.
+                Err(err) if lost_some(&err) => {}
                 Err(err)
                     if matches!(
                         err.kind(),

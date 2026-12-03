@@ -594,6 +594,48 @@ async fn a_websocket_over_http2_to_an_http2_server_is_passed_as_extended_connect
     assert_eq!(rig.events(1).await.len(), 1);
 }
 
+/// Opens a WebSocket over HTTP/2 through the proxy to `server`: `Ok` with the status when the
+/// guest was allowed to use extended `CONNECT`, `Err` when the proxy had not offered it (the
+/// guest's own HTTP/2 stack refuses the request).
+#[expect(clippy::unwrap_used, reason = "a test helper fails by panicking")]
+async fn websocket_over_http2(server: &H2Server, pki: &Pki) -> Result<u16, hyper::Error> {
+    let rig = RigBuilder::new(pki)
+        .name("bound.test", server.addr)
+        .injector(TestInjector::always())
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    client
+        .sender
+        .send_request(request)
+        .await
+        .map(|response| response.status().as_u16())
+}
+
+fn ok_handler() -> terminate_support::h2_rig::Handler {
+    Arc::new(|_, _| Box::pin(async { reply(200, "") }))
+}
+
+#[tokio::test]
+async fn an_http2_server_without_extended_connect_keeps_it_off_for_the_guest() {
+    let pki = Pki::new();
+    let server = H2Server::streaming(&pki, "bound.test", ok_handler()).await;
+    assert!(websocket_over_http2(&server, &pki).await.is_err());
+}
+
+#[tokio::test]
+async fn an_http2_server_with_extended_connect_gets_it_offered_to_the_guest() {
+    let pki = Pki::new();
+    let server = H2Server::streaming_with_connect(&pki, "bound.test", ok_handler()).await;
+    assert_eq!(websocket_over_http2(&server, &pki).await.unwrap(), 200);
+}
+
 #[tokio::test]
 async fn an_injected_credential_is_sent_never_indexed() {
     let pki = Pki::new();
@@ -779,6 +821,58 @@ async fn a_server_that_says_goaway_while_a_stream_is_open_is_replaced_for_the_ne
     let next = client.get("bound.test", "/next").await;
     assert_eq!((next.status, next.text().as_str()), (200, "fresh"));
     assert_eq!(server.accepted.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+/// The offer to the guest is decided once, from the first upstream connection. After a GOAWAY the
+/// proxy makes a new upstream connection, and it is not asked again whether that one offers
+/// extended `CONNECT`: the guest, which was told yes, gets the server's own refusal (a stream
+/// reset) as a `502`. It never gets a `200`, and the stream does not hang.
+#[tokio::test]
+async fn extended_connect_after_goaway_on_a_replacement_connection_without_it_is_a_bad_gateway() {
+    let pki = Pki::new();
+    let mut server = terminate_support::h2_rig::DrainingServer::start_offering_connect_first(
+        &pki,
+        "bound.test",
+        true,
+    )
+    .await;
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .injector(TestInjector::always())
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    let mut sender = client.sender.clone();
+    let request = http::Request::builder()
+        .uri("https://bound.test/watch")
+        .body(full(bytes::Bytes::new()))
+        .unwrap();
+    let watch = sender.send_request(request).await.unwrap();
+    assert_eq!(watch.status(), 200);
+    server.goaway_read.take().unwrap().await.unwrap();
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        client.sender.send_request(request),
+    )
+    .await
+    .expect("the guest gets an answer")
+    .expect("the refusal is an HTTP answer, not a broken connection");
+    let got = terminate_support::h2_rig::collect(response).await;
+    assert_eq!(got.status, 502, "{}", got.text());
+    assert!(
+        got.text()
+            .starts_with("puddle: the request to bound.test failed"),
+        "{}",
+        got.text()
+    );
+    assert_eq!(server.accepted.load(std::sync::atomic::Ordering::SeqCst), 2);
+    drop(watch);
 }
 
 #[tokio::test]

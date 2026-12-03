@@ -1401,13 +1401,16 @@ mod test {
 
             let stream_id = 3;
             let (mut frame_sender, _frame_receiver) = channel(1);
-            frame_sender
+            // puddle: fill the channel (a futures channel takes its buffer plus one slot per
+            // sender), so the frame in the backlog cannot move into it and stays behind.
+            while frame_sender
                 .try_send(Frame::new_data(
                     Flags::from(Flag::Ack),
                     stream_id,
                     bytes::BytesMut::from(&[0][..]),
                 ))
-                .unwrap();
+                .is_ok()
+            {}
             session.streams.insert(stream_id, frame_sender);
             session
                 .backlogs
@@ -1476,7 +1479,12 @@ mod test {
         rt.block_on(async {
             let (remote, local) = MockSocket::new();
 
-            let config = Config::default();
+            // puddle: a peer's window update lifts the send window only up to this side's own
+            // `max_stream_window_size`, so the server needs the 1 MiB as well to send 1 MiB, and then its own receive window is 1 MiB too.
+            let config = Config {
+                max_stream_window_size: 1024 * 1024,
+                ..Default::default()
+            };
 
             let mut session = Session::new_server(local, config);
 
@@ -1485,7 +1493,7 @@ mod test {
                     tokio::spawn(async move {
                         let _ignore = stream.read_exact(&mut [0]).await;
                         assert!(stream.send_window() == 1024 * 1024);
-                        assert!(stream.recv_window() == 256 * 1024 - 1);
+                        assert!(stream.recv_window() == 1024 * 1024 - 1);
                         let mut buf = vec![1; 1024 * 1024];
                         let _ignore = stream.write_all(&buf).await;
                         let _ignore = stream.read(&mut buf).await;
@@ -1538,7 +1546,12 @@ mod test {
         rt.block_on(async {
             let (remote, local) = MockSocket::new();
 
-            let config = Config::default();
+            // puddle: a peer's window update lifts the send window only up to this side's own
+            // `max_stream_window_size`, so the server needs the 1 MiB as well to send 1 MiB, and then its own receive window is 1 MiB too.
+            let config = Config {
+                max_stream_window_size: 1024 * 1024,
+                ..Default::default()
+            };
 
             let mut session = Session::new_server(local, config);
 
@@ -1547,7 +1560,7 @@ mod test {
                     tokio::spawn(async move {
                         let _ignore = stream.read_exact(&mut [0]).await;
                         assert!(stream.send_window() == 1024 * 1024);
-                        assert!(stream.recv_window() == 256 * 1024 - 1);
+                        assert!(stream.recv_window() == 1024 * 1024 - 1);
                         let buf = vec![1; 2 * 1024 * 1024];
                         // https://github.com/driftluo/tentacle/issues/33
                         // it will stuck here forever, because the stream is only for write and can't read the window update frame

@@ -427,7 +427,8 @@ run_gate() {
         # The committed API contract (openapi.json, schema.d.ts) matches the routes (ADR 0004).
         # The TypeScript half needs Node; without it locally the gate says so and checks the JSON
         # only. In CI (CI set) a missing Node fails.
-        scripts/check-wire-docs.sh --self-test && scripts/check-wire-docs.sh
+        scripts/check-wire-docs.sh --self-test
+        scripts/check-wire-docs.sh
         "$cargo" run --quiet --locked -p xtask -- openapi --check
         ;;
     ui)
@@ -485,6 +486,8 @@ run_gate() {
     test)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
         "$cargo" nextest run --workspace $skip_app --all-features --locked
+        # vendor/tokio-yamux is a `[patch]` path crate, not a workspace member, so `--workspace` skips its tests
+        "$cargo" nextest run -p tokio-yamux --locked
         ;;
     rustdoc)
         # The doc build with every rustdoc warning an error (a public item whose docs link to a private one, a broken intra-doc link). It is

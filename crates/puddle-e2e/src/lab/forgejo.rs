@@ -33,8 +33,8 @@ use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, PublicKey};
 
 use super::git_host::issue;
 use super::{
-    LOCAL, Prefix, READY, Requirement, StartCost, configured_or_skip, free_port, is_address_in_use,
-    on_free_port, read, require_file, stop, try_answers,
+    KillOnDrop, LOCAL, Prefix, READY, Requirement, StartCost, configured_or_skip, free_port,
+    is_address_in_use, on_free_port, read, require_file, stop, try_answers,
 };
 
 /// The account that owns every repository of the fixture.
@@ -572,7 +572,7 @@ impl Forgejo {
         .to_owned();
         let root_pem = root_dir.join("root.pem");
         let log = root_dir.join("forgejo.log");
-        let mut child = super::track(
+        let mut child = KillOnDrop::new(super::track(
             Command::new(bin)
                 .arg("--config")
                 .arg(root_dir.join("app.ini"))
@@ -586,18 +586,15 @@ impl Forgejo {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
-        );
+        ));
         let ports = Ports {
             http: http_port,
             ssh: ssh_port,
         };
-        if let Err(why) = await_up(&mut child, &root_pem, name, &ports, &token, &log) {
-            stop(&mut child);
-            return Err(why);
-        }
-        let started = StartCost::measure(&prefix, begun, Some(&child));
+        await_up(child.child(), &root_pem, name, &ports, &token, &log)?;
+        let started = StartCost::measure(&prefix, begun, Some(child.child()));
         Ok(Self {
-            child,
+            child: child.release(),
             root: ca.der().clone(),
             root_pem,
             dir,

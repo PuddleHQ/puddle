@@ -435,6 +435,14 @@ impl Ports {
         }
     }
 
+    /// The workspace was deleted: [`Self::stopped`] and then the end of what is kept about it, so
+    /// the set of stopped workspaces does not grow with every workspace ever deleted. Its pins
+    /// are the store's to delete. Idempotent.
+    pub async fn forgotten(&self, workspace: &WorkspaceId) {
+        self.stopped(workspace).await;
+        self.stopped_set().remove(workspace);
+    }
+
     /// What the Ports tab shows for `workspace`.
     ///
     /// # Errors

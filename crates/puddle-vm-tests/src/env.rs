@@ -134,11 +134,15 @@ impl Settings {
     }
 
     /// Where [`VmEnv::cleanup`] keeps the logs of the sandboxes it removes:
-    /// `<root>/<prefix>-kept/<sandbox>/logs/`. A sibling of [`Self::home`], so a later passing
-    /// test's [`VmEnv::remove_home`] doesn't delete a failed test's evidence.
+    /// `<root>/<prefix>-kept/<test>/<sandbox>/logs/`, one `<test>` folder per running test
+    /// ([`test_owner`], made safe as a file name). A sibling of [`Self::home`], so a failed
+    /// test's evidence survives, and [`VmEnv::remove_home`] of a passing test deletes only its
+    /// own folder, never another test's.
     #[must_use]
     pub fn kept_logs(&self) -> PathBuf {
-        self.root.join(format!("{}-kept", self.prefix.as_str()))
+        self.root
+            .join(format!("{}-kept", self.prefix.as_str()))
+            .join(kept_name(&test_owner(), std::process::id()))
     }
 
     /// Creates the root owner-only. msb refuses a home with an ancestor other accounts can write
@@ -164,6 +168,30 @@ impl Settings {
             .map_err(|e| HarnessError::io("write", &config, e))?;
         Ok(pair)
     }
+}
+
+/// The longest `<test>` folder name of [`Settings::kept_logs`].
+const KEPT_NAME_MAX: usize = 100;
+
+/// `owner` as one folder name: anything but letters, digits, `-` and `_` (the `::` of a module
+/// path) becomes `_`, cut to [`KEPT_NAME_MAX`]. An unnamed test thread (`main`: the owner of a
+/// test on the main thread, which another process's test shares) gets the process id too, so
+/// two such tests never share a folder.
+fn kept_name(owner: &str, pid: u32) -> String {
+    if owner == "main" {
+        return format!("main-{pid}");
+    }
+    owner
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(KEPT_NAME_MAX)
+        .collect()
 }
 
 /// The name of the running test, for [`Settings::claim_scratch_home`]: libtest runs each test on
@@ -282,7 +310,7 @@ impl VmEnv {
     /// Stops and removes every sandbox of this run, including ones a failed test left behind.
     /// Returns the names it removed. Each sandbox's msb logs are copied to
     /// [`Settings::kept_logs`] first, so a boot that failed keeps its evidence for the CI
-    /// artefact; [`VmEnv::remove_home`] deletes them after a passing test.
+    /// artefact; [`VmEnv::remove_home`] of a failed test never runs, so they stay.
     ///
     /// # Errors
     ///
@@ -320,8 +348,10 @@ impl VmEnv {
         .await
     }
 
-    /// Deletes the private home (image cache, database, logs). Call it only after a passing
-    /// test, so a failure keeps msb's logs for the CI artefact.
+    /// Deletes the private home (image cache, database, logs) and this test's kept-logs folder
+    /// ([`Settings::kept_logs`]). Call it only after a passing test, so a failure keeps msb's
+    /// logs for the CI artefact. Another test's kept-logs folder stays: it may hold a failed
+    /// test's evidence.
     ///
     /// Takes the environment by value: the backend's database must be closed first, because
     /// Windows refuses to delete an open file ("being used by another process"). Files

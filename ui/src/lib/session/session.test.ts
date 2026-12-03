@@ -118,6 +118,13 @@ describe("start", () => {
     expect(session.mode).toBe("local");
   });
 
+  it("treats a 401 from the loopback address as local too: the shell then says it cannot sign in", async () => {
+    answers["GET /api/auth/status"] = [refused(401, "token missing")];
+    const session = make();
+    await session.start();
+    expect(session.mode).toBe("local");
+  });
+
   it("says unavailable when the service has no accounts or does not answer", async () => {
     answers["GET /api/auth/status"] = [refused(503, "not available"), "throw"];
     const session = make();

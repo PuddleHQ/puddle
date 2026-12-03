@@ -58,7 +58,8 @@ export function isLoopback(origin: string): boolean {
     const { hostname } = new URL(origin);
     return (
       hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
+      hostname === "0.0.0.0" ||
+      /^127(\.\d+){3}$/.test(hostname) ||
       hostname === "[::1]" ||
       hostname.endsWith(".localhost")
     );

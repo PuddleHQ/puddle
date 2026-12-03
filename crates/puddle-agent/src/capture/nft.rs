@@ -294,6 +294,9 @@ fn encode(plan: &Plan) -> (Vec<u8>, usize) {
 /// Rule handles are left out: they differ between installs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fingerprint {
+    /// `NFTA_TABLE_FLAGS` (`NFT_TABLE_F_DORMANT` switches every chain of the table off); 0 when the
+    /// kernel reports none.
+    table_flags: u32,
     /// `(name, hook and priority and policy and type)` per chain, sorted by name.
     chains: Vec<(String, Vec<u8>)>,
     /// `(chain, expressions)` per rule, in the kernel's order.
@@ -309,7 +312,8 @@ impl Fingerprint {
         let mut planned: Vec<&str> = plan.chains.iter().map(|c| c.name).collect();
         chains.sort_unstable();
         planned.sort_unstable();
-        chains == planned
+        self.table_flags == 0
+            && chains == planned
             && plan.chains.iter().all(|c| {
                 self.rules.iter().filter(|(name, _)| name == c.name).count() == c.rules.len()
             })
@@ -359,9 +363,10 @@ pub fn install(plan: &Plan) -> io::Result<Option<Fingerprint>> {
     Ok(read()?.filter(|now| now.agrees_with(plan)))
 }
 
-/// The three requests `read` makes, so a test can change the kernel's state between them.
+/// The four requests `read` makes, so a test can change the kernel's state between them.
 trait Kernel {
     fn table_exists(&self) -> io::Result<bool>;
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>>;
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>>;
     fn dump_rules(&self) -> io::Result<Vec<Vec<u8>>>;
 }
@@ -374,6 +379,10 @@ impl Kernel for Socket {
         get.string(1, TABLE);
         get.end(at);
         found(self.transact(&get.finish(), 1))
+    }
+
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>> {
+        self.dump(&dump_request(GETTABLE, 4), kind(NEWTABLE))
     }
 
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>> {
@@ -409,6 +418,16 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
     if !kernel.table_exists()? {
         return Ok(None);
     }
+    let mut table_flags = 0;
+    for body in kernel.dump_tables()? {
+        let Some(all) = ours(&body, 1) else { continue };
+        if let Some((_, flags)) = all.iter().find(|(ty, _)| *ty == 2) {
+            table_flags = flags
+                .get(..4)
+                .and_then(|b| <[u8; 4]>::try_from(b).ok())
+                .map_or(0, u32::from_be_bytes);
+        }
+    }
     let mut chains = Vec::new();
     for body in kernel.dump_chains()? {
         let Some(all) = ours(&body, 1) else { continue };
@@ -441,7 +460,11 @@ fn read_from(kernel: &impl Kernel) -> io::Result<Option<Fingerprint>> {
     if !kernel.table_exists()? {
         return Ok(None);
     }
-    Ok(Some(Fingerprint { chains, rules }))
+    Ok(Some(Fingerprint {
+        table_flags,
+        chains,
+        rules,
+    }))
 }
 
 /// Decodes one logged packet's destination (netfilter log message body): address, protocol and

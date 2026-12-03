@@ -92,15 +92,17 @@ impl Ctx {
 enum Phase {
     /// Before authentication: the handshake limit runs.
     Handshake,
-    /// Authenticated, no channel open: the idle limit runs.
+    /// Authenticated, no command running: the idle limit runs, whether or not a channel is open.
     Idle,
-    /// At least one channel open.
+    /// At least one command or shell running.
     Busy,
 }
 
 /// The open session channels and the phase they put the connection in.
 struct Open {
     channels: Mutex<HashSet<ChannelId>>,
+    /// The channels a command or shell runs on; a channel with none is held open by the guest alone.
+    running: Mutex<HashSet<ChannelId>>,
     phase: watch::Sender<Phase>,
 }
 
@@ -120,8 +122,21 @@ impl Open {
         self.update();
     }
 
+    /// A command or shell starts on channel `id`.
+    fn start(&self, id: ChannelId) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id);
+        self.update();
+    }
+
     fn remove(&self, id: ChannelId) {
         self.channels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        self.running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&id);
@@ -134,7 +149,12 @@ impl Open {
     }
 
     fn update(&self) {
-        let phase = if self.count() == 0 {
+        let running = self
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        let phase = if running == 0 {
             Phase::Idle
         } else {
             Phase::Busy
@@ -190,6 +210,7 @@ where
         summary: Mutex::new(Summary::default()),
         open: Open {
             channels: Mutex::new(HashSet::new()),
+            running: Mutex::new(HashSet::new()),
             phase,
         },
     });
@@ -553,6 +574,7 @@ impl russh::server::Handler for Conn {
             return Ok(());
         };
         session.channel_success(channel)?;
+        self.ctx.open.start(channel);
         let ctx = Arc::clone(&self.ctx);
         let command = std::str::from_utf8(command).map(str::to_owned).ok();
         tracing::debug!(workspace = %self.ctx.workspace, command = command.as_deref().unwrap_or("(not text)"), "ssh exec request");
@@ -574,6 +596,7 @@ impl russh::server::Handler for Conn {
             return Ok(());
         };
         session.channel_success(channel)?;
+        self.ctx.open.start(channel);
         let ctx = Arc::clone(&self.ctx);
         self.spawn(async move {
             run_shell(&ctx, taken.channel).await;

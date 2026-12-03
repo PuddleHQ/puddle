@@ -136,7 +136,8 @@ async fn an_upstream_that_pauses_for_20_seconds_mid_download_completes_byte_for_
     let rig = rig().await;
     link.pause_once(512 * 1024, Duration::from_secs(20));
     let started = Instant::now();
-    let (body, end) = timeout(Duration::from_secs(120), get(&rig, &link, "/sized"))
+    // Under the runner's 120 s kill, so a hang fails with this message and not as a kill.
+    let (body, end) = timeout(Duration::from_secs(90), get(&rig, &link, "/sized"))
         .await
         .expect("the download did not finish");
     let took = started.elapsed();
@@ -184,9 +185,9 @@ async fn an_upstream_reset_mid_download_is_an_aborted_transfer_for_the_client_an
     );
 }
 
-/// A gzip tarball of the npm package `probe-big`, about a megabyte of bytes that do not compress.
-fn big_package() -> Vec<u8> {
-    let mut noise = vec![0_u8; SIZE];
+/// A gzip tarball of the npm package `probe-big`: `noise_bytes` bytes that do not compress.
+pub(crate) fn big_package(noise_bytes: usize) -> Vec<u8> {
+    let mut noise = vec![0_u8; noise_bytes];
     let mut state = 0x9e37_79b9_u32;
     for byte in &mut noise {
         state ^= state << 13;
@@ -214,12 +215,81 @@ fn big_package() -> Vec<u8> {
     gz.finish().unwrap()
 }
 
+/// What one `npm ci` printed and left behind.
+pub(crate) struct NpmRun {
+    pub(crate) ok: bool,
+    pub(crate) log: String,
+    pub(crate) project: tempfile::TempDir,
+}
+
+/// Runs `npm ci` of a project whose lock file names the `probe-big` tarball at `host:port`, through
+/// the HTTP proxy `proxy` when given (the guest's way) and straight to the host otherwise.
+pub(crate) async fn npm_ci(host: &str, port: u16, proxy: Option<&str>) -> NpmRun {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("package.json"),
+        r#"{"name":"app","version":"1.0.0","dependencies":{"probe-big":"1.0.0"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.path().join("package-lock.json"),
+        serde_json::json!({
+            "name": "app", "version": "1.0.0", "lockfileVersion": 3, "requires": true,
+            "packages": {
+                "": {"name": "app", "version": "1.0.0", "dependencies": {"probe-big": "1.0.0"}},
+                "node_modules/probe-big": {
+                    "version": "1.0.0",
+                    "resolved": format!("http://{host}:{port}/probe-big/-/probe-big-1.0.0.tgz"),
+                },
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let dir = project.path().to_owned();
+    let proxy = proxy.map(str::to_owned);
+    let home = tempfile::tempdir().unwrap();
+    let home_dir = home.path().to_owned();
+    let out = tokio::task::spawn_blocking(move || {
+        let mut command = Command::new("npm");
+        command
+            .args([
+                "ci",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                "--loglevel=http",
+            ])
+            .current_dir(&dir)
+            .env("HOME", &home_dir)
+            .env("npm_config_cache", home_dir.join("cache"))
+            .env("npm_config_fetch_retries", "0")
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+        if let Some(proxy) = &proxy {
+            command.env("npm_config_proxy", proxy);
+        }
+        command.output().unwrap()
+    })
+    .await
+    .unwrap();
+    NpmRun {
+        ok: out.status.success(),
+        log: format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        project,
+    }
+}
+
 /// Whether `npm` can run here; panics when `PUDDLE_REQUIRE_NODE` is set and it cannot.
 #[expect(
     clippy::print_stderr,
     reason = "a local run without npm says that it skipped"
 )]
-fn npm_available() -> bool {
+pub(crate) fn npm_available() -> bool {
     let ok = Command::new("npm")
         .arg("--version")
         .output()
@@ -239,7 +309,7 @@ async fn npm_ci_over_a_slow_lossy_link_succeeds_with_no_502_or_504_from_puddle()
     if !npm_available() {
         return;
     }
-    let tarball = big_package();
+    let tarball = big_package(SIZE);
     let served = tarball.clone();
     let registry = WebHost::start(
         &[NAME],
@@ -262,59 +332,10 @@ async fn npm_ci_over_a_slow_lossy_link_succeeds_with_no_502_or_504_from_puddle()
     link.lossy(Duration::from_millis(300), 10, Duration::from_secs(1));
     let rig = rig().await;
 
-    let project = tempfile::tempdir().unwrap();
-    let port = link.addr().port();
-    std::fs::write(
-        project.path().join("package.json"),
-        r#"{"name":"app","version":"1.0.0","dependencies":{"probe-big":"1.0.0"}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        project.path().join("package-lock.json"),
-        serde_json::json!({
-            "name": "app", "version": "1.0.0", "lockfileVersion": 3, "requires": true,
-            "packages": {
-                "": {"name": "app", "version": "1.0.0", "dependencies": {"probe-big": "1.0.0"}},
-                "node_modules/probe-big": {
-                    "version": "1.0.0",
-                    "resolved": format!("http://{NAME}:{port}/probe-big/-/probe-big-1.0.0.tgz"),
-                },
-            },
-        })
-        .to_string(),
-    )
-    .unwrap();
     let agent = format!("http://{}", rig.agent.local_addr());
-    let dir = project.path().to_owned();
-    let home = tempfile::tempdir().unwrap();
-    let home_dir = home.path().to_owned();
-    let out = tokio::task::spawn_blocking(move || {
-        Command::new("npm")
-            .args([
-                "ci",
-                "--ignore-scripts",
-                "--no-audit",
-                "--no-fund",
-                "--loglevel=http",
-            ])
-            .current_dir(&dir)
-            .env("HOME", &home_dir)
-            .env("npm_config_cache", home_dir.join("cache"))
-            .env("npm_config_proxy", &agent)
-            .env("npm_config_fetch_retries", "0")
-            .env_remove("NO_PROXY")
-            .env_remove("no_proxy")
-            .output()
-            .unwrap()
-    })
-    .await
-    .unwrap();
-    let log = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(out.status.success(), "npm ci failed:\n{log}");
+    let run = npm_ci(NAME, link.addr().port(), Some(&agent)).await;
+    let (project, log) = (&run.project, &run.log);
+    assert!(run.ok, "npm ci failed:\n{log}");
     assert!(
         project
             .path()

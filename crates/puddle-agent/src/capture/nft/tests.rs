@@ -21,6 +21,9 @@ impl Kernel for DeletedMidRead {
     fn table_exists(&self) -> io::Result<bool> {
         Ok(!self.0.get())
     }
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>> {
+        Ok(Vec::new())
+    }
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>> {
         self.0.set(true);
         Ok(Vec::new())
@@ -133,6 +136,7 @@ fn a_logged_packet_gives_its_destination_for_both_ip_versions() {
 
 /// A kernel that holds the given chain and rule bodies.
 struct Fixed {
+    tables: Vec<Vec<u8>>,
     chains: Vec<Vec<u8>>,
     rules: Vec<Vec<u8>>,
 }
@@ -140,6 +144,9 @@ struct Fixed {
 impl Kernel for Fixed {
     fn table_exists(&self) -> io::Result<bool> {
         Ok(true)
+    }
+    fn dump_tables(&self) -> io::Result<Vec<Vec<u8>>> {
+        Ok(self.tables.clone())
     }
     fn dump_chains(&self) -> io::Result<Vec<Vec<u8>>> {
         Ok(self.chains.clone())
@@ -161,10 +168,46 @@ fn chain_body(name: &str, policy: Option<u32>) -> Vec<u8> {
     w.finish()
 }
 
+/// The body of a dumped table: `inet`, name, and the flags when given.
+fn table_body(name: &str, flags: Option<u32>) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.nfgen(INET, 0);
+    w.string(1, name);
+    if let Some(flags) = flags {
+        w.be32(2, flags);
+    }
+    w.finish()
+}
+
+#[test]
+fn a_table_switched_dormant_reads_as_another_table() {
+    let read = |flags| {
+        read_from(&Fixed {
+            tables: vec![table_body(TABLE, Some(flags))],
+            chains: Vec::new(),
+            rules: Vec::new(),
+        })
+        .unwrap()
+    };
+    assert_eq!(read(0), read(0));
+    assert_ne!(read(0), read(1));
+    assert_eq!(
+        read(0),
+        read_from(&Fixed {
+            tables: vec![table_body(TABLE, None)],
+            chains: Vec::new(),
+            rules: Vec::new(),
+        })
+        .unwrap(),
+        "a kernel that reports no flags reads as none"
+    );
+}
+
 #[test]
 fn a_chain_whose_policy_changed_reads_as_another_table() {
     let read = |policy| {
         read_from(&Fixed {
+            tables: Vec::new(),
             chains: vec![chain_body("filter_out", Some(policy))],
             rules: Vec::new(),
         })
@@ -178,6 +221,7 @@ fn a_chain_whose_policy_changed_reads_as_another_table() {
 fn a_table_that_lacks_a_chain_of_the_plan_is_not_the_plan() {
     let plan = plan();
     let mut kernel = Fixed {
+        tables: vec![table_body("filter_other", None), table_body(TABLE, Some(0))],
         chains: plan
             .chains
             .iter()
@@ -200,6 +244,14 @@ fn a_table_that_lacks_a_chain_of_the_plan_is_not_the_plan() {
     }
     let whole = read_from(&kernel).unwrap().unwrap();
     assert!(whole.agrees_with(&plan));
+    let mut dormant = kernel.tables.clone();
+    dormant[1] = table_body(TABLE, Some(1));
+    let dormant = Fixed {
+        tables: dormant,
+        chains: kernel.chains.clone(),
+        rules: kernel.rules.clone(),
+    };
+    assert!(!read_from(&dormant).unwrap().unwrap().agrees_with(&plan));
     kernel.rules.pop();
     assert!(!read_from(&kernel).unwrap().unwrap().agrees_with(&plan));
     kernel.chains.pop();

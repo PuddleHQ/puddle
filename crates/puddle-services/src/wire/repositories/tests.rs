@@ -37,3 +37,27 @@ fn an_existing_checkout_refusal_never_echoes_a_credential() {
         "{message}"
     );
 }
+
+#[test]
+fn an_existing_checkout_may_name_only_an_identity_that_exists() {
+    let request = || AddRepositoryRequest::Existing {
+        directory: "api".to_owned(),
+        url: "https://github.com/acme/api".to_owned(),
+        identity_id: Some(3),
+        pull: None,
+        push: Some(false),
+    };
+    let added = request().into_add(|id| id == IdentityId(3)).unwrap();
+    let domain::AddRepository::Existing {
+        identity,
+        pull,
+        push,
+        ..
+    } = added
+    else {
+        panic!("not an existing checkout: {added:?}");
+    };
+    assert_eq!((identity, pull, push), (Some(IdentityId(3)), true, false));
+    let refused = request().into_add(|_| false).unwrap_err();
+    assert_eq!(refused.message(), "there is no identity 3");
+}

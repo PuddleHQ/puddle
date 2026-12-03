@@ -816,7 +816,8 @@ async fn a_cpu_count_above_the_global_maximum_is_refused_where_it_is_set() {
 }
 
 /// A save made from a stale read (another client changed a section since) is refused and writes
-/// nothing; one made from the current read, or one without a revision, goes through.
+/// nothing; one made from the current read goes through, and one without a revision is refused as
+/// malformed.
 #[tokio::test]
 async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
     let api = start().await;
@@ -849,7 +850,7 @@ async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
     assert_eq!(reply.json()["error"], "settings_changed");
     assert_eq!(api.settings.load_global().unwrap(), before);
 
-    // Saving from the current read works, and a save without a revision still replaces.
+    // Saving from the current read works, and a save without a revision is refused as malformed.
     let reply = api
         .send(
             "PUT",
@@ -858,8 +859,34 @@ async fn a_global_save_from_a_stale_read_is_refused_with_a_conflict() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    let reply = api.send("PUT", "/api/settings", Some(&json!({}))).await;
+    let before = api.settings.load_global().unwrap();
+    let reply = api
+        .send_exact(
+            "PUT",
+            "/api/settings",
+            Some(&json!({"workspace_defaults": null_layer()})),
+        )
+        .await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(api.settings.load_global().unwrap(), before);
+    api.running.shutdown().await;
+}
+
+/// The key bindings limit is the number the contract states, so a text of exactly that size is
+/// saved and one byte more is refused by the field, not by the request body limit.
+#[tokio::test]
+async fn key_bindings_at_the_documented_limit_are_saved() {
+    let api = start().await;
+    api.own("mine");
+    let limit = puddle_settings::Keybindings::MAX_BYTES;
+    let entry = r#"[{"key":"a","command":"b"}]"#;
+    let at_limit = format!("{entry}{}", " ".repeat(limit - entry.len()));
+    let put = |text: String| json!({"workspace_defaults": {"editor": {"keybindings": text}}});
+    let reply = api.send("PUT", "/api/settings", Some(&put(at_limit))).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
+    let over = format!("{entry}{}", " ".repeat(limit - entry.len() + 1));
+    let reply = api.send("PUT", "/api/settings", Some(&put(over))).await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
     api.running.shutdown().await;
 }
 
@@ -921,5 +948,109 @@ async fn editor_defaults_resolve_field_by_field_with_their_source() {
         json!({"value": [], "source": "workspace"})
     );
     assert_eq!(editor["colour_theme"]["source"], "global");
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_empty_or_partial_settings_body_never_clears_a_security_override() {
+    let api = start().await;
+    api.own("shop");
+    let mut layer = null_layer();
+    layer["local_toggles"]["metadata"] = json!(false);
+    layer["direct_ssh"] = json!(false);
+    let set = api
+        .send_exact(
+            "PUT",
+            "/api/settings/workspaces/shop",
+            Some(&json!({"overrides": layer})),
+        )
+        .await;
+    assert_eq!(set.status, 200, "{}", set.body);
+    let stored = api.get("/api/settings/workspaces/shop").await.json();
+    assert_eq!(stored["overrides"]["direct_ssh"], json!(false));
+
+    let mut missing_toggle = null_layer();
+    missing_toggle["local_toggles"]
+        .as_object_mut()
+        .unwrap()
+        .remove("metadata");
+    let mut missing_ssh = null_layer();
+    missing_ssh.as_object_mut().unwrap().remove("direct_ssh");
+    for (path, body) in [
+        ("/api/settings/workspaces/shop", json!({})),
+        ("/api/settings/workspaces/shop", json!({"overrides": {}})),
+        (
+            "/api/settings/workspaces/shop",
+            json!({"overrides": missing_toggle.clone()}),
+        ),
+        (
+            "/api/settings/workspaces/shop",
+            json!({"overrides": missing_ssh.clone()}),
+        ),
+        ("/api/settings", json!({})),
+        ("/api/settings", json!({"workspace_defaults": missing_ssh})),
+        (
+            "/api/settings",
+            json!({"workspace_defaults": missing_toggle}),
+        ),
+    ] {
+        let reply = api.send_exact("PUT", path, Some(&body)).await;
+        assert_eq!(reply.status, 422, "{path} {body}: {}", reply.body);
+    }
+    assert_eq!(
+        api.get("/api/settings/workspaces/shop").await.json()["overrides"],
+        stored["overrides"],
+        "nothing was written"
+    );
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_workspace_save_from_a_stale_read_is_refused_with_a_conflict() {
+    let api = start().await;
+    api.own("shop");
+    let first = api.get("/api/settings/workspaces/shop").await.json();
+    let stale = first["revision"].as_str().unwrap().to_owned();
+
+    // Another window narrows the metadata toggle.
+    let mut narrowed = null_layer();
+    narrowed["local_toggles"]["metadata"] = json!(false);
+    let other = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/shop",
+            Some(&json!({"revision": stale, "overrides": narrowed})),
+        )
+        .await;
+    assert_eq!(other.status, 200, "{}", other.body);
+    let fresh = other.json()["revision"].as_str().unwrap().to_owned();
+    assert_ne!(fresh, stale);
+
+    // The first window still holds the old read and saves an unrelated field over it.
+    let mut old_read = null_layer();
+    old_read["zoom_hotkeys"] = json!(false);
+    let before = api.get("/api/settings/workspaces/shop").await.json();
+    let reply = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/shop",
+            Some(&json!({"revision": stale, "overrides": old_read.clone()})),
+        )
+        .await;
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    assert_eq!(reply.json()["error"], "settings_changed");
+    assert_eq!(
+        api.get("/api/settings/workspaces/shop").await.json(),
+        before
+    );
+
+    let reply = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/shop",
+            Some(&json!({"revision": fresh, "overrides": old_read})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
     api.running.shutdown().await;
 }

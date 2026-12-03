@@ -88,12 +88,12 @@ describe("build: no path produces scope global without the confirm step", () => 
 });
 
 describe("build: match and duration", () => {
-  it("sends the suffix with a leading dot, and only for a host under the group's domain", () => {
+  it("sends the suffix as *.domain, and only for a host under the group's domain", () => {
     const choice: Choice = { ...narrowest("allow"), match: "suffix" };
     expect(build(choice, target, false)).toEqual({
       ok: true,
       effect: "allow",
-      body: { scope: "workspace", suffix: ".example.co.uk" },
+      body: { scope: "workspace", suffix: "*.example.co.uk" },
     });
     expect(build(choice, bare, false)).toEqual({
       ok: false,

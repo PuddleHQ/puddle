@@ -78,6 +78,10 @@ fn give_up(what: &str, within: Duration, seen: Option<&str>) -> ! {
     panic!("{what}: not true within {within:?}{saw}")
 }
 
+fn stalled(what: &str, stall: Duration, seen: &str) -> ! {
+    panic!("{what}: no progress for {stall:?}; last seen: {seen}")
+}
+
 /// Waits until `probe` says the condition holds (`true`, `Some(value)` or `Ok(value)`) and returns what
 /// it found. The probe runs once at once and then after a short, growing pause. After `within` it
 /// panics with `what`. Under tokio's paused clock the pauses are virtual.
@@ -145,10 +149,9 @@ pub async fn eventually_progressing_async<T, F: Future<Output = Result<T, (u64, 
             }
             Err(_elapsed) => give_up(what, total, Some(&seen)),
         }
-        assert!(
-            moved_at.elapsed() < stall,
-            "{what}: no progress for {stall:?}; last seen: {seen}"
-        );
+        if moved_at.elapsed() >= stall {
+            stalled(what, stall, &seen);
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             give_up(what, total, Some(&seen));

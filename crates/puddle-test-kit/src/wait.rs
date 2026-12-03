@@ -116,6 +116,47 @@ pub async fn eventually_async<O: Outcome, F: Future<Output = O>>(
     }
 }
 
+/// [`eventually_async`] for work that takes as long as it takes but visibly moves: the probe returns
+/// `Err((count, seen))`, where `count` only grows while the work advances. The wait gives up when `count`
+/// has not grown for `stall`, and, as a hang guard, when `total` has passed whatever the count did.
+/// A slow host stretches the run, not the verdict; a stuck run still ends after `stall`.
+pub async fn eventually_progressing_async<T, F: Future<Output = Result<T, (u64, String)>>>(
+    what: &str,
+    stall: Duration,
+    total: Duration,
+    mut probe: impl FnMut() -> F,
+) -> T {
+    check_bound(what, stall);
+    let start = Instant::now();
+    let deadline = start + total;
+    let mut moved_at = start;
+    let mut best = None;
+    let mut seen = String::new();
+    let mut pause = FIRST_PAUSE;
+    loop {
+        match tokio::time::timeout_at(deadline, probe()).await {
+            Ok(Ok(found)) => return found,
+            Ok(Err((count, detail))) => {
+                if best.is_none_or(|b| count > b) {
+                    best = Some(count);
+                    moved_at = Instant::now();
+                }
+                seen = detail;
+            }
+            Err(_elapsed) => give_up(what, total, Some(&seen)),
+        }
+        if moved_at.elapsed() >= stall {
+            panic!("{what}: no progress for {stall:?}; last seen: {seen}");
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            give_up(what, total, Some(&seen));
+        }
+        tokio::time::sleep(pause.min(left)).await;
+        pause = (pause * 2).min(MAX_PAUSE);
+    }
+}
+
 /// [`eventually`] for a test that is not async (it sleeps the thread between probes).
 pub fn eventually_blocking<O: Outcome>(
     what: &str,

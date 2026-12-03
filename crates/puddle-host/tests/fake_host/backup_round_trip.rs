@@ -317,6 +317,14 @@ const BACKUP_UNDER_LOAD_LIMIT: Duration = Duration::from_secs(30);
 const BACKUP_UNDER_LOAD_BYTES: u64 = 64 * 1024 * 1024;
 /// The longest a busy workspace's answer may stall while the backup runs.
 const BUSY_STALL_LIMIT: Duration = Duration::from_secs(5);
+/// How long each busy workspace's asker rests between questions. Without a rest the four askers
+/// ran flat out (about 1 800 questions a second) and took every CPU of a 4-vCPU Windows runner:
+/// the backup thread, which does latency-bound file work, then waited for a CPU at each step and
+/// took 32 to 38 s (limit 30 s) for a 20 MB database that backs up in 1.0 to 1.3 s on the same
+/// runner with the askers stopped, using 0.9 to 1.5 s of CPU either way (measured on windows
+/// runs of this test, phases: copy 0.2 to 5.7 s, secrets 0.4 to 4.8 s, integrity check 0.5 to
+/// 20 s). With the rest the backup took 1.03 s with the askers running and 1.03 s without, and no
+/// answer took over 12 ms. The backup is not slower under real traffic; the test's load was.
 const BUSY_PAUSE: Duration = Duration::from_millis(5);
 
 /// A backup of a running install with eight workspaces and a 100 000 record audit, taken while
@@ -354,7 +362,8 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
         assert_eq!(end["step"], "done", "{end}");
     }
 
-    // Four workspaces are busy: each is asked about as fast as its answers come.
+    // Four workspaces are busy: each is asked about again as soon as its answer has come and a
+    // short rest has passed.
     let stop = Arc::new(AtomicBool::new(false));
     let asked = Arc::new(AtomicUsize::new(0));
     let busy: Vec<_> = NAMES[..4]
@@ -388,48 +397,15 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
     let paths = HostPaths::new(rig.dir.path().join("data"));
     let began = std::time::Instant::now();
     let dest = backup_dir.clone();
-    let ((), cpu) = tokio::task::spawn_blocking(move || {
-        puddle_test_kit::cpu_time(|| {
-            let t = std::time::Instant::now();
-            puddle_host::backup(&paths, &dest).unwrap();
-            eprintln!("PHASE backup_total {:?}", t.elapsed());
-        })
-    })
-    .await
-    .unwrap();
-    let took = began.elapsed();
-    eprintln!(
-        "PHASE took {took:?} backup_thread_cpu {cpu:?} busy_asked_total {}",
-        asked.load(Ordering::SeqCst)
-    );
-
-    stop.store(true, Ordering::Relaxed);
-    let mut slowest_all = Vec::new();
-    for job in busy {
-        let (slowest, asked) = job.await.unwrap();
-        slowest_all.push(slowest);
-        assert!(asked > 0);
-    }
-    eprintln!("PHASE busy slowest answers {slowest_all:?}");
-    {
-        let paths = HostPaths::new(rig.dir.path().join("data"));
-        let dest = rig.dir.path().join("backup-idle");
-        let ((), cpu) = tokio::task::spawn_blocking(move || {
-            puddle_test_kit::cpu_time(|| {
-                let t = std::time::Instant::now();
-                puddle_host::backup(&paths, &dest).unwrap();
-                eprintln!("PHASE idle backup_total {:?}", t.elapsed());
-            })
-        })
+    tokio::task::spawn_blocking(move || puddle_host::backup(&paths, &dest).unwrap())
         .await
         .unwrap();
-        eprintln!("PHASE idle backup_thread_cpu {cpu:?}");
-        eprintln!(
-            "PHASE db bytes {}",
-            std::fs::metadata(backup_dir.join("puddle.db")).unwrap().len()
-        );
-    }
-    for slowest in slowest_all {
+    let took = began.elapsed();
+
+    stop.store(true, Ordering::Relaxed);
+    for job in busy {
+        let (slowest, asked) = job.await.unwrap();
+        assert!(asked > 0);
         assert!(
             slowest < BUSY_STALL_LIMIT,
             "a busy workspace's answer stalled for {slowest:?} during a backup of {took:?}"
@@ -456,5 +432,4 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
         assert_eq!(shown["status"], "running", "{name}: {shown}");
     }
     host.shutdown().await;
-    panic!("MEASUREMENT ONLY: show the captured PHASE lines");
 }

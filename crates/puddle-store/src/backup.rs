@@ -42,13 +42,11 @@ pub struct BackupInfo {
 /// [`StoreError::PathNotUtf8`] for a `dest` that is not UTF-8.
 pub fn backup_database(source: &Path, dest: &Path) -> Result<BackupInfo, StoreError> {
     let target = utf8_path(dest)?;
-    let t0 = std::time::Instant::now();
     let conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     // The target is a bound value, so a path with a quote in it needs no escaping.
     conn.execute("VACUUM INTO ?1", [target])?;
     drop(conn);
-    eprintln!("PHASE vacuum_into {:?}", t0.elapsed());
 
     // The copy still holds the password hashes until `drop_sign_in_secrets` has run: no error
     // after the copy leaves it behind.
@@ -65,13 +63,9 @@ pub(crate) fn utf8_path(path: &Path) -> Result<&str, StoreError> {
 }
 
 fn finish_copy(dest: &Path) -> Result<BackupInfo, StoreError> {
-    let t0 = std::time::Instant::now();
     drop_sign_in_secrets(dest)?;
-    eprintln!("PHASE drop_secrets_and_vacuum {:?}", t0.elapsed());
-    let t0 = std::time::Instant::now();
     let copy = Connection::open_with_flags(dest, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let check: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-    eprintln!("PHASE integrity_check {:?}", t0.elapsed());
     verdict(&check)?;
     let schema_version: u32 = copy.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     Ok(BackupInfo { schema_version })

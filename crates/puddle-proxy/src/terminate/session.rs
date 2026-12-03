@@ -11,25 +11,25 @@ use http_body_util::BodyExt as _;
 use hyper::client::conn::http1::SendRequest;
 use puddle_types::{
     ConnectionOutcome, EgressRequest, ForeignCredentialKind, Host, HttpRequestLine, LimitCode,
-    PassThroughCode, ReasonCode, WorkspaceId,
+    PassThroughCode, ReasonCode,
 };
-use puddle_upstream::TlsClient;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::body::{Abort, BodyReader, ChannelBody, pump};
+use super::context::Context;
 use super::exchange::AnswerBody;
 use super::guest::{
     ALPN_HTTP11, FirstBytes, Hello, Prefixed, Proto, Scan, capture_first_record, parse_hello,
     read_hello, scan_hello, server_config,
 };
 use super::inject::body_too_large;
-use super::leg::{self, BoxError, ConnectError, Connected, H1Conn, Made, UpBody};
+use super::leg::{self, BoxError, ConnectError, Connected, H1Conn, Made, UpBody, short};
 use super::pipeline::{self, GuestHeaders, GuestRequest, Prepared, RequestAudit, Wire};
 use super::request::{self, Parsed, UpstreamVersion};
 use super::request_rules::Refused;
 use super::stand_in::{ANSWER_WITHHELD, AnswerReport, ScrubNotes, Swapped};
 use super::streams::Activity;
-use super::{Mode, Termination, h2, response, ws};
+use super::{Mode, h2, response, ws};
 
 mod everything;
 mod h1;
@@ -39,13 +39,12 @@ mod shared;
 use crate::http::{self, HeadError};
 use crate::lookahead::{Lookahead, ReadAhead};
 use crate::opened::Opened;
-use crate::proxy::{Proxy, ProxyConfig, Refusal, refuse};
-use crate::request_target::Target;
-use crate::upstream::{Admitted, connect_out};
+use crate::proxy::{ProxyConfig, Refusal, refuse};
+use crate::upstream::connect_out;
 use everything::{everything_first, split_connect};
 use h1::Conn;
 pub(crate) use outcome::{MAX_UNSWAPPED_STAND_INS, Outcome, stale_kind};
-pub(crate) use pump::{keep_reading, send_and_pump, short};
+pub(crate) use pump::{keep_reading, send_and_pump};
 pub(crate) use shared::SharedOutcome;
 
 /// Ends the guest's handshake with the alert for a name that is not the `CONNECT` host. Nothing
@@ -67,23 +66,6 @@ where
         .ok()
     }
     .await;
-}
-
-/// What a terminated connection runs on.
-pub(crate) struct Context {
-    pub(crate) proxy: Arc<Proxy>,
-    pub(crate) termination: Arc<Termination>,
-    /// Why this host is decrypted.
-    pub(crate) mode: Mode,
-    pub(crate) tls: TlsClient,
-    pub(crate) workspace: WorkspaceId,
-    pub(crate) target: Target,
-    pub(crate) admitted: Admitted,
-    /// The workspace's connection limit; extra upstream sockets of one guest connection count
-    /// against it.
-    pub(crate) connections: Arc<tokio::sync::Semaphore>,
-    /// The workspace's budget of open HTTP/2 streams.
-    pub(crate) streams: Arc<tokio::sync::Semaphore>,
 }
 
 /// Records why the guest's TLS handshake failed: Puddle could not make the certificate, or the

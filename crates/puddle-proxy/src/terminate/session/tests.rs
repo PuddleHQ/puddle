@@ -57,8 +57,12 @@ mod stream_failures {
     use super::super::h1::{H1Wire, Stop};
     use super::super::*;
     use crate::opened::ESTABLISHED;
+    use crate::proxy::Proxy;
+    use crate::request_target::Target;
     use crate::terminate::{NoInjection, Termination, TerminationSet};
     use crate::testing::{AnyAddress, StaticPolicy};
+    use crate::upstream::Admitted;
+    use puddle_upstream::TlsClient;
 
     fn reset() -> io::Error {
         io::Error::from(io::ErrorKind::ConnectionReset)

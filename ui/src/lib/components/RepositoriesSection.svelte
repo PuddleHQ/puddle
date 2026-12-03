@@ -367,8 +367,10 @@
 />
 
 <style>
+  /* Columns no wider than the card, so a URL too long for its row is cut with its ellipsis. */
   .card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     grid-column: 1 / -1;
     padding: var(--space-4);
@@ -399,6 +401,7 @@
   }
   .rows {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     margin: 0;
     padding: 0;

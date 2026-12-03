@@ -56,7 +56,7 @@ fn serving(hosts: &[&str], base: Option<&str>) -> RemoteServing {
 struct Bound {
     running: RunningApi,
     /// What the server said about its network listener before it started serving.
-    bound_network_addr: Option<SocketAddr>,
+    network_addr: Option<SocketAddr>,
     addr: SocketAddr,
     token: String,
     endpoints: PuddleEndpoints,
@@ -107,10 +107,10 @@ async fn bind_with(config: ApiConfig, table: Table) -> Bound {
         .await
         .unwrap();
     let addr = server.local_addr();
-    let bound_network_addr = server.network_addr();
+    let network_addr = server.network_addr();
     Bound {
         running: server.spawn(),
-        bound_network_addr,
+        network_addr,
         addr,
         token: token.expose().to_owned(),
         endpoints,
@@ -476,7 +476,7 @@ async fn proxied(allowed: &[IpAddr]) -> Proxy {
     });
     let api = bind(config).await;
     let addr = api.running.network_addr().expect("a network listener");
-    assert_eq!(api.bound_network_addr, Some(addr));
+    assert_eq!(api.network_addr, Some(addr));
     Proxy {
         api,
         addr,

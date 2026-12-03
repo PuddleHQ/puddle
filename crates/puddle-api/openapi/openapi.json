@@ -21423,6 +21423,7 @@
           "puddle_endpoint",
           "ssh_unsupported",
           "udp_unsupported",
+          "ipv6_unsupported",
           "local_address",
           "settings_unreadable",
           "policy_unavailable",

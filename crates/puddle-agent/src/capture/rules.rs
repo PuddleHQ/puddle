@@ -136,6 +136,8 @@ impl L4 {
 pub enum Match {
     /// The packet is IPv4 (a guard the address matches below need in an `inet` table).
     Ipv4,
+    /// The packet is IPv6.
+    Ipv6,
     /// The transport protocol.
     L4(L4),
     /// The transport destination port.
@@ -333,12 +335,13 @@ fn nat_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
 }
 
 /// A filter chain that lets captured flows pass and fails everything else outbound at once,
-/// logging refused UDP first when there is a log group.
+/// logging refused UDP, and refused IPv6 TCP (IPv4 TCP never gets here: it is redirected), first
+/// when there is a log group.
 fn refuse_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
-    let log_udp = |matches: Vec<Match>| {
+    let log_refused = |matches: Vec<Match>, l4: L4| {
         s.log_group.map(|group| {
             let mut matches = matches;
-            matches.push(Match::L4(L4::Udp));
+            matches.push(Match::L4(l4));
             rule(
                 matches,
                 vec![
@@ -367,12 +370,13 @@ fn refuse_chain(s: &Settings, name: &'static str, hook: Hook) -> Chain {
             // interface leaves by it too; it is not an outbound connection to refuse.
             (hook == Hook::Output).then(|| rule(vec![Match::CtEstablished], vec![Stmt::Accept])),
             Some(rule(vec![Match::Ipv4, host(s.stub)], vec![Stmt::Accept])),
-            log_udp(vec![Match::Ipv4, stand_ins.clone()]),
+            log_refused(vec![Match::Ipv4, stand_ins.clone()], L4::Udp),
             Some(rule(
                 vec![Match::Ipv4, stand_ins],
                 vec![Stmt::Reject(Reject::PortUnreachable)],
             )),
-            log_udp(vec![wan.clone()]),
+            log_refused(vec![wan.clone()], L4::Udp),
+            log_refused(vec![wan.clone(), Match::Ipv6], L4::Tcp),
             Some(rule(
                 vec![wan.clone(), Match::L4(L4::Tcp)],
                 vec![Stmt::Reject(Reject::TcpReset)],
@@ -389,6 +393,7 @@ impl fmt::Display for Match {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ipv4 => f.write_str("meta nfproto ipv4"),
+            Self::Ipv6 => f.write_str("meta nfproto ipv6"),
             Self::L4(L4::Tcp) => f.write_str("meta l4proto tcp"),
             Self::L4(L4::Udp) => f.write_str("meta l4proto udp"),
             Self::DstPort(port) => write!(f, "th dport {port}"),

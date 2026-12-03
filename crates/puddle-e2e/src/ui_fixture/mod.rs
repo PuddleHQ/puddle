@@ -1416,6 +1416,7 @@ impl State {
             "puddle_endpoint" => ConnectionReason::Blocked(BlockReason::PuddleEndpoint),
             "ssh_unsupported" => ConnectionReason::Blocked(BlockReason::SshUnsupported),
             "udp_unsupported" => ConnectionReason::Blocked(BlockReason::UdpUnsupported),
+            "ipv6_unsupported" => ConnectionReason::Blocked(BlockReason::Ipv6Unsupported),
             "local_address" => ConnectionReason::Blocked(BlockReason::LocalAddress),
             "toggle:company_network" => {
                 ConnectionReason::Blocked(BlockReason::LocalToggle(LocalCategory::CompanyNetwork))

@@ -21,9 +21,10 @@ const SUBSYS: u16 = 10;
 /// `NFNL_MSG_BATCH_BEGIN` and `_END`.
 const BATCH_BEGIN: u16 = 0x10;
 const BATCH_END: u16 = 0x11;
-/// `NFPROTO_INET`, `NFPROTO_IPV4`.
+/// `NFPROTO_INET`, `NFPROTO_IPV4`, `NFPROTO_IPV6`.
 const INET: u8 = 1;
 const IPV4: u32 = 2;
+const IPV6: u8 = 10;
 
 const NEWTABLE: u16 = 0;
 const GETTABLE: u16 = 1;
@@ -129,6 +130,10 @@ fn encode_match(w: &mut Writer, m: &Match) {
         Match::Ipv4 => {
             meta(w, 15);
             cmp(w, EQ, &[2]);
+        }
+        Match::Ipv6 => {
+            meta(w, 15);
+            cmp(w, EQ, &[IPV6]);
         }
         Match::L4(l4) => {
             meta(w, 16);

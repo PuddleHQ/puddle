@@ -32,8 +32,14 @@ fn settings_are_read_only_for_an_open_request_to_a_local_destination() {
         &[open_public.clone(), open_local.clone()],
         &NoSignals
     ));
-    assert!(!any_open_local(&[open_public.clone()], &NoSignals));
-    assert!(!any_open_local(&[closed_local.clone()], &NoSignals));
+    assert!(!any_open_local(
+        std::slice::from_ref(&open_public),
+        &NoSignals
+    ));
+    assert!(!any_open_local(
+        std::slice::from_ref(&closed_local),
+        &NoSignals
+    ));
     assert!(!any_open_local(&[open_public, closed_local], &NoSignals));
     assert!(!any_open_local(&[], &NoSignals));
     assert!(any_open_local(&[open_local], &NoSignals));

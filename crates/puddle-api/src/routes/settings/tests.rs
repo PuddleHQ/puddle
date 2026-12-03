@@ -85,8 +85,14 @@ fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_no
     let name = WorkspaceId::new("box").unwrap();
 
     let logs = crate::log_capture::Logs::capture();
-    load_global(&repo).unwrap();
-    load_workspace(&repo, &name).unwrap();
+    assert_eq!(
+        load_global(&repo).unwrap().unknown_fields,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        load_workspace(&repo, &name).unwrap().unknown_fields,
+        Vec::<String>::new()
+    );
     assert_eq!(warnings(&logs), Vec::<String>::new());
     drop(logs);
 
@@ -98,7 +104,10 @@ fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_no
     )
     .unwrap();
     let logs = crate::log_capture::Logs::capture();
-    load_global(&repo).unwrap();
+    assert_eq!(
+        load_global(&repo).unwrap().unknown_fields,
+        ["from_the_future"]
+    );
     let global = warnings(&logs);
     assert_eq!(global.len(), 1, "{global:?}");
     assert!(
@@ -106,7 +115,10 @@ fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_no
             && global[0].contains("from_the_future"),
         "{global:?}"
     );
-    load_workspace(&repo, &name).unwrap();
+    assert_eq!(
+        load_workspace(&repo, &name).unwrap().unknown_fields,
+        ["from_the_future"]
+    );
     let both = warnings(&logs);
     assert_eq!(both.len(), 2, "{both:?}");
     assert!(

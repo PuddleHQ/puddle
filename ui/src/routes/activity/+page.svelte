@@ -19,6 +19,7 @@
   } from "#lib/audit/filter.ts";
   import { exportName } from "#lib/audit/model.ts";
   import { requestRulesStore } from "#lib/stores/request-rules.svelte.ts";
+  import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { auditStore as store } from "#lib/stores/audit.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import Toast from "#lib/components/Toast.svelte";
@@ -39,12 +40,19 @@
   let exported = $state(0);
   let cancelExport = false;
 
-  const workspaces = $derived(
+  const choices = $derived(
     filter.workspace !== "" &&
       !store.workspaces.some((w) => w.id === filter.workspace)
       ? [
           ...store.workspaces,
-          { id: filter.workspace, label: filter.workspace },
+          {
+            id: filter.workspace,
+            label: workspaces.labelOf(
+              filter.workspace,
+              store.entries.find((e) => e.workspace_name !== null)
+                ?.workspace_name,
+            ),
+          },
         ].sort((a, b) => a.label.localeCompare(b.label))
       : store.workspaces,
   );
@@ -227,7 +235,7 @@
     <label for="f-workspace">Workspace</label>
     <select id="f-workspace" bind:value={filter.workspace} onchange={apply}>
       <option value="">All workspaces</option>
-      {#each workspaces as w (w.id)}<option value={w.id}>
+      {#each choices as w (w.id)}<option value={w.id}>
           {w.label}
         </option>{/each}
     </select>

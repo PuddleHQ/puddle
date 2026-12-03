@@ -30,6 +30,7 @@ vi.mock("#lib/stores/audit.svelte.ts", async (original) => {
 
 import { auditStore } from "#lib/stores/audit.svelte.ts";
 import { requestRulesStore } from "#lib/stores/request-rules.svelte.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import ActivityPage from "./+page.svelte";
 
@@ -134,6 +135,49 @@ describe("the activity page", () => {
         ),
       ).toEqual(["All workspaces", "api", "shop", "w-gone"]),
     );
+  });
+  it("labels a filtered workspace that is gone with its id and (deleted), and keeps the id in the address", async () => {
+    workspaces.status = "ready";
+    try {
+      window.history.replaceState({}, "", "/activity?workspace=w-gone");
+      render(ActivityPage);
+      await waitFor(() =>
+        expect(
+          [
+            ...screen.getByLabelText("Workspace").querySelectorAll("option"),
+          ].map((o) => o.textContent),
+        ).toEqual(["All workspaces", "api", "shop", "w-gone (deleted)"]),
+      );
+      expect(screen.getByLabelText("Workspace")).toHaveValue("w-gone");
+    } finally {
+      workspaces.status = "loading";
+    }
+  });
+  it("labels a filtered workspace that is gone with the name its entries kept", async () => {
+    workspaces.status = "ready";
+    try {
+      api.entries = [
+        {
+          ...connection(9, {
+            workspace_id: "w-gone",
+            host: "github.com",
+            ts: Date.now() - 500,
+          }),
+          workspace_name: "Old shop",
+        },
+      ];
+      window.history.replaceState({}, "", "/activity?workspace=w-gone");
+      render(ActivityPage);
+      await waitFor(() =>
+        expect(
+          [
+            ...screen.getByLabelText("Workspace").querySelectorAll("option"),
+          ].map((o) => o.textContent),
+        ).toContain("Old shop (deleted)"),
+      );
+    } finally {
+      workspaces.status = "loading";
+    }
   });
   it("reads again on a select change and keeps the address in step", async () => {
     await open();

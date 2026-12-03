@@ -686,6 +686,15 @@ describe("ids and names", () => {
     expect(store.labelOf("w-a-shop")).toBe("Shop");
   });
 
+  it("names a workspace that is no longer listed by its kept name or its id, then (deleted)", async () => {
+    expect(store.labelOf("w-gone")).toBe("w-gone"); // not read yet: nothing says it is gone
+    await store.refresh();
+    expect(store.labelOf("w-a-shop")).toBe("a-shop");
+    expect(store.labelOf("w-gone")).toBe("w-gone (deleted)");
+    expect(store.labelOf("w-gone", "Old shop")).toBe("Old shop (deleted)");
+    expect(store.labelOf("w-a-shop", "Old shop")).toBe("a-shop");
+  });
+
   it("asks for settings by id", async () => {
     await store.refresh();
     await store.setDirectSsh("w-b-site", true);

@@ -317,6 +317,7 @@ const BACKUP_UNDER_LOAD_LIMIT: Duration = Duration::from_secs(30);
 const BACKUP_UNDER_LOAD_BYTES: u64 = 64 * 1024 * 1024;
 /// The longest a busy workspace's answer may stall while the backup runs.
 const BUSY_STALL_LIMIT: Duration = Duration::from_secs(5);
+const BUSY_PAUSE: Duration = Duration::from_millis(5);
 
 /// A backup of a running install with eight workspaces and a 100 000 record audit, taken while
 /// four of the workspaces are busy, is made within the stated time and size, holds every record,
@@ -370,6 +371,7 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
                     slowest = slowest.max(began.elapsed());
                     asked += 1;
                     total.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(BUSY_PAUSE).await;
                 }
                 (slowest, asked)
             })

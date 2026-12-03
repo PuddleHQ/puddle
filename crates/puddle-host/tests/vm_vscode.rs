@@ -93,8 +93,7 @@ mod story {
     const GIT_ASK: &str = "getSessions repo,workflow,user:email,read:user";
 
     /// The guest user's VS Code server folder, as a shell variable `S`.
-    const SERVER: &str =
-        "S=$(ls -d /home/agent/.vscode-server/cli/servers/Stable-*/server | tail -n 1)";
+    const SERVER: &str = "S=$(ps -eo args | grep -e '--connection-token=remotessh' | grep -v grep | grep -o '/home/agent/.vscode-server/cli/servers/Stable-[0-9a-f]*/server' | head -n 1)";
 
     /// What the git extension's askpass would be asked in a terminal of the window, asked from outside
     /// it as the guest's root can: through the extension's own socket, with the extension's own
@@ -292,15 +291,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
-        // The git extension reads the patch when its extension host starts. A reload no longer starts a
-        // new one on its own: the runtime keeps the guest's server (and, with the local server on, the
-        // connection to it) across a reload, so the extension host is restarted explicitly, and the
-        // processes before and after go into the artifact.
         let before = shell(runtime, sandbox, SERVER_PIDS).await;
-        window
-            .palette("Developer: Restart Extension Host")
+        let back = reload_or_report(window, out, logs, "u7c")
             .await
-            .expect("the palette restarts the extension host");
+            .expect("the window comes back");
+        assert!(!back.folders.is_empty(), "{back:?}");
         let ran = std::panic::AssertUnwindSafe(eventually_async(
             "the patched extension ran in the guest",
             SHOWS,

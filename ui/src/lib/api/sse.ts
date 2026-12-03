@@ -197,6 +197,11 @@ export async function* eventStream(
 
       const queue: PuddleEvent[] = [];
       const parser = createParser({
+        // A keep-alive comment is the server speaking too, so a stream that only ever carried
+        // comments before it dropped still starts the backoff over.
+        onComment() {
+          failures = 0;
+        },
         onEvent(message) {
           // The server only counts as back once it says something: one that answers 200 and
           // closes at once keeps backing off instead of being retried every second.

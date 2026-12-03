@@ -233,7 +233,7 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
     assert!(field(v6, "ms=").parse::<u64>().unwrap() < 1000, "{fast}");
     // The guest has no IPv6 route of its own (above: it fails before anything leaves), so the
     // script gave it one over the outbound interface; the refused connection then leaves a
-    // blocked audit record, never an inbox row (CP-40).
+    // blocked audit record, never an inbox row.
     assert_ne!(field(&fast, "curl6="), "0", "{fast}");
     eventually(
         "an ipv6_unsupported audit record",

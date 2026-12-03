@@ -104,7 +104,8 @@ async fn a_host_a_tool_refused_is_announced_with_its_count_and_listed_with_its_h
     assert_eq!(service.list(&handle(&ws)).unwrap().len(), 0);
 }
 #[tokio::test]
-async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_reports_the_failure() {
+async fn a_store_that_cannot_keep_the_history_still_passes_the_host_through_and_reports_the_failure()
+ {
     use puddle_services::learned::LearnedService;
 
     let dir = tempfile::tempdir().unwrap();

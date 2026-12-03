@@ -239,7 +239,7 @@ exclude_re = [
     'stored_ids\.rs:\d+:\d+: replace && with \|\| in user_of',
     # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
     # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
-    'replace <impl LearnedService for NoLearned>::list -> Vec<LearnedHost> with vec!\[\]',
+    'replace <impl LearnedService for NoLearned>::list -> Result<Vec<LearnedHost>, StoreError> with Ok\(vec!\[\]\)',
     'replace <impl ProxySignInService for NoProxySignIns>::list -> Vec<StoredSignIn> with vec!\[\]',
     'replace <impl WorkspaceService for NoWorkspaces>::names -> Vec<\(WorkspaceId, String\)> with vec!\[\]',
     # `free_directory` cuts the stem to `MAX_LEN - suffix.len()` so that stem and `-N` still fit. With `+` a

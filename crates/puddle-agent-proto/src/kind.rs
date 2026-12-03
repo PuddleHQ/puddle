@@ -42,7 +42,7 @@ pub enum StreamKind {
     Connect,
     /// One client of the guest's SSH agent socket; the host's filter answers it.
     SshAgent,
-    /// Reserved: host → guest messages on a host-opened stream.
+    /// Opened by the host: one [`crate::host_control::HostMessage`] line and one reply line.
     HostControl,
     /// Opened by the host: a connection to the guest's editor server, or the server's password.
     Editor,

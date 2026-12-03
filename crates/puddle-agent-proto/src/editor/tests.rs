@@ -181,3 +181,25 @@ fn unusable_values_name_their_variable() {
         30
     );
 }
+
+/// The module doc table is the reference for the variables; it must list every one.
+#[test]
+fn module_docs_list_every_environment_variable() {
+    let source = include_str!("../editor.rs");
+    let table: String = source
+        .lines()
+        .filter(|l| l.starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in source
+        .lines()
+        .filter_map(|l| l.strip_prefix("pub const ENV_"))
+        .filter_map(|l| l.split(':').next())
+    {
+        assert!(
+            table.contains(&format!("[`ENV_{name}`]")),
+            "table lacks ENV_{name}"
+        );
+    }
+    assert!(!table.contains("four environment"), "stale count");
+}

@@ -285,6 +285,26 @@ async fn the_delete_check_lists_what_would_be_lost() {
 }
 
 #[tokio::test]
+async fn a_delete_check_that_boots_slowly_may_outlast_the_usual_request_limit() {
+    let mut config = puddle_api::ApiConfig::default();
+    config.request_timeout = std::time::Duration::from_millis(100);
+    let api = start_with(config).await;
+    seed(&api, "web", WorkspaceStatus::Stopped, dirty());
+    // The host's check boots a maintenance sandbox, so the check before the delete does too.
+    api.workspaces
+        .set_check_delay(std::time::Duration::from_millis(600));
+
+    let check = api.get("/api/workspaces/web/delete-check").await;
+    assert_eq!(check.status, 200, "{}", check.body);
+    let seen = json!({"confirm": true, "fingerprint": check.json()["fingerprint"]});
+    let accepted = api.send("DELETE", "/api/workspaces/web", Some(&seen)).await;
+    assert_eq!(accepted.status, 202, "{}", accepted.body);
+    api.workspaces.idle().await;
+    assert_eq!(api.get("/api/workspaces/web").await.status, 404);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
 async fn delete_needs_an_explicit_confirmation() {
     let api = start().await;
     seed(&api, "web", WorkspaceStatus::Stopped, Unsaved::default());

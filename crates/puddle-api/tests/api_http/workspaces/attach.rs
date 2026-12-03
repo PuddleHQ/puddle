@@ -95,7 +95,7 @@ async fn an_attach_from_a_signed_in_browser_opens_nothing_on_the_host() {
         puddle_api::RemoteServing::new(vec![puddle_api::PublicHost::parse(HOST).unwrap()], None)
             .unwrap(),
     ));
-    let api = crate::common::start_with(config).await;
+    let api = start_with(config).await;
     running(&api, "web").await;
     allow_direct_ssh(&api, "web").await;
     let addr = api.addr;

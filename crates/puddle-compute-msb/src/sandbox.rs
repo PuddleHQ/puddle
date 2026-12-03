@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use microsandbox::sandbox::SandboxHandle;
+use microsandbox::sandbox::SandboxRecord;
 use microsandbox::{MicrosandboxError, Sandbox as SdkSandbox, SshServer};
 use puddle_compute::{ComputeError, ExecOutput, ExecRequest, Sandbox, SshStream};
 use puddle_types::{SandboxName, WorkspaceStatus};
@@ -106,7 +106,7 @@ impl MsbSandbox {
     }
 
     /// The current record, checked to be this handle's boot and running.
-    async fn this_boot(&self, op: &'static str) -> Result<SandboxHandle, ComputeError> {
+    async fn this_boot(&self, op: &'static str) -> Result<SandboxRecord, ComputeError> {
         let record = self
             .runtime
             .record(self.name.as_str())

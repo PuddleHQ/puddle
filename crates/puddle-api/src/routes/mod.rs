@@ -243,8 +243,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::default_image))
         .routes(routes!(
             workspaces::get_workspace,
-            workspaces::rename_workspace,
-            workspaces::delete_workspace
+            workspaces::rename_workspace
         ))
         .routes(routes!(start_folder::put_start_folder))
         .routes(routes!(workspaces::put_session_user))
@@ -253,7 +252,6 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::reclaim_workspace))
         .routes(routes!(workspaces::reset_root_disk))
         .routes(routes!(workspaces::grow_root_disk))
-        .routes(routes!(workspaces::delete_check))
         .routes(routes!(workspaces::attach_workspace))
         .routes(routes!(repository_hosts::repository_hosts))
         .routes(routes!(repositories::list_checkouts))
@@ -470,10 +468,13 @@ fn environment_router() -> OpenApiRouter<AppState> {
 }
 
 /// The routes that may take far longer than the rest (the system check boots a test machine, the
-/// certificate's trust waits for the user, a backup copies a large database), so they get their own, longer time limit.
+/// delete check and the delete boot a maintenance sandbox, the certificate's trust waits for the
+/// user, a backup copies a large database), so they get their own, longer time limit.
 pub(crate) fn slow_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(doctor::doctor))
+        .routes(routes!(workspaces::delete_check))
+        .routes(routes!(workspaces::delete_workspace))
         .routes(routes!(backup::create_backup))
         .routes(routes!(logs::create_log_bundle))
         .routes(routes!(first_run::trust_dev_certificate))

@@ -41,14 +41,19 @@ where
     let env = VmEnv::from_env().await.expect("VM test environment");
     let result = Box::pin(async {
         let builder = env.sandbox(name, DEBIAN_DEVCONTAINER)?;
-        env.scope(Box::pin(async {
+        Box::pin(async {
             let sandbox =
                 create_from_registry(DEBIAN_DEVCONTAINER, CREATE_BUDGET, builder.create()).await?;
             let outcome = body(&sandbox).await;
             within("stop", STOP_BUDGET, sandbox.stop()).await??;
-            within("remove", STOP_BUDGET, Sandbox::remove(sandbox.name())).await??;
+            within(
+                "remove",
+                STOP_BUDGET,
+                sandbox.backend().sandboxes().remove(sandbox.name()),
+            )
+            .await??;
             outcome
-        }))
+        })
         .await
     })
     .await;

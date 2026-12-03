@@ -137,7 +137,7 @@ async fn flood(env: &VmEnv) -> Result<Seen, HarnessError> {
         .sandbox("flood", DEBIAN_DEVCONTAINER)?
         .volume("/flood", |m| m.bind(shared.path()));
     // Boxed: the SDK's futures are large (clippy::large_futures).
-    env.scope(Box::pin(async {
+    Box::pin(async {
         let sandbox =
             create_from_registry(DEBIAN_DEVCONTAINER, CREATE_BUDGET, builder.create()).await?;
         let pid = env.process_id_of(sandbox.name()).await?;
@@ -216,7 +216,7 @@ async fn flood(env: &VmEnv) -> Result<Seen, HarnessError> {
             }
         })
         .await;
-        within("remove", EXEC_BUDGET, Sandbox::remove(sandbox.name())).await??;
+        within("remove", EXEC_BUDGET, sandbox.backend().sandboxes().remove(sandbox.name())).await??;
         Ok(Seen {
             rss_before,
             rss_after,
@@ -225,7 +225,7 @@ async fn flood(env: &VmEnv) -> Result<Seen, HarnessError> {
             kernel_log_len,
             handles_opened,
         })
-    }))
+    })
     .await
 }
 

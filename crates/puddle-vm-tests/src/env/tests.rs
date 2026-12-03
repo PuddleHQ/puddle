@@ -360,7 +360,7 @@ fn prepare_reports_an_unwritable_home() {
     ));
 }
 
-/// A fake runtime pair is enough for everything short of booting: the backend opens its
+/// A fake runtime pair is enough for everything short of booting: the context opens its
 /// database in the private home, lists nothing and builds sandbox specs.
 fn fake_settings(tag: &str) -> (TempDir, Settings) {
     let dir = TempDir::new(tag);

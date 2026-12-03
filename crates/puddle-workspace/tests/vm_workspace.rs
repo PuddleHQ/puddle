@@ -29,7 +29,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use microsandbox::Sandbox as SdkSandbox;
 use puddle_boot::{
     BootHook, BootPlan, Gate, GatedSandbox, GitIdentity, with_boot_mounts, write_assets,
 };
@@ -423,12 +422,9 @@ async fn vm_clone_through_the_route_survives_a_sandbox_rebuild() {
 /// The VM's process id, from msb's record.
 async fn process_id_of(settings: &Settings, name: &SandboxName) -> u32 {
     let harness = VmEnv::new(settings.clone()).await.unwrap();
-    let handle = harness
-        .scope(Box::pin(SdkSandbox::get(name.as_str())))
-        .await
-        .unwrap();
+    let handle = harness.record(name.as_str()).await.unwrap();
     let pid = handle
-        .local()
+        .local_state()
         .and_then(|l| l.pid)
         .expect("msb records the VM pid");
     u32::try_from(pid).unwrap()

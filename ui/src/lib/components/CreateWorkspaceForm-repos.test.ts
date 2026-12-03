@@ -321,6 +321,7 @@ describe("CreateWorkspaceForm identities and repositories", () => {
       rows: [
         newRow(1, "https://github.com/acme/old.git"),
         newRow(2, "https://github.com/acme/docs"),
+        newRow(3, "not an address"),
       ],
       name: "mine",
       nameTouched: true,
@@ -334,9 +335,11 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     await vi.waitFor(() =>
       expect(screen.getAllByLabelText("Push")[0]).toBeDisabled(),
     );
-    const [archived, readOnly] = screen.getAllByLabelText("Push");
+    const [archived, readOnly, unparsable] = screen.getAllByLabelText("Push");
     expect(archived).not.toBeChecked();
     expect(readOnly).toBeDisabled();
+    // An address that does not parse names no repository, so nothing blocks its push.
+    expect(unparsable).toBeEnabled();
     expect(
       screen.getByText(/archived on its Git host, so it is read-only/),
     ).toBeInTheDocument();

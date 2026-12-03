@@ -5,7 +5,7 @@ use super::*;
 
 /// Grammar inputs: a fixed pseudo-random byte stream, so every run sees the same lines.
 fn lines() -> Vec<LineGrammar> {
-    let mut state = 0xD1B5_4A32_D192_ED03_u64;
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
     (0..8000)
         .filter_map(|_| {
             let input: Vec<u8> = (0..600)

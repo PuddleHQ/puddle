@@ -288,6 +288,7 @@ describe("withdrawing Microsoft's terms", () => {
     const result = await store.withdrawMicrosoft();
     expect(result.ok).toBe(false);
     expect(store.view?.vscode_server.server).toBe("microsoft");
+    expect(store.consents?.vscode_server.state).toBe("declined");
   });
 });
 

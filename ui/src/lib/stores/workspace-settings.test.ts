@@ -25,6 +25,17 @@ describe("loading", () => {
     expect(settings.global?.memory.value).toBe(8192);
   });
 
+  it("reads the port switches, the CPU maximum and the fields it does not know", async () => {
+    expect(settings.maxCpus).toBe(1);
+    api.ports["demo"] = { auto_forward: false };
+    api.hostCpus = 6;
+    api.unknown["demo"] = ["future_field"];
+    await settings.load("demo");
+    expect(settings.ports).toEqual({ auto_forward: false });
+    expect(settings.maxCpus).toBe(6);
+    expect(settings.unknownFields).toEqual(["future_field"]);
+  });
+
   it("fails without a service, and on a refusal", async () => {
     api.down = true;
     await settings.load("demo");

@@ -51,6 +51,11 @@ pub(crate) fn assert_hook_env_leaves_the_repository_alone(skip: &str) {
         String::from_utf8_lossy(&out.stdout)
     );
     let after = std::fs::read_to_string(&config).unwrap();
+    assert!(
+        puddle_test_kit::passed_count(&String::from_utf8_lossy(&out.stdout)).is_some_and(|n| n > 1),
+        "the child ran no tests, so it proved nothing:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     assert_eq!(before, after, "a test changed the surrounding repository");
 }
 

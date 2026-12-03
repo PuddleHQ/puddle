@@ -45,9 +45,12 @@
 
 <style>
   /* `break-word`, not `anywhere`: a narrow cell or flex item keeps room for the longest label instead
-     of shrinking until a label breaks; the table's own scroll box or the next line takes the rest. */
+     of shrinking until a label breaks; the table's own scroll box or the next line takes the rest.
+     As a flex or grid item it is never wider than its container: a label longer than the whole line
+     breaks at the edge instead of pushing the page sideways. */
   .host {
     overflow-wrap: break-word;
+    max-width: 100%;
   }
   .main {
     font-weight: 700;

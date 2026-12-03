@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, HashMap, VecDeque, hash_map::Entry},
     io,
     pin::Pin,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     task::{Context, Poll},
     time::Duration,
 };
@@ -135,6 +138,8 @@ pub struct Session<T> {
     unflushed: usize,
     // puddle: frames for streams whose channel was full, per stream, to distribute in order
     backlogs: HashMap<StreamId, Backlog>,
+    // puddle: what each stream grants its peer now, shared with its handle, for `hold`
+    grants: HashMap<StreamId, Arc<AtomicU32>>,
 
     // Why can unbound channel be used here?
     //
@@ -249,6 +254,7 @@ where
             send_budget: Arc::new(SendBudget::new(config.max_send_budget)),
             unflushed: 0,
             backlogs: HashMap::default(),
+            grants: HashMap::default(),
             event_sender,
             event_receiver,
             control_sender,
@@ -421,6 +427,7 @@ where
         if state == StreamState::SynReceived && self.config.hold_inbound_recv_window {
             stream.hold_recv_window();
         }
+        self.grants.insert(stream_id, stream.grant());
         if let Err(err) = stream.send_window_update() {
             debug!("[{:?}] stream.send_window_update error={:?}", self.ty, err);
         }
@@ -572,6 +579,7 @@ where
     /// puddle: forgets a stream and the frames held for it.
     fn remove_stream(&mut self, stream_id: StreamId) -> Option<Sender<Frame>> {
         self.backlogs.remove(&stream_id);
+        self.grants.remove(&stream_id);
         self.streams.remove(&stream_id)
     }
 
@@ -581,7 +589,8 @@ where
     }
 
     /// puddle: holds a frame for a stream whose channel is full, behind the frames it already holds.
-    /// A stream holding more data than its receive window has a peer that ignores the window: that
+    /// A stream holding more data than it grants its peer (its window, 256 KiB while the stream is
+    /// held, `StreamHandle::open_recv_window`) has a peer that ignores the grant: that
     /// stream is reset and its frames dropped, and the session goes on. Only data counts against the
     /// window: a peer within it may still queue frames without data (its close, window updates)
     /// behind a full window.
@@ -589,7 +598,15 @@ where
         let stream_id = frame.stream_id();
         let backlog = self.backlogs.entry(stream_id).or_default();
         backlog.push_back(frame);
-        if backlog.data > self.config.max_stream_window_size as usize {
+        let limit = self.grants.get(&stream_id).map_or(
+            self.config.max_stream_window_size,
+            |grant| {
+                grant
+                    .load(Ordering::Relaxed)
+                    .min(self.config.max_stream_window_size)
+            },
+        ) as usize;
+        if backlog.data > limit {
             debug!(
                 "substream({}) holds {} bytes past its window, reset, session.ty={:?}",
                 stream_id, backlog.data, self.ty

@@ -79,6 +79,41 @@ describe("switching", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("holds the switch for every workspace while its save is out, then frees it", async () => {
+    mount();
+    let answer: (v: Awaited<ReturnType<typeof store.switchSet>>) => void = () =>
+      undefined;
+    const spy = vi.spyOn(store, "switchSet").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const box = within(card("Work")).getByRole("switch", {
+      name: "On for every workspace",
+    });
+    await fireEvent.click(box);
+    await waitFor(() => expect(box).toBeDisabled());
+    box.click();
+    expect(spy).toHaveBeenCalledTimes(1);
+    answer({ ok: true, value: 0 } as never);
+    await waitFor(() => expect(box).toBeEnabled());
+  });
+
+  it("frees the switch after a refused save", async () => {
+    mount();
+    vi.spyOn(store, "switchSet").mockResolvedValue({
+      ok: false,
+      message: "no",
+    } as never);
+    const box = within(card("Work")).getByRole("switch", {
+      name: "On for every workspace",
+    });
+    await fireEvent.click(box);
+    await waitFor(() => expect(lastToast()).toBe("no"));
+    expect(box).toBeEnabled();
+  });
+
   it("asks before turning one on everywhere, and does nothing on cancel", async () => {
     mount();
     await fireEvent.click(

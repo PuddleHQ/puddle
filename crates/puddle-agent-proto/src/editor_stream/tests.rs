@@ -70,3 +70,17 @@ fn a_password_answer_is_the_password_a_refusal_or_an_error_that_says_what_was_wr
     let binary = password_answer(&[0xff, 0xfe, b'\n']);
     assert!(matches!(binary, Err(OpenError::Io(ref why)) if why.contains("not text")));
 }
+
+#[test]
+fn the_two_request_words_parse_with_or_without_their_newline() {
+    assert_eq!(Request::parse(b"connect"), Ok(Request::Connect));
+    assert_eq!(Request::parse(b"connect\n"), Ok(Request::Connect));
+    assert_eq!(Request::parse(b"password"), Ok(Request::Password));
+    assert_eq!(Request::parse(b"password\n"), Ok(Request::Password));
+}
+
+#[test]
+fn a_password_of_exactly_the_longest_length_is_taken() {
+    assert!(is_password(&"a".repeat(MAX_ANSWER_LINE - 16)));
+    assert!(!is_password(&"a".repeat(MAX_ANSWER_LINE - 15)));
+}

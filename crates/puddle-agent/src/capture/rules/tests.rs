@@ -61,8 +61,8 @@ fn the_four_chains_hook_where_capture_needs_them() {
         vec![
             ("nat_out", 6),
             ("nat_pre", 6),
-            ("filter_out", 8),
-            ("filter_fwd", 7)
+            ("filter_out", 9),
+            ("filter_fwd", 8)
         ]
     );
 }
@@ -203,6 +203,32 @@ fn refused_udp_is_logged_before_it_is_refused_and_the_log_is_rate_limited() {
         .position(|t| t.ends_with("ip daddr 198.18.0.0/15 reject with icmpx type port-unreachable"))
         .unwrap();
     assert!(stand_in_log < stand_in_reject);
+}
+
+#[test]
+fn refused_ipv6_tcp_is_logged_before_the_reset_with_the_same_limit_as_udp() {
+    let plan = Plan::capture(&settings());
+    for name in ["filter_out", "filter_fwd"] {
+        let texts: Vec<String> = chain(&plan, name)
+            .rules
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let v6 = texts
+            .iter()
+            .position(|t| {
+                t.starts_with(
+                    "oifname \"eth0\" meta nfproto ipv6 meta l4proto tcp limit rate 20/second",
+                )
+            })
+            .unwrap_or_else(|| panic!("{name}: {texts:#?}"));
+        assert!(texts[v6].ends_with("log group 17 snaplen 64"), "{name}");
+        let reset = texts
+            .iter()
+            .position(|t| t.contains("reject with tcp reset"))
+            .unwrap();
+        assert!(v6 < reset, "{name}");
+    }
 }
 
 #[test]

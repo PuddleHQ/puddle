@@ -73,6 +73,14 @@ impl Reporter {
     }
 }
 
+/// Whether a logged packet is one the host is told about: UDP, or TCP to an IPv6 address (the
+/// rules log no IPv4 TCP, which is redirected, but the check keeps this independent of them).
+#[must_use]
+#[cfg(any(test, target_os = "linux"))]
+fn reportable(dest: IpAddr, proto: u8) -> bool {
+    proto == 17 || (proto == 6 && dest.is_ipv6())
+}
+
 /// Whether a read failed because the kernel dropped log messages the socket had no room for.
 #[cfg(target_os = "linux")]
 fn lost_some(err: &std::io::Error) -> bool {
@@ -116,7 +124,7 @@ pub async fn watch(group: u16, reports: tokio::sync::mpsc::Sender<AgentMessage>)
     });
     let mut reporter = Reporter::default();
     while let Some((dest, proto, port)) = rx.recv().await {
-        if proto != 17 {
+        if !reportable(dest, proto) {
             continue;
         }
         if let Some(report) = reporter.refused(Instant::now(), dest, port) {

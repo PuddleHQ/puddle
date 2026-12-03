@@ -206,9 +206,11 @@ fn shutdown_waits_for_the_picker_to_let_go_of_the_store() {
         puddle_test_kit::eventually_async(
             "the server stopped accepting",
             Duration::from_secs(10),
+            // flake-ok: a stranger taking the freed port keeps connect succeeding, so this wait times out and fails the test loudly; it never passes wrongly
             || async { tokio::net::TcpStream::connect(addr).await.is_err() },
         )
         .await;
+        // flake-ok: a fixed number of yields gives a task that would wrongly finish a chance to run; it waits for no condition
         for _ in 0..50 {
             tokio::task::yield_now().await;
         }

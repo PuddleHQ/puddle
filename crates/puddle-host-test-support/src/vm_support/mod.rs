@@ -805,6 +805,14 @@ pub async fn create_workspace_from(
         })
         .await;
     assert_eq!(reply.status, 202, "{}", reply.body);
+    // The host dedupes a name another test of the run holds (`<name>-2`). Waiting for the end of
+    // `<name>` then never returns: say so now.
+    let named = reply.json()["id"].as_str().map(str::to_owned);
+    assert_eq!(
+        named.as_deref(),
+        Some(name.as_str()),
+        "the host made workspace {named:?}, not {name}: another test of this run holds the name, so give this one a tag no other test uses"
+    );
     let name: &'static str = Box::leak(name.into_boxed_str());
     let end = events
         .until(crate::support::ended(name), Duration::from_secs(600))

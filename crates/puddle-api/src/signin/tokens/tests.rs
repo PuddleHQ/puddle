@@ -79,3 +79,27 @@ fn expired_tokens_are_dropped_when_a_new_one_is_made() {
     let live = tokens.live.lock().unwrap();
     assert!(!live.contains_key(&digest(&old)));
 }
+
+#[test]
+fn an_access_token_lasts_a_quarter_of_an_hour() {
+    let tokens = AccessTokens::default();
+    let (token, expires_at) = tokens.issue(device(1), 1_000).unwrap();
+    assert_eq!(expires_at, 1_000 + 900_000);
+    assert_eq!(tokens.device_of(&token, 900_999), Some(device(1)));
+    assert_eq!(tokens.device_of(&token, 901_000), None);
+}
+
+#[test]
+fn a_token_that_ends_at_the_moment_of_the_next_issue_is_forgotten_then() {
+    let tokens = AccessTokens::default();
+    let (_, expires_at) = tokens.issue(device(1), 0).unwrap();
+    let live = || tokens.live.lock().unwrap().len();
+    tokens.issue(device(2), expires_at - 1).unwrap();
+    assert_eq!(live(), 2, "one moment before it ends it is kept");
+    tokens.issue(device(2), expires_at).unwrap();
+    assert_eq!(
+        live(),
+        2,
+        "the first one is gone and a second of device 2 came"
+    );
+}

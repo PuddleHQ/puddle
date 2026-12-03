@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Random bytes in a token (256 bits).
 const TOKEN_BYTES: usize = 32;
@@ -26,7 +26,7 @@ const FILE_VERSION: u32 = 1;
 /// to read it, for the connection file and for clients that send it. The text is overwritten when
 /// the value drops.
 #[derive(Clone)]
-pub struct ApiToken(String);
+pub struct ApiToken(Zeroizing<String>);
 
 impl ApiToken {
     /// A fresh token from the OS random source.
@@ -37,7 +37,7 @@ impl ApiToken {
     pub fn generate() -> Result<Self, ConnectionFileError> {
         let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
         getrandom::fill(&mut *bytes).map_err(ConnectionFileError::Random)?;
-        Ok(Self(puddle_types::hex_lower(&*bytes)))
+        Ok(Self(Zeroizing::new(puddle_types::hex_lower(&*bytes))))
     }
 
     /// Whether `presented` is this token, compared in constant time. A different length is
@@ -61,16 +61,10 @@ impl ApiToken {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
         if well_formed {
-            Ok(Self(std::mem::take(&mut *text)))
+            Ok(Self(Zeroizing::new(std::mem::take(&mut *text))))
         } else {
             Err(MalformedToken)
         }
-    }
-}
-
-impl Drop for ApiToken {
-    fn drop(&mut self) {
-        self.0.zeroize();
     }
 }
 
@@ -109,13 +103,13 @@ impl fmt::Debug for ConnectionInfo {
 struct FileFormat {
     version: u32,
     url: String,
-    token: String,
+    #[serde(deserialize_with = "wiped")]
+    token: Zeroizing<String>,
 }
 
-impl Drop for FileFormat {
-    fn drop(&mut self) {
-        self.token.zeroize();
-    }
+/// A text that is overwritten when it drops, also on the paths where the file is refused.
+fn wiped<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Zeroizing<String>, D::Error> {
+    String::deserialize(deserializer).map(Zeroizing::new)
 }
 
 /// What [`ConnectionInfo::write`] serialises: the same fields as [`FileFormat`], borrowed, so the
@@ -189,7 +183,7 @@ impl ConnectionInfo {
         if text.len() > usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX) {
             return Err(format_err("file is too large".to_owned()));
         }
-        let mut parsed: FileFormat = serde_json::from_str(&text).map_err(|err| {
+        let parsed: FileFormat = serde_json::from_str(&text).map_err(|err| {
             // serde_json's message can quote the input; keep only where it failed.
             format_err(format!(
                 "not a connection file (line {}, column {})",
@@ -203,9 +197,10 @@ impl ConnectionInfo {
                 parsed.version
             )));
         }
+        let FileFormat { url, mut token, .. } = parsed;
         Ok(Self {
-            url: std::mem::take(&mut parsed.url),
-            token: ApiToken::parse(std::mem::take(&mut parsed.token))
+            url,
+            token: ApiToken::parse(std::mem::take(&mut *token))
                 .map_err(|e| format_err(e.to_string()))?,
         })
     }

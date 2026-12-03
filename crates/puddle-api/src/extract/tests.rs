@@ -188,3 +188,23 @@ fn every_request_body_that_holds_a_secret_is_read_with_secret_json() {
         .collect();
     assert!(wrong.is_empty(), "read with plain Json: {wrong:?}");
 }
+
+#[test]
+fn a_buffer_is_replaced_by_one_of_the_needed_size_only_when_the_data_does_not_fit() {
+    // Room for it: the buffer stays as it was.
+    let mut buf = Zeroizing::new(Vec::with_capacity(8));
+    push(&mut buf, b"abcd");
+    assert_eq!(buf.capacity(), 8);
+    push(&mut buf, b"efgh");
+    assert_eq!(buf.capacity(), 8, "data that fills the buffer exactly fits");
+    // One byte too many: a new buffer, of exactly the size needed (a `Vec` would grow to 16).
+    let mut empty = Zeroizing::new(Vec::new());
+    push(&mut empty, b"a");
+    assert_eq!(empty.capacity(), 1);
+    assert_eq!(*empty, b"a");
+    // And twice the old size when that is more.
+    let mut grown = Zeroizing::new(Vec::with_capacity(10));
+    push(&mut grown, b"0123456789a");
+    assert_eq!(grown.capacity(), 20);
+    assert_eq!(*grown, b"0123456789a");
+}

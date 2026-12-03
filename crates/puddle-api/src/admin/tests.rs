@@ -35,3 +35,23 @@ fn only_a_missing_user_answers_404_when_a_delete_looks_the_user_up() {
     let broken = user_lookup_error(StoreError::SetupDone, id);
     assert_ne!(broken.status(), StatusCode::NOT_FOUND);
 }
+
+#[test]
+fn a_workspace_uses_its_data_disk_and_its_root_disk() {
+    let record = |data, root| {
+        let mut record = WorkspaceRecord::new(
+            WorkspaceId::new("box").unwrap(),
+            UserId::OWNER,
+            puddle_services::workspaces::DisplayName::parse("box").unwrap(),
+            Vec::new(),
+        );
+        record.disk_used_mib = data;
+        record.root_disk_used_mib = root;
+        record
+    };
+    assert_eq!(mib_used(&record(Some(3), Some(4))), 7);
+    assert_eq!(mib_used(&record(Some(3), None)), 3);
+    assert_eq!(mib_used(&record(None, Some(5))), 5);
+    assert_eq!(mib_used(&record(None, None)), 0);
+    assert_eq!(mib_used(&record(Some(u64::MAX), Some(1))), u64::MAX);
+}

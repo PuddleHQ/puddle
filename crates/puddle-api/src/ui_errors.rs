@@ -277,14 +277,7 @@ fn scrub_path(path: &str) -> String {
 /// `word` with the URL whose `://` is at `at` reduced to scheme, host and path. A `:line:col`
 /// that followed the path (a stack frame) stays, and so does punctuation around the URL.
 fn scrub_url(word: &str, at: usize) -> String {
-    let start = word[..at]
-        .char_indices()
-        .rev()
-        .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    let (lead, url) = word.split_at(start);
-    let rest = &url[at - start + 3..];
-    let scheme = &url[..at - start];
+    let (head, rest) = word.split_at(at + 3);
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(authority_end);
     let host = authority
@@ -294,7 +287,7 @@ fn scrub_url(word: &str, at: usize) -> String {
     let (path, dropped) = tail.split_at(path_end);
     let place = trailing_place(dropped);
     let path = scrub_path(path);
-    format!("{lead}{scheme}://{host}{path}{place}")
+    format!("{head}{host}{path}{place}")
 }
 
 /// The `:line:col` and closing punctuation (a bracket, a quote, `”`) that end `text`, if it ends
@@ -305,20 +298,14 @@ fn trailing_place(text: &str) -> &str {
             || (!c.is_ascii() && !c.is_alphanumeric())
     });
     let mut start = closing.len();
-    let mut numbers = 0;
     while let Some(colon) = closing[..start].rfind(':') {
         let digits = &closing[colon + 1..start];
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             break;
         }
         start = colon;
-        numbers += 1;
     }
-    if numbers == 0 {
-        &text[closing.len()..]
-    } else {
-        &text[start..]
-    }
+    &text[start..]
 }
 
 /// The name part (with its `=` or `:`) and value of `name=value` or `"name":"value"`, when the

@@ -189,3 +189,9 @@ fn closing_an_attempt_on_an_account_it_never_opened_changes_nothing() {
     limiter.succeeded("ghost");
     assert!(limiter.accounts.is_empty());
 }
+
+#[test]
+fn the_longest_lock_is_a_quarter_of_an_hour() {
+    assert_eq!(lock_ms(200), 900_000);
+    assert_eq!(lock_ms(FREE_FAILURES + 5), 15 * 60 * 1000);
+}

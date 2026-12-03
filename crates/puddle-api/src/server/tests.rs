@@ -45,7 +45,13 @@ async fn the_unclaimed_warning_runs_while_no_owner_exists() {
     let secrets = Arc::new(store.take_account_secrets().unwrap());
     let sign_in = Arc::new(SignIn::new(store, secrets, clock, false).unwrap());
     assert!(sign_in.status().await.unwrap().setup_open);
+    let (log, _guard) = puddle_test_kit::capture_logs();
     warn_while_unclaimed(&sign_in).await;
+    assert!(
+        log.text().contains("no owner account exists yet"),
+        "{}",
+        log.text()
+    );
 }
 
 #[tokio::test]
@@ -59,7 +65,9 @@ async fn the_unclaimed_warning_is_left_out_once_the_owner_exists() {
         .unwrap();
     let sign_in = Arc::new(SignIn::new(store, secrets, clock, false).unwrap());
     assert!(!sign_in.status().await.unwrap().setup_open);
+    let (log, _guard) = puddle_test_kit::capture_logs();
     warn_while_unclaimed(&sign_in).await;
+    assert!(!log.text().contains("no owner account"), "{}", log.text());
 }
 
 #[tokio::test]
@@ -188,4 +196,38 @@ fn the_network_listener_leaves_an_eighth_of_the_connections_to_loopback() {
     assert_eq!(network_share(1), 1);
     assert_eq!(network_share(7), 7);
     assert!(network_share(8) < 8);
+}
+
+#[tokio::test]
+async fn dropping_a_running_api_aborts_a_task_that_ignores_the_stop_signal() {
+    /// Tells `ended` when the task's future is dropped, which an abort does and a detached task never.
+    struct Guard(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(ended) = self.0.take() {
+                let _ = ended.send(());
+            }
+        }
+    }
+    let (ended_tx, ended) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let _guard = Guard(Some(ended_tx));
+        std::future::pending::<()>().await;
+    });
+    // Let the task start, so its guard exists.
+    tokio::task::yield_now().await;
+    let (stop, _stop_rx) = watch::channel(false);
+    let running = RunningApi {
+        addr: SocketAddr::new(ip("127.0.0.1"), 1),
+        network_addr: None,
+        stop,
+        tasks: vec![task],
+        sockets: crate::routes::Sockets::default(),
+        _held: Vec::new(),
+    };
+    drop(running);
+    tokio::time::timeout(Duration::from_secs(30), ended)
+        .await
+        .expect("the task was aborted when the API was dropped")
+        .unwrap();
 }

@@ -25,6 +25,8 @@
 # (the CI run number) makes every program this script compiles report 0.0.<BUILD_NUMBER> and the
 # default package version the same, so a later build is strictly newer than an earlier one
 # (the upgrade test requires it). A numbered workspace version is left alone.
+# RELEASE_TAG (a release tag `vX.Y.Z`, msi.yml's dry-run input) stamps X.Y.Z instead, whatever the
+# workspace says: the build a release of that tag would make, without the tag existing.
 #
 # Why the staged files are named in a generated overlay and not in tauri.conf.json: Tauri checks
 # every resource and sidecar path on each build of the crate, so listing them in the committed file
@@ -121,6 +123,14 @@ staged() {
 }
 
 workspace_version() {
+    if [ -n "${RELEASE_TAG:-}" ]; then
+        release=${RELEASE_TAG#v}
+        case "$release" in
+        "$RELEASE_TAG" | *[!0-9.]* | *..* | .* | *. | *.*.*.*) fail "RELEASE_TAG '$RELEASE_TAG' is not a release tag vX.Y.Z" ;;
+        *.*.*) echo "$release" && return ;;
+        *) fail "RELEASE_TAG '$RELEASE_TAG' is not a release tag vX.Y.Z" ;;
+        esac
+    fi
     cargo_version=$(awk -F'"' '/^version = / { print $2; exit }' "$root/Cargo.toml")
     if [ "$cargo_version" = 0.0.0 ] && [ -n "${BUILD_NUMBER:-}" ]; then
         case "$BUILD_NUMBER" in

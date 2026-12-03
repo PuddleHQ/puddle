@@ -216,7 +216,8 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
            if timeout 10 bash -c 'echo > /dev/tcp/2606:4700:4700::1111/443' 2>/dev/null; then r=connected; else r=failed; fi
            echo "v6 $r ms=$(($(now) - s))"
            curl --noproxy '*' -sS -k -o /dev/null --connect-timeout 5 --max-time 8 'https://[2606:4700:4700::1111]/' 2>&1
-           echo "curl6=$?""#
+           echo "curl6=$?"
+           echo "diag6: $(cat /proc/net/if_inet6 | tr '\n' ';') routes: $(ip -6 route 2>&1 | tr '\n' ';') nft: $(nft list ruleset 2>&1 | grep -c ipv6)""#
             .into(),
     )
     .await;
@@ -230,6 +231,7 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
     assert!(field(v6, "ms=").parse::<u64>().unwrap() < 1000, "{fast}");
     // The refused IPv6 connection leaves a blocked audit record, never an inbox row (CP-40).
     assert_ne!(field(&fast, "curl6="), "0", "{fast}");
+    eprintln!("{fast}");
     eventually(
         "an ipv6_unsupported audit record",
         Duration::from_secs(20),

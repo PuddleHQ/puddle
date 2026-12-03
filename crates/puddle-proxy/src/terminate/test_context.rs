@@ -7,7 +7,7 @@ use puddle_ca::CaBuilder;
 use puddle_types::{Host, NullSink, WorkspaceId};
 use puddle_upstream::TlsClient;
 
-use super::session::Context;
+use super::context::Context;
 use super::{Mode, NoInjection, Termination, TerminationSet};
 use crate::proxy::Proxy;
 use crate::request_target::Target;

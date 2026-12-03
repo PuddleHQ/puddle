@@ -23,8 +23,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch as signal};
 use tokio::task::JoinHandle;
 
+use super::context::Context;
 use super::guest::{ALPN_HTTP11, Proto};
-use super::session::Context;
 use crate::proxy::Refusal;
 use crate::upstream::connect_out;
 
@@ -384,8 +384,7 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     let (tls, wants_client_certificate) = tls;
     let proto = Proto::from_alpn(tls.get_ref().1.alpn_protocol());
     let io = TokioIo::new(tls);
-    let setup_failed =
-        |err: hyper::Error| ConnectError::from(setup_refusal(&name, &super::session::short(&err)));
+    let setup_failed = |err: hyper::Error| ConnectError::from(setup_refusal(&name, &short(&err)));
     let conn = match proto {
         Proto::H1 => {
             let mut conn = h1(io, &cx.proxy.upstream_ended)
@@ -619,3 +618,10 @@ pub(crate) fn upstream_tls_refusal(name: &str, err: &TlsConnectError) -> Refusal
 
 #[cfg(test)]
 mod tests;
+
+/// The message of a hyper error, from its source when it has one.
+pub(crate) fn short(err: &hyper::Error) -> String {
+    use std::error::Error as _;
+    err.source()
+        .map_or_else(|| err.to_string(), ToString::to_string)
+}

@@ -83,9 +83,3 @@ where
     }
     (sent, pumped)
 }
-
-pub(crate) fn short(err: &hyper::Error) -> String {
-    use std::error::Error as _;
-    err.source()
-        .map_or_else(|| err.to_string(), ToString::to_string)
-}

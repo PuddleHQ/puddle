@@ -402,9 +402,32 @@ async fn a_backup_of_eight_workspaces_and_a_big_log_while_four_are_busy_is_bound
     );
 
     stop.store(true, Ordering::Relaxed);
+    let mut slowest_all = Vec::new();
     for job in busy {
         let (slowest, asked) = job.await.unwrap();
+        slowest_all.push(slowest);
         assert!(asked > 0);
+    }
+    eprintln!("PHASE busy slowest answers {slowest_all:?}");
+    {
+        let paths = HostPaths::new(rig.dir.path().join("data"));
+        let dest = rig.dir.path().join("backup-idle");
+        let ((), cpu) = tokio::task::spawn_blocking(move || {
+            puddle_test_kit::cpu_time(|| {
+                let t = std::time::Instant::now();
+                puddle_host::backup(&paths, &dest).unwrap();
+                eprintln!("PHASE idle backup_total {:?}", t.elapsed());
+            })
+        })
+        .await
+        .unwrap();
+        eprintln!("PHASE idle backup_thread_cpu {cpu:?}");
+        eprintln!(
+            "PHASE db bytes {}",
+            std::fs::metadata(backup_dir.join("puddle.db")).unwrap().len()
+        );
+    }
+    for slowest in slowest_all {
         assert!(
             slowest < BUSY_STALL_LIMIT,
             "a busy workspace's answer stalled for {slowest:?} during a backup of {took:?}"

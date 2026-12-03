@@ -160,7 +160,7 @@ impl Gaps {
 
     /// True for exactly one gap as long as the pause within `GAP_SLACK_BEFORE` and
     /// `GAP_SLACK_AFTER` seconds, and no other gap near the size of a pause: the bar of a real
-    /// sleep check. A guest on a loaded host stalls a few seconds now and then (the T-2976 tier
+    /// sleep check. A guest on a loaded host stalls a few seconds now and then (a full VM-tier run
     /// saw a second gap over 2 s on a host at load 45); that is not a second sleep, so the
     /// others only have to stay under `GAP_SLACK_BEFORE`, whatever the load.
     #[must_use]

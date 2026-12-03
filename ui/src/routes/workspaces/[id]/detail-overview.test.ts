@@ -110,6 +110,23 @@ describe("the overview", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
+  it("keeps the Copy label when the clipboard refuses the id", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await load();
+    render(Overview);
+    const button = await screen.findByRole("button", {
+      name: "Copy workspace id",
+    });
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("w-demo"));
+    expect(screen.queryByText("Copied")).toBeNull();
+    expect(button).toHaveTextContent("Copy");
+  });
+
   it("decides one waiting request on the Overview and leaves the others", async () => {
     inbox.add(
       request(1, { workspace: "w-demo" as never, host: "a.example.com" }),

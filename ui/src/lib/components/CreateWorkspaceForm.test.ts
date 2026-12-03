@@ -137,7 +137,7 @@ describe("CreateWorkspaceForm", () => {
     expect(await fireEvent.mouseUp(name)).toBe(true);
   });
 
-  it("is a dialog with the repository first", async () => {
+  it("is a screen with the repository first", async () => {
     mount();
     const dialog = await screen.findByRole("region", { name: "New workspace" });
     const first = dialog.querySelector("input");
@@ -458,7 +458,7 @@ describe("CreateWorkspaceForm", () => {
     expect(screen.queryByLabelText("CPUs")).toBeNull();
   });
 
-  it("puts the service's refusal of the count at the slider and opens the fold", async () => {
+  it("puts the service's refusal of the count at the slider", async () => {
     const { create } = mountWithLimits({ max_cpus: 12, host_cpus: 12 }, 4, {
       ok: false,
       field: "cpus",
@@ -674,6 +674,49 @@ describe("CreateWorkspaceForm", () => {
     expect(create).toHaveBeenCalledTimes(1);
     finish({ ok: true, value: workspace("web") });
     await vi.waitFor(() => expect(savedDraft()).toBeNull());
+  });
+
+  it("announces the wait for the create request, and clears the line after", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    mount(() => new Promise((resolve) => (finish = resolve)));
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    const status = () =>
+      screen
+        .getAllByRole("status")
+        .find((el) => el.textContent?.includes("Creating the workspace"));
+    expect(status()).toBeUndefined();
+    await fireEvent.click(submit());
+    expect(status()).toBeDefined();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() => expect(status()).toBeUndefined());
+  });
+
+  it("keeps the repositories as they are while the create request is out", async () => {
+    let finish!: (r: ActionResult<Workspace>) => void;
+    mount(() => new Promise((resolve) => (finish = resolve)));
+    await screen.findByRole("region");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Add another repository" }),
+    );
+    await fireEvent.input(
+      screen.getAllByLabelText("Git repository (HTTPS)")[1]!,
+      { target: { value: "https://github.com/acme/api.git" } },
+    );
+    await fireEvent.click(submit());
+    expect(
+      screen.getByRole("button", { name: "Remove repository 1" }),
+    ).toBeDisabled();
+    expect(
+      screen.getAllByLabelText("Git repository (HTTPS)")[0],
+    ).toBeDisabled();
+    finish({ ok: false, message: "the service is busy" });
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Remove repository 1" }),
+      ).toBeEnabled(),
+    );
   });
 
   it("forgets what was typed when it is cancelled, and says so", async () => {

@@ -298,6 +298,9 @@ async fn a_tool_run_never_discovers_a_repository_above_its_home() {
     // A repository in the folder above the home, as a checkout is above a mutation run's temporary
     // directory: a tool run in the home must not see it.
     let init = std::process::Command::new("git")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_WORK_TREE")
         .args(["init", "-q"])
         .arg(tools.outer.path())
         .output()

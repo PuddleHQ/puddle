@@ -179,13 +179,15 @@ async fn a_start_that_fails_after_its_sweeps_began_ends_them() {
     .await
     .unwrap_err();
     assert!(matches!(err, HostError::Api(_)), "{err}");
-    held.wait_reached().await;
-    eventually(
-        "the failed start's sweep of the deleted workspace ends",
-        APPLY,
-        || held.caller_is_gone().then_some(()),
-    )
-    .await;
+    // The failed start returns only once its sweeps are gone. A sweep that had not been polled
+    // yet never makes its call, so the call may not have been reached; one that was reached
+    // must have been dropped while it waited.
+    if held.is_reached() {
+        assert!(
+            held.caller_is_gone(),
+            "the sweep's held call outlived the failed start"
+        );
+    }
     first.shutdown().await;
 }
 

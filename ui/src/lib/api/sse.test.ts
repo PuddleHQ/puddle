@@ -264,6 +264,20 @@ describe("eventStream", () => {
     expect(t.sleeps).toEqual([1000, 2000, 5000, 10_000]);
   });
 
+  it("starts the backoff over once a connection has stayed up on keep-alive comments alone", async () => {
+    const down = () => new Response("", { status: 503 });
+    const t = setup([
+      down,
+      down,
+      down,
+      () => sse([": keep-alive\n\n"]),
+      () => sse([status("up")]),
+    ]);
+    const events = await take(eventStream(t.base), 1);
+    expect(events).toHaveLength(1);
+    expect(t.sleeps).toEqual([1000, 2000, 5000, 1000]);
+  });
+
   it("treats network errors and a missing body like HTTP errors", async () => {
     const t = setup([
       () => {

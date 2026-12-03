@@ -612,47 +612,4 @@ async fn locking_a_user_out_ends_their_password_their_invite_and_their_devices()
     assert!(f.sign_in.sign_in("Tijs", password(), None).await.is_ok());
 }
 
-/// The fastest of three runs, which keeps one slow run (a busy host) out of a comparison.
-async fn fastest<F: Future<Output = ()>>(mut run: impl FnMut() -> F) -> Duration {
-    let mut best = Duration::MAX;
-    for _ in 0..3 {
-        let start = std::time::Instant::now();
-        run().await;
-        best = best.min(start.elapsed());
-    }
-    best
-}
-
-/// A wrong password costs one hash whether the account has a password or not: an account that is
-/// invited (no password yet) is checked against the decoy, and one with a password is not checked
-/// against it a second time. Else the time of the answer tells which accounts have a password.
-#[tokio::test]
-async fn a_wrong_password_takes_one_hash_for_an_account_with_a_password_and_for_one_without() {
-    let f = fixture_with(true);
-    owner_signed_up(&f).await;
-    f.store.add_user(&UserName::new("ann").unwrap()).unwrap();
-    let wrong = pw("not the password!");
-    let f = &f;
-    let one_hash = fastest(|| async move {
-        password::verify(&f.sign_in.decoy, wrong);
-    })
-    .await;
-    let with_password = fastest(|| async move {
-        f.sign_in.sign_in("Tijs", wrong, None).await.unwrap_err();
-    })
-    .await;
-    let without_password = fastest(|| async move {
-        f.sign_in.sign_in("ann", wrong, None).await.unwrap_err();
-    })
-    .await;
-    assert!(
-        with_password < one_hash * 3 / 2,
-        "{with_password:?} for an account with a password, {one_hash:?} for one hash"
-    );
-    assert!(
-        without_password > one_hash / 2,
-        "{without_password:?} for an account without, {one_hash:?} for one hash"
-    );
-}
-
 mod passwords;

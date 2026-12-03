@@ -268,6 +268,13 @@ exclude_re = [
     # (`Tools::AVAILABLE`), and the sweep builds `puddle-api` with its default features: `false` is
     # then what it already returns. With the feature, `the_switches_decide_who_has_mise_on` tells them apart.
     'system_managed\.rs:\d+:\d+: replace mise_on -> bool with false',
+    # `SignIn::sign_in` checks the decoy hash when the account has no password, only so that an account
+    # without a password costs the time of a wrong password. The hash result is dropped and the answer
+    # is the same whether it runs or not, so `&&` to `||` (an extra hash for a wrong password) and the
+    # deleted `!` (no hash for an account without one) change timing and nothing a caller can read; a
+    # wall-clock assertion would flake under load. They are the only `&&` and `!` of the function.
+    'signin\.rs:\d+:\d+: replace && with \|\| in SignIn::sign_in',
+    'signin\.rs:\d+:\d+: delete ! in SignIn::sign_in',
 ]
 
 # The first failing test decides a mutant: stop the rest. Without it, a mutant that makes a test

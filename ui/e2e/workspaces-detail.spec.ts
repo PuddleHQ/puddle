@@ -35,17 +35,24 @@ test.describe("ids and deleted workspaces", () => {
     page,
     context,
     backend,
+    browserName,
   }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // WebKit has no clipboard permissions to grant, so it checks the button and not the clipboard.
+    const clipboard = browserName === "chromium";
+    if (clipboard) {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    }
     await openDetail(page, backend, "web-shop");
     await expect(page.getByText("Workspace id")).toBeVisible();
     await page.getByRole("button", { name: "Copy workspace id" }).click();
     await expect(
       page.getByRole("button", { name: "Copy workspace id" }),
     ).toHaveText("Copied");
-    await expect
-      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-      .toBe("web-shop");
+    if (clipboard) {
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe("web-shop");
+    }
   });
   test("Activity names a deleted workspace by its kept name or id, then (deleted)", async ({
     page,

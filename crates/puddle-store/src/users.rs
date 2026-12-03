@@ -74,9 +74,9 @@ impl UserName {
     /// Checks `text`.
     ///
     /// # Errors
-    /// [`crate::StoreError::UserName`] saying what is wrong.
+    /// [`crate::StoreError::NameRefused`] saying what is wrong.
     pub fn new(text: &str) -> Result<Self, crate::StoreError> {
-        let refuse = |why: &str| Err(crate::StoreError::UserName(why.to_owned()));
+        let refuse = |why: &str| Err(crate::StoreError::NameRefused(why.to_owned()));
         let chars = text.chars().count();
         if chars == 0 {
             return refuse("a user name can't be empty");

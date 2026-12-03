@@ -714,12 +714,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload (servers before [{before}], after [{after}]): the runtime keeps a session's setsid children, so the editor server and the terminal outlive the connection, as with Remote-SSH on any Linux host"
         );
-        let kept: Vec<&str> = before
+        let kept_one = before
             .split(',')
-            .filter(|p| !p.is_empty() && after.split(',').any(|a| a == *p))
-            .collect();
+            .any(|p| !p.is_empty() && after.split(',').any(|a| a == p));
         assert!(
-            !kept.is_empty(),
+            kept_one,
             "the reload started a new server instead of reusing the running one (servers before [{before}], after [{after}])"
         );
     }

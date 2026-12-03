@@ -825,13 +825,17 @@ async fn refused_udp_is_audited_with_its_own_reason_and_never_pending() {
         records.iter().any(|r| r["host"] == "192.0.2.77"),
         "the marker is stored: {records:?}"
     );
-    for (host, port) in [("192.0.2.9", 9999), ("2001:db8::9", 443)] {
+    // The report carries no protocol, so the address family picks the reason.
+    for (host, port, reason) in [
+        ("192.0.2.9", 9999, "udp_unsupported"),
+        ("2001:db8::9", 443, "ipv6_unsupported"),
+    ] {
         let record = records
             .iter()
             .find(|r| r["host"] == host && r["port"] == port)
             .unwrap_or_else(|| panic!("{host}:{port}: {records:?}"));
         assert_eq!(record["decision"], "blocked", "{record}");
-        assert_eq!(record["reason"], "udp_unsupported", "{record}");
+        assert_eq!(record["reason"], reason, "{record}");
         assert!(
             record["pending_id"].is_null() && record["rule_id"].is_null(),
             "{record}"

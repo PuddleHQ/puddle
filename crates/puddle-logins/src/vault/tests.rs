@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use puddle_secrets::MemoryStore;
 
+use std::path::Path;
+
 use super::*;
+use crate::marker::Marker;
 use crate::profile::{CLAUDE, GITHUB};
 
 fn workspace(name: &str) -> WorkspaceId {
@@ -50,17 +53,17 @@ fn each_workspace_profile_and_role_has_an_entry_of_its_own() {
 
 #[test]
 fn entry_names_fit_the_store_for_the_longest_workspace_name() {
-    let long = "a".repeat(63);
+    let long = "a".repeat(WorkspaceId::MAX_LEN);
     for profile in crate::profile::builtin() {
         for role in profile.roles() {
-            let id = slot_id(&long, profile.id, role).unwrap();
+            let id = slot_id(&workspace(&long), profile.id, role).unwrap();
             assert!(id.as_str().len() <= 64, "{id}");
             assert!(id.as_str().starts_with("login-"));
         }
     }
     assert_ne!(
-        slot_id("alpha", "github", Role::Access),
-        slot_id("alphb", "github", Role::Access)
+        slot_id(&WorkspaceId::new("alpha").unwrap(), "github", Role::Access),
+        slot_id(&WorkspaceId::new("alphb").unwrap(), "github", Role::Access)
     );
 }
 
@@ -68,7 +71,7 @@ fn entry_names_fit_the_store_for_the_longest_workspace_name() {
 fn an_unavailable_store_is_an_error_and_a_damaged_entry_is_another() {
     let store = Arc::new(MemoryStore::new());
     let v = vault(&store, "alpha");
-    let id = slot_id("alpha", "github", Role::Access).unwrap();
+    let id = slot_id(&WorkspaceId::new("alpha").unwrap(), "github", Role::Access).unwrap();
     store.set(&id, &Secret::new("not json".into())).unwrap();
     assert_eq!(
         v.read(&GITHUB, Role::Access).err(),
@@ -124,4 +127,27 @@ fn every_entry_a_workspace_writes_is_named_as_its_saved_login_and_no_other_works
         let id = StoredId::new(other).unwrap();
         assert!(!is_saved_login_of(&id, &workspace("alpha")), "{other}");
     }
+}
+
+#[test]
+fn entry_names_follow_the_workspace_id_and_not_a_display_name() {
+    // The type takes an id only, so a display name cannot be passed; two workspaces with the
+    // same id are the same workspace whatever they are called, and another id is another one.
+    let renamed = workspace("alpha");
+    let same_id = workspace("alpha");
+    let other = workspace("alphb");
+    let slot = |ws: &WorkspaceId| slot_id(ws, "github", Role::Access).unwrap();
+    assert_eq!(slot(&renamed), slot(&same_id));
+    assert_ne!(slot(&renamed), slot(&other));
+    assert!(is_saved_login_of(&slot(&renamed), &same_id));
+    assert!(!is_saved_login_of(&slot(&renamed), &other));
+    let dir = Path::new("kept");
+    assert_eq!(
+        Marker::for_workspace(dir, &renamed).path(),
+        Marker::for_workspace(dir, &same_id).path()
+    );
+    assert_ne!(
+        Marker::for_workspace(dir, &renamed).path(),
+        Marker::for_workspace(dir, &other).path()
+    );
 }

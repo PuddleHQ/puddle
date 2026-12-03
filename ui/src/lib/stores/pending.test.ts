@@ -94,6 +94,13 @@ describe("refresh", () => {
     expect(counts).toEqual([2]);
   });
 
+  it("keeps the number of requests allowed today that the service reports", async () => {
+    const { inbox, store } = setup();
+    inbox.allowedToday = 4;
+    await store.refresh();
+    expect(store.allowedToday).toBe(4);
+  });
+
   it("names the workspaces whose list is full, from the limit the service reports", async () => {
     const { inbox, store } = setup();
     inbox.openLimit = 2;

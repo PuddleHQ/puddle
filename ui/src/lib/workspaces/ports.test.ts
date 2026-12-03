@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { port } from "#lib/testing/fake-environment.ts";
 import {
   asPortForwardFailed,
+  asPortPinsUnreadable,
   forwardText,
   hasForward,
   isPortsEvent,
@@ -43,6 +44,7 @@ describe("events", () => {
     for (const type of [
       "workspace_ports_changed",
       "workspace_port_forward_failed",
+      "workspace_port_pins_unreadable",
     ]) {
       expect(isPortsEvent({ type, workspace: "web" }, "web")).toBe(true);
       expect(isPortsEvent({ type, workspace: "docs" }, "web")).toBe(false);
@@ -66,5 +68,18 @@ describe("events", () => {
     expect(asPortForwardFailed({ ...event, workspace: 1 })).toBeNull();
     expect(asPortForwardFailed({ ...event, type: "x" })).toBeNull();
     expect(asPortForwardFailed(null)).toBeNull();
+  });
+
+  it("reads an unreadable-pins event only when every field is there", () => {
+    const event = {
+      type: "workspace_port_pins_unreadable",
+      workspace: "web",
+      reason: "the database is locked",
+    };
+    expect(asPortPinsUnreadable(event)).toEqual(event);
+    expect(asPortPinsUnreadable({ ...event, reason: 1 })).toBeNull();
+    expect(asPortPinsUnreadable({ ...event, workspace: 1 })).toBeNull();
+    expect(asPortPinsUnreadable({ ...event, type: "x" })).toBeNull();
+    expect(asPortPinsUnreadable(null)).toBeNull();
   });
 });

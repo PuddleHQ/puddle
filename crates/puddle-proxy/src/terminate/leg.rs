@@ -23,8 +23,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch as signal};
 use tokio::task::JoinHandle;
 
+use super::context::Context;
 use super::guest::{ALPN_HTTP11, Proto};
-use super::session::Context;
 use crate::proxy::Refusal;
 use crate::upstream::connect_out;
 
@@ -74,9 +74,28 @@ pub(crate) struct H1Conn {
     /// Fires when the network changes and the route no longer has the hop this connection was
     /// made over; `None` without an upstream configured.
     pub(crate) watch: Option<RouteWatch>,
+    /// Closes the connection when `watch` fires; see [`Self::close_with_route`].
+    route_guard: Option<JoinHandle<()>>,
 }
 
 impl H1Conn {
+    /// Sets the route watch and ends the connection with the route it was made over, as a spliced
+    /// tunnel ends: the driver is aborted, so a request in flight fails at once instead of being
+    /// answered from the old route, and the socket closes.
+    pub(crate) fn close_with_route(&mut self, watch: Option<RouteWatch>) {
+        if let Some(mut route_watch) = watch.clone() {
+            let driver = self.driver.abort_handle();
+            self.route_guard = Some(tokio::spawn(async move {
+                route_watch.changed().await;
+                tracing::info!(
+                    "upstream HTTP/1.1 connection cut: the route it was made over is gone"
+                );
+                driver.abort();
+            }));
+        }
+        self.watch = watch;
+    }
+
     /// Whether a network change happened since the connection was made: it is not reused then,
     /// so the next request takes the new route.
     pub(crate) fn route_moved(&self) -> bool {
@@ -87,6 +106,9 @@ impl H1Conn {
 impl Drop for H1Conn {
     fn drop(&mut self) {
         self.driver.abort();
+        if let Some(guard) = self.route_guard.take() {
+            guard.abort();
+        }
     }
 }
 
@@ -384,14 +406,13 @@ pub(crate) async fn connect_noting(cx: &Context, alpn: &[&[u8]]) -> Result<Made,
     let (tls, wants_client_certificate) = tls;
     let proto = Proto::from_alpn(tls.get_ref().1.alpn_protocol());
     let io = TokioIo::new(tls);
-    let setup_failed =
-        |err: hyper::Error| ConnectError::from(setup_refusal(&name, &super::session::short(&err)));
+    let setup_failed = |err: hyper::Error| ConnectError::from(setup_refusal(&name, &short(&err)));
     let conn = match proto {
         Proto::H1 => {
             let mut conn = h1(io, &cx.proxy.upstream_ended)
                 .await
                 .map_err(setup_failed)?;
-            conn.watch = watch;
+            conn.close_with_route(watch);
             Connected::H1(conn)
         }
         Proto::H2 => {
@@ -467,6 +488,7 @@ where
         driver,
         slot: None,
         watch: None,
+        route_guard: None,
     })
 }
 
@@ -619,3 +641,10 @@ pub(crate) fn upstream_tls_refusal(name: &str, err: &TlsConnectError) -> Refusal
 
 #[cfg(test)]
 mod tests;
+
+/// The message of a hyper error, from its source when it has one.
+pub(crate) fn short(err: &hyper::Error) -> String {
+    use std::error::Error as _;
+    err.source()
+        .map_or_else(|| err.to_string(), ToString::to_string)
+}

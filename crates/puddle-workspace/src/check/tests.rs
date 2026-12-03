@@ -145,6 +145,8 @@ fn the_summary_lists_what_would_be_lost() {
     ] {
         assert!(text.contains(want), "{want:?} missing from\n{text}");
     }
+    // Only the list that was cut says how many more there were.
+    assert_eq!(text.matches("more").count(), 1, "{text}");
     let c = dirty.confirm();
     assert_eq!(c.workspace().as_str(), "acme");
 }

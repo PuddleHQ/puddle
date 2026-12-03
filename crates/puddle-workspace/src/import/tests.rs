@@ -122,7 +122,20 @@ fn ssh_remotes_of_known_hosts_get_their_https_form_and_credentials_go() {
             "git@ssh.dev.azure.com:v2/org/repo",
             "Azure DevOps SSH address",
         ),
+        (
+            "git@ssh.dev.azure.com:v3//proj/repo",
+            "Azure DevOps SSH address",
+        ),
+        (
+            "git@ssh.dev.azure.com:v3/org//repo",
+            "Azure DevOps SSH address",
+        ),
+        (
+            "git@ssh.dev.azure.com:v3/org/proj/",
+            "Azure DevOps SSH address",
+        ),
         ("/home/u/other/api", "not an HTTPS or SSH address"),
+        ("../repo:x/api", "not an HTTPS or SSH address"),
         ("C:\\repos\\api", "not an HTTPS or SSH address"),
         ("http://example.org/api.git", "not an HTTPS or SSH address"),
         ("https://github.com/a b", "spaces or control characters"),
@@ -265,6 +278,17 @@ fn a_config_that_is_too_large_or_not_a_file_gives_no_origin() {
         "#".repeat(usize::try_from(MAX_CONFIG_BYTES).unwrap())
     );
     std::fs::write(git.join("config"), big).unwrap();
+    assert!(
+        read_config(&git.join("config"))
+            .unwrap_err()
+            .to_string()
+            .contains("too large")
+    );
+    // One mebibyte exactly is read whole; one byte more is too large.
+    assert_eq!(MAX_CONFIG_BYTES, 1_048_576);
+    std::fs::write(git.join("config"), "#".repeat(1_048_576)).unwrap();
+    assert_eq!(read_config(&git.join("config")).unwrap().len(), 1_048_576);
+    std::fs::write(git.join("config"), "#".repeat(1_048_577)).unwrap();
     assert!(
         read_config(&git.join("config"))
             .unwrap_err()

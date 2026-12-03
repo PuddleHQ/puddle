@@ -27,3 +27,4 @@ puddle-services shards=8  # 1087 mutants (1323 listed, Fakes and test support ex
 puddle-host src/audit_commands.rs  # file by file: one file sweep is 4 mutants but ~15 min baseline build+test under load; 2287 mutants in 73 files in all
 puddle-api shards=12  # 1748 mutants: about 145 per shard, as puddle-proxy's shards (one whole-crate job would pass the workflow's time limit)
 puddle-boot  # whole-crate sweep 225 mutants (Linux, 2 jobs: about 20 min)
+puddle-workspace  # whole-crate sweep 390 mutants (Linux, 2 jobs: about 55 min under load)

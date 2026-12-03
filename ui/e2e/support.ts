@@ -329,7 +329,9 @@ export async function wraps(page: Page, within = "body"): Promise<string[]> {
           );
       }
     }
-    const single = "button,[role=button],.btn,th,nav a,[role=columnheader]";
+    // A column header, as `base.css` keeps it on one line; a row header holds a label and its hint.
+    const single =
+      "button,[role=button],.btn,thead th,th[scope=col],nav a,[role=columnheader]";
     for (const el of scope.querySelectorAll(single)) {
       if (!visible(el)) continue;
       // Only the label's own text counts: an icon sits at its own height, and screen-reader-only

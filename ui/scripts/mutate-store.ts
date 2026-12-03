@@ -156,7 +156,10 @@ const vitest = (tests: string[], timeoutMs: number) =>
     timeoutMs,
   );
 
-export async function run(argv: string[]): Promise<number> {
+export async function run(
+  argv: string[],
+  runTests: typeof vitest = vitest,
+): Promise<number> {
   let timeoutMs = 20_000;
   let count = false;
   const sources: string[] = [];
@@ -185,7 +188,7 @@ export async function run(argv: string[]): Promise<number> {
       );
       continue;
     }
-    const report = await mutateStore(source, tests, timeoutMs, vitest);
+    const report = await mutateStore(source, tests, timeoutMs, runTests);
     console.log(
       `${source}: ${report.total} mutants, ${report.survivors.length} survived`,
     );

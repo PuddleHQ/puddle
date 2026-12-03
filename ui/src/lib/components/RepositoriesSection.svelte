@@ -245,7 +245,9 @@
               <span class="meta">{branchLabel(checkout)}</span>
               {#if checkout.dirty}<span class="meta warn">changes</span>{/if}
               {#if checkout.remote_url}
-                <span class="meta mono">{checkout.remote_url}</span>
+                <span class="meta mono url" title={checkout.remote_url}>
+                  {checkout.remote_url}
+                </span>
               {/if}
             {:else}
               <span class="meta">{unreadableLabel(checkout)}</span>
@@ -253,7 +255,8 @@
             {#if entry}
               {#if remoteDiffers(checkout)}
                 <span class="meta">
-                  The list says <span class="mono">{entry.url}</span>
+                  The list says
+                  <span class="mono url" title={entry.url}>{entry.url}</span>
                 </span>
               {/if}
               {@render identityLine(entry)}
@@ -282,7 +285,7 @@
           <div class="what">
             <b class="mono">{entry.directory}</b>
             <span class="meta warn">Not on the disk</span>
-            <span class="meta mono">{entry.url}</span>
+            <span class="meta mono url" title={entry.url}>{entry.url}</span>
             {@render identityLine(entry)}
           </div>
           <div class="acts">
@@ -317,7 +320,7 @@
           <div class="what">
             <b class="mono">{entry.directory}</b>
             <span class="meta">On the list</span>
-            <span class="meta mono">{entry.url}</span>
+            <span class="meta mono url" title={entry.url}>{entry.url}</span>
             {@render identityLine(entry)}
           </div>
           <div class="acts">{@render removeButton(entry)}</div>
@@ -417,7 +420,7 @@
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
     min-width: 0;
-    flex: 1;
+    flex: 1 1 12rem;
     overflow-wrap: anywhere;
   }
   /* The global .meta never wraps; here it holds URLs and a sentence, which must wrap at 390 px. */
@@ -426,6 +429,16 @@
     font-size: var(--text-sm);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* A URL has no break point a reader wants: one too wide for the row is cut with an ellipsis and
+     its full text is the title. */
+  .url {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
   .acts {
     display: flex;

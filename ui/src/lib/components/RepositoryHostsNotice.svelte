@@ -52,14 +52,13 @@
     let live = true;
     pending = true;
     const timer = setTimeout(async () => {
-      let answer: RepositoryHost[] | null | undefined;
       try {
-        answer = await check(asked, workspace);
+        const answer = await check(asked, workspace);
+        if (live) hosts = answer ?? [];
+      } catch {
+        // A failed check keeps the last answer: clearing it would lift a "blocked" box.
       } finally {
-        if (live) {
-          hosts = answer ?? [];
-          pending = false;
-        }
+        if (live) pending = false;
       }
     }, delay);
     return () => {

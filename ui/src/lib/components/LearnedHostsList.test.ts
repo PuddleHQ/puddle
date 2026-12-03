@@ -182,3 +182,52 @@ describe("the hosts a tool refused Puddle's certificate for", () => {
     );
   });
 });
+
+describe("a list left open on a page", () => {
+  const START = Date.parse("2026-01-01T00:00:00Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const hostLeftAlone = (secs: number) =>
+    learned("pinned.example", {
+      passed_through: true,
+      expires_in_secs: secs,
+      first_rejected_at: START,
+      last_rejected_at: START,
+      count: 3,
+    });
+
+  it("counts the time left and the age down", async () => {
+    api.hosts = [hostLeftAlone(7_200)];
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText(/in 2 hours/)).toBeInTheDocument();
+    expect(screen.getByText(/first just now/)).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(screen.getByText(/in 1 hour\b/)).toBeInTheDocument();
+    expect(screen.getByText(/first 1 hour ago/)).toBeInTheDocument();
+  });
+
+  it("reads the list again when the time left of a host runs out", async () => {
+    api.hosts = [hostLeftAlone(60)];
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    const reads = () => api.calls.filter((c) => c.startsWith("GET")).length;
+    expect(reads()).toBe(1);
+    api.hosts = [
+      { ...hostLeftAlone(60), passed_through: false, expires_in_secs: null },
+    ];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads()).toBe(2);
+    expect(screen.getByText("pinned.example").closest("li")).toHaveTextContent(
+      /; decrypted Make permanent here/,
+    );
+  });
+});

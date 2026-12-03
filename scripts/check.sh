@@ -486,6 +486,8 @@ run_gate() {
     test)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
         "$cargo" nextest run --workspace $skip_app --all-features --locked
+        # vendor/tokio-yamux is a `[patch]` path crate, not a workspace member, so `--workspace` skips its tests
+        "$cargo" nextest run -p tokio-yamux --locked
         ;;
     rustdoc)
         # The doc build with every rustdoc warning an error (a public item whose docs link to a private one, a broken intra-doc link). It is

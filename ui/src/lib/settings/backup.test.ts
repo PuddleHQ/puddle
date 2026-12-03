@@ -42,6 +42,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // A blocked download throws before the link is taken out; the next run must not see it.
+  document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

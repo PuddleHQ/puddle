@@ -190,6 +190,11 @@ describe("adding a secret", () => {
     await fireEvent.input(valueBox(), { target: { value: "typed" } });
     await pickSecret();
     expect(valueBox()).toHaveValue("");
+    await fireEvent.input(valueBox(), { target: { value: "hunter2" } });
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /Variable: the workspace sees/ }),
+    );
+    expect(valueBox()).toHaveValue("");
   });
 });
 
@@ -261,5 +266,30 @@ describe("cancelling", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     await rerender({ open: true });
     expect(valueBox()).toHaveValue("");
+  });
+});
+
+describe("a late answer", () => {
+  it("does not close or refuse a dialog that was reopened meanwhile", async () => {
+    let answer: (refusal: string | null) => void = () => {};
+    const onSubmit = vi.fn<Submit>(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const { rerender } = render(EnvironmentDialog, {
+      open: true,
+      editing: null,
+      name: "",
+      where: "web-shop",
+      onSubmit,
+    });
+    await fireEvent.input(nameBox(), { target: { value: "API_URL" } });
+    await submit();
+    await rerender({ open: false });
+    await rerender({ open: true });
+    answer("Too late to matter.");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.queryByText("Too late to matter.")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

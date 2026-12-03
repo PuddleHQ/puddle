@@ -51,9 +51,13 @@
 
   // Start fresh each time the dialog opens, not each time the live row is replaced.
   let wasOpen = false;
+  /** Counts the openings: an answer from an earlier one must not touch the dialog's current one. */
+  let opening = 0;
   $effect(() => {
     if (open && !wasOpen) {
+      opening += 1;
       untrack(() => {
+        busy = false;
         name = editing?.name ?? presetName;
         kind = editing?.kind ?? "plain";
         value = editing?.kind === "plain" ? (editing.value ?? "") : "";
@@ -104,11 +108,14 @@
       };
     }
     busy = true;
+    const mine = opening;
     try {
-      refusal = await onSubmit(editing?.name ?? name.trim(), body);
-      if (refusal === null) open = false;
+      const answer = await onSubmit(editing?.name ?? name.trim(), body);
+      if (mine !== opening) return;
+      refusal = answer;
+      if (answer === null) open = false;
     } finally {
-      busy = false;
+      if (mine === opening) busy = false;
     }
   }
 </script>

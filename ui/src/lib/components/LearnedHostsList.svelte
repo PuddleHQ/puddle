@@ -8,6 +8,7 @@
   // Puddle leaves it alone now, and the buttons that try decrypting it again or make it permanent.
   // The list follows the live stream.
   let { id }: { id: string } = $props();
+  const TICK_MS = 30_000;
 
   const store = new LearnedList();
   const headingId = $props.id();
@@ -15,6 +16,31 @@
   let working = $state(false);
 
   $effect(() => store.start(id));
+
+  // The list is a snapshot: the times on it age with the clock, and a host whose time ran out is
+  // read again instead of staying "left alone" on a page that was left open.
+  let readAt = $state(Date.now());
+  let now = $state(Date.now());
+  $effect(() => {
+    void store.hosts;
+    readAt = now = Date.now();
+  });
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+      const elapsed = Math.floor((now - readAt) / 1000);
+      if (
+        store.hosts.some(
+          (h) => h.expires_in_secs !== null && h.expires_in_secs <= elapsed,
+        )
+      ) {
+        void store.load(id, true);
+      }
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  });
+  const left = (secs: number) =>
+    timeLeft(Math.max(0, secs - Math.floor((now - readAt) / 1000)));
 
   async function run(call: () => Promise<{ ok: boolean; message?: string }>) {
     working = true;
@@ -47,9 +73,10 @@
             <span class="muted">
               {refusals(learned.count)}, first {howLongAgo(
                 learned.first_rejected_at,
-              )}, last {howLongAgo(learned.last_rejected_at)};
+                now,
+              )}, last {howLongAgo(learned.last_rejected_at, now)};
               {#if learned.expires_in_secs !== null}
-                left alone, decrypted again by itself in {timeLeft(
+                left alone, decrypted again by itself in {left(
                   learned.expires_in_secs,
                 )}
               {:else}

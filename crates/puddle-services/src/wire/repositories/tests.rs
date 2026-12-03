@@ -30,11 +30,14 @@ fn an_existing_checkout_refusal_never_echoes_a_credential() {
     };
     let refused = request.into_add(|_| true).unwrap_err();
     let message = refused.message();
-    assert!(!message.contains(&secret), "{message}");
-    assert!(!message.contains("bob"), "{message}");
+    assert!(
+        !message.contains(&secret),
+        "the refusal echoes the credential"
+    );
+    assert!(!message.contains("bob"), "the refusal echoes the user name");
     assert!(
         message.contains("https://***@github.com/acme/api"),
-        "{message}"
+        "the refusal does not quote the masked address"
     );
 }
 

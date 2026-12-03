@@ -168,7 +168,7 @@ fn assert_held(store: &MemoryStore, canaries: &[&String]) {
     for canary in canaries {
         assert!(
             held.iter().any(|value| value.contains(canary.as_str())),
-            "{canary} did not reach the operating system's store"
+            "a canary did not reach the operating system's store"
         );
     }
 }

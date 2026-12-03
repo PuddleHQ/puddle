@@ -237,7 +237,7 @@ impl AccountSecrets {
     ///
     /// # Errors
     /// [`StoreError::SetupDone`] when the owner account is already made,
-    /// [`StoreError::UserName`] when another user has the name, or a database error.
+    /// [`StoreError::NameRefused`] when another user has the name, or a database error.
     pub fn create_owner(
         &self,
         name: &crate::UserName,
@@ -259,7 +259,9 @@ impl AccountSecrets {
             |r| r.get(0),
         )?;
         if taken {
-            return Err(StoreError::UserName("that user name is taken".to_owned()));
+            return Err(StoreError::NameRefused(
+                "that user name is taken".to_owned(),
+            ));
         }
         tx.execute(
             "UPDATE users SET name = ?1 WHERE id = ?2",

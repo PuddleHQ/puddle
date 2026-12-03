@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { mutants, mutateStore, run, runBounded, testsFor } from "./mutate-store.ts";
+import {
+  mutants,
+  mutateStore,
+  run,
+  runBounded,
+  testsFor,
+} from "./mutate-store.ts";
 
 describe("mutants", () => {
   it("flips an operator or a boolean, one mutant per rule per line", () => {
@@ -127,10 +133,10 @@ describe("mutateStore on a signal", () => {
         process.emit("SIGINT");
         return 1;
       });
+      expect(exit).toHaveBeenCalledWith(130);
     } finally {
       exit.mockRestore();
     }
-    expect(exit).toHaveBeenCalledWith(130);
     expect(readFileSync(file, "utf8")).toBe(source);
   });
 });

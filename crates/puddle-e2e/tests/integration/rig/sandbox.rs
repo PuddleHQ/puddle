@@ -277,7 +277,13 @@ pub(crate) async fn status_and_body(
         .map_err(|_| format!("no answer from the proxy at {agent} within {PROXY_ANSWER:?}"))
         .unwrap();
     let mut body = String::new();
-    let _ = reader.read_to_string(&mut body).await;
+    // A proxy that answers and then keeps the connection open must fail the test with a name, not
+    // hang it until the runner kills it.
+    tokio::time::timeout(PROXY_ANSWER, reader.read_to_string(&mut body))
+        .await
+        .map_err(|_| format!("the body from {agent} did not end within {PROXY_ANSWER:?}"))
+        .unwrap()
+        .ok();
     (code, headers, body)
 }
 
@@ -372,6 +378,9 @@ pub(crate) async fn echo_roundtrip(reader: BufReader<TcpStream>) -> (Vec<u8>, Ve
         rd.read_exact(&mut back).await.unwrap();
         back
     };
-    let ((), back) = tokio::join!(upload, download);
+    let ((), back) = tokio::time::timeout(PROXY_ANSWER, async { tokio::join!(upload, download) })
+        .await
+        .map_err(|_| format!("the echo did not come back within {PROXY_ANSWER:?}"))
+        .unwrap();
     (payload, back)
 }

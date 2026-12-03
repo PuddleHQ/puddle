@@ -29,7 +29,7 @@ use puddle_netpolicy::{LocalAccess, NetPolicy, PuddleEndpoints};
 use puddle_ports::{MemoryPins, Ports};
 use puddle_proxy::testing::StaticResolver;
 use puddle_proxy::{Proxy, Route};
-use puddle_store::{Limits, ManualClock, Store};
+use puddle_store::{Actor, Effect, Limits, ManualClock, NewRule, Pattern, Scope, Store};
 use puddle_types::{LocalCategory, NullSink, WorkspaceId};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -212,5 +212,32 @@ async fn a_guest_cannot_dial_a_forward_of_its_own_workspace_even_with_every_loca
         rig.accepted.load(Ordering::SeqCst),
         2,
         "a refused guest connection still reached the guest server through the forward"
+    );
+}
+
+/// Negative control: the same guest and the same toggles dial a port that is not a forward and
+/// get through. Without it the refusals above could be the rig refusing every loopback dial, which
+/// a missing rule would do as well.
+#[tokio::test]
+async fn negative_control_a_guest_dials_its_own_server_when_no_forward_is_in_the_way() {
+    let rig = rig().await;
+    rig.store
+        .as_user(puddle_store::UserId::OWNER)
+        .add_rule(&NewRule {
+            scope: Scope::Workspace(rig.workspace.clone()),
+            pattern: Pattern::parse("127.0.0.1").unwrap(),
+            effect: Effect::Allow,
+            expires_at: None,
+            created_by: Actor::Cli,
+        })
+        .unwrap();
+    let authority = format!("127.0.0.1:{}", rig.guest_port);
+    let (code, headers) = connect_via(rig.agent.local_addr(), &authority)
+        .await
+        .unwrap();
+    assert_eq!(code, 200, "{headers:?}");
+    assert!(
+        !headers.contains(&"x-puddle-blocked: puddle_endpoint".to_owned()),
+        "{headers:?}"
     );
 }

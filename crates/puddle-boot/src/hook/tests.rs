@@ -167,6 +167,14 @@ fn stderr_keeps_its_end() {
     assert!(t.ends_with("the error"));
     assert!(t.len() <= STDERR_LIMIT + 3);
     assert_eq!(tail("short"), "short");
+    // Exactly the limit is kept whole; one byte more is cut.
+    // A cut that lands inside a character moves on to the next boundary.
+    let straddling = format!("a\u{e9}{}", "b".repeat(8191));
+    assert_eq!(tail(&straddling), format!("...{}", "b".repeat(8191)));
+    assert_eq!(STDERR_LIMIT, 8192);
+    let exact = "a".repeat(8192);
+    assert_eq!(tail(&exact), exact);
+    assert_eq!(tail(&format!("b{exact}")), format!("...{exact}"));
 }
 
 #[test]

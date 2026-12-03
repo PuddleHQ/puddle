@@ -223,6 +223,12 @@ fn author_rules_become_include_if_blocks_in_order_each_with_its_own_file() {
         format!("{GENERATED}[user]\n\tname = \"Bob\"\n\temail = \"bob@example.org\"\n")
     );
     assert!(text(&plan, &cy).contains("\"Cy\""));
+    // The name is a hash of the author's text and never changes: a guest that holds a file of
+    // this name keeps meaning the same author.
+    assert_eq!(
+        git_author_name(&author("Bob")),
+        "git-author-8c0e9b6c6bfc0aef.gitconfig"
+    );
     // No rule file without a rule, and still no credential helper anywhere.
     let none = BootPlan::builder(&ImageConfig::default()).build().unwrap();
     assert!(
@@ -329,6 +335,16 @@ fn author_rules_are_checked() {
         builder.build().unwrap_err(),
         PlanError::GitAuthorRule { .. }
     ));
+}
+
+#[test]
+fn a_plan_holds_exactly_the_most_rules_and_keeps_the_most_hook_output() {
+    let mut builder = BootPlan::builder(&ImageConfig::default());
+    for _ in 0..MAX_GIT_AUTHOR_RULES {
+        builder = builder.git_author_rule(rule(&["https://x.example/**"], "Ada"));
+    }
+    assert!(builder.build().is_ok());
+    assert_eq!(BootPlan::HOOK_MAX_OUTPUT, 262_144);
 }
 
 #[test]
@@ -771,4 +787,13 @@ fn an_environment_too_large_for_the_shell_files_is_refused_by_name() {
         matches!(&err, PlanError::ShellEnv { reason } if reason.contains("too large")),
         "{err}"
     );
+}
+
+#[test]
+fn session_user_is_the_one_the_plan_was_given() {
+    let agent = BootPlan::builder(&ImageConfig::default())
+        .session_user(SessionUser::Agent)
+        .build()
+        .unwrap();
+    assert_eq!(agent.session_user(), SessionUser::Agent);
 }

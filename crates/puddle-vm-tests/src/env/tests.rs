@@ -396,8 +396,8 @@ async fn env_opens_a_private_home_without_booting() {
             .join("r7-1-smoke")
             .join("logs")
     );
-    let builder = env.sandbox("smoke", crate::DEBIAN_DEVCONTAINER);
-    assert!(builder.is_ok());
+    // A builder keeps the backend (and so the database) alive: it must be gone before the home is removed.
+    assert!(env.sandbox("smoke", crate::DEBIAN_DEVCONTAINER).is_ok());
     assert!(env.sandbox("Bad_Tag", crate::DEBIAN_DEVCONTAINER).is_err());
     assert_eq!(Box::pin(env.cleanup()).await.unwrap(), Vec::<String>::new());
     std::fs::create_dir_all(settings.kept_logs().join("sb").join("logs")).unwrap();

@@ -215,7 +215,7 @@ async fn vm_capture_reaches_what_a_rule_allows_with_no_proxy_setting_and_refuses
            s=$(now)
            if timeout 10 bash -c 'echo > /dev/tcp/2606:4700:4700::1111/443' 2>/dev/null; then r=connected; else r=failed; fi
            echo "v6 $r ms=$(($(now) - s))"
-           wan=$(ip -4 route show default | awk '{print $5; exit}')
+           wan=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
            ip -6 route add default dev "$wan" 2>&1 || sudo -n ip -6 route add default dev "$wan" 2>&1
            curl --noproxy '*' -sS -k -o /dev/null --connect-timeout 5 --max-time 8 'https://[2606:4700:4700::1111]/' 2>&1
            echo "curl6=$?"

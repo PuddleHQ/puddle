@@ -823,6 +823,58 @@ async fn a_server_that_says_goaway_while_a_stream_is_open_is_replaced_for_the_ne
     assert_eq!(server.accepted.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
+/// The offer to the guest is decided once, from the first upstream connection. After a GOAWAY the
+/// proxy makes a new upstream connection, and it is not asked again whether that one offers
+/// extended `CONNECT`: the guest, which was told yes, gets the server's own refusal (a stream
+/// reset) as a `502`. It never gets a `200`, and the stream does not hang.
+#[tokio::test]
+async fn extended_connect_after_goaway_on_a_replacement_connection_without_it_is_a_bad_gateway() {
+    let pki = Pki::new();
+    let mut server = terminate_support::h2_rig::DrainingServer::start_offering_connect_first(
+        &pki,
+        "bound.test",
+        true,
+    )
+    .await;
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .injector(TestInjector::always())
+        .build();
+    let mut guest = rig.guest();
+    let mut client = guest.h2("bound.test:443", &[b"h2"]).await;
+    let mut sender = client.sender.clone();
+    let request = http::Request::builder()
+        .uri("https://bound.test/watch")
+        .body(full(bytes::Bytes::new()))
+        .unwrap();
+    let watch = sender.send_request(request).await.unwrap();
+    assert_eq!(watch.status(), 200);
+    server.goaway_read.take().unwrap().await.unwrap();
+    let request = http::Request::builder()
+        .method("CONNECT")
+        .uri("https://bound.test/chat")
+        .extension(hyper::ext::Protocol::from_static("websocket"))
+        .body(terminate_support::h2_rig::open_body())
+        .unwrap();
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        client.sender.send_request(request),
+    )
+    .await
+    .expect("the guest gets an answer")
+    .expect("the refusal is an HTTP answer, not a broken connection");
+    let got = terminate_support::h2_rig::collect(response).await;
+    assert_eq!(got.status, 502, "{}", got.text());
+    assert!(
+        got.text()
+            .starts_with("puddle: the request to bound.test failed"),
+        "{}",
+        got.text()
+    );
+    assert_eq!(server.accepted.load(std::sync::atomic::Ordering::SeqCst), 2);
+    drop(watch);
+}
+
 #[tokio::test]
 async fn a_server_that_says_goaway_and_takes_no_new_connection_gives_the_next_stream_a_bad_gateway()
 {

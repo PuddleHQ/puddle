@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { FakeSshAgent, KEY_A } from "#lib/testing/fake-ssh-agent.ts";
 import { WorkspaceSshAgentStore } from "./workspace-ssh-agent.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeSshAgent;
@@ -69,7 +71,7 @@ describe("reading", () => {
     source.emit({ type: "workspace_git_changed", workspace: "docs" });
     source.emit({ type: "something_else", workspace: "web" });
     source.emit(null);
-    await Promise.resolve();
+    await settle();
     expect(store.hosts).toEqual([]);
     source.emit({ type: "workspace_git_changed", workspace: "web" });
     await vi.waitFor(() => expect(store.hosts).toHaveLength(1));
@@ -79,7 +81,7 @@ describe("reading", () => {
     stop();
     api.hosts["web"] = [{ host: "b.example.com", keys: null, changed_at: 1 }];
     source.resync();
-    await Promise.resolve();
+    await settle();
     expect(store.hosts).toHaveLength(0);
   });
 });
@@ -129,5 +131,35 @@ describe("the switch", () => {
       ok: false,
       message: "Puddle refused the host.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: WorkspaceSshAgentStore) =>
+        source.emit({ type: "workspace_git_changed", workspace: "web" }),
+    ],
+    ["a resync", (_store: WorkspaceSshAgentStore) => source.resync()],
+    [
+      "turning a host on",
+      (store: WorkspaceSshAgentStore) => store.turnOn("b.example.com", null),
+    ],
+    [
+      "turning a host off",
+      (store: WorkspaceSshAgentStore) => store.turnOff("b.example.com"),
+    ],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start("web");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.hosts,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

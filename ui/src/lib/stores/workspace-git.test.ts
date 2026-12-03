@@ -8,6 +8,8 @@ import {
 } from "#lib/testing/fake-identities.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { WorkspaceGitStore } from "./workspace-git.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeIdentities;
@@ -141,7 +143,7 @@ describe("reading", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.git["web"]!.push = false;
     source.emit({ type: "workspace_git_changed", workspace: "other" });
-    await Promise.resolve();
+    await settle();
     expect(store.git?.only_push_listed).toBe(true);
     source.emit({ type: "workspace_git_changed", workspace: "web" });
     await vi.waitFor(() => expect(store.git?.only_push_listed).toBe(false));
@@ -154,7 +156,7 @@ describe("reading", () => {
     stop();
     api.git["web"]!.push = true;
     source.emit({ type: "identities_changed" });
-    await Promise.resolve();
+    await settle();
     expect(store.git?.only_push_listed).toBe(false);
   });
 
@@ -296,5 +298,47 @@ describe("switches and the table", () => {
       ok: false,
       message: "Puddle couldn't remove the repository.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: WorkspaceGitStore) =>
+        source.emit({ type: "workspace_git_changed", workspace: "web" }),
+    ],
+    ["a resync", (_store: WorkspaceGitStore) => source.resync()],
+    [
+      "listing a repository",
+      (store: WorkspaceGitStore) =>
+        store.addRepo({
+          host: "github.com",
+          owner: "acme",
+          repo: "billing",
+          pull: true,
+          push: false,
+        }),
+    ],
+    [
+      "a clone",
+      (store: WorkspaceGitStore) =>
+        store.cloneRepo({
+          url: "https://github.com/acme/web",
+          pull: true,
+          push: true,
+        }),
+    ],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start("web");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.git,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvApi } from "#lib/testing/fake-environment.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { ShellInitStore } from "./workspace-shell-init.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
+import { expectQuietReload } from "#lib/testing/quiet-reload.ts";
 import { stubApi } from "#lib/testing/stub-api.ts";
 
 let api: FakeEnvApi;
@@ -71,7 +73,7 @@ describe("reading", () => {
     await vi.waitFor(() => expect(store.status).toBe("ready"));
     api.shell["web"] = { content: "x", changed_at: 3 };
     source.emit({ type: "workspace_shell_init_changed", workspace: "docs" });
-    await Promise.resolve();
+    await settle();
     expect(store.view?.saved).toBe(false);
     source.emit({ type: "workspace_shell_init_changed", workspace: "web" });
     await vi.waitFor(() => expect(store.view?.saved).toBe(true));
@@ -83,7 +85,7 @@ describe("reading", () => {
     stop();
     api.shell["web"] = { content: "z", changed_at: 5 };
     source.resync();
-    await Promise.resolve();
+    await settle();
     expect(store.view?.content).toBe("y");
   });
 
@@ -148,5 +150,28 @@ describe("changing", () => {
       ok: false,
       message: "Puddle's service isn't answering.",
     });
+  });
+});
+
+describe("a live update or a save", () => {
+  it.each([
+    [
+      "an event",
+      (_store: ShellInitStore) =>
+        source.emit({ type: "workspace_shell_init_changed", workspace: "web" }),
+    ],
+    ["a resync", (_store: ShellInitStore) => source.resync()],
+    ["a removal", (store: ShellInitStore) => store.remove()],
+  ])("reads again without flashing the page on %s", async (_name, trigger) => {
+    const store = make();
+    const stop = store.start("web");
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    await expectQuietReload({
+      api,
+      status: () => store.status,
+      shown: () => store.view,
+      trigger: () => trigger(store),
+    });
+    stop();
   });
 });

@@ -7,7 +7,7 @@
 //
 //   node scripts/mutate-store.ts src/lib/stores/rules.svelte.ts
 //
-// The first version (the T-2791 review) ran 38 stores in 55 minutes: three stores have a poll, a
+// The first version ran 38 stores in 55 minutes: three stores have a poll, a
 // mutant of its guard loops, and the 120 s timeout killed vitest but not the node worker under it,
 // which stayed behind. Here every vitest run starts its own process group, the whole group is
 // killed at the timeout (default 20 s), and a timeout counts as a killed mutant (the tests did

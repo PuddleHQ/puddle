@@ -4,6 +4,7 @@ import { NO_FILTER, type Filter } from "#lib/audit/filter.ts";
 import { FakeAudit, connection } from "#lib/testing/fake-audit.ts";
 import { FakeSource } from "#lib/testing/fake-inbox.ts";
 import { AuditStore } from "./audit.svelte.ts";
+import { settle } from "#lib/testing/settle.ts";
 import { stubApi } from "#lib/testing/stub-api.ts";
 
 const ALL: Filter = { ...NO_FILTER, range: "all" };
@@ -23,10 +24,6 @@ function fill(count: number, first = 1) {
 }
 
 const ids = (store: AuditStore) => store.entries.map((e) => e.id);
-
-async function settle() {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
-}
 
 beforeEach(() => {
   api = new FakeAudit();

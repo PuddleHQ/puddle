@@ -11,9 +11,7 @@ import type { ApiClient } from "#lib/api/client.ts";
 
 type Verb = "GET" | "PUT" | "POST" | "DELETE" | "PATCH";
 
-// `any` for the arguments: a stub is called with whatever path and init its store builds, and
-// each test narrows them itself.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stub is called with whatever path and init its store builds, and each test narrows them itself
 type Handler = (...args: any[]) => unknown;
 
 export function stubApi<K extends Verb>(

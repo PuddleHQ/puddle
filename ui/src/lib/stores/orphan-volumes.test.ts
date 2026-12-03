@@ -139,4 +139,46 @@ describe("orphan volumes", () => {
     stop();
     expect(unsubscribe).toHaveBeenCalled();
   });
+
+  it("ignores an older read that answers after a newer one", async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    const api = {
+      GET: vi.fn(() => new Promise((resolve) => answers.push(resolve))),
+      POST: vi.fn(),
+    };
+    const store = new OrphanVolumes(api as never, undefined);
+    const older = store.load();
+    const newer = store.load();
+    answers[1]?.({ data: { volumes: [other] }, response: { status: 200 } });
+    await newer;
+    answers[0]?.({ data: { volumes: [lost] }, response: { status: 200 } });
+    await older;
+    expect(store.volumes).toEqual([other]);
+  });
+
+  it("keeps a restored disk off the list when a read begun before the restore answers after it", async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    const api = {
+      GET: vi.fn(() => new Promise((resolve) => answers.push(resolve))),
+      POST: vi.fn(async () => ({
+        data: { name: "lost" },
+        response: { status: 201 },
+      })),
+    };
+    const store = new OrphanVolumes(api as never, undefined);
+    const first = store.load();
+    answers[0]?.({
+      data: { volumes: [lost, other] },
+      response: { status: 200 },
+    });
+    await first;
+    const stale = store.load();
+    expect(await store.restore("lost")).toEqual({ ok: true, name: "lost" });
+    answers[1]?.({
+      data: { volumes: [lost, other] },
+      response: { status: 200 },
+    });
+    await stale;
+    expect(store.volumes).toEqual([other]);
+  });
 });

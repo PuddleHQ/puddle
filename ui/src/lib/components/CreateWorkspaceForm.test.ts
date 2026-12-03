@@ -864,6 +864,22 @@ describe("CreateWorkspaceForm", () => {
       ),
     );
   });
+  it("says so when a repository handed in while it is open replaces what was typed", async () => {
+    const view = render(CreateWorkspaceForm, {
+      props: {
+        store: { create: vi.fn() },
+        settings: settings(),
+        prefill: { url: "https://github.com/acme/api.git", identity: null },
+      },
+    } as never);
+    await screen.findByRole("region");
+    expect(screen.queryByText(/replaced the draft/)).toBeNull();
+    await type("Name", "mine");
+    await view.rerender({
+      prefill: { url: "https://github.com/acme/web.git", identity: null },
+    } as never);
+    expect(await screen.findByText(/replaced the draft/)).toBeInTheDocument();
+  });
   it("warns with the identity it got when none covers the repository, and offers the Git tab", async () => {
     const { goto } = await import("$app/navigation");
     const warning =

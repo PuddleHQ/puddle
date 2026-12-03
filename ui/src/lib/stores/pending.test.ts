@@ -203,6 +203,25 @@ describe("refresh", () => {
   });
 });
 
+describe("the first-list performance mark", () => {
+  const mark = () => performance.getEntriesByName("puddle:inbox-data");
+  beforeEach(() => performance.clearMarks("puddle:inbox-data"));
+  afterEach(() => performance.clearMarks("puddle:inbox-data"));
+
+  it("is set when the first list arrives, once however many stores or reads follow", async () => {
+    const a = setup();
+    a.inbox.down = true;
+    await a.store.refresh();
+    expect(mark()).toHaveLength(0);
+    a.inbox.down = false;
+    await a.store.refresh();
+    expect(mark()).toHaveLength(1);
+    await a.store.refresh();
+    await setup().store.refresh();
+    expect(mark()).toHaveLength(1);
+  });
+});
+
 describe("events", () => {
   it("opens, updates and closes rows in place without a refetch", async () => {
     const { inbox, source, store, counts } = setup();
@@ -484,6 +503,21 @@ describe("decide", () => {
     release();
     await reading;
     expect(again.rows.map((r) => r.request.id)).toEqual([2, 3]);
+  });
+
+  it("shows a request again when it reopens after the read that raced its decision", async () => {
+    const { store, inbox } = await loaded();
+    const decided = await store.decide(
+      rowOf(store, 1),
+      narrowest("allow"),
+      false,
+    );
+    expect(decided.ok).toBe(true);
+    await store.refresh();
+    expect(store.rows.map((r) => r.request.id)).toEqual([2, 3]);
+    inbox.add(request(1, { host: "a.example.com" }), "example.com");
+    await store.refresh();
+    expect(store.rows.map((r) => r.request.id).sort()).toEqual([1, 2, 3]);
   });
 
   it("closes the other rows the new rule decides (also_closed), for a suffix and a global rule", async () => {

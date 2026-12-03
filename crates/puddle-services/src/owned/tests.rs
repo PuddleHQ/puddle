@@ -72,3 +72,21 @@ fn owners_read_once_for_a_list_make_the_same_handles() {
         assert!(OwnedWorkspace::resolve(&owners, user, &ws(workspace)).is_err());
     }
 }
+
+#[test]
+fn a_listed_record_gives_a_handle_only_to_its_own_owner() {
+    use crate::workspaces::{DisplayName, WorkspaceRecord};
+    let store = store();
+    let ann = store.add_user(&UserName::new("ann").unwrap()).unwrap().id;
+    let record = WorkspaceRecord::new(
+        ws("anns"),
+        ann,
+        DisplayName::parse("Ann's").unwrap(),
+        Vec::new(),
+    );
+
+    let mine = OwnedWorkspace::of_record(ann, &record).unwrap();
+    assert_eq!(mine.id(), &ws("anns"));
+    assert_eq!(mine.user(), ann);
+    assert!(OwnedWorkspace::of_record(UserId::OWNER, &record).is_none());
+}

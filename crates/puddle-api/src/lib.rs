@@ -53,6 +53,8 @@ mod authz;
 mod events;
 mod extract;
 mod front;
+#[cfg(test)]
+mod log_capture;
 mod openapi;
 mod presence;
 mod remote;

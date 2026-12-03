@@ -50,7 +50,7 @@ use puddle_settings as settings;
 use puddle_store as store;
 
 use super::rules::normalise_pattern;
-use super::settings_view::colour_text;
+use super::settings_view::{WorkspacePortSwitches, colour_text};
 use super::*;
 use serde_json::Value;
 
@@ -1230,4 +1230,66 @@ fn an_invite_never_prints_its_secret() {
     let shown = format!("{invite:?}");
     assert!(!shown.contains("s3cret-invite-value"), "{shown}");
     assert!(shown.contains("Ann"), "{shown}");
+}
+
+fn loaded_workspace(doc: Value) -> settings::Loaded<settings::WorkspaceSettings> {
+    settings::WorkspaceSettings::from_document(doc).unwrap()
+}
+
+fn view_of(loaded: &settings::Loaded<settings::WorkspaceSettings>) -> WorkspaceSettingsView {
+    WorkspaceSettingsView::new(
+        WorkspaceId::new("box").unwrap(),
+        &settings::GlobalSettings::default(),
+        loaded,
+    )
+}
+
+#[test]
+fn the_port_switches_carry_the_stored_choice_to_the_wire() {
+    for stored in [None, Some(true), Some(false)] {
+        let mut ports = settings::WorkspacePorts::default();
+        ports.auto_forward = stored;
+        assert_eq!(
+            WorkspacePortSwitches::from(&ports).auto_forward,
+            stored,
+            "{stored:?}"
+        );
+    }
+}
+
+#[test]
+fn a_revision_names_the_covered_settings_and_a_save_matches_only_the_revision_it_read() {
+    let off = loaded_workspace(json!({"ports": {"auto_forward": false}}));
+    let on = loaded_workspace(json!({"ports": {"auto_forward": true}}));
+    let off_revision = view_of(&off).revision;
+    let on_revision = view_of(&on).revision;
+
+    // 43 characters of URL-safe base64: an unpadded SHA-256.
+    for revision in [&off_revision, &on_revision] {
+        assert_eq!(revision.len(), 43, "{revision}");
+        assert!(
+            revision
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
+            "{revision}"
+        );
+    }
+    assert_ne!(off_revision, on_revision, "a changed value, a new revision");
+    assert_eq!(
+        off_revision,
+        view_of(&off).revision,
+        "the same values, the same one"
+    );
+
+    let save = |revision: Option<&str>| WorkspaceSettingsRequest {
+        revision: revision.map(str::to_owned),
+        ..WorkspaceSettingsRequest::default()
+    };
+    assert!(
+        save(None).matches(&off.settings),
+        "no revision replaces whatever is stored"
+    );
+    assert!(save(Some(&off_revision)).matches(&off.settings));
+    assert!(!save(Some(&on_revision)).matches(&off.settings));
+    assert!(!save(Some("stale")).matches(&off.settings));
 }

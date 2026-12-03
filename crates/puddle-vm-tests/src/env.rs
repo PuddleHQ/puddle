@@ -381,7 +381,8 @@ impl VmEnv {
     ///
     /// Takes the environment by value: the context's database must be closed first, because
     /// Windows refuses to delete an open file ("being used by another process"). Files
-    /// msb or SQLite release a moment later are retried for up to 5 s.
+    /// msb or SQLite release a moment later are retried for up to 5 s. A [`SandboxBuilder`] from
+    /// [`VmEnv::sandbox`] holds the backend too: drop it first.
     ///
     /// # Errors
     ///

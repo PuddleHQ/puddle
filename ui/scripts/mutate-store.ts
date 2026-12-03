@@ -42,7 +42,7 @@ const DELETABLE =
   /^(this\.[#\w.[\]]+ = [^;{]+;|this\.[#\w]+\+\+;|\+\+this\.[#\w]+;|this\.#\w+\(.*\);|await this\.[#\w.]+\(.*\);)$/;
 
 // A line that starts with `| ` is a member of a type union: types are erased, so flipping a `true`
-// or `false` in it can never change a test result (T-3042: pending 34-35, audit 41-43).
+// or `false` in it can never change a test result.
 const SKIPPED = /^(\/\/|\*|\/\*|import |export type |type |\| )/;
 
 export function mutants(source: string): Mutant[] {

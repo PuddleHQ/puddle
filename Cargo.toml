@@ -336,3 +336,12 @@ opt-level = 3
 
 [profile.dev.package.subtle]
 opt-level = 3
+
+# The answer scrubber searches every decoded byte of an answer for the real values' forms. Unoptimised,
+# that search costs about 0.12 s per MiB, and the stand-in's 32 MiB inflate test (three codings) took
+# 15 s of CPU, over the 120 s stress timeout on one CPU shared with six busy loops.
+[profile.dev.package.aho-corasick]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3

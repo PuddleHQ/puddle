@@ -49,7 +49,11 @@ where
     };
     let mut pump_fut = pin!(pump_fut);
     let mut pumped: Option<io::Result<()>> = None;
-    // The upstream's clock for the response head starts once the whole request is sent.
+    // The upstream's clock for the response head starts once the pump has handed over the whole
+    // body. Bytes the kernel still buffers (a few MiB) have not reached the upstream yet, so on a
+    // very thin link the clock runs before the upload ends (see `upstream_head_timeout`); no
+    // portable signal says when the last byte left, and the default (300 s) leaves room above
+    // about 110 kbit/s.
     let mut deadline =
         (!has_body).then(|| Box::pin(tokio::time::sleep(config.upstream_head_timeout)));
     let sent = loop {

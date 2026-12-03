@@ -36,6 +36,13 @@ pub struct ProxyConfig {
     /// between two requests before it is closed.
     pub keepalive_timeout: Duration,
     /// How long a bound host may take to answer once the whole request is sent. Over it: `504`.
+    ///
+    /// "Sent" is when the last body piece is handed to the upstream socket, not when the bytes
+    /// have left the machine: on an HTTP/1.1 route up to a few MiB (the kernel's send buffer,
+    /// about 2.6 MiB measured with a slow reader) are still on their way when the clock starts.
+    /// At the default this only matters on a link under about 110 kbit/s carrying a push of
+    /// several MiB; there the answer limit can run out before the upload ends. HTTP/2 routes
+    /// are tighter, because the stream's flow-control window bounds what is in flight.
     pub upstream_head_timeout: Duration,
     /// How long either side of a terminated HTTP/1.1 request may stall in the middle of a body
     /// before the connection is dropped. HTTP/2 streams are kept alive by pings instead.

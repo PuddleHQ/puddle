@@ -50,6 +50,7 @@ mod logs;
 mod meta;
 mod network_health;
 mod orphan_volumes;
+pub(crate) use orphan_volumes::RestoresInFlight;
 mod pending;
 mod ports;
 mod presence;
@@ -126,6 +127,8 @@ pub(crate) struct AppState {
     pub(crate) ui_errors: Arc<crate::ui_errors::UiErrors>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) workspaces: Arc<dyn WorkspaceService>,
+    /// The restores of unclaimed disks running now.
+    pub(crate) restores: RestoresInFlight,
     /// The install's reach across every user, for the jobs that list every user's workspaces.
     pub(crate) all_users: Option<Arc<puddle_store::AllUsers>>,
     pub(crate) network_health: Arc<dyn NetworkHealthService>,

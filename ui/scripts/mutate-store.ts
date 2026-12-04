@@ -77,6 +77,31 @@ export function testsFor(source: string, siblings: string[]): string[] {
     .map((f) => join(dirname(source), f));
 }
 
+type Kill = (pid: number, signal: NodeJS.Signals) => unknown;
+type Run = (
+  command: string,
+  args: string[],
+  options: { stdio: "ignore" },
+) => unknown;
+
+/**
+ * Kills a process and everything under it. Off Windows the process leads its own group (spawned
+ * detached), so the group gets SIGKILL; Windows has no process groups, so taskkill walks the tree.
+ * The platform and both effects are parameters so one test run covers both ways on any system.
+ */
+export function killTree(
+  pid: number,
+  platform: NodeJS.Platform = process.platform,
+  kill: Kill = process.kill.bind(process),
+  run: Run = spawnSync,
+): void {
+  if (platform === "win32") {
+    run("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+  } else {
+    kill(-pid, "SIGKILL");
+  }
+}
+
 /** Runs a command in its own process group; at the timeout the whole group is killed. Resolves with the exit code, or "timeout". */
 export function runBounded(
   command: string,
@@ -87,14 +112,7 @@ export function runBounded(
     const child = spawn(command, args, { detached: true, stdio: "ignore" });
     const killGroup = () => {
       try {
-        if (process.platform === "win32") {
-          // No process groups: taskkill walks the tree under the child.
-          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-            stdio: "ignore",
-          });
-        } else {
-          process.kill(-(child.pid as number), "SIGKILL");
-        }
+        killTree(child.pid as number);
       } catch {
         // The group is already gone.
       }

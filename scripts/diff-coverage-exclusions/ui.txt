@@ -2,4 +2,3 @@
 # Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
 # path glob here starts with ui/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
-ui/scripts/mutate-store.ts | spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { | the Windows branch of `killGroup`: it runs only when `process.platform` is `win32`, which no Linux run reaches; the Windows `unit` job runs `mutate-store.test.ts`, whose timeout case kills a real process tree through it

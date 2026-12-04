@@ -92,6 +92,12 @@ async fn bad_input_is_a_usage_error() {
         run(&args(&["sample"]), &mut Vec::new()).await.unwrap_err(),
         "--out is required"
     );
+    assert!(
+        run(&args(&["sample", "--bogus", "1"]), &mut Vec::new())
+            .await
+            .unwrap_err()
+            .starts_with("unknown flag --bogus")
+    );
 }
 
 #[cfg(target_os = "linux")]

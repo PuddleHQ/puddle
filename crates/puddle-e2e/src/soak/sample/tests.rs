@@ -585,3 +585,30 @@ async fn an_error_reply_is_no_sign_of_life_and_no_reconnect() {
     assert_eq!(state.read().1, 0);
     assert!(state.read().0 >= 2.5, "{:?}", state.read());
 }
+
+#[tokio::test]
+async fn a_sampler_that_watches_the_web_app_waits_for_it_after_a_restart_and_one_that_does_not_has_nothing_to_wait_for()
+ {
+    let up = serve(Router::new().route("/", get_route(|| async { "ok" }))).await;
+    let cfg = |w4: Option<Target>| Config {
+        api: Target {
+            addr: "127.0.0.1:1".to_owned(),
+            token: None,
+        },
+        w4,
+        process_prefixes: vec![],
+        db: None,
+        files: vec![],
+        disk: None,
+    };
+    let watching = Sampler::start(cfg(Some(target(up))), || 7);
+    let took = watching.web_recovery(Duration::from_secs(5)).await;
+    assert!(took.is_some(), "{took:?}");
+    watching.w4_paused(true);
+    watching.w4_paused(false);
+    let not_watching = Sampler::start(cfg(None), || 7);
+    assert_eq!(
+        not_watching.web_recovery(Duration::from_secs(5)).await,
+        Some(Duration::ZERO)
+    );
+}

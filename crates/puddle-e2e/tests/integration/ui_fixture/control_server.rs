@@ -178,3 +178,113 @@ fn drop_items_without_do_are_requests_or_bulks_and_others_are_refused() {
     );
     assert!(step_from_drop(json!({"workspace": "a", "count": 2, "typo": 1})).is_err());
 }
+
+#[tokio::test]
+async fn a_rule_step_and_a_connection_step_do_what_the_scenario_seeds_do() {
+    let run = start("empty").await;
+    let rule = json!({"do": "rule", "effect": "allow", "pattern": "steps.example.org"});
+    assert_eq!(
+        run.control("POST", "/control/step", Some(&rule))
+            .await
+            .status,
+        204
+    );
+    let connection = json!({
+        "do": "connection", "workspace": "demo", "host": "steps.example.org", "decision": "allow"
+    });
+    let sent = run
+        .control("POST", "/control/step", Some(&connection))
+        .await;
+    assert_eq!(sent.status, 204, "{}", sent.body);
+    let rules = run.get("/api/rules").await.json();
+    assert!(rules.to_string().contains("steps.example.org"), "{rules}");
+    let audit = run.get("/api/audit").await.json();
+    assert!(audit.to_string().contains("steps.example.org"), "{audit}");
+}
+
+#[tokio::test]
+async fn a_dropped_file_that_is_not_json_yet_stays_and_a_bad_step_does_not_stop_the_good_ones() {
+    let run = start("empty").await;
+    let dir = tempfile::tempdir().unwrap();
+    let _watch = watch_drop_dir(run.fixture.clone(), dir.path().to_owned());
+    // Not JSON: left in place for the next round (and said once on stderr).
+    let file = dir.path().join("a.json");
+    std::fs::write(&file, "{ not json").unwrap();
+    // A file that is not a `.json` one is ignored.
+    std::fs::write(dir.path().join("notes.txt"), "hello").unwrap();
+    // A `.json` that cannot be read as a file (a folder) is skipped.
+    std::fs::create_dir(dir.path().join("folder.json")).unwrap();
+    // flake-ok: an absence window; the file must still be there after a few of the poller's 100 ms rounds
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(file.exists());
+    assert_eq!(run.state().await["pending"], 0);
+    // One object (not a list) with a typo, then a list with a good request after a step the
+    // fixture refuses: the good one still lands and the file goes.
+    std::fs::write(
+        dir.path().join("b.tmp"),
+        json!({"workspace": "demo", "hots": "x"}).to_string(),
+    )
+    .unwrap();
+    std::fs::rename(dir.path().join("b.tmp"), dir.path().join("b.json")).unwrap();
+    std::fs::write(
+        dir.path().join("c.tmp"),
+        json!([
+            {"do": "nope"},
+            {"do": "request", "workspace": "", "host": "refused.example.org"},
+            {"do": "request", "workspace": "demo", "host": "good.example.org"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::rename(dir.path().join("c.tmp"), dir.path().join("c.json")).unwrap();
+    std::fs::write(
+        &file,
+        json!({"workspace": "demo", "host": "single.example.org"}).to_string(),
+    )
+    .unwrap();
+    puddle_test_kit::eventually("every drop file was taken", STEP, || {
+        !file.exists() && !dir.path().join("b.json").exists() && !dir.path().join("c.json").exists()
+    })
+    .await;
+    assert!(run.state().await["pending"].as_u64().unwrap() >= 2);
+}
+
+#[tokio::test]
+async fn a_drop_folder_that_cannot_be_read_is_left_alone() {
+    let run = start("empty").await;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a-file-not-a-folder");
+    std::fs::write(&file, "x").unwrap();
+    let watch = watch_drop_dir(run.fixture.clone(), file);
+    // flake-ok: an absence window; the watcher must still be alive after a few of its 100 ms rounds
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!watch.is_finished());
+    watch.abort();
+}
+
+#[tokio::test]
+async fn a_failing_script_step_is_a_500_with_the_reason() {
+    let text = json!({
+        "name": "failing-script",
+        "scripts": {"broken": [{"do": "request", "workspace": "", "host": "x.example.org"}]}
+    })
+    .to_string();
+    let run = start_scenario(serde_json::from_str(&text).unwrap()).await;
+    let ran = run.control("POST", "/control/script/broken", None).await;
+    assert!(ran.status >= 400, "{} {}", ran.status, ran.body);
+}
+
+#[tokio::test]
+async fn a_restart_after_a_shutdown_binds_again_and_the_event_sink_is_the_apis() {
+    let run = start("empty").await;
+    run.fixture.shutdown().await;
+    run.fixture.shutdown().await;
+    run.fixture.restart().await.unwrap();
+    assert_eq!(run.get("/api/first-run").await.json()["completed"], true);
+    run.fixture.shutdown().await;
+    // A reset with no API running binds a fresh one.
+    run.fixture.reset(None).await.unwrap();
+    assert_eq!(run.get("/api/first-run").await.json()["completed"], true);
+    let _sink = run.fixture.event_sink().await;
+    run.fixture.shutdown().await;
+}

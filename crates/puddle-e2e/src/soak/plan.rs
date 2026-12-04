@@ -48,8 +48,17 @@ pub const SMOKE: Profile = Profile {
     idle_hours: 2,
 };
 
+/// Two seconds an hour (about 5 seconds a run): the harness's own tests drive `puddle-soak run`
+/// with it; no workflow uses it.
+pub const QUICK: Profile = Profile {
+    name: "quick",
+    hour_secs: 2,
+    active_hours: 1,
+    idle_hours: 1,
+};
+
 /// Every profile.
-pub const PROFILES: [Profile; 3] = [FULL, HOSTED, SMOKE];
+pub const PROFILES: [Profile; 4] = [FULL, HOSTED, SMOKE, QUICK];
 
 impl Profile {
     /// The profile called `name`.

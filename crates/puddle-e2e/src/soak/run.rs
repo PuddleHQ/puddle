@@ -1326,3 +1326,6 @@ fn summary(series: &Series, sched: Schedule, findings: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod day_tests;

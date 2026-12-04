@@ -194,3 +194,17 @@ fn an_answer_that_is_not_the_one_the_host_wrote_fails_the_check() {
     let believed = ResolveAnswer::NoData { ttl: 5 };
     resolve_ask(&exchange(written.to_line().unwrap(), Some(believed)));
 }
+
+#[test]
+fn a_host_that_goes_quiet_mid_line_is_given_up_on_at_the_short_limit() {
+    let started = std::time::Instant::now();
+    resolve_ask(&AskExchange {
+        quiet: true,
+        ..exchange(b"half a line".to_vec(), None)
+    });
+    assert!(
+        started.elapsed() < LONG / 2,
+        "gave up after {:?}, not at the short limit",
+        started.elapsed()
+    );
+}

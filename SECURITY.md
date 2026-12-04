@@ -17,5 +17,5 @@ made public, and credit you if you want.
 
 ## Supported versions
 
-Puddle has no release yet. Until it does, only the latest `develop` is looked at; after that, the
-latest release on `main`.
+Only the latest release on `main` and the current `develop` are looked at. Puddle 0.1 is a beta, so
+expect fixes to ship as a new release, not as a patch to an older one.

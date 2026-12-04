@@ -196,15 +196,22 @@ fn an_answer_that_is_not_the_one_the_host_wrote_fails_the_check() {
 }
 
 #[test]
-fn a_host_that_goes_quiet_mid_line_is_given_up_on_at_the_short_limit() {
-    let started = std::time::Instant::now();
+fn only_a_host_that_goes_quiet_is_given_the_short_patience() {
+    assert_eq!(patience(&Outcome::Quiet), SHORT);
+    for other in [
+        Outcome::Line(b"x\n".to_vec()),
+        Outcome::TooLong,
+        Outcome::Empty,
+        Outcome::Cut,
+    ] {
+        assert_eq!(patience(&other), LONG, "{other:?}");
+    }
+}
+
+#[test]
+fn a_host_that_goes_quiet_mid_line_ends_in_a_timeout_the_check_accepts() {
     resolve_ask(&AskExchange {
         quiet: true,
         ..exchange(b"half a line".to_vec(), None)
     });
-    assert!(
-        started.elapsed() < LONG / 2,
-        "gave up after {:?}, not at the short limit",
-        started.elapsed()
-    );
 }

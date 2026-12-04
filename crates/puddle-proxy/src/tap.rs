@@ -47,9 +47,6 @@ impl<S> RequestTap<S> {
     }
 
     fn keep(&mut self, bytes: &[u8]) {
-        if self.full {
-            return;
-        }
         let room = MAX_TAPPED.saturating_sub(self.seen.len());
         self.seen
             .extend_from_slice(bytes.get(..room.min(bytes.len())).unwrap_or_default());

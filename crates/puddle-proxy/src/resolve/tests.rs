@@ -895,3 +895,29 @@ fn leading_service_labels_are_set_aside_up_to_three() {
         (vec!["_a", "_b", "_c"], "_d.example.com")
     );
 }
+
+#[tokio::test]
+async fn a_record_lookup_that_failed_is_unavailable_not_a_cached_answer() {
+    struct Failing;
+    impl RecordResolver for Failing {
+        fn records<'a>(
+            &'a self,
+            _fqdn: &'a str,
+            _rtype: RecordType,
+        ) -> BoxFuture<'a, Result<Records, RecordError>> {
+            Box::pin(async { Err(RecordError::Failed("no resolver answered".into())) })
+        }
+    }
+    let policy = Arc::new(StaticPolicy::new());
+    policy.allow(&host("db.example.net"));
+    let proxy = Proxy::new(policy.clone(), Arc::new(NullSink))
+        .with_record_resolver(Arc::new(Failing))
+        .with_address_check(Arc::new(AnyAddress));
+    let handler = Arc::new(proxy).handler(workspace());
+    assert_eq!(
+        handler
+            .resolve_name(ResolveQuery::new("db.example.net", RecordType::Txt))
+            .await,
+        ResolveAnswer::Unavailable
+    );
+}

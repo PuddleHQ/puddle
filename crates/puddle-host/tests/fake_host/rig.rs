@@ -252,15 +252,34 @@ impl Rig {
         self.start_with(self.config()).await
     }
 
-    /// Waits until nothing of a host that died with no shutdown is left: its hold on the data
-    /// folder ends when the last of its tasks is gone, and what those tasks held (a sandbox
-    /// handle, whose drop stops a fake VM) is gone with them. A killed process leaves no such
-    /// late drops, so a test sets what became of the VMs after this.
+    /// Waits until a host that was dropped with no shutdown is as gone as a killed process: its
+    /// hold on the data folder has ended and no route of its sandboxes still accepts. The hold
+    /// ends with the drop of the host itself, but a route closes in its own task only after the
+    /// host's tasks have dropped it, and on a slow runner that came after the next host was up:
+    /// its start found the name served and refused it as another process's, which a killed
+    /// process's routes (gone with it) never cause. A sandbox handle a late task drops (whose drop
+    /// stops a fake VM) is not covered: a test that sets what became of a VM waits for that.
     pub(super) async fn await_dead_host(&self) {
         puddle_test_kit::eventually_async(
             "the dead host's hold on the data folder ends",
             Duration::from_secs(20),
             || async { prepare(self.config(), &FakePlatform::new(&self.log)).map(drop) },
+        )
+        .await;
+        let data = self.dir.path().join("data");
+        let sandboxes = self.runtime.list().await.unwrap();
+        puddle_test_kit::eventually_async(
+            "no route of the dead host still accepts",
+            Duration::from_secs(20),
+            || async {
+                // The next host's own check: a bind succeeds once nobody serves the name.
+                let ipc = puddle_ipc::IpcRoot::stable(&data).map_err(|e| e.to_string())?;
+                for sandbox in &sandboxes {
+                    ipc.listen_named(&sandbox.name)
+                        .map_err(|e| format!("{}: {e}", sandbox.name))?;
+                }
+                Ok::<(), String>(())
+            },
         )
         .await;
     }

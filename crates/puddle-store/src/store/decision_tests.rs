@@ -5,7 +5,7 @@ use puddle_types::{PatternKind, RuleSetId, UserSetId};
 
 use super::test_fixtures::{new_pending, request, store, store_with, workspace_rule};
 use super::*;
-use crate::test_support::Logs;
+use puddle_test_kit::capture_lines;
 
 #[test]
 fn the_open_row_cap_is_the_one_the_store_was_opened_with() {
@@ -56,7 +56,7 @@ fn a_rule_that_arrived_while_a_request_waited_for_the_database_decides_it() {
 fn a_decision_is_logged_with_its_effect() {
     let store = store();
     let id = new_pending(&store, "x.example");
-    let logs = Logs::capture();
+    let logs = capture_lines();
 
     let decided = store
         .as_user(UserId::OWNER)

@@ -35,7 +35,8 @@ nothing under the user without asking.
   a plain user with `sudo`, the same tools work as they do on the developer's own machine, and what
   needs root still gets it.
 - The session user is not a security boundary. `sudo` without a password is root. The VM and
-  Puddle's host side stay the boundary, and the threat model still assumes root in the guest.
+  Puddle's host side stay the boundary, and the [threat model](../architecture/threat-model.md#1-scope-assets-and-attackers)
+  still assumes root in the guest.
 - The hook writes the user database itself instead of calling `useradd` or `adduser`, so it works
   on any image with a POSIX shell, including images without either tool.
 - Puddle uses a fixed name, not the image's own user. A fixed name keeps the ssh config, the home

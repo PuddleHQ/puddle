@@ -17,6 +17,7 @@ import {
   runFromArgs,
   run,
   git,
+  type Exclusion,
 } from "./diff-coverage.ts";
 
 const diff = `diff --git a/src/a.rs b/src/a.rs
@@ -112,6 +113,52 @@ describe("parseLcov details", () => {
     ]);
   });
 });
+
+/**
+ * A whole-file `*` entry excuses every line of a file, so it is only for a module that runs where the
+ * gate's run cannot: a live or VM-only one. A new such file needs no edit here when it is named for what
+ * it is (`live.rs`, `vm.rs`, a `vm_support/` folder); the files listed below are the whole-file entries
+ * that predate the rule and each is its own reviewed exception. An ordinary file is refused: cover it,
+ * or excuse its uncovered lines one by one.
+ */
+const WHOLE_FILE_MODULES = [
+  /(^|\/)live\.rs$/,
+  /(^|\/)vm\.rs$/,
+  /(^|\/)vm_support\//,
+];
+const WHOLE_FILE_EXCEPTIONS = new Set([
+  "crates/puddle-agent/src/capture/guard.rs",
+  "crates/puddle-agent/src/capture/listen.rs",
+  "crates/puddle-agent/src/capture/udp.rs",
+  "crates/puddle-agent/src/editor.rs",
+  "crates/puddle-app/src/quit_shortcut.rs",
+  "crates/puddle-app/src/tray.rs",
+  "crates/puddle-e2e/src/bin/puddle-lab-forgejo.rs",
+  "crates/puddle-e2e/src/bin/puddle-soak.rs",
+  "crates/puddle-secrets/src/keyring_store.rs",
+  "crates/puddle-vm-tests/src/env/cleanup.rs",
+  "crates/xtask/src/code_server.rs",
+  "crates/xtask/src/lib.rs",
+]);
+
+/** One message per `*` entry that is not a single live-only or VM-only file with a reason, naming the entry. */
+function wholeFileEntryErrors(entries: Exclusion[]): string[] {
+  const errors: string[] = [];
+  for (const e of entries.filter((x) => x.lines === "*")) {
+    const at = `${e.file ?? "exclusions"}:${e.no ?? "?"} (${e.glob})`;
+    if (/[*?[{]/.test(e.glob)) {
+      errors.push(`${at}: a whole-file entry names one file, not a pattern`);
+    } else if (
+      !WHOLE_FILE_MODULES.some((re) => re.test(e.glob)) &&
+      !WHOLE_FILE_EXCEPTIONS.has(e.glob)
+    ) {
+      errors.push(
+        `${at}: a whole-file \`*\` is only for a live-only or VM-only module (live.rs, vm.rs, vm_support/); cover this file, or excuse its uncovered lines one by one`,
+      );
+    }
+  }
+  return errors;
+}
 
 describe("exclusions file", () => {
   it("refuses a line without any | and one without a closing |", () => {
@@ -221,8 +268,23 @@ describe("exclusions file", () => {
       join(import.meta.dirname, "../../scripts/diff-coverage-exclusions"),
     );
     expect(entries.length).toBeGreaterThan(100);
-    // A whole-file `*` is a deliberate, reviewed choice; keep the list short.
-    expect(entries.filter((e) => e.lines === "*").length).toBeLessThan(15);
+    expect(wholeFileEntryErrors(entries)).toEqual([]);
+  });
+  it("refuses a whole-file entry for an ordinary file, and one with a wildcard path", () => {
+    const entry = (glob: string, reason = "needs a booted microVM") =>
+      parseExclusions(`${glob} | * | ${reason}`);
+    expect(
+      wholeFileEntryErrors(entry("crates/a/src/runtime/live.rs")),
+    ).toEqual([]);
+    expect(
+      wholeFileEntryErrors(entry("crates/a/src/vm_support/kit/guest.rs")),
+    ).toEqual([]);
+    expect(wholeFileEntryErrors(entry("crates/a/src/store.rs"))).toEqual([
+      expect.stringContaining("crates/a/src/store.rs"),
+    ]);
+    expect(wholeFileEntryErrors(entry("crates/a/src/*/live.rs"))).toEqual([
+      expect.stringContaining("one file"),
+    ]);
   });
   it.each([
     ")?;",

@@ -1,0 +1,12 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-fd-limit/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-fd-limit/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-fd-limit/src/lib.rs | current: started.current, | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | let _ = setrlimit(Resource::Nofile, wanted); | x2 | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | let _ = setrlimit(Resource::Nofile, wanted);\nOk(()) | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | let _ = setrlimit(Resource::Nofile, wanted);\nOk(())\n}); | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | let now = getrlimit(Resource::Nofile); | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | let wanted = rustix::process::Rlimit { | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | maximum: now.maximum, | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with
+crates/puddle-fd-limit/src/lib.rs | maximum: now.maximum,\n}; | the closure runs in the forked child just before exec, which never writes coverage; tests/child.rs checks the limit the child ends up with

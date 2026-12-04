@@ -27,7 +27,7 @@ pub fn built_in(choice: AppIconChoice, size: u32) -> Option<Icon> {
     let scale = size as f32 / 64.0;
     let on_canvas = Transform::from_scale(scale, scale);
     match choice {
-        AppIconChoice::Duck => draw_duck(&mut pixmap, DUCK, on_canvas, true)?,
+        AppIconChoice::Duck => draw_duck(&mut pixmap, DUCK, on_canvas)?,
         AppIconChoice::RubberDuck => draw_rubber_duck(&mut pixmap, on_canvas)?,
         AppIconChoice::DuckFront => draw_duck_front(&mut pixmap, on_canvas)?,
         AppIconChoice::Custom => return None,
@@ -71,11 +71,9 @@ fn draw_duck_front(pixmap: &mut Pixmap, at: Transform) -> Option<()> {
     Some(())
 }
 
-fn draw_duck(pixmap: &mut Pixmap, body: [u8; 3], at: Transform, water: bool) -> Option<()> {
-    if water {
-        let pond = PathBuilder::from_oval(tiny_skia::Rect::from_xywh(5.0, 50.0, 54.0, 10.0)?)?;
-        fill(pixmap, &pond, WATER, 1.0, at);
-    }
+fn draw_duck(pixmap: &mut Pixmap, body: [u8; 3], at: Transform) -> Option<()> {
+    let pond = PathBuilder::from_oval(tiny_skia::Rect::from_xywh(5.0, 50.0, 54.0, 10.0)?)?;
+    fill(pixmap, &pond, WATER, 1.0, at);
     fill(pixmap, &body_path()?, body, 1.0, at);
     fill(pixmap, &wing_path()?, INK, 0.12, at);
     fill(pixmap, &circle(40.0, 22.0, 11.0)?, body, 1.0, at);

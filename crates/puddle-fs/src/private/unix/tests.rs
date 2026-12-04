@@ -139,3 +139,16 @@ fn a_folder_that_cannot_be_read_is_an_error_not_a_silent_pass() {
         io::ErrorKind::NotFound
     );
 }
+
+#[test]
+fn a_file_another_user_owns_is_refused_and_its_mode_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("theirs");
+    fs::write(&path, "x").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let owner = fs::metadata(&path).unwrap().uid();
+    let err = tighten_file_as(&path, owner + 1).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert!(err.to_string().contains("not by you"), "{err}");
+    assert_eq!(mode(&path), 0o644, "a file that is not ours is not changed");
+}

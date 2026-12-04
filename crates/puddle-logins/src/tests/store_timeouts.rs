@@ -29,6 +29,50 @@ impl SecretStore for Stuck {
     }
 }
 
+/// A credential store whose reads panic.
+struct Panics;
+
+impl SecretStore for Panics {
+    fn get(
+        &self,
+        _: &puddle_secrets::StoredId,
+    ) -> Result<Option<puddle_secrets::Secret>, puddle_secrets::StoreError> {
+        panic!("the store broke");
+    }
+
+    fn set(
+        &self,
+        _: &puddle_secrets::StoredId,
+        _: &puddle_secrets::Secret,
+    ) -> Result<(), puddle_secrets::StoreError> {
+        Err(puddle_secrets::StoreError)
+    }
+
+    fn delete(&self, _: &puddle_secrets::StoredId) -> Result<(), puddle_secrets::StoreError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_credential_store_that_panics_is_unavailable_and_the_start_goes_on() {
+    let notices = Arc::new(Notices::default());
+    let logins = Logins::new(
+        workspace(),
+        true,
+        builtin(),
+        Arc::new(StandIns::new()),
+        Arc::new(Panics),
+        notices.clone(),
+        Marker::none(),
+    );
+    logins.load().await;
+    assert!(
+        notices
+            .seen()
+            .contains(&("claude".to_owned(), Problem::StoreUnavailable))
+    );
+}
+
 #[tokio::test]
 async fn a_credential_store_that_does_not_answer_is_given_up_on_and_the_start_goes_on() {
     let (release, wait) = std::sync::mpsc::channel();

@@ -70,6 +70,12 @@ fn only_a_grant_of_the_current_terms_allows() {
 }
 
 #[test]
+fn a_user_never_asked_is_asked_and_a_version_reads_back_as_given() {
+    assert!(Consent::NotAsked.should_ask(&v("v1")));
+    assert_eq!(v("2026-12").as_str(), "2026-12");
+}
+
+#[test]
 fn consents_get_and_set_each_kind() {
     let mut c = Consents::default();
     for kind in ConsentKind::ALL {

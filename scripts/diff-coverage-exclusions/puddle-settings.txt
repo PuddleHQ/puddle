@@ -1,0 +1,6 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-settings/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-settings/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-settings/src/layer.rs | // default (off). `every_category_has_its_field` fails until a field is added.\n_ => None, | a category this version has no field for: the enum is non-exhaustive, so a test outside the crate cannot make one; every_category_has_its_field fails first
+crates/puddle-settings/src/resolve.rs | _ => default(false), | a category this version has no field for: the enum is non-exhaustive, so a test outside the crate cannot make one; every_category_has_its_field fails first

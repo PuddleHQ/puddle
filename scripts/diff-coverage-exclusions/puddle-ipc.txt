@@ -2,5 +2,9 @@
 # Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
 # path glob here starts with crates/puddle-ipc/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-ipc/src/tcp.rs | on_conn(&mut connections, stream, peer);\n}\nErr(err) => { | the accept call failing (out of file descriptors); a loopback test cannot make a listener's accept fail
 crates/puddle-ipc/src/tcp.rs | tokio::time::sleep(pause).await; | the accept call failing (out of file descriptors); a loopback test cannot make a listener's accept fail
 crates/puddle-ipc/src/tcp.rs | tracing::warn!(error = %err, listener = label, "accept failed"); | the accept call failing (out of file descriptors); a loopback test cannot make a listener's accept fail
+crates/puddle-ipc/src/unix.rs | endpoint: endpoint.to_path_buf(), | the accept call failing (out of file descriptors, a closed listener's descriptor); a test cannot make a listener's accept fail
+crates/puddle-ipc/src/unix.rs | endpoint: endpoint.to_path_buf(),\nsource, | the accept call failing (out of file descriptors, a closed listener's descriptor); a test cannot make a listener's accept fail
+crates/puddle-ipc/src/unix.rs | endpoint: endpoint.to_path_buf(),\nsource,\n}) | the accept call failing (out of file descriptors, a closed listener's descriptor); a test cannot make a listener's accept fail

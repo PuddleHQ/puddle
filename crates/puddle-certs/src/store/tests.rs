@@ -47,3 +47,17 @@ fn snapshot_keeps_certs_and_unreadable_stores_in_order() {
 fn other_hosts_have_no_stores() {
     assert_eq!(read_host_stores(), Ok(StoreSnapshot::new()));
 }
+
+#[test]
+fn a_source_names_where_a_certificate_came_from() {
+    let source = StoreSource::new(Location::CurrentUser, StoreName::Root, Physical::Default);
+    assert_eq!(source.to_string(), "CurrentUser\\Root\\.Default");
+    assert_eq!(
+        source,
+        StoreSource {
+            location: Location::CurrentUser,
+            store: StoreName::Root,
+            physical: Physical::Default,
+        }
+    );
+}

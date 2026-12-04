@@ -30,6 +30,41 @@ fn reads_names_key_validity_and_common_name() {
     assert_eq!(parse(&late).unwrap().not_after, 2_556_143_999 + 1);
 }
 
+/// `body` as one DER element with `tag` (the lengths a test certificate needs).
+fn wrap(tag: u8, body: &[u8]) -> Vec<u8> {
+    let len = body.len();
+    let mut out = vec![tag];
+    if len < 128 {
+        out.push(u8::try_from(len).unwrap());
+    } else {
+        let bytes: Vec<u8> = len
+            .to_be_bytes()
+            .into_iter()
+            .skip_while(|b| *b == 0)
+            .collect();
+        out.push(0x80 | u8::try_from(bytes.len()).unwrap());
+        out.extend(bytes);
+    }
+    out.extend_from_slice(body);
+    out
+}
+
+#[test]
+fn a_version_one_certificate_has_no_version_field_and_reads_the_same() {
+    let der = cert("Old Root", (2040, 6, 30));
+    let whole = tlv(&der).unwrap();
+    let tbs = tlv(whole.contents).unwrap();
+    let version = tlv(tbs.contents).unwrap();
+    assert_eq!(version.tag, VERSION);
+    let v1_tbs = wrap(SEQUENCE, version.rest);
+    let v1 = wrap(SEQUENCE, &[v1_tbs, tbs.rest.to_vec()].concat());
+    let (old, new) = (parse(&der).unwrap(), parse(&v1).unwrap());
+    assert_eq!(new.subject, old.subject);
+    assert_eq!(new.spki, old.spki);
+    assert_eq!(new.not_after, old.not_after);
+    assert_eq!(new.subject_cn.as_deref(), Some("Old Root"));
+}
+
 #[test]
 fn civil_dates_match_known_epochs() {
     assert_eq!(days_from_civil(1970, 1, 1), 0);

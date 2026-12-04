@@ -2,6 +2,11 @@
 use super::*;
 
 #[test]
+fn the_default_grace_is_the_documented_default() {
+    assert_eq!(ReconnectionGrace::default(), ReconnectionGrace::DEFAULT);
+}
+
+#[test]
 fn grace_bounds_are_inclusive() {
     assert_eq!(ReconnectionGrace::new(30).unwrap(), ReconnectionGrace::MIN);
     assert_eq!(

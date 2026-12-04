@@ -156,11 +156,26 @@ fn redact_cuts_every_secret_shape_and_keeps_the_rest() {
 }
 
 #[test]
+fn a_credential_word_cuts_the_next_token_and_a_header_with_its_value_attached_cuts_the_line() {
+    let out = redact("curl -H Bearer abc123xyz456 now");
+    assert!(
+        !out.contains("abc123xyz456") && out.contains("now"),
+        "{out}"
+    );
+    let out = redact("Cookie:session=abc123 more words\nnext line");
+    assert!(
+        !out.contains("abc123") && !out.contains("more words") && out.contains("next line"),
+        "{out}"
+    );
+}
+
+#[test]
 fn redact_json_cuts_values_under_secret_keys_and_inside_strings() {
     let mut doc = serde_json::json!({
         "ui": { "theme": "dark" },
         "github": { "token": GITHUB_TOKEN, "unset_token": null },
         "note": "see https://ada:pa55w0rd@host/x",
+        "urls": ["https://ada:pa55w0rd@host/y", "plain"],
     });
     redact_json(&mut doc);
     let text = doc.to_string();
@@ -256,9 +271,74 @@ fn the_log_file_rolls_over_at_its_size_and_keeps_one_old_file() {
 }
 
 #[test]
+fn a_log_file_that_cannot_be_moved_aside_keeps_growing_and_flush_is_a_no_op() {
+    let data = tempfile::tempdir().unwrap();
+    let file = RollingFile::default();
+    assert_eq!(file.folder(), None);
+    // Before the file is attached a write goes nowhere and is no error.
+    file::RollingWriter::of(&file).write_all(b"early").unwrap();
+    file.attach(data.path(), 4).unwrap();
+    assert_eq!(file.folder(), Some(data.path()));
+    // A folder with something in it stands where the old file would go, so the move fails.
+    let old = data.path().join("puddle.log.1");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("keep"), "x").unwrap();
+    let mut w = file::RollingWriter::of(&file);
+    w.write_all(b"0123456789").unwrap();
+    w.write_all(b"next").unwrap();
+    w.flush().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(data.path().join("puddle.log")).unwrap(),
+        "0123456789next"
+    );
+}
+
+fn bundle_of(folder: &Path) -> Bundle<'_> {
+    Bundle {
+        versions: &[],
+        platform: "linux x86_64",
+        log_level: "info",
+        settings: None,
+        log_folder: folder,
+        home: None,
+        generated: 1,
+    }
+}
+
+#[test]
+fn a_bundle_without_a_home_folder_keeps_every_path_and_an_unreadable_log_fails_it() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = log_folder(data.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(FILE_NAME), "opened /home/ada/work\n").unwrap();
+    let mut out = Vec::new();
+    write_bundle(&bundle_of(&folder), &mut out).unwrap();
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(out.as_slice()));
+    let mut all = String::new();
+    for entry in archive.entries().unwrap() {
+        std::io::Read::read_to_string(&mut entry.unwrap(), &mut all).unwrap();
+    }
+    assert!(all.contains("opened /home/ada/work"), "{all}");
+
+    // A log that is a folder cannot be read; that is no "missing log" and ends the bundle.
+    let broken = tempfile::tempdir().unwrap();
+    let broken_logs = log_folder(broken.path());
+    std::fs::create_dir_all(broken_logs.join(FILE_NAME)).unwrap();
+    let err = write_bundle(&bundle_of(&broken_logs), &mut Vec::new()).unwrap_err();
+    assert!(matches!(err, BundleError::Io(_)), "{err}");
+}
+
+#[test]
 fn the_setting_changes_the_level_of_a_running_log_unless_the_environment_pinned_it() {
     // The one test that starts logging for this process: the control is a process-wide slot.
+    let folder = tempfile::tempdir().unwrap();
+    // Before logging starts there is nothing to attach the file to, and no level to name.
+    attach_log_file(folder.path()).unwrap();
+    assert_eq!(log_folder_in_use(), None);
+    assert_eq!(current_level(), "unknown");
     assert!(init_logging(ScopedFilter::default(), false, false));
+    attach_log_file(folder.path()).unwrap();
+    assert_eq!(log_folder_in_use().as_deref(), Some(folder.path()));
     let on = |l: Level| {
         let control = CONTROL.get().unwrap();
         let filter = control.filter.0.read().unwrap();
@@ -272,4 +352,6 @@ fn the_setting_changes_the_level_of_a_running_log_unless_the_environment_pinned_
         "same level is no change"
     );
     assert!(!level_is_pinned());
+    assert!(apply_setting(LevelFilter::OFF));
+    assert_eq!(current_level(), "off");
 }

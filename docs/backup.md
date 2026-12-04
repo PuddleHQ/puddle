@@ -1,30 +1,31 @@
 # Backing up and restoring Puddle's data
 
 `puddle backup <dest>` copies the state a restore needs while Puddle runs. It reads the data
-folder without taking its lock and writes nothing there, so it is safe next to a running
-`puddle serve` or the desktop app.
+folder without taking its lock and writes nothing there, so it is safe next to a running desktop
+app or `puddle serve`.
 
 ```sh
 puddle backup /srv/backups/puddle-2026-11-06
 ```
 
 `<dest>` must not exist. Puddle creates it owner-only and removes it again if the backup fails,
-so a folder that exists is a complete backup. A folder inside the data folder is refused.
+so a folder that exists is a complete backup. Puddle refuses a destination inside the data folder.
 
-The command backs up the data folder `puddle serve` would use: `--data-dir <path>`, else
-`PUDDLE_DATA_DIR`, else the `data_dir` of the config file (`--config <path>` or `PUDDLE_CONFIG`),
-else the per-user folder (the same table as [serve](serve.md)). A host started with an
-environment variable or a config file is the one the backup copies when you pass the same.
+The command backs up the data folder the host uses. It takes the first of `--data-dir <path>`,
+`PUDDLE_DATA_DIR`, the `data_dir` of the config file (`--config <path>` or `PUDDLE_CONFIG`) and the
+per-user folder, as in the [precedence table](serve.md#precedence) of `puddle serve`. For a host
+started with an environment variable or a config file, pass the same one to back up its folder.
 `puddle doctor` takes the same two options.
 
 ## From Settings
 
-Settings has a "Back up" card with the button "Back up now". It makes the same backup and your
-browser or the app saves it as one file, `puddle-backup-<UTC time>.tar.gz`, that holds `puddle.db`,
-`settings/`, `workspaces.json` and a small `manifest.json` (the backup format, the Puddle version,
-the database's schema version and the time) at its top level. The owner alone can do it, and the file is
-built while Puddle runs, with no lock taken. It holds and leaves out what the next section lists.
-A script can ask the same thing: `POST /api/backup` with the API token answers with the file.
+Settings has a "Back up" card with the button "Back up now". It makes the same backup, and your
+browser or the app saves it as one file, `puddle-backup-<UTC time>.tar.gz`. The file holds
+`puddle.db`, `settings/`, `workspaces.json` and a small `manifest.json` at its top level; the manifest
+names the backup format, the Puddle version, the database's schema version and the time. Only the
+owner can make one. Puddle builds the file while it runs, with no lock taken, and it holds and leaves
+out what the next two sections list. A script gets the same file from `POST /api/backup` with the API
+token.
 
 ## What the backup holds
 
@@ -37,11 +38,11 @@ A script can ask the same thing: `POST /api/backup` with the API token answers w
 
 The database copy is made with SQLite's `VACUUM INTO` on a read-only connection. It sees every
 commit up to the moment it starts and nothing half-written, and the host never waits for it.
-Copying `puddle.db` with `cp` while Puddle runs is not a backup: recent writes still sit in
-`puddle.db-wal`. Each settings file and the workspace list are written atomically by Puddle, so
-a copy sees an old or a new file, never half of one. The three parts are copied one after the
-other, not as one snapshot: a settings change made during the backup may be in `settings/`
-and not yet reflected in `puddle.db`, or the other way round.
+Copying `puddle.db` with `cp` while Puddle runs is not a backup, because recent writes still sit
+in `puddle.db-wal`. Puddle writes each settings file and the workspace list atomically, so a copy
+sees an old or a new file, never half of one. The backup copies the three parts one after the
+other, not as one snapshot, so a settings change made during the backup may be in `settings/` and
+not yet in `puddle.db`, or the other way round.
 
 ## What it leaves out
 
@@ -50,56 +51,58 @@ and not yet reflected in `puddle.db`, or the other way round.
   `account_sessions`), and the file is rebuilt so the removed rows are not left in it. After a
   restore the users are back and nobody has a password or a signed-in device: run
   `puddle user reset <name>` for each one and send them the invite link it prints.
-- **Credentials.** The database holds references to the secret store in use (the operating system's credential store or the vault file)
-  and the stand-ins that workspaces see, never the real values. The secret store is not
-  read, so the backup holds no token, password or password hash, and the destination can be a shared disk or a
-  backup service without extra protection for that reason. The audit log and rules do name hosts
-  and workspaces, so keep the folder as private as the data folder.
+- **Credentials.** The database holds references to the secret store in use, which is the
+  operating system's credential store or the vault file, and the stand-ins that workspaces see,
+  never the real values. The backup does not read the secret store, so it holds no token, password
+  or password hash, and a shared disk or a backup service needs no extra protection for that reason.
+  The audit log and the rules do name hosts and workspaces, so keep the folder as private as the
+  data folder.
 - The login markers, the browser editor's key halves, the connection file and the lock files:
   they belong to one machine and one run.
 - Workspace volumes and the sandbox runtime: they are large and are not in this command's scope.
 
 ## Checking a backup before a restore
 
-`POST /api/restore/preview` takes a backup file as the request body (the owner only) and answers
-what a restore of it would do on this machine, without changing anything: for the rules, rule
-sets, workspaces, identities, environment variables, settings and users, how many entries are in
-the backup, how many would be added, how many exist here and differ, how many are equal and how
-many exist only here; which restored workspaces have a disk on this machine; which secrets and which Git
-identity tokens would need a value; and how many workspaces run. The file is read into a private staging folder in the
-data folder. A staged copy that is not applied is removed after 24 hours.
+`POST /api/restore/preview` takes a backup file as the request body, from the owner only, and
+answers what a restore of it would do on this machine, without changing anything. For the rules,
+rule sets, workspaces, identities, environment variables, settings and users, it counts the entries
+in the backup, those that would be added, those that exist here and differ, those that are equal
+and those that exist only here. It also lists which restored workspaces have a disk on this
+machine and which secrets and Git identity tokens would need a value, and says how many workspaces
+run. Puddle reads the file into a private staging folder in the data folder and removes a staged
+copy that is not applied after 24 hours.
 
-A file that cannot be read faithfully is refused with the reason, and nothing stays staged: not a
-gzip archive, an entry outside `puddle.db`, `settings`, `workspaces.json` and `manifest.json`, a
-path above the top level or an absolute path, a link, more than 4 GiB unpacked, no `puddle.db`, a
-database that fails SQLite's integrity check, a schema newer than this Puddle reads, or an unknown
-format. An older schema is accepted and read forward.
+Puddle refuses a file it cannot read faithfully, gives the reason and keeps nothing staged. The
+reasons are: not a gzip archive, an entry outside `puddle.db`, `settings`, `workspaces.json` and
+`manifest.json`, a path above the top level or an absolute path, a link, more than 4 GiB unpacked,
+no `puddle.db`, a database that fails SQLite's integrity check, a schema newer than this Puddle
+reads, or an unknown format. Puddle accepts an older schema and reads it forward.
 
 ## Restoring from Settings
 
-Settings has a "Restore from a file…" button. You choose a backup file, read the preview, then confirm
-with one of two modes (the owner alone can do it):
+Settings has a "Restore from a file…" button. Only the owner can use it. You choose a backup file,
+read the preview, then confirm with one of two modes:
 
 - **Add what is missing.** Nothing that exists here changes or goes. What the backup has and this
   machine lacks is added; an entry that exists in both and differs keeps your version.
 - **Replace.** Rules, rule sets and their switches, identities, environment variables and the
   per-workspace rows (Git, interception, repositories, shell init, pinned ports, never-decrypt
-  lists, SSH agent hosts) become the backup's: what is only here is dropped.
+  lists, SSH agent hosts) become the backup's, and what is only here is dropped.
 
-In both modes the users are matched, not replaced: the backup's owner is this machine's owner, a user of
-the same name is that user, and any other becomes a new user without a password (run
-`puddle user reset <name>`). This machine's passwords and devices are never touched. Pending
+In both modes Puddle matches the users instead of replacing them. The backup's owner is this
+machine's owner, a user of the same name is that user, and any other becomes a new user without a
+password (run `puddle user reset <name>`). This machine's passwords and devices are never touched. Pending
 requests, sign-in state and what the machine learned by watching are not carried, and the audit log
 is loaded only when this machine's is empty.
 
 `POST /api/restore/apply` takes the `staging_id` from the preview and the mode. Before anything
-changes Puddle makes a safety copy of the present state in `safety-copies/` in the data folder, one folder
-named by the UTC time (`20261115T225500Z`), and does not start when it cannot make it. It then
-leaves the restore for the next start (the desktop app restarts itself; `puddle serve` exits).
-At that start, before the store opens, Puddle builds the restored database, settings and
-workspace list beside the live ones and swaps them in part by part; a crash is finished, and a failing
-step is undone, at the following start, so Puddle comes up with the old state. Either way the result
-is kept until you dismiss it: `GET /api/restore/result` says whether it was applied or undone,
+changes, Puddle makes a safety copy of the present state in `safety-copies/` in the data folder, one
+folder named by the UTC time (`20261115T225500Z`), and does not start the restore when it cannot
+make the copy. It then leaves the restore for the next start: the desktop app restarts itself, and
+`puddle serve` exits. At that start, before the store opens, Puddle builds the restored database,
+settings and workspace list beside the live ones and swaps them in part by part. The following
+start finishes a swap that a crash cut short, or undoes a failed step so that Puddle comes up with
+the old state. Either way Puddle keeps the result until you dismiss it: `GET /api/restore/result` says whether it was applied or undone,
 what changed or why, and the safety copy's name (`DELETE /api/restore/result` forgets it).
 `GET /api/safety-copies` lists the copies with their sizes and `DELETE /api/safety-copies/<name>`
 removes one; Puddle never removes one itself.
@@ -114,24 +117,26 @@ Use this when Puddle cannot start.
    `settings/` and `workspaces.json` aside. Never put a restored `puddle.db` beside an old
    `-wal`: SQLite would replay it over the restored file.
 3. Copy `puddle.db`, `settings/` and `workspaces.json` from the backup into the data folder.
-   Keep the files owner-only: Puddle checks that at start and tightens what it can.
+   Keep the files owner-only. Puddle checks that at start and tightens what it can.
 4. Start Puddle. It migrates an older database forward. A database from a newer Puddle than
    the one installed is refused, so restore with the same or a newer version.
 
-After a restore on another machine, the credential store there is empty: sign in again
-for each captured login and re-enter each secret, and every user needs `puddle user reset <name>` to get an invite that sets a
-password. Rules, settings and the audit log are back.
+After a restore on another machine, the credential store there is empty. Sign in again for each
+captured login and re-enter each secret, and run `puddle user reset <name>` for every user to get an
+invite that sets a password. Rules, settings and the audit log are back.
 A workspace in the list whose volume is not on this machine has to be recreated.
 
-The data folder must be on a local disk, not a network share: the database runs in WAL mode,
-which needs shared memory between processes on one machine.
+The data folder must be on a local disk, not a network share, because the database runs in WAL
+mode, which needs shared memory between processes on one machine.
 
 ## Going back after a bad upgrade
 
 A new Puddle that cannot start, or starts and misbehaves, can be rolled back to the release before it
 if you have the database copy it made. This is by hand; there is no `puddle` command for it.
 
-**The copy.** Before a new version changes the database, it copies the file next to the original as
+### The copy
+
+Before a new version changes the database, it copies the file next to the original as
 `puddle.db.pre-v<N>`, where `<N>` is the schema version the new release moved the database to. The
 copy holds the database as the previous release left it, as one file with no `-wal` or `-shm`. Puddle
 keeps the two copies with the highest `<N>` and deletes older ones, so after two releases that each
@@ -141,18 +146,18 @@ secrets (password hashes, invites, device refresh tokens); the data folder is ow
 there and nowhere else. `<N>` is not the old version: the copy's own version is lower than `<N>`,
 and the release that wrote it is the last one before the bad one.
 
-**Restore it.**
+### Restoring the copy
 
 1. Stop Puddle (`puddle serve` or the desktop app).
 2. Install the previous release. On Windows the installer refuses to replace a newer version with an
    older one, so uninstall the new one first; uninstalling never touches the data folder.
-3. In the data folder, move `puddle.db`, `puddle.db-wal` and `puddle.db-shm` aside (do not delete
-   them yet). Never leave an old `-wal` next to a restored `puddle.db`: SQLite would replay it over
+3. In the data folder, move `puddle.db`, `puddle.db-wal` and `puddle.db-shm` aside, but do not
+   delete them yet. Never leave an old `-wal` next to a restored `puddle.db`: SQLite would replay it over
    the restored file.
-4. Copy (not rename) `puddle.db.pre-v<N>` to `puddle.db` in the data folder.
+4. Copy `puddle.db.pre-v<N>` to `puddle.db` in the data folder. Do not rename it.
 5. Start the previous release. It tightens the file's permissions at start like any other.
 
-**What you get back, and what you lose.**
+### What you get back and what you lose
 
 - You get the database as it was before the upgrade: rules, pending requests, audit log,
   environment rows, git identities, users and devices. Everything written to the database after

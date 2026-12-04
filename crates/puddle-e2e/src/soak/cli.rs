@@ -92,6 +92,16 @@ fn no_positional(pos: &[&str]) -> Result<(), String> {
     })
 }
 
+/// The last line of a `judge` or `run` report.
+fn closing_line(findings: usize, major: bool) -> String {
+    let verdict = if major {
+        "MAJOR: the run fails"
+    } else {
+        "no MAJOR: the run passes"
+    };
+    format!("{findings} finding(s), {verdict}")
+}
+
 fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, String> {
     let (pos, flags) = options(args, &["start", "active-hours", "idle-hours", "hour-secs"])?;
     let [path] = pos.as_slice() else {
@@ -122,17 +132,7 @@ fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, S
         writeln!(out, "{f}").map_err(|e| e.to_string())?;
     }
     let major = findings.iter().any(|f| f.severity == Severity::Major);
-    writeln!(
-        out,
-        "{} finding(s), {}",
-        findings.len(),
-        if major {
-            "MAJOR: the run fails"
-        } else {
-            "no MAJOR: the run passes"
-        }
-    )
-    .map_err(|e| e.to_string())?;
+    writeln!(out, "{}", closing_line(findings.len(), major)).map_err(|e| e.to_string())?;
     Ok(u8::from(major))
 }
 
@@ -171,17 +171,8 @@ async fn run_command(args: &[String], out: &mut impl std::io::Write) -> Result<u
     for line in &outcome.lines {
         writeln!(out, "{line}").map_err(|e| e.to_string())?;
     }
-    writeln!(
-        out,
-        "{} finding(s), {}",
-        outcome.lines.len(),
-        if outcome.major {
-            "MAJOR: the run fails"
-        } else {
-            "no MAJOR: the run passes"
-        }
-    )
-    .map_err(|e| e.to_string())?;
+    writeln!(out, "{}", closing_line(outcome.lines.len(), outcome.major))
+        .map_err(|e| e.to_string())?;
     Ok(u8::from(outcome.major))
 }
 

@@ -402,3 +402,49 @@ async fn a_client_that_closes_before_the_tls_handshake_is_counted_and_the_site_k
     assert!(answer.ends_with("\r\n\r\nlab web host: /\n"), "{answer}");
     assert_eq!(web.failed_handshakes(), 2);
 }
+
+#[tokio::test]
+async fn a_client_that_asks_for_h2_is_served_over_http_2() {
+    use std::sync::Arc;
+
+    use rustls::pki_types::{CertificateDer, ServerName};
+
+    let web = WebHost::start(&["one.test"], WebOptions::default()).await;
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(web.root().as_ref().to_vec()))
+        .unwrap();
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(
+            ServerName::try_from("one.test".to_owned()).unwrap(),
+            TcpStream::connect(web.tls_addr()).await.unwrap(),
+        )
+        .await
+        .unwrap();
+    let (send, connection) = h2::client::handshake(tls).await.unwrap();
+    tokio::spawn(connection);
+    let request = http::Request::get("https://one.test/").body(()).unwrap();
+    let (response, _) = send
+        .ready()
+        .await
+        .unwrap()
+        .send_request(request, true)
+        .unwrap();
+    let response = response.await.unwrap();
+    assert_eq!(response.status(), 200);
+    let mut body = response.into_body();
+    let mut text = Vec::new();
+    while let Some(chunk) = body.data().await {
+        text.extend_from_slice(&chunk.unwrap());
+    }
+    assert_eq!(String::from_utf8_lossy(&text), "lab web host: /\n");
+    assert_eq!(web.seen()[0].version, "HTTP/2");
+}

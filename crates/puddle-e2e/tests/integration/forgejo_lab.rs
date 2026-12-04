@@ -73,6 +73,10 @@ fn git_clones_pushes_and_deletes_a_branch_with_the_token_and_is_refused_without_
         return;
     };
     forgejo.add_repo("acme/app", true);
+    // The root a client must trust, what the start cost and the server's own log.
+    assert_ne!(forgejo.root().as_ref(), b"");
+    assert!(forgejo.start_cost().bounded() > std::time::Duration::ZERO);
+    assert_ne!(forgejo.log(), "");
     let token = forgejo.token().to_owned();
     let work = forgejo.scratch().join("work");
     std::fs::create_dir_all(&work).unwrap();

@@ -251,3 +251,136 @@ fn the_program_prints_its_help_and_exits_2_on_a_bad_option() {
         "{bad:?}"
     );
 }
+
+/// The program serving, as a person runs it with a seed and a control folder: it prints where it
+/// serves and where its control server listens, writes the control file next to the connection
+/// file, and ends cleanly on Ctrl-C. Without a connection file it prints the token instead.
+#[cfg(unix)]
+#[test]
+fn the_program_serves_until_interrupted() {
+    use std::io::{BufRead as _, BufReader};
+    use std::process::{Command, Stdio};
+
+    // flake-ok: two runs of the program, not a wait for a condition; the one sleep below gives its Ctrl-C handler time to install
+    for with_file in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let connection = dir.path().join("api.json");
+        let control = dir.path().join("control");
+        std::fs::create_dir_all(&control).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_puddle-ui-fixture"));
+        if with_file {
+            command
+                .arg("--connection-file")
+                .arg(&connection)
+                .args(["--seed", "3", "--control"])
+                .arg(&control);
+        }
+        let child = command.stdout(Stdio::piped()).spawn().unwrap();
+        let mut guard = puddle_test_kit::ProcessGuard::new(child, None);
+        let stdout = guard.child().stdout.take().unwrap();
+        let mut lines = Vec::new();
+        for line in BufReader::new(stdout).lines() {
+            let line = line.unwrap();
+            let done = line.starts_with("control on ");
+            lines.push(line);
+            if done {
+                break;
+            }
+        }
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("serving the UI on 127.0.0.1:")),
+            "{lines:?}"
+        );
+        assert_eq!(
+            dir.path().join("api.json.control").exists(),
+            with_file,
+            "{lines:?}"
+        );
+        assert_eq!(
+            lines.iter().any(|l| l.starts_with("token ")),
+            !with_file,
+            "{lines:?}"
+        );
+        // The line is printed right before the program waits for Ctrl-C; give it a moment to
+        // install its handler, or the signal ends it with the default action.
+        std::thread::sleep(Duration::from_millis(500));
+        let pid = guard.child().id().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-INT", &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let status = guard.wait().unwrap();
+        assert!(status.success(), "{status:?}");
+    }
+}
+
+#[test]
+fn a_scenario_file_without_a_name_is_named_by_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("nameless.json");
+    std::fs::write(&file, "{}").unwrap();
+    let path = file.to_str().unwrap();
+    assert_eq!(load_scenario(path).unwrap().name, path);
+}
+
+#[tokio::test]
+async fn a_seeded_workspace_can_name_its_image() {
+    let text = json!({
+        "name": "imaged",
+        "workspaces": [{"name": "demo", "image": "docker.io/library/alpine:3.20"}]
+    })
+    .to_string();
+    let run = start_scenario(serde_json::from_str(&text).unwrap()).await;
+    let workspaces = run.get("/api/workspaces").await.json();
+    assert!(workspaces.to_string().contains("alpine"), "{workspaces}");
+    run.fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_access_log_records_the_bind_and_a_busy_port_is_retried_until_it_frees() {
+    let dir = tempfile::tempdir().unwrap();
+    // flake-ok: the port is held busy on purpose and freed on a timer, to test the start's bind retry
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port();
+    let freeing = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(busy);
+    });
+    let fixture = Fixture::start(FixtureOptions {
+        port,
+        connection_file: None,
+        scenario: load_scenario("empty").unwrap(),
+        access_log_dir: Some(dir.path().to_owned()),
+    })
+    .await
+    .unwrap();
+    freeing.await.unwrap();
+    assert_eq!(fixture.addr().await.unwrap().port(), port);
+    fixture.shutdown().await;
+    let logged: String = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap_or_default())
+        .collect();
+    assert!(logged.contains("api bound"), "{logged}");
+}
+
+#[tokio::test]
+async fn a_port_that_stays_busy_fails_the_start_with_the_last_error() {
+    // flake-ok: the port is held busy for the whole test, so the start can only fail
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port();
+    let started = Fixture::start(FixtureOptions {
+        port,
+        connection_file: None,
+        scenario: load_scenario("empty").unwrap(),
+        access_log_dir: None,
+    })
+    .await;
+    assert!(started.is_err());
+    drop(busy);
+}

@@ -16,7 +16,7 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use l2::stall::{Accrual, Backoff, Progress, parse};
+use l2::stall::{Accrual, Backoff, Progress, parse, rcvq_drops_in};
 use puddle_e2e::l2;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -393,4 +393,28 @@ async fn a_round_trip_the_agent_refuses_fails_with_the_connection_and_its_status
     assert_eq!(refused.to_string(), "connection 3: status 403");
     let refused = l2::round_trip_gap(agent, agent, 4).await.unwrap_err();
     assert_eq!(refused.to_string(), "connection 4: status 403");
+}
+
+#[test]
+fn the_receive_queue_drop_count_is_read_from_the_tcp_ext_pair_of_lines() {
+    let text = "Ip: Forwarding\nIp: 1\nTcpExt: SyncookiesSent TCPRcvQDrop Other\nTcpExt: 5 17 9\n";
+    assert_eq!(rcvq_drops_in(text), 17);
+    // No such counter, no such pair of lines, nothing at all.
+    assert_eq!(rcvq_drops_in("TcpExt: A B\nTcpExt: 1 2\n"), 0);
+    assert_eq!(rcvq_drops_in("Ip: Forwarding\nIp: 1\n"), 0);
+    assert_eq!(rcvq_drops_in(""), 0);
+}
+
+#[tokio::test]
+async fn a_server_that_answers_other_bytes_than_it_was_sent_fails_the_round_trip() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut sent = Vec::new();
+        conn.read_to_end(&mut sent).await.unwrap();
+        conn.write_all(b"not what was sent").await.unwrap();
+    });
+    let err = l2::plain_round_trip(server, 4).await.unwrap_err();
+    assert_eq!(err.to_string(), "connection 4: echo mismatch");
 }

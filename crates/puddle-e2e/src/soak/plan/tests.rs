@@ -76,6 +76,27 @@ fn each_loop_starts_a_round_every_period_while_the_loops_run() {
 }
 
 #[test]
+fn rounds_held_back_by_a_long_baseline_are_late_and_the_one_still_due_is_not() {
+    // Soak run 47377695237: the smoke baseline held the day for 99 s, past six agent rounds.
+    let held = Duration::from_secs(99);
+    let started: Vec<u64> = rounds(SMOKE, Workload::Agent)
+        .into_iter()
+        .take_while(|&m| SMOKE.at(m) <= held)
+        .filter(|&m| !late(SMOKE, Workload::Agent, m, held))
+        .collect();
+    assert_eq!(started, [90]);
+    // The same baseline is shorter than one hosted round: that round is still due.
+    assert!(!late(HOSTED, Workload::Agent, 0, held));
+}
+
+#[test]
+fn a_round_on_time_or_just_behind_is_not_late() {
+    assert!(!late(SMOKE, Workload::Agent, 30, SMOKE.at(30)));
+    assert!(!late(SMOKE, Workload::Agent, 30, SMOKE.at(44)));
+    assert!(late(SMOKE, Workload::Agent, 30, SMOKE.at(45)));
+}
+
+#[test]
 fn a_restart_cuts_the_rounds_it_ends_and_no_others() {
     for w in Workload::ALL {
         assert!(Event::RestartPuddle.cuts(w) && Event::HardKill.cuts(w));

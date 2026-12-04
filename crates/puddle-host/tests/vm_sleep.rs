@@ -224,7 +224,18 @@ async fn vm_soak_host_sleep_fake_5_min() {
         },
     )
     .await;
-    let gaps = Gaps::of(&guest_ticks(&vm, &workspace).await);
+    let ticks = guest_ticks(&vm, &workspace).await;
+    for pair in ticks.windows(2) {
+        if pair[1] - pair[0] > 2 {
+            eprintln!(
+                "tick gap {} s: from {} (host sleep began at {host_before}) to {} (host woke at {host_after})",
+                pair[1] - pair[0],
+                pair[0],
+                pair[1]
+            );
+        }
+    }
+    let gaps = Gaps::of(&ticks);
     eprintln!("heartbeat after {paused} s asleep: {gaps:?}");
     assert!(
         gaps.match_pause(paused),

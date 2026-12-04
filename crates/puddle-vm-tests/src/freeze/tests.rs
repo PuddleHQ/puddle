@@ -40,7 +40,8 @@ fn a_heartbeat_with_one_long_gap_is_one_gap() {
         Gaps::of(&ticks),
         Gaps {
             count: 1,
-            longest: 297
+            longest: 297,
+            runner_up: 1
         }
     );
 }
@@ -51,7 +52,8 @@ fn jitter_is_not_a_gap_and_the_edge_is_exact() {
         Gaps::of(&[1, 2, 3]),
         Gaps {
             count: 0,
-            longest: 1
+            longest: 1,
+            runner_up: 1
         }
     );
     // A gap of exactly GAP_OVER is jitter; one more is a gap.
@@ -61,21 +63,27 @@ fn jitter_is_not_a_gap_and_the_edge_is_exact() {
         Gaps::of(&[5]),
         Gaps {
             count: 0,
-            longest: 0
+            longest: 0,
+            runner_up: 0
         }
     );
     assert_eq!(
         Gaps::of(&[]),
         Gaps {
             count: 0,
-            longest: 0
+            longest: 0,
+            runner_up: 0
         }
     );
 }
 
 #[test]
 fn the_pause_bar_is_one_gap_of_about_the_pause() {
-    let one = |longest| Gaps { count: 1, longest };
+    let one = |longest| Gaps {
+        count: 1,
+        longest,
+        runner_up: 1,
+    };
     assert!(one(297).match_pause(300));
     assert!(one(270).match_pause(300), "30 s short is the edge");
     assert!(!one(269).match_pause(300));
@@ -84,14 +92,35 @@ fn the_pause_bar_is_one_gap_of_about_the_pause() {
     assert!(
         !Gaps {
             count: 2,
-            longest: 300
+            longest: 300,
+            runner_up: 280
         }
-        .match_pause(300)
+        .match_pause(300),
+        "a second pause is not jitter"
+    );
+    assert!(
+        Gaps {
+            count: 2,
+            longest: 312,
+            runner_up: 3
+        }
+        .match_pause(312),
+        "a stall of a few seconds on a loaded host is not a second pause"
+    );
+    assert!(
+        !Gaps {
+            count: 2,
+            longest: 300,
+            runner_up: 30
+        }
+        .match_pause(300),
+        "30 s is the edge of another sleep"
     );
     assert!(
         !Gaps {
             count: 0,
-            longest: 300
+            longest: 300,
+            runner_up: 0
         }
         .match_pause(300)
     );

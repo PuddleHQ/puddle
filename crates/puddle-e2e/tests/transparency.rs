@@ -676,11 +676,9 @@ async fn a_client_reading_one_kibibyte_a_second_for_a_minute_is_not_cut_off() {
         0,
         "the server's connection was cut"
     );
-    // flake-ok: another connection's round trip while the slow reader holds the route; a route
-    // that serialised behind it would wait out the minute. The bar is on the time of its own, less
-    // what the kernel spent backing off after it dropped a loopback segment of this connection (a
-    // wait of 3.0 s on a busy runner twice, with nothing of Puddle's in it); 31 ms measured under
-    // 16 busy loops on 4 cores (30x under the bar).
+    // flake-ok: the bar is the other connection's own time (less the kernel's retransmission
+    // backoff after a dropped segment or SYN, 3.0 s twice on a busy runner); a route serialised
+    // behind the slow reader would wait out the minute; 31 ms measured under 16 busy loops.
     assert!(
         slowest_other.own() < Duration::from_secs(1),
         "another connection waited {:?} of its own ({:?} in all, of it {:?} the kernel's \

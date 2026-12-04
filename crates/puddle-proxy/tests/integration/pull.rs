@@ -700,3 +700,89 @@ async fn a_name_under_a_company_dns_suffix_answers_to_the_company_toggle_even_on
         "{head}"
     );
 }
+
+#[tokio::test]
+async fn a_connection_over_the_limit_is_refused_with_a_503_and_the_others_carry_on() {
+    let endpoints = PuddleEndpoints::new();
+    let proxy = PullProxy::bind(&endpoints)
+        .unwrap()
+        .with_config(ProxyConfig::default().with_max_streams_per_workspace(1));
+    let route = proxy.serve().unwrap();
+    // The first connection holds the only slot while it waits for its request head.
+    let _holder = tokio::net::TcpStream::connect(route.local_addr())
+        .await
+        .unwrap();
+    // The holder may not be counted yet: ask again until the refusal comes.
+    let body = puddle_test_kit::eventually_async(
+        "a second connection is refused while the first holds the slot",
+        Duration::from_secs(5),
+        || async {
+            let (head, mut stream) =
+                send(route.local_addr(), &connect("registry.test:443", None)).await;
+            if !head.starts_with("HTTP/1.1 503 ") {
+                return None;
+            }
+            let mut body = String::new();
+            stream.read_to_string(&mut body).await.unwrap();
+            Some(body)
+        },
+    )
+    .await;
+    assert!(
+        body.contains("too many open image-pull connections (limit 1)"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn a_client_that_closes_before_its_request_is_dropped_and_the_proxy_serves_the_next() {
+    let endpoints = PuddleEndpoints::new();
+    let server = echo().await;
+    let (route, good) = pull_proxy(&endpoints, Some(LOCAL));
+    let mut early = tokio::net::TcpStream::connect(route.local_addr())
+        .await
+        .unwrap();
+    early.shutdown().await.unwrap();
+    let mut back = Vec::new();
+    early.read_to_end(&mut back).await.unwrap();
+    assert!(back.is_empty(), "nobody is answered who sent no request");
+    let target = format!("registry.test:{}", server.addr.port());
+    let (head, _) = send(
+        route.local_addr(),
+        &connect(&target, Some(&format!("Basic {good}"))),
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+}
+
+#[tokio::test]
+async fn a_request_with_the_right_token_and_no_usable_target_is_a_400() {
+    let endpoints = PuddleEndpoints::new();
+    let (route, good) = pull_proxy(&endpoints, Some(LOCAL));
+    let (head, _) = send(
+        route.local_addr(),
+        &connect("not-a-target", Some(&format!("Basic {good}"))),
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+}
+
+#[tokio::test]
+async fn a_plain_request_the_proxy_cannot_frame_is_refused_before_anything_is_connected() {
+    let endpoints = PuddleEndpoints::new();
+    let (server, heads) = http_server().await;
+    let (route, good) = pull_proxy(&endpoints, Some(LOCAL));
+    let target = format!("registry.test:{}", server.port());
+    let (head, _) = send(
+        route.local_addr(),
+        &format!(
+            "GET http://{target}/v2/ HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {good}\r\nExpect: something-else\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 417 "), "{head}");
+    assert!(
+        heads.lock().unwrap().is_empty(),
+        "nothing reached the registry"
+    );
+}

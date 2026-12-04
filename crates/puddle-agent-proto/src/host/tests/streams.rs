@@ -334,6 +334,47 @@ async fn a_stream_that_stays_silent_after_opening_is_closed_at_the_first_byte_li
     h.close().await.unwrap();
 }
 
+#[tokio::test]
+async fn a_stream_that_ends_before_its_first_byte_is_dropped_and_the_session_carries_on() {
+    let mut h = start();
+    let mut empty = h.control.open_stream().await.unwrap();
+    empty.shutdown().await.unwrap();
+    let mut back = Vec::new();
+    // The host drops the stream without a shutdown, so the guest sees a reset or an end, never data.
+    assert!(empty.read_to_end(&mut back).await.is_err() || back.is_empty());
+    // A proxied stream after it is still served.
+    let mut s = h.control.open_stream().await.unwrap();
+    s.write_all(b"hello").await.unwrap();
+    s.shutdown().await.unwrap();
+    let mut echoed = Vec::new();
+    s.read_to_end(&mut echoed).await.unwrap();
+    assert_eq!(echoed, b"hello");
+    h.close().await.unwrap();
+}
+
+/// A handler whose serving task panics on the first stream.
+struct Panicking;
+
+impl StreamHandler for Panicking {
+    async fn handle(&self, _stream: GuestStream) {
+        panic!("the handler broke on purpose");
+    }
+}
+
+#[tokio::test]
+async fn a_handler_that_panics_loses_its_stream_and_not_the_session() {
+    let mut h = start_handler(Arc::new(Panicking), HostConfig::default());
+    let mut broken = h.control.open_stream().await.unwrap();
+    broken.write_all(b"hello").await.unwrap();
+    // The task died with the stream: the guest sees it end, not hang.
+    ended_within(&mut broken, Duration::from_secs(5)).await;
+    // The session carries on: a control stream still reports.
+    let mut c = h.control_stream().await;
+    send(&mut c, &AgentMessage::oom_kill(Some(1), None)).await;
+    assert_eq!(h.next_event().await, Event::oom_kill(name(), 1, "unknown"));
+    h.close().await.unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn half_a_preamble_is_closed_at_the_limit_and_does_not_hold_the_control_slot() {
     let mut h = start_with(quick_waits());

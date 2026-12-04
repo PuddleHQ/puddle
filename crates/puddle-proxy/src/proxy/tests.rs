@@ -735,6 +735,21 @@ fn a_refusal_is_a_complete_response_that_closes() {
     );
 }
 
+#[tokio::test]
+async fn a_refusal_to_a_guest_that_already_left_is_dropped_without_a_panic() {
+    let (mut guest, gone) = tokio::io::duplex(8);
+    drop(gone);
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        refuse(
+            &mut guest,
+            &Refusal::new("403 Forbidden", "x is not allowed"),
+        ),
+    )
+    .await
+    .expect("the refusal returned");
+}
+
 #[test]
 fn config_builders_set_their_field() {
     let c = ProxyConfig::default()

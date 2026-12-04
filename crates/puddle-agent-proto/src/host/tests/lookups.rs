@@ -219,3 +219,30 @@ async fn a_resolve_stream_the_host_is_not_reading_holds_only_the_first_window() 
     let sent = bytes_before_stall(&mut s, 4 << 20).await;
     assert!(sent <= 2 * 256 * 1024, "the guest could send {sent} bytes");
 }
+
+#[tokio::test]
+async fn an_answer_too_long_for_the_wire_is_not_sent_and_the_lookup_fails() {
+    struct Wide;
+    impl StreamHandler for Wide {
+        async fn handle(&self, _stream: GuestStream) {}
+
+        fn resolve(&self, _query: ResolveQuery) -> impl Future<Output = ResolveAnswer> + Send {
+            std::future::ready(ResolveAnswer::Records {
+                records: vec![resolve::Record::Txt {
+                    strings: vec!["a".repeat(resolve::MAX_ANSWER_LINE)],
+                }],
+                ttl: 30,
+            })
+        }
+    }
+    let mut h = start_handler(Arc::new(Wide), HostConfig::default());
+    let stream = h.control.open_stream().await.unwrap();
+    let asked = resolve::ask(
+        stream,
+        &ResolveQuery::new("big.example", RecordType::A),
+        WAIT,
+    )
+    .await;
+    assert!(asked.is_err(), "got {asked:?}");
+    h.close().await.unwrap();
+}

@@ -378,7 +378,9 @@ async fn refusing_agent() -> std::net::SocketAddr {
             let mut conn = BufReader::new(conn);
             let mut line = String::new();
             while conn.read_line(&mut line).await.unwrap() > 0 && !line.ends_with("\r\n\r\n") {}
-            conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await.unwrap();
+            conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                .await
+                .unwrap();
         }
     });
     agent

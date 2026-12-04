@@ -147,7 +147,10 @@ impl Lane {
             if state.live == 0 {
                 let orphans = std::mem::take(&mut state.queue);
                 drop(state);
-                orphans.into_iter().filter_map(run_one).for_each(|reply| reply());
+                orphans
+                    .into_iter()
+                    .filter_map(run_one)
+                    .for_each(|reply| reply());
             }
         }
     }

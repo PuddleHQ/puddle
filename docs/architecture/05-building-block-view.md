@@ -1,13 +1,13 @@
 # 5. Building block view
 
-The static decomposition of Puddle into building blocks. Level 1 is the whole system as a white
-box; level 2 opens each crate under `crates/`, the UI under `ui/`, the guest agent and the build
-tooling, with its responsibility, its interfaces and what it depends on.
+This section splits Puddle into its static building blocks. Level 1 shows the whole system as a
+white box. Level 2 opens each crate under `crates/`, the UI under `ui/`, the guest agent and the
+build tooling, and gives each one's responsibility, interfaces and dependencies.
 
 The Rust code is one cargo workspace (`members = ["crates/*"]` in the root `Cargo.toml`) of 46
 crates: 39 that ship or build what ships, 6 that only tests use, and `xtask`. Every crate's
-`src/lib.rs` (or `src/main.rs`) starts with a module comment that says what it is for; this page is
-the map, and those comments are the detail.
+`src/lib.rs` or `src/main.rs` starts with a module comment that says what it is for. This page lists
+the crates, and those comments give the detail.
 
 ## 5.1 Level 1: the whole system
 
@@ -41,21 +41,21 @@ flowchart TB
     attach -- "yamux streams to the agent" --> agent
 ```
 
-| Block                   | Responsibility                                                                                                               | Section 5.2 |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **Entry points**        | The two programs a user starts: the desktop app and the `puddle` command line. Both start the same host.                     | 5.2.1       |
-| **Host wiring**         | Starts and stops every other block in one fixed order and connects their interfaces.                                         | 5.2.2       |
-| **Local API**           | HTTP and server-sent events on loopback for the UI and the command line; the service traits the host implements.             | 5.2.3       |
-| **Egress**              | The only way out of a workspace: target parsing, destination guard, rule decision, route out, TLS termination, audit.        | 5.2.4       |
-| **Rules and store**     | SQLite: rules, pending requests, audit log, identities; answers the proxy's questions.                                       | 5.2.5       |
-| **Credentials**         | Adds the right credential to a decrypted request; keeps captured logins on the host; lists the repositories a token reaches. | 5.2.6       |
-| **Host OS integration** | Reads what the host OS holds: secrets, the SSH agent, the company proxy and its sign-in, the company's root certificates.    | 5.2.7       |
-| **Compute plane**       | The bundled runtime, sandboxes and volumes behind traits, the boot hook, shutdown and reconcile.                             | 5.2.8       |
-| **Attach**              | The ways in from the host: SSH for desktop editors, the browser editor's front, forwarded ports.                             | 5.2.9       |
-| **Guest agent**         | The one Puddle program inside the VM: carries every connection to the host and serves the host's streams.                    | 5.2.10      |
-| **UI**                  | The Svelte single-page app the desktop window shows, served by the local API.                                                | 5.3         |
+| Block               | Responsibility                                                                                                               | Section 5.2 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Entry points        | The two programs a user starts: the desktop app and the `puddle` command line. Both start the same host.                     | 5.2.1       |
+| Host wiring         | Starts and stops every other block in one fixed order and connects their interfaces.                                         | 5.2.2       |
+| Local API           | HTTP and server-sent events on loopback for the UI and the command line; the service traits the host implements.             | 5.2.3       |
+| Egress              | The only way out of a workspace: target parsing, destination guard, rule decision, route out, TLS termination, audit.        | 5.2.4       |
+| Rules and store     | SQLite: rules, pending requests, audit log, identities; answers the proxy's questions.                                       | 5.2.5       |
+| Credentials         | Adds the right credential to a decrypted request; keeps captured logins on the host; lists the repositories a token reaches. | 5.2.6       |
+| Host OS integration | Reads what the host OS holds: secrets, the SSH agent, the company proxy and its sign-in, the company's root certificates.    | 5.2.7       |
+| Compute plane       | The bundled runtime, sandboxes and volumes behind traits, the boot hook, shutdown and reconcile.                             | 5.2.8       |
+| Attach              | The ways in from the host: SSH for desktop editors, the browser editor's front, forwarded ports.                             | 5.2.9       |
+| Guest agent         | The one Puddle program inside the VM: carries every connection to the host and serves the host's streams.                    | 5.2.10      |
+| UI                  | The Svelte single-page app the desktop window shows, served by the local API.                                                | 5.3         |
 
-The arrows marked with a trait name are dependency inversions: the proxy calls a trait that
+The arrows marked with a trait name are dependency inversions. The proxy calls a trait that
 `puddle-types` or `puddle-proxy` defines, and the host plugs in the store or the credential crates.
 So `puddle-proxy` does not depend on `puddle-store`, `puddle-inject` or `puddle-logins`, and its
 tests run with fakes.
@@ -63,18 +63,22 @@ tests run with fakes.
 ## 5.2 Level 2: the crates
 
 Each table lists a crate's responsibility, the interfaces other crates use, and the Puddle crates
-it depends on under `[dependencies]` (dev-dependencies left out). The last column is taken from the
-crate's `Cargo.toml`; `cargo tree -p <crate> -e normal --depth 1` shows the same list. The column is generated: `scripts/check-layering.py --write` rewrites it, and the `layering` gate
-(`scripts/check.sh layering`) fails a cell that differs from Cargo and an edge the pages forbid: `puddle-proxy`
-to `puddle-store`, `puddle-inject` or `puddle-logins`; the msb SDK in `[dependencies]` of any product crate but
-`puddle-compute-msb`; a product crate to a test crate; `puddle-agent` beyond its list.
+it depends on under `[dependencies]`, without dev-dependencies. The last column comes from the
+crate's `Cargo.toml`, and `cargo tree -p <crate> -e normal --depth 1` shows the same list.
+`scripts/check-layering.py --write` generates the column. The `layering` gate
+(`scripts/check.sh layering`) fails a cell that differs from Cargo, and fails these forbidden edges:
+
+- `puddle-proxy` to `puddle-store`, `puddle-inject` or `puddle-logins`;
+- the msb SDK in `[dependencies]` of any product crate but `puddle-compute-msb`;
+- a product crate to a test crate;
+- `puddle-agent` to a crate outside its list.
 
 ### 5.2.1 Entry points
 
 | Crate        | Responsibility                                                                                                                                                                                                                                                                                  | Interfaces                                                                                           | Depends on                                                                                 |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `puddle-app` | The desktop app: a Tauri 2 window around the single-page app, the tray, notifications, the quit sequence, the browser editor's windows. Runs the host in the same process; the page loads from the API's own loopback origin, and the main window has one Tauri permission (the folder picker). | Binary `puddle-app`; `crates/puddle-app/capabilities/main.json` is the window's whole permission set | api, appicon, compute, fs, host, lifecycle, log, no-dump, services, settings, store, types |
-| `puddle`     | The command line: `doctor`, `backup`, `audit`, `secrets`, `user`, and `ssh-bridge`, the relay desktop SSH clients run as their `ProxyCommand`. `serve` exists only with the dormant `serve` feature.                                                                                            | Subcommands in `crates/puddle/src/cli.rs`, one module each under `crates/puddle/src/cmd/`            | api, doctor, fs, host, lifecycle, log, no-dump, secrets, settings, ssh, types              |
+| `puddle`     | The command line: `doctor`, `backup`, `logs`, `audit`, `secrets`, `user`, and `ssh-bridge`, the relay desktop SSH clients run as their `ProxyCommand`. `serve` exists only with the dormant `serve` feature.                                                                                    | Subcommands in `crates/puddle/src/cli.rs`, one module each under `crates/puddle/src/cmd/`            | api, doctor, fs, host, lifecycle, log, no-dump, secrets, settings, ssh, types              |
 
 ### 5.2.2 Host wiring
 
@@ -82,25 +86,25 @@ to `puddle-store`, `puddle-inject` or `puddle-logins`; the msb SDK in `[dependen
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `puddle-host` | The host process as a library and the one place that knows every other crate. A synchronous `prepare` locks the data folder, binds the pull proxy, pins the runtime environment, checks the bundled runtime and reads the company roots; `Host::start` then starts the store, the company-proxy chain, the runtime, reconcile, the proxies, the workspaces and the API, and `shutdown` undoes them in reverse. It implements the service traits of `puddle-services`. | `prepare`, `Host::start`, `Host::shutdown`; the ordered step lists `START_STEPS` and `SHUTDOWN_STEPS` (`crates/puddle-host/src/lib.rs`, `crates/puddle-host/src/host/steps.rs`) | 31 of the 38 other product crates |
 
-The seven product crates `puddle-host` does not use are the two entry points, the guest agent, the
-`puddle-log` and `puddle-no-dump` start-up helpers (the entry points call those), `puddle-appicon`
-(the API and the shell use it) and `puddle-freshness`.
+`puddle-host` does not use seven product crates: the two entry points, the guest agent, the
+start-up helpers `puddle-log` and `puddle-no-dump` that the entry points call, `puddle-appicon`,
+which the API and the shell use, and `puddle-freshness`.
 
 ### 5.2.3 Local API
 
-| Crate             | Responsibility                                                                                                                                                                                                                                                | Interfaces                                                                                                 | Depends on                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Crate             | Responsibility                                                                                                                                                                                                                                                | Interfaces                                                                                                 | Depends on                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `puddle-api`      | The axum HTTP API on `127.0.0.1` with a server-sent event stream. Every request passes a Host check, an Origin check and a bearer token before any handler. Writes the OpenAPI contract; with the `embedded-ui` feature it serves `ui/build` from the binary. | `ApiServer`; the routes under `/api/*`; the contract `crates/puddle-api/openapi/openapi.json`              | appicon, certs, doctor, front, fs, ipc, log, netpolicy, repos, secrets, services, settings, store, types, upstream |
-| `puddle-services` | The service traits the API serves and the host implements (`WorkspaceService`, `CredentialService`, `PortsService`, `DoctorService`, ...), the wire types, and in-memory fakes so the API and the UI fixture run without VMs.                                 | One trait per area, plus `ApiError` and `ApiErrorBody` (`crates/puddle-services/src/lib.rs`)               | certs, doctor, netpolicy, repos, secrets, settings, store, types, upstream                                    |
-| `puddle-doctor`   | `puddle doctor` and the same checks inside the app: CPU virtualisation, hypervisor, code integrity, the bundled runtime, a test boot, disk space; each finding with its exact fix.                                                                            | The checks in `crates/puddle-doctor/src/diagnose.rs`, the wording in `crates/puddle-doctor/src/explain.rs` | fs, process, runtime, secrets, ssh-agent                                                                      |
-| `puddle-appicon`  | The window, tray and taskbar icon: the built-in duck icons at any size, and the check and resize of an image the user gives.                                                                                                                                  | `built_in`, `normalize_upload`, `Icon`                                                                     | settings                                                                                                      |
+| `puddle-services` | The service traits the API serves and the host implements (`WorkspaceService`, `CredentialService`, `PortsService`, `DoctorService`, ...), the wire types, and in-memory fakes so the API and the UI fixture run without VMs.                                 | One trait per area, plus `ApiError` and `ApiErrorBody` (`crates/puddle-services/src/lib.rs`)               | certs, doctor, netpolicy, repos, secrets, settings, store, types, upstream                                         |
+| `puddle-doctor`   | `puddle doctor` and the same checks inside the app: CPU virtualisation, hypervisor, code integrity, the bundled runtime, a test boot, disk space; each finding with its exact fix.                                                                            | The checks in `crates/puddle-doctor/src/diagnose.rs`, the wording in `crates/puddle-doctor/src/explain.rs` | fs, process, runtime, secrets, ssh-agent                                                                           |
+| `puddle-appicon`  | The window, tray and taskbar icon: the built-in duck icons at any size, and the check and resize of an image the user gives.                                                                                                                                  | `built_in`, `normalize_upload`, `Icon`                                                                     | settings                                                                                                           |
 
 ### 5.2.4 Egress
 
-| Crate              | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                       | Interfaces                                                                                                                                                      | Depends on                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Crate              | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Interfaces                                                                                                                                                      | Depends on                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `puddle-proxy`     | The egress proxy, the only way out of a workspace. Accepts the agent's sessions on a workspace's route, reads a bounded request head, normalises the target, asks the rules before any name lookup, connects only to addresses that passed, takes the company-proxy route, terminates TLS for hosts with a credential (every name when the user switched on decrypting every host), ends Git over SSH, writes one audit record per connection. Also the loopback pull proxy for image pulls. | `Proxy::serve_route`; the seams `Injector` (credentials), `ExchangeRewriter` (captured logins), `GitSshUpstream`; `StandIns` (`crates/puddle-proxy/src/lib.rs`) | agent-proto, ca, ipc, netpolicy, ssh-agent, types, upstream |
-| `puddle-netpolicy` | The destination guard, policy that sends no traffic (its one system call binds a UDP socket to test whether an address is the host's own): host-name normalisation, address classes (public, a local category, Puddle's own endpoints, the company network), the local-destination toggles and the text of a block.                                                                                                                                                                                                     | `normalise_host`, `NetPolicy::check_target`, `NetPolicy::check_address`, `PuddleEndpoints`, `block_message`                                                     | settings, types                                             |
+| `puddle-netpolicy` | The destination guard, policy that sends no traffic (its one system call binds a UDP socket to test whether an address is the host's own): host-name normalisation, address classes (public, a local category, Puddle's own endpoints, the company network), the local-destination toggles and the text of a block.                                                                                                                                                                          | `normalise_host`, `NetPolicy::check_target`, `NetPolicy::check_address`, `PuddleEndpoints`, `block_message`                                                     | settings, types                                             |
 
 ### 5.2.5 Rules and store
 
@@ -110,11 +114,11 @@ The seven product crates `puddle-host` does not use are the two entry points, th
 
 ### 5.2.6 Credentials
 
-| Crate           | Responsibility                                                                                                                                                                                                                                           | Interfaces                                                                 | Depends on                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------- |
-| `puddle-inject` | The Git credential injector, one per workspace: reads the repository and the kind of access from the request path, applies the workspace's push and pull lists, adds the credential of the identity that covers the repository's owner. Holds no secret. | `GitInjector`, an implementation of `puddle_proxy::Injector`               | proxy, secrets, store, types    |
-| `puddle-logins` | Captured logins (Claude Code, GitHub, Microsoft Entra, OpenAI Codex, Docker Hub): reads the token endpoint's answer, keeps the real tokens in the OS credential store and hands the tool stand-ins of the same shape. Which services are captured is data, not code.                                | `Logins`, an implementation of `puddle_proxy::ExchangeRewriter`; `builtin` | proxy, secrets, types           |
-| `puddle-repos`  | Which repositories an identity's credentials reach, from GitHub's and Azure DevOps' APIs over Puddle's own route, cached in memory with rate limits honoured.                                                                                            | `Repos`                                                                    | secrets, store, types, upstream |
+| Crate           | Responsibility                                                                                                                                                                                                                                                       | Interfaces                                                                 | Depends on                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------- |
+| `puddle-inject` | The Git credential injector, one per workspace: reads the repository and the kind of access from the request path, applies the workspace's push and pull lists, adds the credential of the identity that covers the repository's owner. Holds no secret.             | `GitInjector`, an implementation of `puddle_proxy::Injector`               | proxy, secrets, store, types    |
+| `puddle-logins` | Captured logins (Claude Code, GitHub, Microsoft Entra, OpenAI Codex, Docker Hub): reads the token endpoint's answer, keeps the real tokens in the OS credential store and hands the tool stand-ins of the same shape. Which services are captured is data, not code. | `Logins`, an implementation of `puddle_proxy::ExchangeRewriter`; `builtin` | proxy, secrets, types           |
+| `puddle-repos`  | Which repositories an identity's credentials reach, from GitHub's and Azure DevOps' APIs over Puddle's own route, cached in memory with rate limits honoured.                                                                                                        | `Repos`                                                                    | secrets, store, types, upstream |
 
 ### 5.2.7 Host OS integration
 
@@ -147,10 +151,10 @@ The seven product crates `puddle-host` does not use are the two entry points, th
 
 ### 5.2.10 Guest agent
 
-| Crate                | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                   | Interfaces                                                                                                                              | Depends on                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Crate                | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Interfaces                                                                                                                              | Depends on                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | `puddle-agent`       | The static binary inside each VM. Listens for proxy clients (and on the Docker bridge address for nested containers) and carries each connection to the host as one stream; answers DNS for tools that ignore proxy settings and redirects their connections (transparent capture); reports out-of-memory kills, the entrypoint's exit and listening ports; serves the host's port-forward, host-control and editor streams; offers the guest's SSH agent socket (each client becomes one stream to the host's filtered agent, when the host turns it on); runs the browser editor's server. Its subcommands: `connect` (a raw connection to a destination, the `ssh` `ProxyCommand`), `merge-file`, `mise-fetch`, `mise-install` and `mise-tools` (`crates/puddle-agent/src/cli.rs`). | Binary `puddle-agent`, configured by environment variables (`crates/puddle-agent/src/config.rs`); built for musl by `ci/build-agent.sh` | agent-proto, fd-limit, fs, ipc, log, types |
-| `puddle-agent-proto` | The wire protocol between agent and host: yamux sessions over the vsock route, a preamble that names each stream's kind (`control`, `resolve`, `forward`, `ssh-agent`, `host-control`, `editor`, and `connect`, which is reserved), and plain HTTP proxy requests for everything else.                                                                                                                                                                                                                         | Stream kinds in `kind`, `host::serve_session`, `host::StreamHandler`, `GuestLink`                                                       | types                                      |
+| `puddle-agent-proto` | The wire protocol between agent and host: yamux sessions over the vsock route, a preamble that names each stream's kind (`control`, `resolve`, `forward`, `ssh-agent`, `host-control`, `editor`, and `connect`, which is reserved), and plain HTTP proxy requests for everything else.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Stream kinds in `kind`, `host::serve_session`, `host::StreamHandler`, `GuestLink`                                                       | types                                      |
 
 No product crate depends on `puddle-agent`. The host ships the agent as a file next to its own
 binary and mounts it read-only into the guest at `/puddle/puddle-agent`
@@ -173,16 +177,16 @@ uses them.
 | `puddle-fd-limit` | Raises the open-file soft limit to the hard limit at start, so many parallel connections are not refused because of the sandbox.                                                                                               | `raise_open_file_limit`                                                          | none       |
 | `puddle-no-dump`  | Keeps the host process, which holds credentials, out of core files and crash dumps.                                                                                                                                            | `harden_from_env`                                                                | none       |
 
-`puddle-freshness` stands alone: the format, signing and client check of the signed freshness file
-for a future update list. It has a signing command for a scheduled job
+`puddle-freshness` has no Puddle dependents. It holds the format, signing and client check of the
+signed freshness file for a future update list. It has a signing command for a scheduled job
 (`.github/workflows/freshness.yml`), but no product crate uses it yet (section 3.3).
 
 ### 5.2.12 Test-only crates
 
-None of these is a dependency of a product crate; `scripts/quality-gate.py` fails a product manifest
-that lists any of them (`puddle-test-kit`, `puddle-e2e`, `puddle-vm-tests` and the three
-`*-test-support` crates) under `[dependencies]` or `[build-dependencies]`, by name, by `package =`
-rename or through a workspace rename, and fails a manifest it cannot parse.
+No product crate depends on these. `scripts/quality-gate.py` fails a product manifest that lists
+`puddle-test-kit`, `puddle-e2e`, `puddle-vm-tests` or one of the three `*-test-support` crates under
+`[dependencies]` or `[build-dependencies]`, by name, by `package =` rename or through a workspace
+rename. It also fails a manifest it cannot parse.
 
 | Crate                             | Responsibility                                                                                                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -218,20 +222,20 @@ flowchart TB
     agent[Guest agent binary] --> proto
 ```
 
-How each edge arises, for the less obvious ones:
+The less obvious edges come from these uses:
 
-- **Entry points → compute plane:** `puddle-app` puts its own process in the kill-on-close job and
-  reads the shutdown report of `puddle-lifecycle` (`crates/puddle-app/src/shell.rs`); `puddle serve`
+- **Entry points to compute plane.** `puddle-app` puts its own process in the kill-on-close job and
+  reads the shutdown report of `puddle-lifecycle` (`crates/puddle-app/src/shell.rs`). `puddle serve`
   waits for the shutdown signals with it (`crates/puddle/src/cmd/serve.rs`).
-- **Local API → compute plane:** through `puddle-doctor`, which opens the bundled runtime
-  (`puddle-runtime`) to check it.
-- **Local API → attach:** `puddle-api` reuses the host-name rules of the browser editor's front
+- **Local API to compute plane.** `puddle-doctor` opens the bundled runtime (`puddle-runtime`) to
+  check it.
+- **Local API to attach.** `puddle-api` reuses the host-name rules of the browser editor's front
   (`puddle-front`) to route and label editor requests (`crates/puddle-api/src/remote.rs`).
-- **Attach → compute plane:** `puddle-ssh` serves SSH only through `puddle-boot`'s readiness gate.
-- **Egress → host OS integration:** the proxy takes the company-proxy route (`puddle-upstream`) and
+- **Attach to compute plane.** `puddle-ssh` serves SSH only through `puddle-boot`'s readiness gate.
+- **Egress to host OS integration.** The proxy takes the company-proxy route (`puddle-upstream`) and
   serves Git over SSH with the user's agent (`puddle-ssh-agent`).
-- **Credentials → egress:** `puddle-inject` and `puddle-logins` implement the proxy's traits; the
-  proxy never names them.
+- **Credentials to egress.** `puddle-inject` and `puddle-logins` implement the proxy's traits, and
+  the proxy never names them.
 
 Only `puddle-compute-msb` depends on the msb SDK (`microsandbox`, `microsandbox-image`,
 `microsandbox-runtime` in the root `Cargo.toml`) under `[dependencies]`; `puddle-host`,
@@ -250,8 +254,9 @@ A Svelte 5 single-page app built with SvelteKit and Vite ([ADR 0003](../adr/0003
 | Build and serving | `vite build` writes `ui/build`; `puddle-api` embeds it with the `embedded-ui` feature and serves it from the API's origin, so the page and the API share one origin and a browser tab runs the same code as the window. | `ui/package.json`, `crates/puddle-api/src/ui.rs`         |
 | Tests             | Vitest unit tests next to the code; Playwright end-to-end tests against the fixture backend of `puddle-e2e`.                                                                                                            | `ui/e2e/`, `ui/playwright.config.ts`                     |
 
-The contract flows one way: Rust types → `openapi.json` → `schema.d.ts`, both written by
-`cargo xtask openapi` and checked for staleness by a gate ([ADR 0004](../adr/0004-api-contract.md)).
+The contract flows one way, from the Rust types to `openapi.json` to `schema.d.ts`.
+`cargo xtask openapi` writes both files, and a gate fails when they are stale
+([ADR 0004](../adr/0004-api-contract.md)).
 
 ## 5.4 Build and delivery tooling
 

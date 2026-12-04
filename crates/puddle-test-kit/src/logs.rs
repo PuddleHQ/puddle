@@ -2,9 +2,10 @@
 //! The log lines the code under test wrote, for tests of a path whose only visible effect is one
 //! line (a peer that dropped, a stream that ended with an error).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use tracing::subscriber::DefaultGuard;
+use tracing::Dispatch;
+use tracing::subscriber::{DefaultGuard, NoSubscriber};
 
 /// The text logged so far; clones share it.
 #[derive(Clone, Default)]
@@ -36,6 +37,14 @@ impl std::io::Write for CapturedLogs {
 /// `#[tokio::test]` runs all its tasks on that thread; a multi-thread runtime would not be seen.
 #[must_use]
 pub fn capture_logs() -> (CapturedLogs, DefaultGuard) {
+    // tracing caches per log line whether any subscriber wants it. While only one subscriber is
+    // registered in the process, it asks only the thread that reaches the line first: a parallel
+    // test's thread, with no subscriber, would mark the line unwanted and this capture would never
+    // see it. A second subscriber that lives as long as the process makes tracing ask every live
+    // subscriber, so the line stays wanted while a capture wants it (tracing-core
+    // `Dispatchers::has_just_one`).
+    static ALWAYS_REGISTERED: OnceLock<Dispatch> = OnceLock::new();
+    ALWAYS_REGISTERED.get_or_init(|| Dispatch::new(NoSubscriber::default()));
     let captured = CapturedLogs::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt()

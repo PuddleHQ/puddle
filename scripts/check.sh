@@ -113,8 +113,8 @@ run_tmp=
 skip_app=
 if [ "$(uname -s)" = Linux ] && [ -z "${CI:-}" ] && ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
     skip_app="--exclude puddle-app"
-    echo "note: libwebkit2gtk-4.1-dev is not installed; skipping puddle-app in the Linux gates" \
-        "(sudo apt install libwebkit2gtk-4.1-dev). CI builds and tests it." >&2
+    echo "note: pkg-config or webkit2gtk-4.1 (libwebkit2gtk-4.1-dev) is missing; skipping puddle-app in the Linux gates" \
+        "(sudo apt install pkg-config libwebkit2gtk-4.1-dev). CI builds and tests it." >&2
 fi
 
 # Prints the commit a change is measured from for the diff gates ($DIFF_BASE, else the merge base with

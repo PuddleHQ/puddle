@@ -55,12 +55,12 @@ pub(super) fn create_file(path: &Path) -> io::Result<File> {
 }
 
 pub(super) fn check(file: &File) -> Result<(), CheckError> {
+    check_as(file, rustix::process::geteuid().as_raw())
+}
+
+fn check_as(file: &File, user: u32) -> Result<(), CheckError> {
     let meta = file.metadata()?;
-    check_meta(
-        meta.permissions().mode() & 0o777,
-        meta.uid(),
-        rustix::process::geteuid().as_raw(),
-    )
+    check_meta(meta.permissions().mode() & 0o777, meta.uid(), user)
 }
 
 /// The owner comes first: a mode with no group or other bit still lets the owner (and root) read
@@ -95,6 +95,11 @@ pub(super) fn tighten_dir(dir: &Path) -> io::Result<Option<Exposed>> {
 }
 
 pub(super) fn tighten_file(path: &Path) -> io::Result<Option<Exposed>> {
+    tighten_file_as(path, rustix::process::geteuid().as_raw())
+}
+
+/// [`tighten_file`] for the user with id `user`.
+fn tighten_file_as(path: &Path, user: u32) -> io::Result<Option<Exposed>> {
     // A missing file is `NotFound` here and at every later step; the caller reads it as "nothing
     // to tighten".
     if !fs::symlink_metadata(path)?.is_file() {
@@ -104,7 +109,7 @@ pub(super) fn tighten_file(path: &Path) -> io::Result<Option<Exposed>> {
         ));
     }
     let file = File::open(path)?;
-    match check(&file) {
+    match check_as(&file, user) {
         Ok(()) => Ok(None),
         Err(CheckError::Io(err)) => Err(err),
         Err(CheckError::Exposed(was @ Exposed::Owner(_))) => Err(io::Error::new(
@@ -114,7 +119,7 @@ pub(super) fn tighten_file(path: &Path) -> io::Result<Option<Exposed>> {
         Err(CheckError::Exposed(was)) => {
             // Through the open handle, so a swap of the path after the check changes nothing.
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            check(&file).map_err(io::Error::other)?;
+            check_as(&file, user).map_err(io::Error::other)?;
             Ok(Some(was))
         }
     }

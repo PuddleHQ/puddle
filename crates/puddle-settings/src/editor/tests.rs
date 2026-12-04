@@ -121,6 +121,17 @@ fn custom_settings_must_be_an_object_without_puddles_own_keys() {
 }
 
 #[test]
+fn custom_settings_are_capped_and_read_back_as_given() {
+    let big = format!(r#"{{"a": "{}"}}"#, "x".repeat(CustomEditorSettings::MAX_BYTES));
+    let err = CustomEditorSettings::new(&big).unwrap_err().to_string();
+    assert!(err.contains("at most 64 KiB"), "{err}");
+    let text = r#"{"editor.tabSize": 2}"#;
+    let own = CustomEditorSettings::new(text).unwrap();
+    assert_eq!(own.as_str(), text);
+    assert_eq!(own.entries().get("editor.tabSize"), Some(&serde_json::json!(2)));
+}
+
+#[test]
 fn custom_settings_resolve_workspace_over_global() {
     let own = |t: &str| Some(CustomEditorSettings::new(t).unwrap());
     let global = EditorLayer {

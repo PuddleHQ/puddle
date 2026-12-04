@@ -232,3 +232,24 @@ async fn automatic_forwards_stop_at_the_cap_and_the_rest_get_a_notice_without_a_
         AUTO_FORWARD_CAP
     );
 }
+
+#[tokio::test]
+async fn a_new_port_whose_number_is_taken_on_this_computer_is_left_alone_without_a_word() {
+    let rig = rig_with("auto-taken", opens_on_its_own).await;
+    rig.started().await;
+    let before = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before]);
+    rig.row(before, |r| r.listening).await;
+    rig.events();
+    // Another program holds the number the forward would take.
+    let taken = puddle_test_kit::quiet_port();
+    let _program = TcpListener::bind(local(taken)).await.unwrap();
+    rig.guest_listens(&[before, taken]);
+    // A port after it, opened in the same order, shows the first one's turn has passed.
+    let next = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before, taken, next]);
+    rig.row(next, |r| r.forwarded).await;
+    let row = rig.row(taken, |r| r.listening).await;
+    assert!(!row.forwarded);
+    assert_eq!(listening_notices(&rig.events()), [(next, Some(next))]);
+}

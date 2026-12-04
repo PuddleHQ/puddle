@@ -69,7 +69,7 @@ falls back to an AES-256-GCM file vault whose key comes from a systemd credentia
 key file. Puddle makes this choice once per install and records it in
 `<data>/secrets/store.json`. SQLite holds no secret values, only ids that
 point into the store (`crates/puddle-store/src/schema.rs`). In memory, `Secret` and `ApiToken`
-redact themselves in `Debug`, have no `Display` or `Serialize`, and are zeroed on drop.
+redact themselves in `Debug`, have no `Display` or `Serialize`, and are zeroed on drop. [docs/secrets.md](../secrets.md) is the user's guide to the two stores.
 
 **TLS termination keys never touch disk.** Each running workspace gets its own certificate authority
 (`crates/puddle-ca`). The host creates it in memory with path length 0 and a key that cannot be

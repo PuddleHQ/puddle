@@ -12,7 +12,7 @@ that up, and how to send a log to someone who can read it.
 | `warn` | Something was worked around or retried. |
 | `info` | One line for each thing Puddle did or decided. This is the default. |
 | `debug` | Detail for each step: workspace start and stop, each egress decision, each API request (method, path and status), Git requests and which identity covered them, SSH sessions and commands, start-up steps, the guest agent's connections. |
-| `trace` | Everything `debug` has, plus byte counts and protocol steps. Very long: use it for a few minutes. |
+| `trace` | Everything `debug` has, plus byte counts and protocol steps. The log grows fast, so keep it on for a few minutes only. |
 
 `debug` and `trace` never log a token, a password, a cookie, a header value, a request body or a
 query string. That holds for Puddle's own code. A library Puddle uses may log more at its own
@@ -21,30 +21,30 @@ at `info` unless you name it (`trace,hyper=debug` turns `hyper` up on purpose).
 
 ## Turning it up
 
-There are two ways. Neither needs a new build.
+There are two ways, and neither needs a new build.
 
-- **In the app:** Settings, This computer, Diagnostic log, Log detail. It takes effect at once, with
-  no restart, and is kept across restarts.
-- **By variable, for one run:** `PUDDLE_LOG=debug puddle serve` (the same variable for the desktop
-  app). `RUST_LOG` is read by the desktop app when `PUDDLE_LOG` is not set, and `puddle serve` also
-  takes `--log <filter>`. The guest agent reads `PUDDLE_AGENT_LOG`. A level set this way wins over the
-  setting in the app until Puddle restarts without it.
+- In the app, under Settings, This computer, Diagnostic log, Log detail. The level takes effect at
+  once, with no restart, and is kept across restarts.
+- By variable, for one run: start the desktop app with `PUDDLE_LOG=debug` set. The app reads
+  `RUST_LOG` when `PUDDLE_LOG` is not set. The guest agent reads `PUDDLE_AGENT_LOG`. A level set this
+  way wins over the setting in the app until Puddle restarts without it. A build with the dormant
+  [`puddle serve`](serve.md) reads the same variable, and `puddle serve` also takes `--log <filter>`.
 
 ## Sending a log
 
 Raise the level to `debug`, repeat the problem, then make a bundle:
 
-- **In the app:** Settings, This computer, Diagnostic log, Export log bundle.
-- **On the command line:** `puddle logs bundle [--output <path>]` (with `--data-dir` or `--config` as
-  for `puddle serve`). It prints where the file went.
+- In the app, under Settings, This computer, Diagnostic log, Export log bundle.
+- On the command line, with `puddle logs bundle [--output <path>]`. It takes `--data-dir` and
+  `--config` to find the data folder, and prints where the file went.
 
 The bundle is one `.tar.gz` with `info.txt` (the Puddle version, the platform and the level),
-`settings.json` and the log files. Every text in it is passed through a redaction step on its way in:
-the value of any key named like a secret (`token`, `secret`, `password`, `api_key`, ...), an
+`settings.json` and the log files. A redaction step removes these from every text on its way into
+the bundle: the value of any key named like a secret (`token`, `secret`, `password`, `api_key`, ...), an
 `Authorization` or `Cookie` header, a `Bearer` or `Basic` credential, a word shaped like a known
 token (GitHub, GitLab, npm, Slack, AWS, Anthropic keys, JSON web tokens), the user and password of
-a web address and its query string, and your home folder (shown as `~`). Redaction is a second
-line: the first is that Puddle does not log secrets. It still names your hosts, workspaces and
+a web address and its query string, and your home folder (shown as `~`). Redaction is the second
+defence; the first is that Puddle does not log secrets. The bundle still names your hosts, workspaces and
 repositories, so read the bundle before you share it.
 
 ## For contributors

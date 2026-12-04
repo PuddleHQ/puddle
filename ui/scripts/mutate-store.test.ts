@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  killTree,
   mutants,
   mutateStore,
   run,
@@ -57,6 +58,26 @@ describe("testsFor", () => {
       join("src/stores", "rules.test.ts"),
       join("src/stores", "rules.svelte.test.ts"),
     ]);
+  });
+});
+
+describe("killTree", () => {
+  it("sends SIGKILL to the process group off Windows", () => {
+    const kill = vi.fn();
+    const run = vi.fn();
+    killTree(4321, "linux", kill, run);
+    expect(kill.mock.calls).toEqual([[-4321, "SIGKILL"]]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("has taskkill walk the tree on Windows, which has no process groups", () => {
+    const kill = vi.fn();
+    const run = vi.fn();
+    killTree(4321, "win32", kill, run);
+    expect(run.mock.calls).toEqual([
+      ["taskkill", ["/pid", "4321", "/T", "/F"], { stdio: "ignore" }],
+    ]);
+    expect(kill).not.toHaveBeenCalled();
   });
 });
 

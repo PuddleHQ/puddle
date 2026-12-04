@@ -52,6 +52,8 @@
 # against it, the upgrade job upgrades to it, the release pin check (`cargo xtask release-pins`) runs, and the
 # MSI's SHA256SUMS is kept as the artifact `release-dry-run-sha256sums`. It cannot publish: no tag exists or is
 # made, every job here has `contents: read` and no secret, so its token can neither push a tag nor create a release.
+# release.yml calls this workflow (`workflow_call`) with the pushed tag as `release_tag`: the MSI and SHA256SUMS it
+# keeps are the files the draft release carries, so the MSI that passed these jobs is the MSI that ships.
 name: msi
 
 on:
@@ -98,6 +100,12 @@ on:
       - crates/puddle-e2e/src/lab/interceptor.rs
       - crates/puddle-e2e/src/lab/ntlm_proxy_addon.py
       - ci/lab/requirements.txt
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "The release's tag (vX.Y.Z): build, stamp and test the MSI as that release, and keep its SHA256SUMS"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       release_tag:
@@ -126,7 +134,8 @@ permissions:
 
 concurrency:
   group: msi-${{ github.ref == 'refs/heads/develop' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  # A release (or its dry run) is never cancelled by a later push to the same ref.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && inputs.release_tag == '' }}
 
 env:
   CARGO_TERM_COLOR: always

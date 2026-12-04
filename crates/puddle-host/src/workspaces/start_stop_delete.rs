@@ -12,7 +12,7 @@ use puddle_services::{
     workspaces::DisplayName, workspaces::WorkspaceError, workspaces::WorkspaceRecord,
 };
 use puddle_types::{GuestEnv, GuestFile, GuestPath, ImageRef, Problem, WorkspaceId, WorkspaceStep};
-use puddle_workspace::{Layout, WORKSPACE_DIR};
+use puddle_workspace::{Layout, STOP_TRIM_TIMEOUT, WORKSPACE_DIR};
 
 use super::access::Undo;
 use super::boot::BootFor;
@@ -322,12 +322,21 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.progress(name, WorkspaceStep::Reclaiming, None);
         // A failed trim only costs disk space; the VM still stops, and the user is told.
         let trim_key = problem_key("trim", name);
-        match self
-            .inner
-            .workspaces
-            .trim(gated.ungated(), &record.id)
-            .await
-        {
+        let trim = tokio::time::timeout(
+            STOP_TRIM_TIMEOUT,
+            self.inner.workspaces.trim(gated.ungated(), &record.id),
+        )
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(puddle_workspace::WorkspaceError::Trim {
+                workspace: record.id.to_string(),
+                reason: format!(
+                    "the guest did not answer within {} s",
+                    STOP_TRIM_TIMEOUT.as_secs()
+                ),
+            })
+        });
+        match trim {
             Ok(_) => self.inner.problems.clear(&trim_key),
             Err(e) => {
                 tracing::warn!(workspace = %record.id, error = %e, "trim before stop failed");

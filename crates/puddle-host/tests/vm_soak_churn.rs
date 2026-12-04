@@ -9,6 +9,9 @@
 //!   API call the CLI makes) while a build and a round of pushes run in the guest; the backup is a
 //!   gzip archive and the build and the pushes end with exit 0.
 //!
+//! - `vm_soak_a_frozen_guest_is_stopped_by_force_in_under_a_minute`: the VM's runner is frozen
+//!   with SIGSTOP; the stop ends in under a minute, by force, and the runner process is gone.
+//!
 //! The editor's ten opens and closes are in `vm_browser_editor`, where the editor's stand-in shell is.
 //!
 //! Named `vm_soak_` so the per-pull-request jobs skip them; the nightly run and a manual dispatch
@@ -238,6 +241,57 @@ async fn vm_soak_churn_five_creates_and_deletes_leave_no_volume_no_vm_process_an
         judge_disk_back(before, after, size)
             .unwrap_or_else(|e| panic!("round {n}: {e} (bar {DISK_BACK_PERCENT} %)"));
     }
+    let down = vm.host.shutdown().await;
+    assert!(down.sandboxes.all_stopped(), "{down:?}");
+}
+
+/// A frozen guest (its runner stopped with SIGSTOP) is stopped and reclaimed in under a minute:
+/// the trim before the stop gives up at its bound, the graceful stop gets no answer in 30 s and
+/// the VM is ended by force. Before the bound the stop stayed in `reclaiming` over five minutes.
+/// Breaks the bound when the trim waits as long as its exec does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_a_frozen_guest_is_stopped_by_force_in_under_a_minute() {
+    let vm = start_vm_host("frz").await;
+    let api = Api::new(vm.host.url(), vm.host.token());
+    let id = create(&api, "frozenspace").await;
+    let runner = VmEnv::new(vm.settings.clone())
+        .await
+        .unwrap()
+        .process_id_of(&id)
+        .await
+        .expect("msb records the VM pid");
+    let frozen = std::process::Command::new("kill")
+        .args(["-STOP", &runner.to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(frozen.success(), "kill -STOP {runner}: {frozen}");
+
+    let mut events = api.events().await;
+    let started = std::time::Instant::now();
+    let stop = api.post(&format!("/api/workspaces/{id}/stop"), "").await;
+    assert_eq!(stop.status, 202, "{}", stop.body);
+    let end = events.until(ended(&id), Duration::from_secs(300)).await;
+    let took = started.elapsed();
+    eprintln!("frozen stop took {took:?}: {end}");
+    assert_eq!(end["step"], "done", "{end}");
+    // flake-ok: the bound on real time is the thing under test: a frozen guest must not hold
+    // the stop for the minutes its trim exec could (the stop itself takes about 30 s).
+    assert!(
+        took < Duration::from_secs(60),
+        "a frozen guest took {took:?} to reclaim"
+    );
+    assert!(
+        !Path::new(&format!("/proc/{runner}")).exists(),
+        "the frozen runner {runner} is still there"
+    );
+
+    let body = json!({"confirm": true}).to_string();
+    let gone = api
+        .delete(&format!("/api/workspaces/{id}"), Some(&body))
+        .await;
+    assert_eq!(gone.status, 202, "{}", gone.body);
+    let end = events.until(ended(&id), Duration::from_secs(300)).await;
+    assert_eq!(end["step"], "done", "{end}");
     let down = vm.host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
 }

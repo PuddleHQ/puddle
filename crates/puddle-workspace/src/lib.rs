@@ -72,7 +72,7 @@ pub use layout::{
 };
 pub use locks::{CLEAR_LOCKS_SH, CLEAR_LOCKS_TIMEOUT, LockReport, MAX_LOCKS};
 pub use registry::{HoldKind, Holder};
-pub use trim::{TRIM_TIMEOUT, TrimReport};
+pub use trim::{STOP_TRIM_TIMEOUT, TRIM_TIMEOUT, TrimReport};
 pub use workspaces::{
     Attachment, Deleted, ImportReport, KeptSize, MAINTENANCE_PREFIX, StopReport, WorkspaceConfig,
     Workspaces, is_maintenance_name,

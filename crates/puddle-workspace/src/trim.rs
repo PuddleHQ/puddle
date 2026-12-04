@@ -12,6 +12,13 @@ use crate::{Layout, WorkspaceError};
 /// How long one `fstrim` may take (a trim of a large, fragmented volume is slow).
 pub const TRIM_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// How long the trim before a stop may take, all of it, for the caller to enforce (this crate
+/// has no timer). A guest that does not answer (a frozen runner) holds the trim exec until
+/// [`TRIM_TIMEOUT`] plus the adapter's slack, over five minutes, and the stop (graceful 30 s,
+/// then a kill) only starts after it. The stop gives up on the trim at this bound and goes on:
+/// the disk file stays larger until a later stop or Reclaim space trims it.
+pub const STOP_TRIM_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// How much of a command's stderr goes into an error.
 pub(crate) const STDERR_TAIL: usize = 512;
 

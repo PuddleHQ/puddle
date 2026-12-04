@@ -267,6 +267,13 @@ pub fn rcvq_drops() -> u64 {
     let Ok(text) = std::fs::read_to_string("/proc/net/netstat") else {
         return 0;
     };
+    rcvq_drops_in(&text)
+}
+
+/// [`rcvq_drops`] over the text of `/proc/net/netstat`: the `TcpExt:` pair of lines, 0 when there
+/// is none or it has no such counter.
+#[must_use]
+pub fn rcvq_drops_in(text: &str) -> u64 {
     let mut lines = text.lines();
     while let (Some(names), Some(values)) = (lines.next(), lines.next()) {
         if names.starts_with("TcpExt:") {

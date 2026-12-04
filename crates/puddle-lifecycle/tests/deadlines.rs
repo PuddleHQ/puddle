@@ -409,38 +409,9 @@ async fn a_stop_that_never_answers_fails_that_orphan_with_the_limit() {
     says_no_answer(&report);
 }
 
-/// A log writer a test can read back.
-#[derive(Clone, Default)]
-struct LogText(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogText {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogText {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 #[tokio::test]
 async fn reconcile_logs_what_it_did_with_the_counts() {
-    let log = LogText::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::INFO)
-        .finish();
-    let _listening = tracing::subscriber::set_default(subscriber);
+    let (log, _listening) = puddle_test_kit::capture_logs();
     let fake = FakeRuntime::new();
     fstrim_ok(&fake);
     let _orphan = fake.create(spec("orphan")).await.unwrap();
@@ -450,7 +421,7 @@ async fn reconcile_logs_what_it_did_with_the_counts() {
         .unwrap();
 
     assert_eq!(report.stopped, [name("orphan")]);
-    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let text = log.text();
     assert!(text.contains("reconcile done"), "{text}");
     assert!(text.contains("stopped=1"), "{text}");
     assert!(text.contains("failures=0"), "{text}");

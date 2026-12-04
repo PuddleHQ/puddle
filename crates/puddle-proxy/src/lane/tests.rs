@@ -106,7 +106,8 @@ fn a_lane_that_cannot_start_a_thread_runs_the_job_on_the_caller() {
     let slot = Arc::clone(&ran_on);
     lane.detach(move || *slot.lock().unwrap() = Some(std::thread::current().id()));
     assert_eq!(*ran_on.lock().unwrap(), Some(std::thread::current().id()));
-    assert_eq!(lane.shared.lock().live, 0);
+    let state = lane.shared.lock();
+    assert_eq!((state.live, state.free), (0, 0));
 }
 
 #[test]
@@ -139,7 +140,10 @@ fn a_failed_thread_start_leaves_queued_jobs_to_the_threads_that_run() {
         done.send(std::thread::current().id()).unwrap();
     });
     assert!(!ran.load(Ordering::SeqCst), "the job ran on the caller");
-    assert_eq!(lane.shared.lock().live, 1);
+    {
+        let state = lane.shared.lock();
+        assert_eq!((state.live, state.free), (1, 0));
+    }
     release.send(()).unwrap();
     let ran_on = finished.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_ne!(ran_on, caller);

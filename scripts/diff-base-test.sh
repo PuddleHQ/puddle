@@ -64,6 +64,16 @@ for ev in schedule workflow_dispatch; do
 done
 git update-ref -d refs/remotes/origin/main
 
+# A dispatched run gets the commit scripts/full-ci-dispatch.sh passed (the last dispatched head) as DIFF_BASE: kept, so the gates judge
+# everything landed since. An unknown one (an old or pruned commit) falls back to the merge base.
+git checkout -q --detach "$tip"
+got=$(run DIFF_BASE="$old" GITHUB_EVENT_NAME=workflow_dispatch)
+[ "$got" = "$old" ] || fail "dispatched run with a diff_base commit: want $old, got '$got'"
+git diff --name-only "$got" | grep -qx other-file || fail "a dispatched run must see what landed since its diff_base"
+says "diff base: $old (DIFF_BASE)" DIFF_BASE="$old" GITHUB_EVENT_NAME=workflow_dispatch
+got=$(run DIFF_BASE=0000000000000000000000000000000000000001 GITHUB_EVENT_NAME=workflow_dispatch)
+[ "$got" = "$tip" ] || fail "dispatched run with an unknown diff_base: want merge base $tip, got '$got'"
+
 # No DIFF_BASE, or one this clone lacks: the merge base with origin/develop.
 git checkout -q --detach "$merge"
 got=$(run)
@@ -74,4 +84,17 @@ says "diff base: $tip (merge-base origin/develop)"
 git update-ref -d refs/remotes/origin/develop
 [ -z "$(run)" ] || fail "nothing to measure from must print nothing"
 [ -z "$(env -u DIFF_BASE -u GITHUB_EVENT_NAME scripts/diff-base.sh 2>&1)" ] || fail "nothing to measure from must say nothing"
+# The workflows feed that input in: ci.yml and windows.yml declare it on workflow_dispatch, and every DIFF_BASE expression reads it
+# (the reusable ci-*.yml read it from the caller's event payload). pull_request, merge_group and push keep their own fields first.
+wfs="$here/../.github/workflows"
+for w in ci.yml windows.yml; do
+    awk '/^  workflow_dispatch:/ { on = 1; next } on && /^      diff_base:/ { found = 1 } on && /^[a-z]/ { exit } END { exit !found }' "$wfs/$w" ||
+        fail "$w: workflow_dispatch has no diff_base input"
+done
+for w in ci.yml ci-unit.yml ci-unit-ui.yml ci-queue-tested.yml windows.yml; do
+    line=$(grep -E '^ *DIFF_BASE: \$\{\{' "$wfs/$w") || fail "$w: no DIFF_BASE expression"
+    [ "$(echo "$line" | grep -c .)" = 1 ] || fail "$w: more than one DIFF_BASE expression"
+    case $line in *github.event.inputs.diff_base*) ;; *) fail "$w: DIFF_BASE does not read the diff_base input" ;; esac
+    case $line in *github.event.pull_request.base.sha\ '||'\ github.event.merge_group.base_sha*) ;; *) fail "$w: DIFF_BASE lost its pull_request or merge_group base" ;; esac
+done
 echo "diff-base-test: ok"

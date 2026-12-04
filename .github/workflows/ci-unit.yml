@@ -21,7 +21,7 @@ env:
   # The commit the diff-coverage gate measures from: the PR's base, the merge queue's base, or the push's
   # previous head (empty or unknown, e.g. a new branch or a manual run: scripts/check.sh uses the merge
   # base with origin/develop).
-  DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+  DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.event.inputs.diff_base }}
 
 jobs:
   # The light CI mode's Rust unit tier (PUDDLE_LIGHT_CI=on, ci/scope.sh `unit`): what a pull request to develop and a merge

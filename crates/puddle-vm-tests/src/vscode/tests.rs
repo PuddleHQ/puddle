@@ -644,3 +644,15 @@ fn a_later_window_in_the_same_folder_gets_the_settings_written_for_it() {
     .unwrap();
     assert_eq!(read()["remote.SSH.useLocalServer"], true);
 }
+
+#[tokio::test]
+async fn a_window_that_ends_in_time_is_released_and_one_that_does_not_is_named() {
+    assert!(released(Ok(())).is_ok());
+    let waited = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await;
+    let err = released(waited).unwrap_err();
+    assert!(
+        matches!(&err, HarnessError::Timeout { what, limit }
+            if *what == "stopping the VS Code window" && *limit == RELEASE),
+        "{err}"
+    );
+}

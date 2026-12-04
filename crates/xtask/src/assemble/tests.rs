@@ -135,3 +135,20 @@ fn staging_sits_beside_the_output() {
         Path::new("/a/runtime.partial")
     );
 }
+
+#[test]
+fn a_finished_folder_replaces_an_empty_output_and_a_missing_one_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let staging = dir.path().join("out.partial");
+    std::fs::create_dir(&staging).unwrap();
+    std::fs::write(staging.join("msb"), "x").unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    move_into_place(&staging, &out).unwrap();
+    assert!(out.join("msb").is_file() && !staging.exists());
+    // Nothing left to move: the failure names the folder, and the output stays as it was.
+    std::fs::remove_dir_all(&out).unwrap();
+    let err = move_into_place(&staging, &out).unwrap_err();
+    assert!(err.to_string().contains("moving"), "{err}");
+    assert!(err.to_string().contains("out.partial"), "{err}");
+}

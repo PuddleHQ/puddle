@@ -539,13 +539,7 @@ impl VsCodeWindow {
         };
         stop_tree(&self.child);
         let _ = self.child.start_kill();
-        let gone = match tokio::time::timeout(RELEASE, self.child.wait()).await {
-            Ok(_) => Ok(()),
-            Err(_) => Err(HarnessError::Timeout {
-                what: "stopping the VS Code window",
-                limit: RELEASE,
-            }),
-        };
+        let gone = released(tokio::time::timeout(RELEASE, self.child.wait()).await);
         ended.and(gone)
     }
 }
@@ -578,6 +572,14 @@ async fn port_free(port: u16, within: Duration) -> Result<(), HarnessError> {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// Whether the window's process ended within the budget (`waited` is the timed wait on it).
+fn released<T>(waited: Result<T, tokio::time::error::Elapsed>) -> Result<(), HarnessError> {
+    waited.map(|_| ()).map_err(|_| HarnessError::Timeout {
+        what: "stopping the VS Code window",
+        limit: RELEASE,
+    })
 }
 
 /// Stops the window and everything it started: Electron runs a process per window and utility, and

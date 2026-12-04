@@ -85,7 +85,14 @@ impl TypeGenerator for NodeGenerator {
     }
 
     fn generate(&self, spec: &str) -> Result<String> {
-        run(Command::new(npm())
+        self.generate_with(npm(), "node", spec)
+    }
+}
+
+impl NodeGenerator {
+    /// [`TypeGenerator::generate`] with the programs named, so a test can stand in for them.
+    fn generate_with(&self, npm: &str, node: &str, spec: &str) -> Result<String> {
+        run(Command::new(npm)
             .arg("ci")
             .args(["--no-audit", "--no-fund", "--ignore-scripts", "--prefix"])
             .arg(&self.dir))?;
@@ -95,7 +102,7 @@ impl TypeGenerator for NodeGenerator {
         let output = self.work.join(TYPES_FILE);
         write(&input, spec)?;
         let cli = self.dir.join("node_modules/openapi-typescript/bin/cli.js");
-        run(Command::new("node")
+        run(Command::new(node)
             .arg(cli)
             .arg(&input)
             .arg("-o")

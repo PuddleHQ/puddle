@@ -21,5 +21,8 @@ puddle-test-kit = { workspace = true }
 puddle-types = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "net", "process", "rt", "sync", "time"] }
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
 [lints]
 workspace = true

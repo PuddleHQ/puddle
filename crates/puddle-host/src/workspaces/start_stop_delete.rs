@@ -322,20 +322,12 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.progress(name, WorkspaceStep::Reclaiming, None);
         // A failed trim only costs disk space; the VM still stops, and the user is told.
         let trim_key = problem_key("trim", name);
-        let trim = tokio::time::timeout(
+        let trim = trim_within(
             STOP_TRIM_TIMEOUT,
+            &record.id,
             self.inner.workspaces.trim(gated.ungated(), &record.id),
         )
-        .await
-        .unwrap_or_else(|_elapsed| {
-            Err(puddle_workspace::WorkspaceError::Trim {
-                workspace: record.id.to_string(),
-                reason: format!(
-                    "the guest did not answer within {} s",
-                    STOP_TRIM_TIMEOUT.as_secs()
-                ),
-            })
-        });
+        .await;
         match trim {
             Ok(_) => self.inner.problems.clear(&trim_key),
             Err(e) => {
@@ -623,3 +615,23 @@ fn older_volume_mount(sandbox: &SandboxInfo) -> Option<GuestPath> {
     }
     sandbox.volume_mounts.first().cloned()
 }
+
+/// Waits for `trim` at most `limit`. A guest that never answers (a frozen VM) gives the same
+/// [`puddle_workspace::WorkspaceError::Trim`] a failed trim does, so the stop goes on without it.
+async fn trim_within(
+    limit: Duration,
+    workspace: &WorkspaceId,
+    trim: impl Future<Output = Result<puddle_workspace::TrimReport, puddle_workspace::WorkspaceError>>,
+) -> Result<puddle_workspace::TrimReport, puddle_workspace::WorkspaceError> {
+    tokio::time::timeout(limit, trim)
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(puddle_workspace::WorkspaceError::Trim {
+                workspace: workspace.to_string(),
+                reason: format!("the guest did not answer within {} s", limit.as_secs()),
+            })
+        })
+}
+
+#[cfg(test)]
+mod trim_within_tests;

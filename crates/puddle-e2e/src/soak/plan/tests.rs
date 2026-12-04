@@ -131,3 +131,51 @@ fn the_web_app_window_is_five_playbook_minutes_in_every_profile() {
     assert_eq!(SMOKE.w4_every(), Duration::from_secs(1));
     assert_eq!(SMOKE.w4_window_secs(), 5);
 }
+
+#[test]
+fn every_event_and_workload_has_the_name_and_script_the_run_log_and_the_guest_use() {
+    let names: Vec<&str> = [
+        Event::Baseline,
+        Event::InboxBatch,
+        Event::RestartJs,
+        Event::RestartPuddle,
+        Event::Activity,
+        Event::Rules,
+        Event::Flood,
+        Event::Backup,
+        Event::HardKill,
+        Event::InboxKeys,
+        Event::StopLoops,
+    ]
+    .iter()
+    .map(|e| e.name())
+    .collect();
+    assert_eq!(
+        names,
+        [
+            "baseline",
+            "inbox-batch",
+            "restart-js",
+            "restart-puddle",
+            "activity",
+            "rules",
+            "flood",
+            "backup",
+            "hard-kill",
+            "inbox-keys",
+            "stop-loops"
+        ]
+    );
+    let loops: Vec<(&str, &str)> = Workload::ALL
+        .iter()
+        .map(|w| (w.workspace(), w.script()))
+        .collect();
+    assert_eq!(
+        loops,
+        [
+            ("qa-soak-build", "build-round.sh"),
+            ("qa-soak-js", "js-round.sh"),
+            ("qa-soak-agent", "agent-round.sh")
+        ]
+    );
+}

@@ -183,3 +183,6 @@ fn dechunk(body: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

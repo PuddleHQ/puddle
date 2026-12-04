@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use microsandbox::sandbox::{SandboxBuilder, SandboxListBuilder, SandboxRecord};
+use microsandbox::sandbox::{SandboxBuilder, SandboxRecord};
 use microsandbox::{Context, LocalContext, MicrosandboxError};
 use puddle_types::SandboxName;
 
@@ -21,6 +21,8 @@ const SANDBOX_MEMORY_MIB: u32 = 512;
 
 /// How long cleanup waits for a sandbox to stop before killing it.
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+
+mod cleanup;
 
 /// Where a run's runtime, prefix and private home come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -339,38 +341,11 @@ impl VmEnv {
     /// The first [`HarnessError::Sdk`] error; it still tries every sandbox.
     pub async fn cleanup(&self) -> Result<Vec<String>, HarnessError> {
         // Boxed: the SDK's futures are large (clippy::large_futures).
-        Box::pin(async {
-            let page = self
-                .context
-                .sandbox_ops()
-                .list(Arc::clone(&self.context), SandboxListBuilder::default())
-                .await?;
-            let mut removed = Vec::new();
-            let mut first_error = None;
-            for handle in page.sandboxes {
-                let name = handle.name().to_owned();
-                if !self.settings.prefix.owns(&name) {
-                    continue;
-                }
-                if let Ok(sandbox) = handle.connect().await
-                    && sandbox.stop_with_timeout(STOP_TIMEOUT).await.is_err()
-                    && let Err(e) = sandbox.kill().await
-                {
-                    first_error.get_or_insert_with(|| HarnessError::from(e));
-                }
-                keep_logs(
-                    &self.sandboxes_dir.join(&name).join(MSB_LOGS_DIR),
-                    &self.settings.kept_logs().join(&name).join(MSB_LOGS_DIR),
-                );
-                match self.context.sandboxes().remove(&name).await {
-                    Ok(()) => removed.push(name),
-                    Err(e) => {
-                        first_error.get_or_insert_with(|| HarnessError::from(e));
-                    }
-                }
-            }
-            first_error.map_or(Ok(removed), Err)
-        })
+        Box::pin(cleanup::remove_owned(
+            &self.context,
+            &self.settings,
+            &self.sandboxes_dir,
+        ))
         .await
     }
 

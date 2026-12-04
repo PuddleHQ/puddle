@@ -226,13 +226,13 @@ async fn an_answer_too_long_for_the_wire_is_not_sent_and_the_lookup_fails() {
     impl StreamHandler for Wide {
         async fn handle(&self, _stream: GuestStream) {}
 
-        async fn resolve(&self, _query: ResolveQuery) -> ResolveAnswer {
-            ResolveAnswer::Records {
+        fn resolve(&self, _query: ResolveQuery) -> impl Future<Output = ResolveAnswer> + Send {
+            std::future::ready(ResolveAnswer::Records {
                 records: vec![resolve::Record::Txt {
                     strings: vec!["a".repeat(resolve::MAX_ANSWER_LINE)],
                 }],
                 ttl: 30,
-            }
+            })
         }
     }
     let mut h = start_handler(Arc::new(Wide), HostConfig::default());

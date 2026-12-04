@@ -52,6 +52,23 @@ describe("bundle budget", () => {
     ]);
     expect(overBudget({ ...sizes, css: 50_001 })[0]).toMatch(/initial css/);
   });
+
+  it("lists the five biggest files, biggest first, when a budget is exceeded", () => {
+    const gzips = [10, 70, 30, 60, 20, 50];
+    const sizes = {
+      js: 250_001,
+      css: 0,
+      files: gzips.map((gzip, i) => ({ path: `/_app/${i}.js`, gzip })),
+    };
+    expect(overBudget(sizes)).toEqual([
+      "initial js: 250001 bytes gzipped, budget 250000",
+      "  70 /_app/1.js",
+      "  60 /_app/3.js",
+      "  50 /_app/5.js",
+      "  30 /_app/2.js",
+      "  20 /_app/4.js",
+    ]);
+  });
 });
 
 describe("bundle budget main", () => {

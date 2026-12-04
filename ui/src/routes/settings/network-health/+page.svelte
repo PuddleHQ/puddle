@@ -382,28 +382,24 @@
         How Puddle reached each destination since the last network change, in
         order of preference. At most 100.
       </p>
-      {#if report.routes.length === 0}
-        <p class="muted">None yet.</p>
-      {:else}
-        <table>
-          <thead>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Destination</th>
+            <th scope="col">Route</th>
+            <th scope="col">Decided by</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each report.routes as r (`${r.scheme}://${r.host}:${r.port}`)}
             <tr>
-              <th scope="col">Destination</th>
-              <th scope="col">Route</th>
-              <th scope="col">Decided by</th>
+              <td class="mono wrap">{r.scheme}://{r.host}:{r.port}</td>
+              <td class="wrap">{hopsText(r.hops)}</td>
+              <td>{ROUTE_SOURCE_LABEL[r.source]}</td>
             </tr>
-          </thead>
-          <tbody>
-            {#each report.routes as r (`${r.scheme}://${r.host}:${r.port}`)}
-              <tr>
-                <td class="mono wrap">{r.scheme}://{r.host}:{r.port}</td>
-                <td class="wrap">{hopsText(r.hops)}</td>
-                <td>{ROUTE_SOURCE_LABEL[r.source]}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
+          {/each}
+        </tbody>
+      </table>
     </section>
   {/if}
   {#if quietLine(report)}

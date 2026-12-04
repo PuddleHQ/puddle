@@ -108,6 +108,16 @@ async fn gh_sign_in_hands_back_the_code_and_address_and_runs_nothing_else() {
 }
 
 #[tokio::test]
+async fn a_sign_in_whose_tool_has_finished_is_closed_and_can_be_started_again() {
+    // The tool answers and exits at once: nothing is left to wait for, so the sign-in closes.
+    let fakes = Fakes::new();
+    let gh = fakes.install("gh", &format!("[auth login]\nstderr={GH_PROMPT}\n"));
+    let signin = SignIns::new(ToolPaths::new(Some(gh.clone()), None));
+    signin.begin(&gh_spec()).await.unwrap();
+    ask_until_it_starts_again(&signin, &gh_spec(), &gh, 2).await;
+}
+
+#[tokio::test]
 async fn an_open_sign_in_ends_with_its_window_and_can_be_started_again() {
     let fakes = Fakes::new();
     let gh = fakes.install(

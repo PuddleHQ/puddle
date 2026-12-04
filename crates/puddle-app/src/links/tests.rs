@@ -54,6 +54,14 @@ fn a_held_back_launch_is_one_notice_that_names_no_address() {
 }
 
 #[test]
+fn held_back_launches_are_listed_as_that_one_notice() {
+    let (_, problems) = problems();
+    report_held_back(&problems);
+    report_held_back(&problems);
+    assert_eq!(problems.list(), [launches_held_back()]);
+}
+
+#[test]
 fn an_address_without_a_host_is_named_by_its_scheme() {
     let p = open_failed(&url("http://[::1]:80/"), "x");
     assert!(p.title.contains("[::1]"), "{}", p.title);

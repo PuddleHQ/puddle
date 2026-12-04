@@ -187,3 +187,10 @@ fn false_positive_budget_on_generated_ordinary_text() {
     }
     assert_eq!(hits, 0);
 }
+
+#[test]
+fn a_header_that_is_not_base64_is_no_jwt_and_an_empty_text_has_no_entropy() {
+    // Every character is in the alphabet but a single one is no whole base64 group.
+    assert!(!is_jwt("a.bbbbbbbb.cccccccc"));
+    assert!(shannon("").abs() < f64::EPSILON);
+}

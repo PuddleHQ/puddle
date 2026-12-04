@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use puddle_boot::{
     BOOT_SH_GUEST, BootError, BootFailure, BootHook, BootPlan, Gate, GateState, GatedError,
-    NotReady, PLAN_HEADER, with_boot_mounts,
+    Keeper, NotReady, PLAN_HEADER, with_boot_mounts,
 };
 use puddle_compute::fake::{Call, ExecContext, FakeRuntime, Fault, Op};
 use puddle_compute::{
@@ -176,6 +176,55 @@ async fn a_failed_hook_stops_the_sandbox_and_shows_its_stderr() {
     );
     let info = rt.list().await.unwrap();
     assert_eq!(info[0].status, WorkspaceStatus::Stopped);
+}
+
+/// A keeper that refuses every sandbox, as one does while Puddle shuts down.
+struct Refuses;
+
+impl<S: Send> Keeper<S> for Refuses {
+    fn keep(&self, sandbox: S) -> impl Future<Output = Result<S, (S, String)>> + Send {
+        std::future::ready(Err((sandbox, "shutting down".to_owned())))
+    }
+}
+
+#[tokio::test]
+async fn a_sandbox_the_keeper_refuses_is_stopped_before_the_hook_runs() {
+    let rt = FakeRuntime::new();
+    let gate = Gate::new();
+    let err = BootHook::new()
+        .create_kept(&rt, spec("k"), &plan(), &gate, &Refuses)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        BootError::NotKept {
+            sandbox: "k".into(),
+            reason: "shutting down".into(),
+            stop_error: None,
+        }
+    );
+    assert!(
+        !exec_calls(&rt.calls()).iter().any(|c| c.contains("boot.sh")),
+        "the hook never ran"
+    );
+    assert_eq!(rt.list().await.unwrap()[0].status, WorkspaceStatus::Stopped);
+    assert_eq!(gate.state(), GateState::Down);
+
+    // A stop that fails too is said in the error.
+    let rt = FakeRuntime::new();
+    let boom = ComputeError::Runtime {
+        op: "stop",
+        message: "injected".into(),
+    };
+    rt.inject(Op::Stop, Fault::once(boom.clone()));
+    let err = BootHook::new()
+        .create_kept(&rt, spec("k2"), &plan(), &Gate::new(), &Refuses)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, BootError::NotKept { stop_error: Some(e), .. } if *e == boom),
+        "{err}"
+    );
 }
 
 #[tokio::test]

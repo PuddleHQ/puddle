@@ -288,13 +288,8 @@ fn a_log_file_that_cannot_be_moved_aside_keeps_growing_and_flush_is_a_no_op() {
     );
 }
 
-#[test]
-fn a_bundle_without_a_home_folder_keeps_every_path_and_an_unreadable_log_fails_it() {
-    let data = tempfile::tempdir().unwrap();
-    let folder = log_folder(data.path());
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(FILE_NAME), "opened /home/ada/work\n").unwrap();
-    let bundle = |folder: &Path| Bundle {
+fn bundle_of(folder: &Path) -> Bundle<'_> {
+    Bundle {
         versions: &[],
         platform: "linux x86_64",
         log_level: "info",
@@ -302,9 +297,17 @@ fn a_bundle_without_a_home_folder_keeps_every_path_and_an_unreadable_log_fails_i
         log_folder: folder,
         home: None,
         generated: 1,
-    };
+    }
+}
+
+#[test]
+fn a_bundle_without_a_home_folder_keeps_every_path_and_an_unreadable_log_fails_it() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = log_folder(data.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(FILE_NAME), "opened /home/ada/work\n").unwrap();
     let mut out = Vec::new();
-    write_bundle(&bundle(&folder), &mut out).unwrap();
+    write_bundle(&bundle_of(&folder), &mut out).unwrap();
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(out.as_slice()));
     let mut all = String::new();
     for entry in archive.entries().unwrap() {
@@ -316,7 +319,7 @@ fn a_bundle_without_a_home_folder_keeps_every_path_and_an_unreadable_log_fails_i
     let broken = tempfile::tempdir().unwrap();
     let broken_logs = log_folder(broken.path());
     std::fs::create_dir_all(broken_logs.join(FILE_NAME)).unwrap();
-    let err = write_bundle(&bundle(&broken_logs), &mut Vec::new()).unwrap_err();
+    let err = write_bundle(&bundle_of(&broken_logs), &mut Vec::new()).unwrap_err();
     assert!(matches!(err, BundleError::Io(_)), "{err}");
 }
 

@@ -635,7 +635,7 @@ impl Runtime for MsbRuntime {
     ) -> impl Future<Output = Result<RootDiskGrowth, ComputeError>> + Send {
         Box::pin(async move {
             let record = self.existing(name).await?;
-            self.grow(&record, name, size).await
+            Box::pin(self.grow(&record, name, size)).await
         })
     }
 

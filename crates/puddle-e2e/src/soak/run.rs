@@ -25,7 +25,7 @@ use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 
 use super::judge::{Schedule, Severity, judge};
-use super::plan::{Cuts, Event, Profile, Workload, events, rounds};
+use super::plan::{Cuts, Event, Profile, Workload, events, late, rounds};
 use super::sample::{Config, Sampler, Target, W4_RECOVERY_BOUND, descendants};
 use super::series::Series;
 
@@ -882,6 +882,13 @@ impl Run {
                         self.major(err);
                         return None;
                     }
+                }
+                (None, Some(w)) if late(profile, w, minute, t0.elapsed()) => {
+                    let behind = t0.elapsed().saturating_sub(profile.at(minute)).as_secs();
+                    self.log.line(&format!(
+                        "{w:?} round {} not started: the day is {behind} s behind and the next one is due",
+                        minute / w.period()
+                    ));
                 }
                 (None, Some(w)) => self.start_round(w, minute / w.period()),
                 (None, None) => {}

@@ -428,6 +428,61 @@ fn host_load() -> String {
     )
 }
 
+/// The runner's witness: a thread that asks nothing of the host and ticks the run's clock about
+/// every 100 ms. A tick far behind the last means the runner did not run this process.
+fn start_witness(
+    clock: Instant,
+) -> (
+    Arc<std::sync::atomic::AtomicBool>,
+    std::thread::JoinHandle<Vec<i64>>,
+) {
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let handle = {
+        let on = on.clone();
+        std::thread::spawn(move || {
+            let mut ticks = Vec::new();
+            // flake-ok: ticks the run's clock until told to stop; it waits for no condition
+            while on.load(std::sync::atomic::Ordering::Relaxed) {
+                ticks.push(i64::try_from(clock.elapsed().as_millis()).unwrap_or(i64::MAX));
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            ticks
+        })
+    };
+    (on, handle)
+}
+
+/// A task on the same runtime that only sleeps 50 ms: how late it wakes is how long the
+/// runtime's workers were all busy, which no OS-thread witness can see.
+fn start_lag_probe(
+    clock: Instant,
+) -> (
+    Arc<std::sync::atomic::AtomicBool>,
+    tokio::task::JoinHandle<(i64, f64)>,
+) {
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let handle = {
+        let on = on.clone();
+        tokio::spawn(async move {
+            let mut worst = (0_i64, 0.0_f64);
+            // flake-ok: ticks until told to stop; it waits for no condition
+            while on.load(std::sync::atomic::Ordering::Relaxed) {
+                let from = Instant::now();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let late = from.elapsed().as_secs_f64() * 1000.0 - 50.0;
+                if late > worst.1 {
+                    worst = (
+                        i64::try_from(from.duration_since(clock).as_millis()).unwrap_or(i64::MAX),
+                        late,
+                    );
+                }
+            }
+            worst
+        })
+    };
+    (on, handle)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     let busy = secs_from("PUDDLE_VM_SOAK_MULTI_SECS", Duration::from_mins(5), 30);
@@ -474,22 +529,9 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         })
         .collect();
 
-    // The runner's witness: a thread that asks nothing of the host and ticks the run's clock about
-    // every 100 ms. A tick far behind the last means the runner did not run this process.
     let clock = Instant::now();
-    let witness_on = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let witness = {
-        let on = witness_on.clone();
-        std::thread::spawn(move || {
-            let mut ticks = Vec::new();
-            // flake-ok: ticks the run's clock until told to stop; it waits for no condition
-            while on.load(std::sync::atomic::Ordering::Relaxed) {
-                ticks.push(i64::try_from(clock.elapsed().as_millis()).unwrap_or(i64::MAX));
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            ticks
-        })
-    };
+    let (witness_on, witness) = start_witness(clock);
+    let (lag_on, lag) = start_lag_probe(clock);
 
     // The bystander's API, asked twice a second while the others work.
     let mut samples = Vec::new();
@@ -521,6 +563,14 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     eprintln!("host after the load: {}", host_load());
     eprintln!("REPORT host RSS peak {} MiB", peak_rss >> 20);
     witness_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    lag_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    let (lag_at, lag_ms) = lag.await.unwrap();
+    let mut slowest: Vec<_> = samples.iter().map(|s| (s.took_ms, s.at_ms)).collect();
+    slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    slowest.truncate(3);
+    eprintln!(
+        "REPORT runtime lag: worst wake {lag_ms:.0} ms late at {lag_at} ms; slowest answers (ms, at ms) {slowest:?}"
+    );
     let witness = witness.join().expect("the witness thread ends");
     let latency = judge_latency(&samples, &witness, 10, BYSTANDER_BOUND_MS)
         .unwrap_or_else(|why| panic!("{why}"));

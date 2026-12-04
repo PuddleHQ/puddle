@@ -4,7 +4,7 @@
 //! - `vm_soak_churn_five_creates_and_deletes_leave_no_volume_no_vm_process_and_the_disk_back`: a
 //!   workspace is made, stopped and deleted five times. After each delete no folder of the
 //!   workspace is left under the runtime's home, no process names its sandbox, the runtime lists no
-//!   volume of it, and the drive's use is back within 1 % of the drive's size.
+//!   volume of it, and the disk use of the host's own folders is back within 1 % of the drive's size.
 //! - `vm_soak_backup_during_a_build_and_a_push_round_passes_and_both_finish`: `puddle backup` (the
 //!   API call the CLI makes) while a build and a round of pushes run in the guest; the backup is a
 //!   gzip archive and the build and the pushes end with exit 0.
@@ -68,6 +68,31 @@ fn drive_of(path: &Path) -> (u64, u64) {
     let used = fields.next().unwrap().parse().unwrap();
     let size = fields.next().unwrap().parse().unwrap();
     (used, size)
+}
+
+/// The bytes the host's own folders hold on disk (blocks, so a sparse volume counts what it
+/// wrote): the data folder and the runtime's home, as `du` reads them. The drive's `used` figure
+/// also moves with whatever else runs on a shared machine (2.49 GB over three rounds on a sandbox
+/// that other jobs were building on), which no leak of this test's own can be told from; a leak
+/// of the workspace's own is in these two folders.
+fn own_use(vm: &VmHost) -> u64 {
+    [vm.root.as_path(), vm.settings.home().as_path()]
+        .into_iter()
+        .map(|dir| {
+            let out = std::process::Command::new("du")
+                .args(["-s", "-B1"])
+                .arg(dir)
+                .output()
+                .expect("du runs");
+            // `du` exits 1 for a file that vanished while it counted (a runner's socket): the
+            // total it printed still stands.
+            let text = String::from_utf8(out.stdout).unwrap();
+            text.split_whitespace()
+                .next()
+                .and_then(|n| n.parse::<u64>().ok())
+                .expect("du printed a total for the folder")
+        })
+        .sum()
 }
 
 /// Folders below `root` whose name holds `needle`, to a depth that reaches the runtime's volumes.
@@ -201,11 +226,15 @@ async fn vm_soak_churn_five_creates_and_deletes_leave_no_volume_no_vm_process_an
     let left = round(&vm, &api).await;
     assert!(left.is_empty(), "round 0 left {left:?}");
     for n in 1..=ROUNDS {
-        let (before, size) = drive_of(&vm.root);
+        let (drive_before, size) = drive_of(&vm.root);
+        let before = own_use(&vm);
         let left = round(&vm, &api).await;
         assert!(left.is_empty(), "round {n} left {left:?}");
-        let (after, _) = drive_of(&vm.root);
-        eprintln!("round {n}: drive use {before} -> {after} of {size} bytes");
+        let after = own_use(&vm);
+        let (drive_after, _) = drive_of(&vm.root);
+        eprintln!(
+            "round {n}: own folders {before} -> {after} bytes; whole drive {drive_before} -> {drive_after} of {size} bytes"
+        );
         judge_disk_back(before, after, size)
             .unwrap_or_else(|e| panic!("round {n}: {e} (bar {DISK_BACK_PERCENT} %)"));
     }

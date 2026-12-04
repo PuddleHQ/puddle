@@ -57,6 +57,39 @@ async fn start_ends_done(api: &Api, events: &mut support::Events, id: &'static s
     assert_eq!(end["step"], "done", "{why}: {end}");
 }
 
+/// A host dropped with no shutdown can keep a route served from a task that lets go of the
+/// workspaces late (on a slow runner, after the next host was up); a killed process serves
+/// nothing. The wait for the dead host outlasts that task, so the next start of the workspace
+/// finds its name free instead of refusing it as another process's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_wait_for_a_killed_puddle_outlasts_a_late_task_that_still_serves_a_route() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api1 = api(&host);
+    let mut events = api1.events().await;
+    create(&api1, &mut events, "acme").await;
+    stop_and_wait(&api1, &mut events, "acme").await;
+    // The stopped workspace keeps its route, so the sandbox can start again.
+    let late_task = host.workspaces().clone();
+    drop(events);
+    drop(host);
+
+    let dead = rig.await_dead_host();
+    tokio::pin!(dead);
+    // flake-ok: the wait cannot end while `late_task` serves the route, however long this takes
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut dead).await;
+    assert!(early.is_err(), "the wait ended while the route was served");
+    drop(late_task);
+    dead.await;
+    leave_vms(&rig, Vm::Died).await;
+
+    let again = rig.start().await;
+    let api2 = api(&again);
+    let mut events = api2.events().await;
+    start_ends_done(&api2, &mut events, "acme", "started after the late task").await;
+    again.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn puddle_killed_during_a_create_leaves_no_workspace_sandbox_or_volume_and_retires_its_id() {
     for at in ["boot", "clone", "sync"] {

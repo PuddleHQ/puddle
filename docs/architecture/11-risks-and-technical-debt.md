@@ -65,5 +65,4 @@ case.
   `ui/src/lib/decision/local-labels.ts` says "Link-local" and "Cloud metadata".
 - [STANDARDS.md](../STANDARDS.md) says that `puddle-runtime` sets the proxy environment for image
   pulls, but the pull proxy reaches msb through the SDK's own setting
-  (`crates/puddle-proxy/src/pull.rs`). Its CI section does not mention the light CI mode, and its
-  workflow table has no rows for the soak, fuzz and full-test workflows.
+  (`crates/puddle-proxy/src/pull.rs`). Its CI section does not mention the light CI mode.

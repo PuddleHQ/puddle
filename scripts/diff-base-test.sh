@@ -88,7 +88,7 @@ git update-ref -d refs/remotes/origin/develop
 # (the reusable ci-*.yml read it from the caller's event payload). pull_request, merge_group and push keep their own fields first.
 wfs="$here/../.github/workflows"
 for w in ci.yml windows.yml; do
-    awk '/^  workflow_dispatch:/ { on = 1; next } on && /^      diff_base:/ { found = 1 } on && /^[a-z]/ { exit } END { exit !found }' "$wfs/$w" ||
+    awk '/^  workflow_dispatch:/ { on = 1; next } on && /^    inputs:.*diff_base:/ { found = 1 } on && /^[a-z]/ { exit } END { exit !found }' "$wfs/$w" ||
         fail "$w: workflow_dispatch has no diff_base input"
 done
 for w in ci.yml ci-unit.yml ci-unit-ui.yml ci-queue-tested.yml windows.yml; do

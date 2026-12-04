@@ -38,11 +38,7 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
-    inputs:
-      diff_base:
-        description: "Commit the diff gates measure from (default: develop's head, which diffs nothing). scripts/full-ci-dispatch.sh passes the last dispatched head."
-        required: false
-        default: ""
+    inputs: { diff_base: { description: "Commit the diff gates measure from; empty diffs nothing (full-ci-dispatch.sh passes the last dispatched head)", default: "" } }
 
 permissions:
   contents: read

@@ -55,6 +55,15 @@ git checkout -q --detach "$pr"
 got=$(run DIFF_BASE="$old" GITHUB_EVENT_NAME=pull_request)
 [ "$got" = "$old" ] || fail "non-merge HEAD must keep DIFF_BASE, got $got"
 
+# DIFF_BASE may name a ref (windows.yml passes origin/main for scheduled runs): stdout is still the commit.
+git update-ref refs/remotes/origin/main "$old"
+for ev in schedule workflow_dispatch; do
+    got=$(run DIFF_BASE=origin/main GITHUB_EVENT_NAME=$ev)
+    [ "$got" = "$old" ] || fail "$ev run with DIFF_BASE=origin/main: want $old, got '$got'"
+    says "diff base: $old (DIFF_BASE)" DIFF_BASE=origin/main GITHUB_EVENT_NAME=$ev
+done
+git update-ref -d refs/remotes/origin/main
+
 # No DIFF_BASE, or one this clone lacks: the merge base with origin/develop.
 git checkout -q --detach "$merge"
 got=$(run)

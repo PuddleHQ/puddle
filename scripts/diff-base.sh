@@ -12,7 +12,8 @@
 # so it is used instead: the diff is then exactly what the PR adds. Any other run keeps DIFF_BASE.
 #
 # stdout is only the commit (callers capture it). One line `diff base: <sha> (<source>)` goes to stderr so
-# a log shows the choice; source is HEAD^1, DIFF_BASE or merge-base origin/develop.
+# a log shows the choice (DIFF_BASE may be a ref name such as origin/main: windows.yml sets it so for
+# scheduled and dispatched runs, which have no base commit; it is printed as a commit); source is HEAD^1, DIFF_BASE or merge-base origin/develop.
 set -eu
 say() { echo "diff base: $1 ($2)" >&2; }
 if [ -n "${DIFF_BASE:-}" ] && git cat-file -e "${DIFF_BASE}^{commit}" 2>/dev/null; then
@@ -21,7 +22,7 @@ if [ -n "${DIFF_BASE:-}" ] && git cat-file -e "${DIFF_BASE}^{commit}" 2>/dev/nul
         b=$(git rev-parse 'HEAD^1')
         say "$b" HEAD^1
     else
-        b=$DIFF_BASE
+        b=$(git rev-parse "${DIFF_BASE}^{commit}") # a ref name (origin/main) resolves to its commit
         say "$b" DIFF_BASE
     fi
     echo "$b"

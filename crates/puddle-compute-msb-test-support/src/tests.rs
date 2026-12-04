@@ -48,3 +48,9 @@ async fn a_sender_that_stalls_is_reported_as_a_read_timeout() {
     );
     drop(conn);
 }
+
+#[test]
+#[should_panic(expected = "no expectation for chattr")]
+fn an_operation_the_attack_does_not_run_has_no_expected_outcome() {
+    mount_attack::expected(mount_attack::MountFlag::ReadOnly, "chattr", false);
+}

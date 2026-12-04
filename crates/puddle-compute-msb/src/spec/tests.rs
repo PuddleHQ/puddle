@@ -157,3 +157,72 @@ fn every_option_says_why() {
         }
     }
 }
+
+#[test]
+fn the_option_tables_record_what_is_set_and_what_is_left() {
+    // the entries are built at compile time elsewhere; this runs the two constructors
+    let set = set("SandboxBuilder::x", "on", "because");
+    assert_eq!(set.setting, SdkSetting::Set("on"));
+    let default = default("SandboxBuilder::y", "off", "msb's own");
+    assert_eq!(default.setting, SdkSetting::Default("off"));
+    assert_eq!((set.option, set.why), ("SandboxBuilder::x", "because"));
+    assert_eq!(
+        (default.option, default.why),
+        ("SandboxBuilder::y", "msb's own")
+    );
+}
+
+#[tokio::test]
+async fn every_part_of_a_spec_reaches_the_config_msb_would_create() {
+    use microsandbox::sandbox::{OwnedVolumeStorage, VolumeMount as SdkMount};
+    use puddle_compute::{DiskSize, FileMount, OwnedDisk, VolumeMount, VsockRoute};
+    use puddle_types::{CpuCount, GuestEnv, GuestPath, VolumeName};
+
+    let guest = |p: &str| GuestPath::new(p).unwrap();
+    let volume = |n: &str| VolumeName::new(n).unwrap();
+    let mut env = GuestEnv::new();
+    env.set("A", "1").unwrap();
+    let spec = spec()
+        .with_cpus(CpuCount::new(2).unwrap())
+        .with_env(&env)
+        .with_route(VsockRoute::new(5000, "/run/puddle/a.sock"))
+        .with_file_mount(FileMount::read_only("/share/boot", guest("/boot")))
+        .with_volume(VolumeMount::named(volume("plain"), guest("/plain")))
+        .with_volume(
+            VolumeMount::named(volume("sized"), guest("/sized")).ensure_size(DiskSize::mib(256)),
+        )
+        .with_owned_disk(OwnedDisk {
+            guest: guest("/var/lib/docker"),
+            size: DiskSize::mib(512),
+        });
+    let config = Box::pin(builder(Sandbox::local().context(), &spec).build())
+        .await
+        .unwrap();
+
+    assert_eq!(config.spec.resources.cpus, 2);
+    assert_eq!(
+        config
+            .spec
+            .env
+            .iter()
+            .map(|v| (v.key.as_str(), v.value.as_str()))
+            .collect::<Vec<_>>(),
+        [("A", "1")]
+    );
+    let route = &config.spec.vsock.routes[0];
+    assert_eq!(
+        (route.port, route.host_socket.to_str()),
+        (5000, Some("/run/puddle/a.sock"))
+    );
+    let mounts = &config.spec.mounts;
+    assert_eq!(mounts.len(), 4);
+    assert!(
+        matches!(&mounts[0], SdkMount::Bind { guest, options, .. } if guest == "/boot" && options.readonly)
+    );
+    assert!(matches!(&mounts[1], SdkMount::Named { name, create: None, .. } if name == "plain"));
+    assert!(matches!(&mounts[2], SdkMount::Named { name, create: Some(_), .. } if name == "sized"));
+    assert!(matches!(
+        &mounts[3],
+        SdkMount::Owned { guest, storage: OwnedVolumeStorage::Disk { .. }, .. } if guest == "/var/lib/docker"
+    ));
+}

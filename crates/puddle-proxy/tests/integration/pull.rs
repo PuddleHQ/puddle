@@ -714,7 +714,8 @@ async fn a_connection_over_the_limit_is_refused_with_a_503_and_the_others_carry_
         .unwrap();
     let mut refused = None;
     for _ in 0..50 {
-        let (head, mut stream) = send(route.local_addr(), &connect("registry.test:443", None)).await;
+        let (head, mut stream) =
+            send(route.local_addr(), &connect("registry.test:443", None)).await;
         if head.starts_with("HTTP/1.1 503 ") {
             let mut body = String::new();
             stream.read_to_string(&mut body).await.unwrap();
@@ -725,7 +726,10 @@ async fn a_connection_over_the_limit_is_refused_with_a_503_and_the_others_carry_
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let body = refused.expect("a second connection is refused while the first holds the slot");
-    assert!(body.contains("too many open image-pull connections (limit 1)"), "{body}");
+    assert!(
+        body.contains("too many open image-pull connections (limit 1)"),
+        "{body}"
+    );
 }
 
 #[tokio::test]
@@ -775,5 +779,8 @@ async fn a_plain_request_the_proxy_cannot_frame_is_refused_before_anything_is_co
     )
     .await;
     assert!(head.starts_with("HTTP/1.1 417 "), "{head}");
-    assert!(heads.lock().unwrap().is_empty(), "nothing reached the registry");
+    assert!(
+        heads.lock().unwrap().is_empty(),
+        "nothing reached the registry"
+    );
 }

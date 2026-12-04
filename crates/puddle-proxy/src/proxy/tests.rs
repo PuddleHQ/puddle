@@ -741,7 +741,10 @@ async fn a_refusal_to_a_guest_that_already_left_is_dropped_without_a_panic() {
     drop(gone);
     tokio::time::timeout(
         Duration::from_secs(5),
-        super::refusal::refuse(&mut guest, &Refusal::new("403 Forbidden", "x is not allowed")),
+        super::refusal::refuse(
+            &mut guest,
+            &Refusal::new("403 Forbidden", "x is not allowed"),
+        ),
     )
     .await
     .expect("the refusal returned");

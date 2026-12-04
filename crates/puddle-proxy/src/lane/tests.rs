@@ -122,11 +122,11 @@ fn a_failed_thread_start_leaves_queued_jobs_to_the_threads_that_run() {
         spawn_thread(name, body)
     }
     let lane = Lane::with_spawn("test-lane", 2, IDLE, first_only);
-    let (hold, held) = channel::<()>();
+    let (release, release_rx) = channel::<()>();
     let (busy, is_busy) = channel::<()>();
     lane.detach(move || {
         busy.send(()).unwrap();
-        held.recv().unwrap();
+        release_rx.recv().unwrap();
     });
     is_busy.recv().unwrap();
     let (done, finished) = channel();
@@ -140,7 +140,7 @@ fn a_failed_thread_start_leaves_queued_jobs_to_the_threads_that_run() {
     });
     assert!(!ran.load(Ordering::SeqCst), "the job ran on the caller");
     assert_eq!(lane.shared.lock().live, 1);
-    hold.send(()).unwrap();
+    release.send(()).unwrap();
     let ran_on = finished.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_ne!(ran_on, caller);
 }

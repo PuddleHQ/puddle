@@ -485,3 +485,45 @@ fn a_cache_key_tells_the_parts_apart() {
     assert_ne!(cache_key(&["ab", "c"]), cache_key(&["a", "bc"]));
     assert_ne!(cache_key(&["a"]), cache_key(&["a", ""]));
 }
+
+#[tokio::test]
+async fn an_environment_without_settings_in_the_process_environment_names_what_is_missing() {
+    // The test process has no runtime directory variable, so the settings refuse before anything opens.
+    let err = VmEnv::from_env().await.err().unwrap();
+    assert!(matches!(err, HarnessError::MissingVar { .. }), "{err}");
+}
+
+#[tokio::test]
+async fn the_context_is_the_one_the_environment_opened() {
+    let (_dir, settings) = fake_settings("env-ctx");
+    let env = VmEnv::new(settings.clone()).await.unwrap();
+    assert!(std::ptr::addr_eq(env.context(), Arc::as_ptr(&env.context)));
+    drop(settings);
+}
+
+#[test]
+fn keep_logs_gives_up_quietly_when_the_kept_folder_cannot_be_made() {
+    let dir = TempDir::new("keep-blocked");
+    let from = dir.path().join("logs");
+    std::fs::create_dir(&from).unwrap();
+    std::fs::write(from.join("runtime.log"), "x").unwrap();
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    keep_logs(&from, &blocker.join("kept"));
+    assert!(!blocker.join("kept").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_metrics_segments_msb_left_for_a_home_are_unlinked() {
+    let dir = TempDir::new("segments");
+    let home = dir.path().join("home");
+    let names = metrics_segment_names(&home);
+    for name in &names {
+        std::fs::write(Path::new("/dev/shm").join(name), "x").unwrap();
+    }
+    remove_metrics_segments(&home);
+    for name in &names {
+        assert!(!Path::new("/dev/shm").join(name).exists(), "{name}");
+    }
+}

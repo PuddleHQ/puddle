@@ -187,13 +187,7 @@ pub fn assemble(
     let result = build(source, expected, puddle, pins, target, &staging);
     match result {
         Ok(manifest) => {
-            if out.exists() {
-                std::fs::remove_dir(out)
-                    .map_err(|e| XtaskError::io(format!("removing empty {}", out.display()), e))?;
-            }
-            std::fs::rename(&staging, out).map_err(|e| {
-                XtaskError::io(format!("moving {} into place", staging.display()), e)
-            })?;
+            move_into_place(&staging, out)?;
             Ok(manifest)
         }
         Err(e) => {
@@ -201,6 +195,16 @@ pub fn assemble(
             Err(e)
         }
     }
+}
+
+/// Puts the finished `staging` folder at `out`, replacing an empty folder already there.
+fn move_into_place(staging: &Path, out: &Path) -> Result<()> {
+    if out.exists() {
+        std::fs::remove_dir(out)
+            .map_err(|e| XtaskError::io(format!("removing empty {}", out.display()), e))?;
+    }
+    std::fs::rename(staging, out)
+        .map_err(|e| XtaskError::io(format!("moving {} into place", staging.display()), e))
 }
 
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
@@ -379,17 +383,14 @@ fn build(
     }
     let notice = notice::render(&facts, os, &firmware_files);
     write(&licenses.join("NOTICE.txt"), notice)?;
-    write(
-        &licenses.join("THIRD-PARTY-msb.txt"),
-        msb_inventory.render(&format!(
-            "The Rust crates statically linked into {} ({} at {}), with their licences.",
-            files.msb, facts.fork_repo, facts.tag
-        )),
-    )?;
-    write(
-        &licenses.join("THIRD-PARTY-puddle.txt"),
-        puddle.render("The Rust crates in Puddle's own programs, with their licences."),
-    )?;
+    let msb_licences = msb_inventory.render(&format!(
+        "The Rust crates statically linked into {} ({} at {}), with their licences.",
+        files.msb, facts.fork_repo, facts.tag
+    ));
+    write(&licenses.join("THIRD-PARTY-msb.txt"), msb_licences)?;
+    let puddle_licences =
+        puddle.render("The Rust crates in Puddle's own programs, with their licences.");
+    write(&licenses.join("THIRD-PARTY-puddle.txt"), puddle_licences)?;
 
     let manifest = Manifest {
         libkrunfw_fork_tag: facts.firmware.fork_tag.clone(),

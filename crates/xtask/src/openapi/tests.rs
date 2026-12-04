@@ -127,7 +127,86 @@ fn generator_failures_surface() {
         dir: PathBuf::from("/nonexistent/puddle-openapi"),
         work: std::path::absolute("xtask-openapi-test").unwrap(),
     };
-    if g.available() {
-        assert!(g.generate("{}").is_err());
-    }
+    // With or without Node here, a contract folder that does not exist fails the run.
+    assert!(g.generate("{}").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_generator_installs_the_pin_then_runs_the_cli_on_a_copy_of_the_spec() {
+    let dir = tempfile::tempdir().unwrap();
+    let (npm, node) = (dir.path().join("npm"), dir.path().join("node"));
+    let log = dir.path().join("log");
+    puddle_test_kit::write_executable(
+        &npm,
+        &format!("#!/bin/sh\necho \"npm $*\" >> '{}'\n", log.display()),
+    );
+    // `node <cli> <input> -o <output>`: the output is the input's length as a type.
+    puddle_test_kit::write_executable(
+        &node,
+        &format!(
+            "#!/bin/sh\necho \"node $*\" >> '{}'\nprintf 'export type N = %s;\\n' \"$(wc -c < \"$2\")\" > \"$4\"\n",
+            log.display()
+        ),
+    );
+    let g = NodeGenerator {
+        dir: dir.path().join("contract"),
+        work: dir.path().join("work/nested"),
+    };
+    let types = g
+        .generate_with(npm.to_str().unwrap(), node.to_str().unwrap(), "{\"a\":1}")
+        .unwrap();
+    assert_eq!(types.trim(), "export type N = 7;");
+    assert_eq!(
+        std::fs::read_to_string(g.work.join(SPEC_FILE)).unwrap(),
+        "{\"a\":1}"
+    );
+    let log = std::fs::read_to_string(log).unwrap();
+    assert!(
+        log.contains("npm ci --no-audit --no-fund --ignore-scripts --prefix"),
+        "{log}"
+    );
+    assert!(
+        log.contains("node_modules/openapi-typescript/bin/cli.js"),
+        "{log}"
+    );
+    assert!(
+        log.contains(&format!("-o {}", g.work.join(TYPES_FILE).display())),
+        "{log}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_generator_scratch_folder_that_cannot_be_made_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let npm = dir.path().join("npm");
+    puddle_test_kit::write_executable(&npm, "#!/bin/sh\nexit 0\n");
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let g = NodeGenerator {
+        dir: dir.path().to_owned(),
+        work: blocker.join("work"),
+    };
+    let err = g
+        .generate_with(npm.to_str().unwrap(), "unused-node", "{}")
+        .unwrap_err();
+    assert!(err.to_string().contains("create"), "{err}");
+}
+
+#[test]
+fn a_types_folder_that_cannot_be_made_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let err = openapi(
+        dir.path(),
+        "{}",
+        false,
+        Types::Required,
+        &fake(true),
+        &blocker.join("lib/schema.d.ts"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("create"), "{err}");
 }

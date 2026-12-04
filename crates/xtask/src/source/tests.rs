@@ -25,6 +25,13 @@ fn parses_the_submodule_url() {
         "https://github.com/x/mcp.git"
     );
     assert!(parse_submodule_url(modules, "other").is_err());
+    // blank lines and comments between the keys are skipped
+    let spaced =
+        "[submodule \"a\"]\n\n# the firmware\n\tpath = a\n\n\turl = https://github.com/o/a\n";
+    assert_eq!(
+        parse_submodule_url(spaced, "a").unwrap(),
+        "https://github.com/o/a"
+    );
     // url before path in the section still counts
     let reordered = "[submodule \"a\"]\n url = https://github.com/o/a\n path = a\n";
     assert_eq!(
@@ -356,4 +363,51 @@ fn a_github_answer_that_is_missing_fails_the_facts() {
     source.github = GitHub::at(&base, &base, "curl");
     let err = source.facts().unwrap_err().to_string();
     assert!(err.contains("404") && err.contains("compare"), "{err}");
+}
+
+#[test]
+fn a_work_folder_that_cannot_be_made_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let mut source = github_source(None);
+    source.work = blocker.join("work");
+    let err = source.checkout().unwrap_err();
+    assert!(err.to_string().contains("creating"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn msbs_inventory_is_cargo_about_on_the_forks_cli_for_the_target_of_the_os() {
+    // A fake cargo: `tree` lists one package, `about` reports it under MIT; both log their arguments.
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("args.log");
+    let script = dir.path().join("cargo");
+    let report = r#"{"licenses":[{"name":"MIT","id":"MIT","text":"t","used_by":[{"crate":{"name":"dep","version":"1.0.0","repository":null},"path":""}]}]}"#;
+    puddle_test_kit::write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\n  tree) echo 'dep v1.0.0' ;;\n  about) echo '{report}' ;;\nesac\n",
+            log.display()
+        ),
+    );
+    let work = dir.path().join("work");
+    let mut source = served_source(None, &work);
+    source.cargo = Cargo {
+        program: script.into_os_string(),
+        offline: false,
+    };
+    source
+        .msb_inventory(HostOs::Linux)
+        .unwrap()
+        .check()
+        .unwrap();
+    let log = std::fs::read_to_string(log).unwrap();
+    let manifest = work.join("src-v1.0.0-puddle.1/crates/cli/Cargo.toml");
+    for line in log.lines() {
+        assert!(line.contains(&manifest.display().to_string()), "{line}");
+        assert!(line.contains("embed-binaries net ssh"), "{line}");
+        assert!(line.contains("x86_64-unknown-linux-gnu"), "{line}");
+    }
+    assert_eq!(log.lines().count(), 2, "{log}");
 }

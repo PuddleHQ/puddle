@@ -140,8 +140,8 @@ impl Features {
 /// The cargo to run: `$CARGO` (set when xtask runs under `cargo run`) or `cargo`.
 #[derive(Debug, Clone)]
 pub struct Cargo {
-    program: OsString,
-    offline: bool,
+    pub(crate) program: OsString,
+    pub(crate) offline: bool,
 }
 
 impl Cargo {

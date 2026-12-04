@@ -185,3 +185,13 @@ async fn a_channel_still_open_is_named() {
     let (_tx, mut rx) = mpsc::channel::<u8>(1);
     closes_without_event("open", Duration::from_secs(1), &mut rx).await;
 }
+
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "lag: 2 events were dropped before they were read")]
+async fn a_close_check_names_the_events_a_slow_receiver_lost() {
+    let (tx, mut rx) = broadcast::channel::<u8>(1);
+    tx.send(1).unwrap();
+    tx.send(2).unwrap();
+    tx.send(3).unwrap();
+    closes_without_event("lag", Duration::from_secs(1), &mut rx).await;
+}

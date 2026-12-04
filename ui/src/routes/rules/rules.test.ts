@@ -191,6 +191,18 @@ describe("filters", () => {
     });
     expect(hosts()).toEqual(["old.example.com"]);
   });
+  it("keeps the page and the filter when Enter submits the host filter", async () => {
+    seed();
+    await loaded();
+    const host = screen.getByLabelText("Host contains");
+    await fireEvent.input(host, { target: { value: "github" } });
+    const submitted = await fireEvent.submit(
+      screen.getByRole("search", { name: "Filter rules" }),
+    );
+    expect(submitted).toBe(false);
+    expect(host).toHaveValue("github");
+    expect(hosts()).toHaveLength(1);
+  });
   it("says when nothing matches", async () => {
     seed();
     await loaded();

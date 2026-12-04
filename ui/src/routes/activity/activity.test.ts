@@ -105,6 +105,25 @@ describe("the activity page", () => {
     render(ActivityPage);
     expect(screen.getByText(/Loading activity/)).toBeInTheDocument();
   });
+
+  it("adds the day to yesterday's times once the clock passes midnight", async () => {
+    const beforeMidnight = new Date(2026, 5, 9, 23, 59, 30).getTime();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(beforeMidnight);
+      api.entries = [
+        connection(1, { host: "github.com", ts: beforeMidnight - 10_000 }),
+      ];
+      await open();
+      const shown = () => rows()[0]?.querySelector("time")?.textContent?.trim();
+      expect(shown()).not.toMatch(/, /);
+      vi.setSystemTime(beforeMidnight + 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await waitFor(() => expect(shown()).toMatch(/, /));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("starts from the filters in the address", async () => {
     window.history.replaceState(
       {},

@@ -222,7 +222,9 @@ describe("exclusions file", () => {
     );
     expect(entries.length).toBeGreaterThan(100);
     // A whole-file `*` is a deliberate, reviewed choice; keep the list short.
-    expect(entries.filter((e) => e.lines === "*").length).toBeLessThan(15);
+    // 17 now: the msb adapter's three VM-only files (runtime/live.rs, sandbox/live.rs, test-support vm.rs) are
+    // whole-file entries because only a VM or msb runs them; raise this again only with a reason per file.
+    expect(entries.filter((e) => e.lines === "*").length).toBeLessThan(18);
   });
   it.each([
     ")?;",

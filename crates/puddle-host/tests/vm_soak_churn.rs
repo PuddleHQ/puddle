@@ -232,6 +232,8 @@ async fn vm_soak_a_frozen_guest_is_stopped_by_force_in_under_a_minute() {
     let took = started.elapsed();
     eprintln!("frozen stop took {took:?}: {end}");
     assert_eq!(end["step"], "done", "{end}");
+    // flake-ok: the bound on real time is the thing under test: a frozen guest must not hold
+    // the stop for the minutes its trim exec could (the stop itself takes about 30 s).
     assert!(
         took < Duration::from_secs(60),
         "a frozen guest took {took:?} to reclaim"

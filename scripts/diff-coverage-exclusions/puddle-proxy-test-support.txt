@@ -2,5 +2,5 @@
 # Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
 # path glob here starts with crates/puddle-proxy-test-support/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
-crates/puddle-proxy-test-support/src/pull.rs | let _ = tokio::io::copy(&mut r, &mut w).await;\n});\n}\n}); | the end of the echo server's accept loop, which runs until the test process ends: the listener never fails, so the task never returns
 crates/puddle-proxy-test-support/src/pull.rs | let _ = reader.get_mut().shutdown().await;\n});\n}\n}); | the end of the HTTP server's accept loop, which runs until the test process ends: the listener never fails, so the task never returns
+crates/puddle-proxy-test-support/src/pull.rs | let _ = tokio::io::copy(&mut r, &mut w).await;\n});\n}\n}); | the end of the echo server's accept loop, which runs until the test process ends: the listener never fails, so the task never returns

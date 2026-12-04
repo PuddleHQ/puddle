@@ -16,3 +16,4 @@ crates/puddle-front/src/proxy.rs | tracing::warn!(%workspace, error = %why, "the
 crates/puddle-front/src/proxy.rs | tracing::warn!(%workspace, error = %why, "the editor's secret key could not be made");\ntext( | the owner-only key file failing to be read or written (disk full, permissions); tests use a temp dir that works
 crates/puddle-front/src/server.rs | tracing::warn!(open = connections.len(), "a front connection was refused"); | the log line for a connection refused past the connection cap; the cap's limit is too large to open in a unit test
 crates/puddle-front/src/server.rs | tracing::warn!(open = connections.len(), "a front connection was refused");\nreturn; | the closing line of the failure branch listed just above it; the reason there applies
+crates/puddle-front/src/server.rs | }\n});\n},\n)\n.await;\n} | the accept loop returning: its stop future never completes, so the loop ends only when the task is aborted (close)

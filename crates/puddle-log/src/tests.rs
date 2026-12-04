@@ -272,6 +272,8 @@ fn a_log_file_that_cannot_be_moved_aside_keeps_growing_and_flush_is_a_no_op() {
     let data = tempfile::tempdir().unwrap();
     let file = RollingFile::default();
     assert_eq!(file.folder(), None);
+    // Before the file is attached a write goes nowhere and is no error.
+    file::RollingWriter::of(&file).write_all(b"early").unwrap();
     file.attach(data.path(), 4).unwrap();
     assert_eq!(file.folder(), Some(data.path()));
     // A folder with something in it stands where the old file would go, so the move fails.

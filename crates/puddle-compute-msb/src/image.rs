@@ -37,6 +37,17 @@ pub(crate) async fn pull(
     image: &ImageRef,
     report: Option<PullReport<'_>>,
 ) -> Result<ImageConfig, ComputeError> {
+    pull_within(local, roots, image, report, FIRST_ANSWER_DEADLINE).await
+}
+
+/// [`pull`] with the time the registry has to answer the manifest request given.
+async fn pull_within(
+    local: &LocalContext,
+    roots: &[String],
+    image: &ImageRef,
+    report: Option<PullReport<'_>>,
+    first_answer: Duration,
+) -> Result<ImageConfig, ComputeError> {
     let fail = |reason: String| ComputeError::ImagePull {
         image: image.to_string(),
         reason,
@@ -80,8 +91,8 @@ pub(crate) async fn pull(
     let mut task = EndsOnDrop(registry.pull_with_sender(&reference, &options, sender));
     let mut tally = Tally::default();
     let report = report.unwrap_or(&|_| {});
-    if !drain_progress(&mut events, FIRST_ANSWER_DEADLINE, &mut tally, report).await {
-        return Err(fail(no_answer(reference.registry(), FIRST_ANSWER_DEADLINE)));
+    if !drain_progress(&mut events, first_answer, &mut tally, report).await {
+        return Err(fail(no_answer(reference.registry(), first_answer)));
     }
     let result = (&mut task.0)
         .await

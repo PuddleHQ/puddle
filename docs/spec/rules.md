@@ -72,8 +72,8 @@ a binding never allows a host, and a toggle never allows a destination (R-14).
   or `pending { pending_id, outcome }`, where `outcome` is `new`, `repeat` or `unlisted` (R-45). The
   proxy needs the pattern kind for R-14. A rule set's entry decides as
   `set_allow { set, rule_id?, pattern }` or `set_deny { set, rule_id?, pattern }` (§7; `rule_id` is
-  absent for a built-in entry). Once precedence is built (R-59), every decision that a rule made
-  also carries the winning `precedence` and the rules that matched (R-62).
+  absent for a built-in entry). Every decision that a rule made is ranked by the rule's precedence (R-59, R-60).
+  Carrying the winning `precedence` and the rules that matched on the decision is R-62, not built yet.
 
 ## 3. Pending requests
 
@@ -638,8 +638,9 @@ the API. *Added 2026-10-08.*
 *Specified 2026-11-14, amended 2026-11-16 (scale 1 to 9, no migration, precedence ranks rules on
 method and path, any overlap judged). Built in slices. Built: the precedence of every rule and a
 group's default (R-59), the order among rules on hosts (R-60), the switch (R-65), editing in place
-(R-67). Not yet built: ranking a rule on method and path against the host rule that allowed the
-request, and R-61 to R-64 and R-66.*
+(R-67). Built in part: R-66 records `rule_switched` and `rule_updated`, and `rules_imported` waits
+for the import. Not yet built: ranking a rule on method and path against the host rule that allowed
+the request, and R-61 to R-64, which have no code in the store, the API or the Rules screen.*
 
 The Rules screen shows rules in **groups** (what the store calls a rule set, R-38): the locked
 *Built in* group with its parts, System managed under it, the groups the user made, and the rules
@@ -855,7 +856,7 @@ allows can be ranked when one exists.
 - **R-55 No rule of this kind is ever made by Puddle.** Automated help may only allow (principle 2;
   a built-in group may block hosts, R-36, but never by method and path), so rule sets, System
   managed and the AI judge never create one; every rule on method and path was made by the user over
-  the API (a screen for them is not built yet) and shows in the audit with who made it.
+  the API (the Rules screen lists, adds and deletes them) and shows in the audit with who made it.
 
 ## 9. Out of scope here
 

@@ -192,3 +192,25 @@ async fn a_wait_that_always_moves_still_ends_at_the_total_guard() {
     )
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "the count: not true within 10s; last seen: 3 of 100")]
+async fn a_probe_that_never_returns_ends_at_the_total_guard() {
+    let mut calls = 0u64;
+    eventually_progressing_async(
+        "the count",
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        move || {
+            calls += 1;
+            let first = calls == 1;
+            async move {
+                if first {
+                    return Err::<(), _>((3, "3 of 100".to_owned()));
+                }
+                std::future::pending().await
+            }
+        },
+    )
+    .await;
+}

@@ -22,6 +22,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
+    clippy::print_stderr,
     reason = "VM test: a failed step fails the test; measurements go to stderr"
 )]
 #![expect(

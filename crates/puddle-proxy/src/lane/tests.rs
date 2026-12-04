@@ -132,8 +132,13 @@ fn a_failed_thread_start_leaves_queued_jobs_to_the_threads_that_run() {
     let (done, finished) = channel();
     let caller = std::thread::current().id();
     // The second thread does not start, but the first is alive: the job waits for it.
-    lane.detach(move || done.send(std::thread::current().id()).unwrap());
-    assert!(finished.try_recv().is_err(), "the job ran on the caller");
+    let ran = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&ran);
+    lane.detach(move || {
+        flag.store(true, Ordering::SeqCst);
+        done.send(std::thread::current().id()).unwrap();
+    });
+    assert!(!ran.load(Ordering::SeqCst), "the job ran on the caller");
     assert_eq!(lane.shared.lock().live, 1);
     hold.send(()).unwrap();
     let ran_on = finished.recv_timeout(Duration::from_secs(10)).unwrap();

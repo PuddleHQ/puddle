@@ -28,15 +28,23 @@ use tokio::net::TcpStream;
 /// the test checks the host's logic, not the disk's durability, which the VM tests cover.
 /// A `TMPDIR` the runner set is respected, and everywhere else this is `tempfile::tempdir()`.
 pub fn scratch_dir() -> tempfile::TempDir {
+    scratch_dir_in(std::env::var_os("TMPDIR").is_some(), "/dev/shm")
+}
+
+/// [`scratch_dir`] for a runner that did (`tmpdir_set`) or did not set `TMPDIR`, with `shm` as the
+/// RAM-backed folder to try.
+fn scratch_dir_in(tmpdir_set: bool, shm: &str) -> tempfile::TempDir {
     #[cfg(target_os = "linux")]
-    if std::env::var_os("TMPDIR").is_none()
-        && is_ram_mount("/dev/shm")
+    if !tmpdir_set
+        && is_ram_mount(shm)
         && let Ok(dir) = tempfile::Builder::new()
             .prefix("puddle-test-")
-            .tempdir_in("/dev/shm")
+            .tempdir_in(shm)
     {
         return dir;
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (tmpdir_set, shm);
     tempfile::tempdir().unwrap()
 }
 
@@ -44,9 +52,13 @@ pub fn scratch_dir() -> tempfile::TempDir {
 /// and allows running programs, read from the kernel's mount table.
 #[cfg(target_os = "linux")]
 pub fn is_ram_mount(mount_point: &str) -> bool {
-    let Ok(table) = std::fs::read_to_string("/proc/self/mountinfo") else {
-        return false;
-    };
+    std::fs::read_to_string("/proc/self/mountinfo")
+        .is_ok_and(|table| ram_mount_in(&table, mount_point))
+}
+
+/// [`is_ram_mount`] over the text of a mount table.
+#[cfg(target_os = "linux")]
+fn ram_mount_in(table: &str, mount_point: &str) -> bool {
     table.lines().any(|line| {
         // `id parent major:minor root mount-point options [optional...] - type source super`
         let (head, tail) = line.split_once(" - ").unwrap_or_default();
@@ -521,25 +533,25 @@ pub fn ended(workspace: &str) -> impl Fn(&Value) -> bool + use<> {
     }
 }
 
+/// Where [`capture_logs`] collects what the process logs.
+struct Sink(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Everything the process logs from here on, at every level, so a test can prove a value never
 /// reached a log line. One subscriber per process: a test that needs it calls this before the
 /// code under test runs, and the self-check fails loudly when another subscriber got there first.
 pub fn capture_logs() -> Arc<std::sync::Mutex<Vec<u8>>> {
-    use std::io::Write;
-    use std::sync::{Arc, Mutex, OnceLock};
-
-    struct Sink(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Sink {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
+    use std::sync::{Mutex, OnceLock};
 
     static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
     let logs = LOGS.get_or_init(|| {

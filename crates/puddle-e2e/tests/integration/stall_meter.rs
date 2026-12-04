@@ -84,6 +84,26 @@ fn a_timer_that_keeps_being_re_armed_is_not_backoff() {
 }
 
 #[test]
+fn a_dropped_syn_is_backoff_from_the_first_sample_that_sees_it() {
+    // A client in SYN_SENT (st 02) with the retransmit timer armed and nothing retransmitted yet:
+    // the SYN was dropped, and the connection is up before any sample shows retrnsmt above 0.
+    let t0 = Instant::now();
+    let mut accrual = Accrual::default();
+    for i in 0..5u64 {
+        let table = format!(
+            "{HEAD}{}",
+            row(40000, 5201, 1, 50 - 2 * i, 0).replacen(" 01 ", " 02 ", 1)
+        );
+        accrual.observe(t0 + Duration::from_millis(20 * i), &parse(&table, &[5201]));
+    }
+    // From sample 0 to sample 4; the connection that follows is established and ends it.
+    assert_eq!(accrual.total(), Duration::from_millis(80));
+    let table = format!("{HEAD}{}", row(40000, 5201, 1, 50, 0));
+    accrual.observe(t0 + Duration::from_millis(100), &parse(&table, &[5201]));
+    assert_eq!(accrual.total(), Duration::from_millis(80));
+}
+
+#[test]
 fn a_closed_window_is_not_backoff() {
     // The zero-window probe timer (tr 4) is what a stopped reader leaves the sender on, for as
     // long as the reader waits, and backing off its probes does not make it kernel time.

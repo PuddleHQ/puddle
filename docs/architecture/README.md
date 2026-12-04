@@ -17,6 +17,7 @@ order the first time, then go to the section that answers your question.
 | [9. Architecture decisions](09-architecture-decision-log.md)   | The significant decisions, with context, options and consequences                    |
 | [10. Quality requirements](10-quality-requirements.md)         | The quality tree and the scenarios Puddle is measured against                        |
 | [11. Risks and technical debt](11-risks-and-technical-debt.md) | What could go wrong and what is knowingly unfinished                                 |
+| [Threat model](threat-model.md)                                | Who Puddle defends against, the trust boundaries and how each threat is met          |
 | [12. Glossary](12-glossary.md)                                 | The product terms used in code, UI and these pages                                   |
 
 ## How to use these pages

@@ -1,7 +1,7 @@
 # Rules spec: firewall rules, pending requests, audit
 
 Status: draft for the `puddle-store` rules engine and SQLite store, 2026-10-06.
-Written fresh from Puddle's own design decisions and threat model. No upstream Huddle rules, store
+Written fresh from Puddle's own design decisions and [threat model](../architecture/threat-model.md). No upstream Huddle rules, store
 or test code was used.
 
 Every numbered rule (`R-n`) gets at least one named test in `puddle-store`

@@ -174,13 +174,13 @@ fn the_search_finds_a_value_a_puddle_line_prints_in_any_spelling_and_a_dependenc
  {
     let stored = stored_token();
     let sink = Arc::new(Mutex::new(Vec::new()));
-    tracing::subscriber::with_default(scoped_trace_subscriber(&sink), || {
-        tracing::trace!(target: "puddle_proxy::terminate", token = %stored, "swapped");
-        let basic = STANDARD.encode(format!("x-access-token:{ACCESS_1}"));
-        tracing::debug!(target: "puddle_proxy::git", header = %basic, "injected");
-        // A dependency's trace line is not printed at all, which is what the scoping is for.
-        tracing::trace!(target: "hyper::proto::h1::io", bytes = %REFRESH_1, "parsed headers");
-    });
+    let guard = puddle_test_kit::scoped_default(scoped_trace_subscriber(&sink));
+    tracing::trace!(target: "puddle_proxy::terminate", token = %stored, "swapped");
+    let basic = STANDARD.encode(format!("x-access-token:{ACCESS_1}"));
+    tracing::debug!(target: "puddle_proxy::git", header = %basic, "injected");
+    // A dependency's trace line is not printed at all, which is what the scoping is for.
+    tracing::trace!(target: "hyper::proto::h1::io", bytes = %REFRESH_1, "parsed headers");
+    drop(guard);
     let logs =
         String::from_utf8(sink.lock().unwrap_or_else(PoisonError::into_inner).clone()).unwrap();
     assert!(logs.contains(&stored), "{logs}");

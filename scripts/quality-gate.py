@@ -27,7 +27,7 @@ Flake rules (`flake-<id>` kinds; `--flakes` lists them with the fix each names) 
 raced in the past: a hand-rolled wait helper (every one outside the shared test kit counts; the row says
 whether it lacks a name or a bound), a hand-rolled wait loop (a `for`, `while` or `loop` in a test that sleeps or yields between looks), `file.lock()`, `try_recv()`, a port picked
 and dropped, a literal port bound or connected in a test (a name's authority and a URL are fakes and stay out), a name built from the clock, a wall-clock bar, records matched by position, an awaited page read
-asserted once, a reserved name (`.test`, `.example`, `example.com`) in a test that reaches the resolver, a script written in-process and then made executable (`flake-e1`, ETXTBSY: use `puddle_test_kit::write_executable`), a child's piped stdin written with the result unwrapped (`flake-s1`, BrokenPipe: use `puddle_test_kit::feed_stdin`), a Unix path literal (`/tmp`, `/home`, `/no...`) used as a host path or a path joined by hand with `format!` (`flake-f1`, it fails on Windows). Six bans have kinds of their own: `ban-untagged` (`#[serde(untagged)]`), `ban-error-capital` and `ban-error-period` (thiserror messages), `ban-allow` (any `#[allow]` or `#![allow]`, which clippy's `allow_attributes` skips in the inner form: write `#[expect(lint, reason = "...")]`; a file in `ALLOW_EXEMPT` (none now) keeps its `allow` until its reason is gone, and the entry fails once the file has no `allow`), `ban-result-string` (`Result<_, String>` in production code: return a typed error; no reason comment excuses one) and `ban-html-sink` (an HTML injection sink in `ui/src`: `{@html`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`; no reason comment excuses one). A site is reasoned by `flake-ok: <why>` on the line or within three lines above. A rule is
+asserted once, a reserved name (`.test`, `.example`, `example.com`) in a test that reaches the resolver, a script written in-process and then made executable (`flake-e1`, ETXTBSY: use `puddle_test_kit::write_executable`), a child's piped stdin written with the result unwrapped (`flake-s1`, BrokenPipe: use `puddle_test_kit::feed_stdin`), a Unix path literal (`/tmp`, `/home`, `/no...`) used as a host path or a path joined by hand with `format!` (`flake-f1`, it fails on Windows). Seven bans have kinds of their own: `ban-log-capture` (`set_default(`, `subscriber::with_default(`, `dispatcher::with_default(` or `impl Subscriber for` outside `crates/puddle-test-kit`: capture logs with `puddle_test_kit::capture_logs`, `capture_logs_at`, `capture_lines` or `scoped_default`, which keep a line wanted when another thread reached it first), `ban-untagged` (`#[serde(untagged)]`), `ban-error-capital` and `ban-error-period` (thiserror messages), `ban-allow` (any `#[allow]` or `#![allow]`, which clippy's `allow_attributes` skips in the inner form: write `#[expect(lint, reason = "...")]`; a file in `ALLOW_EXEMPT` (none now) keeps its `allow` until its reason is gone, and the entry fails once the file has no `allow`), `ban-result-string` (`Result<_, String>` in production code: return a typed error; no reason comment excuses one) and `ban-html-sink` (an HTML injection sink in `ui/src`: `{@html`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`; no reason comment excuses one). A site is reasoned by `flake-ok: <why>` on the line or within three lines above. A rule is
 counted (`flake-<id>`, `flake-<id>-unreasoned`) until its sites are fixed or reasoned, then its `scripts/flake-rules/<id>.rule` says
 `status: failing` and an unreasoned site becomes a `noreason` row. Their self-test replays the original code of
 fixed flakes from `scripts/flake-fixtures/`.
@@ -575,6 +575,13 @@ ALLOW_EXEMPT: dict[str, str] = {}
 # the contract tests' own verdicts, not an error type a caller matches on.
 STRING_ERROR_TEST_DIRS = {"contract", "fake"}
 BAN_ALLOW = re.compile(r"#!?\[\s*(?:cfg_attr\([^\]]*?\ballow\b|allow\s*\()")
+# A test captures log lines through puddle-test-kit (`capture_logs`, `capture_logs_at`, `capture_lines`, or `scoped_default`
+# for a subscriber of its own), never with a thread-scoped subscriber it sets itself: tracing caches per log line whether any
+# subscriber wants it and, while one is registered, asks only the thread that reached the line first, so a parallel test's
+# thread with no subscriber made the capture miss the line (develop ci, 2026-12-04). puddle-test-kit keeps a second,
+# never-dropped subscriber registered; a helper outside it does not. A process-wide subscriber (`set_global_default`,
+# `try_init`) is fine: every thread finds the same one.
+BAN_LOG_CAPTURE = re.compile(r"(?<![\w])set_default\s*\(|\b(?:subscriber|dispatcher)::with_default\s*\(|\buse\s+tracing::[^;]*\bwith_default\b|\bimpl\b[^;{]*[\s:>]Subscriber\s+for\s")
 
 
 def result_string_hits(line):
@@ -603,7 +610,7 @@ def result_string_hits(line):
 
 
 def ban_rows(raw, code, com, ctx, add, path_parts=(), allow_exempt=False):
-    """Rows `ban-untagged`, `ban-error-capital`, `ban-error-period`, `ban-allow`, `ban-result-string` for one Rust file; `add(kind, ctx, i, detail)`."""
+    """Rows `ban-untagged`, `ban-error-capital`, `ban-error-period`, `ban-allow`, `ban-result-string`, `ban-log-capture` for one Rust file; `add(kind, ctx, i, detail)`."""
     for i, line in enumerate(code):
         if BAN_ALLOW.search(line):
             if allow_exempt:
@@ -614,6 +621,9 @@ def ban_rows(raw, code, com, ctx, add, path_parts=(), allow_exempt=False):
         if ctx(i) == "prod" and not STRING_ERROR_TEST_DIRS.intersection(path_parts) and result_string_hits(line):
             add("ban-result-string", ctx(i), i, raw[i])
             add("noreason", ctx(i), i, "Result<_, String> in production code: return a typed error (thiserror); no comment excuses one (STANDARDS section 6) | " + raw[i])
+        if "puddle-test-kit" not in path_parts and BAN_LOG_CAPTURE.search(line):
+            add("ban-log-capture", ctx(i), i, raw[i])
+            add("noreason", ctx(i), i, "a thread-scoped log subscriber set outside puddle-test-kit: a line another thread reached first is dropped; use puddle_test_kit::capture_logs, capture_logs_at, capture_lines or scoped_default (STANDARDS, puddle-test-kit) | " + raw[i])
         if BAN_UNTAGGED.search(line):
             add("ban-untagged", ctx(i), i, raw[i])
             add("noreason", ctx(i), i, "#[serde(untagged)]: a wrong branch is silent, use an internally or adjacently tagged enum (ADR 0002) | " + raw[i])

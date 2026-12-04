@@ -22,4 +22,5 @@ tracing-subscriber = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+puddle-test-kit = { workspace = true }
 tempfile = { workspace = true }

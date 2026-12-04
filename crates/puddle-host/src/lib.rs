@@ -67,8 +67,6 @@ mod ssh_login;
 mod ssh_target;
 mod state_files;
 mod terminals;
-#[cfg(test)]
-mod test_logs;
 mod vault;
 pub use vault::{
     MigrateOutcome, ResetOutcome, SecretSetup, StoreState, VaultAdminError, VaultStatus,

@@ -120,6 +120,7 @@ async fn guests_that_never_end() {
         return;
     }
     println!("up");
+    // flake-ok: the guests that outlast the parent's limit; the parent kills this process
     tokio::time::sleep(Duration::from_secs(120)).await;
 }
 
@@ -187,6 +188,7 @@ async fn an_answer_that_arrives_in_pieces_is_read_until_its_body_is_whole() {
     let (_root, path) = serving(|mut stream| async move {
         let mut buf = [0_u8; 256];
         let _ = stream.read(&mut buf).await;
+        // flake-ok: the pause is the point, a reply that arrives in pieces; the reader has no signal to wait on
         for piece in [
             &b"HTTP/1.1 403 Forbidden\r\ncontent-"[..],
             b"length: 4\r\n\r\nno",

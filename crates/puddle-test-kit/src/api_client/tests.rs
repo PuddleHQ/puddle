@@ -154,6 +154,7 @@ async fn an_event_that_arrives_after_the_wait_began_is_read() {
         conn.write_all(b"HTTP/1.1 200 OK\r\n\r\ndata: {\"type\":\"workspace_prog")
             .await
             .unwrap();
+        // flake-ok: simulated latency between the halves of one event
         tokio::time::sleep(Duration::from_millis(50)).await;
         conn.write_all(b"ress\",\"workspace\":\"w\",\"step\":\"done\"}\n\n")
             .await
@@ -203,6 +204,7 @@ async fn a_reset_stream_fails_the_test_with_the_error() {
         let mut buf = vec![0_u8; 4096];
         let _ = conn.read(&mut buf).await;
         conn.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        // flake-ok: simulated latency: the reset comes after the reader is waiting
         tokio::time::sleep(Duration::from_millis(100)).await;
         // A zero linger turns the close into a reset.
         conn.set_zero_linger().unwrap();

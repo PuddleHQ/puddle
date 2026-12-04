@@ -162,6 +162,18 @@ diff_coverage() {
         --exclusions scripts/diff-coverage-exclusions --label "$label" "$@"
 }
 
+# Runs "$@" as one verdict of a gate that must state every verdict before it ends: a failure is remembered in `verdict_rc` (the first
+# non-zero status) and the gate goes on, so the next verdicts are still printed. The gate ends with `return "$verdict_rc"`. `set -e` alone
+# stopped `coverage` and `ui` at a red ratchet or red tests, before the diff-coverage verdict: a push run to develop then said nothing
+# about lines added uncovered, and light-mode develop kept accepting them (2026-12-04).
+verdict_rc=0
+verdict() {
+    _v_rc=0
+    "$@" || _v_rc=$?
+    [ "$_v_rc" = 0 ] || [ "$verdict_rc" != 0 ] || verdict_rc=$_v_rc
+    return 0
+}
+
 # Installs the UI's npm packages from the lock file, once per run.
 ui_installed=
 ui_install() {
@@ -439,7 +451,20 @@ run_gate() {
         # coverage thresholds in ui/vite.config.ts, then the production build and its size budget.
         ui_install
         (cd ui && npm run format:check && npm run lint && npm run check)
-        ui_test
+        verdict_rc=0
+        ui_test_ok=1
+        ui_test || ui_test_ok=0
+        if [ "$ui_test_ok" = 0 ]; then
+            # Red tests (a failed test, or vitest's coverage thresholds) still state the diff-coverage verdict, so a line added
+            # uncovered is seen at once. A line only a failing test reaches counts as uncovered; the gate fails either way.
+            if [ -s ui/coverage/lcov.info ]; then
+                diff_coverage "diff-coverage (ui, red run)" ui/coverage/lcov.info .ts,.svelte --prefix ui/ ||
+                    echo "ui: diff-coverage verdict of the red run: lines added uncovered (or no base); see above" >&2
+            else
+                echo "ui: diff-coverage verdict of the red run: vitest wrote no lcov report" >&2
+            fi
+            return 1
+        fi
         # The UI's own ratchet: the thresholds are ui/coverage-baseline.json; a local run raises it, CI only compares.
         base=$(diff_base)
         lower_ok "$base"
@@ -449,10 +474,12 @@ run_gate() {
             git show "$base:ui/coverage-baseline.json" >ui/coverage/coverage-baseline.previous.json
             ui_ratchet="$ui_ratchet --previous ui/coverage/coverage-baseline.previous.json"
         fi
+        # A red ratchet still lets the diff-coverage verdict print (`verdict`); the gate fails when either is red.
         # shellcheck disable=SC2086 # $ui_ratchet is a list of flags, split on purpose
-        node ui/scripts/ui-coverage-ratchet.ts $ui_ratchet
+        verdict node ui/scripts/ui-coverage-ratchet.ts $ui_ratchet
         # vitest's lcov paths are relative to ui/; the exclusion file's paths are repository-relative.
-        diff_coverage "diff-coverage (ui)" ui/coverage/lcov.info .ts,.svelte --prefix ui/
+        verdict diff_coverage "diff-coverage (ui)" ui/coverage/lcov.info .ts,.svelte --prefix ui/
+        [ "$verdict_rc" = 0 ] || return "$verdict_rc"
         ui_build
         # What the first page load fetches stays under the gzip budget (ui/scripts/bundle-budget.ts).
         (cd ui && node scripts/bundle-budget.ts)
@@ -533,6 +560,14 @@ run_gate() {
             else
                 echo "coverage: full-coverage verdict of the red run: lines never ran (or no report could be made); see above" >&2
             fi
+            # The diff-coverage verdict too, so a change that adds an uncovered line is told so while the tests are red. A line only a
+            # failing test reaches counts as uncovered here; the status of the gate stays the tests' own.
+            if [ -s "$target/lcov.info" ]; then
+                diff_coverage "diff-coverage (rust, red run)" "$target/lcov.info" .rs ||
+                    echo "coverage: diff-coverage verdict of the red run: lines added uncovered (or no base); see above" >&2
+            else
+                echo "coverage: diff-coverage verdict of the red run: no lcov report was made" >&2
+            fi
             return "$tests_rc"
         fi
         "$plain_cargo" llvm-cov report --lcov --output-path "$target/lcov.info"
@@ -549,12 +584,15 @@ run_gate() {
             git show "$base:scripts/coverage-baseline.json" >"$target/coverage-baseline.previous.json"
             ratchet="$ratchet --previous $target/coverage-baseline.previous.json"
         fi
+        # The three verdicts all print, whichever is red (`verdict`); the gate fails when any is.
+        verdict_rc=0
         # shellcheck disable=SC2086 # $ratchet is a list of flags, split on purpose
-        node ui/scripts/coverage-ratchet.ts $ratchet
+        verdict node ui/scripts/coverage-ratchet.ts $ratchet
         # The pure-logic crates stay at 100 % of their lines (the workspace totals can't see one slip).
-        node ui/scripts/full-coverage.ts --lcov "$target/lcov.info" \
+        verdict node ui/scripts/full-coverage.ts --lcov "$target/lcov.info" \
             --crates scripts/full-coverage-crates.txt --exclusions scripts/full-coverage-exclusions.txt
-        diff_coverage "diff-coverage (rust)" "$target/lcov.info" .rs
+        verdict diff_coverage "diff-coverage (rust)" "$target/lcov.info" .rs
+        return "$verdict_rc"
         ;;
     coverage-determinism)
         # Two coverage runs of the 100 % crates must execute the same lines (slow, not in a gate set; see

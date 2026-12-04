@@ -58,8 +58,8 @@ pub fn capture_logs_at(level: Level) -> (CapturedLogs, DefaultGuard) {
 
 /// Makes `subscriber` the calling thread's until the guard is dropped, and keeps every line it
 /// wants wanted. A test that needs its own subscriber (a layer, a filter, a silent one) installs it
-/// here, never with `tracing::subscriber::set_default`: scripts/check-test-log-capture.sh fails the
-/// hooks gate for that.
+/// here, never with `tracing::subscriber::set_default`: the ban-log-capture guard in
+/// scripts/quality-gate.py fails the hooks gate for that.
 ///
 /// tracing caches per log line whether any subscriber wants it. While only one subscriber is
 /// registered in the process, it asks only the thread that reaches the line first: a parallel

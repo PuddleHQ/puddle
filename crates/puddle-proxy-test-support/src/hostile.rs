@@ -415,3 +415,6 @@ pub async fn bystander_round(route: &Route, echo: SocketAddr) -> Duration {
     }
     started.elapsed()
 }
+
+#[cfg(test)]
+mod tests;

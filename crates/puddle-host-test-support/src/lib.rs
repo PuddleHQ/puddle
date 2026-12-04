@@ -17,3 +17,8 @@
 
 pub mod support;
 pub mod vm_support;
+
+#[cfg(test)]
+mod harness_tests;
+#[cfg(test)]
+mod kit_tests;

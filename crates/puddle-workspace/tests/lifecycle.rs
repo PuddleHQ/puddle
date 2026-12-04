@@ -1719,3 +1719,74 @@ async fn an_abort_leaves_a_stale_dir_that_was_there_before_the_prepare() {
     att.abort(&rt).await.unwrap();
     assert_eq!(rt.stale_dirs().await.unwrap(), ["box"]);
 }
+
+#[tokio::test]
+async fn an_abort_leaves_a_sandbox_that_is_not_down_and_still_releases_the_workspace() {
+    let rt = FakeRuntime::new();
+    let w = Workspaces::default();
+    let id = ws("acme");
+    // An old volume: the abort keeps it, so the running sandbox's hold on it is no obstacle.
+    rt.create_volume(VolumeSpec {
+        name: id.volume_name(),
+        size: DiskSize::gib(1),
+    })
+    .await
+    .unwrap();
+    let att = w.prepare(&rt, &id, &name("box"), None).await.unwrap();
+    // Something started the sandbox the failed create left: removing a running sandbox is not ours to do.
+    let sb = rt.create(att.add_to(spec("box"))).await.unwrap();
+    assert!(rt.set_status(&name("box"), WorkspaceStatus::Running));
+    att.abort(&rt).await.unwrap();
+    assert_eq!(names(&rt).await, ["box"]);
+    assert_eq!(status(&rt, "box").await, Some(WorkspaceStatus::Running));
+    assert_eq!(w.holder(&id), None);
+    drop(sb);
+}
+
+#[tokio::test]
+async fn an_abort_names_a_stale_directory_listing_that_failed() {
+    let rt = FakeRuntime::new();
+    let w = Workspaces::default();
+    let id = ws("acme");
+    let att = w.prepare(&rt, &id, &name("box"), None).await.unwrap();
+    // `prepare` lists stale directories once; the abort's listing is the second.
+    rt.inject(
+        Op::StaleDirs,
+        Fault::once(ComputeError::Runtime {
+            op: "x",
+            message: "down".into(),
+        }),
+    );
+    let err = att.abort(&rt).await.unwrap_err();
+    assert!(
+        matches!(&err, WorkspaceError::Runtime { op, .. } if *op == "clean up after a failed create"),
+        "{err}"
+    );
+    assert_eq!(w.holder(&id), None);
+}
+
+#[tokio::test]
+async fn a_create_that_fails_reports_the_create_even_when_its_cleanup_fails_too() {
+    let rt = FakeRuntime::new();
+    let w = Workspaces::default();
+    let id = ws("acme");
+    rt.inject(
+        Op::Create,
+        Fault::once(ComputeError::ImagePull {
+            image: "x".into(),
+            reason: "offline".into(),
+        }),
+    );
+    // `prepare` lists sandboxes once; the cleanup after the failed create lists the second time.
+    rt.inject(
+        Op::List,
+        Fault::once(ComputeError::Runtime {
+            op: "x",
+            message: "down".into(),
+        })
+        .after(1),
+    );
+    let err = w.create(&rt, &id, spec("box"), None).await.unwrap_err();
+    assert!(err.to_string().contains("offline"), "{err}");
+    assert_eq!(w.holder(&id), None);
+}

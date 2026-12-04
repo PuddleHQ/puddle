@@ -2,5 +2,22 @@
 # Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
 # path glob here starts with crates/puddle-doctor/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-doctor/src/boot.rs | Ok(dir) => dir,\nErr(e) => { | the temp folder of the machine running the test can always be made and a test cannot make it fail (the crate forbids `unsafe`, so no `set_var` for TMPDIR); the boot tests pass their own folders
+crates/puddle-doctor/src/boot.rs | detail: format!("temp dir: {e}"),\n}; | the temp folder of the machine running the test can always be made and a test cannot make it fail (the crate forbids `unsafe`, so no `set_var` for TMPDIR); the boot tests pass their own folders
+crates/puddle-doctor/src/boot.rs | detail: format!("{}: {e}", rootfs.display()), | the file writes after the temp folder was made cannot fail in a test without a read-only file system; `write_rootfs` itself has a test for a refused write
+crates/puddle-doctor/src/boot.rs | detail: format!("{}: {e}", rootfs.display()),\n}; | the file writes after the temp folder was made cannot fail in a test without a read-only file system; `write_rootfs` itself has a test for a refused write
+crates/puddle-doctor/src/boot.rs | if let Err(e) = prepared {\nreturn BootFacts::SetupFailed { | the file writes after the temp folder was made cannot fail in a test without a read-only file system; `write_rootfs` itself has a test for a refused write
+crates/puddle-doctor/src/boot.rs | let work = match work_dir() {\nOk(dir) => dir,\nErr(e) => {\nreturn BootFacts::SetupFailed { | the temp folder of the machine running the test can always be made and a test cannot make it fail (the crate forbids `unsafe`, so no `set_var` for TMPDIR); the boot tests pass their own folders
+crates/puddle-doctor/src/boot.rs | return BootFacts::SetupFailed {\ndetail: format!("temp dir: {e}"), | the temp folder of the machine running the test can always be made and a test cannot make it fail (the crate forbids `unsafe`, so no `set_var` for TMPDIR); the boot tests pass their own folders
+crates/puddle-doctor/src/facts.rs | Self::MacOs\n} else {\nSelf::Other | a `cfg!` arm of another operating system than the one the test runs on
+crates/puddle-doctor/src/facts.rs | if cfg!(windows) {\nSelf::Windows | a `cfg!` arm of another operating system than the one the test runs on
+crates/puddle-doctor/src/facts.rs | } else if cfg!(target_os = "macos") { | a `cfg!` arm of another operating system than the one the test runs on
+crates/puddle-doctor/src/facts.rs | } else if cfg!(target_os = "macos") {\nSelf::MacOs | a `cfg!` arm of another operating system than the one the test runs on
+crates/puddle-doctor/src/launch.rs | // The handle is unusable; treat it like a hang so the caller kills it.\nErr(_) => return None, | `try_wait` fails only for a handle the OS no longer knows, which a test cannot make of a child it holds
+crates/puddle-doctor/src/sys/encryption/linux.rs | path: "/proc/self/mountinfo",\ncause: e.to_string(), | /proc is always readable on the Linux hosts the tests run on
+crates/puddle-doctor/src/sys/encryption/linux.rs | path: "/proc/self/mountinfo",\ncause: e.to_string(),\n}); | /proc is always readable on the Linux hosts the tests run on
+crates/puddle-doctor/src/sys/encryption/linux.rs | path: "/proc/swaps",\ncause: e.to_string(), | /proc is always readable on the Linux hosts the tests run on
+crates/puddle-doctor/src/sys/encryption/linux.rs | path: "/proc/swaps",\ncause: e.to_string(),\n}); | /proc is always readable on the Linux hosts the tests run on
+crates/puddle-doctor/src/sys/mod.rs | if __cpuid(1).ecx & (1 << 31) == 0 {\nreturn None; | the hypervisor-present bit is set on every virtual machine CI and the sandbox run on, and clear only on a physical machine; the check is the CPU, so no test can switch it
 crates/puddle-doctor/src/system.rs | reason: e.to_string(), | the default data folder is the real one of the machine running the test and always exists there; the tests pass a data folder
 crates/puddle-doctor/src/system.rs | reason: e.to_string(),\n})?, | the default data folder is the real one of the machine running the test and always exists there; the tests pass a data folder

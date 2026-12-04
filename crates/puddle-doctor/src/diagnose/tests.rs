@@ -118,3 +118,22 @@ fn the_no_desktop_fix_names_the_serve_command_only_in_a_build_that_has_it() {
         assert!(without.contains("keyring"), "{without}");
     }
 }
+
+#[test]
+fn a_virtual_machine_on_another_system_is_named_by_its_word() {
+    assert_eq!(os_word(Os::MacOs), "Mac");
+    assert_eq!(os_word(Os::Other), "system");
+}
+
+#[test]
+fn msb_that_prints_nothing_still_counts_as_answering() {
+    let silent = ProcessOutcome::Exited {
+        code: Some(0),
+        stdout_first_line: String::new(),
+        stderr_tail: String::new(),
+        elapsed: Duration::from_millis(1200),
+    };
+    let check = launch(Os::Linux, Path::new("msb"), &silent, true);
+    assert_eq!(check.status, Status::Ok);
+    assert_eq!(check.summary, "msb answered (1.2 s)");
+}

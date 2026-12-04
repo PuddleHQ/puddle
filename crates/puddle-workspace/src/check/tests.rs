@@ -173,3 +173,11 @@ fn a_refused_line_is_cut_to_80_characters() {
     assert_eq!(truncate(&"a".repeat(80)), "a".repeat(80));
     assert_eq!(truncate(&"a".repeat(81)), "a".repeat(80));
 }
+
+#[test]
+fn a_repository_lists_only_the_kinds_of_loss_it_has() {
+    let text = report(parse("R\tapi\nU\t?? a\nD\n").unwrap()).to_string();
+    assert!(text.contains("uncommitted changes (1):"), "{text}");
+    assert!(!text.contains("unpushed commits"), "{text}");
+    assert!(!text.contains("stashes"), "{text}");
+}

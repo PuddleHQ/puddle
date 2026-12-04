@@ -955,3 +955,29 @@ async fn a_held_call_waits_for_the_test_and_a_kill_ends_the_task_that_made_it() 
     drop(rt.hold_next_call(Op::Probe));
     rt.probe().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_create_over_a_stale_directory_is_refused_naming_it() {
+    let rt = FakeRuntime::new();
+    rt.add_stale_dir("box");
+    let err = rt.create(spec("box")).await.unwrap_err();
+    assert_eq!(
+        err,
+        ComputeError::StaleDir {
+            sandbox: "box".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_held_call_knows_when_the_task_that_made_it_is_gone() {
+    let rt = FakeRuntime::new();
+    let mut held = rt.hold_next_call(Op::Probe);
+    let caller = rt.clone();
+    let call = tokio::spawn(async move { caller.probe().await });
+    held.wait_reached().await;
+    assert!(!held.caller_is_gone());
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    assert!(held.caller_is_gone());
+}

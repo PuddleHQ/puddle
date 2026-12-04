@@ -123,3 +123,14 @@ fn tail_keeps_the_last_non_blank_lines() {
     assert_eq!(tail("a\n", 5), "a");
     assert_eq!(tail("", 5), "");
 }
+
+#[test]
+fn reading_waits_for_a_stream_that_stays_open_until_the_deadline() {
+    // The writer stays open and silent, as a grandchild holding the pipe does.
+    let (reader, _writer) = std::io::pipe().unwrap();
+    let capture = Capture::start(Some(reader));
+    let started = Instant::now();
+    let text = capture.text(started + Duration::from_millis(120));
+    assert_eq!(text, "");
+    assert!(started.elapsed() >= Duration::from_millis(120));
+}

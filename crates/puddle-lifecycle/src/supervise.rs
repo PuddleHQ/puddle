@@ -52,7 +52,7 @@ pub fn supervise() -> Result<Role, LifecycleError> {
 
 /// Whether this process is the worker under a front.
 #[cfg_attr(
-    not(windows),
+    all(not(windows), not(test)),
     expect(dead_code, reason = "the worker exists on Windows only")
 )]
 pub(crate) fn is_worker() -> bool {

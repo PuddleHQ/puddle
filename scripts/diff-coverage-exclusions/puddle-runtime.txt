@@ -1,0 +1,11 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-runtime/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-runtime/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-runtime/src/layout.rs | files.push(self.libkrunfw_path()); | the firmware sits beside msb on Windows only; the Windows lane runs this line
+crates/puddle-runtime/src/layout.rs | let data = puddle_fs::data_dir().map_err(\|e\| RuntimeError::NoDataDir {\nreason: e.to_string(), | the data folder of the machine running the test always exists and a test cannot unset the home variables (the crate forbids `unsafe`, so no `set_var`); the tests pass a data folder
+crates/puddle-runtime/src/layout.rs | let data = puddle_fs::data_dir().map_err(\|e\| RuntimeError::NoDataDir {\nreason: e.to_string(),\n})?; | the data folder of the machine running the test always exists and a test cannot unset the home variables (the crate forbids `unsafe`, so no `set_var`); the tests pass a data folder
+crates/puddle-runtime/src/msbver.rs | let bytes = section.data().map_err(\|e\| VersionReadError::Data {\ncause: e.to_string(), | `object` returns an error for a section only when its bytes lie outside the file or use an unknown compression, and a file made that way is refused when it is parsed, before this call; no test file reaches it
+crates/puddle-runtime/src/msbver.rs | let bytes = section.data().map_err(\|e\| VersionReadError::Data {\ncause: e.to_string(),\n})?; | `object` returns an error for a section only when its bytes lie outside the file or use an unknown compression, and a file made that way is refused when it is parsed, before this call; no test file reaches it
+crates/puddle-runtime/src/platform.rs | if cfg!(windows) {\nSelf::Windows | a `cfg!` arm of another operating system than the one the test runs on
+crates/puddle-runtime/src/platform.rs | } else if cfg!(target_os = "macos") {\nSelf::MacOs | a `cfg!` arm of another operating system than the one the test runs on

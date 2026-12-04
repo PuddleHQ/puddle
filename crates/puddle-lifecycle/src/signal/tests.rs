@@ -257,3 +257,24 @@ async fn the_worker_has_no_second_trigger() {
         tokio::time::timeout(std::time::Duration::from_millis(100), signals.recv_again()).await;
     assert!(second.is_err(), "pending, whatever the front does");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn waiting_for_shutdown_ends_with_the_signal_that_came() {
+    let _turn = SIGNAL_TURN.lock().await;
+    let waiting = tokio::spawn(wait_for_shutdown());
+    // The handlers are installed once the task has run; a signal sent before would end the test process.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let pid = std::process::id().to_string();
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let cause = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(cause, ShutdownCause::Terminate);
+}

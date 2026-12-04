@@ -103,3 +103,9 @@ fn the_older_mount_step_names_a_plain_older_folder_and_nothing_else() {
         );
     }
 }
+
+#[test]
+fn a_guest_path_that_is_not_absolute_is_a_layout_error() {
+    let err = guest("workspace/api").unwrap_err();
+    assert!(matches!(err, WorkspaceError::Layout { .. }), "{err}");
+}

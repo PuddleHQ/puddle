@@ -966,3 +966,25 @@ async fn finding_missing_volumes_costs_one_listing_however_many_workspaces_there
         calls.len()
     );
 }
+
+#[test]
+fn a_lifecycle_hands_back_the_runtime_it_was_built_with() {
+    let rt = FakeRuntime::new();
+    let lc = Lifecycle::new(rt.clone(), ShutdownConfig::default());
+    assert_eq!(lc.runtime().calls(), rt.calls());
+}
+
+#[tokio::test]
+async fn a_sandbox_whose_status_cannot_be_read_is_reported_and_still_stopped() {
+    let rt = FakeRuntime::new();
+    let lc = Lifecycle::new(rt.clone(), ShutdownConfig::default());
+    lc.manage(rt.create(spec("blind")).await.unwrap(), Vec::new())
+        .unwrap();
+    rt.inject(Op::Status, Fault::once(runtime_error("status")));
+
+    let report = lc.shutdown().await;
+
+    let only = report.sandboxes.first().unwrap();
+    assert!(matches!(only.trim, TrimOutcome::Error(ref e) if e.contains("injected")));
+    assert_eq!(only.stop, StopOutcome::Stopped);
+}

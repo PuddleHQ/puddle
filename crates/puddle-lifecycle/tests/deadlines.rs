@@ -390,3 +390,68 @@ async fn a_volume_remove_that_never_answers_fails_that_volume_and_the_rest_goes_
     says_no_answer(&report);
     assert_eq!(report.volumes_removed, [vol("ws-b")]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_never_answers_fails_that_orphan_with_the_limit() {
+    let fake = FakeRuntime::new();
+    fstrim_ok(&fake);
+    let rt = Stalling::new(&fake);
+    let _stuck = fake.create(spec("stuck")).await.unwrap();
+    let _held = fake.hold_next_call(puddle_compute::fake::Op::Stop);
+
+    let start = tokio::time::Instant::now();
+    let report = reconcile(&rt, &Inventory::default(), &config())
+        .await
+        .unwrap();
+
+    assert_eq!(start.elapsed(), LIMIT);
+    assert_eq!(failed(&report), [("stuck", "stop")]);
+    says_no_answer(&report);
+}
+
+/// A log writer a test can read back.
+#[derive(Clone, Default)]
+struct LogText(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogText {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogText {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn reconcile_logs_what_it_did_with_the_counts() {
+    let log = LogText::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(log.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::INFO)
+        .finish();
+    let _listening = tracing::subscriber::set_default(subscriber);
+    let fake = FakeRuntime::new();
+    fstrim_ok(&fake);
+    let _orphan = fake.create(spec("orphan")).await.unwrap();
+
+    let report = reconcile(&fake, &Inventory::default(), &config())
+        .await
+        .unwrap();
+
+    assert_eq!(report.stopped, [name("orphan")]);
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(text.contains("reconcile done"), "{text}");
+    assert!(text.contains("stopped=1"), "{text}");
+    assert!(text.contains("failures=0"), "{text}");
+}

@@ -107,7 +107,10 @@ describe("the activity page", () => {
   });
 
   it("adds the day to yesterday's times once the clock passes midnight", async () => {
-    const beforeMidnight = new Date(2026, 5, 9, 23, 59, 30).getTime();
+    // Tonight, so the record also falls inside the default range the store reads.
+    const tonight = new Date();
+    tonight.setHours(23, 59, 30, 0);
+    const beforeMidnight = tonight.getTime();
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
       vi.setSystemTime(beforeMidnight);

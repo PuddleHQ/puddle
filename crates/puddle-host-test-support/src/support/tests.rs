@@ -211,12 +211,11 @@ fn scratch_dir_uses_the_system_folder_when_the_runner_set_tmpdir_or_no_ram_mount
 #[cfg(target_os = "linux")]
 #[test]
 fn scratch_dir_prefers_a_writable_ram_mount_when_the_runner_set_no_tmpdir() {
-    if !is_ram_mount("/dev/shm") {
-        return;
-    }
+    // Where /dev/shm is not a writable tmpfs (a Docker default is), the folder is the system one.
     let dir = scratch_dir_in(false, "/dev/shm");
-    assert!(
+    assert_eq!(
         dir.path().starts_with("/dev/shm"),
+        is_ram_mount("/dev/shm"),
         "{}",
         dir.path().display()
     );

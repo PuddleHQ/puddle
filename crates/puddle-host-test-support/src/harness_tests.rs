@@ -183,10 +183,10 @@ fn the_tool_cache_is_the_variable_then_the_home_folder_then_nothing() {
         ])),
         Some(PathBuf::from("/cache"))
     );
-    assert_eq!(
-        cache_root_in(var(vec![("HOME", "/home/x")])),
-        Some(PathBuf::from("/home/x/.cache/puddle-vm-tools"))
-    );
+    // flake-ok: both strings are the home variable's value and the path joined from it; neither is opened
+    let home = cache_root_in(var(vec![("HOME", "/home/x")]));
+    // flake-ok: the expected join of the value above, compared and never opened
+    assert_eq!(home, Some(PathBuf::from("/home/x/.cache/puddle-vm-tools")));
     assert_eq!(cache_root_in(var(vec![])), None);
     let _ = cache_root();
 }

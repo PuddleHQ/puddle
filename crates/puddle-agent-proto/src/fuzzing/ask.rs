@@ -196,6 +196,16 @@ fn outcome(reply: &[u8], quiet: bool) -> Outcome {
     }
 }
 
+/// How long a lookup waits for the reply: briefly when the host is to go quiet, so the check ends
+/// at once, and long enough for an answer that is due.
+fn patience(wanted: &Outcome) -> Duration {
+    if *wanted == Outcome::Quiet {
+        SHORT
+    } else {
+        LONG
+    }
+}
+
 thread_local! {
     static RUNTIME: OnceCell<Option<tokio::runtime::Runtime>> = const { OnceCell::new() };
 }
@@ -275,11 +285,7 @@ pub fn resolve_ask(exchange: &AskExchange) {
         request
     });
     let wanted = outcome(&exchange.reply, exchange.quiet);
-    let limit = if wanted == Outcome::Quiet {
-        SHORT
-    } else {
-        LONG
-    };
+    let limit = patience(&wanted);
     let Some(result) = lookup(exchange, expected_request.as_deref(), limit) else {
         return;
     };

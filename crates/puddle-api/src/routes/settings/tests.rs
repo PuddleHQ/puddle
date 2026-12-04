@@ -72,7 +72,7 @@ fn a_repo_that_cannot_read_says_so_with_the_cause() {
     assert!(message.contains("permission denied"));
 }
 
-fn warnings(logs: &crate::log_capture::Logs) -> Vec<String> {
+fn warnings(logs: &puddle_test_kit::CapturedLines) -> Vec<String> {
     logs.lines()
         .into_iter()
         .filter(|l| l.starts_with("WARN"))
@@ -84,7 +84,7 @@ fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_no
     let repo = crate::settings::MemorySettings::default();
     let name = WorkspaceId::new("box").unwrap();
 
-    let logs = crate::log_capture::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     assert_eq!(
         load_global(&repo).unwrap().unknown_fields,
         Vec::<String>::new()
@@ -103,7 +103,7 @@ fn fields_this_puddle_does_not_know_are_logged_once_and_a_clean_document_logs_no
         json!({"schema_version": WORKSPACE_SCHEMA_VERSION, "from_the_future": 1}),
     )
     .unwrap();
-    let logs = crate::log_capture::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     assert_eq!(
         load_global(&repo).unwrap().unknown_fields,
         ["from_the_future"]

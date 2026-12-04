@@ -335,30 +335,9 @@ fn a_forgetting_probe_that_cannot_remove_the_data_says_so_and_then_fails_to_open
 
 /// Runs `act` under a subscriber that keeps what it logs.
 fn logged(act: impl FnOnce()) -> String {
-    use std::sync::Mutex;
-
-    #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Capture {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let capture = Capture::default();
-    let writer = capture.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::with_default(subscriber, act);
-    std::io::Write::flush(&mut capture.clone()).unwrap();
-    let bytes = capture.0.lock().unwrap().clone();
-    String::from_utf8(bytes).unwrap()
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(Level::INFO);
+    act();
+    logs.text()
 }
 
 #[test]

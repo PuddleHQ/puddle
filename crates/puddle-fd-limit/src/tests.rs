@@ -39,30 +39,9 @@ fn allows_compares_with_the_soft_limit_and_unlimited_allows_all() {
 
 /// What `limit.log(needed)` wrote while it ran, one line per event with its level.
 fn logged(limit: &OpenFileLimit, needed: u64) -> String {
-    use std::sync::{Arc, Mutex};
-
-    #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Capture {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let capture = Capture::default();
-    let writer = capture.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::with_default(subscriber, || limit.log(needed));
-    std::io::Write::flush(&mut capture.clone()).unwrap();
-    let bytes = capture.0.lock().unwrap().clone();
-    String::from_utf8(bytes).unwrap()
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::INFO);
+    limit.log(needed);
+    logs.text()
 }
 
 #[test]

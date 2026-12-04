@@ -10,7 +10,7 @@ use super::test_fixtures::{new_pending, request, store, store_with, workspace, w
 use super::*;
 use crate::clock::ManualClock;
 use crate::rule::{Effect, Precedence, RuleEdit};
-use crate::test_support::Logs;
+use puddle_test_kit::capture_lines;
 
 const DISK_FULL: &str = "database error: disk full";
 
@@ -442,7 +442,7 @@ fn the_policy_reports_a_failed_decision_as_unavailable() {
 fn a_connection_record_that_cannot_be_written_is_logged_and_dropped() {
     let store = store();
     store.fail_audit_writes("connection");
-    let logs = Logs::capture();
+    let logs = capture_lines();
 
     ConnectionLog::record(&store, &waiting_event("x.example"));
 

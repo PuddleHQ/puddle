@@ -415,10 +415,8 @@ async fn the_warning_path_runs_for_a_start_that_deserves_it_and_raises_no_proble
 
 #[test]
 fn the_warning_says_whether_the_login_is_graphical_and_whether_the_store_works() {
-    let (dispatch, logs) = crate::test_logs::capture();
-    tracing::dispatcher::with_default(&dispatch, || {
-        warn_without_headless_flag(LoginSession::NotGraphical, StoreHealth::Working);
-    });
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::TRACE);
+    warn_without_headless_flag(LoginSession::NotGraphical, StoreHealth::Working);
     let text = logs.text();
     // The advice names `puddle serve --headless` only in a build that has the command.
     let advice = if puddle_doctor::SERVE_BUILT_IN {
@@ -438,10 +436,8 @@ fn the_warning_says_whether_the_login_is_graphical_and_whether_the_store_works()
         "{text}"
     );
     // A graphical login with a store that works has nothing to warn about.
-    let (dispatch, logs) = crate::test_logs::capture();
-    tracing::dispatcher::with_default(&dispatch, || {
-        warn_without_headless_flag(LoginSession::Graphical, StoreHealth::Working);
-    });
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::TRACE);
+    warn_without_headless_flag(LoginSession::Graphical, StoreHealth::Working);
     assert_eq!(logs.text(), "");
 }
 

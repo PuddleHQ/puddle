@@ -429,9 +429,9 @@ sequenceDiagram
    reaches a port in the guest for the editor's port links, and only while the agent reports a
    process listening on that port or a forward to it is open. The front refuses foreign origins and
    cross-site fetches (`Sec-Fetch-Site: cross-site`) of a port. It holds no credential of its own.
-   The editor server's own login stays in force, and a port's app has none unless it brings one. Each request becomes a yamux stream with the `editor`
-   preamble to the agent, which connects to the editor server in the guest
-   (`crates/puddle-front/src/editor.rs`).
+   The editor server's own login stays in force, and a port's app has none unless it brings one.
+   Each request becomes a yamux stream with the `editor` preamble to the agent,
+   which connects to the editor server in the guest (`crates/puddle-front/src/editor.rs`).
 
 ### Desktop VS Code over SSH
 

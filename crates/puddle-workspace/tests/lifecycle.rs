@@ -1660,46 +1660,12 @@ async fn a_dropped_delete_check_gives_the_maintenance_loan_back() {
     assert_eq!(stub.ran_in(), ["m--acme"]);
 }
 
-/// Collects what is logged on this thread while the guard from [`LogBuf::capture`] lives
-/// (`#[tokio::test]` runs on one thread).
-#[derive(Clone, Default)]
-struct LogBuf(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogBuf {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(data);
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl LogBuf {
-    fn capture(&self) -> tracing::subscriber::DefaultGuard {
-        let buf = self.clone();
-        tracing::subscriber::set_default(
-            tracing_subscriber::fmt()
-                .with_writer(move || buf.clone())
-                .with_ansi(false)
-                .with_max_level(tracing::Level::DEBUG)
-                .finish(),
-        )
-    }
-
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-}
-
 #[tokio::test]
 async fn an_attachment_dropped_open_logs_a_warning_and_a_committed_one_does_not() {
     let rt = FakeRuntime::new();
     let w = Workspaces::default();
     let id = ws("acme");
-    let log = LogBuf::default();
-    let _guard = log.capture();
+    let (log, _guard) = puddle_test_kit::capture_logs();
     let committed = w.prepare(&rt, &id, &name("box"), None).await.unwrap();
     committed.commit();
     assert!(
@@ -1726,8 +1692,7 @@ async fn clearing_no_locks_logs_no_cleared_line_and_clearing_some_does() {
     let w = Workspaces::default();
     let id = ws("acme");
     let sb = w.create(&rt, &id, spec("box"), None).await.unwrap();
-    let log = LogBuf::default();
-    let _guard = log.capture();
+    let (log, _guard) = puddle_test_kit::capture_logs();
     stub_clear_locks(&rt, 0, "D\n");
     w.clear_stale_locks(&sb, &id).await.unwrap();
     assert!(

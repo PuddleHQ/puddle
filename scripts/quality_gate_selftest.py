@@ -376,6 +376,23 @@ def flake_self_test():
         failures.append("ban-error: lower-case messages, `{0}` and a mid-text period are not sites")
     if not any(r[0] == "noreason" for r in run({"crates/x/src/lib.rs": "#![forbid(unsafe_code)]\n#[serde(untagged)]\nenum E { A }\n"})):
         failures.append("ban-untagged: a site must add a noreason row so --missing fails")
+    def log_bans(src, path="crates/x/src/lib.rs"):
+        return sorted({r[0] for r in run({path: "#![forbid(unsafe_code)]\n" + src}) if r[0] == "ban-log-capture"})
+    for what, src in (
+        ("a set_default", "fn t() { let _g = tracing::subscriber::set_default(s); }\n"),
+        ("an imported set_default", "use tracing::subscriber::set_default;\nfn t() { let _g = set_default(s); }\n"),
+        ("a subscriber with_default", "fn t() { tracing::subscriber::with_default(s, || f()); }\n"),
+        ("a dispatcher with_default", "fn t() { tracing::dispatcher::with_default(&d, || f()); }\n"),
+        ("an imported with_default", "use tracing::dispatcher::with_default;\n"),
+        ("a Subscriber impl", "struct C;\nimpl tracing::Subscriber for C {}\n"),
+        ("a generic Subscriber impl", "impl<S> Subscriber for C<S> {}\n"),
+    ):
+        if log_bans(src) != ["ban-log-capture"]:
+            failures.append(f"ban-log-capture: {what} outside puddle-test-kit must be flagged")
+    if log_bans("fn t() { let _g = tracing::subscriber::set_default(s); }\n", "crates/puddle-test-kit/src/logs.rs"):
+        failures.append("ban-log-capture: puddle-test-kit is where the capture lives")
+    if log_bans('// tracing::subscriber::set_default(s) is what this replaced\nconst S: &str = "set_default(s)";\nfn t() { let _ = tracing::subscriber::set_global_default(s); x.try_init(); let (l, _g) = puddle_test_kit::capture_logs(); BasicAuth::new().with_default(c); set_default_identity(i); keyring_core::set_default_store(s); }\n'):
+        failures.append("ban-log-capture: a comment, a string, a global default, the kit and unrelated names are not sites")
     def sinks(files):
         return sorted(r[2] for r in run(files) if r[0] == "ban-html-sink")
     sink_svelte, sink_ts = read("ban-html-sink.bad.svelte.txt"), read("ban-html-sink.bad.ts.txt")

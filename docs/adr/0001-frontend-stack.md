@@ -1,55 +1,56 @@
-# 0001 — Frontend stack: no Angular; server-rendered first
+# 0001: Frontend stack, no Angular, server-rendered first
 
 Date: 2026-08-20
-Status: accepted; **amended by [0003](0003-product-frontend.md)** — the "defer the SPA question"
-clause argued from the first milestone's shape rather than the product's, and 0003 replaces it with
-Svelte 5 for the product. The "Angular is out" decision stands unchanged. **Since 2026-10-06** the
-code-port list in "Consequences" no longer holds: nothing is copied or reimplemented from upstream
-(ADR 0003's amendment of that date).
+
+Status: accepted; amended by [0003](0003-product-frontend.md). Decision 3 below argued from the
+first milestone's shape instead of the product's, and 0003 replaces it with Svelte 5 for the
+product. Decision 1, Angular is out, stands. Since 2026-10-06 the code-port list under
+"Consequences" no longer holds, because nothing is copied or reimplemented from upstream (ADR 0003's
+amendment of that date).
+
 Context: an evaluation of upstream's Angular portal and of the frontend options, made before this
-repository existed; the points that decided it are summarised below.
+repository existed. The points that decided it are below.
 
 ## Decision
 
-1. **Angular is out**, for the first milestone and for the eventual SPA. Upstream's Angular portal
-   is not carried over and is not the target of a port.
-2. **The first milestone's frontend is server-rendered** from axum: five screens (workspaces,
-   pending requests, rules, audit, workspace detail), SSE for live updates, a few hundred lines of
-   vanilla JS. `xterm.js` loads as a plain `<script>` if the in-portal terminal is wanted.
-3. **The SPA question stays open**, and may never need answering. If the server-rendered UI proves
-   insufficient, the default is **Svelte 5**, with **Dioxus 0.7** as a deliberate bet where one
-   language and a Node-free build outweigh pre-1.0 churn, settled by building the pending-request
-   screen twice (half a day each) rather than by argument. React and Leptos are out: React adds
-   nothing over Svelte here, Leptos is web-first where this is a desktop app.
+1. Angular is out, for the first milestone and for any later SPA. Puddle does not carry over
+   upstream's Angular portal and does not port it.
+2. The first milestone's frontend is server-rendered from axum. It has five screens (workspaces,
+   pending requests, rules, audit, workspace detail), SSE for live updates and a few hundred lines
+   of vanilla JS. If the portal needs a terminal, `xterm.js` loads as a plain `<script>`.
+3. The SPA question stays open and may never need an answer. If the server-rendered UI is not
+   enough, the default is Svelte 5. Dioxus 0.7 is the alternative when one language and a build
+   without Node matter more than pre-1.0 churn. The choice is made by building the pending-request
+   screen in both, half a day each. React and Leptos are out. React adds nothing over Svelte here,
+   and Leptos targets the web first while Puddle is a desktop app.
 
 ## Why
 
-- The UI is five screens of tables, buttons and a live list. Every hard problem in this product —
-  proxy, policy engine, sandbox lifecycle, SSH attach — is in Rust.
-- Angular means adding Node, npm and the Angular CLI to the CI of a repo that builds with `cargo`
-  alone, to render tables.
-- The "we already have Angular components" argument was worth 1–2 days of transfer, not a toolchain
-  commitment — and upstream is zone-based while Angular 21 is zoneless-by-default, so the reactive
-  plumbing is rewritten no matter the target.
-- Deciding the framework *before* the event model exists is deciding without information. Rendering
-  server-side defers it at a cost of 2–3 days, which is less than stripping upstream's portal (6–9)
-  or a fresh SPA (5–7) would have cost anyway.
+- The UI is five screens of tables, buttons and a live list. The hard parts of the product are in
+  Rust: the proxy, the policy engine, the sandbox lifecycle and SSH attach.
+- Angular adds Node, npm and the Angular CLI to the CI of a repository that builds with `cargo`
+  alone, only to render tables.
+- The existing Angular components would have saved 1 to 2 days, which does not justify a toolchain.
+  Upstream also uses zones while Angular 21 is zoneless by default, so the reactive code has to be
+  rewritten whatever the target.
+- The event model does not exist yet, so picking a framework now means picking without the facts.
+  Rendering on the server postpones the choice for 2 to 3 days of work. Stripping upstream's portal
+  would have cost 6 to 9 days and a fresh SPA 5 to 7.
 
 ## Consequences
 
-- **The code-port list shrinks.** Only framework-free material copies: `path-allowlist.util.ts`
-  (52), `pie-menu.model.ts` (29), `icons.ts` (45), the two pipes' logic (~40) and extracted theme
-  tokens (~150) — roughly **320 LOC**. The Angular-bound components (`container-terminal` 301,
-  `pie-menu` 280, `path-allowlist` 156, `confirm-modal` 39 ≈ **780 LOC**) become reimplementations
-  guided by the originals, not copies. The interaction design carries over in full as lessons
-  written down from the evaluation; that was always the valuable part.
-- No Node in the build for the first milestone. Keep it that way for as long as it holds.
-- The best outcome is that the server-rendered UI is simply enough, and no SPA is ever added. Treat
-  that as the expected case, not a fallback.
+- The code-port list shrinks. Only framework-free files can be copied: `path-allowlist.util.ts`
+  (52 LOC), `pie-menu.model.ts` (29), `icons.ts` (45), the logic of the two pipes (about 40) and the
+  theme tokens (about 150), roughly 320 LOC in all. The Angular components (`container-terminal`
+  301, `pie-menu` 280, `path-allowlist` 156, `confirm-modal` 39, about 780 LOC) are reimplemented
+  with the originals as a guide, not copied. The interaction design carries over in full as lessons
+  written down from the evaluation.
+- The first milestone has no Node in the build. Keep it that way as long as it holds.
+- The expected case is that the server-rendered UI is enough and no SPA is ever added.
 
 ## Revisit if
 
-A second frontend-fluent developer joins and will own the UI long-term, **or** Puddle has to ship
-the same portal to central/server deployments as well as the desktop app — at which point fleet
-views return and the UI is no longer five screens. Reopening then is a new decision with new
-information, not a reversal of this one.
+A second developer who knows frontend work joins and will own the UI long term, or Puddle has to
+ship the same portal to central or server deployments as well as the desktop app. Fleet views then
+return and the UI is no longer five screens. Reopening the question then is a new decision with new
+facts, not a reversal of this one.

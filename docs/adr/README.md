@@ -1,7 +1,8 @@
 # Architecture decision records
 
-Why Puddle is built the way it is. One file per decision, numbered in order; a later ADR that
-changes an earlier one says so at the top of both ("amended by" / "Amends").
+Each file records one decision about how Puddle is built and why. The files are numbered in order.
+A later ADR that changes an earlier one says so at the top of both, with "Amends" in the new one and
+"amended by" in the old one.
 
 | ADR | Decision | Status |
 |---|---|---|
@@ -18,12 +19,13 @@ changes an earlier one says so at the top of both ("amended by" / "Amends").
 
 ## Writing a new ADR
 
-Take the next number, `NNNN-short-slug.md`, with a title line `# NNNN — <decision>`, then `Date:`,
-`Status:` and, if it changes an earlier ADR, `Amends:` (and add "amended by" to that one). Add a row
-to the table above.
+Take the next number and name the file `NNNN-short-slug.md`. Start it with the title line
+`# NNNN: <decision>`, then the lines `Date:` and `Status:`. If the ADR changes an earlier one, add an
+`Amends:` line, add "amended by" to the earlier ADR, and update both rows of the table above. Add a
+row for the new ADR.
 
 ## Background material
 
-0001–0006 were written before this repository existed. Their background material (plans,
-comparisons, measurement logs) is not published; each ADR states the facts and reasons its
-decision rests on.
+ADRs 0001 to 0006 were written before this repository existed. Their background material (plans,
+comparisons, measurement logs) is not published, so each of these ADRs states the facts and reasons
+its decision rests on.

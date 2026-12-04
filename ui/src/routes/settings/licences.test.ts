@@ -15,12 +15,9 @@ vi.mock("$app/state", () => ({
     error: null,
   },
 }));
-vi.mock("#lib/settings/notices.ts", () => ({
-  noticesText: () =>
-    Promise.reject(
-      new TypeError("Failed to fetch dynamically imported module"),
-    ),
-}));
+vi.mock("../../../THIRD-PARTY-NOTICES.txt?raw", () => {
+  throw new TypeError("Failed to fetch dynamically imported module");
+});
 
 import { installReset, open } from "./settings-setup.ts";
 

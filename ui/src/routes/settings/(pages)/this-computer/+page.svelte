@@ -14,7 +14,6 @@
   import ValueRow from "#lib/components/ValueRow.svelte";
   import { api } from "#lib/api/client.ts";
   import { saveLayer, saveUi } from "#lib/settings/apply.ts";
-  import { noticesText } from "#lib/settings/notices.ts";
   import { requireSaver } from "#lib/settings/context.ts";
   import {
     DEFAULT_FAIL_FREE_GB,
@@ -50,7 +49,8 @@
   async function loadNotices() {
     if (notices !== null || noticesFailed) return;
     try {
-      notices = await noticesText();
+      notices = (await import("../../../../../THIRD-PARTY-NOTICES.txt?raw"))
+        .default;
     } catch {
       noticesFailed = true;
     }

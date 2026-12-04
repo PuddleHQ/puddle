@@ -221,9 +221,10 @@ async fn a_sandbox_the_keeper_refuses_is_stopped_before_the_hook_runs() {
         .create_kept(&rt, spec("k2"), &plan(), &Gate::new(), &Refuses)
         .await
         .unwrap_err();
+    let message = err.to_string();
     assert!(
         matches!(err, BootError::NotKept { stop_error: Some(e), .. } if *e == boom),
-        "{err}"
+        "{message}"
     );
 }
 

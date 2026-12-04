@@ -120,7 +120,7 @@ fn a_create_claims_the_workspace_for_its_user() {
 
 #[test]
 fn a_grant_that_failed_is_logged_with_the_workspace_and_the_cause() {
-    let logs = crate::log_capture::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     let ws = WorkspaceId::new("shop").unwrap();
     warn_not_allowed(
         &ws,

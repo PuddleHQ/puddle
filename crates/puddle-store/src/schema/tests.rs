@@ -1016,7 +1016,7 @@ fn a_copy_that_cannot_be_pruned_is_logged_and_the_migration_goes_on() {
     migrate_to(&mut conn, 1).unwrap();
     std::fs::create_dir(dir.path().join("puddle.db.pre-v1")).unwrap();
     migrate_to(&mut conn, 2).unwrap();
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     migrate_to(&mut conn, 3).unwrap();
     assert_eq!(version(&conn), 3);
     let lines = logs.lines();
@@ -1132,7 +1132,7 @@ fn a_copy_that_cannot_be_deleted_is_logged_and_the_migration_goes_on() {
         target: 2,
         data_version: 0,
     };
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     copy.discard();
     let lines = logs.lines();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -1343,7 +1343,7 @@ fn a_stale_half_made_copy_that_cannot_be_deleted_is_logged() {
         .unwrap()
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_hours(3))
         .unwrap();
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     remove_stale_partial_copies(&dir.path().join("puddle.db"));
     let lines = logs.lines();
     assert_eq!(lines.len(), 1, "{lines:?}");

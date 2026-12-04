@@ -105,6 +105,30 @@ describe("the activity page", () => {
     render(ActivityPage);
     expect(screen.getByText(/Loading activity/)).toBeInTheDocument();
   });
+
+  it("adds the day to yesterday's times once the clock passes midnight", async () => {
+    // Tonight, so the record also falls inside the default range the store reads.
+    const tonight = new Date();
+    tonight.setHours(23, 59, 30, 0);
+    const beforeMidnight = tonight.getTime();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(beforeMidnight);
+      api.entries = [
+        connection(1, { host: "github.com", ts: beforeMidnight - 10_000 }),
+      ];
+      // Testing Library's waitFor polls with the faked setInterval; vi.waitFor drives it.
+      render(ActivityPage);
+      const shown = () => rows()[0]?.querySelector("time")?.textContent?.trim();
+      await vi.waitFor(() => expect(shown()).toBeDefined());
+      expect(shown()).not.toMatch(/, /);
+      vi.setSystemTime(beforeMidnight + 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(shown()).toMatch(/, /);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("starts from the filters in the address", async () => {
     window.history.replaceState(
       {},

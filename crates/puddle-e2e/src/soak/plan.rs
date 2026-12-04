@@ -288,5 +288,14 @@ pub fn rounds(profile: Profile, workload: Workload) -> Vec<u64> {
         .collect()
 }
 
+/// Whether the round of `workload` planned at playbook minute `minute` is already late when the
+/// day reaches it `elapsed` into the day: its next round is due too. A baseline or an event that
+/// runs longer than a period holds the day back; the rounds it held are stale, and starting them
+/// now would only queue each one behind the round started a moment before.
+#[must_use]
+pub fn late(profile: Profile, workload: Workload, minute: u64, elapsed: Duration) -> bool {
+    elapsed >= profile.at(minute + workload.period())
+}
+
 #[cfg(test)]
 mod tests;

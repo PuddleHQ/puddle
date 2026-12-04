@@ -683,7 +683,13 @@ export function run(opts: Options, cwd: string = process.cwd()): number {
       `  Cover them, or list them with a reason in the exclusion file (reviewed like code).`,
     );
   }
-  if (failing.length > 0 || report.uncovered.length > 0) return 1;
+  if (failing.length > 0 || report.uncovered.length > 0) {
+    // Last line of the output, so a failure never hides among the notes above it in a CI log.
+    console.error(
+      `${opts.label} FAILED: ${report.uncovered.length} uncovered line(s), ${failing.length} stale exclusion(s); details above`,
+    );
+    return 1;
+  }
   console.log(
     `${opts.label} ok: ${report.covered} changed executable line(s) covered, ${report.excluded} excluded, since ${opts.base.slice(0, 10)}`,
   );

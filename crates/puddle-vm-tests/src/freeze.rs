@@ -120,13 +120,16 @@ impl Drop for FrozenProcess {
 }
 
 /// The ticks of a one-second heartbeat that ran through a pause: how many gaps longer than
-/// `GAP_OVER` it holds and the longest one.
+/// `GAP_OVER` it holds, the longest one and the longest of the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gaps {
     /// Gaps between two ticks of more than `GAP_OVER` seconds.
     pub count: usize,
     /// The longest gap between two ticks, in seconds (0 for fewer than two ticks).
     pub longest: i64,
+    /// The longest gap other than the longest (0 when there is none): a stall of a busy host, which
+    /// is short, as against a second pause.
+    pub runner_up: i64,
 }
 
 /// A heartbeat tick later than this after the previous one is a gap, not jitter.
@@ -138,22 +141,32 @@ impl Gaps {
     pub fn of(ticks: &[i64]) -> Self {
         let mut count = 0;
         let mut longest = 0;
+        let mut runner_up = 0;
         for pair in ticks.windows(2) {
             let &[earlier, later] = pair else { continue };
             let gap = later.saturating_sub(earlier);
             if gap > GAP_OVER {
                 count += 1;
             }
+            runner_up = runner_up.max(gap.min(longest));
             longest = longest.max(gap);
         }
-        Self { count, longest }
+        Self {
+            count,
+            longest,
+            runner_up,
+        }
     }
 
-    /// True for exactly one gap, as long as the pause within `GAP_SLACK_BEFORE` and
-    /// `GAP_SLACK_AFTER` seconds: the bar of a real sleep check.
+    /// True for exactly one gap as long as the pause within `GAP_SLACK_BEFORE` and
+    /// `GAP_SLACK_AFTER` seconds, and no other gap near the size of a pause: the bar of a real
+    /// sleep check. A guest on a loaded host stalls a few seconds now and then (a full VM-tier run
+    /// saw a second gap over 2 s on a host at load 45); that is not a second sleep, so the
+    /// others only have to stay under `GAP_SLACK_BEFORE`, whatever the load.
     #[must_use]
     pub fn match_pause(self, paused: i64) -> bool {
-        self.count == 1
+        self.count >= 1
+            && self.runner_up < GAP_SLACK_BEFORE
             && self.longest >= paused - GAP_SLACK_BEFORE
             && self.longest <= paused + GAP_SLACK_AFTER
     }

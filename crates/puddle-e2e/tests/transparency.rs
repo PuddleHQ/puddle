@@ -31,7 +31,9 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use h2::SendStream;
 use l2::stall::{Backoff, Gap, Progress, rcvq_drops};
-use l2::{LOCAL, allow, connect_via, echo_server, plain_round_trip, rig, round_trip};
+use l2::{
+    LOCAL, allow, connect_via, echo_server, plain_round_trip, rig, round_trip, round_trip_gap,
+};
 use puddle_e2e::l2;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -644,7 +646,7 @@ async fn a_client_reading_one_kibibyte_a_second_for_a_minute_is_not_cut_off() {
     let started = Instant::now();
     let mut got = 0u64;
     let mut buf = [0u8; 1024];
-    let mut slowest_other = Duration::ZERO;
+    let mut slowest_other = Gap::default();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     // flake-ok: a reader paced at one read per second for a minute, load generation not a wait.
     for second in 0..60u64 {
@@ -654,30 +656,36 @@ async fn a_client_reading_one_kibibyte_a_second_for_a_minute_is_not_cut_off() {
         got += buf.len() as u64;
         if second % 5 == 0 {
             // Another connection through the same route meanwhile.
-            let other = round_trip(agent, &format!("echo.test:{}", echo.port()), 1)
-                .await
-                .unwrap();
-            slowest_other = slowest_other.max(other);
+            let other = round_trip_gap(agent, echo, 1).await.unwrap();
+            if other.own() >= slowest_other.own() {
+                slowest_other = other;
+            }
         }
     }
     let held = written.load(Ordering::SeqCst);
     eprintln!(
         "slow reader: read {got} bytes in {:?}; the server had written {} MiB; slowest other \
-         connection {slowest_other:?}",
+         connection {:?} (of it {:?} kernel backoff)",
         started.elapsed(),
         held >> 20,
+        slowest_other.raw,
+        slowest_other.kernel,
     );
     assert_eq!(
         server_ended.load(Ordering::SeqCst),
         0,
         "the server's connection was cut"
     );
-    // flake-ok: another connection's round trip of 1 KiB while the slow reader holds the route; a
-    // route that serialised behind it would wait out the minute. 31 ms measured under 16 busy
-    // loops on 4 cores (30x under the bar).
+    // flake-ok: the bar is the other connection's own time (less the kernel's retransmission
+    // backoff after a dropped segment or SYN, 3.0 s twice on a busy runner); a route serialised
+    // behind the slow reader would wait out the minute; 31 ms measured under 16 busy loops.
     assert!(
-        slowest_other < Duration::from_secs(1),
-        "another connection waited {slowest_other:?}"
+        slowest_other.own() < Duration::from_secs(1),
+        "another connection waited {:?} of its own ({:?} in all, of it {:?} the kernel's \
+         retransmission backoff)",
+        slowest_other.own(),
+        slowest_other.raw,
+        slowest_other.kernel,
     );
     // Back pressure reaches the server: it is held at the socket buffers along the path, nowhere
     // near the 60 GiB that "as fast as it can write" would have been in a minute.

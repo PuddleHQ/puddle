@@ -70,6 +70,48 @@ fn only_server_side_tls_failures_are_passed_through() {
     assert_eq!(tls_pass_through(&E::InvalidName("x".into())), None);
 }
 
+/// A route watch on a real (direct, loopback) connection and a handle that begins a new network
+/// epoch: the watch has `epoch_moved` only after `bump_epoch` is called.
+async fn route_watch() -> (RouteWatch, Arc<puddle_upstream::Discovery>) {
+    use puddle_upstream::{
+        Chain, ChainConfig, Config, Destination, Discovery, FakeOs, Form, NoAuth, ProxyConfig,
+        Request, Scheme,
+    };
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    let discovery = Discovery::new(FakeOs::new(ProxyConfig::default()), Config::default());
+    let chain = Chain::with_config(
+        Arc::clone(&discovery),
+        Arc::new(NoAuth),
+        ChainConfig::default(),
+    );
+    let destination = Destination::new(Scheme::Https, "bound.test", 443);
+    let checked = [addr];
+    let connected = chain
+        .connect(&Request::new(&destination, Form::Tunnel, &checked))
+        .await
+        .unwrap();
+    (chain.watch(&destination, &connected), discovery)
+}
+
+#[tokio::test]
+async fn an_h2_connection_reports_a_moved_route_only_after_a_network_change() {
+    let (client, _server) = tokio::io::duplex(64 * 1024);
+    let (sender, _connection) = http2::Builder::new(TokioExecutor::new())
+        .handshake::<_, UpBody>(TokioIo::new(client))
+        .await
+        .unwrap();
+    let (watch, discovery) = route_watch().await;
+    let conn = H2Conn {
+        sender,
+        connect_protocol: signal::channel(None).1,
+        watch: Some(watch),
+    };
+    assert!(!conn.route_moved(), "no network change yet");
+    discovery.bump_epoch();
+    assert!(conn.route_moved(), "the network changed");
+}
+
 mod pool {
     //! [`H1Pool`] on duplex streams: no socket is opened, so a checkout that finds nothing idle
     //! stops at the workspace's connection limit.
@@ -133,6 +175,29 @@ mod pool {
             .err()
             .expect("the connection is closed");
         assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_made_over_a_route_that_moved_is_not_leased() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        let (watch, discovery) = route_watch().await;
+        pool.inner.idle.lock().unwrap()[0].watch = Some(watch);
+        discovery.bump_epoch();
+        let refusal = checkout(&pool, &cx)
+            .await
+            .err()
+            .expect("the route moved, and the limit allows no new socket");
+        assert_eq!(refusal.code, Some(ReasonCode::ConnectionLimit));
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_whose_route_did_not_move_is_leased() {
+        let cx = context(0);
+        let (pool, _server) = pool(&cx).await;
+        let (watch, _discovery) = route_watch().await;
+        pool.inner.idle.lock().unwrap()[0].watch = Some(watch);
+        assert!(checkout(&pool, &cx).await.is_ok());
     }
 
     #[tokio::test]

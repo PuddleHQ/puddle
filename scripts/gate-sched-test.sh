@@ -263,7 +263,10 @@ echo "$0 $*" >>"$(dirname "$0")/../standalone.calls"
 STUB
 printf '#!/bin/sh\nexit 0\n' >"$d/scripts/check-product-name.sh"
 mkdir -p "$d/ci"
-printf '#!/bin/sh\nexit 0\n' >"$d/ci/workflow-split-test.sh"
+# Every ci/*-test.sh that check.sh names gets a stub, so a test added there cannot break this scratch run.
+ci_tests=$(grep -o 'ci/[A-Za-z0-9_-]*-test\.sh' "$here/scripts/check.sh" | sort -u)
+[ -n "$ci_tests" ] || fail "ci stubs: check.sh names no ci/*-test.sh, the grep that derives the stubs found nothing"
+for t in $ci_tests; do printf '#!/bin/sh\nexit 0\n' >"$d/$t"; done
 printf '#!/bin/sh\nexit 1\n' >"$d/bin/pkg-config"
 chmod +x "$d"/scripts/*.sh "$d"/ci/*.sh "$d/bin/pkg-config"
 (cd "$d" && git init -q && git add . && git -c user.email=t@example.org -c user.name=t commit -q -m init)

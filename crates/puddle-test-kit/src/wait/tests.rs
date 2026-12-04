@@ -134,3 +134,83 @@ fn a_bounded_call_that_does_not_return_names_itself() {
 fn a_bounded_call_that_panics_says_so() {
     returns_within("boom", Duration::from_secs(5), || -> u8 { panic!("inner") });
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_wait_that_keeps_moving_outlasts_the_stall_bound() {
+    let start = Instant::now();
+    let got = eventually_progressing_async(
+        "the count",
+        Duration::from_secs(2),
+        Duration::from_secs(60),
+        || async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let n = start.elapsed().as_secs() * 10;
+            if n >= 100 {
+                Ok(n)
+            } else {
+                Err((n, format!("{n} of 100")))
+            }
+        },
+    )
+    .await;
+    assert!(got >= 100);
+    assert!(
+        start.elapsed() > Duration::from_secs(2),
+        "it ran past the stall bound"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wait_whose_count_stops_gives_up_after_the_stall_bound() {
+    let start = Instant::now();
+    let wait = tokio::spawn(eventually_progressing_async(
+        "the count",
+        Duration::from_secs(3),
+        Duration::from_secs(60),
+        move || async move { Err::<(), _>((start.elapsed().as_secs().min(4), "stuck".to_owned())) },
+    ));
+    assert!(wait.await.is_err(), "the wait must panic");
+    assert_eq!(
+        start.elapsed().as_secs(),
+        7,
+        "4 s of movement, then 3 s of none"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "the count: not true within 10s; last seen: 10 of 100")]
+async fn a_wait_that_always_moves_still_ends_at_the_total_guard() {
+    let start = Instant::now();
+    eventually_progressing_async(
+        "the count",
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        || async {
+            let n = start.elapsed().as_secs();
+            Err::<(), _>((n, format!("{n} of 100")))
+        },
+    )
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "the count: not true within 10s; last seen: 3 of 100")]
+async fn a_probe_that_never_returns_ends_at_the_total_guard() {
+    let mut calls = 0u64;
+    eventually_progressing_async(
+        "the count",
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        move || {
+            calls += 1;
+            let first = calls == 1;
+            async move {
+                if first {
+                    return Err::<(), _>((3, "3 of 100".to_owned()));
+                }
+                std::future::pending().await
+            }
+        },
+    )
+    .await;
+}

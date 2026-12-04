@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The edges of the file shrink's rule, which the public call fixes at 64 MiB.
 use std::sync::Arc;
+use std::time::Duration;
 
 use puddle_types::{EgressRequest, Host, SuffixAllows, WorkspaceId};
 
@@ -190,7 +191,7 @@ fn an_open_whose_rebuild_fails_logs_it_and_goes_on() {
         _ => Authorization::Allow,
     }))
     .unwrap();
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     rebuild_older_file_on_open(&conn);
     let lines = logs.lines();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -360,7 +361,7 @@ fn a_manual_prune_deletes_at_once() {
 fn a_prune_logs_what_it_deleted_and_stays_quiet_when_it_deleted_nothing() {
     let (clock, store) = a_store_with_old_records_only();
     let records = store.audit_stats().unwrap().records;
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
 
     // Nothing is past retention yet.
     assert_eq!(store.prune_audit(1).unwrap().deleted, 0);
@@ -455,6 +456,35 @@ fn the_log_checkpoint_never_waits_for_a_reader_and_truncates_once_none_is_left()
     assert_eq!(wal_bytes(&path), 0, "no reader left: the log is truncated");
 }
 
+#[test]
+fn a_log_checkpoint_does_not_wait_for_the_writers_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        Store::open(
+            &dir.path().join("puddle.db"),
+            Arc::new(ManualClock::new(1_800_000_000_000)),
+            Limits::default(),
+        )
+        .unwrap(),
+    );
+    ask_n_hosts(&store, "before", 20);
+    // Another request holds the writer's connection (a decision, an audit write) for as long as
+    // `held` lives; the checkpoint must not queue behind it, nor make it queue behind the copy.
+    let held = lock(&store.conn);
+    let (done, answered) = std::sync::mpsc::channel();
+    let checkpointing = Arc::clone(&store);
+    let worker = std::thread::spawn(move || done.send(checkpointing.checkpoint_wal()).unwrap());
+    // flake-ok: the checkpoint needs no lock the writer holds, so it answers at once; a checkpoint
+    // that queued behind the writer would never answer while `held` lives, and 30 s only separates
+    // those two outcomes on a loaded host
+    let answer = answered.recv_timeout(Duration::from_secs(30));
+    drop(held);
+    worker.join().unwrap();
+    answer
+        .expect("the checkpoint waited for the writer's connection")
+        .unwrap();
+}
+
 /// A store with one audit record per ask, the clock at 1.8e12 ms.
 fn store_with_asks(asks: u32) -> (Store, Arc<ManualClock>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -475,7 +505,7 @@ fn store_with_asks(asks: u32) -> (Store, Arc<ManualClock>, tempfile::TempDir) {
     (store, clock, dir)
 }
 
-fn prune_log_lines(logs: &crate::test_support::Logs) -> Vec<String> {
+fn prune_log_lines(logs: &puddle_test_kit::CapturedLines) -> Vec<String> {
     logs.lines()
         .into_iter()
         .filter(|line| line.contains("audit records past their retention deleted"))
@@ -485,7 +515,7 @@ fn prune_log_lines(logs: &crate::test_support::Logs) -> Vec<String> {
 #[test]
 fn a_prune_that_deletes_records_logs_how_many_and_one_that_deletes_none_logs_nothing() {
     let (store, clock, _dir) = store_with_asks(3);
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     assert_eq!(store.prune_audit(5).unwrap().deleted, 0);
     assert_eq!(prune_log_lines(&logs), Vec::<String>::new());
     clock.advance(10 * DAY);

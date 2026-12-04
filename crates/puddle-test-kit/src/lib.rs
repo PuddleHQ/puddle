@@ -34,7 +34,9 @@ pub use events::{
     EventSource, Read, closes_without_event, next_event_matching, next_event_within, no_event_for,
     no_event_matching,
 };
-pub use logs::{CapturedLogs, capture_logs};
+pub use logs::{
+    CapturedLines, CapturedLogs, capture_lines, capture_logs, capture_logs_at, scoped_default,
+};
 pub use pe::pe_stack_reserve_bytes;
 pub use process::ProcessGuard;
 pub use resources::{
@@ -46,5 +48,6 @@ pub use token::{
     CHECKSUMMED_ENTROPY_LEN, TokenKind, entropy, jwt, token, with_broken_checksum, with_checksum,
 };
 pub use wait::{
-    MAX_WAIT, Outcome, Step, eventually, eventually_async, eventually_blocking, returns_within,
+    MAX_WAIT, Outcome, Step, eventually, eventually_async, eventually_blocking,
+    eventually_progressing_async, returns_within,
 };

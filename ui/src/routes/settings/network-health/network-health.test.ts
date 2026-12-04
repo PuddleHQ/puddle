@@ -404,4 +404,32 @@ describe("network health page", () => {
     render(Page);
     expect(screen.getByRole("button", { name: /Checking/ })).toBeDisabled();
   });
+
+  it("marks a certificate expired once its end passes while the page stays open", async () => {
+    const start = Date.UTC(2026, 5, 9, 12, 0, 0);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(start);
+      const r = report();
+      r.roots.certificates = [
+        {
+          subject: "Corp Root",
+          fingerprint: "ab".repeat(32),
+          kind: "root",
+          not_after: start + 10_000,
+          sources: [],
+        },
+      ];
+      store.report = r;
+      render(Page);
+      const roots = section("Company certificates");
+      expect(within(roots).getByText("2026-06-09")).toBeInTheDocument();
+      expect(within(roots).queryByText("expired")).toBeNull();
+      vi.setSystemTime(start + 30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(within(roots).getByText("expired")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

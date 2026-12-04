@@ -6,7 +6,6 @@
 //! records it wants gone. The size of the file only warns ([`super::Limits::audit_warn_bytes`]).
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -330,22 +329,19 @@ impl Store {
     /// that a long reader held back from checkpointing does not leave the log at its peak size.
     /// A reader still open at this moment leaves the log alone until the next sweep.
     ///
-    /// Runs under the writer's lock without waiting: a plain checkpoint first (it folds in what
-    /// no reader holds back), then the truncation, which a reader or another writer refuses at
-    /// once instead of making every decision wait out the busy timeout (RS-16).
+    /// Runs on its own connection, so the writer's lock is never held while the log is copied
+    /// into the file, and without waiting: a plain checkpoint first (it folds in what no reader
+    /// holds back), then the truncation, which a reader or a writer refuses at once instead of
+    /// making every decision wait out the busy timeout (RS-16).
     ///
     /// # Errors
     /// A database error.
     pub fn checkpoint_wal(&self) -> Result<(), StoreError> {
-        let conn = lock(&self.conn);
-        let normal: i64 = conn.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
-        conn.busy_timeout(Duration::ZERO)?;
-        let result = ["PASSIVE", "TRUNCATE"].into_iter().try_for_each(|mode| {
+        let conn = lock(self.checkpointer.as_ref().unwrap_or(&self.conn));
+        ["PASSIVE", "TRUNCATE"].into_iter().try_for_each(|mode| {
             // The row says whether the checkpoint finished; a refused one is retried at the next sweep.
             conn.query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
-        });
-        let restored = conn.busy_timeout(Duration::from_millis(u64::try_from(normal).unwrap_or(0)));
-        result.and(restored)?;
+        })?;
         Ok(())
     }
 

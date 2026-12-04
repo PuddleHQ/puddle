@@ -2,8 +2,8 @@
 
 Date: 2026-11-12
 Verdict: **DRAWBACKS** (details at the end). A restricted token and a set of process mitigation policies work with
-the Windows Hypervisor Platform (WHP) and pass the whole Windows VM test suite. The stronger controls (low
-integrity, AppContainer) also run WHP, but each one needs Puddle and msb to change how they create and label
+the Windows Hypervisor Platform (WHP) and pass the whole Windows VM test suite. The stronger controls, low
+integrity and AppContainer, also run WHP. But each one needs Puddle and msb to change how they create and label
 files, pipes and folders, and several mitigation policies cannot be used with msb as it is built today.
 
 This is research. No product code changed.
@@ -11,77 +11,83 @@ This is research. No product code changed.
 ## The problem
 
 On Windows, a workspace's VM runs in `msb.exe machine`, the msb runtime that hosts libkrun's VMM over WHP. Today
-that process runs with the user's full token: no restricted token, no low integrity level, no AppContainer, no
-mitigation policy. The SDK's job object and Puddle's job object set only `KILL_ON_JOB_CLOSE`. A guest that finds
-one device bug in the VMM gets code execution as the user, with the user's files, credentials and every other
+that process runs with the user's full token. It has no restricted token, no low integrity level, no AppContainer
+and no mitigation policy. The SDK's job object and Puddle's job object set only `KILL_ON_JOB_CLOSE`. A guest that
+finds one device bug in the VMM gets code execution as the user, with the user's files, credentials and every other
 workspace in reach.
 
 ## How this was measured
 
-- **Windows 11 Enterprise 25H2 (build 26200)**, Intel Core Ultra 7 265H, a standard user with UAC (medium
-  integrity; the Administrators group is deny-only), not domain-joined, Defender on, virtualization-based security
-  and HVCI on, on mains power. Throwaway files lived in a `%TEMP%\puddle-sandbox-*` folder (tools, an msb runtime, several
-  msb homes); nothing outside that folder and the current user's AppContainer profile list changed, and no driver
-  was installed.
-- **GitHub's `windows-2025` runner (Windows Server 2025 Datacenter, build 26100)**, AMD EPYC 9V74, the runner user
-  is an administrator (high integrity). Runs 43120807312, 43121803752, 43123622465 and 43129456499 of the
-  `vm-windows` workflow on a research branch that never lands.
-- The msb runtime is the pinned fork release `v0.7.12-puddle.3` (checksums from `ci/msb-runtime.sha256`).
-- Tools written for this (a launcher, a WHP probe, a security-descriptor dump, a capability-name finder, a DLL
-  loader), all throwaway:
-  - **launcher**: starts a command with a chosen token (restricted, restricting SIDs, low, untrusted, AppContainer,
-    LPAC, capabilities), process mitigation attributes, a child-process policy and job limits.
-  - **WHP probe**: `WHvGetCapability`, `WHvCreatePartition`, `WHvSetupPartition`, `VirtualAlloc` + touch of guest RAM,
-    `WHvMapGpaRange` with `TrackDirtyPages`, `WHvCreateVirtualProcessor`, a vCPU run to `HLT`,
-    `WHvQueryGpaRangeDirtyBitmap`, `DiscardVirtualMemory` (what the balloon does) and `MEM_DECOMMIT` (what
-    virtio-mem does); it prints the token it runs with.
-  - **SDK trial patch** (research branch only): the msb SDK starts the runtime suspended, swaps its primary token
-    (`NtSetInformationProcess(ProcessAccessToken)`), then resumes it. This gives the real shape: Puddle's host
-    at the user's level, only the runtime restricted. With it, the whole VM test suite ran under each control.
-  - **IFEO**: on the CI runner, `Set-ProcessMitigation -Name msb.exe` puts mitigation policies on every `msb.exe`
+- **Windows 11 Enterprise 25H2 (build 26200).** An Intel Core Ultra 7 265H on mains power, not domain-joined, with
+  Defender, virtualization-based security and HVCI on. The account is a standard user with UAC, at medium
+  integrity with the Administrators group deny-only. Throwaway files (tools, an msb runtime, several msb homes) lived in a
+  `%TEMP%\puddle-sandbox-*` folder. Nothing outside that folder and the current user's AppContainer profile list
+  changed, and no driver was installed.
+- **GitHub's `windows-2025` runner (Windows Server 2025 Datacenter, build 26100).** An AMD EPYC 9V74, where the
+  runner user is an administrator at high integrity. The runs are 43120807312, 43121803752, 43123622465 and
+  43129456499 of the `vm-windows` workflow, on a research branch that never lands.
+- The msb runtime is the pinned fork release `v0.7.12-puddle.3`, with checksums from `ci/msb-runtime.sha256`.
+- Throwaway tools written for this study: a launcher, a WHP probe, a security-descriptor dump, a capability-name
+  finder and a DLL loader. The main ones:
+  - **Launcher.** It starts a command with a chosen token (restricted, restricting SIDs, low, untrusted,
+    AppContainer, LPAC, capabilities), process mitigation attributes, a child-process policy and job limits.
+  - **WHP probe.** It calls `WHvGetCapability`, `WHvCreatePartition`, `WHvSetupPartition`, `VirtualAlloc` and
+    touches guest RAM, then `WHvMapGpaRange` with `TrackDirtyPages`, `WHvCreateVirtualProcessor`, a vCPU run to
+    `HLT`, `WHvQueryGpaRangeDirtyBitmap`, `DiscardVirtualMemory` (what the balloon does) and `MEM_DECOMMIT` (what
+    virtio-mem does). It prints the token it runs with.
+  - **SDK trial patch.** On the research branch only, the msb SDK starts the runtime suspended, swaps its primary
+    token (`NtSetInformationProcess(ProcessAccessToken)`), then resumes it. This gives the real shape, with
+    Puddle's host at the user's level and only the runtime restricted. With it, the whole VM test suite ran under
+    each control.
+  - **IFEO.** On the CI runner, `Set-ProcessMitigation -Name msb.exe` puts mitigation policies on every `msb.exe`
     the kernel creates, so the real runtime gets them without a code change.
 
 ## 1. What msb.exe needs
 
-From a Process Monitor capture of the runtime (msb.exe events only) during the boot of twelve feature tests,
-the process list, the libkrun source and the test runs below.
+The sources are a Process Monitor capture of the runtime (msb.exe events only) during the boot of twelve feature
+tests, the process list, the libkrun source and the test runs below.
 
-- **Processes.** The SDK (inside Puddle) starts one `msb.exe machine --name … --config-file <runtime dir>\.tmpXXXX`
+- **Processes.** The SDK inside Puddle starts one `msb.exe machine --name … --config-file <runtime dir>\.tmpXXXX`
   per sandbox. The trace shows no process creation by the runtime. The msb **CLI** does start children
-  (`msb.exe __launch-protocol` to probe the runtime), and so does Puddle's doctor test boot (see the
-  `DisallowChildProcessCreation` result below).
-- **DLLs.** `WinHvPlatform.dll`, `vid.dll`, `WinHvEmulation.dll`, `libkrunfw.dll` (from the runtime folder,
-  unsigned), and through its imports `user32`, `gdi32`, `shell32`, `ole32`, `ws2_32`, `dnsapi`, `crypt32`,
-  `bcrypt`, `iphlpapi`, `cfgmgr32`.
-- **WHP.** One partition per sandbox through `\\?\VidExo`: `WHvCreatePartition`, `WHvSetPartitionProperty`,
-  `WHvSetupPartition`, `WHvMapGpaRange`/`WHvUnmapGpaRange`, `WHvQueryGpaRangeDirtyBitmap`, virtual-processor
-  create/run/cancel/registers/state, `WHvRequestInterrupt`, `WHvTranslateGva`, and the WHP instruction emulator.
-  Guest RAM is ordinary private memory (`VirtualAlloc`), the balloon frees with `DiscardVirtualMemory`, virtio-mem
-  maps and decommits ranges.
-- **Files, all under the msb home unless named.** The SDK's SQLite state (`db\msb.db`, `-wal`, `-shm`, opened
-  read-write), lock files (`run\locks`, `run\creation-locks`), image cache (`cache\layers\*.erofs`,
-  `cache\fsmeta`, `cache\vmdk`), the sandbox folder (`runtime\` with the launch config, `guest-state\`, `logs\`,
-  `checkpoints\`, `checkpoint-store\`, `upper.ext4` or qcow2 root disk, `external-mounts.json`), the guest share
-  (`guest-share\…`, with NTFS alternate data streams `:msb.override_stat`), the user's temp folder (the agent
-  bootstrap writes a temp file there), and every bind folder Puddle mounts, which can be anywhere on disk (the
-  trace shows a checkout under `%TEMP%`). It also issues `FSCTL`s (sparse files, zeroing) and volume queries.
-- **Named pipes it creates:** `msb-agent-<hash>.control.sock`, `msb-agent-console-N-<hash>`,
-  `msb-agent-bulk-console-N-<hash>` (it is the server; the host connects). It also connects to pipes the host
-  creates (startup and parent-watch pipes), and the metrics shared memory `Local\<name>` comes from the host.
-- **Host sockets.** Every vsock route Puddle sets (the guest's only way out: proxy, git, logins, capture) is a
-  host socket path the runtime connects to when the guest opens that port.
-- **Registry.** Only loader and locale reads (`HKLM\…\Image File Execution Options`, `Safer\CodeIdentifiers`,
-  `GRE_Initialize`, `HKCU\Control Panel\Desktop`).
-- **Network.** None from the runtime itself (no network device; traffic leaves through the host's proxy).
-- **Not covered by the trace.** Under Process Monitor the guests did not reach agent readiness within 180 s, so the
-  capture covers boot, not live memory resize, disk grow, snapshots, capture, git, SSH, port forwards or VS Code.
-  Those features were covered instead by running the whole test suite under each control (next section).
+  (`msb.exe __launch-protocol` to probe the runtime), and so does Puddle's doctor test boot. The
+  `DisallowChildProcessCreation` result below shows the effect.
+- **DLLs.** The runtime loads `WinHvPlatform.dll`, `vid.dll`, `WinHvEmulation.dll` and `libkrunfw.dll`, which is
+  unsigned and comes from the runtime folder. Through their imports it also loads `user32`, `gdi32`, `shell32`,
+  `ole32`, `ws2_32`, `dnsapi`, `crypt32`, `bcrypt`, `iphlpapi` and `cfgmgr32`.
+- **WHP.** The runtime opens one partition per sandbox through `\\?\VidExo`. It calls `WHvCreatePartition`,
+  `WHvSetPartitionProperty`, `WHvSetupPartition`, `WHvMapGpaRange`/`WHvUnmapGpaRange`,
+  `WHvQueryGpaRangeDirtyBitmap`, virtual-processor create/run/cancel/registers/state, `WHvRequestInterrupt` and
+  `WHvTranslateGva`, and it uses the WHP instruction emulator. Guest RAM is ordinary private memory
+  (`VirtualAlloc`). The balloon frees with `DiscardVirtualMemory`, and virtio-mem maps and decommits ranges.
+- **Files, all under the msb home unless named.**
+  - the SDK's SQLite state (`db\msb.db`, `-wal`, `-shm`), opened read-write;
+  - lock files (`run\locks`, `run\creation-locks`);
+  - the image cache (`cache\layers\*.erofs`, `cache\fsmeta`, `cache\vmdk`);
+  - the sandbox folder (`runtime\` with the launch config, `guest-state\`, `logs\`, `checkpoints\`,
+    `checkpoint-store\`, `upper.ext4` or qcow2 root disk, `external-mounts.json`);
+  - the guest share (`guest-share\…`, with NTFS alternate data streams `:msb.override_stat`);
+  - the user's temp folder, where the agent bootstrap writes a temp file;
+  - every bind folder Puddle mounts, which can be anywhere on disk. The trace shows a checkout under `%TEMP%`.
+
+  The runtime also issues `FSCTL`s (sparse files, zeroing) and volume queries.
+- **Named pipes.** The runtime creates `msb-agent-<hash>.control.sock`, `msb-agent-console-N-<hash>` and
+  `msb-agent-bulk-console-N-<hash>`. It is the server and the host connects. It also connects to pipes the host
+  creates (startup and parent-watch pipes). The host creates the metrics shared memory `Local\<name>`.
+- **Host sockets.** Every vsock route Puddle sets is a host socket path the runtime connects to when the guest
+  opens that port. These routes are the guest's only way out, for the proxy, git, logins and capture.
+- **Registry.** The runtime makes only loader and locale reads (`HKLM\…\Image File Execution Options`,
+  `Safer\CodeIdentifiers`, `GRE_Initialize`, `HKCU\Control Panel\Desktop`).
+- **Network.** The runtime makes no network traffic itself. It has no network device, and traffic leaves through
+  the host's proxy.
+- **Not covered by the trace.** Under Process Monitor the guests did not reach agent readiness within 180 s. The
+  capture covers boot, but not live memory resize, disk grow, snapshots, capture, git, SSH, port forwards or VS
+  Code. The whole test suite, run under each control, covered those features instead (next section).
 
 ## 2. The controls, one by one
 
 ### The WHP probe under every control
 
-Same result on Windows 11 and on Windows Server 2025:
+The results were the same on Windows 11 and on Windows Server 2025:
 
 | Control | WHP |
 |---|---|
@@ -94,19 +100,21 @@ Same result on Windows 11 and on Windows Server 2025:
 | Every mitigation attribute tried (ACG, signature, Win32k, extension points, CFG, strict CFG, fonts, image load, strict handles, heap, ASLR, CET, CET strict, FSCTL, loader integrity, module tampering), child-process block, job UI limits and one active process | works |
 | `block-non-cet` | the probe itself is refused (not built `/CETCOMPAT`) |
 
-Why AppContainer needs a capability: `\\?\VidExo` carries a security descriptor hard-coded in `Vid.sys`:
-full access for SYSTEM and Administrators, read, write and execute for Authenticated Users and for one capability
-SID (`S-1-15-3-1024-1350733694-…-669908847`), and a low no-write-up label. Deriving capability SIDs for every string in the Hyper-V binaries matched that SID to the named
-capability `hypervisorPlatform`. An unpackaged process gets it by naming it in its `SECURITY_CAPABILITIES`; no
-manifest or Store signature was needed. An AppContainer process also needs a registered profile
-(`CreateAppContainerProfile`, per user); without one `CreateProcess` fails with `ERROR_FILE_NOT_FOUND`.
+AppContainer needs a capability because `Vid.sys` hard-codes the security descriptor of `\\?\VidExo`. It grants
+full access to SYSTEM and Administrators, read, write and execute to Authenticated Users and to one capability SID
+(`S-1-15-3-1024-1350733694-…-669908847`), and it carries a low no-write-up label. Deriving capability SIDs for
+every string in the Hyper-V binaries matched that SID to the named capability `hypervisorPlatform`. An unpackaged
+process gets the capability by naming it in its `SECURITY_CAPABILITIES`, with no manifest or Store signature. An
+AppContainer process also needs a registered profile (`CreateAppContainerProfile`, per user). Without one,
+`CreateProcess` fails with `ERROR_FILE_NOT_FOUND`.
 
-The probe's timings did not move with any control (256 MiB: 21 to 30 ms commit and touch, 2 to 3 ms map,
-under 1 ms vCPU run, 67 to 88 ms discard).
+The probe's timings did not move with any control. For 256 MiB, commit and touch took 21 to 30 ms, map took 2 to
+3 ms, the vCPU run took under 1 ms and discard took 67 to 88 ms.
 
 ### The real runtime, whole test suite (CI, runtime-only token through the SDK patch)
 
-154 tests in 4 partitions per trial (the nightly filter, without the desktop VS Code tests, which ran separately).
+Each trial ran 154 tests in 4 partitions. That is the nightly filter without the desktop VS Code tests, which ran
+separately.
 
 | Trial | Result |
 |---|---|
@@ -118,10 +126,10 @@ under 1 ms vCPU run, 67 to 88 ms discard).
 | AppContainer + `hypervisorPlatform` (msb home granted to `ALL APPLICATION PACKAGES` before every start) | 20 of 154 pass. The first try failed every boot at the launch config ("failed to read --config-file … Access is denied"; the SDK writes it with an owner-only descriptor). With the grant re-applied after the config is written, the runtime starts, creates its agent pipe, and then fails at the SDK's SQLite database ("database connect: … Access is denied") |
 | desktop VS Code attach | passes under base, restricted and `strong` |
 
-Notes on the restricted trials: on the runner the user is an administrator, so the folders it creates grant
-Administrators, which a restricted token holds deny-only. The trial granted the user's own SID on the runner's temp
-folder, as a non-admin install already has it. Without that grant the runtime fails at `msb.db.migration.lock`
-(access denied). On the Windows 11 machine, where Puddle runs as a standard user, no grant was needed.
+On the runner the user is an administrator, so the folders it creates grant Administrators, which a restricted
+token holds deny-only. The restricted trials therefore granted the user's own SID on the runner's temp folder, as a
+non-admin install already has it. Without that grant the runtime fails at `msb.db.migration.lock` with access
+denied. On the Windows 11 machine, where Puddle runs as a standard user, no grant was needed.
 
 ### The runtime under each mitigation, one at a time (CI, IFEO, msb CLI and runtime both affected)
 
@@ -151,28 +159,29 @@ folder, as a non-admin install already has it. Without that grant the runtime fa
 | untrusted | dies at start (0xC0000142) | same |
 | AppContainer + capabilities | fails in the CLI (the SDK's `SHGetKnownFolderPath(ProgramData)` fails in an AppContainer); host-side, so not a runtime result | same |
 
-Further facts found on the way:
+Other findings:
 
 - **Low integrity needs a low `TEMP`.** The runtime's agent bootstrap creates a temp file (`tempfile::tempfile()`)
-  in `%TEMP%`; at low integrity that fails with "bootstrap rootfs: Access is denied" unless the runtime gets a
+  in `%TEMP%`. At low integrity that fails with "bootstrap rootfs: Access is denied" unless the runtime gets a
   low-labelled temp folder.
 - **Never low-label a folder with executables.** Windows starts an image at the lower of the parent's integrity and
-  the file's label, so test binaries extracted into a low-labelled folder ran at low integrity themselves (they
-  then failed to add a user or to create msys named objects). It would also let a low process replace the runtime.
-  A low-labelled DLL is refused under `BlockLowLabelImageLoads`.
+  the file's label. Test binaries extracted into a low-labelled folder therefore ran at low integrity themselves,
+  and they then failed to add a user or to create msys named objects. A low label there would also let a low
+  process replace the runtime. `BlockLowLabelImageLoads` refuses a low-labelled DLL.
 - **A folder ACE for one specific AppContainer SID locked out low-integrity processes.** After `icacls <dir> /grant
-  *S-1-15-2-<package>:(OI)(CI)RX`, a low-integrity (non-AppContainer) process could no longer list the folder
-  (`dir` reported "File Not Found") and msb reported "no matching libkrunfw". The same grant to `ALL APPLICATION
-  PACKAGES` (S-1-15-2-1) or to Users did not. Reproduced on four fresh folders; the cause is not established.
-- **The token must be set at creation.** Swapping it when a debugger sees the process start is refused
-  (`STATUS_NOT_SUPPORTED`, 0xC00000BB); only a process created suspended accepts the swap. A wrapper executable
-  between the SDK and msb.exe does not work either: the SDK checks that the startup reply comes from the PID it
-  spawned (`sandbox startup PID mismatch`).
+  *S-1-15-2-<package>:(OI)(CI)RX`, a low-integrity process that is not an AppContainer could no longer list the
+  folder. `dir` reported "File Not Found", and msb reported "no matching libkrunfw". The same grant to
+  `ALL APPLICATION PACKAGES` (S-1-15-2-1) or to Users did not. This reproduced on four fresh folders, and the
+  cause is not established.
+- **The token must be set at creation.** Windows refuses a token swap when a debugger sees the process start
+  (`STATUS_NOT_SUPPORTED`, 0xC00000BB). Only a process created suspended accepts the swap. A wrapper executable
+  between the SDK and msb.exe does not work either, because the SDK checks that the startup reply comes from the
+  PID it spawned (`sandbox startup PID mismatch`).
 
 ### Job limits
 
-`JOB_OBJECT_UILIMIT_ALL` and an active-process limit of 1 on the SDK's per-sandbox job passed the whole suite
-(part of `strong`). A memory limit was only tried on the probe; a runtime memory cap must leave room for guest RAM
+`JOB_OBJECT_UILIMIT_ALL` and an active-process limit of 1 on the SDK's per-sandbox job passed the whole suite, as
+part of `strong`. A memory limit was tried only on the probe. A runtime memory cap must leave room for guest RAM
 plus the VMM, so its value belongs with the memory settings, not here.
 
 ### Not tried
@@ -181,9 +190,9 @@ plus the VMM, so its value belongs with the memory settings, not here.
   password or a service), Windows Sandbox or Hyper-V isolation (a VM inside a VM for every workspace), and Defender
   Application Guard (deprecated). Each is far heavier than the token controls that already work.
 - Windows 10, Windows 11 Home, ARM64, a domain-joined machine with Group Policy, and any third-party endpoint
-  security product. Defender on the test machine injects nothing into user processes; EDR products that inject
-  their own DLLs would be refused by `MicrosoftSignedOnly` (not proposed) and possibly by `BlockDynamicCode` if
-  their hooks write code. That is unmeasured.
+  security product. Defender on the test machine injects nothing into user processes. `MicrosoftSignedOnly`, which
+  this note does not propose, would refuse EDR products that inject their own DLLs, and `BlockDynamicCode` might
+  refuse them if their hooks write code. That is unmeasured.
 
 ## 3. Who applies it
 
@@ -191,65 +200,68 @@ plus the VMM, so its value belongs with the memory settings, not here.
 |---|---|---|---|
 | The SDK's spawn (fork patch in `sdk/rust/lib/runtime/spawn.rs`) | token (create suspended, swap, resume: works on stable Rust), job limits; an attribute list for mitigations or AppContainer needs either its own `CreateProcessW` call or Rust's unstable `raw_attribute` | small for the token (the research patch is about 250 lines with the AppContainer path), medium for attributes | only while the fork carries the patch; upstream is a candidate because Linux needs the same seam |
 | Self-restriction in the runtime (`SetProcessMitigationPolicy` early in `msb machine`) | ACG, extension points, image-load, font, strict handle, child-process blocking for itself; no token change | small | fork patch |
-| Puddle's launcher before `CreateProcess` | not possible today: Puddle does not spawn msb.exe, the SDK does, and a wrapper process breaks the SDK's PID check | — | — |
+| Puddle's launcher before `CreateProcess` | not possible today: Puddle does not spawn msb.exe, the SDK does, and a wrapper process breaks the SDK's PID check | n/a | n/a |
 | IFEO (`Set-ProcessMitigation -Name msb.exe`) | everything, with no code | trivial, but needs an administrator and applies by file name to every `msb.exe` on the machine, including the CLI | yes, but it is a machine-wide setting an installer would own |
 
 ## 4. Cost
 
-- **Boot.** Restricted, restricting SIDs and `strong` changed no test's time beyond runner noise: over the 151
-  tests that passed in all four trials, the summed time was 0.952, 0.958 and 1.002 of base, and the median per-test
-  ratio (tests over 5 s) 0.938, 0.968 and 0.998. CLI-level boot on the runner (10 runs each, median): base 1305 to
-  1360 ms, low 1317 to 1328 ms, `strong` mitigations 1341 ms, `strong` plus low 1340 ms. On the Windows 11 machine
-  (shared with other work, noisier): base 977 ms, restricted 969 ms, restricting SIDs 979 ms.
-- **Memory and disk.** The probe's commit, map, discard and decommit times did not change under any control
-  (above); the disk tests (root-disk growth, trim, sparse root disk) passed in the restricted and `strong` trials
-  in the same time as base.
-- **Not measured:** a dedicated throughput benchmark of the guest share under each control. The share is served
-  inside the same process, so no control adds a boundary on its path; the share tests passed in the same time.
+- **Boot.** Restricted, restricting SIDs and `strong` changed no test's time beyond runner noise. Over the 151
+  tests that passed in all four trials, the summed time was 0.952, 0.958 and 1.002 of base, and the median
+  per-test ratio for tests over 5 s was 0.938, 0.968 and 0.998. CLI-level boot on the runner, as the median of 10
+  runs each, was 1305 to 1360 ms for base, 1317 to 1328 ms for low, 1341 ms for the `strong` mitigations and
+  1340 ms for `strong` plus low. On the Windows 11 machine, which was shared with other work and noisier, base took
+  977 ms, restricted 969 ms and restricting SIDs 979 ms.
+- **Memory and disk.** The probe's commit, map, discard and decommit times did not change under any control, as
+  shown above. The disk tests (root-disk growth, trim, sparse root disk) passed in the restricted and `strong`
+  trials in the same time as base.
+- **Not measured.** No dedicated throughput benchmark of the guest share ran under each control. The runtime
+  serves the share inside its own process, so no control adds a boundary on its path, and the share tests passed
+  in the same time.
 
 ## 5. What it protects against
 
-The attack is code execution inside the VMM (a device bug such as the balloon range bug).
+The attack is code execution inside the VMM through a device bug, such as the balloon range bug.
 
-- **Restricted token with restricting SIDs** (works today, all tests pass): drops all privileges and admin rights.
-  It does **not** keep the attacker away from the user's files: the user's SID stays in both the normal and the
-  restricting set, so everything the user can open, the runtime can open. Its value is small on a standard-user
-  machine and real on an elevated or admin-run one.
-- **Mitigations in `strong`**: make the step from a memory-corruption bug to code execution harder (no new
-  executable memory, no injected DLLs, no child process, strict handles). They do not limit what code that runs
+- **Restricted token with restricting SIDs.** It works today and all tests pass. It drops all privileges and
+  admin rights. It does **not** keep the attacker away from the user's files, because the user's SID stays in both
+  the normal and the restricting set, so the runtime can open everything the user can. Its value is small on a
+  standard-user machine and real on an elevated or admin-run one.
+- **Mitigations in `strong`.** They make the step from a memory-corruption bug to code execution harder: no new
+  executable memory, no injected DLLs, no child process and strict handles. They do not limit what running code
   can reach.
-- **Low integrity**: the runtime can still read everything the user can read (no read-up protection by default),
-  but can write only low-labelled objects: the user's documents, profile, credential files, other programs and the
-  registry outside `HKCU\Software\AppDataLow` are out of write reach. It needs every folder the runtime writes
-  (msb home, its temp, writable shares) to be low-labelled, which makes those folders writable by every other
-  low-integrity process on the machine (browser sandboxes, for example) and is the reason this is a drawback.
-- **AppContainer + `hypervisorPlatform`**: the strongest: no access to anything that does not grant the package
-  SID or `ALL APPLICATION PACKAGES` (read access to the user's files included), its own named-object namespace, no
-  network without a capability. LPAC also drops `ALL APPLICATION PACKAGES`. It needs every object the runtime
-  touches to grant the package SID: the msb home and its owner-only security descriptors, the runtime folder,
-  every bind folder anywhere on disk, the host's pipes and the metrics shared memory (an AppContainer resolves
-  `Local\` in its own namespace).
-- **Residual risk with any of these:** the attacker keeps the guest's own data, the msb state database (opened
-  read-write), the other sandboxes' files under the same msb home unless each sandbox gets its own package SID or
-  label, the host's pipes it is allowed to open, and the WHP device. A kernel bug reached through `\\?\VidExo` or
-  another driver is out of scope of every control here.
+- **Low integrity.** The runtime can still read everything the user can read, since there is no read-up
+  protection by default. But it can write only low-labelled objects, so the user's documents, profile, credential
+  files, other programs and the registry outside `HKCU\Software\AppDataLow` are out of write reach. Every folder
+  the runtime writes (the msb home, its temp, writable shares) must be low-labelled. That makes those folders
+  writable by every other low-integrity process on the machine, such as browser sandboxes, which is why this is a
+  drawback.
+- **AppContainer with `hypervisorPlatform`.** This is the strongest control. The runtime gets no access to
+  anything that does not grant the package SID or `ALL APPLICATION PACKAGES`, read access to the user's files
+  included. It gets its own named-object namespace and no network without a capability. LPAC also drops
+  `ALL APPLICATION PACKAGES`. Every object the runtime touches must grant the package SID. That covers the msb home and
+  its owner-only security descriptors, the runtime folder, every bind folder anywhere on disk, the host's pipes and
+  the metrics shared memory, because an AppContainer resolves `Local\` in its own namespace.
+- **Residual risk with any of these.** The attacker keeps the guest's own data, the msb state database (opened
+  read-write), the host's pipes it may open and the WHP device. It also keeps the other sandboxes' files under the
+  same msb home unless each sandbox gets its own package SID or label. No control here covers a kernel bug reached
+  through `\\?\VidExo` or another driver.
 
 ## 6. Degrade story
 
 Each control can fail on a user's machine for a reason Puddle cannot change, and the workspace must still start:
 
-- **Token swap refused** (`NtSetInformationProcess` fails, or a policy forbids it): start the runtime unrestricted
+- **Token swap refused** (`NtSetInformationProcess` fails, or a policy forbids it). Start the runtime unrestricted
   and report a named doctor problem, "VM process runs without its sandbox: <reason>".
-- **AppContainer profile cannot be registered** (policy) or `hypervisorPlatform` not granted: fall back to the
-  restricted token, report it.
-- **A mitigation refused by the machine** (`CreateProcess` fails with 1657, 577, 0xC0000142 or 367 when the policy is
-  on): retry once without that mitigation and report which one, so a security product or an older Windows build
+- **AppContainer profile cannot be registered** (policy), or `hypervisorPlatform` is not granted. Fall back to the
+  restricted token and report it.
+- **A mitigation refused by the machine** (`CreateProcess` fails with 1657, 577, 0xC0000142 or 367 when the policy
+  is on). Retry once without that mitigation and report which one, so a security product or an older Windows build
   does not stop the workspace. The doctor test boot must use the same policy as a real boot.
-- **Admin-run Puddle** (folders granting only Administrators): grant the user's SID on the msb home at setup, as
+- **Admin-run Puddle** (folders granting only Administrators). Grant the user's SID on the msb home at setup, as
   the restricted trial did, or report it.
 
-None of this is built. The doctor has a place for it (`crates/puddle-api/src/routes/doctor.rs`), and the
-existing doctor test boot is the natural check.
+None of this is built. The doctor has a place for these problems (`crates/puddle-api/src/routes/doctor.rs`), and
+the existing doctor test boot can run the check.
 
 ## Verdict: DRAWBACKS
 
@@ -266,8 +278,8 @@ existing doctor test boot is the natural check.
 | 9 | The controls need a seam in the fork's SDK (suspended spawn and token swap, or an attribute list); a Puddle-side wrapper cannot work | medium (fork upkeep) | upstreamable spawn hook, also needed on Linux | prototype passes the whole suite | upstream's interest |
 | 10 | Untested: Windows 10, Windows 11 Home, ARM64, domain policy, third-party EDR | unknown | the degrade path in section 6 | not measured | all of it |
 
-**What could start now without these drawbacks** (an implementation row decides this, nothing is built): the
-restricted token with restricting SIDs plus the `strong` mitigations applied to the runtime alone (not by image
-name), with the degrade path of section 6. It passed every VM test on Windows Server 2025, boots in the same time,
-and runs WHP on Windows 11. It does not close drawback 1; that needs low integrity or AppContainer, and each of those
-needs the folder and pipe work in drawbacks 2 and 3 first.
+**What could start now without these drawbacks.** An implementation row decides this, and nothing is built. The
+candidate is the restricted token with restricting SIDs plus the `strong` mitigations, applied to the runtime alone
+rather than by image name, with the degrade path of section 6. It passed every VM test on Windows Server 2025,
+boots in the same time, and runs WHP on Windows 11. It does not close drawback 1. That needs low integrity or
+AppContainer, and each of those needs the folder and pipe work in drawbacks 2 and 3 first.

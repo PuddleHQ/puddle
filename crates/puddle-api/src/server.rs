@@ -398,6 +398,7 @@ fn app_state(
         ui_errors: Arc::new(crate::ui_errors::UiErrors::default()),
         clock: services.clock,
         workspaces: services.workspaces,
+        restores: crate::routes::RestoresInFlight::default(),
         all_users: services.all_users,
         network_health: services.network_health,
         credentials: services.credentials,

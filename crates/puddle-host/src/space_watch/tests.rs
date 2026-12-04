@@ -157,31 +157,9 @@ async fn a_drive_that_cannot_be_read_says_nothing_and_keeps_what_was_said() {
 
 /// The log lines written while `run` polled on this thread.
 async fn logged<F: Future<Output = ()>>(run: F) -> String {
-    use std::sync::Mutex;
-    #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-    impl io::Write for Capture {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let capture = Capture::default();
-    let writer = capture.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    // Another test may already have run the call site with no subscriber and cached "off".
-    tracing::callsite::rebuild_interest_cache();
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::INFO);
     run.await;
-    io::Write::flush(&mut capture.clone()).unwrap();
-    let bytes = capture.0.lock().unwrap().clone();
-    String::from_utf8(bytes).unwrap()
+    logs.text()
 }
 
 #[tokio::test]

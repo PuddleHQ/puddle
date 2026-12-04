@@ -844,7 +844,7 @@ async fn hostile_hg59_commands_on_one_connection_leave_nothing_of_their_own_behi
     // would count as the connection's. The test body runs on this thread, so a subscriber set for
     // the thread keeps the lines out of that buffer and the count the connection's own.
     let _no_log_capture =
-        tracing::subscriber::set_default(tracing::subscriber::NoSubscriber::default());
+        puddle_test_kit::scoped_default(tracing::subscriber::NoSubscriber::default());
     let t = SshRig::new().await;
     let mut guest = t.git.rig.guest();
     let mut ssh = t.client(&mut guest, "bound.test:22").await;

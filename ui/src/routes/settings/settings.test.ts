@@ -92,6 +92,22 @@ describe("the screen", () => {
     expect(await screen.findByText(/version unavailable/)).toBeInTheDocument();
   });
 
+  it("says the version is unavailable when the server cannot be reached at all", async () => {
+    const answer = api.GET;
+    api.GET = async (path: string) =>
+      path === "/api/health"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : answer(path);
+    try {
+      await open();
+      expect(
+        await screen.findByText(/version unavailable/),
+      ).toBeInTheDocument();
+    } finally {
+      api.GET = answer;
+    }
+  });
+
   it("has one h1, every section and the stored values", async () => {
     api.layer.memory = 4096;
     await open();

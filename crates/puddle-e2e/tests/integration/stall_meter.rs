@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use l2::stall::{Accrual, Backoff, Progress, parse};
 use puddle_e2e::l2;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 /// The bound the planted cases use: the pause is over it on its own, the drop's raw gap is over
@@ -81,6 +81,26 @@ fn a_timer_that_keeps_being_re_armed_is_not_backoff() {
     // Data flows: every ACK re-arms the timer, nothing was retransmitted.
     let steps = [(1, 20, 0), (1, 19, 0), (1, 20, 0), (1, 19, 0), (1, 20, 0)];
     assert_eq!(accrued(&steps), Duration::ZERO);
+}
+
+#[test]
+fn a_dropped_syn_is_backoff_from_the_first_sample_that_sees_it() {
+    // A client in SYN_SENT (st 02) with the retransmit timer armed and nothing retransmitted yet:
+    // the SYN was dropped, and the connection is up before any sample shows retrnsmt above 0.
+    let t0 = Instant::now();
+    let mut accrual = Accrual::default();
+    for i in 0..5u64 {
+        let table = format!(
+            "{HEAD}{}",
+            row(40000, 5201, 1, 50 - 2 * i, 0).replacen(" 01 ", " 02 ", 1)
+        );
+        accrual.observe(t0 + Duration::from_millis(20 * i), &parse(&table, &[5201]));
+    }
+    // From sample 0 to sample 4; the connection that follows is established and ends it.
+    assert_eq!(accrual.total(), Duration::from_millis(80));
+    let table = format!("{HEAD}{}", row(40000, 5201, 1, 50, 0));
+    accrual.observe(t0 + Duration::from_millis(100), &parse(&table, &[5201]));
+    assert_eq!(accrual.total(), Duration::from_millis(80));
 }
 
 #[test]
@@ -346,4 +366,31 @@ fn drop_in_a_namespace(env: &[(&str, &str)]) -> Result<(bool, String), String> {
         "no network namespace could be made:\n{}",
         tried.join("\n")
     ))
+}
+
+/// An agent that reads each `CONNECT` and answers it with 403.
+async fn refusing_agent() -> std::net::SocketAddr {
+    let listener = TcpListener::bind((l2::LOCAL, 0)).await.unwrap();
+    let agent = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (conn, _) = listener.accept().await.unwrap();
+            let mut conn = BufReader::new(conn);
+            let mut line = String::new();
+            while conn.read_line(&mut line).await.unwrap() > 0 && !line.ends_with("\r\n\r\n") {}
+            conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                .await
+                .unwrap();
+        }
+    });
+    agent
+}
+
+#[tokio::test]
+async fn a_round_trip_the_agent_refuses_fails_with_the_connection_and_its_status() {
+    let agent = refusing_agent().await;
+    let refused = l2::round_trip(agent, "echo.test:1", 3).await.unwrap_err();
+    assert_eq!(refused.to_string(), "connection 3: status 403");
+    let refused = l2::round_trip_gap(agent, agent, 4).await.unwrap_err();
+    assert_eq!(refused.to_string(), "connection 4: status 403");
 }

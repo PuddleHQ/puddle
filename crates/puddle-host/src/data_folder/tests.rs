@@ -57,8 +57,8 @@ fn an_existing_open_install_is_fixed_and_its_data_is_kept() {
     }
     // On Windows the folder under the temporary location inherits the profile's list.
     assert!(!is_owner_only(&paths.store()));
-    let (dispatch, logs) = crate::test_logs::capture();
-    tracing::dispatcher::with_default(&dispatch, || make_owner_only(&paths)).unwrap();
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::TRACE);
+    make_owner_only(&paths).unwrap();
     // One line names what was changed: the folder on both systems. On Windows the folder's new
     // list is inherited by the files inside, so they are no longer exposed to be named after it.
     let text = logs.text();

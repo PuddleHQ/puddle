@@ -192,6 +192,26 @@ describe("the workspace list", () => {
     ask.mockRestore();
   });
 
+  it("connects to and stops a running workspace from its row", async () => {
+    api.list = [workspace("docs", { status: "running" })];
+    await mount();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Connect to docs" }),
+    );
+    expect(workspaceActions.connectOpen).toBe(true);
+    expect(workspaceActions.connectFor?.id).toBe("w-docs");
+    await fireEvent.keyDown(
+      screen.getByRole("button", { name: "More about docs" }),
+      { key: "Enter" },
+    );
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Stop docs" }),
+    );
+    await vi.waitFor(() =>
+      expect(workspaces.byId("w-docs")?.busy).toBe("stopping"),
+    );
+  });
+
   it("shows each row's own waiting count and no banner above the list", async () => {
     api.list = [workspace("a"), workspace("b")];
     inbox.add(request(1, { workspace: "w-a" as never }), "example.com");

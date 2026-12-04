@@ -28,6 +28,9 @@ pub struct Sample {
     when: u64,
     /// Timeout retransmissions since the last new ACK (`retrnsmt`).
     retransmits: u32,
+    /// The socket is still in `SYN_SENT` (`st` 02): on loopback the SYN-ACK comes back at once, so a
+    /// socket seen there is waiting out the retransmit timer of a dropped SYN.
+    syn_sent: bool,
 }
 
 /// The sockets of `table` (the text of `/proc/net/tcp`) whose local or remote port is in `ports`.
@@ -53,6 +56,7 @@ pub fn parse(table: &str, ports: &[u16]) -> Vec<Sample> {
                 timer: u8::from_str_radix(timer, 16).ok()?,
                 when: u64::from_str_radix(when, 16).ok()?,
                 retransmits: f.get(6)?.parse().ok()?,
+                syn_sent: f.get(3) == Some(&"02"),
             })
         })
         .collect()
@@ -70,7 +74,9 @@ struct Track {
 }
 
 /// Adds up the time some watched socket was in retransmission backoff: its retransmit timer
-/// armed (`tr` 1) and `retrnsmt` above 0, and the wait that led to its first timeout. A closed
+/// armed (`tr` 1) and `retrnsmt` above 0 (or the socket sitting in `SYN_SENT`, whose first
+/// retransmission ends the wait and leaves no sample with `retrnsmt` above 0), and the wait that
+/// led to its first timeout. A closed
 /// window is not backoff: that sender runs the probe timer (`tr` 4) with `retrnsmt` 0.
 #[derive(Default)]
 pub struct Accrual {
@@ -92,7 +98,7 @@ impl Accrual {
                 last_seen: now,
                 backoff: false,
             });
-            let backoff = armed && s.retransmits > 0;
+            let backoff = armed && (s.retransmits > 0 || s.syn_sent);
             if !backoff && (!armed || s.when > track.last_when) {
                 track.countdown_since = now;
             }

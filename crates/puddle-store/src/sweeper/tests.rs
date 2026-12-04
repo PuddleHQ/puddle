@@ -53,7 +53,7 @@ async fn a_sweep_that_cannot_write_is_a_problem_until_one_works() {
 #[tokio::test]
 async fn a_sweeper_whose_task_was_cancelled_says_so_when_shut_down() {
     let store = store_with_an_expired_rule();
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     let sweeper = Sweeper::spawn(store, Duration::from_secs(60));
     sweeper.task.abort();
     sweeper.shutdown().await;

@@ -191,7 +191,7 @@ fn an_open_whose_rebuild_fails_logs_it_and_goes_on() {
         _ => Authorization::Allow,
     }))
     .unwrap();
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     rebuild_older_file_on_open(&conn);
     let lines = logs.lines();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -361,7 +361,7 @@ fn a_manual_prune_deletes_at_once() {
 fn a_prune_logs_what_it_deleted_and_stays_quiet_when_it_deleted_nothing() {
     let (clock, store) = a_store_with_old_records_only();
     let records = store.audit_stats().unwrap().records;
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
 
     // Nothing is past retention yet.
     assert_eq!(store.prune_audit(1).unwrap().deleted, 0);
@@ -505,7 +505,7 @@ fn store_with_asks(asks: u32) -> (Store, Arc<ManualClock>, tempfile::TempDir) {
     (store, clock, dir)
 }
 
-fn prune_log_lines(logs: &crate::test_support::Logs) -> Vec<String> {
+fn prune_log_lines(logs: &puddle_test_kit::CapturedLines) -> Vec<String> {
     logs.lines()
         .into_iter()
         .filter(|line| line.contains("audit records past their retention deleted"))
@@ -515,7 +515,7 @@ fn prune_log_lines(logs: &crate::test_support::Logs) -> Vec<String> {
 #[test]
 fn a_prune_that_deletes_records_logs_how_many_and_one_that_deletes_none_logs_nothing() {
     let (store, clock, _dir) = store_with_asks(3);
-    let logs = crate::test_support::Logs::capture();
+    let logs = puddle_test_kit::capture_lines();
     assert_eq!(store.prune_audit(5).unwrap().deleted, 0);
     assert_eq!(prune_log_lines(&logs), Vec::<String>::new());
     clock.advance(10 * DAY);

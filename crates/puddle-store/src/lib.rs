@@ -26,8 +26,6 @@ mod shell_init;
 mod ssh_address;
 mod store;
 mod sweeper;
-#[cfg(test)]
-mod test_support;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod users;

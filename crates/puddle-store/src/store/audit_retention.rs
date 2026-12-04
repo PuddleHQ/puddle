@@ -325,23 +325,31 @@ impl Store {
         self.shrink_file(SHRINK_MIN_FREE_BYTES)
     }
 
-    /// Folds the write-ahead log into the database and truncates its file, so a burst of writes
-    /// that a long reader held back from checkpointing does not leave the log at its peak size.
-    /// A reader still open at this moment leaves the log alone until the next sweep.
+    /// Folds the write-ahead log into the database, and truncates its file when it is over
+    /// [`WAL_LIMIT_BYTES`], so a burst of writes that a long reader held back from checkpointing
+    /// does not leave the log at its peak size. A reader still open at this moment leaves the log
+    /// alone until the next sweep.
     ///
     /// Runs on its own connection, so the writer's lock is never held while the log is copied
     /// into the file, and without waiting: a plain checkpoint first (it folds in what no reader
     /// holds back), then the truncation, which a reader or a writer refuses at once instead of
     /// making every decision wait out the busy timeout (RS-16).
     ///
+    /// A log within the limit is not truncated: the writer starts it over at its next write and
+    /// cuts the file to the limit itself. A truncation from this connection starts the log over
+    /// under the writer, even an empty log, and SQLite then drops the writer's whole page cache
+    /// (up to 2 MiB). When that ran every sweep, the next reader read the cache back in on another
+    /// thread, into another malloc arena, and an idle host grew by it each time a new arena took it.
+    ///
     /// # Errors
     /// A database error.
     pub fn checkpoint_wal(&self) -> Result<(), StoreError> {
         let conn = lock(self.checkpointer.as_ref().unwrap_or(&self.conn));
-        ["PASSIVE", "TRUNCATE"].into_iter().try_for_each(|mode| {
-            // The row says whether the checkpoint finished; a refused one is retried at the next sweep.
-            conn.query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
-        })?;
+        // The row says whether the checkpoint finished; a refused one is retried at the next sweep.
+        conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
+        if wal_file_bytes(&conn) > WAL_LIMIT_BYTES.unsigned_abs() {
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        }
         Ok(())
     }
 
@@ -383,6 +391,16 @@ fn worth_shrinking(conn: &Connection, min_free_bytes: u64) -> Result<Option<u64>
     let worth = free >= min_free_bytes
         || free.saturating_mul(100) >= total.saturating_mul(SHRINK_MIN_FREE_PERCENT);
     Ok(worth.then_some(total))
+}
+
+/// The size of the connection's write-ahead log file; 0 for an in-memory database, which has none.
+fn wal_file_bytes(conn: &Connection) -> u64 {
+    match conn.path() {
+        Some(path) if !path.is_empty() => {
+            std::fs::metadata(format!("{path}-wal")).map_or(0, |meta| meta.len())
+        }
+        _ => 0,
+    }
 }
 
 /// [`rebuild_older_file`], logging the outcome: a rebuild that fails (no room for the copy,

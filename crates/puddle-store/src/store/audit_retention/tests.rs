@@ -416,7 +416,7 @@ fn ask_n_hosts(store: &Store, tag: &str, count: u32) {
 }
 
 #[test]
-fn the_log_checkpoint_never_waits_for_a_reader_and_truncates_once_none_is_left() {
+fn the_log_checkpoint_never_waits_for_a_reader_and_folds_the_log_in_once_none_is_left() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("puddle.db");
     let store = Store::open(
@@ -453,7 +453,55 @@ fn the_log_checkpoint_never_waits_for_a_reader_and_truncates_once_none_is_left()
         reader.execute_batch("COMMIT").unwrap();
     }
     store.checkpoint_wal().unwrap();
-    assert_eq!(wal_bytes(&path), 0, "no reader left: the log is truncated");
+    let in_the_log: i64 = lock(&store.conn)
+        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        audit_rows_without_the_log(&path),
+        in_the_log,
+        "no reader left: the whole log is folded into the file"
+    );
+}
+
+/// The audit rows the database file holds on its own, as a copy without its log reads it.
+fn audit_rows_without_the_log(path: &std::path::Path) -> i64 {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("puddle.db");
+    std::fs::copy(path, &copy).unwrap();
+    Connection::open(&copy)
+        .unwrap()
+        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_sweep_keeps_the_writers_page_cache_while_the_log_is_small() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(
+        &dir.path().join("puddle.db"),
+        Arc::new(ManualClock::new(1_800_000_000_000)),
+        Limits::default(),
+    )
+    .unwrap();
+    // SQLite moves a connection's `data_version` each time it drops that connection's page cache
+    // for a change made through another connection; the writer's own writes never move it.
+    let cache_drops = || -> i64 {
+        lock(&store.conn)
+            .pragma_query_value(None, "data_version", |row| row.get(0))
+            .unwrap()
+    };
+    ask_n_hosts(&store, "busy", 20);
+    store.sweep().unwrap();
+    let before = cache_drops();
+    store.sweep().unwrap();
+    ask_n_hosts(&store, "more", 20);
+    store.sweep().unwrap();
+    store.sweep().unwrap();
+    assert_eq!(
+        cache_drops(),
+        before,
+        "a sweep dropped the writer's page cache"
+    );
 }
 
 #[test]

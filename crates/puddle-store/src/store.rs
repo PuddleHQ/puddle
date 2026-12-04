@@ -283,16 +283,18 @@ impl Store {
     /// Makes every `PRAGMA name` statement fail to prepare.
     pub(crate) fn refuse_pragma(&self, name: &'static str) {
         use rusqlite::hooks::{AuthAction, Authorization};
-        lock(&self.conn)
-            .authorizer(Some(
-                move |context: rusqlite::hooks::AuthContext<'_>| match context.action {
-                    AuthAction::Pragma { pragma_name, .. } if pragma_name == name => {
-                        Authorization::Deny
-                    }
-                    _ => Authorization::Allow,
-                },
-            ))
-            .unwrap();
+        for conn in std::iter::once(&*self.conn).chain(self.checkpointer.as_ref()) {
+            lock(conn)
+                .authorizer(Some(
+                    move |context: rusqlite::hooks::AuthContext<'_>| match context.action {
+                        AuthAction::Pragma { pragma_name, .. } if pragma_name == name => {
+                            Authorization::Deny
+                        }
+                        _ => Authorization::Allow,
+                    },
+                ))
+                .unwrap();
+        }
     }
 }
 
@@ -341,6 +343,12 @@ pub struct Store {
     /// has read anything keeps the file open, so if the writer closed first the read-only reader
     /// would close last and leave `puddle.db-wal` behind.
     audit_reader: Option<Mutex<Connection>>,
+    /// A third connection that only checkpoints the write-ahead log, so the copy of the log into
+    /// the file (which waits for the disk) never holds the writer's lock: a decision, an API
+    /// request or an audit write waited out a 1.4 s checkpoint behind `conn` on a busy disk. It
+    /// has no wait of its own: a checkpoint the log's users refuse is tried again at the next
+    /// sweep. `None` for an in-memory store, which has no log.
+    checkpointer: Option<Mutex<Connection>>,
     conn: Arc<Mutex<Connection>>,
     /// Whether [`Store::take_account_secrets`] has handed the sign-in secrets out.
     secrets_taken: AtomicBool,
@@ -429,6 +437,9 @@ impl Store {
         let reader = Connection::open_with_flags(path, READ_ONLY)?;
         reader.busy_timeout(Duration::from_secs(5))?;
         store.audit_reader = Some(Mutex::new(reader));
+        let checkpointer = Connection::open(path)?;
+        checkpointer.busy_timeout(Duration::ZERO)?;
+        store.checkpointer = Some(Mutex::new(checkpointer));
         Ok(store)
     }
 
@@ -453,6 +464,7 @@ impl Store {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             audit_reader: None,
+            checkpointer: None,
             secrets_taken: AtomicBool::new(false),
             all_users_taken: AtomicBool::new(false),
             rules: RwLock::new(Arc::new(rules)),

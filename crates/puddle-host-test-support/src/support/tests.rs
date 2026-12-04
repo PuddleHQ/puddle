@@ -139,3 +139,49 @@ async fn events_panics_on_a_data_record_that_is_not_json() {
         .until(|e| e["never"] == 1, Duration::from_secs(5))
         .await;
 }
+
+/// Answers one request after `delay`, then closes; returns the request it read.
+async fn answer_late(delay: Duration) -> (url::Url, tokio::task::JoinHandle<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = url::Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let task = tokio::spawn(async move {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut seen = [0_u8; 4096];
+        let n = conn.read(&mut seen).await.unwrap();
+        // flake-ok: a scripted server standing in for a slow safety check; the client's bound is far above the delay.
+        tokio::time::sleep(delay).await;
+        conn.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        String::from_utf8_lossy(&seen[..n]).into_owned()
+    });
+    (url, task)
+}
+
+#[tokio::test]
+async fn delete_within_waits_for_a_slow_answer_and_sends_the_body() {
+    let (url, server) = answer_late(Duration::from_millis(200)).await;
+    let api = Api::new(&url, "t");
+    let reply = api
+        .delete_within(
+            "/api/workspaces/w",
+            Some("{\"confirm\":true}"),
+            Duration::from_secs(10),
+        )
+        .await;
+    assert_eq!(reply.status, 202);
+    let request = server.await.unwrap();
+    assert!(
+        request.starts_with("DELETE /api/workspaces/w HTTP/1.1"),
+        "{request}"
+    );
+    assert!(request.ends_with("{\"confirm\":true}"), "{request}");
+}
+
+#[tokio::test]
+#[should_panic(expected = "no complete answer within")]
+async fn delete_within_gives_up_at_its_own_bound() {
+    let (url, _server) = answer_late(Duration::from_secs(30)).await;
+    let api = Api::new(&url, "t");
+    api.delete_within("/api/workspaces/w", None, SHORT).await;
+}

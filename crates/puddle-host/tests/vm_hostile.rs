@@ -314,6 +314,12 @@ async fn vm_hostile_hg03_a_guest_that_killed_the_agent_gets_the_same_policy_and_
 /// session's own stream cap), so the host must refuse some.
 const FLOOD_STREAMS: usize = 4096 + 512;
 
+/// The flood's wait gives up when no new stream has been answered for this long.
+const FLOOD_STALL: Duration = Duration::from_secs(30);
+
+/// Hang guard for the flood's wait, under nextest's `terminate-after` of the `vm` profile.
+const FLOOD_TOTAL: Duration = Duration::from_secs(300);
+
 /// Opens `FLOOD` streams through the yamux client's session, all `CONNECT <authority>`, waits for
 /// every status line or reset, writes the counts to `/tmp/hg11.out`, and holds the streams open until
 /// `/tmp/hg11.release` exists.
@@ -370,6 +376,11 @@ eval {
       my ($line) = split /\r\n/, $buffer{$sid};
       $count{(split / /, $line)[1]}++;
       delete $buffer{$sid};
+      if (scalar(keys %seen) % 64 == 0) {
+        open(my $p, ">", "/tmp/hg11.progress") or die;
+        print $p scalar(keys %seen);
+        close $p;
+      }
     }
   }
   1;
@@ -398,6 +409,7 @@ until (-e "/tmp/hg11.release") {
 /// and while that workspace is held at the cap another workspace's connection finishes inside
 /// the transparency bar. When the flood ends, the first workspace's slots are free again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_not_slowed() {
     let VmHost {
         host,
@@ -432,24 +444,36 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
         ),
     )
     .await;
-    let counts = puddle_test_kit::eventually_async(
+    // The flood's pace depends on the host, so the wait follows the count of answered streams: it
+    // gives up when that stops moving, not after a fixed time.
+    let started = Instant::now();
+    let printed = std::cell::Cell::new(u64::MAX);
+    let counts = puddle_test_kit::eventually_progressing_async(
         "the flood's counts",
-        Duration::from_secs(90),
+        FLOOD_STALL,
+        FLOOD_TOTAL,
         || async {
             let out = guest(
                 &runtime,
                 &flooder,
-                "cat /tmp/hg11.out 2>/dev/null || { echo pending; tail -3 /tmp/hg11.log; }",
+                "cat /tmp/hg11.out 2>/dev/null || { echo pending $(cat /tmp/hg11.progress 2>/dev/null || echo 0); tail -3 /tmp/hg11.log; }",
             )
             .await;
-            if out.starts_with("pending") {
-                Err(out)
-            } else {
-                Ok(out)
+            let seen = out
+                .strip_prefix("pending ")
+                .map(|rest| rest.split_whitespace().next().and_then(|n| n.parse().ok()));
+            let second = started.elapsed().as_secs();
+            if printed.replace(second) != second {
+                eprintln!("flood progress: {second} s, {}", out.lines().next().unwrap_or_default());
+            }
+            match seen {
+                None => Ok(out),
+                Some(count) => Err((count.unwrap_or(0), out)),
             }
         },
     )
     .await;
+    eprintln!("flood answered in {:?}", started.elapsed());
     eprintln!("flood counts: {counts}");
     assert_eq!(
         counts.trim(),

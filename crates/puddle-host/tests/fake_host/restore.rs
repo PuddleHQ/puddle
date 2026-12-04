@@ -196,8 +196,9 @@ async fn a_restore_asks_for_an_address_when_the_disk_has_none_and_the_last_one_e
     host.shutdown().await;
 }
 
-/// A workspace's JSON once two reads in a row agree: the create's last event can come before the
-/// entry stops changing when the host is starved.
+/// A workspace's JSON once every repository shows its branch and two reads in a row agree: the
+/// create's last event comes before the first checkout listing is kept (the branches come from
+/// it), and a starved host can take longer than two reads for that.
 async fn settled_workspace(api: &Api, id: &str) -> serde_json::Value {
     let last = std::cell::RefCell::new(None);
     puddle_test_kit::eventually_async(
@@ -205,7 +206,10 @@ async fn settled_workspace(api: &Api, id: &str) -> serde_json::Value {
         Duration::from_secs(10),
         || async {
             let now = api.get(&format!("/api/workspaces/{id}")).await.json();
-            let steady = last.borrow().as_ref() == Some(&now);
+            let branches_known = now["repositories"]
+                .as_array()
+                .is_some_and(|all| all.iter().all(|r| !r["branch"].is_null()));
+            let steady = branches_known && last.borrow().as_ref() == Some(&now);
             *last.borrow_mut() = Some(now.clone());
             if steady {
                 Ok(now)
@@ -269,6 +273,44 @@ async fn a_restore_never_overwrites_a_list_entry_or_takes_a_disk_a_sandbox_holds
     // No such disk.
     let none = api1.post("/api/orphan-volumes/nothing/restore", "{}").await;
     assert_eq!(none.status, 404, "{}", none.body);
+    host.shutdown().await;
+}
+
+/// A restore refused because another one has the disk must not take back the owner record the
+/// running one answers by. The first restore writes the record and waits at its first runtime
+/// call; the second one (which wrote nothing) takes the disk's maintenance run and waits in it;
+/// the first one is then refused, finds the disk still unlisted and used to delete the record, so
+/// the second one found the workspace to be nobody's (404 "no such workspace" instead of 201).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_restore_leaves_the_owner_record_to_the_restore_that_runs() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    add_unclaimed_volume(&rig, "twice").await;
+    let body = r#"{"repository": "https://example.org/acme/twice"}"#;
+    let mut first_at_lookup = rig.runtime.hold_next_call(Op::Volume);
+    let (first_over, first_is_over) = tokio::sync::oneshot::channel();
+    let first = async {
+        let reply = api.post("/api/orphan-volumes/twice/restore", body).await;
+        let _ = first_over.send(());
+        reply
+    };
+    let second = async {
+        first_at_lookup.wait_reached().await;
+        let mut second_in_maintenance = rig.runtime.hold_next_call(Op::Create);
+        let second = api.post("/api/orphan-volumes/twice/restore", body);
+        let release = async {
+            second_in_maintenance.wait_reached().await;
+            drop(first_at_lookup);
+            first_is_over.await.unwrap();
+            drop(second_in_maintenance);
+        };
+        let (second, ()) = tokio::join!(second, release);
+        second
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!(first.status, 409, "{}", first.body);
+    assert_eq!(second.status, 201, "{}", second.body);
     host.shutdown().await;
 }
 

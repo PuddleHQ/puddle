@@ -94,3 +94,53 @@ async fn dropping_a_lane_ends_its_waiting_threads() {
     )
     .await;
 }
+
+fn refuse_thread(_: String, _: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+    Err(std::io::Error::other("no threads"))
+}
+
+#[test]
+fn a_lane_that_cannot_start_a_thread_runs_the_job_on_the_caller() {
+    let lane = Lane::with_spawn("test-lane", 2, IDLE, refuse_thread);
+    let ran_on = Arc::new(Mutex::new(None));
+    let slot = Arc::clone(&ran_on);
+    lane.detach(move || *slot.lock().unwrap() = Some(std::thread::current().id()));
+    assert_eq!(*ran_on.lock().unwrap(), Some(std::thread::current().id()));
+    assert_eq!(lane.shared.lock().live, 0);
+}
+
+#[test]
+fn a_failed_thread_start_leaves_queued_jobs_to_the_threads_that_run() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    // The first start works, every later one fails.
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    fn first_only(name: String, body: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+        if STARTED.swap(true, Ordering::SeqCst) {
+            return refuse_thread(name, body);
+        }
+        spawn_thread(name, body)
+    }
+    let lane = Lane::with_spawn("test-lane", 2, IDLE, first_only);
+    let (release, release_rx) = channel::<()>();
+    let (busy, is_busy) = channel::<()>();
+    lane.detach(move || {
+        busy.send(()).unwrap();
+        release_rx.recv().unwrap();
+    });
+    is_busy.recv().unwrap();
+    let (done, finished) = channel();
+    let caller = std::thread::current().id();
+    // The second thread does not start, but the first is alive: the job waits for it.
+    let ran = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&ran);
+    lane.detach(move || {
+        flag.store(true, Ordering::SeqCst);
+        done.send(std::thread::current().id()).unwrap();
+    });
+    assert!(!ran.load(Ordering::SeqCst), "the job ran on the caller");
+    assert_eq!(lane.shared.lock().live, 1);
+    release.send(()).unwrap();
+    let ran_on = finished.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_ne!(ran_on, caller);
+}

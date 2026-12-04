@@ -22,6 +22,12 @@ use tokio::sync::oneshot;
 
 type Job = Box<dyn FnOnce() + Send>;
 
+type Spawn = fn(String, Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
+
+fn spawn_thread(name: String, body: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+    std::thread::Builder::new().name(name).spawn(body).map(drop)
+}
+
 /// How many threads a lane runs. The store serializes its writes on one connection, so more
 /// threads only let reads and rule lookups pass a waiting write.
 const THREADS: usize = 4;
@@ -38,6 +44,8 @@ struct Shared {
     name: String,
     threads: usize,
     idle: Duration,
+    /// Starts a lane thread; tests swap in one that fails.
+    spawn: Spawn,
     state: Mutex<State>,
     work: Condvar,
 }
@@ -71,11 +79,16 @@ impl Lane {
     }
 
     fn with_idle(name: &str, threads: usize, idle: Duration) -> Self {
+        Self::with_spawn(name, threads, idle, spawn_thread)
+    }
+
+    fn with_spawn(name: &str, threads: usize, idle: Duration, spawn: Spawn) -> Self {
         Self {
             shared: Arc::new(Shared {
                 name: name.to_owned(),
                 threads: threads.max(1),
                 idle,
+                spawn,
                 state: Mutex::new(State::default()),
                 work: Condvar::new(),
             }),
@@ -112,10 +125,7 @@ impl Lane {
         let name = format!("{}-{}", shared.name, state.started - 1);
         drop(state);
         let worker = Arc::clone(shared);
-        let spawned = std::thread::Builder::new()
-            .name(name)
-            .spawn(move || work(&worker));
-        if let Err(err) = spawned {
+        if let Err(err) = (shared.spawn)(name, Box::new(move || work(&worker))) {
             tracing::warn!(%err, lane = %shared.name, "a thread of the proxy did not start");
             let mut state = shared.lock();
             state.live -= 1;
@@ -165,7 +175,7 @@ fn work(shared: &Shared) {
             .unwrap_or_else(PoisonError::into_inner);
         state = guard;
         state.waiting -= 1;
-        if waited.timed_out() && state.queue.is_empty() {
+        if waited.timed_out() {
             break;
         }
     }

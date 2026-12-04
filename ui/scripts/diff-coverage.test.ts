@@ -15,6 +15,8 @@ import {
   staleExclusions,
   staleMessage,
   runFromArgs,
+  run,
+  git,
 } from "./diff-coverage.ts";
 
 const diff = `diff --git a/src/a.rs b/src/a.rs
@@ -445,6 +447,41 @@ describe("runFromArgs", () => {
     expect(err.mock.calls).toEqual([
       ["mine: /nonexistent/l.info not found; run the coverage gate first"],
     ]);
+  });
+});
+
+describe("run output", () => {
+  it("ends a failing run with the verdict line, after the notes and the uncovered list", () => {
+    const dir = mkdtempSync(join(tmpdir(), "diffcov-"));
+    const sh = (...a: string[]) => git(a, dir);
+    sh("init", "-q");
+    sh("config", "user.email", "t@example.com");
+    sh("config", "user.name", "t");
+    writeFileSync(join(dir, "a.rs"), "fn a() {}\n");
+    sh("add", ".");
+    sh("commit", "-q", "-m", "base");
+    writeFileSync(join(dir, "a.rs"), "fn a() {}\nfn b() {}\n");
+    writeFileSync(join(dir, "l.info"), "SF:a.rs\nDA:2,0\nend_of_record\n");
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = run(
+      {
+        base: "HEAD",
+        lcov: join(dir, "l.info"),
+        exts: [".rs"],
+        prefix: "",
+        label: "dc",
+      },
+      dir,
+    );
+    vi.restoreAllMocks();
+    rmSync(dir, { recursive: true, force: true });
+    expect(code).toBe(1);
+    expect(out.mock.calls).toEqual([]);
+    expect(err.mock.calls.at(-1)).toEqual([
+      "dc FAILED: 1 uncovered line(s), 0 stale exclusion(s); details above",
+    ]);
+    expect(String(err.mock.calls[0]?.[0])).toMatch(/1 added or changed line/);
   });
 });
 

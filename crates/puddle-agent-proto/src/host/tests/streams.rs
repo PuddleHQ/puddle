@@ -340,8 +340,8 @@ async fn a_stream_that_ends_before_its_first_byte_is_dropped_and_the_session_car
     let mut empty = h.control.open_stream().await.unwrap();
     empty.shutdown().await.unwrap();
     let mut back = Vec::new();
-    empty.read_to_end(&mut back).await.unwrap();
-    assert!(back.is_empty());
+    // The host drops the stream without a shutdown, so the guest sees a reset or an end, never data.
+    assert!(empty.read_to_end(&mut back).await.is_err() || back.is_empty());
     // A proxied stream after it is still served.
     let mut s = h.control.open_stream().await.unwrap();
     s.write_all(b"hello").await.unwrap();

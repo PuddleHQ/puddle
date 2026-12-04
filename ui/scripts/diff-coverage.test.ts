@@ -273,9 +273,9 @@ describe("exclusions file", () => {
   it("refuses a whole-file entry for an ordinary file, and one with a wildcard path", () => {
     const entry = (glob: string, reason = "needs a booted microVM") =>
       parseExclusions(`${glob} | * | ${reason}`);
-    expect(
-      wholeFileEntryErrors(entry("crates/a/src/runtime/live.rs")),
-    ).toEqual([]);
+    expect(wholeFileEntryErrors(entry("crates/a/src/runtime/live.rs"))).toEqual(
+      [],
+    );
     expect(
       wholeFileEntryErrors(entry("crates/a/src/vm_support/kit/guest.rs")),
     ).toEqual([]);

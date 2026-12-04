@@ -86,3 +86,9 @@ fn the_build_script_knows_every_agent_target() {
         assert!(script.contains(arch.name()), "{arch}");
     }
 }
+
+#[test]
+fn the_host_architecture_is_the_one_this_build_runs_on() {
+    assert_eq!(GuestArch::host(), GuestArch::parse(std::env::consts::ARCH));
+    assert!(GuestArch::host().is_some(), "a build host Puddle supports");
+}

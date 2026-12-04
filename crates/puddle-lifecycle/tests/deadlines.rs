@@ -390,3 +390,39 @@ async fn a_volume_remove_that_never_answers_fails_that_volume_and_the_rest_goes_
     says_no_answer(&report);
     assert_eq!(report.volumes_removed, [vol("ws-b")]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_never_answers_fails_that_orphan_with_the_limit() {
+    let fake = FakeRuntime::new();
+    fstrim_ok(&fake);
+    let rt = Stalling::new(&fake);
+    let _stuck = fake.create(spec("stuck")).await.unwrap();
+    let _held = fake.hold_next_call(puddle_compute::fake::Op::Stop);
+
+    let start = tokio::time::Instant::now();
+    let report = reconcile(&rt, &Inventory::default(), &config())
+        .await
+        .unwrap();
+
+    assert_eq!(start.elapsed(), LIMIT);
+    assert_eq!(failed(&report), [("stuck", "stop")]);
+    says_no_answer(&report);
+}
+
+#[tokio::test]
+async fn reconcile_logs_what_it_did_with_the_counts() {
+    let (log, _listening) = puddle_test_kit::capture_logs();
+    let fake = FakeRuntime::new();
+    fstrim_ok(&fake);
+    let _orphan = fake.create(spec("orphan")).await.unwrap();
+
+    let report = reconcile(&fake, &Inventory::default(), &config())
+        .await
+        .unwrap();
+
+    assert_eq!(report.stopped, [name("orphan")]);
+    let text = log.text();
+    assert!(text.contains("reconcile done"), "{text}");
+    assert!(text.contains("stopped=1"), "{text}");
+    assert!(text.contains("failures=0"), "{text}");
+}

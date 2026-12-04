@@ -94,6 +94,7 @@ fn malformed_or_unfinished_output_is_refused_whole() {
         ("C\ta\tb\tc\td\t0\textra\nD\n", "unexpected output line"),
         ("C\t\t\t\t\t0\nD\n", "unexpected output line"),
         ("M\tmany\nD\n", "bad count line"),
+        ("O\tmany\nD\n", "bad count line"),
         ("M\nD\n", "unexpected output line"),
         ("E\ta\nD\n", "unexpected output line"),
         ("E\t\tmessage\nD\n", "unexpected output line"),

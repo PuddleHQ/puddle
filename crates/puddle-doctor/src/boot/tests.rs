@@ -375,3 +375,11 @@ fn the_boot_returns_only_after_the_vm_has_stopped() {
         "the throwaway home was deleted while the VM still ran"
     );
 }
+
+#[test]
+fn a_root_file_system_that_cannot_be_written_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // A folder where the passwd file goes: the write is refused.
+    std::fs::create_dir_all(dir.path().join("etc/passwd")).unwrap();
+    assert!(write_rootfs(dir.path(), b"probe").is_err());
+}

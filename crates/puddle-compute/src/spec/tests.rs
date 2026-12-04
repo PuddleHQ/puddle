@@ -194,3 +194,13 @@ fn a_root_disk_size_is_optional_and_a_real_size_is_valid() {
     assert_eq!(sized.root_disk, Some(DiskSize::mib(16 * 1024)));
     sized.validate().unwrap();
 }
+
+#[test]
+fn a_git_directory_that_cannot_be_read_is_refused_with_the_os_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let refusal = check_checkout_dir(&dir.path().join("missing/.git")).unwrap_err();
+    assert!(
+        matches!(refusal, CheckoutDirRefusal::Unreadable { .. }),
+        "{refusal}"
+    );
+}

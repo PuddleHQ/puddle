@@ -334,6 +334,12 @@ fn a_log_tail_of_a_large_file_is_its_last_bytes() {
 }
 
 async fn private_runtime() -> (MsbRuntime, tempfile::TempDir) {
+    private_runtime_with(|config| config).await
+}
+
+async fn private_runtime_with(
+    change: impl FnOnce(MsbConfig) -> MsbConfig,
+) -> (MsbRuntime, tempfile::TempDir) {
     let tmp = puddle_test_kit::private_tempdir();
     let base = tmp.path().to_path_buf();
     // flake-ok: paths that must not exist; no test here boots a VM
@@ -343,7 +349,7 @@ async fn private_runtime() -> (MsbRuntime, tempfile::TempDir) {
         "/no/libkrunfw",
         base.join("s"),
     );
-    (MsbRuntime::open(config).await.unwrap(), tmp)
+    (MsbRuntime::open(change(config)).await.unwrap(), tmp)
 }
 
 async fn waits<T>(future: impl Future<Output = T>) -> bool {
@@ -425,5 +431,708 @@ async fn a_boot_that_cannot_be_handed_out_is_stopped_and_a_created_one_removed()
     unwind_boot("b", step("stop", true), None::<std::future::Ready<_>>).await;
     // a stop that failed leaves the record for the reconcile: removal would be refused anyway
     unwind_boot("c", step("stop", false), Some(step("remove", true))).await;
-    assert_eq!(*calls.lock().unwrap(), ["stop", "remove", "stop", "stop"]);
+    // a removal that fails is logged and nothing else happens
+    unwind_boot("d", step("stop", true), Some(step("remove", false))).await;
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["stop", "remove", "stop", "stop", "stop", "remove"]
+    );
+}
+
+// The tests below run the runtime over msb's real database, with no VM: a sandbox is a row that
+// the test writes the way msb would have (name, stored configuration, status).
+
+fn name(n: &str) -> SandboxName {
+    SandboxName::new(n).unwrap()
+}
+
+fn volume_name(n: &str) -> VolumeName {
+    VolumeName::new(n).unwrap()
+}
+
+fn config_of(name: &str) -> microsandbox::sandbox::SandboxConfig {
+    let mut config = microsandbox::sandbox::SandboxConfig::default();
+    config.spec.name = name.into();
+    config
+}
+
+fn named_mount(volume: &str, guest: &str) -> microsandbox::sandbox::VolumeMount {
+    microsandbox::sandbox::VolumeMount::Named {
+        name: volume.into(),
+        guest: guest.into(),
+        create: None,
+        options: microsandbox::sandbox::MountOptions::default(),
+        stat_virtualization: microsandbox::sandbox::StatVirtualization::Strict,
+        host_permissions: microsandbox::sandbox::HostPermissions::Private,
+        follow_root_symlinks: false,
+    }
+}
+
+fn database(rt: &MsbRuntime) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(rt.config().home.join("db").join("msb.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db
+}
+
+/// A row for `name` in `status` ("Stopped", "Running", ...) holding `config` as stored JSON text.
+fn seed_text(rt: &MsbRuntime, name: &str, status: &str, config: &str) {
+    database(rt)
+        .execute(
+            "INSERT INTO sandbox (name, config, status, ephemeral) VALUES (?1, ?2, ?3, 0)",
+            (name, config, status),
+        )
+        .unwrap();
+}
+
+fn seed(rt: &MsbRuntime, name: &str, status: &str, config: &microsandbox::sandbox::SandboxConfig) {
+    seed_text(rt, name, status, &serde_json::to_string(config).unwrap());
+}
+
+/// A row for `name` that msb reports as `Running`: a run row for this test's own process, which is
+/// alive, so msb does not read the sandbox as stopped. No VM is behind it.
+fn seed_running(rt: &MsbRuntime, name: &str, config: &microsandbox::sandbox::SandboxConfig) {
+    seed(rt, name, "Running", config);
+    database(rt)
+        .execute(
+            "INSERT INTO run (sandbox_id, pid, status) SELECT id, ?2, 'Running' FROM sandbox WHERE name = ?1",
+            (name, std::process::id()),
+        )
+        .unwrap();
+}
+
+async fn stored_config(rt: &MsbRuntime, name: &str) -> microsandbox::sandbox::SandboxConfig {
+    rt.record(name).await.unwrap().unwrap().config().unwrap()
+}
+
+#[tokio::test]
+async fn the_list_names_each_record_with_its_status_routes_volumes_and_owner() {
+    let (rt, _tmp) = private_runtime().await;
+    let mut ours = config_of("beta");
+    ours.spec
+        .labels
+        .insert(OWNER_LABEL.into(), OWNER_LABEL_VALUE.into());
+    ours.spec.mounts = vec![named_mount("data", "/data")];
+    ours.spec.vsock = serde_json::from_value(
+        serde_json::json!({ "routes": [{ "host_socket": "/run/a.sock", "port": 5000 }] }),
+    )
+    .unwrap();
+    seed(&rt, "beta", "Stopped", &ours);
+    seed(&rt, "alpha", "Crashed", &config_of("alpha"));
+    seed_text(&rt, "broken", "Stopped", "{ not a configuration");
+
+    let list = rt.list().await.unwrap();
+    let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["alpha", "beta", "broken"]);
+    let [alpha, beta, broken] = &list[..] else {
+        panic!("{list:?}")
+    };
+    assert_eq!(alpha.status, WorkspaceStatus::Crashed);
+    assert!(!alpha.puddle_owned && alpha.routes.is_empty());
+    assert_eq!(beta.status, WorkspaceStatus::Stopped);
+    assert!(beta.puddle_owned);
+    assert_eq!(beta.routes, [VsockRoute::new(5000, "/run/a.sock")]);
+    assert_eq!(
+        beta.volume_mounts,
+        [puddle_types::GuestPath::new("/data").unwrap()]
+    );
+    // a record whose configuration cannot be read is listed, but is not claimed as Puddle's
+    assert!(!broken.puddle_owned && broken.routes.is_empty() && broken.volume_mounts.is_empty());
+}
+
+#[tokio::test]
+async fn a_sandbox_is_only_reached_while_it_runs() {
+    let (rt, _tmp) = private_runtime().await;
+    seed(&rt, "down", "Stopped", &config_of("down"));
+    seed_running(&rt, "up", &config_of("up"));
+    assert!(matches!(
+        rt.get(&name("none")).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+    assert!(matches!(
+        rt.get(&name("down")).await,
+        Err(ComputeError::InvalidState {
+            op: "connect to",
+            status: WorkspaceStatus::Stopped,
+            ..
+        })
+    ));
+    // a row that says Running with no VM behind it: msb cannot connect, and says which sandbox
+    let err = rt.get(&name("up")).await.unwrap_err();
+    assert!(!matches!(err, ComputeError::NotFound { .. }), "{err:?}");
+    assert!(err.to_string().contains("up"), "{err}");
+}
+
+#[tokio::test]
+async fn a_start_is_refused_by_name_before_msb_is_asked_to_boot() {
+    let (rt, _tmp) = private_runtime().await;
+    rt.create_volume(VolumeSpec {
+        name: volume_name("data"),
+        size: puddle_compute::DiskSize::mib(256),
+    })
+    .await
+    .unwrap();
+    let mut with_data = config_of("mine");
+    with_data.spec.mounts = vec![named_mount("data", "/data")];
+    seed(&rt, "mine", "Stopped", &with_data);
+    let mut other = config_of("other");
+    other.spec.mounts = vec![named_mount("data", "/data")];
+    seed_running(&rt, "other", &other);
+    let mut gone = config_of("lost");
+    gone.spec.mounts = vec![named_mount("never-made", "/data")];
+    seed(&rt, "lost", "Stopped", &gone);
+    let mut outside = config_of("outside");
+    outside.spec.mounts = vec![microsandbox::sandbox::VolumeMount::Bind {
+        host: PathBuf::from("/etc"),
+        guest: "/g".into(),
+        options: microsandbox::sandbox::MountOptions::default(),
+        stat_virtualization: microsandbox::sandbox::StatVirtualization::Strict,
+        host_permissions: microsandbox::sandbox::HostPermissions::Private,
+        follow_root_symlinks: false,
+        quota_mib: None,
+    }];
+    seed(&rt, "outside", "Stopped", &outside);
+    seed_text(&rt, "unreadable", "Stopped", "{ not a configuration");
+
+    assert!(matches!(
+        rt.start(&name("none")).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+    assert!(matches!(
+        rt.start(&name("other")).await,
+        Err(ComputeError::InvalidState {
+            op: "start",
+            status: WorkspaceStatus::Running,
+            ..
+        })
+    ));
+    assert!(matches!(
+        rt.start(&name("outside")).await,
+        Err(ComputeError::InvalidSpec { .. })
+    ));
+    assert!(matches!(
+        rt.start(&name("lost")).await,
+        Err(ComputeError::VolumeNotFound { .. })
+    ));
+    match rt.start(&name("mine")).await {
+        Err(ComputeError::VolumeInUse { volume, holder }) => {
+            assert_eq!((volume.as_str(), holder.as_str()), ("data", "other"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        rt.start(&name("unreadable")).await,
+        Err(ComputeError::Runtime { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_start_msb_cannot_carry_out_is_an_error_naming_the_sandbox() {
+    let (rt, _tmp) = private_runtime().await;
+    seed(&rt, "plain", "Stopped", &config_of("plain"));
+    let err = rt.start(&name("plain")).await.unwrap_err();
+    assert!(err.to_string().contains("plain"), "{err}");
+    assert_eq!(
+        rt.list().await.unwrap()[0].status,
+        WorkspaceStatus::Stopped,
+        "the record stays for the next try"
+    );
+}
+
+#[tokio::test]
+async fn a_stopped_sandbox_is_removed_with_its_logs_kept_and_a_live_one_is_refused() {
+    let keep = puddle_test_kit::private_tempdir();
+    let kept = keep.path().to_path_buf();
+    let (rt, _tmp) = private_runtime_with(|c| c.with_keep_logs_dir(kept.clone())).await;
+    seed(&rt, "done", "Stopped", &config_of("done"));
+    seed_running(&rt, "live", &config_of("live"));
+    let logs = rt.sandbox_dir("done").join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("runtime.log"), "last words").unwrap();
+
+    assert!(matches!(
+        rt.remove(&name("live")).await,
+        Err(ComputeError::InvalidState {
+            op: "remove",
+            status: WorkspaceStatus::Running,
+            ..
+        })
+    ));
+    rt.remove(&name("done")).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(kept.join("done").join("logs").join("runtime.log")).unwrap(),
+        "last words"
+    );
+    let left: Vec<_> = rt
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(left, ["live"]);
+}
+
+#[tokio::test]
+async fn a_kill_of_a_sandbox_with_no_vm_returns_and_one_that_is_not_there_is_not_found() {
+    let (rt, _tmp) = private_runtime().await;
+    seed(&rt, "down", "Stopped", &config_of("down"));
+    rt.kill(&name("down")).await.unwrap();
+    assert!(matches!(
+        rt.kill(&name("none")).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+}
+
+#[tokio::test]
+async fn memory_cpus_and_variables_are_stored_for_the_next_start() {
+    let (rt, _tmp) = private_runtime().await;
+    let mut config = config_of("box");
+    config.spec.env = vec![
+        microsandbox::sandbox::EnvVar {
+            key: "KEEP".into(),
+            value: "1".into(),
+        },
+        microsandbox::sandbox::EnvVar {
+            key: "DROP".into(),
+            value: "2".into(),
+        },
+    ];
+    seed(&rt, "box", "Stopped", &config);
+    let box_ = name("box");
+
+    rt.set_memory(&box_, MemoryMib::new(768).unwrap())
+        .await
+        .unwrap();
+    rt.set_cpus(&box_, CpuCount::new(3).unwrap()).await.unwrap();
+    rt.set_env(&box_, &wanted(&[("KEEP", "1"), ("NEW", "3")]))
+        .await
+        .unwrap();
+    // nothing to change: the stored record is left alone
+    rt.set_env(&box_, &wanted(&[("KEEP", "1"), ("NEW", "3")]))
+        .await
+        .unwrap();
+
+    let config = stored_config(&rt, "box").await;
+    assert_eq!(config.spec.resources.memory_mib, 768);
+    assert_eq!(config.spec.resources.cpus, 3);
+    let env: Vec<_> = config
+        .spec
+        .env
+        .iter()
+        .map(|v| (v.key.as_str(), v.value.as_str()))
+        .collect();
+    assert_eq!(env, [("KEEP", "1"), ("NEW", "3")]);
+
+    // msb has no root disk to plan for on a row it never booted; the call says so and names the sandbox
+    let err = rt
+        .grow_root_disk(&box_, puddle_compute::DiskSize::gib(8))
+        .await
+        .unwrap_err();
+    assert!(!matches!(err, ComputeError::NotFound { .. }), "{err:?}");
+
+    for result in [
+        rt.set_memory(&name("none"), MemoryMib::new(512).unwrap())
+            .await,
+        rt.set_cpus(&name("none"), CpuCount::new(1).unwrap()).await,
+        rt.set_env(&name("none"), &wanted(&[])).await,
+        rt.grow_root_disk(&name("none"), puddle_compute::DiskSize::gib(8))
+            .await
+            .map(|_| ()),
+    ] {
+        assert!(matches!(result, Err(ComputeError::NotFound { .. })));
+    }
+}
+
+#[tokio::test]
+async fn volumes_are_made_listed_looked_up_and_removed_with_their_holder_named() {
+    let (rt, _tmp) = private_runtime().await;
+    let spec = |n: &str, mib: u32| VolumeSpec {
+        name: volume_name(n),
+        size: puddle_compute::DiskSize::mib(mib),
+    };
+    assert!(matches!(
+        rt.create_volume(spec("zero", 0)).await,
+        Err(ComputeError::InvalidSpec { .. })
+    ));
+    let made = rt.create_volume(spec("data", 256)).await.unwrap();
+    assert_eq!(made.name, "data");
+    assert_eq!(made.size, puddle_compute::DiskSize::mib(256));
+    assert_eq!((made.used, made.holder), (None, None));
+    assert!(matches!(
+        rt.create_volume(spec("data", 256)).await,
+        Err(ComputeError::VolumeExists { .. })
+    ));
+    rt.create_volume(spec("another", 512)).await.unwrap();
+
+    assert_eq!(rt.volume(&volume_name("nope")).await.unwrap(), None);
+    let found = rt.volume(&volume_name("data")).await.unwrap().unwrap();
+    assert_eq!(found.size, puddle_compute::DiskSize::mib(256));
+    assert_eq!(found.holder, None);
+    let names: Vec<_> = rt
+        .list_volumes()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|v| v.name)
+        .collect();
+    assert_eq!(names, ["another", "data"]);
+
+    let mut holder = config_of("holder");
+    holder.spec.mounts = vec![named_mount("data", "/data")];
+    seed_running(&rt, "holder", &holder);
+    let held = rt.volume(&volume_name("data")).await.unwrap().unwrap();
+    assert_eq!(held.holder.as_deref(), Some("holder"));
+    assert!(matches!(
+        rt.remove_volume(&volume_name("data")).await,
+        Err(ComputeError::VolumeInUse { .. })
+    ));
+    assert!(matches!(
+        rt.remove_volume(&volume_name("nope")).await,
+        Err(ComputeError::VolumeNotFound { .. })
+    ));
+    rt.remove_volume(&volume_name("another")).await.unwrap();
+    assert_eq!(rt.list_volumes().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_create_stops_at_the_first_thing_that_is_wrong_with_the_name_or_the_volumes() {
+    use puddle_compute::VolumeMount;
+    let (rt, _tmp) = private_runtime().await;
+    let spec =
+        |n: &str| SandboxSpec::new(name(n), ImageRef::new("127.0.0.1:1/none:latest").unwrap());
+    let guest = || puddle_types::GuestPath::new("/data").unwrap();
+    seed(&rt, "taken", "Stopped", &config_of("taken"));
+    std::fs::create_dir_all(rt.sandbox_dir("leftover")).unwrap();
+    rt.create_volume(VolumeSpec {
+        name: volume_name("data"),
+        size: puddle_compute::DiskSize::mib(256),
+    })
+    .await
+    .unwrap();
+    let mut holder = config_of("holder");
+    holder.spec.mounts = vec![named_mount("data", "/data")];
+    seed_running(&rt, "holder", &holder);
+
+    assert!(matches!(
+        rt.create(spec("taken")).await,
+        Err(ComputeError::AlreadyExists { .. })
+    ));
+    assert!(matches!(
+        rt.create(spec("leftover")).await,
+        Err(ComputeError::StaleDir { .. })
+    ));
+    assert!(matches!(
+        rt.create(spec("a").with_volume(VolumeMount::named(volume_name("missing"), guest())))
+            .await,
+        Err(ComputeError::VolumeNotFound { .. })
+    ));
+    let sized = VolumeMount::named(volume_name("data"), guest())
+        .ensure_size(puddle_compute::DiskSize::mib(1024));
+    assert!(matches!(
+        rt.create(spec("b").with_volume(sized)).await,
+        Err(ComputeError::VolumeSizeMismatch {
+            existing_mib: 256,
+            requested_mib: 1024,
+            ..
+        })
+    ));
+    assert!(matches!(
+        rt.create(spec("c").with_volume(VolumeMount::named(volume_name("data"), guest())))
+            .await,
+        Err(ComputeError::VolumeInUse { .. })
+    ));
+}
+
+#[tokio::test]
+async fn an_image_that_cannot_be_pulled_fails_a_create_and_a_pull_by_name() {
+    // a root that is not a certificate fails the registry client at once, so no test waits on a network
+    let (rt, _tmp) =
+        private_runtime_with(|c| c.with_registry_roots(["not a certificate".to_owned()])).await;
+    let image = ImageRef::new("127.0.0.1:1/none:latest").unwrap();
+    let err = rt.pull_image(&image).await.unwrap_err();
+    assert!(
+        matches!(&err, ComputeError::ImagePull { image, .. } if image == "127.0.0.1:1/none:latest"),
+        "{err:?}"
+    );
+    let seen = std::sync::Mutex::new(0_u32);
+    let report = |_: puddle_compute::PullProgress| *seen.lock().unwrap() += 1;
+    let err = rt.pull_image_reporting(&image, &report).await.unwrap_err();
+    assert!(matches!(err, ComputeError::ImagePull { .. }), "{err:?}");
+    let err = rt
+        .create(SandboxSpec::new(name("fresh"), image))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ComputeError::ImagePull { .. }), "{err:?}");
+    assert_eq!(rt.list().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn a_folder_without_a_record_is_stale_and_removable_and_one_with_a_record_is_not() {
+    let keep = puddle_test_kit::private_tempdir();
+    let kept = keep.path().to_path_buf();
+    let (rt, _tmp) = private_runtime_with(|c| c.with_keep_logs_dir(kept.clone())).await;
+    assert_eq!(rt.stale_dirs().await.unwrap(), Vec::<String>::new());
+    seed(&rt, "live", "Stopped", &config_of("live"));
+    std::fs::create_dir_all(rt.sandbox_dir("live")).unwrap();
+    let logs = rt.sandbox_dir("ghost").join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("runtime.log"), "left behind").unwrap();
+    std::fs::write(rt.sandbox_dir("a-file"), "not a folder").unwrap();
+
+    assert_eq!(rt.stale_dirs().await.unwrap(), ["ghost"]);
+    assert!(matches!(
+        rt.remove_stale_dir(&name("live")).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+    assert!(matches!(
+        rt.remove_stale_dir(&name("a-file")).await,
+        Err(ComputeError::NotFound { .. })
+    ));
+    rt.remove_stale_dir(&name("ghost")).await.unwrap();
+    assert!(!rt.sandbox_dir("ghost").exists());
+    assert_eq!(
+        std::fs::read_to_string(kept.join("ghost").join("logs").join("runtime.log")).unwrap(),
+        "left behind"
+    );
+    assert_eq!(rt.stale_dirs().await.unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn the_probe_reads_the_version_from_the_runtime_binary_and_refuses_one_without() {
+    // this test's own binary is an executable with no version section
+    let exe = std::env::current_exe().unwrap();
+    let (rt, _tmp) =
+        private_runtime_with(|c| MsbConfig::new(c.home, &exe, &exe, c.guest_share)).await;
+    let err = rt.probe().await.unwrap_err();
+    assert!(err.to_string().contains("has no embedded version"), "{err}");
+    let (rt, _tmp) = private_runtime().await;
+    let err = rt.probe().await.unwrap_err();
+    assert!(
+        matches!(err, ComputeError::Runtime { op: "probe", .. }),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_boot_of_a_record_is_its_newest_run_and_none_before_the_first() {
+    let (rt, _tmp) = private_runtime().await;
+    seed(&rt, "box", "Stopped", &config_of("box"));
+    let record = rt.record("box").await.unwrap().unwrap();
+    assert_eq!(rt.boot_id(&record).await.unwrap(), None);
+    let db = database(&rt);
+    for _ in 0..2 {
+        db.execute(
+            "INSERT INTO run (sandbox_id, pid, status) SELECT id, 1, 'Terminated' FROM sandbox WHERE name = 'box'",
+            [],
+        )
+        .unwrap();
+    }
+    let second = rt.boot_id(&record).await.unwrap();
+    assert_eq!(second, Some(2));
+    // msb's database is gone from under the handle: the read fails and says what it was reading
+    std::fs::remove_file(rt.config().home.join("db").join("msb.db")).unwrap();
+    let err = rt.boot_id(&record).await.unwrap_err();
+    assert!(err.to_string().contains("read the boot"), "{err}");
+}
+
+#[tokio::test]
+async fn a_lost_boot_race_is_logged_and_its_logs_kept() {
+    let keep = puddle_test_kit::private_tempdir();
+    let kept = keep.path().to_path_buf();
+    let (rt, _tmp) = private_runtime_with(|c| c.with_keep_logs_dir(kept.clone())).await;
+    let logs = rt.sandbox_dir("racer").join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("runtime.log"), "vmm exited").unwrap();
+    rt.log_boot_race(
+        "start",
+        &name("racer"),
+        &MicrosandboxError::Runtime("before agent relay became available".into()),
+    );
+    assert!(
+        kept.join("racer")
+            .join("logs")
+            .join("runtime.log")
+            .is_file()
+    );
+}
+
+#[tokio::test]
+async fn the_debug_form_of_the_runtime_shows_its_config_and_hides_its_handles() {
+    let (runtime, _tmp) = private_runtime().await;
+    let shown = format!("{runtime:?}");
+    assert!(shown.starts_with("MsbRuntime { config: "), "{shown}");
+    assert!(shown.ends_with(".. }"), "{shown}");
+}
+
+#[tokio::test]
+async fn the_probe_reports_the_version_the_runtime_binary_carries() {
+    use object::write::{Object, StandardSection};
+    use object::{Architecture, BinaryFormat, Endianness, SectionKind};
+
+    let mut object = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
+    let text = object.section_id(StandardSection::Text);
+    object.append_section_data(text, &[0xc3], 1);
+    let version = object.add_section(
+        Vec::new(),
+        puddle_runtime::VERSION_SECTION.into(),
+        SectionKind::ReadOnlyData,
+    );
+    object.append_section_data(version, b"0.7.7-puddle.1", 1);
+    let tmp = puddle_test_kit::private_tempdir();
+    let msb = tmp.path().join("msb");
+    std::fs::write(&msb, object.write().unwrap()).unwrap();
+    let (rt, _own) =
+        private_runtime_with(|c| MsbConfig::new(c.home, &msb, "/no/libkrunfw", c.guest_share))
+            .await;
+    assert_eq!(rt.probe().await.unwrap().runtime_version, "0.7.7-puddle.1");
+}
+
+#[tokio::test]
+async fn a_registry_proxy_in_the_config_reaches_the_sdk_context() {
+    let (rt, _tmp) = private_runtime_with(|c| c.with_registry_proxy("http://127.0.0.1:9")).await;
+    assert!(rt.config().registry_proxy.is_some());
+}
+
+#[tokio::test]
+async fn a_name_msb_keeps_for_its_own_recovery_cannot_be_looked_up() {
+    let (rt, _tmp) = private_runtime().await;
+    let err = rt.record(".msb-retained-x").await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("retained for replacement recovery"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn more_sandboxes_than_one_page_are_all_listed() {
+    let (rt, _tmp) = private_runtime().await;
+    let count = usize::try_from(microsandbox::sandbox::MAX_SANDBOX_LIST_LIMIT).unwrap() + 5;
+    let db = database(&rt);
+    let config = serde_json::to_string(&config_of("x")).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    for i in 0..count {
+        db.execute(
+            "INSERT INTO sandbox (name, config, status, ephemeral) VALUES (?1, ?2, 'Stopped', 0)",
+            (format!("box-{i:03}"), &config),
+        )
+        .unwrap();
+    }
+    db.execute_batch("COMMIT").unwrap();
+    let listed = rt.list().await.unwrap();
+    assert_eq!(listed.len(), count);
+    assert_eq!(listed[0].name, "box-000");
+    assert_eq!(listed[count - 1].name, format!("box-{:03}", count - 1));
+}
+
+#[tokio::test]
+async fn the_volume_check_passes_for_a_volume_nobody_else_holds() {
+    let (rt, _tmp) = private_runtime().await;
+    rt.create_volume(VolumeSpec {
+        name: volume_name("data"),
+        size: puddle_compute::DiskSize::mib(256),
+    })
+    .await
+    .unwrap();
+    let mut mine = config_of("mine");
+    mine.spec.mounts = vec![named_mount("data", "/data")];
+    seed_running(&rt, "mine", &mine);
+    // another sandbox is refused (the holder runs); the holder itself is not
+    rt.check_volumes("free", &[("data".into(), None)])
+        .await
+        .unwrap_err();
+    rt.check_volumes("mine", &[("data".into(), None)])
+        .await
+        .unwrap();
+    rt.check_volumes("mine", &[("data".into(), Some(256))])
+        .await
+        .unwrap();
+    // a sized volume that is not there yet is made by the boot, so the check lets it through
+    rt.check_volumes("mine", &[("later".into(), Some(256))])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_volume_catalog_msb_cannot_read_fails_each_volume_call_by_name() {
+    let (rt, _tmp) = private_runtime().await;
+    database(&rt).execute_batch("DROP TABLE volume").unwrap();
+    let data = volume_name("data");
+    let is_runtime = |e: ComputeError| matches!(e, ComputeError::Runtime { .. });
+    assert!(is_runtime(
+        rt.check_volumes("a", &[("data".into(), None)])
+            .await
+            .unwrap_err()
+    ));
+    assert!(is_runtime(rt.volume(&data).await.unwrap_err()));
+    assert!(is_runtime(rt.remove_volume(&data).await.unwrap_err()));
+    assert!(matches!(
+        rt.list_volumes().await.unwrap_err(),
+        ComputeError::Runtime { .. }
+    ));
+    assert!(matches!(
+        rt.create_volume(VolumeSpec {
+            name: data,
+            size: puddle_compute::DiskSize::mib(256)
+        })
+        .await
+        .unwrap_err(),
+        ComputeError::Runtime { .. }
+    ));
+}
+
+#[tokio::test]
+async fn a_volume_too_small_to_format_is_refused_by_msb_with_its_name() {
+    let (rt, _tmp) = private_runtime().await;
+    let err = rt
+        .create_volume(VolumeSpec {
+            name: volume_name("tiny"),
+            size: puddle_compute::DiskSize::mib(1),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, ComputeError::Runtime { op: "create volume", message } if message.contains("too small")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_checkout_is_judged_by_the_configs_rule() {
+    let (rt, tmp) = private_runtime().await;
+    let not_git = tmp.path().join("plain-folder");
+    std::fs::create_dir_all(&not_git).unwrap();
+    assert!(matches!(
+        rt.check_checkout(&not_git),
+        Err(ComputeError::InvalidSpec { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_sandboxes_folder_that_cannot_be_listed_is_an_error_not_an_empty_list() {
+    let (rt, _tmp) = private_runtime().await;
+    // a file where the folder of every sandbox belongs
+    let dir = rt.inner.sandboxes_dir.clone();
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::write(&dir, "not a folder").unwrap();
+    let err = rt.stale_dirs().await.unwrap_err();
+    assert!(err.to_string().contains("list stale dirs"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_file_nobody_can_read_is_left_out_of_the_tail() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.log"), "readable").unwrap();
+    let locked = tmp.path().join("b.log");
+    std::fs::write(&locked, "locked").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let tail = log_tail(tmp.path(), 100);
+    // root reads any file, so there the second one shows too
+    assert!(tail.starts_with("--- a.log\nreadable\n"), "{tail}");
+    assert_eq!(
+        tail.contains("--- b.log"),
+        rustix::process::geteuid().is_root()
+    );
 }

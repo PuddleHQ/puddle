@@ -6688,6 +6688,7 @@ dependencies = [
  "microsandbox",
  "microsandbox-image",
  "microsandbox-runtime",
+ "object 0.41.0",
  "oci-client",
  "puddle-api",
  "puddle-boot",

@@ -300,3 +300,187 @@ fn a_cache_miss_names_the_missing_entry() {
         "no cache entry for the reference"
     );
 }
+
+fn metadata_json(layers: &[&str]) -> String {
+    let digest = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+    serde_json::to_string(&microsandbox_image::CachedImageMetadata {
+        manifest_digest: digest('b'),
+        config_digest: digest('c'),
+        raw_manifest_json: "{}".into(),
+        raw_config_json: "{}".into(),
+        config: microsandbox_image::ImageConfig::default(),
+        layers: layers
+            .iter()
+            .map(|d| microsandbox_image::CachedLayerMetadata {
+                digest: digest('a'),
+                media_type: None,
+                size_bytes: None,
+                diff_id: (*d).to_owned(),
+            })
+            .collect(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_cache_entry_whose_layer_image_is_gone_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = GlobalCache::new(dir.path()).unwrap();
+    let reference: Reference = "docker.io/library/alpine:3.20".parse().unwrap();
+    let layer = format!("sha256:{}", "d".repeat(64));
+    std::fs::write(
+        cache.image_metadata_path(&reference),
+        metadata_json(&[&layer]),
+    )
+    .unwrap();
+    assert_eq!(
+        cache_miss_reason(&cache, &reference),
+        "a layer image is missing from the cache"
+    );
+}
+
+#[test]
+fn a_cache_entry_that_cannot_be_read_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = GlobalCache::new(dir.path()).unwrap();
+    let reference: Reference = "docker.io/library/alpine:3.20".parse().unwrap();
+    // a folder where the entry's file should be: reading it fails with something other than "not found"
+    std::fs::create_dir_all(cache.image_metadata_path(&reference)).unwrap();
+    let reason = cache_miss_reason(&cache, &reference);
+    assert!(
+        reason.starts_with("the cache entry cannot be read: "),
+        "{reason}"
+    );
+}
+
+fn local_context(home: &Path) -> LocalContext {
+    LocalContext::builder()
+        .home(home)
+        .ignore_environment()
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_registry_root_that_is_not_a_certificate_fails_the_pull_before_any_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = local_context(dir.path());
+    let image = ImageRef::new("127.0.0.1:1/none:latest").unwrap();
+    let err = Box::pin(pull_within(
+        &local,
+        &["not a certificate".to_owned()],
+        &image,
+        None,
+        Duration::from_secs(5),
+    ))
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, ComputeError::ImagePull { image, .. } if image == "127.0.0.1:1/none:latest"),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_registry_that_refuses_the_connection_fails_the_pull_and_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = local_context(dir.path());
+    let image = ImageRef::new("127.0.0.1:1/none:latest").unwrap();
+    let err = Box::pin(pull_within(
+        &local,
+        &[],
+        &image,
+        Some(&|_| {}),
+        Duration::from_secs(5),
+    ))
+    .await
+    .unwrap_err();
+    let ComputeError::ImagePull { image, reason } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(image, "127.0.0.1:1/none:latest");
+    assert!(reason.contains("127.0.0.1:1"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_registry_that_does_not_answer_in_time_fails_the_pull_with_how_long_it_waited() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = local_context(dir.path());
+    let image = ImageRef::new("127.0.0.1:1/none:latest").unwrap();
+    let err = Box::pin(pull_within(&local, &[], &image, None, Duration::ZERO))
+        .await
+        .unwrap_err();
+    let ComputeError::ImagePull { reason, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert!(reason.contains("no answer in 0 s"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_pull_goes_through_the_registry_proxy_the_context_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = LocalContext::builder()
+        .home(dir.path())
+        .ignore_environment()
+        .registry_proxy("http://127.0.0.1:1")
+        .build()
+        .unwrap();
+    let image = ImageRef::new("registry.invalid/none:latest").unwrap();
+    let err = Box::pin(pull_within(
+        &local,
+        &[],
+        &image,
+        None,
+        Duration::from_secs(5),
+    ))
+    .await
+    .unwrap_err();
+    // the proxy refuses the connection, so the failure is about connecting
+    assert!(matches!(err, ComputeError::ImagePull { .. }), "{err:?}");
+}
+
+/// A server on loopback that answers every request with 404 and closes the connection.
+async fn registry_that_has_nothing() -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut conn, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0_u8; 4096];
+                let _ = conn.read(&mut buf).await;
+                let _ = conn
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn a_registry_that_answers_but_has_no_such_image_fails_the_pull_with_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = local_context(dir.path());
+    let addr = registry_that_has_nothing().await;
+    let image = ImageRef::new(&format!("{addr}/none:latest")).unwrap();
+    let err = Box::pin(pull_within(
+        &local,
+        &[],
+        &image,
+        None,
+        Duration::from_secs(30),
+    ))
+    .await
+    .unwrap_err();
+    // the registry's answer ended the pull, not the wait for a first answer
+    let ComputeError::ImagePull { reason, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert!(!reason.contains("no answer in"), "{reason}");
+}

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use microsandbox::sandbox::{SandboxListBuilder, SandboxRecord, SandboxStatus as SdkStatus};
-use microsandbox::{Context, LocalContext, MicrosandboxError, Sandbox};
+use microsandbox::{Context, LocalContext, MicrosandboxError};
 use puddle_compute::{
     Capabilities, ComputeError, ImageConfig, RootDiskGrowth, Runtime, SandboxInfo, SandboxSpec,
     VolumeInfo, VolumeSpec, VsockRoute,
@@ -20,11 +20,9 @@ use puddle_types::{
 
 use crate::error::{map, runtime};
 use crate::locks::{KeyedLocks, sandbox_key, volume_key};
-use crate::sandbox::{MsbSandbox, STOP_TIMEOUT};
+use crate::sandbox::MsbSandbox;
 use crate::volume::{Mounter, holders, info, mounted_volumes, mounter};
-use crate::{
-    MsbConfig, OWNER_LABEL, OWNER_LABEL_VALUE, grow_orphans, image, logs, root_disk, spec,
-};
+use crate::{MsbConfig, OWNER_LABEL, OWNER_LABEL_VALUE, grow_orphans, image, logs, root_disk};
 
 struct Inner {
     config: MsbConfig,
@@ -326,43 +324,6 @@ impl MsbRuntime {
         tracing::error!(sandbox = %name, op, error = %error, logs = %logs,
             "msb's VM exited before its agent relay was up (known causes fixed in the fork by -puddle.9)");
     }
-
-    /// The handle of the VM `sdk` just booted. When the record cannot be read the VM is stopped (and
-    /// a sandbox this call created is removed) before the error returns, so a failed call leaves
-    /// neither a running VM nor a record behind.
-    async fn hand_out(
-        &self,
-        name: &SandboxName,
-        sdk: Sandbox,
-        created: bool,
-    ) -> Result<MsbSandbox, ComputeError> {
-        match self.existing(name).await {
-            Ok(record) => Ok(MsbSandbox::new(
-                self.clone(),
-                name.clone(),
-                sdk,
-                self.boot_id(&record).await?,
-            )),
-            Err(e) => {
-                let stop = async {
-                    if let Err(stop_error) = self.sdk(sdk.stop_with_timeout(STOP_TIMEOUT)).await {
-                        tracing::warn!(sandbox = %name, error = %stop_error, "graceful stop got no answer; killing the VM");
-                        self.sdk(sdk.kill())
-                            .await
-                            .map_err(|e| map("kill", name.as_str(), e))?;
-                    }
-                    Ok(())
-                };
-                let remove = created.then_some(async {
-                    self.sdk(self.context().sandboxes().remove(name.as_str()))
-                        .await
-                        .map_err(|e| map("remove", name.as_str(), e))
-                });
-                unwind_boot(name.as_str(), stop, remove).await;
-                Err(e)
-            }
-        }
-    }
 }
 
 /// Undoes a boot whose handle cannot be handed out: `stop`, then `remove` (a create only). A
@@ -543,28 +504,7 @@ impl Runtime for MsbRuntime {
             }
             self.check_volumes(name.as_str(), &mounts).await?;
             self.pull_image(&spec.image).await?;
-            // Checked again right before msb opens them: a pull can take minutes, and a checkout
-            // is a folder the user's own programs may change meanwhile, and another sandbox may
-            // have taken a volume (msb would only refuse that at boot, without naming the holder).
-            self.check_mounts(&spec)?;
-            self.check_volumes(name.as_str(), &mounts).await?;
-            let created = self
-                .sdk(spec::builder(self.context(), &spec).create())
-                .await;
-            match created {
-                Ok(sdk) => Box::pin(self.hand_out(&name, sdk, true)).await,
-                Err(e) => {
-                    if is_boot_race(&e) {
-                        self.log_boot_race("create", &name, &e);
-                    }
-                    Err(match e {
-                        e @ (MicrosandboxError::ImageNotFound(_) | MicrosandboxError::Image(_)) => {
-                            map("create", spec.image.as_str(), e)
-                        }
-                        e => map("create", name.as_str(), e),
-                    })
-                }
-            }
+            Box::pin(self.boot_new(&spec, &mounts)).await
         })
     }
 
@@ -596,18 +536,7 @@ impl Runtime for MsbRuntime {
                 .await;
             self.check_volumes(name.as_str(), &mounts).await?;
             self.prune_grow_orphans(name.as_str());
-            let started = self
-                .sdk(self.context().sandboxes().start(name.as_str()))
-                .await;
-            match started {
-                Ok(sdk) => Box::pin(self.hand_out(name, sdk, false)).await,
-                Err(e) => {
-                    if is_boot_race(&e) {
-                        self.log_boot_race("start", name, &e);
-                    }
-                    Err(map("start", name.as_str(), e))
-                }
-            }
+            Box::pin(self.boot_existing(name)).await
         })
     }
 
@@ -625,16 +554,7 @@ impl Runtime for MsbRuntime {
                     status: current,
                 });
             }
-            let sdk = self
-                .sdk(record.connect())
-                .await
-                .map_err(|e| map("connect to", name.as_str(), e))?;
-            Ok(MsbSandbox::new(
-                self.clone(),
-                name.clone(),
-                sdk,
-                self.boot_id(&record).await?,
-            ))
+            self.connect(name, &record).await
         })
     }
 
@@ -715,13 +635,7 @@ impl Runtime for MsbRuntime {
     ) -> impl Future<Output = Result<RootDiskGrowth, ComputeError>> + Send {
         Box::pin(async move {
             let record = self.existing(name).await?;
-            root_disk::grow(&MsbGrow {
-                runtime: self,
-                record: &record,
-                name: name.as_str(),
-                mib: size.as_mib(),
-            })
-            .await
+            Box::pin(self.grow(&record, name, size)).await
         })
     }
 
@@ -949,46 +863,7 @@ fn dir_names(
     Ok(out)
 }
 
-/// The msb calls of a root-disk grow on one sandbox record.
-struct MsbGrow<'a> {
-    runtime: &'a MsbRuntime,
-    record: &'a SandboxRecord,
-    name: &'a str,
-    mib: u32,
-}
-
-impl root_disk::GrowSdk for MsbGrow<'_> {
-    async fn plan(&self) -> Result<root_disk::GrowPlan, ComputeError> {
-        let plan = self
-            .runtime
-            .sdk(self.record.modify().root_disk_size(self.mib).dry_run())
-            .await
-            .map_err(|e| map("plan the root disk growth of", self.name, e))?;
-        Ok(root_disk::grow_plan(&plan))
-    }
-
-    async fn apply_live(&self) -> Result<(), ComputeError> {
-        self.runtime
-            .sdk(self.record.modify().root_disk_size(self.mib).apply())
-            .await
-            .map_err(|e| map("grow the root disk of", self.name, e))?;
-        Ok(())
-    }
-
-    async fn apply_next_start(&self) -> Result<(), ComputeError> {
-        self.runtime
-            .sdk(
-                self.record
-                    .modify()
-                    .root_disk_size(self.mib)
-                    .next_start()
-                    .apply(),
-            )
-            .await
-            .map_err(|e| map("grow the root disk of", self.name, e))?;
-        Ok(())
-    }
-}
+mod live;
 
 #[cfg(test)]
 mod tests;

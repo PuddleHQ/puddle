@@ -33,6 +33,8 @@ rustix = { workspace = true, features = ["process"] }
 # The tests record their workspaces' users through `puddle_store::testing`.
 puddle-store = { workspace = true, features = ["testing"] }
 microsandbox-runtime = { workspace = true }
+# The probe test writes an executable that carries a version section.
+object = { workspace = true, features = ["write"] }
 puddle-compute = { workspace = true, features = ["contract"] }
 puddle-api = { workspace = true }
 puddle-boot = { workspace = true }

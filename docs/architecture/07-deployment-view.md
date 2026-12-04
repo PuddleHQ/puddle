@@ -225,6 +225,7 @@ flowchart LR
 | `webkit.yml`, `macos.yml`                                                                | Scheduled or on change                             | The UI in WebKit; the doctor's macOS checks                                                                                              |
 | `real-tools.yml`, `live-contracts.yml`, `lab-forgejo.yml`, `company-network-windows.yml` | Scheduled or by hand                               | Real tools through the proxy, contracts with live services, a git host lab, company proxy fixtures on Windows                            |
 | `mutants.yml`, `fuzz.yml`, `stress.yml`, `soak.yml`, `soak-windows.yml`, `perf.yml`      | Pull requests (mutants, changed lines) and nightly | Test strength, parser robustness, load and long runs                                                                                     |
+| `release.yml`                                                                            | A pushed `vX.Y.Z` tag, by hand (dry run)           | Release checks, the MSI built and tested under the tag's version, a draft release published after approval                               |
 | `freshness.yml`                                                                          | Daily                                              | Re-signs the freshness file (Ed25519) on its own branch                                                                                  |
 | `fork-upkeep.yml`, `refresh-image-pins.yml`                                              | Weekly                                             | Replays the forks' patches on their upstreams; refreshes the image pin                                                                   |
 
@@ -240,7 +241,11 @@ forks (microsandbox, libkrun, libkrunfw, russh, imago), pinned by tag in `Cargo.
 pinned. Release builds may not switch on the dormant `serve` or `mise` features
 (`ci/check-dormant-release.sh`).
 
-**Releases.** There is no release workflow yet: nothing publishes a GitHub release, and nothing
-signs the MSI. The MSI exists as a workflow artefact of `msi.yml` (kept 14 days), and the upgrade
-test falls back to the MSI kept from `develop` because no release has been published
-(`ci/fetch-baseline-msi.sh`). `main` holds released versions only (`CONTRIBUTING.md`).
+**Releases.** `release.yml` runs on a pushed `vX.Y.Z` tag. It checks that the tagged commit is on
+`main` and that the release pins hold (`cargo xtask release-pins`), calls `msi.yml` with the tag so
+the MSI is built under that version and tested, and creates a draft release with the MSI and
+`SHA256SUMS`. The draft is published only after the reviewer of the `release` environment approves
+the run. A dispatch of `release.yml` is a dry run: it verifies and builds, and makes no tag, draft or
+release (`ci/release-workflow-test.sh` guards this). Nothing signs the MSI yet. Until a release is
+published, the upgrade test starts from the MSI kept from `develop` (`ci/fetch-baseline-msi.sh`).
+`main` holds released versions only (`CONTRIBUTING.md`).

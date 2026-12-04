@@ -360,10 +360,12 @@ fn fake_docker(dir: &Path, listening: bool) -> (std::path::PathBuf, std::path::P
     let state = dir.join("containers");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&state).unwrap();
+    // A Squid that never listens is the one the signal tests stop. Its `run` stays busy after the
+    // container exists, as a slow `docker run` does, so the signal lands in that window.
     let listen = if listening {
         r#"echo "Accepting HTTP Socket connections at conn3 local=127.0.0.1:1" > "$mount/cache.log""#
     } else {
-        ":"
+        "sleep 2"
     };
     let script = format!(
         r#"#!/bin/sh

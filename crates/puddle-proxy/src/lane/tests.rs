@@ -56,6 +56,7 @@ async fn a_lane_never_runs_more_jobs_at_once_than_its_size() {
         lane.run(move || {
             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
             peak.fetch_max(now, Ordering::SeqCst);
+            // Simulated latency: each job holds its thread long enough for the others to queue.
             std::thread::sleep(Duration::from_millis(20));
             running.fetch_sub(1, Ordering::SeqCst);
         })

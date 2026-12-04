@@ -95,5 +95,8 @@ fn bytes_that_are_no_certificate_are_signed_by_nobody() {
     let real = cert(&[], &[]);
     assert!(!is_signed_by(b"not a certificate", &real));
     assert!(!is_signed_by(&real, b"not a certificate"));
-    assert!(is_signed_by(&real, &real), "a self-signed certificate verifies against itself");
+    assert!(
+        is_signed_by(&real, &real),
+        "a self-signed certificate verifies against itself"
+    );
 }

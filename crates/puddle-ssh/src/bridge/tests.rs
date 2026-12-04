@@ -469,7 +469,10 @@ fn an_endpoint_that_denies_access_is_named_and_any_other_failure_keeps_its_cause
     assert!(matches!(err, BridgeError::AccessDenied { .. }), "{err:?}");
     assert!(err.to_string().contains("/run/ep"), "{err}");
     let err = BridgeError::from(IpcError::NoRuntime);
-    assert!(matches!(err, BridgeError::Connect(IpcError::NoRuntime)), "{err:?}");
+    assert!(
+        matches!(err, BridgeError::Connect(IpcError::NoRuntime)),
+        "{err:?}"
+    );
 }
 
 /// What a [`Probe`] saw, shared with the test.

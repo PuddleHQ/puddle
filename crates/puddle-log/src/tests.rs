@@ -158,7 +158,10 @@ fn redact_cuts_every_secret_shape_and_keeps_the_rest() {
 #[test]
 fn a_credential_word_cuts_the_next_token_and_a_header_with_its_value_attached_cuts_the_line() {
     let out = redact("curl -H Bearer abc123xyz456 now");
-    assert!(!out.contains("abc123xyz456") && out.contains("now"), "{out}");
+    assert!(
+        !out.contains("abc123xyz456") && out.contains("now"),
+        "{out}"
+    );
     let out = redact("Cookie:session=abc123 more words\nnext line");
     assert!(
         !out.contains("abc123") && !out.contains("more words") && out.contains("next line"),

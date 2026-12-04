@@ -14,8 +14,8 @@ use std::task::{Context, Waker};
 use std::time::Duration;
 
 use puddle_boot::{
-    BOOT_SH_GUEST, BootError, BootFailure, BootHook, BootPlan, Gate, GateState, GatedError,
-    Keeper, NotReady, PLAN_HEADER, with_boot_mounts,
+    BOOT_SH_GUEST, BootError, BootFailure, BootHook, BootPlan, Gate, GateState, GatedError, Keeper,
+    NotReady, PLAN_HEADER, with_boot_mounts,
 };
 use puddle_compute::fake::{Call, ExecContext, FakeRuntime, Fault, Op};
 use puddle_compute::{
@@ -204,7 +204,9 @@ async fn a_sandbox_the_keeper_refuses_is_stopped_before_the_hook_runs() {
         }
     );
     assert!(
-        !exec_calls(&rt.calls()).iter().any(|c| c.contains("boot.sh")),
+        !exec_calls(&rt.calls())
+            .iter()
+            .any(|c| c.contains("boot.sh")),
         "the hook never ran"
     );
     assert_eq!(rt.list().await.unwrap()[0].status, WorkspaceStatus::Stopped);

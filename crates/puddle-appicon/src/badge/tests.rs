@@ -198,7 +198,11 @@ fn a_soft_edge_resizes_without_a_dark_fringe() {
         assert!(p[0] >= 0xe8 && p[1] >= 0xb0, "fringe pixel {p:?}");
     }
     assert!(icon.resized(0).is_none());
-    assert_eq!(icon.resized(8), Some(icon.clone()), "the same side is no resize");
+    assert_eq!(
+        icon.resized(8),
+        Some(icon.clone()),
+        "the same side is no resize"
+    );
 }
 
 #[test]

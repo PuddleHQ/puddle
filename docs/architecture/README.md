@@ -1,8 +1,8 @@
 # Puddle architecture
 
-How Puddle is built, in the twelve sections of the [arc42](https://arc42.org/overview) template
-(version 8). One file per section. Read them in order the first time; after that, jump to the
-section that answers your question.
+These pages describe how Puddle is built, in the twelve sections of the
+[arc42](https://arc42.org/overview) template, version 8, with one file per section. Read them in
+order the first time, then go to the section that answers your question.
 
 | Section                                                        | Answers                                                                              |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -21,12 +21,12 @@ section that answers your question.
 
 ## How to use these pages
 
-- **New contributor:** read sections 1, 3, 4 and 5 for the big picture, then the glossary for the
+- A new contributor reads sections 1, 3, 4 and 5 for the overall design, then the glossary for the
   words the code uses.
-- **Changing a component:** find it in section 5, follow its scenarios in section 6, and check the
-  concepts in section 8 that it touches (secrets, audit, errors, persistence).
-- **Agents:** before a change, read the section 5 entry for the crate you touch and the section 8
-  concepts it names. A change that makes a page wrong updates that page in the same pull request.
+- To change a component, find it in section 5, follow its scenarios in section 6, and check the
+  section 8 concepts it touches, such as secrets, audit, errors and persistence.
+- An agent reads the section 5 entry for the crate it changes and the section 8 concepts that entry
+  names before it starts. A change that makes a page wrong updates that page in the same pull request.
 
 ## How these pages relate to the other docs
 
@@ -34,8 +34,8 @@ section that answers your question.
   the system keeps those promises.
 - [docs/adr/](../adr/README.md) holds the numbered decision records. Section 9 summarises them and
   the decisions that have no record of their own.
-- [docs/spec/](../spec/) holds the detailed specifications of single parts (rules, direct SSH).
-  These pages link to them instead of repeating them.
+- [docs/spec/](../spec/) holds the detailed specifications of single parts, such as the rules and
+  direct SSH. These pages link to them instead of repeating them.
 - [docs/STANDARDS.md](../STANDARDS.md) holds the coding, testing and CI rules. Section 8 names them;
   STANDARDS.md stays the source.
 
@@ -43,5 +43,5 @@ section that answers your question.
 
 - Every claim names the crate, module or file it comes from, so a reader can check it. Where the code
   and a page disagree, the code is right and the page gets fixed.
-- Say why in prose. These pages are public and self-contained: they cite no private planning notes.
-- Use a Mermaid diagram where a picture explains more than a paragraph, not by default.
+- Say why in prose. These pages are public and cite no private planning notes.
+- Use a Mermaid diagram only where a picture explains more than a paragraph.

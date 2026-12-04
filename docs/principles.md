@@ -1,10 +1,10 @@
 # Puddle's principles
 
-What Puddle promises the person using it, and what it never does. They name no component: if any
-part of Puddle were rewritten from scratch, they would still hold. The [ADRs](adr/README.md) and
-[spec pages](spec/) describe how each part honours them. A change that breaks a principle is a bug,
-even when every test passes; if a change seems to need it, don't land that part, and open an issue
-instead. Changing a principle is the project owner's call, recorded in an ADR.
+What Puddle promises the person using it, and what it never does. The principles name no component,
+so they would still hold if any part of Puddle were rewritten from scratch. The [ADRs](adr/README.md)
+and [spec pages](spec/) describe how each part honours them. A change that breaks a principle is a
+bug, even when every test passes. If a change seems to need it, don't land that part, and open an
+issue instead. Changing a principle is the project owner's call, recorded in an ADR.
 
 The "rules out" lines are examples, not the whole boundary.
 
@@ -27,19 +27,18 @@ nobody can explain.
 
 - **This means:** a fresh install has decided nothing that is on. A request that no rule matches is
   recorded and waits in the inbox until the user answers; nothing is denied in advance, telemetry
-  hosts included. Puddle may ship rules of any kind, including lists that block, but a shipped rule that
-  refuses is always off until the user switches it on, so Puddle never refuses anything on its own
-  account. A
-  refusal by a shipped rule names the group and the entry, one click switches that entry off, and
-  anything the user allowed themselves beats it. (How the tool's connection behaves meanwhile, held
-  open or refused with "waiting for approval", is a spec choice; the request itself stays open.)
-  Automated help (rule sets, suggestions, an AI judge) may at most allow what is clearly safe; where
+  hosts included. Puddle may ship rules of any kind, including lists that block, but a shipped rule
+  that refuses is always off until the user switches it on, so Puddle never refuses anything on its
+  own account. A refusal by a shipped rule names the group and the entry, one click switches that
+  entry off, and anything the user allowed themselves beats it. The spec decides whether the tool's
+  connection is held open meanwhile or refused with "waiting for approval"; the request itself stays
+  open. Automated help (rule sets, suggestions, an AI judge) may at most allow what is clearly safe; where
   it would say no, the user is asked instead.
 - **This rules out:** a shipped rule that refuses before the user has switched it on; a shipped
   refusal that an allow of the user's own cannot override; denying a request, or not recording it,
-  because its workspace asks about many hosts; a helper's "no" turned into a deny rule. A workspace
-  flooding the inbox is bounded without refusing: grouping, back-pressure, storage caps that keep
-  requests waiting.
+  because its workspace asks about many hosts; a helper's "no" turned into a deny rule. Puddle bounds
+  a workspace that floods the inbox without refusing anything, through grouping, back-pressure and
+  storage caps that keep requests waiting.
 
 ## 3. Limits are the user's settings
 
@@ -51,8 +50,8 @@ another, and the person at the keyboard knows which.
   blocked by default where it guards something sensitive. Turning one on only permits: each
   destination still needs an allow. A block names the setting that would lift it.
 - **This rules out:** address classes blocked for good; a limit that only a config file or a rebuild
-  can change; a block that doesn't say which setting caused it. (The guards that protect Puddle
-  itself from the workspace are not such limits: see 4.)
+  can change; a block that doesn't say which setting caused it. The guards that protect Puddle
+  itself from the workspace are not such limits; principle 4 covers them.
 
 ## 4. The workspace is untrusted and holds no keys
 
@@ -65,16 +64,16 @@ machine and accounts. A wrong allow is far worse than a wrong refusal.
   Puddle's own endpoints, see its API token, or change its own rules, settings or host-owned
   configuration. Decisions use what the host knows (the route a connection came in on, the host
   clock), never what the guest claims. A check that can't be completed refuses that connection; it
-  never lets it through. Only the user can weaken this, by an explicit choice Puddle warns about
-  (attaching a desktop IDE trusts the workspace); Puddle's API always needs its token.
+  never lets it through. Only the user can weaken this, by an explicit choice Puddle warns about,
+  such as attaching a desktop IDE, which trusts the workspace. Puddle's API always needs its token.
 - **This rules out:** a secret in the guest's environment, files or memory; trusting a guest-supplied
   name, id or time; a workspace editing its own start-up scripts or rules; treating a user account
   inside the VM as the boundary.
 
 ## 5. Any machine, any network
 
-*Why:* Puddle is for many developers on many machines, client machines included; nobody can know in
-advance which proxies, VPNs or policies those have.
+*Why:* Puddle is for many developers on many machines, client machines included, and nobody can know
+in advance which proxies, VPNs or policies those have.
 
 - **This means:** Puddle detects its environment and adapts by itself: upstream proxies, PAC, proxy
   sign-in, TLS-intercepting proxies and their roots, VPNs, split DNS. What it can't fix, it explains
@@ -89,9 +88,9 @@ see.
 
 - **This means:** every refusal, hold, block and unsupported case says what happened, why, and the
   way out (the rule, the setting, the missing prerequisite), to the user and, where it can, to the
-  tool. A weaker guarantee is stated plainly where the user chooses it (attaching a desktop IDE makes
-  the workspace trusted). What Puddle does on its own is shown: a process killed for memory, a file
-  it restored, a certificate it reused.
+  tool. Where the user chooses a weaker guarantee, such as attaching a desktop IDE, which makes the
+  workspace trusted, Puddle says so plainly. Puddle shows what it does on its own, such as a process
+  it killed for memory, a file it restored or a certificate it reused.
 - **This rules out:** a dropped connection without a reason; a generic error where the cause is
   known; an unsupported feature failing like a network error; softened wording for a refusal ("held
   back" for "denied"); a trade-off mentioned only in the docs.
@@ -120,14 +119,14 @@ on them, or accept terms on their behalf.
 
 ## 9. Portable, and fixed at the source
 
-*Why:* Puddle runs on Windows and Linux and keeps macOS possible; per-OS patches around a
+*Why:* Puddle runs on Windows and Linux and keeps macOS possible. Per-OS patches around a
 dependency's bug multiply and hide the bug.
 
 - **This means:** shared code makes no single-OS assumption. Per-OS code is only for real OS
   integration (proxy discovery, credential and certificate stores, IPC permissions, installers),
   behind a portable interface, and a maintained cross-platform crate beats our own per-OS code. A bug
-  in a dependency is fixed in the dependency (our public fork of it, with the fix prepared for
-  upstream); any stopgap on our side is temporary and has an issue for its removal.
+  in a dependency is fixed in the dependency, in our public fork of it with the fix prepared for
+  upstream. Any stopgap on our side is temporary and has an issue for its removal.
 - **This rules out:** `cfg(windows)` retries or sleeps around a runtime bug left in place; OS-specific
   paths or assumptions in shared code; a feature that silently works on one OS only.
 
@@ -149,7 +148,7 @@ behaviour trustworthy.
 work; it may not change how those tools behave, and it must be easy to remove.
 
 - **This means:** Puddle leaves your tools' settings alone and keeps its own state in its own
-  runtime and data folders. It doesn't copy your `.gitconfig` into a workspace: the git identity
+  runtime and data folders. It doesn't copy your `.gitconfig` into a workspace; the Git identity
   comes from Puddle's settings. The one edit it makes to a file of yours is a single `Include` line
   at the top of `~/.ssh/config`, which points at Puddle's own SSH config file; the rest of the file
   is untouched. It installs no editor extensions on your machine.

@@ -193,6 +193,7 @@ describe("run on a real git repository", () => {
       [
         "  Cover them, or list them with a reason in the exclusion file (reviewed like code).",
       ],
+      ["t FAILED: 1 uncovered line(s), 1 stale exclusion(s); details above"],
     ]);
   });
 

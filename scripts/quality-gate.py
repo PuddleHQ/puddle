@@ -560,7 +560,7 @@ TEST_KIT = ("puddle-test-kit", "puddle-proxy-test-support", "puddle-host-test-su
             "puddle-vm-tests")
 
 
-# Bans in the standards' own words (docs/adr/0002 "never `#[serde(untagged)]`", docs/STANDARDS.md section 5 "error messages
+# Bans in the standards' own words (docs/adr/0002 "never `#[serde(untagged)]`", docs/STANDARDS.md section 6 "error messages
 # are lower-case, no trailing period"). Each is a kind of its own and a failing one: a site adds a `noreason` row.
 BAN_UNTAGGED = re.compile(r"#!?\[\s*serde\s*\([^\]]*\buntagged\b")
 BAN_ERROR_MESSAGE = re.compile(r'#\[\s*error\(\s*"((?:[^"\\]|\\.)*)"')
@@ -631,10 +631,10 @@ def ban_rows(raw, code, com, ctx, add, path_parts=(), allow_exempt=False):
             m = BAN_ERROR_MESSAGE.search(raw[i])
             if m and m.group(1)[:1].isupper():
                 add("ban-error-capital", ctx(i), i, raw[i])
-                add("noreason", ctx(i), i, "error message starts with a capital: lower-case it (STANDARDS section 5) | " + raw[i])
+                add("noreason", ctx(i), i, "error message starts with a capital: lower-case it (STANDARDS section 6) | " + raw[i])
             if m and m.group(1).endswith("."):
                 add("ban-error-period", ctx(i), i, raw[i])
-                add("noreason", ctx(i), i, "error message ends with a period: drop it (STANDARDS section 5) | " + raw[i])
+                add("noreason", ctx(i), i, "error message ends with a period: drop it (STANDARDS section 6) | " + raw[i])
 
 
 # The UI keeps zero HTML injection sinks: the style policy lets the terminal emulator inject `<style>` elements, which

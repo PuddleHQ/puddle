@@ -23,7 +23,7 @@ use puddle_test_kit::eventually;
 use puddle_types::{NullSink, WorkspaceId};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 
 pub mod stall;
 
@@ -172,7 +172,14 @@ pub async fn connect_via(
     agent: SocketAddr,
     authority: &str,
 ) -> io::Result<(u16, BufReader<TcpStream>)> {
-    let mut conn = TcpStream::connect(agent).await?;
+    handshake(TcpStream::connect(agent).await?, authority).await
+}
+
+/// Sends `CONNECT authority` on `conn`, an open connection to the agent.
+async fn handshake(
+    mut conn: TcpStream,
+    authority: &str,
+) -> io::Result<(u16, BufReader<TcpStream>)> {
     conn.write_all(format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n").as_bytes())
         .await?;
     let mut reader = BufReader::new(conn);
@@ -206,15 +213,47 @@ fn echo_payload(i: usize) -> &'static [u8] {
     bytes.split_at(i % 251).1.split_at(LEN).0
 }
 
+/// Connection `i`'s answer to its `CONNECT`: an error naming the status unless the agent let it through.
+fn let_through(i: usize, code: u16) -> io::Result<()> {
+    if code == 200 {
+        return Ok(());
+    }
+    Err(io::Error::other(format!("connection {i}: status {code}")))
+}
+
 /// Sends connection `i`'s payload to `authority` through the agent and times its echo.
 pub async fn round_trip(agent: SocketAddr, authority: &str, i: usize) -> io::Result<Duration> {
     let started = Instant::now();
     let (code, conn) = connect_via(agent, authority).await?;
-    if code != 200 {
-        return Err(io::Error::other(format!("connection {i}: status {code}")));
-    }
+    let_through(i, code)?;
     echo(conn, i).await?;
     Ok(started.elapsed())
+}
+
+/// [`round_trip`] to the echo server `server`, split into the wall-clock time and the part of it a
+/// socket of this connection sat in the kernel's retransmission backoff (see [`stall`]). The
+/// client socket is bound before it connects so that a dropped SYN is watched too; the proxy's
+/// own connection to `server` is watched by its port, which only this connection uses.
+pub async fn round_trip_gap(
+    agent: SocketAddr,
+    server: SocketAddr,
+    i: usize,
+) -> io::Result<stall::Gap> {
+    let socket = TcpSocket::new_v4()?;
+    socket.bind(SocketAddr::new(LOCAL, 0))?;
+    let backoff = stall::Backoff::watch(vec![socket.local_addr()?.port(), server.port()]);
+    let started = Instant::now();
+    let (code, conn) = handshake(
+        socket.connect(agent).await?,
+        &format!("echo.test:{}", server.port()),
+    )
+    .await?;
+    let_through(i, code)?;
+    echo(conn, i).await?;
+    Ok(stall::Gap {
+        raw: started.elapsed(),
+        kernel: backoff.accrued(),
+    })
 }
 
 /// The same round trip as [`round_trip`] straight to the echo server `server`, no Puddle on the

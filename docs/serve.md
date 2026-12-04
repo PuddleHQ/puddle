@@ -1,19 +1,19 @@
 # Running Puddle without a window: `puddle serve`
 
-> **Not in the v0.1 build.** The `serve` command is switched off in the build that ships: it is not in
-> `puddle --help` and `puddle serve` answers "unknown argument". The code is all still there. Build with
-> `cargo build -p puddle --features serve` to get it back; this page describes that build.
+> **Not in the v0.1 build.** The build that ships leaves the `serve` command out. It is not in
+> `puddle --help`, and `puddle serve` answers "unknown argument". The code is still there:
+> `cargo build -p puddle --features serve` builds it back in, and this page describes that build.
 
-`puddle serve` runs the Puddle host with no desktop window: the store, the proxies, the sandbox
-runtime, the workspaces and the local API. It runs until Ctrl-C, a termination signal or the end of
-the console session, then stops every workspace cleanly.
+`puddle serve` runs the Puddle host with no desktop window. That is the store, the proxies, the
+sandbox runtime, the workspaces and the local API. It runs until Ctrl-C, a termination signal or the
+end of the console session, then stops every workspace cleanly.
 
 ```sh
 puddle serve --config /etc/puddle/serve.toml
 ```
 
 Every start-up option can be a command-line flag, an environment variable or a key in one config
-file, so a service definition does not need a long command line.
+file, so a service definition needs no long command line.
 
 ## The config file
 
@@ -61,7 +61,7 @@ multi_user = true
 
 Puddle reads the file strictly. A syntax error, a key that appears twice, an unknown key, a value of
 the wrong type or an invalid value stops the start with a message that names the file, the line and
-what to write:
+what to write instead:
 
 ```text
 puddle: /etc/puddle/serve.toml:3: unknown key `prot`; the keys are port, connection_file, data_dir, secret_store, headless, log, remote, public_hosts, workspace_base_domain, listen_interface, listen_port, allowed_proxies, multi_user; fix the spelling or remove the line
@@ -113,8 +113,9 @@ Every file key is also a flag, with the same name (`connection_file` is `--conne
 same type and the same checks. A relative path in a flag or an environment variable means the
 working directory.
 
-A switch has no value on the command line: `--remote` turns it on and `--no-remote` turns it off (`--multi-user` and `--no-multi-user` likewise), so
-a flag can override a file that says the opposite. In the file it is `remote = true` or
+A switch has no value on the command line. `--remote` turns it on and `--no-remote` turns it off,
+and `--multi-user` and `--no-multi-user` work the same way, so a flag can override a file that says
+the opposite. In the file it is `remote = true` or
 `remote = false`, and in the environment `PUDDLE_REMOTE=true` or `false`. A list is comma-separated
 in a flag and in the environment (`--public-hosts a.example.org,b.example.org`) and an array of
 strings in the file.
@@ -162,9 +163,8 @@ multi_user = off (default)
 
 By default Puddle's API answers only on `127.0.0.1` and only to requests that name `127.0.0.1:<port>`
 or `localhost:<port>`. Remote serving lets a reverse proxy in front of Puddle publish it under a
-public name. It is off by default, with exactly the behaviour above, and it can be changed only
-where you start Puddle: a flag, an environment variable or the config file, never through the API or
-a browser.
+public name. It is off by default. Only a flag, an environment variable or the config file can turn
+it on, never the API or a browser.
 
 With remote serving on, Puddle also accepts:
 
@@ -183,8 +183,8 @@ With remote serving on, Puddle also accepts:
 The app's files carry `Cross-Origin-Opener-Policy: same-origin` too, so a page a workspace opened
 cannot navigate the tab that holds Puddle.
 
-Guests never reach any of this. Remote serving blocks the front for guests, whatever the network
-toggles and rules say, in three ways:
+Guests never reach the front. Remote serving blocks it for guests, whatever the network settings and
+rules say, in three ways:
 
 - by port: the front's port (the port of each public host) on every address of this machine;
 - by name: each public name, the workspace base domain and the names below it, in any case and
@@ -196,19 +196,20 @@ toggles and rules say, in three ways:
   starts and again every minute, so a record that moves is followed, and a name that stops
   resolving keeps the addresses it last had.
 
-A resolved address that is public is not blocked, because a front behind a content network or a
-shared host has an address that countless other sites use, and blocking it would break them for
-the workspace. A guest can therefore still reach a public front by its address, with the same
+Puddle does not block a resolved address that is public. A front behind a content network or a
+shared host has an address that many other sites use, and blocking it would break them for the
+workspace. A guest can therefore still reach a public front by its address, with the same
 sign-in any visitor on the internet needs. A front that has a private, tailnet or other local
 address is blocked completely on its ports. Only the front's ports are blocked: the same machine's
 other services follow the usual rules.
 
 ### Signing in
 
-Under a public name a browser has to sign in; the desktop window and the command line on the server
-never do (they use the install token on `127.0.0.1`, and there are no accounts or passwords there).
+Under a public name a browser has to sign in. The desktop window and the command line on the server
+never do, because they use the install token on `127.0.0.1`, where there are no accounts or
+passwords.
 
-- **The first visitor makes the owner account.** There is no setup code: until the owner exists,
+- **The first visitor makes the owner account.** There is no setup code. Until the owner exists,
   whoever reaches the public address first picks the owner's name and password, so open the address
   yourself right after the first start. While no owner exists the server logs a warning at start. It
   works once; resetting the owner's password later never opens it again.
@@ -236,8 +237,8 @@ never do (they use the install token on `127.0.0.1`, and there are no accounts o
   signing in exists; the last way that is on cannot be switched off. Passkeys, the other way, come
   after the first release; until then password sign-in cannot be switched off.
 - **Several users.** `multi_user` is off by default and everything belongs to the one owner. With it
-  on, other users can sign in (the admin screen that creates them comes separately). Switching it
-  off holds on every way in: other users' signed-in browsers stop working (they work again once it is
+  on, other users can sign in; the admin screen in "Managing users" creates them. Switching it off
+  applies to every way in: other users' signed-in browsers stop working (they work again once it is
   back on), their invite links are refused but not used up, and `puddle user add` refuses to make a
   user.
 - **Reset from the server.** `puddle user reset <name>` (same `--config`, `--data-dir` and environment
@@ -245,30 +246,30 @@ never do (they use the install token on `127.0.0.1`, and there are no accounts o
   one-time invite link, `https://<public host>/invite#<secret>`, valid for 24 hours. The secret is
   in the fragment, so the server never logs it. It never prints or sets a password.
 
-One risk stays: a workspace's web app lives on a sibling subdomain and could show a page that looks
-like the sign-in form. A password typed there is the guest's. Passkeys, which a look-alike page
-cannot use, are the answer after the first release; until then sign in only at the address you
-typed or bookmarked, and keep workspaces you do not trust away from the public address.
+One risk stays. A workspace's web app lives on a sibling subdomain and could show a page that looks
+like the sign-in form, and a password typed there goes to the guest. Passkeys, which a look-alike
+page cannot use, fix this after the first release. Until then, sign in only at the address you typed
+or bookmarked, and keep workspaces you do not trust away from the public address.
 
 ### Managing users
 
-With `multi_user` on, the owner has an admin screen at `/admin` (and the API under `/api/admin`). Nobody
-else sees it: for a plain user every admin route answers 403, and with `multi_user` off the routes do
-not exist.
+With `multi_user` on, the owner has an admin screen at `/admin` and the API under `/api/admin`.
+Nobody else sees it. For a plain user every admin route answers 403, and with `multi_user` off the
+routes do not exist.
 
 - **User list.** Name, role, state (invited, active, deleting), when the account was made and last
-  signed in, signed-in browsers, running and stopped workspaces, and the disk those hold. Counts and
-  sizes only: never a workspace's name, contents, repositories, requests, rules or audit.
+  signed in, signed-in browsers, running and stopped workspaces, and the disk those hold. It shows
+  counts and sizes only, never a workspace's name, contents, repositories, requests, rules or audit.
 - **Totals.** Users, workspaces, running workspaces, disk and memory in use. There are no per-user limits.
 - **Create a user.** The owner types a name. The account starts invited, and the answer holds a link
-  secret exactly once: the link is `<your address>/invite#<secret>`. The person opens it and chooses their
+  secret exactly once. The link is `<your address>/invite#<secret>`. The person opens it and chooses their
   own password; the owner never types, sees or sets a password. An unused invite expires after 24 hours.
 - **Reissue.** A new invite for a user whose invite expired or who forgot their password. It ends their
   password and every signed-in browser and invalidates the old invite. It shows nothing about the account.
   The owner's own password is reset with `puddle user reset <name>` on the server.
-- **Delete a user.** The owner types the user's name to confirm. The user is signed out at once; their
-  workspaces are then stopped and deleted with their volumes, and their devices, sessions, rules,
-  environment, identities and settings are removed. It can't be undone. The owner can't delete themselves.
+- **Delete a user.** The owner types the user's name to confirm. Puddle signs the user out at once,
+  then stops and deletes their workspaces with their volumes, and removes their devices, sessions,
+  rules, environment, identities and settings. It can't be undone. The owner can't delete themselves.
   If Puddle stops half way, the deletion finishes at the next start.
 - **Audit.** Who made, re-invited or deleted which account, and when. It holds names and dates, never a
   credential.
@@ -294,7 +295,7 @@ opens one: the request waits and is never denied.
 
 ### The reverse proxy on the same machine
 
-Point the proxy at the API's port on `127.0.0.1` (`port`, so set it to a fixed number) and keep the
+Point the proxy at the API's port on `127.0.0.1`, so set `port` to a fixed number, and keep the
 `Host` header the browser sent:
 
 ```text
@@ -308,9 +309,10 @@ machine's tailnet name.
 
 ### The reverse proxy on another machine
 
-Set `listen_interface` to the one interface address the proxy reaches (not `0.0.0.0` or `::`, which
-bind every interface and are refused), and list the proxy's addresses in `allowed_proxies` (an
-unspecified address there is refused too). Puddle then also listens there, on `listen_port`, with TLS:
+Set `listen_interface` to the one interface address the proxy reaches, and list the proxy's
+addresses in `allowed_proxies`. Puddle refuses `0.0.0.0` and `::`, which bind every interface, and an
+unspecified address in `allowed_proxies`. Puddle then also listens on that interface, on
+`listen_port`, with TLS:
 
 - a connection from an address not in the list is closed at accept, before the TLS handshake;
 - loopback `Host` names are refused on this listener, since nothing on the network can mean them;
@@ -321,8 +323,8 @@ unspecified address there is refused too). Puddle then also listens there, on `l
   fingerprint. It is replaced under 30 days before it expires and when the interface address or the
   public hosts change; the new fingerprint is printed at the next start.
 
-Public certificates (Let's Encrypt, a company CA) stay the proxy's job: this certificate never faces
-a browser.
+Public certificates, such as Let's Encrypt or a company CA, stay the proxy's job. This certificate
+never faces a browser.
 
 ```text
 puddle.example.org {
@@ -346,7 +348,7 @@ forwarded port is `<port>-<id>.<base domain>`, where `<id>` is the workspace's i
 never its name, so a rename changes no address. With nothing set the base domain is the
 first public host, so the names are `<id>.puddle.example.org`, which sits on the same site as the
 UI. Setting `workspace_base_domain` to a domain with a different registrable domain
-(`ws.example.net` next to `puddle.example.org`) is safer, and the advice.
+(`ws.example.net` next to `puddle.example.org`) is safer, and we advise it.
 
 Puddle blocks the base domain and everything below it for guests, and it refuses a public host that
 is one label below the base domain (a workspace could share it). A request whose `Host` is one of
@@ -354,8 +356,8 @@ these names goes to the workspace's editor instead of the UI, on the loopback li
 network listener alike. A name of no workspace gets the same answer as a workspace's, so a caller
 that has not signed in cannot test which workspace ids exist; any other unknown name gets 421. The
 editor answers only a browser that Puddle let in. DNS records and certificates for the names are
-the proxy's job, and a wildcard certificate is needed (`*.ws.example.net`): without one the editors
-and forwarded ports are not available in a browser, while the UI itself works.
+the proxy's job, and they need a wildcard certificate (`*.ws.example.net`). Without one the editors
+and forwarded ports do not work in a browser, while the UI itself works.
 
 Two workspaces from an older Puddle, whose ids were their names, can share an address when one id
 is a port, a hyphen and the other id (`api` and `8080-api`). The editor wins, and Puddle lists the
@@ -394,83 +396,23 @@ loginctl enable-linger <user>
 
 ### Where secrets are kept
 
-Puddle keeps secret values (pasted tokens, environment secrets, company proxy sign-ins) in one of two
-stores per data folder: the operating system's credential store (`os`), or its own encrypted file vault
-(`file`, `secrets/vault` in the data folder). The first start decides and writes the answer to
-`secrets/store.json`; later starts read it and never decide again, and nothing moves a value between
-the stores by itself (`puddle secrets migrate` does it when you ask). With `secret_store = "auto"` (the default) the first start picks:
-
-1. The `secret_store` option, when it is `os` or `file`.
-2. `os`, when the data folder already has rows that name a secret: its values are in the operating
-   system's store.
-3. Windows and macOS: `os`.
-4. Linux with `--headless` (or `PUDDLE_HEADLESS=1`): `file`. Linux without it: `os`.
-
-A later start whose `secret_store` is `os` or `file` and disagrees with `store.json` stops with a message
-that says so. A Linux start without `--headless` that has no graphical login session, or whose credential
-store does not take a test write, logs a warning and `puddle doctor` says so; neither refuses to start nor
-switches the store. A start without `--headless` whose credential store does not work records nothing, so
-the next start, with the flag, may still pick the file vault.
-
-The file vault's key is read from, in order, a credential the service passes (`puddle-vault-key`), a key
-sealed by `systemd-creds --user` in `puddle/vault-key.cred` in your config folder, and a key file
-(`puddle/vault.key`, owner-only) in your config folder, which Puddle makes at the first start when sealing
-is not possible (systemd older than 256, or the service refuses). When `systemd-creds` is only slow, Puddle
-tries sealing three times and then leaves the first start with a problem that says to restart when the
-computer is idle; it makes no key file then. `puddle doctor` names the store and where its key comes from. A vault whose key is
-missing or does not open leaves Puddle running with a problem that says what to do; saving a secret then
-fails.
-
-#### Problems with a sealed vault key
-
-When the file vault's key is sealed by `systemd-creds` (`puddle/vault-key.cred` in your config folder),
-`puddle doctor` opens it once to see whether it works (the key is not shown or kept) and reports
-these cases under "Credential store":
-
-| What doctor says | Cause | What to do |
-|---|---|---|
-| "the key no longer opens: the machine id, the host key or the Secure Boot setting changed" | The disk was cloned or restored onto another machine (new `/etc/machine-id`), systemd's host key `/var/lib/systemd/credential.secret` was lost, or the Secure Boot setting changed. systemd gives one message for all three. | Restore a changed Secure Boot setting and the key opens again. A changed machine id does not come back: systemd deletes the host key the first time it fails, so restoring the old id no longer helps. Then stop Puddle, run `puddle secrets reset --yes` (it sets `secrets/vault` and `puddle/vault-key.cred` aside and starts a new vault), start Puddle and enter the secrets again. |
-| "the key does not open: ..." with a reason | `systemd-creds` is missing, systemd is older than 256 (no per-user sealing), the key was sealed under another name, or systemd's credential service does not answer. | The fix line names the step for each reason. |
-| "this computer has a TPM2 chip, but its software libraries are missing, so the key is not tied to the TPM2" | The key was sealed with the host key only because `systemd-analyze has-tpm2` answers `partial` (exit 16) without the TPM2 libraries. The key still opens. | Install the TPM2 libraries (`apt install tpm2-tools` on Debian and Ubuntu, `dnf install tpm2-tools` on Fedora). The existing key stays host-key only; a key made after that is tied to the TPM2 too. |
-
-### `puddle secrets`
-
-Three commands look after the store, with the same `--config` and `--data-dir` as `puddle serve`:
-
-| Command | What it does |
-|---|---|
-| `puddle secrets status` | Says which store keeps the secrets and when it was chosen, for the file vault where its key comes from, how many secrets the database names and how many of them the store holds, or why the store cannot be read. It only reads, works while Puddle runs, and waits up to 20 seconds for a locked keyring. |
-| `puddle secrets migrate --to os` or `--to file` | Moves every secret (pasted tokens, environment secrets, company proxy sign-ins) to the other store and records it as the one in use. Stop Puddle first: while it runs, the command refuses and names the process. |
-| `puddle secrets reset [--yes]` | For a file vault that does not open (its key is lost or wrong, or the file is damaged): sets the old vault file and the key files aside, makes a new key and an empty vault. Without `--yes` it only says what it would do. |
-
-Each command prints counts, never a value or a secret's name.
-
-`migrate` reads every value, writes it to the new store, reads each copy back and compares it, and only then
-writes `secrets/store.json` and deletes the values from the old store. A value the new store refuses or
-changes stops the move: the copies are removed and the old store stays in charge. If the command stops half
-way (a crash, a power cut), run it again: before the record is written it copies again, after it removes what
-the old store still holds, and the store in use keeps its values. Moving to the file vault needs a place for
-its key (Linux only for now); a locked keyring may ask you to unlock it. The command waits up to 20 seconds for each store, then stops with a message and changes nothing; unlock the keyring and run it again.
-
-`reset` never deletes. The old vault becomes `vault.unreadable-<time>` in the `secrets` folder, and
-`vault-key.cred` and `vault.key` in your config folder become `<name>.unreadable-<time>`; a key the service
-passes as a credential is not touched. The secrets in the old vault stay unreadable. The tokens and
-environment secrets that your database names are listed as missing until you enter them again, and the
-company proxy sign-ins, which lived in the vault, are gone. It refuses when the data folder keeps its
-secrets in the operating system's store, has not chosen a store yet, has no vault, or has a vault that
-opens.
+The store for secret values, the file vault's key and the `puddle secrets` commands are the same as
+for the desktop app; [secrets.md](secrets.md) describes them. Two start-up options of `puddle serve`
+change the first choice: `secret_store` names the store outright, and `--headless` makes a first
+start on Linux pick the file vault.
 
 ### The operating system's store must be unlocked
 
-When the store is `os`: on Linux, that store is a Secret
-Service provider, such as gnome-keyring. The provider must be running and unlocked. It starts locked
-after every boot, so unlock it again after each restart of the machine.
+When the store is `os` on Linux, it is a Secret Service provider, such as gnome-keyring. The
+provider must be running and unlocked. It starts locked after every boot, so unlock it again after
+each restart of the machine.
 
 - While the provider is missing or locked, a write of a secret fails with HTTP 503. The response says
-  the credential store is not available, and nothing is changed. The server still starts and serves
+  the credential store is not available, and nothing changes. The server still starts and serves
   other requests.
-- A running `puddle serve` does not recover by itself. Installing or unlocking the provider after the
-  service started does not fix the 503 responses. Restart the service after you unlock the provider:
+- A running `puddle serve` does not recover by itself, so installing or unlocking the provider after
+  the service started does not end the 503 responses. Restart the service after you unlock the
+  provider:
 
   ```sh
   systemctl --user restart puddle-serve

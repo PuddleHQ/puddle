@@ -141,7 +141,7 @@ async fn release_unlisted(state: &AppState, restoring: Restoring, owner: puddle_
     let store = state.store.clone();
     let released = blocking(move || {
         restoring.leave(|recorded_by_a_restore, last| {
-            if still_unclaimed && recorded_by_a_restore && last {
+            if takes_back_the_owner(still_unclaimed, recorded_by_a_restore, last) {
                 store.release_workspace_owner(&id, owner)?;
             }
             Ok(())
@@ -151,6 +151,12 @@ async fn release_unlisted(state: &AppState, restoring: Restoring, owner: puddle_
     if let Err(err) = released {
         tracing::warn!(error = ?err, "could not take back the owner of a disk whose restore failed");
     }
+}
+
+/// The owner row goes only when the disk is still unlisted, a restore wrote the row and no other
+/// restore of the disk runs: each condition alone is not enough.
+fn takes_back_the_owner(still_unlisted: bool, recorded_by_a_restore: bool, last: bool) -> bool {
+    still_unlisted && recorded_by_a_restore && last
 }
 
 /// The restores running now, by disk, and whether one of them wrote the disk's owner row.

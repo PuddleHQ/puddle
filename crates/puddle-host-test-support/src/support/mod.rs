@@ -154,6 +154,18 @@ impl Api {
         body: Option<&str>,
         token: bool,
     ) -> Reply {
+        self.request_within(method, path, body, token, REQUEST_BOUND)
+            .await
+    }
+
+    async fn request_within(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+        token: bool,
+        within: Duration,
+    ) -> Reply {
         let auth = if token {
             format!("Authorization: Bearer {}\r\n", self.token)
         } else {
@@ -176,7 +188,7 @@ impl Api {
             "{method} {path} HTTP/1.1\r\nHost: {}\r\n{auth}{content}Connection: close\r\n\r\n",
             self.addr
         );
-        self.exchange(head.as_bytes(), body.as_bytes(), REQUEST_BOUND)
+        self.exchange(head.as_bytes(), body.as_bytes(), within)
             .await
     }
 
@@ -245,6 +257,13 @@ impl Api {
 
     pub async fn patch(&self, path: &str, body: &str) -> Reply {
         self.request("PATCH", path, Some(body), true).await
+    }
+
+    /// A `DELETE` that may take up to `within` to be answered, for a delete whose safety check
+    /// boots a maintenance VM before the host answers 202.
+    pub async fn delete_within(&self, path: &str, body: Option<&str>, within: Duration) -> Reply {
+        self.request_within("DELETE", path, body, true, within)
+            .await
     }
 
     pub async fn delete(&self, path: &str, body: Option<&str>) -> Reply {

@@ -24,8 +24,8 @@ use crate::vm_support::{
     GITHUB_REPOS, HarnessPlatform, all_ended, assert_whole, cache_root, cache_root_in,
     code_server_release, code_server_release_in, connections, container_fetch, field,
     github_internet, harness_config, platform_trusting, reached_by_host, run_cases, run_cases_with,
-    share_image_cache, split_word, ssh_bridge, through_company_proxy, through_company_proxy_port,
-    web_internet, web_internet_with_github, with_fake_names,
+    split_word, ssh_bridge, through_company_proxy, through_company_proxy_port, web_internet,
+    web_internet_with_github, with_fake_names,
 };
 
 fn lookup(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
@@ -194,6 +194,8 @@ fn the_tool_cache_is_the_variable_then_the_home_folder_then_nothing() {
 #[cfg(unix)]
 #[test]
 fn the_image_cache_is_linked_to_the_shared_one_once_and_only_when_one_is_named() {
+    use crate::vm_support::share_image_cache;
+
     let home = tempfile::tempdir().unwrap();
     let shared = tempfile::tempdir().unwrap();
     share_image_cache(home.path(), None);

@@ -22,6 +22,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
+    clippy::print_stderr,
     reason = "VM test: a failed step fails the test; measurements go to stderr"
 )]
 #![expect(
@@ -153,9 +154,21 @@ async fn stop_and_delete(api: &Api, id: &str) {
     assert_eq!(stop.status, 202, "{}", stop.body);
     events.until(ended(id), Duration::from_secs(300)).await;
     let body = json!({"confirm": true}).to_string();
+    // The host answers 202 only after the delete's safety check, which boots a maintenance VM; on
+    // a loaded host that boot has taken over the client's usual 120 s.
+    let asked = std::time::Instant::now();
     let gone = api
-        .delete(&format!("/api/workspaces/{id}"), Some(&body))
+        .delete_within(
+            &format!("/api/workspaces/{id}"),
+            Some(&body),
+            Duration::from_secs(300),
+        )
         .await;
+    eprintln!(
+        "REPORT delete answered {} after {:?}",
+        gone.status,
+        asked.elapsed()
+    );
     assert_eq!(gone.status, 202, "{}", gone.body);
     let end = events.until(ended(id), Duration::from_secs(300)).await;
     assert_eq!(end["step"], "done", "{end}");

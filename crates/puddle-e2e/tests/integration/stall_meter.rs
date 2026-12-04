@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use l2::stall::{Accrual, Backoff, Progress, parse};
 use puddle_e2e::l2;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 /// The bound the planted cases use: the pause is over it on its own, the drop's raw gap is over
@@ -366,4 +366,29 @@ fn drop_in_a_namespace(env: &[(&str, &str)]) -> Result<(bool, String), String> {
         "no network namespace could be made:\n{}",
         tried.join("\n")
     ))
+}
+
+/// An agent that reads each `CONNECT` and answers it with 403.
+async fn refusing_agent() -> std::net::SocketAddr {
+    let listener = TcpListener::bind((l2::LOCAL, 0)).await.unwrap();
+    let agent = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (conn, _) = listener.accept().await.unwrap();
+            let mut conn = BufReader::new(conn);
+            let mut line = String::new();
+            while conn.read_line(&mut line).await.unwrap() > 0 && !line.ends_with("\r\n\r\n") {}
+            conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await.unwrap();
+        }
+    });
+    agent
+}
+
+#[tokio::test]
+async fn a_round_trip_the_agent_refuses_fails_with_the_connection_and_its_status() {
+    let agent = refusing_agent().await;
+    let refused = l2::round_trip(agent, "echo.test:1", 3).await.unwrap_err();
+    assert_eq!(refused.to_string(), "connection 3: status 403");
+    let refused = l2::round_trip_gap(agent, agent, 4).await.unwrap_err();
+    assert_eq!(refused.to_string(), "connection 4: status 403");
 }

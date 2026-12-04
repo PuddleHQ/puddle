@@ -20,7 +20,12 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-type Job = Box<dyn FnOnce() + Send>;
+/// A queued call: it runs, then hands back what tells its caller, which the thread runs only once
+/// it counts itself free. A caller told first would queue its next job before that and start a
+/// second thread for it.
+type Job = Box<dyn FnOnce() -> Reply + Send>;
+
+type Reply = Box<dyn FnOnce() + Send>;
 
 type Spawn = fn(String, Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
 
@@ -53,10 +58,10 @@ struct Shared {
 #[derive(Default)]
 struct State {
     queue: VecDeque<Job>,
-    /// Threads alive, busy or waiting.
+    /// Threads alive, busy or free.
     live: usize,
-    /// Threads waiting for a job.
-    waiting: usize,
+    /// Threads not running a job: waiting for one, or about to look at the queue.
+    free: usize,
     /// Threads started so far, for their names.
     started: usize,
     /// The lane was dropped: threads end once the queue is empty.
@@ -101,18 +106,26 @@ impl Lane {
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, Panicked> {
         let (answer, answered) = oneshot::channel();
-        self.detach(move || {
-            drop(answer.send(job()));
-        });
+        self.queue(Box::new(move || {
+            let result = job();
+            Box::new(move || drop(answer.send(result)))
+        }));
         answered.await.map_err(|_| Panicked)
     }
 
     /// Queues `job` and returns at once. If no lane thread is left to take it, it runs here.
     pub(crate) fn detach(&self, job: impl FnOnce() + Send + 'static) {
+        self.queue(Box::new(move || {
+            job();
+            Box::new(|| {})
+        }));
+    }
+
+    fn queue(&self, job: Job) {
         let shared = &self.shared;
         let mut state = shared.lock();
-        state.queue.push_back(Box::new(job));
-        if state.queue.len() <= state.waiting {
+        state.queue.push_back(job);
+        if state.queue.len() <= state.free {
             shared.work.notify_one();
             return;
         }
@@ -121,6 +134,7 @@ impl Lane {
             return;
         }
         state.live += 1;
+        state.free += 1;
         state.started += 1;
         let name = format!("{}-{}", shared.name, state.started - 1);
         drop(state);
@@ -129,10 +143,11 @@ impl Lane {
             tracing::warn!(%err, lane = %shared.name, "a thread of the proxy did not start");
             let mut state = shared.lock();
             state.live -= 1;
+            state.free -= 1;
             if state.live == 0 {
                 let orphans = std::mem::take(&mut state.queue);
                 drop(state);
-                orphans.into_iter().for_each(run_one);
+                orphans.into_iter().filter_map(run_one).for_each(|reply| reply());
             }
         }
     }
@@ -151,34 +166,39 @@ impl Shared {
     }
 }
 
-fn run_one(job: Job) {
-    // A panicking job drops its answer sender, which its caller reads as `Panicked`.
-    drop(catch_unwind(AssertUnwindSafe(job)));
+/// Runs `job` and returns its reply, or `None` when it panicked: a panicking job drops its answer
+/// sender, which its caller reads as `Panicked`.
+fn run_one(job: Job) -> Option<Reply> {
+    catch_unwind(AssertUnwindSafe(job)).ok()
 }
 
 fn work(shared: &Shared) {
     let mut state = shared.lock();
     loop {
         if let Some(job) = state.queue.pop_front() {
+            state.free -= 1;
             drop(state);
-            run_one(job);
+            let reply = run_one(job);
+            shared.lock().free += 1;
+            if let Some(reply) = reply {
+                reply();
+            }
             state = shared.lock();
             continue;
         }
         if state.closed {
             break;
         }
-        state.waiting += 1;
         let (guard, waited) = shared
             .work
             .wait_timeout_while(state, shared.idle, |s| s.queue.is_empty() && !s.closed)
             .unwrap_or_else(PoisonError::into_inner);
         state = guard;
-        state.waiting -= 1;
         if waited.timed_out() {
             break;
         }
     }
+    state.free -= 1;
     state.live -= 1;
 }
 

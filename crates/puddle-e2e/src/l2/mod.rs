@@ -213,13 +213,19 @@ fn echo_payload(i: usize) -> &'static [u8] {
     bytes.split_at(i % 251).1.split_at(LEN).0
 }
 
+/// Connection `i`'s answer to its `CONNECT`: an error naming the status unless the agent let it through.
+fn let_through(i: usize, code: u16) -> io::Result<()> {
+    if code == 200 {
+        return Ok(());
+    }
+    Err(io::Error::other(format!("connection {i}: status {code}")))
+}
+
 /// Sends connection `i`'s payload to `authority` through the agent and times its echo.
 pub async fn round_trip(agent: SocketAddr, authority: &str, i: usize) -> io::Result<Duration> {
     let started = Instant::now();
     let (code, conn) = connect_via(agent, authority).await?;
-    if code != 200 {
-        return Err(io::Error::other(format!("connection {i}: status {code}")));
-    }
+    let_through(i, code)?;
     echo(conn, i).await?;
     Ok(started.elapsed())
 }
@@ -242,9 +248,7 @@ pub async fn round_trip_gap(
         &format!("echo.test:{}", server.port()),
     )
     .await?;
-    if code != 200 {
-        return Err(io::Error::other(format!("connection {i}: status {code}")));
-    }
+    let_through(i, code)?;
     echo(conn, i).await?;
     Ok(stall::Gap {
         raw: started.elapsed(),

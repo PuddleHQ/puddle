@@ -366,6 +366,8 @@ impl Squid {
         write_config(dir.path(), &seen, options, port);
         let stop = if let Some(image) = image {
             let name = format!("{}-{port}", prefix.as_str());
+            // Listed before it starts: a stop signal while `docker run` is still busy removes it too.
+            started_containers().push(name.clone());
             let status = Command::new("docker")
                 .args(["run", "-d", "--name", &name, "--network", "host", "-v"])
                 .arg(format!("{}:/lab", dir.path().display()))
@@ -374,7 +376,6 @@ impl Squid {
                 .status()
                 .unwrap();
             assert!(status.success(), "docker run failed");
-            started_containers().push(name.clone());
             Stop::Container(name)
         } else {
             let bin = bin.unwrap();

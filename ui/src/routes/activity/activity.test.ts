@@ -114,12 +114,14 @@ describe("the activity page", () => {
       api.entries = [
         connection(1, { host: "github.com", ts: beforeMidnight - 10_000 }),
       ];
-      await open();
+      // Testing Library's waitFor polls with the faked setInterval; vi.waitFor drives it.
+      render(ActivityPage);
       const shown = () => rows()[0]?.querySelector("time")?.textContent?.trim();
+      await vi.waitFor(() => expect(shown()).toBeDefined());
       expect(shown()).not.toMatch(/, /);
       vi.setSystemTime(beforeMidnight + 60_000);
       await vi.advanceTimersByTimeAsync(60_000);
-      await waitFor(() => expect(shown()).toMatch(/, /));
+      expect(shown()).toMatch(/, /);
     } finally {
       vi.useRealTimers();
     }

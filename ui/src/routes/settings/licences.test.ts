@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The licence texts are a lazy chunk; when it cannot be fetched (an old tab after an upgrade removed
-// it) the section says so instead of loading forever. Its own file because the failing import is
+// it) the section says so instead of loading forever. Its own file because the failing fetch is
 // mocked for every test in it.
 import { fireEvent, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
@@ -15,16 +15,19 @@ vi.mock("$app/state", () => ({
     error: null,
   },
 }));
-vi.mock("../../../../THIRD-PARTY-NOTICES.txt?raw", () => {
-  throw new TypeError("Failed to fetch dynamically imported module");
-});
+vi.mock("#lib/settings/notices.ts", () => ({
+  noticesText: () =>
+    Promise.reject(
+      new TypeError("Failed to fetch dynamically imported module"),
+    ),
+}));
 
 import { installReset, open } from "./settings-setup.ts";
 
 installReset();
 
 describe("third-party licences", () => {
-  it("says the texts could not be loaded when their chunk fails, and asks no more", async () => {
+  it("says the texts could not be loaded when their chunk fails, instead of loading forever", async () => {
     await open();
     const summary = screen.getByText("Third-party licences");
     await fireEvent.click(summary);

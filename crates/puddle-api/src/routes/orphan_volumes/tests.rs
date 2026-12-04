@@ -35,3 +35,25 @@ fn a_restore_that_succeeds_stops_counting() {
     drop(restores.enter(&disk()));
     assert!(restores.0.lock().unwrap().is_empty());
 }
+
+#[test]
+fn the_owner_record_goes_only_when_unlisted_recorded_and_last() {
+    // (still unlisted, a restore wrote the row, last to end) -> the row is taken back
+    let cases = [
+        ((false, false, false), false),
+        ((false, false, true), false),
+        ((false, true, false), false),
+        ((false, true, true), false),
+        ((true, false, false), false),
+        ((true, false, true), false),
+        ((true, true, false), false),
+        ((true, true, true), true),
+    ];
+    for ((unlisted, recorded, last), expected) in cases {
+        assert_eq!(
+            takes_back_the_owner(unlisted, recorded, last),
+            expected,
+            "unlisted {unlisted}, recorded {recorded}, last {last}"
+        );
+    }
+}

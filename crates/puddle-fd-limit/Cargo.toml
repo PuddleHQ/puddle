@@ -17,7 +17,7 @@ tracing = { workspace = true }
 rustix = { workspace = true, features = ["process"] }
 
 [dev-dependencies]
-tracing-subscriber = { workspace = true }
+puddle-test-kit = { workspace = true }
 
 [lints]
 workspace = true

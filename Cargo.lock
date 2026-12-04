@@ -6806,9 +6806,9 @@ dependencies = [
 name = "puddle-fd-limit"
 version = "0.0.0"
 dependencies = [
+ "puddle-test-kit",
  "rustix",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -7025,6 +7025,7 @@ name = "puddle-log"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "puddle-test-kit",
  "serde_json",
  "tar",
  "tempfile",

@@ -226,15 +226,13 @@ async fn an_unreadable_record_stops_the_start_instead_of_choosing_again() {
 
 #[tokio::test]
 async fn the_choice_of_a_store_is_logged_with_the_store_and_the_rule_that_chose_it() {
-    use tracing::instrument::WithSubscriber as _;
     let rig = Rig::new();
     rig.name_a_secret();
-    let (dispatch, logs) = crate::test_logs::capture();
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::TRACE);
     rig.open(&with_os(
         headless(rig.setup(LoginSession::NotGraphical)),
         &working_os(),
     ))
-    .with_subscriber(dispatch)
     .await
     .unwrap();
     let text = logs.text();

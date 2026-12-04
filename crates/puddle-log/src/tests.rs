@@ -82,33 +82,20 @@ fn the_level_hint_is_the_most_verbose_of_the_two_scopes() {
 
 #[test]
 fn a_line_goes_through_the_filter_by_its_crate() {
-    use std::sync::{Arc, Mutex};
-    #[derive(Clone, Default)]
-    struct Buf(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Buf {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(b);
-            Ok(b.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let buf = Buf::default();
+    let buf = puddle_test_kit::CapturedLogs::default();
     let writer = buf.clone();
-    let subscriber = tracing_subscriber::registry().with(
-        tracing_subscriber::fmt::layer()
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .with_filter(ScopedFilter::parse("trace").unwrap()),
+    let _guard = puddle_test_kit::scoped_default(
+        tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .with_filter(ScopedFilter::parse("trace").unwrap()),
+        ),
     );
-    tracing::subscriber::with_default(subscriber, || {
-        tracing::trace!(target: "puddle_proxy::x", "from the proxy");
-        tracing::trace!(target: "hyper::x", "from hyper trace");
-        tracing::info!(target: "hyper::x", "from hyper info");
-    });
-    std::io::Write::flush(&mut buf.clone()).unwrap();
-    let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    tracing::trace!(target: "puddle_proxy::x", "from the proxy");
+    tracing::trace!(target: "hyper::x", "from hyper trace");
+    tracing::info!(target: "hyper::x", "from hyper info");
+    let log = buf.text();
     assert!(
         log.contains("from the proxy") && log.contains("from hyper info"),
         "{log}"

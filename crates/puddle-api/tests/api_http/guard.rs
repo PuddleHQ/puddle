@@ -416,3 +416,23 @@ async fn connection_info_names_the_bound_address_and_the_token() {
     assert_eq!(running.local_addr().ip(), IpAddr::from([127, 0, 0, 1]));
     running.shutdown().await;
 }
+
+#[tokio::test]
+async fn each_request_leaves_one_debug_line_with_method_path_status_and_time() {
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    let api = start().await;
+    let reply = api.get("/api/health?secret=1").await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let log = logs.text();
+    let line = log
+        .lines()
+        .find(|l| l.contains("api request") && l.contains("/api/health"))
+        .unwrap_or_else(|| panic!("no request line in {log}"));
+    assert!(line.contains("DEBUG"), "{line}");
+    assert!(line.contains("method=GET"), "{line}");
+    assert!(line.contains("path=/api/health "), "{line}");
+    assert!(line.contains("status=200"), "{line}");
+    assert!(line.contains("ms="), "{line}");
+    assert!(!line.contains("secret"), "the query reached the log: {line}");
+    api.running.shutdown().await;
+}

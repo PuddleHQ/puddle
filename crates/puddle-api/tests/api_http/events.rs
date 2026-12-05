@@ -319,3 +319,22 @@ async fn an_idle_stream_gets_a_keep_alive_comment_within_twenty_seconds() {
     .unwrap_or_else(|_| panic!("no keep-alive in 20 s; read so far: {}", s.buf));
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_seventeenth_stream_is_told_to_close_one_first() {
+    let api = start().await;
+    let mut open = Vec::new();
+    for _ in 0..16 {
+        open.push(Stream::open(&api, "").await);
+    }
+    let refused = api.get("/api/events").await;
+    assert_eq!(refused.status, 429, "{}", refused.body);
+    assert_eq!(refused.header("retry-after"), Some("5"));
+    assert!(
+        refused.error().contains("you have 16 event streams open"),
+        "{}",
+        refused.body
+    );
+    drop(open);
+    api.running.shutdown().await;
+}

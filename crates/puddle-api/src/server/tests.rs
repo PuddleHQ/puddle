@@ -118,6 +118,53 @@ async fn two_listeners_share_one_connection_budget() {
 }
 
 #[tokio::test]
+async fn the_network_share_refuses_a_connection_over_it_and_says_so() {
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpStream;
+
+    let (log, _guard) = puddle_test_kit::capture_logs();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let open = Arc::new(Semaphore::new(10));
+    let share = Arc::new(Semaphore::new(1));
+    let (stop, shutdown) = watch::channel(false);
+    let task = tokio::spawn(serve(
+        listener,
+        Admission::Loopback,
+        Dispatch {
+            router: Router::new(),
+            editor: None,
+        },
+        open.clone(),
+        Some(share.clone()),
+        shutdown,
+    ));
+
+    let holder = TcpStream::connect(addr).await.unwrap();
+    puddle_test_kit::eventually(
+        "the silent client holds the network share",
+        Duration::from_secs(5),
+        || share.available_permits() == 0,
+    )
+    .await;
+    let mut refused = TcpStream::connect(addr).await.unwrap();
+    let mut byte = [0_u8; 1];
+    let read = tokio::time::timeout(Duration::from_secs(5), refused.read(&mut byte))
+        .await
+        .expect("a refused connection is closed at once");
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    assert!(
+        log.text().contains("too many open on the network"),
+        "{}",
+        log.text()
+    );
+
+    drop(holder);
+    stop.send(true).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn an_upgraded_socket_leaves_the_connection_budget_and_a_plain_request_holds_its_slot() {
     use axum::extract::ws::WebSocketUpgrade;
     use axum::routing::get;

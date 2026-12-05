@@ -335,3 +335,40 @@ async fn a_confirm_with_a_body_that_is_not_json_answers_with_the_error_body() {
     assert_eq!(fake.applied().len(), 0);
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_preview_counts_only_the_workspaces_that_run() {
+    let fake = Arc::new(FakeRestore::new());
+    let api = start_with_restore(fake.clone()).await;
+    for name in ["busy", "resting"] {
+        let made = serde_json::json!({"name": name, "repositories": [{"url": "https://github.com/acme/api.git"}]});
+        let created = api.send("POST", "/api/workspaces", Some(&made)).await;
+        assert_eq!(created.status, 202, "{}", created.body);
+        api.workspaces.idle().await;
+        let stop = api
+            .send("POST", &format!("/api/workspaces/{name}/stop"), None)
+            .await;
+        assert_eq!(stop.status, 202, "{}", stop.body);
+        api.workspaces.idle().await;
+    }
+    let start = api.send("POST", "/api/workspaces/busy/start", None).await;
+    assert!(start.status == 202 || start.status == 200, "{}", start.body);
+    api.workspaces.idle().await;
+    let listed = api.get("/api/workspaces").await.json();
+    let statuses: Vec<(&str, &str)> = listed["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| (w["id"].as_str().unwrap(), w["status"].as_str().unwrap()))
+        .collect();
+    assert!(statuses.contains(&("busy", "running")), "{statuses:?}");
+    assert!(statuses.contains(&("resting", "stopped")), "{statuses:?}");
+
+    fake.set_facts(facts());
+    let reply = api
+        .send_file("POST", "/api/restore/preview", FAKE_RESTORE_MAGIC)
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.json()["running_workspaces"], 1);
+    api.running.shutdown().await;
+}

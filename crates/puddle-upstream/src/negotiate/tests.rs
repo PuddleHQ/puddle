@@ -101,6 +101,27 @@ fn authorization(step: AuthStep) -> String {
 }
 
 #[test]
+fn it_names_the_two_schemes_it_speaks() {
+    let (auth, _) = auth(Source::default());
+    assert_eq!(auth.methods(), ["negotiate", "ntlm"]);
+}
+
+#[test]
+fn every_leg_is_logged_with_its_scheme_and_token_size_and_never_the_token() {
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    let (auth, _) = auth(Source::default());
+    let mut session = auth.begin(&proxy(), &["NTLM"]).unwrap().unwrap();
+    session.step(Some("NTLM")).unwrap();
+    let text = logs.text();
+    assert!(text.contains("proxy sign-in leg"), "{text}");
+    assert!(text.contains("NTLM"), "{text}");
+    assert!(text.contains("leg=1"), "{text}");
+    assert!(text.contains("token_len=5"), "{text}");
+    assert!(!text.contains("type1"), "{text}");
+    assert!(!text.contains(&STANDARD.encode(b"type1")), "{text}");
+}
+
+#[test]
 fn a_preemptive_negotiate_token_needs_no_challenge() {
     let (auth, _) = auth(Source {
         mode: Mode::OneShot,

@@ -52,7 +52,7 @@ async fn start_echo() -> Echo {
 }
 
 /// A discovery whose PAC answers `hops` for every URL.
-fn discovery(hops: Vec<Hop>) -> Arc<Discovery> {
+pub(crate) fn discovery(hops: Vec<Hop>) -> Arc<Discovery> {
     let os = FakeOs::new(ProxyConfig {
         pac_url: Some("http://pac.corp/p.pac".into()),
         ..ProxyConfig::default()
@@ -65,7 +65,7 @@ fn fast() -> ChainConfig {
     ChainConfig::default().with_timeouts(Duration::from_millis(500), Duration::from_millis(400))
 }
 
-fn chain(hops: Vec<Hop>, auth: Arc<dyn ProxyAuth>) -> Arc<Chain> {
+pub(crate) fn chain(hops: Vec<Hop>, auth: Arc<dyn ProxyAuth>) -> Arc<Chain> {
     Chain::with_config(discovery(hops), auth, fast())
 }
 
@@ -73,15 +73,15 @@ fn via(proxy: &FakeProxy) -> Hop {
     Hop::Proxy(proxy.proxy_addr())
 }
 
-fn https(host: &str) -> Destination {
+pub(crate) fn https(host: &str) -> Destination {
     Destination::new(Scheme::Https, host, 443)
 }
 
-fn http(host: &str) -> Destination {
+pub(crate) fn http(host: &str) -> Destination {
     Destination::new(Scheme::Http, host, 80)
 }
 
-fn basic(user: &str, password: &str) -> Arc<dyn ProxyAuth> {
+pub(crate) fn basic(user: &str, password: &str) -> Arc<dyn ProxyAuth> {
     Arc::new(BasicAuth::new().with_default(Credentials::new(user, password)))
 }
 
@@ -298,7 +298,7 @@ async fn a_proxy_that_wants_credentials_nobody_configured_is_reported_with_its_s
 
 /// A scripted NTLM client: `NTLM T1` for the bare challenge, `NTLM T3` for the proxy's token.
 #[derive(Debug)]
-struct NtlmAuth;
+pub(crate) struct NtlmAuth;
 
 #[derive(Debug)]
 struct NtlmSession;

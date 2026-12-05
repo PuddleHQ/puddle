@@ -34,3 +34,15 @@ fn control_characters_and_length_are_bounded() {
     let long = "x ".repeat(500);
     assert!(redact_text(&long).chars().count() <= MAX_TEXT + 1);
 }
+
+#[test]
+fn text_that_is_not_a_url_is_redacted_as_text() {
+    assert_eq!(
+        redact_url("  proxy.corp.test:8080 \r\n"),
+        "proxy.corp.test:8080"
+    );
+    assert_eq!(
+        redact_url("Negotiate YIIBCgYGKwYBBQUCoIH5MIH2"),
+        "Negotiate [redacted]"
+    );
+}

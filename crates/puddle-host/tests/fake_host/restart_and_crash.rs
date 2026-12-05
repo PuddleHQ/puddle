@@ -249,6 +249,51 @@ async fn a_sandbox_with_the_volume_at_the_old_folder_is_kept_and_the_volume_boun
     assert_eq!(mounts, ["/workspaces/acme"]);
 }
 
+/// A sandbox whose volume sits at an older folder the boot step cannot bind (a name with a space
+/// is not one an older Puddle made) cannot be kept: the start says it is made again, makes it,
+/// and keeps the problem that names the older folder as the reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_with_the_volume_at_an_odd_older_folder_is_made_again_and_the_start_says_why() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api1 = api(&host);
+    let mut events = api1.events().await;
+    create(&api1, &mut events, "acme").await;
+    stop_and_wait(&api1, &mut events, "acme").await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+    let sandbox = SandboxName::new("acme").unwrap();
+    assert!(
+        rig.runtime
+            .move_volume_mounts(&sandbox, &GuestPath::new("/workspaces/odd folder").unwrap())
+    );
+
+    let again = rig.start().await;
+    let api2 = api(&again);
+    let mut events = api2.events().await;
+    api2.post("/api/workspaces/acme/start", "").await;
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(calls_of(&rig, "Create"), 2);
+    assert_eq!(calls_of(&rig, "Remove"), 1);
+    let said = events.seen.iter().any(|e| {
+        e["type"] == "workspace_progress"
+            && e["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains("mounts its volume at an older folder"))
+    });
+    assert!(said, "no notice about the older folder: {:?}", events.seen);
+    let problem = problem_of(&again, "rebuilt:acme");
+    assert!(
+        problem
+            .detail
+            .contains("mounted the volume at an older folder that cannot be bound at the new one"),
+        "{problem:?}"
+    );
+    again.shutdown().await;
+}
+
 /// Docker's data folder is a disk of the sandbox itself: every sandbox the host makes has one,
 /// a stop and start keeps the sandbox (and so the disk), a rebuilt sandbox gets a fresh one, and
 /// the workspace volume never carries it.

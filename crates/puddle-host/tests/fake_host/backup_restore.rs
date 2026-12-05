@@ -243,3 +243,27 @@ async fn a_restore_that_fails_at_the_start_is_undone_and_raises_a_problem() {
     assert_eq!(result["result"]["applied"], false, "{result}");
     again.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_names_the_pasted_tokens_of_the_backups_identities_this_machine_has_no_value_for()
+{
+    let source = Rig::new();
+    let host = source.start().await;
+    add_github_identity(&api(&host), "ghp_pasted_on_the_source_machine").await;
+    host.shutdown().await;
+    drop(host);
+    let mut archive =
+        puddle_host::backup_archive(&HostPaths::new(source.dir.path().join("data"))).unwrap();
+    let mut backup = Vec::new();
+    std::io::Read::read_to_end(&mut archive.file, &mut backup).unwrap();
+
+    let rig = Rig::new();
+    let host = rig.start().await;
+    let preview = api(&host).post_bytes("/api/restore/preview", &backup).await;
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    assert_eq!(
+        preview.json()["identity_tokens_needing_value"],
+        json!([{"identity": "Ada", "host": "github.com"}])
+    );
+    host.shutdown().await;
+}

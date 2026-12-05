@@ -116,3 +116,46 @@ async fn the_default_image_is_described_from_its_labels_once_the_host_has_read_t
     assert_eq!(line["description"], "Debian trixie dev container");
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_download_of_the_default_image_leaves_no_description_and_the_next_ask_tries_again()
+{
+    let rig = Rig::named_ids();
+    rig.runtime.add_image(
+        &ImageRef::new(puddle_services::workspaces::DEFAULT_IMAGE).unwrap(),
+        ImageConfig {
+            labels: [("dev.containers.id", "base-debian")]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+            ..ImageConfig::default()
+        },
+    );
+    rig.runtime.inject(
+        Op::PullImage,
+        Fault::once(puddle_compute::ComputeError::ImagePull {
+            image: puddle_services::workspaces::DEFAULT_IMAGE.into(),
+            reason: "offline".into(),
+        }),
+    );
+    let host = rig.start().await;
+    let api = api(&host);
+    let first = api.get("/api/workspaces/default-image").await.json();
+    assert_eq!(first["image"], puddle_services::workspaces::DEFAULT_IMAGE);
+    // The failed download is tried again by a later ask, which this loop makes until it reads.
+    eventually("the retry reads the labels", APPLY, || {
+        host.workspaces().default_image_description().is_some()
+    })
+    .await;
+    let pulls = rig
+        .runtime
+        .calls()
+        .iter()
+        .filter(|c| {
+            c.op == Op::PullImage
+                && c.target.as_deref() == Some(puddle_services::workspaces::DEFAULT_IMAGE)
+        })
+        .count();
+    assert_eq!(pulls, 2, "one failed download and the retry");
+    host.shutdown().await;
+}

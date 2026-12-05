@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// What `claude auth login` prints when it waits for the code the browser page would show.
+const CLAUDE_CODE_PASTE_PROMPT: &str = "Paste code here";
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn claude_code_logs_in_calls_the_api_and_refreshes_with_stand_ins_only() {
     let Some(claude) = on_path("claude") else {
@@ -14,7 +17,12 @@ async fn claude_code_logs_in_calls_the_api_and_refreshes_with_stand_ins_only() {
     let mut login = tools.command(&claude);
     login.args(["auth", "login"]);
     let ran = tools
-        .run(login, "fakecode#fakestate\n", Duration::from_secs(90))
+        .run_pasting(
+            login,
+            CLAUDE_CODE_PASTE_PROMPT,
+            "fakecode#fakestate\n",
+            Duration::from_secs(90),
+        )
         .await;
     let credentials = tools.home.path().join(".claude/.credentials.json");
     let saved: Value = serde_json::from_str(
@@ -94,7 +102,12 @@ async fn claude_code_after_the_login_is_forgotten_fails_to_authenticate_and_send
     let mut login = tools.command(&claude);
     login.args(["auth", "login"]);
     tools
-        .run(login, "fakecode#fakestate\n", Duration::from_secs(90))
+        .run_pasting(
+            login,
+            CLAUDE_CODE_PASTE_PROMPT,
+            "fakecode#fakestate\n",
+            Duration::from_secs(90),
+        )
         .await;
     let credentials = tools.home.path().join(".claude/.credentials.json");
     let saved: Value =
@@ -183,7 +196,12 @@ async fn claude_code_console_login_keeps_the_api_key_it_creates_and_sends_it_onl
     let mut login = tools.command(&claude);
     login.args(["auth", "login"]);
     let ran = tools
-        .run(login, "fakecode#fakestate\n", Duration::from_secs(90))
+        .run_pasting(
+            login,
+            CLAUDE_CODE_PASTE_PROMPT,
+            "fakecode#fakestate\n",
+            Duration::from_secs(90),
+        )
         .await;
     assert!(
         tools

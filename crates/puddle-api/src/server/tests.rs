@@ -165,35 +165,46 @@ async fn the_network_share_refuses_a_connection_over_it_and_says_so() {
 }
 
 #[tokio::test]
-async fn a_connection_still_open_after_the_grace_period_is_closed_and_logged() {
-    use tokio::io::AsyncReadExt;
+async fn a_request_still_running_after_the_grace_period_is_cut_off_and_logged() {
+    use axum::routing::get;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
 
     let (log, _guard) = puddle_test_kit::capture_logs();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let router = Router::new().route(
+        "/slow",
+        get({
+            let started = started.clone();
+            move || async move {
+                started.notify_one();
+                std::future::pending::<()>().await;
+            }
+        }),
+    );
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let open = Arc::new(Semaphore::new(1));
     let (stop, shutdown) = watch::channel(false);
     let task = tokio::spawn(serve(
         listener,
         Admission::Loopback,
         Dispatch {
-            router: Router::new(),
+            router,
             editor: None,
         },
-        open.clone(),
+        Arc::new(Semaphore::new(1)),
         None,
         shutdown,
     ));
 
-    // A silent client keeps its connection open (the header read timeout is far off).
-    let mut holder = TcpStream::connect(addr).await.unwrap();
-    puddle_test_kit::eventually(
-        "the silent client holds the slot",
-        Duration::from_secs(5),
-        || open.available_permits() == 0,
-    )
-    .await;
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), started.notified())
+        .await
+        .expect("the handler started");
     let began = std::time::Instant::now();
     stop.send(true).unwrap();
     task.await.unwrap();
@@ -208,7 +219,7 @@ async fn a_connection_still_open_after_the_grace_period_is_closed_and_logged() {
         log.text()
     );
     let mut byte = [0_u8; 1];
-    let read = tokio::time::timeout(Duration::from_secs(5), holder.read(&mut byte))
+    let read = tokio::time::timeout(Duration::from_secs(5), client.read(&mut byte))
         .await
         .expect("the connection is closed once serve returns");
     assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");

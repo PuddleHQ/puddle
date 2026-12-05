@@ -38,6 +38,7 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+    inputs: { diff_base: { description: "Commit the diff gates measure from; empty diffs nothing (full-ci-dispatch.sh passes the last dispatched head)", default: "" } }
 
 permissions:
   contents: read
@@ -575,7 +576,7 @@ jobs:
         env:
           # A scheduled or dispatched run has no base commit and would judge an empty diff; measure it from main,
           # which is what the release pull request judges.
-          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 'origin/main') || '' }}
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.inputs.diff_base || (contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 'origin/main') || '' }}
         run: scripts/check.sh ui
       # The development certificate in the three browsers the runner image has: the trust dialog is
       # answered No (each browser must show its certificate warning for the leaf), then Yes (each

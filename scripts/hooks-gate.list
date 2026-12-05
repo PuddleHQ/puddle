@@ -80,3 +80,4 @@ scripts/coverage-determinism.sh --self-test
 ci/check-runtime-layout-test.sh
 ci/check-dormant-release-test.sh
 ci/test-vm-skip-policy.sh
+scripts/rustdoc-changed-test.sh

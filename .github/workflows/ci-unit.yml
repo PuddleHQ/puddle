@@ -36,6 +36,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the rustdoc step diffs against the base commit
       - name: free disk space on a runner that starts low
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
@@ -66,6 +68,11 @@ jobs:
       - name: clippy (linux)
         if: ${{ !cancelled() }}
         run: scripts/check.sh clippy
+      # Light mode skips the `gates` job's rustdoc gate; run it for the changed crates here, so a doc that links a private item or a
+      # broken link fails the PR instead of the develop push (the full gate stays in `gates`).
+      - name: rustdoc (changed crates, warnings are errors)
+        if: ${{ !cancelled() }}
+        run: scripts/rustdoc-changed.sh
       - name: cargo-deny (bans, licences, sources)
         if: ${{ !cancelled() }}
         run: scripts/check.sh deny

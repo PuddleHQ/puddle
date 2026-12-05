@@ -61,7 +61,10 @@ use crate::counted::Counted;
 use crate::destination::{Resolver, SystemResolver};
 use crate::http::{self, Head};
 use crate::plain;
-use crate::proxy::{ProxyConfig, Refusal, Unresolved, parse_request, read_request, refuse, tunnel};
+use crate::proxy::{
+    OVER_LIMIT_HEAD_TIMEOUT, ProxyConfig, Refusal, Unresolved, parse_request, read_request, refuse,
+    tunnel,
+};
 use crate::request_target::Target;
 use crate::upstream::{Admitted, Upstream, connect_out};
 
@@ -424,6 +427,10 @@ async fn serve(shared: &Shared, stream: TcpStream) {
             limit,
             "image-pull connection refused: over the connection limit"
         );
+        // Read the request before answering: a socket closed with unread bytes resets the
+        // connection, and a Windows client then loses the answer it had not read yet.
+        let wait = shared.config.head_timeout.min(OVER_LIMIT_HEAD_TIMEOUT);
+        let _ = read_request(&mut reader, wait).await;
         let refusal = Refusal::new(
             "503 Service Unavailable",
             format!("too many open image-pull connections (limit {limit})"),

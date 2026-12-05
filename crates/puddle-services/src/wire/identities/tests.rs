@@ -84,3 +84,15 @@ fn a_push_block_survives_the_trip_through_the_store_form() {
     );
     assert_eq!(PushBlock::from(store::PushBlock::Read), PushBlock::Read);
 }
+
+#[test]
+fn a_wire_push_block_maps_to_its_store_form() {
+    assert_eq!(
+        store::PushBlock::from(PushBlock::Archived),
+        store::PushBlock::Archived
+    );
+    assert_eq!(
+        store::PushBlock::from(PushBlock::Read),
+        store::PushBlock::Read
+    );
+}

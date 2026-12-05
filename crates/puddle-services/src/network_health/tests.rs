@@ -334,3 +334,24 @@ fn the_debug_form_names_the_type_and_shows_nothing_else() {
     let health = host_health(Arc::new(ManualClock::new(1)));
     assert_eq!(format!("{health:?}"), "HostNetworkHealth { .. }");
 }
+
+#[test]
+fn the_fake_names_its_type_and_shows_nothing_else_when_debug_printed() {
+    let fake = FakeNetworkHealth::new(Arc::new(ManualClock::new(1)));
+    assert_eq!(format!("{fake:?}"), "FakeNetworkHealth { .. }");
+}
+
+#[tokio::test]
+async fn a_network_change_is_forwarded_and_the_forwarder_ends_with_its_discovery() {
+    let discovery = Discovery::new(FakeOs::new(ProxyConfig::default()), Config::default());
+    let before = *discovery.subscribe().borrow();
+    let sink = Arc::new(puddle_types::CollectingSink::default());
+    let forwarder = forward_network_changes(&discovery, sink.clone());
+    discovery.bump_epoch();
+    drop(discovery);
+    forwarder.await.unwrap();
+    assert_eq!(
+        sink.events(),
+        vec![Event::NetworkChanged { epoch: before + 1 }]
+    );
+}

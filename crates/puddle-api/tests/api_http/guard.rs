@@ -433,6 +433,9 @@ async fn each_request_leaves_one_debug_line_with_method_path_status_and_time() {
     assert!(line.contains("path=\"/api/health\""), "{line}");
     assert!(line.contains("status=200"), "{line}");
     assert!(line.contains("ms="), "{line}");
-    assert!(!line.contains("secret"), "the query reached the log: {line}");
+    assert!(
+        !line.contains("secret"),
+        "the query reached the log: {line}"
+    );
     api.running.shutdown().await;
 }

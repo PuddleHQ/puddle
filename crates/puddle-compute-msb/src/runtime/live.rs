@@ -11,7 +11,7 @@ use puddle_compute::{ComputeError, RootDiskGrowth, SandboxSpec};
 use puddle_types::SandboxName;
 
 use super::{MsbRuntime, is_boot_race, unwind_boot};
-use crate::error::map;
+use crate::error::{map, map_naming};
 use crate::sandbox::{MsbSandbox, STOP_TIMEOUT};
 use crate::{root_disk, spec};
 
@@ -73,7 +73,7 @@ impl MsbRuntime {
         let sdk = self
             .sdk(record.connect())
             .await
-            .map_err(|e| map("connect to", name.as_str(), e))?;
+            .map_err(|e| map_naming("connect to", name.as_str(), e))?;
         Ok(MsbSandbox::new(
             self.clone(),
             name.clone(),

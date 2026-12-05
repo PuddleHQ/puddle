@@ -178,6 +178,12 @@ async fn every_part_of_a_spec_reaches_the_config_msb_would_create() {
     use puddle_compute::{DiskSize, FileMount, OwnedDisk, VolumeMount, VsockRoute};
     use puddle_types::{CpuCount, GuestEnv, GuestPath, VolumeName};
 
+    // msb accepts only a Unix socket path on Unix and only a named pipe on Windows
+    #[cfg(unix)]
+    const ROUTE: &str = "/run/puddle/a.sock";
+    #[cfg(windows)]
+    const ROUTE: &str = r"\\.\pipe\puddle-a";
+
     let guest = |p: &str| GuestPath::new(p).unwrap();
     let volume = |n: &str| VolumeName::new(n).unwrap();
     let mut env = GuestEnv::new();
@@ -185,7 +191,7 @@ async fn every_part_of_a_spec_reaches_the_config_msb_would_create() {
     let spec = spec()
         .with_cpus(CpuCount::new(2).unwrap())
         .with_env(&env)
-        .with_route(VsockRoute::new(5000, "/run/puddle/a.sock"))
+        .with_route(VsockRoute::new(5000, ROUTE))
         .with_file_mount(FileMount::read_only("/share/boot", guest("/boot")))
         .with_volume(VolumeMount::named(volume("plain"), guest("/plain")))
         .with_volume(
@@ -212,7 +218,7 @@ async fn every_part_of_a_spec_reaches_the_config_msb_would_create() {
     let route = &config.spec.vsock.routes[0];
     assert_eq!(
         (route.port, route.host_socket.to_str()),
-        (5000, Some("/run/puddle/a.sock"))
+        (5000, Some(ROUTE))
     );
     let mounts = &config.spec.mounts;
     assert_eq!(mounts.len(), 4);

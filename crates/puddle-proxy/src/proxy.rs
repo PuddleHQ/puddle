@@ -701,9 +701,9 @@ async fn serve(handler: &WorkspaceHandler, stream: GuestStream) {
     audit.finish(event).await;
 }
 
-/// How long a connection over the workspace's limit may take to say where it was going. Short:
-/// it holds a task and a descriptor but no slot.
-const OVER_LIMIT_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a connection over its limit (a workspace's, or the image-pull proxy's) may take to send
+/// its request head. Short: it holds a task and a descriptor but no slot.
+pub(crate) const OVER_LIMIT_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Refuses a connection over the workspace's limit with a `503` that says why. The head is read
 /// first (briefly) so the refusal reaches the audit with its destination: the user then sees

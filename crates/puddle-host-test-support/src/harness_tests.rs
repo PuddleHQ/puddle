@@ -60,7 +60,12 @@ async fn serve_json(body: &'static str) -> (url::Url, tokio::task::JoinHandle<()
 #[test]
 fn the_harness_platform_accepts_any_runtime_and_reports_the_roots_it_holds() {
     let platform = HarnessPlatform::default();
-    let layout = RuntimeLayout::new("/runtime".into(), "/home".into()).unwrap();
+    // absolute on every platform ("/runtime" has no drive on Windows)
+    let layout = RuntimeLayout::new(
+        std::path::absolute("/runtime").unwrap(),
+        std::path::absolute("/home").unwrap(),
+    )
+    .unwrap();
     platform
         .check_runtime(&layout, &RuntimeVersion::built_for())
         .unwrap();
@@ -152,14 +157,15 @@ async fn a_fake_github_alone_serves_the_repositories_the_tests_clone() {
 fn the_host_configuration_names_the_runtime_home_and_the_log_level() {
     let settings = Settings::from_lookup(lookup(&[
         ("PUDDLE_VM_RUNTIME_DIR", "/runtime"),
-        ("PUDDLE_VM_ROOT", "/pvm-root"),
         ("PUDDLE_VM_PREFIX", "run1"),
         ("PUDDLE_VM_MSB_LOG_LEVEL", "DEBUG"),
     ]))
     .unwrap();
+    // absolute on every platform ("/runtime" has no drive on Windows); with no PUDDLE_VM_ROOT the
+    // msb home is under the temp folder, which is absolute too
     let pair = RuntimePair {
-        msb: "/runtime/bin/msb".into(),
-        libkrunfw: "/runtime/lib/libkrunfw.so".into(),
+        msb: std::path::absolute("/runtime/bin/msb").unwrap(),
+        libkrunfw: std::path::absolute("/runtime/lib/libkrunfw.so").unwrap(),
     };
     let config = harness_config(&settings, &pair, Path::new("/data"), "/agent".into());
     assert_eq!(config.runtime_log_level.as_deref(), Some("debug"));

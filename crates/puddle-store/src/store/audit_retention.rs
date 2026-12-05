@@ -326,7 +326,7 @@ impl Store {
     }
 
     /// Folds the write-ahead log into the database, and truncates its file when it is over
-    /// [`WAL_LIMIT_BYTES`], so a burst of writes that a long reader held back from checkpointing
+    /// `WAL_LIMIT_BYTES` (64 MiB), so a burst of writes that a long reader held back from checkpointing
     /// does not leave the log at its peak size. A reader still open at this moment leaves the log
     /// alone until the next sweep.
     ///

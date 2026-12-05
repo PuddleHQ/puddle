@@ -247,6 +247,69 @@ fn a_sweep_empties_a_write_ahead_log_that_a_long_reader_let_grow() {
     assert!(after < WAL_LIMIT_BYTES as u64, "{after}");
 }
 
+/// A file store with a few audit rows in its log, and its log file set to exactly `wal_len` bytes
+/// (the zeros past the frames are ignored by SQLite).
+fn store_with_a_log_of(path: &std::path::Path, wal_len: u64) -> Store {
+    let clock = Arc::new(ManualClock::new(1_800_000_000_000));
+    let store = Store::open(path, clock, Limits::default()).unwrap();
+    let workspace = WorkspaceId::new("a").unwrap();
+    crate::testing::own(&store, &workspace);
+    for n in 0..5 {
+        let host = Host::parse_normalised(&format!("h{n}.example")).unwrap();
+        let request = EgressRequest::new(workspace.clone(), host, 443);
+        store.decide(&request, SuffixAllows::Count).unwrap();
+    }
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let file = std::fs::OpenOptions::new().write(true).open(wal).unwrap();
+    assert!(file.metadata().unwrap().len() < wal_len);
+    file.set_len(wal_len).unwrap();
+    store
+}
+
+#[test]
+fn a_log_exactly_at_its_limit_is_not_truncated_and_one_byte_over_is() {
+    let limit = WAL_LIMIT_BYTES.unsigned_abs();
+    let dir = tempfile::tempdir().unwrap();
+
+    let at_limit = dir.path().join("at.db");
+    let store = store_with_a_log_of(&at_limit, limit);
+    store.checkpoint_wal().unwrap();
+    assert_eq!(wal_bytes(&at_limit), limit, "a log at its limit is kept");
+
+    let over = dir.path().join("over.db");
+    let store = store_with_a_log_of(&over, limit + 1);
+    store.checkpoint_wal().unwrap();
+    assert_eq!(
+        wal_bytes(&over),
+        0,
+        "a log one byte over its limit is emptied"
+    );
+}
+
+/// Removes the file at its path when dropped, so a failed assertion leaves nothing behind.
+struct RemoveOnDrop(&'static str);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+    }
+}
+
+#[test]
+fn a_database_with_no_file_name_has_no_log_even_where_a_file_called_wal_exists() {
+    // A temporary database has an empty file name; its log would be `-wal` in the working directory.
+    let stray = "-wal";
+    assert!(!std::path::Path::new(stray).exists());
+    let _cleanup = RemoveOnDrop(stray);
+    std::fs::write(stray, [0_u8; 4096]).unwrap();
+    let conn = Connection::open("").unwrap();
+    assert_eq!(conn.path(), Some(""));
+    assert_eq!(wal_file_bytes(&conn), 0);
+    let memory = Connection::open_in_memory().unwrap();
+    assert_eq!(wal_file_bytes(&memory), 0);
+}
+
 #[test]
 fn a_shrink_frees_all_its_pages_and_reports_the_bytes_it_freed() {
     let dir = tempfile::tempdir().unwrap();

@@ -1145,6 +1145,11 @@ async fn a_delete_check_whose_sandbox_cannot_be_made_is_an_error_and_leaves_the_
         .inject(Op::Create, Fault::always(disk_error("create")));
     let check = api.get("/api/workspaces/acme/delete-check").await;
     assert!(check.status >= 400, "{} {}", check.status, check.body);
+    // A delete runs the same check first and the refusal reaches the caller.
+    let confirm = json!({"confirm": true}).to_string();
+    let refused = api.delete("/api/workspaces/acme", Some(&confirm)).await;
+    assert!(refused.status >= 400, "{} {}", refused.status, refused.body);
+    assert_eq!(api.get("/api/workspaces/acme").await.status, 200);
     // The workspace is not left busy: with the runtime well again the check answers.
     rig.runtime.clear_faults();
     let check = api.get("/api/workspaces/acme/delete-check").await;

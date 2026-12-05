@@ -805,3 +805,35 @@ async fn each_start_gets_an_injector_built_for_its_workspace_from_the_hosts_stor
     assert_eq!(built.lock().unwrap().len(), 3);
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_start_over_an_installed_code_server_copies_nothing_and_still_serves_it() {
+    let rig = Rig::named_ids();
+    let release = fake_code_server(&rig);
+    let installed = rig.dir.path().join("data/guest-share/puddle/code-server");
+    let mut config = rig.config();
+    config.guest.code_server = Some(release.clone());
+    let host = rig.start_with(config).await;
+    host.shutdown().await;
+    drop(host);
+    let marker = installed.join(".puddle-installed");
+    let first = std::fs::metadata(&marker).unwrap().modified().unwrap();
+
+    // The same release again: the marker names it, so it is not copied a second time.
+    let mut config = rig.config();
+    config.guest.code_server = Some(release);
+    let host = rig.start_with(config).await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    assert_eq!(
+        std::fs::metadata(&marker).unwrap().modified().unwrap(),
+        first
+    );
+    let seen = agent_settings(&rig.guest.plan_bytes(rig.guest.boots() - 1));
+    assert_eq!(
+        seen.get("PUDDLE_AGENT_EDITOR_DIR").map(String::as_str),
+        Some("/puddle/code-server")
+    );
+    host.shutdown().await;
+}

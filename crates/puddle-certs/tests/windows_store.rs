@@ -974,16 +974,34 @@ fn a_hung_call_is_killed_with_its_children_and_named() {
         "a timeout says how long this process itself was away: {message}"
     );
     assert!(held.exists(), "the call never started its child: {message}");
-    assert!(
-        (message.contains("powershell.exe running at once:")
-            || message.contains("tasklist: timed out"))
-            && message.contains("% Processor Time = ")
-            && message.contains("service gpsvc: ")
-            && message.contains("service CryptSvc: ")
-            && message.contains("GroupPolicy/Operational")
-            && message.contains("thread wait reasons before the kill:"),
-        "a timeout carries the machine state (process list and counters): {message}"
-    );
+    // Each part of the machine state is there, as the tool's answer or as its own named failure:
+    // the capture tools are bounded too, and on a slow runner PowerShell alone took over 10 s to
+    // start, so the wait-reasons probe printed its timeout instead of its answer.
+    let parts: [(&str, &[&str]); 6] = [
+        (
+            "process list",
+            &["powershell.exe running at once:", "tasklist: "],
+        ),
+        ("counters", &["counters at ", "counters: "]),
+        ("gpsvc", &["service gpsvc: "]),
+        ("CryptSvc", &["service CryptSvc: "]),
+        ("Group Policy log", &["GroupPolicy/Operational"]),
+        (
+            "thread wait reasons",
+            &[
+                "thread wait reasons before the kill:",
+                "thread wait reasons: ",
+            ],
+        ),
+    ];
+    for (part, starts) in parts {
+        assert!(
+            message
+                .lines()
+                .any(|line| starts.iter().any(|start| line.starts_with(start))),
+            "a timeout carries the machine state, but its {part} line is missing: {message}"
+        );
+    }
     // The kill ends the processes a moment after `taskkill` returns, so the file is let go
     // shortly after; a child that survived holds it for 3000 s. The deadline is checked after a
     // try, so a stall that eats the whole wait still gets one look after it.

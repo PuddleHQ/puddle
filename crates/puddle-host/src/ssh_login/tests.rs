@@ -122,3 +122,9 @@ fn a_private_path_that_is_a_link_is_replaced_by_a_new_pair_and_the_link_target_i
     assert!(meta.is_file() && !meta.is_symlink());
     assert_eq!(std::fs::read(&elsewhere).unwrap(), original);
 }
+
+#[test]
+fn a_public_line_whose_key_is_not_base64_cannot_differ_from_any_private_file() {
+    let line = "ssh-ed25519 not*base64! comment";
+    assert!(!halves_differ(Path::new("/there/is/no/private/file"), line));
+}

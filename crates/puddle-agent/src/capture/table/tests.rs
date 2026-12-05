@@ -518,7 +518,7 @@ fn a_full_disk_stops_the_table_file_and_holds_off_opening_it_again() {
         let mut inner = t.lock();
         inner.log = Some(Log {
             file: OpenOptions::new().append(true).open(&full).unwrap(),
-            path: full.clone(),
+            path: full,
             lines: 0,
         });
     }

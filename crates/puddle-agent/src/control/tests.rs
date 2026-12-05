@@ -23,14 +23,17 @@ fn a_new_hello_gets_the_latest_state_again_and_an_ended_capture_outage_is_not_re
     assert_eq!(state.resend().count(), 0);
 }
 
+#[cfg(unix)]
 struct ChanSink(mpsc::UnboundedSender<puddle_types::Event>);
 
+#[cfg(unix)]
 impl puddle_types::EventSink for ChanSink {
     fn emit(&self, event: puddle_types::Event) {
         let _ = self.0.send(event);
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_report_that_cannot_be_a_line_is_dropped_and_the_next_one_reaches_the_host() {
     use puddle_agent_proto::host::{HostConfig, SessionId, serve_session};

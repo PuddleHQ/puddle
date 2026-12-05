@@ -150,7 +150,7 @@ async fn a_workspace_that_does_not_run_is_left_alone_and_a_failed_read_keeps_wha
     );
 }
 #[tokio::test]
-async fn a_workspace_that_stopped_after_its_secrets_were_read_registers_nothing_and_is_not_an_error() {
+async fn a_workspace_that_stopped_after_its_read_registers_nothing_without_an_error() {
     let store = store();
     let (injection, terminations, vault, events) = injection_with_events(&store);
     let ws = workspace("stopped");

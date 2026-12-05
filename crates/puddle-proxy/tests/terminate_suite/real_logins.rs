@@ -469,12 +469,24 @@ impl Tools {
             collect_into(child.stdout.take().unwrap(), Arc::clone(&seen)),
             collect_into(child.stderr.take().unwrap(), Arc::clone(&seen)),
         ];
-        let outcome = tokio::time::timeout(limit, async {
-            while !seen.lock().unwrap().contains(prompt) {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            input.write_all(code.as_bytes()).await.unwrap();
-            input.flush().await.unwrap();
+        let started = tokio::time::Instant::now();
+        puddle_test_kit::eventually(
+            &format!("the tool prints {prompt:?} before it is given the code"),
+            limit,
+            || {
+                let out = seen.lock().unwrap().clone();
+                if out.contains(prompt) {
+                    Ok(())
+                } else {
+                    Err(out)
+                }
+            },
+        )
+        .await;
+        // A tool that has already exited closes the pipe: its output and status say what happened.
+        let _ = input.write_all(code.as_bytes()).await;
+        let _ = input.flush().await;
+        let outcome = tokio::time::timeout(limit.saturating_sub(started.elapsed()), async {
             let status = child.wait().await;
             for reader in readers {
                 let _ = reader.await;
@@ -494,7 +506,7 @@ impl Tools {
             },
             Err(_) => Ran {
                 ok: false,
-                out: format!("timed out (waiting for {prompt:?} or for the tool to end): {out}"),
+                out: format!("timed out after the code was pasted: {out}"),
             },
         }
     }

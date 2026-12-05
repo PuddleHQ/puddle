@@ -28,6 +28,29 @@ fn a_tests_data_folder_is_in_memory_where_the_machine_has_a_memory_mount() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_prepared_host_prints_its_steps_and_not_its_lock() {
+    let rig = Rig::new();
+    let prepared = prepare(rig.config(), &FakePlatform::new(&rig.log)).unwrap();
+    let text = format!("{prepared:?}");
+    assert!(text.starts_with("Prepared { "), "{text}");
+    assert!(text.contains("RuntimeChecked"), "{text}");
+    assert!(!text.contains("lock"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_does_not_start_when_the_install_id_of_its_routes_is_not_one() {
+    let rig = Rig::new();
+    let data = rig.dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("ipc-id"), "not an install id!").unwrap();
+    let err = rig.try_start_on(rig.config(), |_| {}).await.unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("no stable sandbox routes"), "{message}");
+    assert!(message.contains("ipc-id"), "{message}");
+    assert!(message.contains("delete it"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn start_runs_the_steps_in_the_documented_order() {
     let rig = Rig::new();
     let platform = FakePlatform::new(&rig.log);
@@ -347,6 +370,41 @@ async fn a_clean_shutdown_deletes_the_connection_file() {
     host.shutdown().await;
     assert!(!file.exists(), "a stopped host leaves no token file");
     // A second shutdown has nothing to delete and is not an error.
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_is_clean_when_the_connection_file_is_already_gone_or_cannot_be_deleted() {
+    let rig = Rig::new();
+    let host = rig.start().await;
+    let file = rig.dir.path().join("data").join("api.json");
+    std::fs::remove_file(&file).unwrap();
+    host.shutdown().await;
+    assert!(!file.exists());
+    drop(host);
+
+    // A folder where the file was: deleting it fails, the shutdown still ends and leaves it.
+    let host = rig.start().await;
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    std::fs::write(file.join("keep"), b"x").unwrap();
+    let report = host.shutdown().await;
+    assert!(
+        report.steps.contains(&Step::ApiStopped),
+        "{:?}",
+        report.steps
+    );
+    assert!(file.join("keep").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_with_no_connection_file_named_writes_none_and_stops_cleanly() {
+    let rig = Rig::new();
+    let mut config = rig.config();
+    config.api.connection_file = None;
+    let host = rig.start_with(config).await;
+    assert!(!rig.dir.path().join("data").join("api.json").exists());
+    assert!(format!("{host:?}").starts_with("Host { url: "));
     host.shutdown().await;
 }
 

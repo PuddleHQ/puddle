@@ -153,3 +153,19 @@ fn the_log_line_describes_both_kinds_of_exposure() {
     assert!(describe(&Exposed::Mode(0o755)).contains("mode 755"));
     assert!(describe(&Exposed::Acl("entry 1".into())).contains("entry 1"));
 }
+
+#[test]
+fn each_way_a_file_can_be_open_to_others_is_described_in_its_own_words() {
+    assert_eq!(
+        describe(&Exposed::Mode(0o644)),
+        "open to other accounts (mode 644)"
+    );
+    assert_eq!(
+        describe(&Exposed::Acl("Everyone".into())),
+        "open to other accounts (Everyone)"
+    );
+    assert_eq!(
+        describe(&Exposed::Owner(1000)),
+        "owned by another account (user 1000)"
+    );
+}

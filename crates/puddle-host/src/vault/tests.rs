@@ -546,8 +546,26 @@ fn a_data_folder_keeps_one_credential_scope_and_two_folders_never_share_one() {
 #[test]
 fn a_folder_that_cannot_keep_a_scope_file_still_gets_a_stable_scope_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("not-made");
-    let scope = credential_scope(&missing);
-    assert_eq!(credential_scope(&missing), scope);
-    assert_ne!(credential_scope(&dir.path().join("other")), scope);
+    // A file where the data folder's parent must be: nothing can be written below it.
+    std::fs::write(dir.path().join("blocker"), b"x").unwrap();
+    let unwritable = dir.path().join("blocker").join("data");
+    let scope = credential_scope(&unwritable);
+    assert_eq!(scope.len(), SCOPE_LEN);
+    assert!(scope.bytes().all(|b| b.is_ascii_hexdigit()), "{scope}");
+    assert_eq!(credential_scope(&unwritable), scope);
+    assert_ne!(
+        credential_scope(&dir.path().join("blocker").join("other")),
+        scope
+    );
+}
+
+#[test]
+fn a_scope_file_that_holds_something_else_is_replaced_by_a_new_scope() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join(SCOPE_FILE);
+    std::fs::write(&file, "not a scope").unwrap();
+    let scope = credential_scope(folder.path());
+    assert_eq!(scope.len(), SCOPE_LEN);
+    assert!(scope.bytes().all(|b| b.is_ascii_hexdigit()), "{scope}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), scope);
 }

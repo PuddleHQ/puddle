@@ -205,7 +205,7 @@ fn sandboxes_ended_by_force_at_start_are_a_problem_that_names_them() {
 #[test]
 fn the_options_print_their_name_and_none_of_their_contents() {
     assert_eq!(
-        format!("{:?}", HostOptions::default()),
+        format!("{:?}", HostOptions::default()), // az-ok: only formats the options, starts no host
         "HostOptions { .. }"
     );
 }

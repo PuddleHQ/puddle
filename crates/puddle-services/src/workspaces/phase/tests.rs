@@ -357,3 +357,29 @@ fn begin_marks_the_record_and_a_refused_begin_leaves_it_alone() {
     assert_eq!(r.apply(Move::End(Outcome::Done)), idle(S::Running));
     assert_eq!((r.status, r.busy), (S::Running, None));
 }
+
+#[test]
+fn an_operation_that_is_not_running_is_refused_by_name() {
+    assert_eq!(
+        refusal(
+            &record(S::Running, None),
+            Stopping,
+            Refused::NoSuchOperation
+        )
+        .to_string(),
+        "web is not stopping"
+    );
+}
+
+#[test]
+fn a_create_is_refused_on_an_existing_workspace_in_the_words_of_a_create() {
+    assert_eq!(
+        refusal(
+            &record(S::Running, None),
+            Creating,
+            Refused::Status(S::Running)
+        )
+        .to_string(),
+        "web is running; only a new workspace is created"
+    );
+}

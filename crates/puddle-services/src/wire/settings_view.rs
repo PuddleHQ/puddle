@@ -1366,3 +1366,6 @@ impl WorkspaceSettingsView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

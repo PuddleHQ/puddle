@@ -90,3 +90,21 @@ fn a_listed_record_gives_a_handle_only_to_its_own_owner() {
     assert_eq!(mine.user(), ann);
     assert!(OwnedWorkspace::of_record(UserId::OWNER, &record).is_none());
 }
+
+#[test]
+fn an_unowned_workspace_reads_as_missing_and_a_failed_lookup_as_internal() {
+    use super::ResolveError;
+    use crate::workspaces::WorkspaceError;
+    assert_eq!(
+        WorkspaceError::from(ResolveError::NotOwned(NotOwned)),
+        WorkspaceError::NotFound("no such workspace".into())
+    );
+    assert_eq!(
+        WorkspaceError::from(ResolveError::Lookup(puddle_store::StoreError::Backup(
+            "disk full".into()
+        ))),
+        WorkspaceError::Internal(
+            "could not back up the database before migrating: disk full".into()
+        )
+    );
+}

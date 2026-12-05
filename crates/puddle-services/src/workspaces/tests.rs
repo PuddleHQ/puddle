@@ -1307,3 +1307,9 @@ fn the_editor_links_percent_encode_the_path_and_keep_its_safe_characters() {
         "vscode://vscode-remote/ssh-remote+puddle-shop/home/me/my%20project/a-b_c.d~e/%C3%BC"
     );
 }
+
+#[test]
+fn a_build_without_workspaces_knows_no_branches() {
+    let workspace = OwnedWorkspace::for_test(UserId::OWNER, &WorkspaceId::new("web").unwrap());
+    assert_eq!(NoWorkspaces.known_branches(&workspace), BTreeMap::new());
+}

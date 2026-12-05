@@ -228,3 +228,17 @@ async fn a_taken_stable_route_refuses_the_start_instead_of_giving_a_random_one()
     );
     assert!(err.to_string().contains("w-acme"), "{err}");
 }
+
+#[test]
+fn a_start_waiting_for_a_copy_gets_the_outcome_the_copy_ends_with() {
+    let install = Arc::new(Install::default());
+    assert!(install.outcome().is_none());
+    let waiting = {
+        let install = install.clone();
+        std::thread::spawn(move || install.wait())
+    };
+    install.finish(Err(Arc::new(std::io::Error::other("the disk is full"))));
+    let outcome = waiting.join().unwrap();
+    assert_eq!(outcome.unwrap_err().to_string(), "the disk is full");
+    assert!(install.outcome().unwrap().is_err());
+}

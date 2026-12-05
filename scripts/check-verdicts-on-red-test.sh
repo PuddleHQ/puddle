@@ -30,14 +30,17 @@ printf 'fake\n' >"$tree/scripts/full-coverage-crates.txt"
 : >"$tree/scripts/diff-coverage-exclusions"
 chmod +x "$tree"/scripts/*.sh "$tree/scripts/coverage-crates.py"
 
-# cargo: `llvm-cov report ... --output-path F` writes F; everything else succeeds.
+# cargo: `llvm-cov report ... --output-path F` writes F; every call is logged to $CARGO_LOG; a call whose arguments contain
+# $CARGO_FAIL fails (status 1); everything else succeeds.
 cat >"$tree/bin/cargo" <<'STUB'
 #!/bin/sh
+echo "$*" >>"${CARGO_LOG:-/dev/null}"
 prev=
 for a in "$@"; do
     [ "$prev" != --output-path ] || echo "SF:x" >"$a"
     prev=$a
 done
+case " $* " in *" ${CARGO_FAIL:-no-such-arg} "*) exit 1 ;; esac
 exit 0
 STUB
 # node: names the script it runs and exits with that script's status from the environment.
@@ -112,4 +115,16 @@ said cov-tests 'VERDICT diff-coverage (rust, red run)'
 run ui-tests ui UI_TEST_RC=1
 [ "$(rc ui-tests)" != 0 ] || fail "red vitest did not fail the ui gate"
 said ui-tests 'VERDICT diff-coverage (ui, red run)'
+
+# A gate that runs several unrelated steps runs the rest after a red one and still fails.
+# gate, the failing cargo argument, and a later cargo call that must still have been made.
+later() {
+    name=$1 gate=$2 fail=$3 want=$4
+    : >"$tmp/$name.cargo"
+    run "$name" "$gate" CARGO_LOG="$tmp/$name.cargo" CARGO_FAIL="$fail"
+    [ "$(rc "$name")" != 0 ] || fail "$name: the $gate gate passed with a red '$fail' step: $(cat "$tmp/$name.out")"
+    grep -q -- "$want" "$tmp/$name.cargo" || fail "$name: the $gate gate stopped at '$fail' and never ran '$want': $(cat "$tmp/$name.cargo")"
+}
+later test-red test --workspace tokio-yamux
+later dormant-red dormant dormant properties
 echo "check-verdicts-on-red-test: ok"

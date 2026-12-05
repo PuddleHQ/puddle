@@ -173,6 +173,10 @@ verdict() {
     [ "$_v_rc" = 0 ] || [ "$verdict_rc" != 0 ] || verdict_rc=$_v_rc
     return 0
 }
+# Runs "$2"... in the directory $1 (a subshell, so the gate's own directory stays): `verdict in_dir fuzz cargo clippy ...`.
+in_dir() {
+    (cd "$1" && shift && "$@")
+}
 
 # Installs the UI's npm packages from the lock file, once per run.
 ui_installed=
@@ -271,6 +275,8 @@ notices_inputs_hash() {
 
 run_gate() {
     echo "==> $1"
+    # A gate that states several verdicts (`verdict`, above) starts with none failed; the serial prefix runs gates in this shell.
+    verdict_rc=0
     case "$1" in
     fmt) "$cargo" fmt --all --check ;;
     typos) typos ;;
@@ -303,9 +309,21 @@ run_gate() {
             exit 1
         fi
         ;;
-    standalone) scripts/check-standalone.sh --self-test && scripts/check-standalone.sh && scripts/check-product-name.sh --self-test && scripts/check-product-name.sh && ci/workflow-split-test.sh && ci/release-workflow-test.sh ;;
-    git-pins) scripts/check-git-pins.sh --self-test && scripts/check-git-pins.sh && ci/image-pins-test.sh && ci/image-pins.sh check &&
-        scripts/check-external-fetch.sh --self-test && scripts/check-external-fetch.sh ;;
+    # The checks of a gate below that are unrelated to each other (a product-name hit says nothing about the pins) each state their verdict (`verdict`);
+    # a self-test and the check it vouches for stay one `&&` chain, because a red self-test means the check's own verdict is not to be trusted.
+    standalone)
+        verdict eval 'scripts/check-standalone.sh --self-test && scripts/check-standalone.sh'
+        verdict eval 'scripts/check-product-name.sh --self-test && scripts/check-product-name.sh'
+        verdict ci/workflow-split-test.sh
+        verdict ci/release-workflow-test.sh
+        return "$verdict_rc"
+        ;;
+    git-pins)
+        verdict eval 'scripts/check-git-pins.sh --self-test && scripts/check-git-pins.sh'
+        verdict eval 'ci/image-pins-test.sh && ci/image-pins.sh check'
+        verdict eval 'scripts/check-external-fetch.sh --self-test && scripts/check-external-fetch.sh'
+        return "$verdict_rc"
+        ;;
     # An `exclude_re` entry of .cargo/mutants.toml that matches no mutant of `cargo mutants --list` is stale
     # (the code it covered moved): fails, so a position-keyed exclusion cannot rot unseen. A failed
     # listing is an empty list, which the script refuses. `--colors never`: CI sets CARGO_TERM_COLOR=always,
@@ -344,12 +362,14 @@ run_gate() {
         ;;
     clippy)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
-        "$cargo" clippy --workspace $skip_app --all-targets --all-features --locked -- -D warnings
+        verdict "$cargo" clippy --workspace $skip_app --all-targets --all-features --locked -- -D warnings
         # fuzz/ is its own workspace (nightly libFuzzer), so the line above never sees it; it builds on stable
         # for a lint run, and carries a copy of the workspace lint table (fuzz/Cargo.toml `[lints]`).
-        (cd fuzz && "$cargo" clippy --all-targets --locked -- -D warnings)
+        verdict in_dir fuzz "$cargo" clippy --all-targets --locked -- -D warnings
+        return "$verdict_rc"
         ;;
     dormant)
+        # After the build check (a build failure there ends the gate: every test below would only repeat it) each step states its verdict (`verdict`).
         # the build that ships (default features, so the `serve` and `mise` cargo features
         # are off) shows nothing of `puddle serve`, mise or the built-in mise rule set: not in the
         # CLI help or usage, not in the rule list, and no stored switch turns the layer on. The
@@ -357,29 +377,30 @@ run_gate() {
         # the shipped crates also compile as libraries with default features: the test builds below set cfg(test),
         # which hides an item that is gated on the `testing` feature and re-exported without that gate
         "$cargo" check --locked -p puddle -p puddle-api -p puddle-services
-        "$cargo" test --locked -p puddle --test dormant
+        verdict "$cargo" test --locked -p puddle --test dormant
         # the advice (doctor findings, the vault warning) names no command this build refuses
-        "$cargo" test --locked -p puddle-doctor --test snapshots the_no_desktop_advice_names_the_serve_command_only_when_it_is_built_in
-        "$cargo" test --locked -p puddle-host --lib the_warning_says_whether_the_login_is_graphical_and_whether_the_store_works
+        verdict "$cargo" test --locked -p puddle-doctor --test snapshots the_no_desktop_advice_names_the_serve_command_only_when_it_is_built_in
+        verdict "$cargo" test --locked -p puddle-host --lib the_warning_says_whether_the_login_is_graphical_and_whether_the_store_works
         # and no unit test needs a dormant feature to pass: the same lib tests with the shipped
         # (default) features. A test that checks the layer branches on `Tools::AVAILABLE` or
         # carries `#[cfg(feature = ...)]`, so it cannot hide behind the `test` gate's --all-features.
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
-        "$cargo" test --locked --workspace $skip_app --lib --no-fail-fast
+        verdict "$cargo" test --locked --workspace $skip_app --lib --no-fail-fast
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
-        "$cargo" test --locked --doc --workspace $skip_app --no-fail-fast
+        verdict "$cargo" test --locked --doc --workspace $skip_app --no-fail-fast
         # the fake-host and HTTP suites are the integration tests that exercise the layer; the
         # others of the workspace need a VM (vm_*) or a UI build
         # The churn tests count the descriptors and threads of their whole process, so each runs
         # alone, as under nextest (one process per test): beside 340 parallel tests in one
         # process their counts drift by hundreds and the run fails without a leak.
-        "$cargo" test --locked -p puddle-host --test fake_host -- --skip churn::
-        "$cargo" test --locked -p puddle-host --test fake_host -- churn:: --test-threads=1
-        "$cargo" test --locked -p puddle-api --test api_http
-        "$cargo" test --locked -p puddle --test cli --test serve_config
-        "$cargo" test --locked -p puddle-settings --test properties
+        verdict "$cargo" test --locked -p puddle-host --test fake_host -- --skip churn::
+        verdict "$cargo" test --locked -p puddle-host --test fake_host -- churn:: --test-threads=1
+        verdict "$cargo" test --locked -p puddle-api --test api_http
+        verdict "$cargo" test --locked -p puddle --test cli --test serve_config
+        verdict "$cargo" test --locked -p puddle-settings --test properties
         # and the release pipeline passes neither feature
-        ci/check-dormant-release.sh
+        verdict ci/check-dormant-release.sh
+        return "$verdict_rc"
         ;;
     clippy-windows)
         # cargo-xwin supplies the MSVC headers and libraries, so C dependencies (bundled SQLite)
@@ -442,9 +463,9 @@ run_gate() {
         # The committed API contract (openapi.json, schema.d.ts) matches the routes (ADR 0004).
         # The TypeScript half needs Node; without it locally the gate says so and checks the JSON
         # only. In CI (CI set) a missing Node fails.
-        scripts/check-wire-docs.sh --self-test
-        scripts/check-wire-docs.sh
-        "$cargo" run --quiet --locked -p xtask -- openapi --check
+        verdict eval 'scripts/check-wire-docs.sh --self-test && scripts/check-wire-docs.sh'
+        verdict "$cargo" run --quiet --locked -p xtask -- openapi --check
+        return "$verdict_rc"
         ;;
     ui)
         # format, lint, types (Svelte's a11y warnings fail), unit and component tests with the
@@ -515,17 +536,19 @@ run_gate() {
         ;;
     test)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
-        "$cargo" nextest run --workspace $skip_app --all-features --locked
+        verdict "$cargo" nextest run --workspace $skip_app --all-features --locked
         # vendor/tokio-yamux is a `[patch]` path crate, not a workspace member, so `--workspace` skips its tests
-        "$cargo" nextest run -p tokio-yamux --locked
+        verdict "$cargo" nextest run -p tokio-yamux --locked
+        return "$verdict_rc"
         ;;
     rustdoc)
         # The doc build with every rustdoc warning an error (a public item whose docs link to a private one, a broken intra-doc link). It is
         # its own gate so the cheap half of `doc` runs where the doc tests do not: the pre-flight and the medium pre-check tier.
         # A doc comment on a wire type is also part of the API contract: say `cargo xtask openapi` before the build, not after the tests.
-        scripts/check-wire-docs.sh
+        verdict scripts/check-wire-docs.sh
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair
-        RUSTDOCFLAGS="-D warnings" "$cargo" doc --workspace $skip_app --no-deps --all-features --locked
+        verdict env RUSTDOCFLAGS="-D warnings" "$cargo" doc --workspace $skip_app --no-deps --all-features --locked
+        return "$verdict_rc"
         ;;
     doc)
         # The doc tests; the doc build is the `rustdoc` gate, which comes right before this one in `all`.
@@ -671,8 +694,9 @@ run_gate() {
     diff-coverage)
         # By hand, after `coverage` and `ui` ran: both reports against the base. Untracked new
         # files are invisible to git diff; `git add -N <file>` first.
-        diff_coverage "diff-coverage (rust)" "${CARGO_TARGET_DIR:-target}/lcov.info" .rs
-        diff_coverage "diff-coverage (ui)" ui/coverage/lcov.info .ts,.svelte --prefix ui/
+        verdict diff_coverage "diff-coverage (rust)" "${CARGO_TARGET_DIR:-target}/lcov.info" .rs
+        verdict diff_coverage "diff-coverage (ui)" ui/coverage/lcov.info .ts,.svelte --prefix ui/
+        return "$verdict_rc"
         ;;
     *)
         echo "unknown gate: $1" >&2

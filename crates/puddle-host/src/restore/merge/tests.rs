@@ -372,3 +372,31 @@ fn a_restore_never_takes_over_the_first_run_flag() {
         );
     }
 }
+
+#[test]
+fn a_global_document_that_is_not_an_object_is_left_as_the_backup_has_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let here = dir.path().join("here");
+    let there = dir.path().join("there");
+    write(
+        &here,
+        "global.json",
+        r#"{"version":1,"first_run":{"completed_at":9}}"#,
+    );
+    write(&there, "global.json", "[1, 2, 3]");
+    let new = dir.path().join("new");
+    settings(ApplyMode::Replace, &here, &there, &new).unwrap();
+    assert_eq!(read(&new.join("global.json")), serde_json::json!([1, 2, 3]));
+}
+
+#[test]
+fn an_entry_that_is_not_an_object_gets_no_owner_and_the_others_do() {
+    let entries = vec![serde_json::json!(5), serde_json::json!({"a": 1})];
+    assert_eq!(
+        with_owners(entries, 7),
+        [
+            serde_json::json!(5),
+            serde_json::json!({"a": 1, "owner": 7})
+        ]
+    );
+}

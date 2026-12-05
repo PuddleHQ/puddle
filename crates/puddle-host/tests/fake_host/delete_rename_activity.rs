@@ -1132,3 +1132,27 @@ async fn the_clean_up_of_deleted_workspaces_never_holds_up_a_quit_and_is_not_rep
     assert!(quit.is_ok(), "the quit waited for the held clean-up");
     drop(host);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_check_whose_sandbox_cannot_be_made_is_an_error_and_leaves_the_workspace_free() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    stop_and_wait(&api, &mut events, "acme").await;
+    rig.runtime
+        .inject(Op::Create, Fault::always(disk_error("create")));
+    let check = api.get("/api/workspaces/acme/delete-check").await;
+    assert!(check.status >= 400, "{} {}", check.status, check.body);
+    // A delete runs the same check first and the refusal reaches the caller.
+    let confirm = json!({"confirm": true}).to_string();
+    let refused = api.delete("/api/workspaces/acme", Some(&confirm)).await;
+    assert!(refused.status >= 400, "{} {}", refused.status, refused.body);
+    assert_eq!(api.get("/api/workspaces/acme").await.status, 200);
+    // The workspace is not left busy: with the runtime well again the check answers.
+    rig.runtime.clear_faults();
+    let check = api.get("/api/workspaces/acme/delete-check").await;
+    assert_eq!(check.status, 200, "{}", check.body);
+    host.shutdown().await;
+}

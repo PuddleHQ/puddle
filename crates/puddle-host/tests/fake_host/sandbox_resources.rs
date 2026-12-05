@@ -258,3 +258,41 @@ async fn a_create_whose_list_cannot_be_saved_leaves_no_cpu_setting_behind() {
     assert_eq!(api.get("/api/workspaces/acme").await.status, 404);
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_passes_the_available_memory_goes_ahead_and_says_so_until_a_start_that_fits() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    // The most a workspace can be set to (1 TiB): more than a machine under test has free.
+    let body = json!({"name": "acme", "repositories": [{"url": REPO}], "memory_mib": 1_048_576});
+    assert_eq!(
+        api.post("/api/workspaces", &body.to_string()).await.status,
+        202
+    );
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    stop_and_wait(&api, &mut events, "acme").await;
+    assert!(!has_problem(&host, "start-memory:acme"));
+
+    assert_eq!(api.post("/api/workspaces/acme/start", "").await.status, 202);
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(
+        end["step"], "done",
+        "the start is a warning, not a refusal: {end}"
+    );
+
+    let problem = problem_of(&host, "start-memory:acme");
+    assert_eq!(problem.workspace, Some(name("acme")));
+    assert!(
+        problem
+            .title
+            .ends_with("may not fit in this computer's memory"),
+        "{problem:?}"
+    );
+    assert!(
+        problem.detail.contains("It is set to 1024 GiB"),
+        "{problem:?}"
+    );
+    host.shutdown().await;
+}

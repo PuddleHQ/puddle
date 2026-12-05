@@ -316,6 +316,9 @@ fn behind_a_public_name_an_origin_is_the_public_one_and_fetch_metadata_says_same
 
 #[test]
 fn the_new_refusals_have_their_own_log_reason_and_answer() {
+    assert_eq!(Refusal::Host.reason(), "host");
+    assert_eq!(Refusal::Origin.reason(), "origin");
+    assert_eq!(Refusal::Token.reason(), "token");
     assert_eq!(Refusal::FetchSite.reason(), "fetch-site");
     assert_eq!(Refusal::CredentialHost.reason(), "credential-host");
     let error = ApiError::from(Refusal::FetchSite);

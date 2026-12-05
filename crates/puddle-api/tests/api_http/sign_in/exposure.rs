@@ -196,6 +196,16 @@ async fn without_accounts_the_routes_answer_unavailable() {
 /// A terminal's WebSocket made for a signed-in browser closes when that browser is signed out.
 #[tokio::test]
 async fn signing_a_device_out_closes_its_open_terminal() {
+    a_signed_out_device_closes_its_terminal(false).await;
+}
+
+/// The same while the session is still opening, which waits for the workspace to start.
+#[tokio::test]
+async fn signing_a_device_out_closes_a_terminal_that_is_still_opening() {
+    a_signed_out_device_closes_its_terminal(true).await;
+}
+
+async fn a_signed_out_device_closes_its_terminal(opening: bool) {
     let mut config = ApiConfig::default();
     config.remote = Some(Remote::new(
         RemoteServing::new(vec![PublicHost::parse(HOST).unwrap()], None).unwrap(),
@@ -245,6 +255,9 @@ async fn signing_a_device_out_closes_its_open_terminal() {
         made.json()["terminal"].as_u64().unwrap(),
         made.json()["ticket"].as_str().unwrap().to_owned(),
     );
+    if opening {
+        api.terminals.hang_next_open();
+    }
     let mut socket = crate::common::RawSocket::open(
         api.addr,
         &format!("/api/workspaces/box/terminals/{terminal}"),

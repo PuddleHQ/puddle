@@ -187,3 +187,28 @@ async fn a_client_that_closes_below_the_early_limit_is_noticed_leaving() {
     client_left(&mut server, &mut early).await;
     assert_eq!(early, b"hi");
 }
+
+#[tokio::test]
+async fn closing_an_endpoint_whose_loop_died_still_returns() {
+    // A target that panics where the loop first uses it ends the loop's task abnormally.
+    struct Panics;
+    impl SshTarget for Panics {
+        type Error = io::Error;
+        type Refusal = String;
+        fn label(&self) -> String {
+            panic!("the target has no name");
+        }
+        fn admit(&self) -> impl Future<Output = Result<(), Self::Refusal>> {
+            std::future::ready(Err("never".into()))
+        }
+        fn serve<S: SshStream>(&self, _stream: S) -> impl Future<Output = Result<(), Self::Error>> {
+            std::future::ready(Ok(()))
+        }
+    }
+    let root = puddle_ipc::IpcRoot::new().unwrap();
+    let listener = root.listen().unwrap();
+    let endpoint = SshEndpoint::start(listener, Arc::new(Panics)).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), endpoint.close())
+        .await
+        .expect("close returns although the loop panicked");
+}

@@ -181,17 +181,6 @@ fn glyph(digit: usize) -> Vec<Vec<(f32, f32)>> {
         (0.0, 3.8),
     ];
     match digit {
-        0 => vec![vec![
-            (1.0, 0.0),
-            (3.0, 0.0),
-            (4.0, 1.0),
-            (4.0, 5.0),
-            (3.0, 6.0),
-            (1.0, 6.0),
-            (0.0, 5.0),
-            (0.0, 1.0),
-            (1.0, 0.0),
-        ]],
         1 => vec![vec![(1.0, 1.5), (2.2, 0.0), (2.2, 6.0)]],
         2 => vec![vec![
             (0.0, 1.2),
@@ -315,12 +304,14 @@ fn pixmap_of(base: &Icon) -> Option<Pixmap> {
     {
         let premultiply =
             |c: u8| u8::try_from((u32::from(c) * u32::from(alpha) + 127) / 255).unwrap_or(255);
+        // Never transparent in practice: a premultiplied channel is at most the alpha.
         *pixel = PremultipliedColorU8::from_rgba(
             premultiply(red),
             premultiply(green),
             premultiply(blue),
             alpha,
-        )?;
+        )
+        .unwrap_or(PremultipliedColorU8::TRANSPARENT);
     }
     Some(pixmap)
 }

@@ -606,6 +606,25 @@ fn only_a_marked_loopback_leaf_passes_the_trust_shape_check() {
 }
 
 #[test]
+fn prepare_reports_a_failing_lookup_as_a_state_like_ensure_does() {
+    let prepare = |trusted: Result<bool, TrustError>| {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = Err(TrustError::Unsupported);
+        let m = DevCertManager::new(dir.path(), Scripted { trusted, trust });
+        let report = m.prepare(now()).unwrap();
+        (report.status, report.detail)
+    };
+    assert_eq!(
+        prepare(Err(TrustError::Unsupported)),
+        (DevCertStatus::Unsupported, None)
+    );
+    assert_eq!(
+        prepare(Err(TrustError::Failed("os error 0x5".into()))),
+        (DevCertStatus::TrustFailed, Some("os error 0x5".into()))
+    );
+}
+
+#[test]
 fn a_leaf_for_a_foreign_name_is_never_offered_to_the_system() {
     // The file in the data folder is replaced by one that passes every other check but names a real
     // domain: it is not used, so it never reaches the trust call.

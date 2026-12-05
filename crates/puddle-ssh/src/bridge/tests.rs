@@ -461,6 +461,20 @@ fn a_server_run_by_another_user_is_named_and_nothing_is_sent() {
     );
 }
 
+#[test]
+fn an_endpoint_that_denies_access_is_named_and_any_other_failure_keeps_its_cause() {
+    let err = BridgeError::from(IpcError::AccessDenied {
+        endpoint: PathBuf::from("/run/ep"),
+    });
+    assert!(matches!(err, BridgeError::AccessDenied { .. }), "{err:?}");
+    assert!(err.to_string().contains("/run/ep"), "{err}");
+    let err = BridgeError::from(IpcError::NoRuntime);
+    assert!(
+        matches!(err, BridgeError::Connect(IpcError::NoRuntime)),
+        "{err:?}"
+    );
+}
+
 /// What a [`Probe`] saw, shared with the test.
 #[derive(Default)]
 struct Seen {

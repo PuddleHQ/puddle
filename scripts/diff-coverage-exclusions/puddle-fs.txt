@@ -2,5 +2,8 @@
 # Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
 # path glob here starts with crates/puddle-fs/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-fs/src/free_memory.rs | "no MemAvailable in /proc/meminfo",\n)\n}) | a Linux kernel whose /proc/meminfo has no MemAvailable (before 3.14); the test host reads the real file, and the parser has its own cases
+crates/puddle-fs/src/free_memory.rs | io::ErrorKind::InvalidData, | a Linux kernel whose /proc/meminfo has no MemAvailable (before 3.14); the test host reads the real file, and the parser has its own cases
+crates/puddle-fs/src/free_memory.rs | mem_available_bytes(&text).ok_or_else(\|\| {\nio::Error::new( | a Linux kernel whose /proc/meminfo has no MemAvailable (before 3.14); the test host reads the real file, and the parser has its own cases
 crates/puddle-fs/src/private/unix.rs | Err(CheckError::Io(err)) => Err(err), | the permission read of a file just opened failing; not reproducible in a test
 crates/puddle-fs/src/private/unix.rs | return Err(io::Error::other(format!("the mode is still {now:o}"))); | a chmod by the folder's owner that succeeds but leaves group or other bits (a file system that ignores modes); not reproducible in a test

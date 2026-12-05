@@ -11,8 +11,9 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use puddle_test_kit::capture_logs;
+use puddle_test_kit::{capture_logs, next_event_within, no_event_for};
 use puddle_types::fixture;
 use puddle_upstream::{
     AuthError, AuthSession, AuthStep, Behaviour, Chain, ChainError, Destination, Discovery,
@@ -472,12 +473,19 @@ async fn a_chain_made_with_new_keeps_its_discovery_and_tells_of_a_failing_sign_i
     let request = tunnel_request(&dest);
 
     chain.connect(&request).await.unwrap_err();
-    let told = failures.try_recv().expect("the failing sign-in is told");
+    let told = next_event_within(
+        "the failing sign-in is told",
+        Duration::from_secs(5),
+        &mut failures,
+    )
+    .await;
     assert_eq!(told.proxy, proxy.proxy_addr());
     assert_eq!(told.outcome, SignInOutcome::Failed);
     chain.connect(&request).await.unwrap_err();
-    assert!(
-        failures.try_recv().is_err(),
-        "a retried wrong password is the same episode"
-    );
+    no_event_for(
+        "a retried wrong password is the same episode",
+        Duration::from_millis(300),
+        &mut failures,
+    )
+    .await;
 }

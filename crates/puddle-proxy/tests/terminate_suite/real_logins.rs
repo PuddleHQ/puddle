@@ -452,6 +452,53 @@ impl Tools {
         }
     }
 
+    /// Runs a tool that asks for a pasted code, and pastes `code` only once its output shows
+    /// `prompt`. Claude Code 2.1.220 drops what is on its stdin when the login starts: a code
+    /// written at once is lost and the tool waits for it until the time limit.
+    async fn run_pasting(
+        &self,
+        mut command: Command,
+        prompt: &str,
+        code: &str,
+        limit: Duration,
+    ) -> Ran {
+        let mut child = command.spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let seen = Arc::new(Mutex::new(String::new()));
+        let readers = [
+            collect_into(child.stdout.take().unwrap(), Arc::clone(&seen)),
+            collect_into(child.stderr.take().unwrap(), Arc::clone(&seen)),
+        ];
+        let outcome = tokio::time::timeout(limit, async {
+            while !seen.lock().unwrap().contains(prompt) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            input.write_all(code.as_bytes()).await.unwrap();
+            input.flush().await.unwrap();
+            let status = child.wait().await;
+            for reader in readers {
+                let _ = reader.await;
+            }
+            status
+        })
+        .await;
+        let out = seen.lock().unwrap().clone();
+        match outcome {
+            Ok(Ok(status)) => Ran {
+                ok: status.success(),
+                out,
+            },
+            Ok(Err(err)) => Ran {
+                ok: false,
+                out: err.to_string(),
+            },
+            Err(_) => Ran {
+                ok: false,
+                out: format!("timed out (waiting for {prompt:?} or for the tool to end): {out}"),
+            },
+        }
+    }
+
     /// Every file under the tool's home, as text (binary files are skipped).
     fn home_text(&self) -> String {
         fn walk(dir: &Path, out: &mut String) {
@@ -480,6 +527,26 @@ impl Tools {
             assert!(!captured_logs().contains(real), "{real} is in a log");
         }
     }
+}
+
+/// Appends everything a tool's pipe gives to `seen` as it arrives.
+fn collect_into<R>(mut pipe: R, seen: Arc<Mutex<String>>) -> JoinHandle<()>
+where
+    R: tokio::io::AsyncRead + Send + Unpin + 'static,
+{
+    use tokio::io::AsyncReadExt as _;
+    tokio::spawn(async move {
+        let mut chunk = Vec::new();
+        while let Ok(n) = pipe.read_buf(&mut chunk).await {
+            if n == 0 {
+                break;
+            }
+            seen.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&chunk));
+            chunk.clear();
+        }
+    })
 }
 
 fn authorizations(server: &FakeServer) -> Vec<String> {

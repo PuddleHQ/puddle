@@ -949,3 +949,6 @@ pub mod pty;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod stall_tests;

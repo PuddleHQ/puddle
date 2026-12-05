@@ -630,6 +630,41 @@ async fn stopping_a_route_reports_the_end_of_each_session_it_cuts_off() {
     drop(control);
 }
 
+#[tokio::test]
+async fn a_session_that_panics_is_logged_and_reported_ended_and_the_route_keeps_accepting() {
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    let watched = Arc::new(Watched::default());
+    // A semaphore holds fewer permits than this, so a session panics as soon as it is set up.
+    let mut config = ProxyConfig::default();
+    config.session.max_resolves = usize::MAX;
+    let proxy = Arc::new(
+        Proxy::new(Arc::new(StaticPolicy::new()), Arc::new(NullSink))
+            .with_guest_watcher(watched.clone())
+            .with_config(config),
+    );
+    let root = IpcRoot::new().unwrap();
+    let route = proxy.serve_route(root.listen().unwrap(), workspace("box"));
+    let mut guests = Vec::new();
+    for count in 1..=2 {
+        let mut guest = Guest::connect(&route).await;
+        // The first byte of the session is what starts it.
+        let _ = guest.control.open_stream().await;
+        puddle_test_kit::eventually(
+            "the end of the panicked session arrived",
+            Duration::from_secs(30),
+            || watched.ended.lock().unwrap().len() >= count,
+        )
+        .await;
+        guests.push(guest);
+    }
+    let ended = watched.ended.lock().unwrap().clone();
+    assert_eq!(ended.len(), 2);
+    assert_ne!(ended[0].1, ended[1].1, "two sessions, two ids");
+    assert!(ended.iter().all(|(w, _)| w == &workspace("box")));
+    let text = logs.text();
+    assert_eq!(text.matches("agent session panicked").count(), 2, "{text}");
+}
+
 /// Whether anything still accepts on `path`.
 async fn listening(path: &std::path::Path) -> bool {
     puddle_ipc::connect(path).await.is_ok()

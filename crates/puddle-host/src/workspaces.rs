@@ -799,3 +799,6 @@ mod workspace_error_tests;
 
 #[cfg(test)]
 mod pull_throttle_tests;
+
+#[cfg(test)]
+mod known_branches_tests;

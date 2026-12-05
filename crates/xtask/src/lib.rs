@@ -45,6 +45,9 @@ mod digests;
 #[path = "../../puddle-runtime/build/pin_list.rs"]
 mod pin_list;
 
+#[cfg(test)]
+mod digests_tests;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 

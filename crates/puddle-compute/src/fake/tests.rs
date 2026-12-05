@@ -634,7 +634,7 @@ async fn ssh_reports_io_errors() {
     );
 }
 
-struct AnyHost;
+pub(super) struct AnyHost;
 
 impl russh::client::Handler for AnyHost {
     type Error = russh::Error;

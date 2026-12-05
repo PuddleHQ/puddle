@@ -29,6 +29,22 @@ use crate::op_error::OpError;
 /// listing runs, so calls at the same moment share one.
 pub(super) type CachedListing = Arc<tokio::sync::Mutex<Option<(u64, u64, FoundList)>>>;
 
+/// The branch of each checkout in `cache`, by directory; none while a listing runs (it holds the lock).
+pub(super) fn branches_in(cache: &CachedListing) -> BTreeMap<String, String> {
+    let Ok(cached) = cache.try_lock() else {
+        return BTreeMap::new();
+    };
+    cached
+        .as_ref()
+        .map(|(_, _, list)| {
+            list.checkouts
+                .iter()
+                .filter_map(|c| Some((c.directory.clone(), c.branch.clone()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn note(n: puddle_workspace::RemoteNote) -> RemoteNote {
     match n {
         puddle_workspace::RemoteNote::CredentialsRemoved => RemoteNote::CredentialsRemoved,
@@ -79,21 +95,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .unwrap_or_else(PoisonError::into_inner)
             .get(id)
             .map(Arc::clone);
-        let Some(cache) = cache else {
-            return BTreeMap::new();
-        };
-        let Ok(cached) = cache.try_lock() else {
-            return BTreeMap::new();
-        };
-        cached
-            .as_ref()
-            .map(|(_, _, list)| {
-                list.checkouts
-                    .iter()
-                    .filter_map(|c| Some((c.directory.clone(), c.branch.clone()?)))
-                    .collect()
-            })
-            .unwrap_or_default()
+        cache.map_or_else(BTreeMap::new, |cache| branches_in(&cache))
     }
 
     /// Keeps `list` as the last listing of `id` when it is newer than the one kept, so the

@@ -558,8 +558,10 @@ async fn a_sandbox_is_only_reached_while_it_runs() {
     ));
     // a row that says Running with no VM behind it: msb cannot connect, and says which sandbox
     let err = rt.get(&name("up")).await.unwrap_err();
-    assert!(!matches!(err, ComputeError::NotFound { .. }), "{err:?}");
-    assert!(err.to_string().contains("up"), "{err}");
+    assert!(
+        matches!(&err, ComputeError::Runtime { op: "connect to", message } if message.starts_with("sandbox up: ")),
+        "{err:?}"
+    );
 }
 
 #[tokio::test]
@@ -929,8 +931,10 @@ async fn the_boot_of_a_record_is_its_newest_run_and_none_before_the_first() {
     }
     let second = rt.boot_id(&record).await.unwrap();
     assert_eq!(second, Some(2));
-    // msb's database is gone from under the handle: the read fails and says what it was reading
-    std::fs::remove_file(rt.config().home.join("db").join("msb.db")).unwrap();
+    // msb's run table is gone from under the handle: the read fails and says what it was reading.
+    // (Not by deleting the file: Windows refuses to delete a database msb holds open.)
+    db.execute("ALTER TABLE run RENAME TO run_gone", [])
+        .unwrap();
     let err = rt.boot_id(&record).await.unwrap_err();
     assert!(err.to_string().contains("read the boot"), "{err}");
 }

@@ -81,23 +81,37 @@ fn expect_refusal(case: &str, step: &str, reply: &Reply, status: u16, words: &st
     );
 }
 
-/// Waits until `id` has no operation in progress, and returns it.
-async fn settled(subject: &dyn Subject, case: &str, id: &str) -> Reply {
+/// Waits until the workspace's answer satisfies `done` and returns it; `what` names what it waited for.
+async fn answer_until(
+    subject: &dyn Subject,
+    case: &str,
+    id: &str,
+    what: &str,
+    done: impl Fn(&Reply) -> bool,
+) -> Reply {
     let path = format!("/api/workspaces/{id}");
     let deadline = tokio::time::Instant::now() + SETTLE;
     // flake-ok: this library code runs under the `testing` feature and the test kit's waits are dev-dependency only; the loop is bounded by SETTLE and names what it waited for.
     loop {
         let reply = subject.call("GET", &path, None).await;
-        if reply.status == 200 && field(&reply, "busy").is_null() {
+        if done(&reply) {
             return reply;
         }
         let shown = text(&reply);
         assert!(
             tokio::time::Instant::now() < deadline,
-            "{case}: {id} never settled: {shown}"
+            "{case}: {id} never {what}: {shown}"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Waits until `id` has no operation in progress, and returns it.
+async fn settled(subject: &dyn Subject, case: &str, id: &str) -> Reply {
+    answer_until(subject, case, id, "settled", |reply| {
+        reply.status == 200 && field(reply, "busy").is_null()
+    })
+    .await
 }
 
 /// Creates the workspace of `case` and waits for it to settle; returns its id.
@@ -328,21 +342,10 @@ async fn delete_checks_what_the_caller_confirmed(subject: &dyn Subject) {
         )
         .await;
     expect_status(case, "delete", &deleted, 202);
-    let path = format!("/api/workspaces/{id}");
-    let deadline = tokio::time::Instant::now() + SETTLE;
-    // flake-ok: this library code runs under the `testing` feature and the test kit's waits are dev-dependency only; the loop is bounded by SETTLE and names what it waited for.
-    loop {
-        let reply = subject.call("GET", &path, None).await;
-        if reply.status == 404 {
-            break;
-        }
-        let shown = text(&reply);
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "{case}: {id} was never removed: {shown}"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    answer_until(subject, case, &id, "was removed", |reply| {
+        reply.status == 404
+    })
+    .await;
 }
 
 /// Two workspaces never share a name, at create and at rename.

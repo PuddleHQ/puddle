@@ -3,7 +3,7 @@
 //! and trust configuration.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 
 use puddle_agent_proto::editor::{EditorServer, MicrosoftOptions, ServerKind};
 use puddle_boot::{
@@ -575,43 +575,24 @@ struct CodeServer {
 /// How a copy ended; the error is shared because every waiting start reports it.
 type Outcome = Result<(), Arc<std::io::Error>>;
 
-/// The outcome of a copy running on its own thread, and the signal that it ended.
+/// The outcome of a copy running on its own thread; reading it blocks until the copy ended.
 #[derive(Default)]
 struct Install {
-    outcome: Mutex<Option<Outcome>>,
-    ended: Condvar,
+    outcome: std::sync::OnceLock<Outcome>,
 }
 
 impl Install {
     fn finish(&self, outcome: Outcome) {
-        *self
-            .outcome
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
-        self.ended.notify_all();
+        // Each copy ends once, so the cell is empty here.
+        let _ = self.outcome.set(outcome);
     }
 
     fn wait(&self) -> Outcome {
-        let mut outcome = self
-            .outcome
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        loop {
-            if let Some(done) = outcome.as_ref() {
-                return done.clone();
-            }
-            outcome = self
-                .ended
-                .wait(outcome)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
+        self.outcome.wait().clone()
     }
 
     fn outcome(&self) -> Option<Outcome> {
-        self.outcome
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.outcome.get().cloned()
     }
 }
 

@@ -210,3 +210,34 @@ fn a_types_folder_that_cannot_be_made_is_named() {
     .unwrap_err();
     assert!(err.to_string().contains("create"), "{err}");
 }
+
+#[test]
+fn the_real_generator_is_available_when_node_and_npm_both_answer() {
+    let answers = |program: &str| {
+        Command::new(program)
+            .arg("--version")
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    let g = NodeGenerator {
+        dir: PathBuf::new(),
+        work: PathBuf::new(),
+    };
+    assert_eq!(g.available(), answers("node") && answers(npm()));
+}
+
+#[test]
+fn a_types_path_with_no_folder_goes_straight_to_the_write() {
+    let dir = tempfile::tempdir().unwrap();
+    // `Path::new("")` has no parent to create and cannot be written, so the run fails at the write.
+    let err = openapi(
+        dir.path(),
+        "{}",
+        false,
+        Types::Required,
+        &fake(true),
+        Path::new(""),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("write"), "{err}");
+}

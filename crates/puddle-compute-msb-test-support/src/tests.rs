@@ -23,6 +23,23 @@ async fn a_sender_that_connects_after_a_long_idle_is_still_collected() {
     assert_eq!(collector.finish().await.unwrap(), ["late", "later"]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_connection_queued_before_the_stop_signal_is_taken_after_it() {
+    use std::io::Write;
+    use std::net::Shutdown;
+    let root = IpcRoot::new().unwrap();
+    let listener = root.listen().unwrap();
+    let path = listener.endpoint().path().to_owned();
+    let collector = collect_lines_within(listener, Duration::from_secs(5));
+    // Plain sockets, no await: the collector task has not run when the signal goes out, so the
+    // connection waits in the endpoint's queue and is taken by the drain.
+    let mut conn = std::os::unix::net::UnixStream::connect(&path).unwrap();
+    conn.write_all(b"queued\n").unwrap();
+    conn.shutdown(Shutdown::Write).unwrap();
+    assert_eq!(collector.finish().await.unwrap(), ["queued"]);
+}
+
 #[tokio::test]
 async fn the_stop_signal_ends_a_collector_that_saw_nothing() {
     let root = IpcRoot::new().unwrap();

@@ -150,6 +150,19 @@ async fn a_workspace_that_does_not_run_is_left_alone_and_a_failed_read_keeps_wha
     );
 }
 #[tokio::test]
+async fn a_workspace_that_stopped_after_its_secrets_were_read_registers_nothing_and_is_not_an_error() {
+    let store = store();
+    let (injection, terminations, vault, events) = injection_with_events(&store);
+    let ws = workspace("stopped");
+    add_secret(&store, &vault, &ws, "T", &["x.example.org"]);
+    // The change was read while the workspace ran; by the time it is applied the workspace is gone.
+    let resolved = injection.environment_of(&ws).await.unwrap();
+    injection.apply_environment(&ws, resolved).await.unwrap();
+    assert!(terminations.termination(&ws).is_none());
+    assert_eq!(told(&events), []);
+}
+
+#[tokio::test]
 async fn a_start_whose_secret_cannot_be_read_fails_with_the_reason_and_registers_nothing() {
     let store = store();
     let (injection, terminations, vault) = injection_with_vault(&store);

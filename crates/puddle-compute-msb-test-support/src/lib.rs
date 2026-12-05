@@ -79,6 +79,8 @@ fn collect_lines_within(mut listener: Listener, read_bound: Duration) -> LineCol
                 }
             } else {
                 tokio::select! {
+                    // The signal first: a connection already queued is then taken as a drained one.
+                    biased;
                     _ = &mut stopped => {
                         draining = true;
                         continue;

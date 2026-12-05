@@ -867,4 +867,67 @@ mod tests {
         fs::write(r.file.parent().unwrap(), "not a folder").unwrap();
         assert!(run(&r, docker().as_slice()).is_err());
     }
+
+    #[test]
+    fn every_outcome_prints_its_word() {
+        assert_eq!(Outcome::Changed.to_string(), "changed");
+        assert_eq!(Outcome::Unchanged.to_string(), "unchanged");
+        assert_eq!(Outcome::Removed.to_string(), "removed");
+        assert_eq!(Outcome::Left("why".to_owned()).to_string(), "left: why");
+    }
+
+    #[test]
+    fn a_file_that_was_deleted_since_the_apply_has_nothing_to_remove_and_the_record_goes() {
+        let d = Dir::new("deleted");
+        let r = req(&d, Action::Remove);
+        apply(&d, &docker());
+        fs::remove_file(&r.file).unwrap();
+        assert_eq!(run(&r, io::empty()).unwrap(), Outcome::Unchanged);
+        assert!(!state_path(&r).exists());
+    }
+
+    #[test]
+    fn keys_the_user_already_took_out_leave_a_kept_file_as_it_is() {
+        let d = Dir::new("taken");
+        let r = req(&d, Action::Remove);
+        fs::create_dir_all(r.file.parent().unwrap()).unwrap();
+        fs::write(&r.file, LOGIN).unwrap();
+        apply(&d, &docker());
+        fs::write(&r.file, LOGIN).unwrap();
+        assert_eq!(run(&r, io::empty()).unwrap(), Outcome::Unchanged);
+        assert_eq!(fs::read_to_string(&r.file).unwrap(), LOGIN);
+        assert!(!state_path(&r).exists());
+    }
+
+    #[test]
+    fn a_symbolic_link_that_loops_is_an_error_and_not_a_dangling_notice() {
+        let d = Dir::new("loop");
+        let r = req(&d, Action::Apply { mode: 0o640 });
+        fs::create_dir_all(r.file.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&r.file, &r.file).unwrap();
+        let err = run(&r, docker().as_slice()).unwrap_err();
+        assert!(err.to_string().starts_with("cannot resolve "), "{err}");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_or_dropped_is_an_error() {
+        let d = Dir::new("record");
+        let r = req(&d, Action::Apply { mode: 0o640 });
+        // A folder where the record belongs: reading it fails with something other than "not found".
+        fs::create_dir_all(state_path(&r)).unwrap();
+        let err = run(&r, docker().as_slice()).unwrap_err();
+        assert!(err.to_string().starts_with("cannot read "), "{err}");
+        let err = run(&req(&d, Action::Forget), io::empty()).unwrap_err();
+        assert!(err.to_string().starts_with("cannot remove "), "{err}");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_written_is_an_error_after_the_file_was() {
+        let d = Dir::new("record-write");
+        let r = req(&d, Action::Apply { mode: 0o640 });
+        // The record's folder is a link to nowhere: nothing is found in it, and it cannot be made.
+        std::os::unix::fs::symlink(d.0.join("nowhere/state"), &r.state_dir).unwrap();
+        let err = run(&r, docker().as_slice()).unwrap_err();
+        assert!(err.to_string().starts_with("cannot write "), "{err}");
+    }
 }

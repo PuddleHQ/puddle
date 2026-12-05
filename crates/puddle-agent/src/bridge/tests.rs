@@ -105,3 +105,23 @@ fn the_real_probe_finds_no_bridge_for_loopback() {
     // `lo` owns 127.0.0.1 but is not a bridge.
     assert_eq!(system_probe().find(Ipv4Addr::LOCALHOST), None);
 }
+
+/// A bridge that now has another index than the one the poll saw.
+struct Recreated;
+
+impl Probe for Recreated {
+    fn find(&self, _: Ipv4Addr) -> Option<u32> {
+        Some(6)
+    }
+}
+
+#[tokio::test]
+async fn a_bridge_that_is_recreated_while_binding_is_not_served() {
+    let config = BridgeConfig {
+        addr: std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+        ..BridgeConfig::default()
+    };
+    let upstream = Arc::new(Upstream::new(&crate::config::Config::default()));
+    let err = bind(&config, &Recreated, 5, &upstream).err().unwrap();
+    assert_eq!(err.to_string(), "the bridge changed while binding");
+}

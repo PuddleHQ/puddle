@@ -151,3 +151,48 @@ fn store_replaces_a_copy_of_an_older_file() {
             .contains("/workspace\\\"")
     );
 }
+
+#[test]
+fn a_multi_root_file_that_cannot_be_read_is_logged_and_leaves_no_copy() {
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    let dir = tempfile::tempdir().unwrap();
+    let user_data = dir.path().join("user-data");
+    std::fs::create_dir(&user_data).unwrap();
+    // A folder where the file should be: reading it fails with something other than "not found".
+    fill(&server(dir.path(), Some("w.localhost:1")), &user_data);
+    assert!(!user_data.join("User").exists());
+    let text = logs.text();
+    assert!(text.contains("was not written"), "{text}");
+}
+
+#[test]
+fn a_file_name_the_workbench_would_escape_gets_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let user_data = dir.path().join("user-data");
+    std::fs::create_dir(&user_data).unwrap();
+    store(
+        &user_data,
+        "w.localhost:1",
+        "/with space/w.code-workspace",
+        "{}",
+    )
+    .unwrap();
+    assert!(!user_data.join("User").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_that_already_holds_the_text_is_left_alone() {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let user_data = dir.path().join("user-data");
+    std::fs::create_dir(&user_data).unwrap();
+    store(&user_data, "w.localhost:1", GUEST_FILE, "{}").unwrap();
+    let entry = entry_path(&user_data, "w.localhost:1", GUEST_FILE).unwrap();
+    // A rewrite replaces the file with a new one, which has another inode.
+    let before = std::fs::metadata(&entry).unwrap().ino();
+    store(&user_data, "w.localhost:1", GUEST_FILE, "{}").unwrap();
+    assert_eq!(std::fs::metadata(&entry).unwrap().ino(), before);
+    store(&user_data, "w.localhost:1", GUEST_FILE, "{\"folders\": []}").unwrap();
+    assert_ne!(std::fs::metadata(&entry).unwrap().ino(), before);
+}

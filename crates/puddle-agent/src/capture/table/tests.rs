@@ -454,3 +454,96 @@ fn a_last_line_without_a_newline_is_ignored() {
         format!("198.18.0.2 a.example\n{b} b.example\n")
     );
 }
+
+#[test]
+fn a_table_is_empty_until_a_name_is_given_an_address() {
+    let t = StandIns::open_with_capacity(None, 4);
+    assert!(t.is_empty());
+    t.address_for("a.example").unwrap();
+    assert!(!t.is_empty());
+    assert_eq!(t.len(), 1);
+}
+
+#[test]
+fn a_table_file_that_cannot_be_replaced_keeps_its_names_and_the_failure_is_logged() {
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::WARN);
+    let d = dir();
+    let path = d.path().join("table");
+    // A long file of repeated lines asks for a rewrite; a directory where the temporary file goes
+    // refuses it.
+    fs::write(&path, "198.18.0.2 a.example\n".repeat(1100)).unwrap();
+    fs::create_dir(d.path().join("table.tmp")).unwrap();
+    let t = StandIns::open(&path);
+    assert!(logs.text().contains("not compacted"), "{}", logs.text());
+    let b = t.address_for("b.example").unwrap();
+    drop(t);
+    let again = StandIns::open(&path);
+    assert_eq!(
+        again.name_for(ip("198.18.0.2")).as_deref(),
+        Some("a.example")
+    );
+    assert_eq!(again.name_for(b).as_deref(), Some("b.example"));
+}
+
+#[test]
+fn a_table_is_not_written_where_its_folder_cannot_be_made() {
+    let d = dir();
+    let blocker = d.path().join("blocker");
+    fs::write(&blocker, "x").unwrap();
+    assert!(write_table(&blocker.join("sub/table"), "198.18.0.2 a.example\n").is_err());
+}
+
+#[test]
+fn ending_a_compaction_that_never_started_changes_nothing() {
+    let d = dir();
+    let path = d.path().join("table");
+    let t = StandIns::open(&path);
+    let a = t.address_for("a.example").unwrap();
+    t.lock().finish_compaction(Ok(()));
+    let b = t.address_for("b.example").unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{a} a.example\n{b} b.example\n")
+    );
+}
+
+/// `/dev/full` opens for appending and fails every write, like a disk that filled up.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_stops_the_table_file_and_holds_off_opening_it_again() {
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::WARN);
+    let full = PathBuf::from("/dev/full");
+    let t = StandIns::open_with_capacity(None, 4);
+    {
+        let mut inner = t.lock();
+        inner.log = Some(Log {
+            file: OpenOptions::new().append(true).open(&full).unwrap(),
+            path: full,
+            lines: 0,
+        });
+    }
+    let a = t.address_for("a.example").unwrap();
+    assert_eq!(t.name_for(a).as_deref(), Some("a.example"));
+    {
+        let inner = t.lock();
+        assert!(inner.log.is_none());
+        assert!(inner.reopen_at > Instant::now());
+    }
+    assert!(logs.text().contains("not written"), "{}", logs.text());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_compaction_whose_file_fills_up_leaves_the_table_without_a_file() {
+    let (logs, _guard) = puddle_test_kit::capture_logs_at(tracing::Level::WARN);
+    let t = StandIns::open_with_capacity(None, 4);
+    t.lock().pending = Some(Pending {
+        path: PathBuf::from("/dev/full"),
+        since: "198.18.0.2 a.example\n".to_owned(),
+    });
+    t.lock().finish_compaction(Ok(()));
+    let inner = t.lock();
+    assert!(inner.log.is_none());
+    assert!(inner.pending.is_none());
+    assert!(logs.text().contains("not written"), "{}", logs.text());
+}

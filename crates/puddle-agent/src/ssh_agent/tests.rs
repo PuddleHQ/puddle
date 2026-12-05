@@ -199,3 +199,23 @@ async fn a_failed_accept_does_not_end_the_service() {
     assert!(!task.is_finished());
     task.abort();
 }
+
+#[tokio::test]
+async fn a_client_that_asks_and_hangs_up_gets_the_answer_and_the_host_sees_preamble_then_request() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let (client, mut far) = UnixStream::pair().unwrap();
+    let (stream, mut host) = tokio::io::duplex(1024);
+    let relay = tokio::spawn(relay_over(client, stream));
+    far.write_all(b"ask").await.unwrap();
+    far.shutdown().await.unwrap();
+    let preamble = StreamKind::SshAgent.preamble();
+    let mut seen = vec![0; preamble.len() + 3];
+    host.read_exact(&mut seen).await.unwrap();
+    assert_eq!(seen, [preamble, b"ask"].concat());
+    host.write_all(b"answer").await.unwrap();
+    host.shutdown().await.unwrap();
+    let mut reply = Vec::new();
+    far.read_to_end(&mut reply).await.unwrap();
+    assert_eq!(reply, b"answer");
+    relay.await.unwrap();
+}

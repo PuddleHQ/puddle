@@ -54,6 +54,24 @@ pub fn map(op: &'static str, target: &str, error: MicrosandboxError) -> ComputeE
     }
 }
 
+/// [`map`] for a call on the sandbox `sandbox`, with a runtime message that names it. msb's own
+/// message names the sandbox only where its socket path does: a Unix socket sits in the
+/// sandbox's folder, a Windows named pipe is a hash.
+#[must_use]
+pub(crate) fn map_naming(
+    op: &'static str,
+    sandbox: &str,
+    error: MicrosandboxError,
+) -> ComputeError {
+    match map(op, sandbox, error) {
+        ComputeError::Runtime { op, message } => ComputeError::Runtime {
+            op,
+            message: format!("sandbox {sandbox:?}: {message}"),
+        },
+        other => other,
+    }
+}
+
 /// [`ComputeError::Runtime`] with `error`'s message.
 #[must_use]
 pub(crate) fn runtime(op: &'static str, error: &dyn std::fmt::Display) -> ComputeError {

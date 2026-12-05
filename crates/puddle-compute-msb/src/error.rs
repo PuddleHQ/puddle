@@ -66,7 +66,7 @@ pub(crate) fn map_naming(
     match map(op, sandbox, error) {
         ComputeError::Runtime { op, message } => ComputeError::Runtime {
             op,
-            message: format!("sandbox {sandbox}: {message}"),
+            message: format!("sandbox {sandbox:?}: {message}"),
         },
         other => other,
     }

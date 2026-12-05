@@ -128,7 +128,7 @@ fn a_runtime_message_of_a_call_on_a_sandbox_names_the_sandbox() {
         ),
         ComputeError::Runtime {
             op: "connect to",
-            message: r"sandbox box: connect \\.\pipe\msb-agent-75a2: not found".into()
+            message: r#"sandbox "box": connect \\.\pipe\msb-agent-75a2: not found"#.into()
         }
     );
     // an error with its own variant keeps it

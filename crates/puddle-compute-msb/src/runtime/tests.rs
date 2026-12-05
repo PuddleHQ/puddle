@@ -557,11 +557,11 @@ async fn a_sandbox_is_only_reached_while_it_runs() {
         })
     ));
     // a row that says Running with no VM behind it: msb cannot connect, and says which sandbox
+    // (msb on Linux finds no agent socket and calls it stopped; msb on Windows finds no agent
+    // pipe and reports a runtime error, which names the sandbox through the adapter)
     let err = rt.get(&name("up")).await.unwrap_err();
-    assert!(
-        matches!(&err, ComputeError::Runtime { op: "connect to", message } if message.starts_with("sandbox up: ")),
-        "{err:?}"
-    );
+    assert!(!matches!(err, ComputeError::NotFound { .. }), "{err:?}");
+    assert!(err.to_string().contains("\"up\""), "{err}");
 }
 
 #[tokio::test]

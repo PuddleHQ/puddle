@@ -5,5 +5,6 @@ mod chain;
 mod connect_first;
 mod discovery;
 mod health;
+mod proxy_edges;
 mod windows_pac;
 mod windows_sspi;

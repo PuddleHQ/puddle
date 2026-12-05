@@ -209,3 +209,12 @@ mod props {
         }
     }
 }
+
+#[test]
+fn a_no_proxy_list_with_no_usable_entry_is_empty() {
+    assert!(BypassList::parse_no_proxy("").is_empty());
+    assert!(BypassList::parse_no_proxy(" , ,").is_empty());
+    let list = BypassList::parse_no_proxy("corp.test");
+    assert!(!list.is_empty());
+    assert_eq!(list.len(), 1);
+}

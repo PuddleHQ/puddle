@@ -7,10 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use puddle_test_kit::{capture_logs, eventually};
 use puddle_upstream::{
-    BypassList, Config, Destination, Discovery, EnvFallback, EnvOs, FakeOs, Hop, MAX_ROUTE_SAMPLES,
-    MAX_ROUTES, ManualProxy, Mode, PacError, ProxyAddr, ProxyConfig, ProxyRules, RouteSource,
-    Scheme,
+    BypassList, ChangeCallback, Config, Destination, Discovery, EnvFallback, EnvOs, FakeOs, Hop,
+    MAX_ROUTE_SAMPLES, MAX_ROUTES, ManualProxy, Mode, OsProxy, PacError, PacQuery, ProblemCallback,
+    ProxyAddr, ProxyConfig, ProxyRules, RouteSource, Scheme, SettingsError, WatchGuard,
 };
 
 fn proxy(host: &str, port: u16) -> Hop {
@@ -475,4 +476,97 @@ async fn the_default_discovery_works_on_this_platform() {
     assert_eq!(decision.source, RouteSource::Loopback);
     assert_eq!(Hop::Direct.proxy(), None);
     assert_eq!(proxy("a", 1).proxy(), Some(&ProxyAddr::new("a", 1)));
+}
+
+#[tokio::test]
+async fn a_pac_answer_with_no_usable_entry_is_logged_with_the_destination() {
+    let (logs, _guard) = capture_logs();
+    let os = FakeOs::new(pac_settings());
+    os.set_pac(|_| Ok(vec![]));
+    let d = discovery(&os, env(&[]), Config::default());
+    let decision = d.route(&https("nowhere.corp.test")).await;
+    assert_eq!(decision.source, RouteSource::PacUnsupported);
+    let text = logs.text();
+    assert!(text.contains("PAC answer had no usable entry"), "{text}");
+    assert!(text.contains("nowhere.corp.test"), "{text}");
+}
+
+#[tokio::test]
+async fn a_pac_lookup_that_crashes_falls_back_to_the_environment_for_that_destination() {
+    let os = FakeOs::new(pac_settings());
+    os.set_pac(|_| panic!("the PAC engine crashed"));
+    let d = discovery(&os, env(&[("HTTPS_PROXY", "e:5")]), Config::default());
+    let decision = d.route(&https("x.test")).await;
+    assert_eq!(decision.source, RouteSource::Env);
+    assert_eq!(decision.route.hops(), [proxy("e", 5)]);
+}
+
+/// An OS layer whose settings reader crashes.
+#[derive(Debug)]
+struct CrashingSettings;
+
+impl OsProxy for CrashingSettings {
+    #[expect(clippy::panic, reason = "the crash under test")]
+    fn config(&self) -> Result<ProxyConfig, SettingsError> {
+        panic!("the settings reader crashed")
+    }
+
+    fn resolve_pac(&self, _query: &PacQuery) -> Result<Vec<Hop>, PacError> {
+        Err(PacError::Timeout)
+    }
+
+    fn watch(&self, _: ChangeCallback, _: ProblemCallback) -> Option<Box<dyn WatchGuard>> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn a_settings_reader_that_crashes_goes_direct_and_is_reported() {
+    let (logs, _guard) = capture_logs();
+    let d = Discovery::new(Arc::new(CrashingSettings), Config::default());
+    let decision = d.route(&https("x.test")).await;
+    assert!(decision.route.is_direct());
+    let health = d.health().await;
+    assert_eq!(
+        health.settings_error.as_deref(),
+        Some("the settings task failed")
+    );
+    assert!(
+        logs.text().contains("settings task failed"),
+        "{}",
+        logs.text()
+    );
+}
+
+#[tokio::test]
+async fn the_listener_ends_by_itself_once_its_discovery_is_gone() {
+    let os = FakeOs::new(pac_settings());
+    let config = Config {
+        debounce: Duration::from_millis(10),
+        ..Config::default()
+    };
+    let d = discovery(&os, env(&[]), config);
+    let watching = d.watch().expect("fake can watch");
+    let alive = || {
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks()
+    };
+    assert_eq!(alive(), 1, "the listener runs");
+    drop(d);
+    assert!(os.fire_change());
+    eventually("the listener ended", Duration::from_secs(10), || {
+        alive() == 0
+    })
+    .await;
+    drop(watching);
+}
+
+#[test]
+fn a_watch_guard_prints_its_name_and_nothing_else() {
+    let os = FakeOs::new(ProxyConfig::default());
+    let guard = os
+        .watch(Arc::new(|| {}), Arc::new(|_| {}))
+        .expect("fake can watch");
+    assert_eq!(format!("{guard:?}"), "FakeGuard");
 }

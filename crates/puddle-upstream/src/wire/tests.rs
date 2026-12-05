@@ -99,3 +99,28 @@ proptest! {
         let _ = rt.block_on(async { read(&bytes).await });
     }
 }
+
+/// A reader whose every read fails with `kind`.
+struct Failing(io::ErrorKind);
+
+impl AsyncRead for Failing {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        _buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Err(io::Error::from(self.0)))
+    }
+}
+
+#[tokio::test]
+async fn a_read_error_other_than_the_end_of_the_stream_is_passed_up_unchanged() {
+    let err = read_response_head(&mut Failing(io::ErrorKind::ConnectionReset))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::ConnectionReset);
+    let mut closed: &[u8] = b"HTTP/1.1 200 OK\r\n";
+    let err = read_response_head(&mut closed).await.unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+    assert_eq!(err.to_string(), "proxy closed the connection");
+}

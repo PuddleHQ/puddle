@@ -618,3 +618,10 @@ async fn when_every_stand_in_is_in_use_the_answer_is_servfail() {
 }
 
 mod sockets;
+
+#[tokio::test]
+async fn an_address_query_for_a_name_with_no_address_is_nodata() {
+    let (stub, _, _) = answers_with(ResolveAnswer::NoData { ttl: 20 });
+    let r = ask_stub(&stub, "db.example.com", TYPE_A).await;
+    assert_eq!((r.rcode(), r.answers.len()), (0, 0));
+}

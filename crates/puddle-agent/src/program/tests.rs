@@ -243,3 +243,12 @@ fn a_connection_does_not_queue_behind_a_scan_that_took_long() {
     );
     assert!(resolver.scans.0.lock().unwrap().last_cost < WAIT_BUDGET);
 }
+
+#[test]
+fn a_guest_without_a_v6_table_still_resolves_v4_peers() {
+    let proc = Proc::new(&row("0100007F:A028", 4242), "");
+    fs::remove_file(proc.0.path().join("net/tcp6")).unwrap();
+    proc.process(812, 4242, "/usr/bin/curl", "curl");
+    let name = proc.resolver().resolve(peer("127.0.0.1:41000")).unwrap();
+    assert_eq!(name.as_str(), "curl");
+}

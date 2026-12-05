@@ -384,3 +384,11 @@ fn an_empty_session_user_or_password_file_is_an_error_like_every_other_empty_val
     .unwrap_err();
     assert_eq!(err.var, "PUDDLE_AGENT_EDITOR_PASSWORD_FILE");
 }
+
+#[test]
+fn a_vsock_target_names_the_host_context_and_port() {
+    assert_eq!(
+        "vsock://2:5000".parse::<Target>(),
+        Ok(Target::Vsock { cid: 2, port: 5000 })
+    );
+}

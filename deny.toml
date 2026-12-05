@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# cargo-deny: licences, advisories, bans, sources. Run with `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+# A RustSec vulnerability, unmaintained or unsound advisory fails the check for any dependency, direct or
+# transitive, as does a yanked crate. `unmaintained` and `unsound` default to "workspace" (direct
+# dependencies of workspace members only), so both are set to "all". An exception goes in `ignore`
+# with the advisory ID, a reason and a review date.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    # Unmaintained, not vulnerable: bincode 2 comes in through the msb SDK (fork tag
+    # v0.7.8-puddle.2: microsandbox-filesystem, msb_krun). Still there; review at each
+    # fork bump, by 2027-01-06.
+    { id = "RUSTSEC-2025-0141", reason = "bincode unmaintained; transitive via the pinned msb SDK" },
+    # libsqlite3-sys 0.37.0 bundles SQLite 3.53 (WAL page-size mismatch can return stale heap bytes
+    # when a process opens a crafted database plus -wal pair). The fix is libsqlite3-sys >=0.39
+    # (rusqlite 0.41), but the msb fork's sqlx-sqlite 0.9.0 (the newest sqlx release) requires
+    # libsqlite3-sys <0.38 and only one crate may link sqlite3, so no bump resolves. Puddle opens
+    # only databases it created itself under its own state directory. Review when sqlx releases
+    # a version allowing libsqlite3-sys 0.39, by 2026-12-10.
+    { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.37.0 bundled SQLite WAL page-size stale-memory read; fix needs libsqlite3-sys >=0.39 but sqlx-sqlite 0.9.0 (msb fork) caps it below 0.38 (links conflict); only self-created databases are opened; removal: when sqlx allows libsqlite3-sys 0.39" },
+    # Unmaintained proc macro (build time only, Linux only): glib-macros 0.18 -> gtk 0.18 -> tauri's
+    # wry/tao on Linux. tauri 2 stays on gtk-rs 0.18 until tauri 3 (alpha); nothing of it
+    # runs at runtime. Review at each tauri bump, by 2027-01-06.
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; build-time dependency of tauri's gtk-rs 0.18 on Linux" },
+    # zbus_names, zvariant and zvariant_derive are unmaintained as standalone crates (merged into
+    # zbus 6). They are only the Linux Secret Service client: keyring 4.2 ->
+    # zbus-secret-service-keyring-store 1.0.1 -> secret-service 5.2.0 -> zbus 5.19. The newest
+    # secret-service release still needs zbus 5, so no fixed version exists. Not vulnerable. Review
+    # when secret-service or the keyring store moves to zbus 6, by 2027-01-06.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; transitive via keyring's Secret Service store (zbus 5), no migration path yet" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; transitive via keyring's Secret Service store (zbus 5), no migration path yet" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; transitive via keyring's Secret Service store (zbus 5), no migration path yet" },
+    # Unsound `glib::VariantStrIter` (undefined behaviour in its iterator methods): glib 0.18 -> gtk 0.18
+    # -> tauri's wry/tao, Linux only. Only `Variant::array_iter_str` creates one and no crate in the Linux
+    # build graph calls it. tauri 2 stays on gtk-rs 0.18 (the fix is glib 0.20 or later) until tauri 3
+    # (alpha). Review at each tauri bump, by 2027-01-06.
+    { id = "RUSTSEC-2024-0429", reason = "glib VariantStrIter unsound; unused API, transitive via tauri's gtk-rs 0.18 on Linux" },
+    # chrono 0.4.45 is unmaintained (every version; no fixed release; the advisory points to jiff or
+    # time). The maintainer wound the crate down in 2026 and invited a successor; the newest release is
+    # 0.4.45 of 2026-06-04. Not vulnerable: no advisory names a flaw. Puddle's own crates do not depend
+    # on it. It comes in only through the msb fork's crates (microsandbox, -image, -metrics,
+    # -protocol, -runtime, -types), sqlx 0.9, sea-orm 2.0 and sea-query 1.0 (timestamp columns),
+    # oci-client 0.18, russh-sftp 2.4 and the russh fork's russh-util. No bump removes it: each of
+    # those releases still requires chrono. Removal: when those crates move to jiff or time (the msb
+    # fork, sqlx, sea-orm and oci-client), or when chrono finds a maintainer; drop the entry then.
+    # Review at each fork bump, by 2027-01-06.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no patched version; transitive via the msb fork, sqlx, sea-orm, oci-client and russh-sftp, none of Puddle's own crates; removal: when those move to jiff or time, or chrono gets a maintainer" },
+    # `age` 0.13 comes in through the msb SDK's `local` feature (snapshot archive encryption,
+    # `sdk/rust/lib/context/local/snapshot/archive/encryption.rs`), not through `net`, so no feature
+    # choice drops it and Puddle needs `local`. Every age release (0.11 to 0.13) depends on
+    # i18n-embed-fl, which pulls in basic-toml (via i18n-config). It is unmaintained, not
+    # vulnerable, and build-time only (a config parser for age's own message catalogue). Review at
+    # each fork bump, by 2027-01-06.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml unmaintained; build-time via age -> i18n-embed-fl -> i18n-config, age is the msb SDK's local-feature snapshot encryption and every age release has it; removal: when age drops i18n-embed-fl" },
+]
+
+[licenses]
+# Licences that may be combined into an AGPL-3.0-or-later program (GPLv3 section 13 lets GPL-3.0 code
+# combine with AGPL-3.0). Anything else fails until reviewed. GPL-2.0-only, EPL, CDDL, SSPL and similar
+# are deliberately absent.
+allow = [
+    "AGPL-3.0-or-later",
+    "AGPL-3.0-only",
+    "GPL-3.0-or-later",
+    "GPL-3.0-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "LGPL-3.0-only",
+    "MPL-2.0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CDLA-Permissive-2.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Our own crates are `publish = false`; they are AGPL-3.0-or-later (checked by the SPDX gate).
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# `anyhow` is for `main`-level glue only (docs/STANDARDS.md section 6). Only the third-party crates that already depend on
+# it are listed; nothing of ours is, so the first use (the `puddle` binary's glue) adds `puddle` to `wrappers` on purpose,
+# and a library crate that adds it is refused.
+deny = [
+    { crate = "anyhow", wrappers = ["microsandbox", "prost-derive", "tauri", "tauri-build", "tauri-plugin", "tauri-plugin-fs", "tauri-utils"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Puddle's own forks, and only these repositories: the msb SDK at its fork tag, and the
+# libkrun and russh forks that the msb fork patches in (repeated in Puddle's `[patch.crates-io]`).
+# Not `allow-org`: a new repository under PuddleHQ must be added here on purpose.
+allow-git = [
+    "https://github.com/PuddleHQ/microsandbox",
+    "https://github.com/PuddleHQ/libkrun",
+    "https://github.com/PuddleHQ/russh",
+    "https://github.com/PuddleHQ/imago",
+]

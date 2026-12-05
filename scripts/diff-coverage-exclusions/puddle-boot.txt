@@ -1,0 +1,10 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-boot/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-boot/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-boot/src/gate.rs | Ok(Err(_)) => Err(NotReady::Down), | the sender lives in the gate, so the channel cannot close while a caller waits
+crates/puddle-boot/src/plan.rs | path: path.to_string(), | x4 | an apply kind this version does not know: the enum is non-exhaustive, so a test outside the crate cannot make one
+crates/puddle-boot/src/plan.rs | path: path.to_string(),\n}); | x4 | an apply kind this version does not know: the enum is non-exhaustive, so a test outside the crate cannot make one
+crates/puddle-boot/src/plan.rs | reason: e.to_string(), | the machine settings spec cannot fail to build: its keys are fixed and disjoint, so the error is passed on but no input reaches it
+crates/puddle-boot/src/plan.rs | reason: e.to_string(),\n})?; | the machine settings spec cannot fail to build: its keys are fixed and disjoint, so the error is passed on but no input reaches it
+crates/puddle-boot/src/plan.rs | return Err(PlanError::UnknownApplyKind { | an apply kind this version does not know: the enum is non-exhaustive, so a test outside the crate cannot make one

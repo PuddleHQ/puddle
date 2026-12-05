@@ -1,0 +1,217 @@
+{
+  "name": "lived-in",
+  "workspaces": [
+    {
+      "name": "web-shop",
+      "repositories": [{ "url": "https://github.com/acme/web-shop.git" }],
+      "status": "running",
+      "ago_ms": 1209600000,
+      "disk_used_mib": 6144
+    },
+    {
+      "name": "docs-site",
+      "repositories": [{ "url": "https://github.com/acme/docs-site.git" }],
+      "memory_mib": 4096,
+      "status": "stopped",
+      "ago_ms": 604800000,
+      "disk_used_mib": 1536,
+      "unsaved": {
+        "repos": [
+          {
+            "dir": "docs-site",
+            "uncommitted": [" M content/intro.md", "?? drafts/launch.md"],
+            "unpushed": ["3f2a9c1 Rewrite the intro"],
+            "stashes": ["stash@{0}: WIP on main: 91d7e44 Add search"]
+          }
+        ],
+        "other": ["scratch"]
+      }
+    },
+    {
+      "name": "data-tools",
+      "repositories": [{ "url": "https://github.com/acme/data-tools.git" }],
+      "status": "created",
+      "ago_ms": 3600000,
+      "disk_used_mib": 128
+    }
+  ],
+  "rules": [
+    { "effect": "allow", "pattern": "registry.npmjs.org", "ago_ms": 864000000 },
+    { "effect": "allow", "pattern": ".github.com", "ago_ms": 864000000 },
+    {
+      "effect": "allow",
+      "pattern": "crates.io",
+      "workspace": "web-shop",
+      "ago_ms": 172800000
+    },
+    {
+      "effect": "allow",
+      "pattern": ".crates.io",
+      "workspace": "web-shop",
+      "ago_ms": 172800000
+    },
+    {
+      "effect": "allow",
+      "pattern": "api.example.com",
+      "workspace": "web-shop",
+      "ago_ms": 3600000,
+      "expires_in_ms": 14400000
+    },
+    {
+      "effect": "deny",
+      "pattern": "telemetry.example.net",
+      "ago_ms": 432000000
+    },
+    {
+      "effect": "deny",
+      "pattern": "ads.example.net",
+      "workspace": "docs-site",
+      "ago_ms": 7200000,
+      "expires_in_ms": 86400000
+    }
+  ],
+  "requests": [
+    {
+      "workspace": "web-shop",
+      "host": "registry.npmjs.org",
+      "repeat": 3,
+      "ago_ms": 600000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "telemetry.example.net",
+      "repeat": 2,
+      "ago_ms": 540000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "cdn.example.org",
+      "repeat": 4,
+      "ago_ms": 300000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "img.cdn.example.org",
+      "repeat": 1,
+      "ago_ms": 240000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "api.stripe-sandbox.example.com",
+      "port": 8443,
+      "ago_ms": 120000
+    },
+    {
+      "workspace": "docs-site",
+      "host": "fonts.example.org",
+      "repeat": 2,
+      "ago_ms": 900000
+    },
+    { "workspace": "docs-site", "host": "search.example.io", "ago_ms": 60000 },
+    {
+      "workspace": "data-tools",
+      "host": "pypi.example.org",
+      "repeat": 6,
+      "ago_ms": 1800000
+    },
+    {
+      "workspace": "data-tools",
+      "host": "files.pythonhosted.example.org",
+      "repeat": 6,
+      "ago_ms": 1700000
+    },
+    {
+      "workspace": "data-tools",
+      "host": "xn--bcher-kva.example.com",
+      "ago_ms": 30000
+    }
+  ],
+  "connections": [
+    {
+      "workspace": "web-shop",
+      "host": "github.com",
+      "decision": "allow",
+      "bytes_up": 5120,
+      "bytes_down": 2097152,
+      "ago_ms": 3000000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "index.crates.io",
+      "decision": "allow",
+      "bytes_up": 812,
+      "bytes_down": 40960,
+      "ago_ms": 2900000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "static.crates.io",
+      "decision": "allow",
+      "bytes_up": 640,
+      "bytes_down": 15728640,
+      "ago_ms": 2800000
+    },
+    {
+      "workspace": "docs-site",
+      "host": "ads.example.net",
+      "decision": "deny",
+      "ago_ms": 2000000
+    },
+    {
+      "workspace": "docs-site",
+      "host": "localhost",
+      "port": 5432,
+      "decision": "blocked",
+      "reason": "local_address",
+      "ago_ms": 1500000
+    },
+    {
+      "workspace": "data-tools",
+      "host": "repo.example.org",
+      "port": 22,
+      "decision": "blocked",
+      "reason": "ssh_unsupported",
+      "ago_ms": 1200000
+    }
+  ],
+  "scripts": {
+    "arrivals": [
+      { "do": "request", "workspace": "web-shop", "host": "new-1.example.org" },
+      { "do": "wait", "ms": 200 },
+      {
+        "do": "request",
+        "workspace": "docs-site",
+        "host": "new-2.example.org",
+        "repeat": 3
+      },
+      { "do": "wait", "ms": 200 },
+      {
+        "do": "request",
+        "workspace": "data-tools",
+        "host": "new-3.example.org"
+      }
+    ],
+    "oom": [
+      {
+        "do": "emit",
+        "event": {
+          "type": "oom_kill",
+          "workspace": "web-shop",
+          "pid": 4242,
+          "process": "node"
+        }
+      }
+    ],
+    "workspace-stopped": [
+      {
+        "do": "emit",
+        "event": {
+          "type": "status_changed",
+          "workspace": "web-shop",
+          "status": "stopped"
+        }
+      }
+    ],
+    "rule-expires": [{ "do": "advance", "ms": 18000000 }]
+  }
+}

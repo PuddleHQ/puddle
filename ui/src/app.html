@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // The density and theme hints go on <html> before anything is styled (density.ts, theme.ts,
+      // density-hint.test.ts): set later, the first styles are comfortable and follow the OS scheme,
+      // and WebKit's getComputedStyle() can keep them.
+      try {
+        if (localStorage.getItem("puddle.density") === "compact")
+          document.documentElement.dataset.density = "compact";
+        const theme = localStorage.getItem("puddle.theme");
+        if (theme === "light" || theme === "dark")
+          document.documentElement.dataset.theme = theme;
+      } catch {
+        // No storage: the stored setting applies once it is read.
+      }
+    </script>
+    <link
+      rel="icon"
+      href="%sveltekit.assets%/favicon.svg"
+      type="image/svg+xml"
+    />
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="off">
+    <div class="app-root">%sveltekit.body%</div>
+  </body>
+</html>

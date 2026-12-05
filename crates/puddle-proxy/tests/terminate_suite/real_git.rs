@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Real `git` against the proxy and the real injector: the messages a refusal carries are what
+//! the person at the terminal reads, and a request git sends with its own header behaves as it
+//! would without Puddle.
+//!
+//! Needs `git` on the path; without it the tests skip unless `PUDDLE_REQUIRE_TOOLS` is set (the
+//! Linux CI job sets it). Unix only: `git` on Windows verifies certificates with its own TLS backend, and the
+//! Windows tier runs real `git` end to end.
+#![cfg(unix)]
+#![expect(
+    clippy::print_stderr,
+    clippy::unwrap_used,
+    reason = "a skipped test says so; helpers outside #[test] functions fail the test by panicking"
+)]
+use crate::git_support;
+use crate::terminate_support;
+
+use std::path::Path;
+use std::process::Stdio;
+
+use git_support::{GitRig, PERSONAL, SHA, WORK, token_basic};
+use terminate_support::Guest;
+use tokio::process::Command;
+use tokio::task::JoinHandle;
+
+/// What a `git` run printed.
+struct Ran {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+struct Git {
+    t: GitRig,
+    home: tempfile::TempDir,
+    port: u16,
+    _bridge: JoinHandle<()>,
+    _guest: Guest,
+}
+
+fn git_available() -> bool {
+    let found = std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok();
+    if !found {
+        assert!(
+            std::env::var_os("PUDDLE_REQUIRE_TOOLS").is_none(),
+            "PUDDLE_REQUIRE_TOOLS is set but git is not on the path"
+        );
+        eprintln!("skipped: git not found");
+    }
+    found
+}
+
+impl Git {
+    async fn new() -> Self {
+        let t = GitRig::new().await;
+        let guest = t.rig.guest();
+        let (port, bridge) = guest.proxy_port().await;
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("ca.pem"), t.rig.ca.certificate().pem()).unwrap();
+        std::fs::write(home.path().join("gitconfig"), "").unwrap();
+        let this = Self {
+            t,
+            home,
+            port,
+            _bridge: bridge,
+            _guest: guest,
+        };
+        // A repository with one commit, to push from.
+        for args in [
+            &["init", "-q", "-b", "main", "repo"][..],
+            &[
+                "-C",
+                "repo",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.org",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        ] {
+            assert!(this.run(args).await.ok, "{args:?}");
+        }
+        this
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new("git");
+        // Under a git hook git exports `GIT_DIR` and friends; none of it is for this repository.
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(key);
+            }
+        }
+        command
+            .current_dir(self.home.path())
+            .env("HOME", self.home.path())
+            .env("XDG_CONFIG_HOME", self.home.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", self.home.path().join("gitconfig"))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .stdin(Stdio::null());
+        command
+    }
+
+    async fn run(&self, args: &[&str]) -> Ran {
+        let ca: &Path = &self.home.path().join("ca.pem");
+        let output = self
+            .command()
+            .args([
+                "-c",
+                &format!("http.proxy=http://127.0.0.1:{}", self.port),
+                "-c",
+                &format!("http.sslCAInfo={}", ca.display()),
+                "-c",
+                "credential.helper=",
+            ])
+            .args(args)
+            .output()
+            .await
+            .unwrap();
+        Ran {
+            ok: output.status.success(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_fetch_from_a_covered_repository_works_and_git_sends_no_authorization_of_its_own() {
+    if !git_available() {
+        return;
+    }
+    let git = Git::new().await;
+    let ran = git
+        .run(&["ls-remote", "https://bound.test/acme/web.git"])
+        .await;
+    assert!(ran.ok, "{}", ran.stderr);
+    assert!(
+        ran.stdout.contains(SHA) && ran.stdout.contains("refs/heads/main"),
+        "{}",
+        ran.stdout
+    );
+    let seen = git.t.server.recorded();
+    assert_eq!(
+        seen.len(),
+        1,
+        "git needed one request, not a 401 and a retry"
+    );
+    assert_eq!(seen[0].headers_named("authorization"), [token_basic(WORK)]);
+    // Another owner gets the other identity's credential.
+    let ran = git
+        .run(&["ls-remote", "https://bound.test/someone/else.git"])
+        .await;
+    assert!(ran.ok, "{}", ran.stderr);
+    assert_eq!(
+        git.t.server.recorded()[1].headers_named("authorization"),
+        [token_basic(PERSONAL)]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_push_is_readable_in_git_s_own_output_and_nothing_is_sent() {
+    if !git_available() {
+        return;
+    }
+    let git = Git::new().await;
+    let ran = git
+        .run(&[
+            "-C",
+            "repo",
+            "push",
+            "--dry-run",
+            "https://bound.test/acme/other.git",
+            "HEAD:refs/heads/x",
+        ])
+        .await;
+    assert!(!ran.ok);
+    assert!(
+        ran.stderr.contains(
+            "remote: puddle: Blocked this push: bound.test/acme/other is not in this workspace's allowed repositories for push. Allow it in the Puddle notice (\"Allow push for other\"), or open the workspace's Git tab > Repositories and tick Push for it. Then run git push again."
+        ),
+        "{}",
+        ran.stderr
+    );
+    assert!(ran.stderr.contains("403"), "{}", ran.stderr);
+    assert!(git.t.server.recorded().is_empty());
+    // The repository on the list goes through as far as a dry run goes.
+    let ran = git
+        .run(&[
+            "-C",
+            "repo",
+            "push",
+            "--dry-run",
+            "https://bound.test/acme/web.git",
+            "HEAD:refs/heads/x",
+        ])
+        .await;
+    assert!(ran.ok, "{}", ran.stderr);
+    let seen = git.t.server.recorded();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].headers_named("authorization"), [token_basic(WORK)]);
+}
+
+#[tokio::test]
+async fn a_refused_fetch_is_readable_when_the_pull_list_is_on() {
+    if !git_available() {
+        return;
+    }
+    let git = Git::new().await;
+    git.t
+        .world
+        .switches(puddle_inject::testing::OnlyListed::Both);
+    let ran = git
+        .run(&["ls-remote", "https://bound.test/someone/else.git"])
+        .await;
+    assert!(!ran.ok);
+    assert!(
+        ran.stderr.contains(
+            "remote: puddle: Blocked this fetch: bound.test/someone/else is not in this workspace's allowed repositories for pull. Allow it in the Puddle notice (\"Allow pull for else\"), or open the workspace's Git tab > Repositories and tick Pull for it. Then run the fetch or pull again."
+        ),
+        "{}",
+        ran.stderr
+    );
+    assert!(git.t.server.recorded().is_empty());
+}
+
+#[tokio::test]
+async fn a_repository_no_identity_covers_works_with_the_token_git_has_and_fails_as_it_would_without_one()
+ {
+    if !git_available() {
+        return;
+    }
+    let git = Git::new().await;
+    for identity in git
+        .t
+        .world
+        .store
+        .identities(puddle_store::UserId::OWNER)
+        .unwrap()
+    {
+        git.t
+            .world
+            .store
+            .detach_identity(&git.t.world.workspace, identity.id)
+            .unwrap();
+    }
+    // Without a token: git's own error for a private repository, no word from Puddle.
+    let ran = git
+        .run(&["ls-remote", "https://bound.test/acme/private.git"])
+        .await;
+    assert!(!ran.ok);
+    assert!(
+        !ran.stderr.to_lowercase().contains("puddle"),
+        "{}",
+        ran.stderr
+    );
+    assert!(
+        ran.stderr.contains("terminal prompts disabled"),
+        "{}",
+        ran.stderr
+    );
+    // With the token in the address, which git sends only after the host's 401 (a credential
+    // helper or `.netrc` is the same): that 401 has to reach git.
+    let ran = git
+        .run(&[
+            "ls-remote",
+            &format!("https://x-access-token:{WORK}@bound.test/acme/private.git"),
+        ])
+        .await;
+    assert!(ran.ok, "{}", ran.stderr);
+    let seen = git.t.server.recorded();
+    assert_eq!(seen.len(), 3, "the first run's 401, then 401 and a retry");
+    assert_eq!(seen[1].header("authorization"), None);
+    assert_eq!(seen[2].headers_named("authorization"), [token_basic(WORK)]);
+}
+
+#[tokio::test]
+async fn git_s_own_header_goes_out_as_it_is_and_a_401_to_it_is_what_git_would_have_seen_anyway() {
+    if !git_available() {
+        return;
+    }
+    let git = Git::new().await;
+    // The workspace's own token for a private repository the host accepts it for.
+    let ran = git
+        .run(&[
+            "-c",
+            "http.extraHeader=Authorization: Bearer mine",
+            "ls-remote",
+            "https://bound.test/acme/private.git",
+        ])
+        .await;
+    assert!(ran.ok, "{}", ran.stderr);
+    let seen = git.t.server.recorded();
+    assert_eq!(seen[0].headers_named("authorization"), ["Bearer mine"]);
+    assert!(!format!("{seen:?}").contains(WORK));
+    // One the host rejects: git's own error, with no word from Puddle.
+    let ran = git
+        .run(&[
+            "-c",
+            "http.extraHeader=Authorization: Bearer other",
+            "ls-remote",
+            "https://bound.test/acme/private.git",
+        ])
+        .await;
+    assert!(!ran.ok);
+    assert!(
+        !ran.stderr.to_lowercase().contains("puddle"),
+        "{}",
+        ran.stderr
+    );
+    assert!(
+        ran.stderr.contains("terminal prompts disabled") || ran.stderr.contains("401"),
+        "{}",
+        ran.stderr
+    );
+    assert_eq!(
+        git.t.server.recorded()[1].headers_named("authorization"),
+        ["Bearer other"]
+    );
+}

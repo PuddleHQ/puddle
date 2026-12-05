@@ -1,0 +1,9 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-compute-msb-test-support/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-compute-msb-test-support/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-compute-msb-test-support/src/lib.rs | Ok(Err(e)) => problems.push(format!("read failed after {buf:?}: {e}")), | a read that fails after the connection was accepted (a reset by the peer) cannot be made on a local endpoint without racing; the timeout and the close of a short line are tested
+crates/puddle-compute-msb-test-support/src/lib.rs | Ok(conn) => conn,\nErr(e) => { | an accept that fails on a listener that is still open cannot be provoked on a local endpoint; the arm only turns it into a named problem
+crates/puddle-compute-msb-test-support/src/lib.rs | problems.push(format!("accept failed: {e}")); | an accept that fails on a listener that is still open cannot be provoked on a local endpoint; the arm only turns it into a named problem
+crates/puddle-compute-msb-test-support/src/lib.rs | problems.push(format!("accept failed: {e}"));\nbreak; | an accept that fails on a listener that is still open cannot be provoked on a local endpoint; the arm only turns it into a named problem
+crates/puddle-compute-msb-test-support/src/vm.rs | * | the setup and commands of a VM test (harness settings, the adapter on a private msb home, `sh`, `cleanup`, `vsock_sweep`): every helper needs the VM harness's environment or a booted microVM, so only the VM lanes (`vm-linux`, `vm-windows`) run them

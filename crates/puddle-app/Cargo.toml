@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle-app"
+description = "The desktop shell: a Tauri 2 window around the SPA that puddle-api serves, with the Puddle host in-process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[features]
+# Adds the in-memory fixture backend (the real API on in-memory services with one seeded pending
+# request), for developing the window and for the smoke test; a debug build shows it when
+# `PUDDLE_APP_FIXTURE=1` is set. Without the feature the shell always runs the host.
+fixture = ["puddle-api/testing", "puddle-services/testing"]
+# The managed mise layer (dormant in v0.1), see puddle-settings.
+mise = ["puddle-settings/mise"]
+
+[lib]
+name = "puddle_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "puddle-app"
+path = "src/main.rs"
+
+[dependencies]
+# `embedded-ui`: the SPA is part of the binary (build `ui/` first, `scripts/check.sh ui`).
+puddle-api = { workspace = true, features = ["embedded-ui"] }
+puddle-appicon = { workspace = true }
+puddle-compute = { workspace = true }
+puddle-host = { workspace = true, features = ["embedded-ui"] }
+puddle-lifecycle = { workspace = true }
+puddle-log = { workspace = true }
+puddle-no-dump = { workspace = true }
+puddle-fs = { workspace = true }
+puddle-services = { workspace = true }
+puddle-settings = { workspace = true }
+puddle-store = { workspace = true }
+puddle-types = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+serde_json = { workspace = true }
+tauri = { workspace = true }
+tauri-plugin-notification = { workspace = true }
+tauri-plugin-dialog = { workspace = true }
+tauri-plugin-opener = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
+tauri-plugin-window-state = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Already in the tree through wry: the editor window turns the webview's browser shortcuts off.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
+windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+# Already in the tree through the dialog plugin (same features): main.rs shows a start-up failure in a
+# message box, because a release build has no console.
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+# Already in the tree through embed-resource's build script: the start-at-sign-in entry in the
+# current user's Run key.
+winreg = "0.56"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in the tree through the notification plugin: asks the session bus whether a tray host exists.
+zbus = "6"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Already in the tree through wry: the tray test starts GTK on a virtual display.
+gtk = "0.18"
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dev-dependencies]
+puddle-certs = { workspace = true }
+puddle-compute = { workspace = true, features = ["fake"] }
+puddle-runtime = { workspace = true }
+puddle-secrets = { workspace = true }
+puddle-test-kit = { workspace = true }
+puddle-types = { workspace = true, features = ["testing"] }
+puddle-upstream = { workspace = true, features = ["testing"] }
+tauri = { workspace = true, features = ["test"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle-ca"
+description = "Puddle's per-workspace CA (in memory, no name constraint, path length 0) and its leaf certificate cache (credential injection)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pem = { workspace = true }
+puddle-types = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+rustls-webpki = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true

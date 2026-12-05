@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle"
+description = "The Puddle host program: CLI and daemon that wires the other crates together"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Serve the built single-page app from the binary (needs `ui/build`; see puddle-api).
+embedded-ui = ["puddle-host/embedded-ui"]
+# The `puddle serve` subcommand (dormant in v0.1). Without it the command is unknown and
+# the usage text does not mention it; the code stays compiled and nothing was deleted.
+serve = ["puddle-doctor/serve"]
+# The managed mise layer, see puddle-settings.
+mise = ["puddle-settings/mise"]
+
+[dependencies]
+puddle-api = { workspace = true }
+puddle-doctor = { workspace = true }
+puddle-fs = { workspace = true }
+puddle-host = { workspace = true }
+puddle-lifecycle = { workspace = true }
+puddle-log = { workspace = true }
+puddle-no-dump = { workspace = true }
+puddle-secrets = { workspace = true }
+puddle-settings = { workspace = true }
+serde_json = { workspace = true }
+puddle-ssh = { workspace = true }
+puddle-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-std", "net", "rt", "rt-multi-thread", "time"] }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# The tests record their workspaces' users through `puddle_store::testing`.
+puddle-store = { workspace = true, features = ["testing"] }
+puddle-test-kit = { workspace = true }
+puddle-upstream = { workspace = true }
+tracing-subscriber = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+puddle-boot = { workspace = true }
+puddle-compute = { workspace = true, features = ["fake"] }
+puddle-certs = { workspace = true }
+puddle-runtime = { workspace = true }
+puddle-compute-msb = { workspace = true }
+puddle-vm-tests = { workspace = true }
+puddle-workspace = { workspace = true }
+puddle-ipc = { workspace = true }
+tempfile = { workspace = true }
+sha2 = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+pem = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+build/
+coverage/
+playwright-report/
+test-results/
+vitest-out/

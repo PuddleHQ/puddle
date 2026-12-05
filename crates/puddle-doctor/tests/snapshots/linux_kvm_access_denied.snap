@@ -1,0 +1,111 @@
+puddle doctor (puddle 0.1.0, linux x86_64)
+
+ok    CPU virtualization  on in firmware
+FAIL  Hypervisor          /dev/kvm exists but you can't open it
+      impact: Puddle can't start any workspace: your account may not use KVM.
+      remedy: Add yourself to the kvm group (`sudo usermod -aG kvm "$USER"`), then log out and in
+              again.
+      fix:    Add yourself to the group that owns /dev/kvm (usually kvm):
+                sudo usermod -aG kvm "$USER"
+              then log out and in again.
+      from:   /dev/kvm: Permission denied (os error 13)
+ok    Bundled runtime     msb 0.7.7-puddle.2 (/opt/puddle/runtime/msb)
+FAIL  Runtime starts      Linux refused to run msb although its file permissions allow it
+      impact: Puddle can't start any workspace: your account may not run its runtime.
+      remedy: Reset the permissions of the runtime file, or reinstall Puddle.
+      fix:    The folder may be mounted `noexec`, or SELinux or AppArmor may forbid running it.
+              Check `findmnt -T "/opt/puddle/runtime/msb"` for `noexec` and the security log
+              (`journalctl -k | grep -i -E 'avc|apparmor'`), or reinstall Puddle to a folder that
+              may run programs.
+      from:   Permission denied (os error 13)
+skip  Test boot           not checked: no usable hypervisor
+      impact: Not checked, so Puddle can't tell yet whether a workspace can start here.
+      remedy: Fix any problem above, then check again.
+ok    Disk space          120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)
+ok    Disk encryption     data drive encrypted (BitLocker); swap /dev/dm-1 encrypted (BitLocker)
+ok    SSH agent           the agent on /run/user/1000/agent.sock holds 1 key (ed25519: 1)
+ok    Azure CLI (az)      version 2.64.0
+ok    Credential store    the operating system's credential store: a test write and delete worked
+
+2 problems to fix before Puddle can run sandboxes. (1.2 s)
+
+---
+{
+  "schema_version": 1,
+  "puddle_version": "0.1.0",
+  "os": "linux",
+  "arch": "x86_64",
+  "ok": false,
+  "checks": [
+    {
+      "id": "virtualization",
+      "status": "ok",
+      "summary": "on in firmware",
+      "impact": "Lets the hypervisor run each workspace as a small virtual machine, kept apart from this computer."
+    },
+    {
+      "id": "hypervisor",
+      "status": "fail",
+      "summary": "/dev/kvm exists but you can't open it",
+      "finding": "kvm_access_denied",
+      "fix": "Add yourself to the group that owns /dev/kvm (usually kvm):\n  sudo usermod -aG kvm \"$USER\"\nthen log out and in again.",
+      "detail": "/dev/kvm: Permission denied (os error 13)",
+      "impact": "Puddle can't start any workspace: your account may not use KVM.",
+      "remedy": "Add yourself to the kvm group (`sudo usermod -aG kvm \"$USER\"`), then log out and in again."
+    },
+    {
+      "id": "runtime",
+      "status": "ok",
+      "summary": "msb 0.7.7-puddle.2 (/opt/puddle/runtime/msb)",
+      "impact": "Puddle has the exact runtime it was built and tested with, so workspaces start as expected."
+    },
+    {
+      "id": "launch",
+      "status": "fail",
+      "summary": "Linux refused to run msb although its file permissions allow it",
+      "finding": "runtime_permissions",
+      "fix": "The folder may be mounted `noexec`, or SELinux or AppArmor may forbid running it. Check `findmnt -T \"/opt/puddle/runtime/msb\"` for `noexec` and the security log (`journalctl -k | grep -i -E 'avc|apparmor'`), or reinstall Puddle to a folder that may run programs.",
+      "detail": "Permission denied (os error 13)",
+      "impact": "Puddle can't start any workspace: your account may not run its runtime.",
+      "remedy": "Reset the permissions of the runtime file, or reinstall Puddle."
+    },
+    {
+      "id": "test_boot",
+      "status": "skipped",
+      "summary": "not checked: no usable hypervisor",
+      "impact": "Not checked, so Puddle can't tell yet whether a workspace can start here.",
+      "remedy": "Fix any problem above, then check again."
+    },
+    {
+      "id": "disk_space",
+      "status": "ok",
+      "summary": "120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)",
+      "impact": "Leaves room for workspaces to install packages and build without stopping on a full drive."
+    },
+    {
+      "id": "disk_encryption",
+      "status": "ok",
+      "summary": "data drive encrypted (BitLocker); swap /dev/dm-1 encrypted (BitLocker)",
+      "impact": "Someone who takes this disk can't read Puddle's data or the secrets it keeps."
+    },
+    {
+      "id": "ssh_agent",
+      "status": "ok",
+      "summary": "the agent on /run/user/1000/agent.sock holds 1 key (ed25519: 1)",
+      "impact": "Programs in a workspace can log in to servers with your SSH keys, and the keys never leave this computer."
+    },
+    {
+      "id": "az_cli",
+      "status": "ok",
+      "summary": "version 2.64.0",
+      "impact": "Workspaces can sign in to Azure DevOps through your `az` login."
+    },
+    {
+      "id": "credential_store",
+      "status": "ok",
+      "summary": "the operating system's credential store: a test write and delete worked",
+      "impact": "Puddle keeps your tokens and passwords in a protected store, so you don't type them again."
+    }
+  ],
+  "elapsed_ms": 1234
+}

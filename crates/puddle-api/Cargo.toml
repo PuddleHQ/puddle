@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle-api"
+description = "Local HTTP API (axum) with SSE and the generated OpenAPI contract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Serves the built SPA (`ui/build`) at `/` from inside the binary. Off by default so the crate
+# builds and tests without Node; the app turns it on.
+embedded-ui = ["dep:rust-embed"]
+# `FakeWorkspaces`, `FakeLauncher` and `contract`, the workspace-service suite every implementation runs.
+# For tests and the UI fixture; never in a shipped program.
+testing = ["puddle-services/testing"]
+# The soak run's canary: every connect to `/api/events` keeps a 4 MiB buffer for good, so the
+# soak workflow can prove its judge fails a leak (`soak.yml`, job `canary`). Never in a shipped
+# program: scripts/check-test-hooks.sh fails a release tree that turns it on.
+soak-planted-leak = []
+# The managed mise layer (dormant in v0.1), see puddle-settings. Only the tests that need the layer
+# read it: the code asks `puddle_settings::Tools::AVAILABLE`.
+mise = ["puddle-settings/mise"]
+
+[dependencies]
+argon2 = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+futures-util = { workspace = true }
+getrandom = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+puddle-appicon = { workspace = true }
+puddle-certs = { workspace = true }
+puddle-doctor = { workspace = true }
+puddle-front = { workspace = true }
+puddle-fs = { workspace = true }
+puddle-ipc = { workspace = true }
+puddle-netpolicy = { workspace = true }
+puddle-repos = { workspace = true }
+puddle-secrets = { workspace = true }
+puddle-services = { workspace = true }
+puddle-log = { workspace = true }
+puddle-settings = { workspace = true }
+puddle-store = { workspace = true }
+puddle-types = { workspace = true, features = ["openapi"] }
+puddle-upstream = { workspace = true }
+rust-embed = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rustls = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+tokio-rustls = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+# The integration tests run on the in-memory workspace service.
+puddle-api = { path = ".", features = ["testing"] }
+# The tests record their workspaces' users through `puddle_store::testing`.
+puddle-services = { workspace = true, features = ["testing"] }
+puddle-store = { workspace = true, features = ["testing"] }
+puddle-test-kit = { workspace = true }
+puddle-types = { workspace = true, features = ["testing"] }
+proptest = { workspace = true }
+rcgen = { workspace = true }
+puddle-upstream = { workspace = true, features = ["testing"] }
+tempfile = { workspace = true }
+tokio-tungstenite = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+puddle-fs = { workspace = true, features = ["testing"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation"] }
+
+[lints]
+workspace = true

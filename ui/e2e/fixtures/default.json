@@ -1,0 +1,4 @@
+{
+  "name": "default",
+  "requests": [{ "workspace": "demo", "host": "registry.example.org" }]
+}

@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The nightly stress job (docs/STANDARDS.md, "Flaky tests"): the fast suites run many times on a starved
+# machine, so a test that fails only under load fails here, a day after it merged, instead of in a merge
+# queue group. Not a required check; it runs only on the schedule and by hand.
+#  - rust: nextest --stress-count 20 on fake_host, the proxy suites and the agent's capture tests, pinned to
+#    one CPU with 6 busy loops, in six partitions (ci/stress.sh): one
+#    iteration of a half took 710 to 750 s, so 20 iterations of a half needed about 240 min and the 150-minute
+#    job timeout cancelled it; a sixth is about 240 s an iteration, 80 min for 20, leaving room for the build
+#    and for an uneven split.
+#  - playwright: --repeat-each 3 on chromium (CDP CPU throttle, ui/e2e/cpu-throttle.ts) and on webkit, each in
+#    two shards (ci/stress.sh, STRESS_SHARD). The suite grew from 2202 runs (2026-11-24, 2.0 h on chromium) to
+#    2850 (2026-11-28): at the measured 3.1 s a run chromium needs 149 minutes after 5 of setup, so the
+#    150-minute job timeout cancelled it every night (run 46457759485 was cut at run 2787 of 2850). A half is
+#    about 75 minutes on chromium and 65 on webkit, which leaves room for the suite to grow by four fifths.
+#    The ask was 10 repeats; raise STRESS_COUNT in ci/stress.sh once the yield says it pays, and add shards
+#    with it.
+#  - vitest: shuffled order (the seed is in the row) and every test repeated 5 times.
+# A failing test fails the job, which opens "Nightly red: stress" through nightly-signal.yml. Each job also
+# uploads one row (ci/stress-yield.py: failures, whether each is a known fixed flake, wall time, runner
+# minutes) as the artifact stress-yield-<kind>; `ci/stress-yield.py report --download 14` adds a fortnight
+# up, which is how the yield is read.
+name: stress
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stress-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  rust:
+    name: stress (rust ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
+    env:
+      STRESS_TIME_LIMIT_MIN: 150
+      STRESS_PARTITION: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: job start
+        run: echo "STRESS_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Rust toolchain
+        run: ci/install-toolchain.sh
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.146
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: stress
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+      - name: nextest --stress-count 20, pinned to one CPU with 6 busy loops
+        env:
+          # A test whose prerequisite is missing fails here instead of skipping.
+          PUDDLE_REQUIRE_TOOLS: "1"
+        run: ci/stress.sh rust
+      - name: record the night
+        if: ${{ always() }}
+        run: ci/stress-record.sh rust
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: stress-yield-rust-${{ strategy.job-index }}
+          path: target/stress/yield.tsv
+          retention-days: 90
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: stress-rust-report-${{ strategy.job-index }}
+          path: target/stress/rust/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  playwright:
+    name: stress (playwright ${{ matrix.project }} ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit]
+        shard: ["1/2", "2/2"]
+    env:
+      STRESS_TIME_LIMIT_MIN: 150
+      STRESS_PROJECTS: ${{ matrix.project }}
+      STRESS_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: job start
+        run: echo "STRESS_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Toolchain (the end-to-end tests build the API fixture server)
+        run: rustup toolchain install && rustc --version
+      - name: Node for the UI
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # Same keys as ci.yml: `ui` saves Chromium under playwright-*, `ui-webkit` saves WebKit under playwright-webkit-*.
+      # `playwright install` does nothing for a browser the restored entry already holds, so a wrong hit cannot go red.
+      - name: Playwright browsers cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ matrix.project == 'webkit' && 'playwright-webkit' || 'playwright' }}-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
+      - name: Playwright browser and its system libraries
+        timeout-minutes: 10
+        run: |
+          ci/apt-setup.sh
+          cd ui
+          npm ci --ignore-scripts --no-audit --no-fund
+          ../ci/apt-retry.sh npx playwright install-deps "$STRESS_PROJECTS"
+          npx playwright install "$STRESS_PROJECTS"
+      # The fixture server embeds the built UI, and the starved run must not spend its time compiling.
+      - name: build the UI and the fixture server before the starved run
+        run: |
+          (cd ui && npm run build)
+          cargo build --quiet --locked -p puddle-e2e --features embedded-ui --bin puddle-ui-fixture
+      - name: Playwright --repeat-each 3 on one shard, pinned to 2 CPUs with busy loops, chromium throttled 4x
+        run: ci/stress.sh playwright
+      - name: record the night
+        if: ${{ always() }}
+        run: ci/stress-record.sh playwright
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: stress-yield-playwright-${{ matrix.project }}-${{ strategy.job-index }}
+          path: target/stress/yield.tsv
+          retention-days: 90
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: stress-playwright-report-${{ matrix.project }}-${{ strategy.job-index }}
+          path: |
+            target/stress/playwright/
+            ui/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  vitest:
+    name: stress (vitest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      STRESS_TIME_LIMIT_MIN: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: job start
+        run: echo "STRESS_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Node for the UI
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: ui
+      - name: vitest --sequence.shuffle --repeats 5, pinned to 2 CPUs with busy loops
+        run: ci/stress.sh vitest
+      - name: record the night
+        if: ${{ always() }}
+        run: ci/stress-record.sh vitest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: stress-yield-vitest
+          path: target/stress/yield.tsv
+          retention-days: 90
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: stress-vitest-report
+          path: target/stress/vitest/
+          retention-days: 14
+          if-no-files-found: ignore

@@ -1,0 +1,635 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# VM tests on Linux KVM (tier K): crate puddle-vm-tests under `nextest --profile vm`, real
+# msb microVMs on the hosted runner. It runs on every pull request to develop (a required check there) and to main,
+# on every merge queue run, by hand on any branch (`gh workflow run vm-linux.yml --ref <branch>`) and
+# nightly on develop unless it already has a green nightly or manual run on that commit
+# (a merge queue run or a light pull request run never counts, so the soak tests still run). VM tests are never retried; a
+# runner without KVM is reported as an infrastructure skip, not a test result, except on a pull
+# request or a merge queue run, where it fails the job (a required check must not pass without
+# running VM tests; ci/vm-skip-policy.sh).
+# A pull request to develop or a merge queue run whose changed files cannot reach a VM test skips every job here
+# (ci/scope.sh, the `scope` job); the result job accepts that skip only when `scope` said so. With the
+# repository variable PUDDLE_QUEUE set to `on`, a pull request to develop skips them too (the light
+# mode) and the merge queue runs them on the commit that lands.
+# The test binaries are built once (`cargo nextest archive`) and the tests run in ten partitions
+# on ten runners at once; the guest agent and the runtime layout check are built in a job beside the archive build.
+# `vm-linux (KVM, msb microVMs)` is the one result of all of them. The partitions are balanced by measured test time
+# (ci/vm-partition.sh, ci/vm-test-timings-linux.tsv), not by nextest's name hash.
+name: vm-linux
+
+on:
+  schedule:
+    - cron: "7 3 * * *"
+  pull_request:
+    branches: [develop, main]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      parallel_runs:
+        description: "Test runs at once on each partition's runner, each with its own prefix and msb home (1-3)"
+        default: "1"
+        type: choice
+        options: ["1", "2", "3"]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request or task branch stops the run in flight (its result would be about a commit that is
+# no longer the head); develop's runs (the nightly, a dispatch) run to the end, each in its own group so none is dropped.
+concurrency:
+  group: vm-linux-${{ github.ref == 'refs/heads/develop' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  # No debug info: the archive build is CPU-bound and this saves about a minute of it. A failing test still prints its
+  # panic file:line, test name and assertion text (they come from #[track_caller]); only backtrace frames lose their lines.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # Crates with VM tests: the harness smoke, the msb adapter (contract suite, memory),
+  # the boot hook, the workspace lifecycle, shutdown and reconcile, the whole host. `puddle serve` (the dormant `serve`
+  # feature) is built in: vm_serve_kill.rs kills the real program and starts it again.
+  VM_CRATES: -p puddle-vm-tests -p puddle-compute-msb -p puddle-boot -p puddle-workspace -p puddle-lifecycle -p puddle-host --package=puddle --features=puddle/serve
+  # msb's sandbox runtimes log at debug, and the harness keeps each removed sandbox's logs beside
+  # the run home, so a boot that fails keeps its VMM trace and kernel.log in the artefact.
+  PUDDLE_VM_MSB_LOG_LEVEL: debug
+
+jobs:
+  # Which jobs this pull request needs (ci/scope.sh; it falls open to "all" on any doubt). Checks out
+  # only ci/, so it costs a few seconds.
+  scope:
+    name: scope (changed files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    outputs:
+      vm: ${{ steps.scope.outputs.vm }}
+      light: ${{ steps.scope.outputs.light }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+      - name: which jobs does this change need?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          PUDDLE_QUEUE: ${{ vars.PUDDLE_QUEUE }}
+          PUDDLE_LIGHT_CI: ${{ vars.PUDDLE_LIGHT_CI }}
+        run: ci/scope.sh
+      - name: Cancel the rest of the merge group
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: ./.github/actions/cancel-group
+
+  build:
+    name: vm-linux build (test archive)
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.vm != 'false' && needs.scope.outputs.light != 'true' }}
+    # `actions: write` for ci/cancel-group.sh (it covers the read ci/should-run.sh needs; a separate gate job would be billed a full minute).
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      # A runner that starts nearly full ends in "No space left on device" in its own log, with the job log lost;
+      # this line shows the free space and the image of the runner a failed job had. A normal runner starts with
+      # about 86 GB free, and a test job writes about 13 GB (measured 2026-10-31).
+      - name: disk at start (evidence, never a gate)
+        run: |
+          # Into the job summary too, and an annotation when the runner starts low: both outlive a dead runner.
+          { echo '### disk at start'; echo '```'; df -h /; echo "runner=${RUNNER_NAME} image=${ImageVersion:-unknown}"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          free=$(df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
+          [ "$free" -ge 60 ] || echo "::warning title=runner started low on disk::${free} GB free at start (a normal runner has 86 GB)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Runners of the pool sometimes start with a 72 GB root disk (14 GB free) instead of 145 GB; this removes
+      # the preinstalled toolchains no job uses when under 60 GB is free (ci/free-disk.sh) and prints what it freed.
+      - name: free disk space on a runner that starts low
+        run: ci/free-disk.sh
+      - name: anything new since the last green run?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/should-run.sh vm-linux.yml --events schedule,workflow_dispatch
+      - name: disk after checkout (evidence, never a gate)
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "build, after checkout"
+      - name: Toolchain (from rust-toolchain.toml)
+        if: steps.changed.outputs.run == 'true'
+        run: rustup toolchain install && rustc --version
+      # No Rust cache here: this job's nextest archive build restored an entry on 0 of the last 22 pull
+      # requests, and with the ci entry restored (exact) it was no faster than a cold build, so the
+      # restore only cost time and the repo's 10 GB cap more space (cache-gc.yml, budget table).
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.changed.outputs.run == 'true'
+        with:
+          tool: cargo-nextest@0.9.146
+      - name: build the VM tests once (nextest archive)
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          # The guard logs free space while the archive builds and, under 5 GB, stops cargo with the sizes in the summary.
+          DISK_WATCH_KILL='cargo|rustc' ci/disk-watch.sh guard build &
+          guard=$!
+          trap 'kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null || true' EXIT
+          mkdir -p "$RUNNER_TEMP/bundle"
+          # Only the `vm_*` test binaries: the profile runs nothing else, and each binary links the whole SDK (about 45 MB
+          # compressed), so the other 22 made the bundle 2.1 GB against the Windows bundle's 0.7. ci/vm-partition-test.sh
+          # fails when a `vm_*` test lives in a binary this leaves out.
+          cargo nextest archive $VM_CRATES --profile vm --locked --test 'vm_*' --archive-file "$RUNNER_TEMP/bundle/vm-tests.tar.zst"
+      - name: disk after the archive build (evidence, never a gate)
+        if: ${{ always() && steps.changed.outputs.run == 'true' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "build, after the nextest archive"
+      # The tests this run will execute, which the partition jobs split by measured time (ci/vm-partition.sh).
+      # Listed from the build that was just archived, so the list and the archive cannot differ.
+      - name: list the VM tests for the partition jobs
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          cargo nextest list $VM_CRATES --profile vm --locked --color never -E "$(ci/vm-filter.sh)" \
+            --message-format oneline > "$RUNNER_TEMP/bundle/vm-tests.list"
+          wc -l < "$RUNNER_TEMP/bundle/vm-tests.list"
+      - name: share the archive and the test list with the test jobs
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-linux-build
+          path: ${{ runner.temp }}/bundle
+          retention-days: 1
+          compression-level: 0 # the archive is already compressed
+      - name: Cancel the rest of the merge group
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: ./.github/actions/cancel-group
+
+  # The guest agent and the runtime layout check, built beside the archive build (the archive is the longest
+  # step of `build`; these two took 191 s of its serial path). The runtime folder check is not a test input: the
+  # test jobs run on the downloaded msb, this only keeps the layout honest (ci/check-runtime-layout.sh).
+  # It asks should-run.sh itself, so a nightly on a green commit builds nothing here either.
+  agent:
+    name: vm-linux guest agent (musl build, runtime layout)
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.vm != 'false' && needs.scope.outputs.light != 'true' }}
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: anything new since the last green run?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/should-run.sh vm-linux.yml --events schedule,workflow_dispatch
+      - name: Toolchain (from rust-toolchain.toml)
+        if: steps.changed.outputs.run == 'true'
+        run: rustup toolchain install && rustc --version
+      - name: guest agent (static musl build)
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/agent"
+          cp "$(ci/build-agent.sh --locked)" "$RUNNER_TEMP/agent/puddle-agent"
+      - name: share the agent with the test jobs
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-linux-agent
+          path: ${{ runner.temp }}/agent
+          retention-days: 1
+      # The runtime is the fork release's prebuilt Linux msb, downloaded and checked against
+      # ci/msb-runtime.sha256 (a few seconds). Only a tag with no Linux msb pinned is built from
+      # source (about 10 minutes, with a warning annotation). The runtime folder the Linux packages
+      # will ship (msb, both firmware names, runtime.json) is built by `cargo xtask runtime --msb` from it.
+      # Last, so a failure here cannot delay the agent upload that the test jobs wait for.
+      - name: runtime folder layout (cargo xtask runtime --msb)
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          ci/fetch-msb.sh "$RUNNER_TEMP/msb"
+          ci/check-runtime-layout.sh "$RUNNER_TEMP/msb" "$RUNNER_TEMP/runtime-layout"
+      - name: Cancel the rest of the merge group
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: ./.github/actions/cancel-group
+
+  tests:
+    name: vm-linux tests (partition ${{ matrix.partition }} of 10)
+    needs: [build, agent]
+    if: needs.build.outputs.run == 'true'
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-24.04
+    # ~145 VM tests in all, split over the partitions by measured time (ci/vm-partition.sh; a missing or stale timing
+    # file falls back to nextest's name hash, with a warning); every test has its own 12-minute cap.
+    # Three limits, each inside the next, so a hang ends in a named failure with its log uploaded
+    # instead of the job's timeout (a cancelled job skips the steps that would keep the evidence):
+    # nextest's deadline for the whole run (VM_TEST_DEADLINE), the test step's own limit as the
+    # backstop if nextest cannot end, then this job limit. Change them together: the steps before
+    # the tests (under a minute) plus the step limit must leave the steps after it a few minutes.
+    timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 60 || 40 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      # The hosted runner has passwordless sudo; the doctor test that hands a folder to another uid
+      # fails without it instead of skipping.
+      PUDDLE_REQUIRE_CHOWN: "1"
+    steps:
+      # A runner that starts nearly full ends in "No space left on device" in its own log, with the job log lost;
+      # this line shows the free space and the image of the runner a failed job had. A normal runner starts with
+      # about 86 GB free, and a test job writes about 13 GB (measured 2026-10-31).
+      - name: disk at start (evidence, never a gate)
+        run: |
+          # Into the job summary too, and an annotation when the runner starts low: both outlive a dead runner.
+          { echo '### disk at start'; echo '```'; df -h /; echo "runner=${RUNNER_NAME} image=${ImageVersion:-unknown}"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          free=$(df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
+          [ "$free" -ge 60 ] || echo "::warning title=runner started low on disk::${free} GB free at start (a normal runner has 86 GB)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Runners of the pool sometimes start with a 72 GB root disk (14 GB free) instead of 145 GB; this removes
+      # the preinstalled toolchains no job uses when under 60 GB is free (ci/free-disk.sh) and prints what it freed.
+      - name: free disk space on a runner that starts low
+        run: ci/free-disk.sh
+      - name: disk after checkout (evidence, never a gate)
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "partition ${{ matrix.partition }}, after checkout"
+      - name: KVM preflight (infrastructure)
+        id: kvm
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            ci/vm-skip-policy.sh vm-linux "/dev/kvm is missing on this runner" || exit 1
+            echo "### vm-linux partition ${{ matrix.partition }}: SKIPPED, no /dev/kvm on the runner (infrastructure)" >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/kvm
+        if: steps.kvm.outputs.ok == 'true'
+      # Ubuntu 24.04 runners refuse an unprivileged user namespace (AppArmor); the full-disk tests make
+      # a small RAM disk in one (`unshare --user --map-root-user`, "write failed /proc/self/uid_map").
+      - name: allow user namespaces (full-disk tests)
+        if: steps.kvm.outputs.ok == 'true'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl not present; nothing to relax"
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.kvm.outputs.ok == 'true'
+        with:
+          tool: cargo-nextest@0.9.146
+      # The runtime is the SDK's fork tag (ci/msb-tag.sh, from Cargo.lock): the release's Linux msb,
+      # downloaded and checked against ci/msb-runtime.sha256.
+      - name: msb runtime (fork tag; download, verify)
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          ci/fetch-msb.sh "$RUNNER_TEMP/msb"
+          echo "PUDDLE_VM_RUNTIME_DIR=$RUNNER_TEMP/msb" >> "$GITHUB_ENV"
+          echo "PUDDLE_VM_ROOT=$RUNNER_TEMP/pvm" >> "$GITHUB_ENV"
+      # The browser editor's server, mounted read-only into the guests that the host tests start.
+      - name: code-server (pinned release; download, verify)
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          ci/fetch-code-server.sh "$RUNNER_TEMP/code-server"
+          echo "PUDDLE_CODE_SERVER_DIR=$RUNNER_TEMP/code-server" >> "$GITHUB_ENV"
+      # What vm_guest_env installs into its guest (Debian packages, the Gradle zip checked against its pinned hash,
+      # the corepack home) is kept in this folder between runs: a warm cache installs with no third-party host
+      # (a 504 from services.gradle.org once failed a merge queue run). The folder is saved only by a develop run
+      # (the nightly or a dispatch), because a pull request or merge queue ref cannot share its entries; they all
+      # restore it, and a miss is filled by the test itself from the real mirrors. GitHub purges the repo's caches without a
+      # log when a Rust entry is replaced (2026-11-06: gone 100 minutes after the save), so cache-gc.yml dispatches a develop
+      # run to refill it (ci/tools-cache-heal.sh).
+      - name: guest tools cache (vm_guest_env)
+        id: tools-cache
+        if: steps.kvm.outputs.ok == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/vm-tools-cache
+          key: vm-guest-env-tools-${{ hashFiles('crates/puddle-vm-tests/tests/vm_guest_env.rs') }}
+      - name: point the tests at the guest tools cache
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          mkdir -p "$HOME/vm-tools-cache"
+          echo "PUDDLE_VM_TOOLS_CACHE=$HOME/vm-tools-cache" >> "$GITHUB_ENV"
+      # A download that hangs would hold the job until its 40 minute limit (partition 9 of merge-group run 43245154124 sat in this
+      # step for 39 minutes while the other nine finished it in 1 to 3 minutes). Each download gets 8 minutes (the 2.5 GB archive
+      # takes up to 3), then one more try that fails the job when it also fails.
+      - name: the test archive from the build job
+        id: archive
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 8
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-linux-build
+          path: ${{ runner.temp }}/bundle
+      - name: the test archive from the build job (second try)
+        if: steps.kvm.outputs.ok == 'true' && steps.archive.outcome != 'success'
+        timeout-minutes: 8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-linux-build
+          path: ${{ runner.temp }}/bundle
+      - name: the guest agent from the agent job
+        id: agent
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-linux-agent
+          path: ${{ runner.temp }}/bundle
+      - name: the guest agent from the agent job (second try)
+        if: steps.kvm.outputs.ok == 'true' && steps.agent.outcome != 'success'
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-linux-agent
+          path: ${{ runner.temp }}/bundle
+      # The browser client (node and Chromium, crates/puddle-vm-tests/src/browser.rs) is installed only on a
+      # partition that runs a `vm_browser_*` or `vm_soak_browser_*` test: listing the partition's share tells. Chromium is the build the UI jobs use (ui/package-lock.json pins
+      # Playwright), restored from their cache entry and never saved here.
+      - name: does this partition run a browser test?
+        id: browser
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          # From the partition's filterset alone, with no archive extracted (the test step extracts it once): it names the
+          # partition's tests as `test(=<name>)`. The hash split (no `test(=`) cannot be read, so the partition is
+          # assumed to need the browser: installing it never hurts.
+          sel=$(ci/vm-partition.sh args "${{ matrix.partition }}" "${{ strategy.job-total }}" \
+            "$RUNNER_TEMP/bundle/vm-tests.list" ci/vm-test-timings-linux.tsv 'test(/(^|::)vm_(soak_)?browser_/)') || exit 1
+          if ! grep -q 'test(=' <<<"$sel"; then
+            echo "hash split: browser assumed"; echo "needed=true" >> "$GITHUB_OUTPUT"
+          elif grep -Eq 'test\(=([A-Za-z0-9_]+::)*vm_(soak_)?browser_' <<<"$sel"; then
+            echo "browser tests in this partition"; echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no browser test in this partition"; echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+      # JetBrains Gateway (about 350 MB unpacked, ci/gateway.sha256) is fetched only on a partition that runs
+      # `vm_gateway_attach`. Same reading of the partition's filterset as the browser check above; the hash split
+      # (no `test(=`) cannot be read, so the partition is assumed to need it.
+      - name: does this partition run the Gateway test?
+        id: gateway
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          sel=$(ci/vm-partition.sh args "${{ matrix.partition }}" "${{ strategy.job-total }}" \
+            "$RUNNER_TEMP/bundle/vm-tests.list" ci/vm-test-timings-linux.tsv 'test(/(^|::)vm_gateway_attach/)') || exit 1
+          if ! grep -q 'test(=' <<<"$sel" || grep -Eq 'test\(=([A-Za-z0-9_]+::)*vm_gateway_attach' <<<"$sel"; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no Gateway test in this partition"; echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+      # JetBrains allows no public mirror: a cache keyed on the pin carries the job through a download.jetbrains.com
+      # outage once one run got the file (the script still checks the cached copy against the pin).
+      - name: JetBrains Gateway download cache (keyed on the pin)
+        id: gateway-cache
+        if: steps.gateway.outputs.needed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/gateway-cache
+          key: gateway-${{ runner.os }}-${{ hashFiles('ci/gateway.sha256') }}
+      - name: JetBrains Gateway (pinned release; cache or download, verify)
+        id: gateway-fetch
+        if: steps.gateway.outputs.needed == 'true'
+        timeout-minutes: 20
+        run: |
+          FETCH_CACHE_DIR="$HOME/gateway-cache" ci/fetch-gateway.sh "$RUNNER_TEMP/gateway"
+          echo "PUDDLE_GATEWAY_DIR=$RUNNER_TEMP/gateway" >> "$GITHUB_ENV"
+      - name: JetBrains Gateway download cache (save on a miss)
+        if: steps.gateway-fetch.outcome == 'success' && steps.gateway-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/gateway-cache
+          key: ${{ steps.gateway-cache.outputs.cache-primary-key }}
+      - name: disk after the archive download (evidence, never a gate)
+        if: ${{ always() && steps.kvm.outputs.ok == 'true' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "partition ${{ matrix.partition }}, after the archive download"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.browser.outputs.needed == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Playwright browsers cache (the UI jobs' entry)
+        id: browsers
+        if: steps.browser.outputs.needed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
+      - name: browser client (Playwright driver and Chromium)
+        if: steps.browser.outputs.needed == 'true'
+        timeout-minutes: 10
+        run: |
+          ci/apt-setup.sh
+          cd ui
+          npm ci --ignore-scripts --no-audit --no-fund
+          ../ci/apt-retry.sh npx playwright install-deps chromium
+          if [ "${{ steps.browsers.outputs.cache-hit }}" != true ]; then
+            npx playwright install chromium
+          fi
+          echo "PUDDLE_VM_BROWSER_MODULES=$PWD/node_modules" >> "$GITHUB_ENV"
+      - name: disk after the browser client (evidence, never a gate)
+        if: ${{ always() && steps.browser.outputs.needed == 'true' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "partition ${{ matrix.partition }}, after the browser client"
+      # Every test on one runner ran 4 to 6 times slower than usual once (a slow host, not a hang): the
+      # figures show a slow runner at the top of the log, before the tests it slows down.
+      - name: runner speed (evidence, never a gate)
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        run: ci/runner-speed.sh | tee "$RUNNER_TEMP/runner-speed.txt"
+      - name: VM tests (tier K, partition ${{ matrix.partition }} of 10)
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 52 || 32 }}
+        env:
+          RUNS: ${{ inputs.parallel_runs || '1' }}
+          VM_TEST_DEADLINE: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && '48m' || '28m' }}
+        run: |
+          chmod +x "$RUNNER_TEMP/bundle/puddle-agent"
+          export PUDDLE_AGENT_BIN="$RUNNER_TEMP/bundle/puddle-agent"
+          # cargo-nextest is called directly: through `cargo` it would make rustup install the
+          # pinned toolchain here, which an archive run never needs.
+          mkdir -p "$RUNNER_TEMP/vmx"
+          # Which tests run here is ci/vm-filter.sh (vm_machine_*, vm_radar_* and, off the nightly, vm_soak_* and vm_perf_* stay out). Each run gets its
+          # own prefix, so its sandbox names and private msb home never meet another run's.
+          base="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          FILTER=$(ci/vm-filter.sh)
+          # This partition's share by measured time; the hash split, with a warning, when that data is unusable.
+          sel=$(ci/vm-partition.sh args "${{ matrix.partition }}" "${{ strategy.job-total }}" \
+            "$RUNNER_TEMP/bundle/vm-tests.list" ci/vm-test-timings-linux.tsv "$FILTER") || exit 1
+          mapfile -t part <<<"$sel"
+          # At the deadline nextest stops the test still running, names it and writes junit.xml.
+          # The other users of the vm profile (the radar, the real-machine run) need longer, so the
+          # deadline comes from this job, as a tool config below the repository's.
+          printf '[profile.vm]\nglobal-timeout = "%s"\n' "$VM_TEST_DEADLINE" > "$RUNNER_TEMP/vm-deadline.toml"
+          nextest() {
+            PUDDLE_VM_PREFIX="$1" cargo-nextest nextest run --profile vm \
+              --tool-config-file "vm-deadline:$RUNNER_TEMP/vm-deadline.toml" \
+              --archive-file "$RUNNER_TEMP/bundle/vm-tests.tar.zst" \
+              --extract-to "$RUNNER_TEMP/vmx" --extract-overwrite --workspace-remap . \
+              "${part[@]}"
+          }
+          # The guard logs free space while the tests run and, under 5 GB, stops nextest with the sizes in the job
+          # summary: a runner that fills up ends this step readable, with the upload below still running.
+          DISK_WATCH_KILL='cargo-nextest' ci/disk-watch.sh guard "tests-${{ matrix.partition }}" &
+          guard=$!
+          trap 'kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null || true' EXIT
+          if [ "$RUNS" = "1" ]; then
+            # nextest writes to a file that the upload keeps (the job log is lost when the job is
+            # cancelled), and tail shows it here as it grows, until nextest exits. The file exists
+            # before tail opens it, and a tail failure never ends the step early: nextest would go
+            # on running under the steps that follow.
+            log="$RUNNER_TEMP/vm-tests.log"
+            : > "$log"
+            nextest "$base" > "$log" 2>&1 &
+            run=$!
+            tail -n +1 -f --pid="$run" "$log" || true
+            wait "$run"
+            exit
+          fi
+          pids=""
+          for i in $(seq 1 "$RUNS"); do
+            nextest "$base-$i" > "$RUNNER_TEMP/run-$i.log" 2>&1 &
+            pids="$pids $!"
+          done
+          rc=0
+          for pid in $pids; do wait "$pid" || rc=1; done
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::run $i ($base-$i)"; cat "$RUNNER_TEMP/run-$i.log"; echo "::endgroup::"
+          done
+          exit "$rc"
+      - name: save the guest tools cache (develop runs only, once a test has filled it)
+        if: ${{ success() && github.ref == 'refs/heads/develop' && steps.tools-cache.outputs.cache-hit != 'true' && steps.kvm.outputs.ok == 'true' }}
+        run: |
+          # Saved only when the test filled it (the apt marker), never an empty folder: partitions that ran no
+          # vm_guest_env test must not take the key.
+          if ls "$HOME"/vm-tools-cache/*/apt/ok >/dev/null 2>&1; then echo "SAVE_TOOLS_CACHE=1" >> "$GITHUB_ENV"; fi
+      - name: save the guest tools cache
+        if: ${{ success() && github.ref == 'refs/heads/develop' && steps.tools-cache.outputs.cache-hit != 'true' && steps.kvm.outputs.ok == 'true' && env.SAVE_TOOLS_CACHE == '1' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/vm-tools-cache
+          key: vm-guest-env-tools-${{ hashFiles('crates/puddle-vm-tests/tests/vm_guest_env.rs') }}
+      - name: memory and processes after a failed or stopped run
+        if: ${{ (failure() || cancelled()) && steps.kvm.outputs.ok == 'true' }}
+        # Best effort: a starved runner must not cost the upload after it.
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          # What was still running (a VM process that outlived its test, a stuck test) and how much
+          # memory was left; printed here and kept with the results. Command lines only for the
+          # run's own programs (test binaries, msb), which carry no secrets.
+          {
+            free -m
+            ps -eo pid=,ppid=,rss=,etimes=,comm= --sort=-rss | head -40 | while read -r pid ppid rss age name; do
+              exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+              case "$exe" in
+                "$RUNNER_TEMP"/vmx/* | "$RUNNER_TEMP"/msb/*) cmd=$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null || true) ;;
+                *) cmd="$name" ;;
+              esac
+              printf 'pid %s ppid %s rss %s MiB age %s s: %s\n' "$pid" "$ppid" "$((rss / 1024))" "$age" "$cmd"
+            done
+          } 2>&1 | tee "$RUNNER_TEMP/vm-processes.txt"
+      - name: disk after the VM tests (evidence, never a gate)
+        if: ${{ always() && steps.kvm.outputs.ok == 'true' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: ci/disk-watch.sh snap "partition ${{ matrix.partition }}, after the VM tests"
+      # Names the tests that failed or were stopped as annotations on this job. The merge queue cancels
+      # the run when a job fails, and a cancelled job keeps only its annotations, so this is where the
+      # result job finds the name.
+      - name: name the failed and stopped tests
+        if: ${{ failure() && steps.kvm.outputs.ok == 'true' }}
+        timeout-minutes: 2
+        continue-on-error: true
+        run: ci/vm-tests-report.sh log "$RUNNER_TEMP/vm-tests.log" "${{ matrix.partition }}"
+      # The upload's glob stats every match, and a sandbox directory that a cancelled merge group tore down
+      # mid-glob failed the whole step with ENOENT. So copy the msb logs that still exist, and warn when the
+      # run home is gone; a real upload failure still fails the upload step below.
+      - name: stage msb logs that still exist
+        if: ${{ always() && steps.kvm.outputs.ok == 'true' }}
+        shell: bash
+        run: |
+          src="$RUNNER_TEMP/pvm"
+          dest="$RUNNER_TEMP/msb-logs"
+          mkdir -p "$dest"
+          if [ ! -d "$src" ]; then
+            echo "::warning::no msb run home at $src, so no sandbox logs to upload (expected when the run was cancelled)"
+            exit 0
+          fi
+          cd "$src" || exit 0
+          while IFS= read -r -d '' f; do
+            mkdir -p "$dest/$(dirname "$f")" 2>/dev/null && cp "$f" "$dest/$f" 2>/dev/null || true
+          done < <(find . -path '*/logs/*' -type f -print0 2>/dev/null || true)
+      - name: upload test results and msb logs
+        if: ${{ always() && steps.kvm.outputs.ok == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-linux-results-${{ matrix.partition }}
+          path: |
+            ${{ runner.temp }}/vmx/target/nextest/vm/junit.xml
+            target/nextest/vm/junit.xml
+            ${{ runner.temp }}/vm-tests.log
+            ${{ runner.temp }}/run-*.log
+            ${{ runner.temp }}/vm-processes.txt
+            ${{ runner.temp }}/runner-speed.txt
+            ${{ runner.temp }}/disk-watch-*.log
+            ${{ runner.temp }}/msb-logs/**
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Cancel the rest of the merge group
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: ./.github/actions/cancel-group
+
+  # One stable result for the build, the agent job and every partition.
+  # The develop ruleset requires it by this name: a rename changes the ruleset in the same change.
+  # A pull request or a merge queue run may skip them all only when `scope` said so, or in the light
+  # mode (`queue`), and a nightly when the commit already has a green run (ci/scope.sh verdict); the
+  # KVM/WHP infrastructure skip is a skipped step inside a passing job, not a skipped job.
+  vm-linux:
+    name: vm-linux (KVM, msb microVMs)
+    needs: [scope, build, agent, tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+      # A cancelled partition (the queue cancels the run when one job fails) is only the word `cancelled`
+      # in the verdict below; this prints which test each partition named before it went.
+      - name: which tests failed or were stopped
+        if: ${{ always() && needs.tests.result != 'success' && needs.tests.result != 'skipped' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/vm-tests-report.sh run "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+      - name: every needed job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PUDDLE_QUEUE: ${{ vars.PUDDLE_QUEUE }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: ci/scope.sh verdict --nightly-skips build=vm,queue agent=vm,queue tests=vm,queue

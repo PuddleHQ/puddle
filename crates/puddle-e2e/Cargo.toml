@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle-e2e"
+description = "End-to-end and hostile-guest test harness and the UI fixture backend; tests and dev only, no product code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The fixture backend serves the built SPA (`ui/build`) from inside the binary, like the app.
+embedded-ui = ["puddle-api/embedded-ui"]
+
+[[bin]]
+name = "puddle-ui-fixture"
+path = "src/bin/puddle-ui-fixture.rs"
+
+[[bin]]
+name = "puddle-soak"
+path = "src/bin/puddle-soak.rs"
+
+[[bin]]
+name = "puddle-lab"
+path = "src/bin/puddle-lab.rs"
+
+[[bin]]
+name = "puddle-lab-forgejo"
+path = "src/bin/puddle-lab-forgejo.rs"
+
+[dependencies]
+axum = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+flate2 = { workspace = true }
+futures-util = { workspace = true }
+getrandom = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+puddle-agent = { workspace = true }
+puddle-api = { workspace = true, features = ["testing"] }
+puddle-compute-msb = { workspace = true }
+puddle-fd-limit = { workspace = true }
+puddle-ipc = { workspace = true }
+puddle-logins = { workspace = true }
+puddle-netpolicy = { workspace = true }
+puddle-proxy = { workspace = true, features = ["testing"] }
+puddle-repos = { workspace = true }
+puddle-secrets = { workspace = true }
+puddle-services = { workspace = true, features = ["testing"] }
+puddle-settings = { workspace = true }
+# The rigs record their workspaces' users through `puddle_store::testing`.
+puddle-store = { workspace = true, features = ["testing"] }
+puddle-test-kit = { workspace = true }
+puddle-types = { workspace = true, features = ["testing"] }
+puddle-upstream = { workspace = true, features = ["testing"] }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+ssh-key = { workspace = true }
+tar = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+h2 = { workspace = true }
+http = { workspace = true }
+puddle-agent-proto = { workspace = true }
+puddle-ca = { workspace = true }
+puddle-compute = { workspace = true }
+puddle-front = { workspace = true }
+puddle-inject = { workspace = true, features = ["testing"] }
+puddle-ports = { workspace = true }
+puddle-vm-tests = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

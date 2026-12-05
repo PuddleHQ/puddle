@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Design tokens. These are the recommended defaults ("Pond": calm water blues, duck yellow only for
+ * what needs you); they are not a locked palette, a theme replaces any of them by setting the same
+ * custom properties on the root. Components use these properties and never a literal colour.
+ *
+ * Light and dark come from one declaration each via light-dark(); `color-scheme` follows the OS
+ * unless the user overrides it (data-theme="light" | "dark" on <html>, see theme.ts). Every text,
+ * UI-part and focus pair is checked against WCAG 2.2 AA by tokens.test.ts, so a change here that
+ * breaks a ratio fails the unit tests.
+ */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: light-dark(#f4f7f9, #0b171d);
+  --color-surface: light-dark(#ffffff, #11222a);
+  --color-surface-raised: light-dark(#edf2f5, #172c36);
+  --color-border: light-dark(#6f8795, #6a8795);
+  --color-border-subtle: light-dark(#d3dde3, #26404d);
+  --color-text: light-dark(#12222b, #e2edf2);
+  --color-text-muted: light-dark(#4a6373, #9db4c0);
+  --color-accent: light-dark(#0a6a85, #52b6d4);
+  --color-accent-contrast: light-dark(#ffffff, #03202a);
+  --color-accent-subtle: light-dark(#dceef4, #133746);
+  --color-danger: light-dark(#b42330, #ff8088);
+  --color-success: light-dark(#1c7a4b, #52c78f);
+  --color-warning: light-dark(#8a5a00, #f2c063);
+  --color-focus: light-dark(#0a6a85, #52b6d4);
+
+  /* The duck: the mark, and the one colour that means "needs you". */
+  --color-duck: #f6c431;
+  --color-duck-ink: #3a2c00;
+  --color-duck-soft: light-dark(#fff4cf, #3a3110);
+  --color-beak: #e8742a;
+  --color-water: light-dark(#8cc9dc, #2a6f86);
+
+  /* Fonts are bundled (fonts.css), so Puddle looks the same on every OS. */
+  --font-sans:
+    "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, "Cascadia Code", "SF Mono", Menlo,
+    Consolas, monospace;
+
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-pill: 999px;
+  --page-reading-width: 52rem;
+
+  --line-height: 1.5;
+  /* The smallest height and width of a button or field; --target-min is WCAG 2.2's 24px floor, in both densities. */
+  --control-size: 2rem;
+  --target-min: 1.5rem;
+
+  --sidebar-width: 15rem;
+  --focus-ring: 2px solid var(--color-focus);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/*
+ * Density (data-density on <html>, see density.ts). Comfortable is the default above; compact
+ * tightens the spacing scale, the line height and the control size. Focus rings, the 24px
+ * minimum target and the text sizes do not change.
+ */
+:root[data-density="compact"] {
+  --space-1: 0.125rem;
+  --space-2: 0.375rem;
+  --space-3: 0.5rem;
+  --space-4: 0.75rem;
+  --space-6: 1.125rem;
+  --space-8: 1.5rem;
+  --line-height: 1.35;
+  --control-size: 1.75rem;
+}

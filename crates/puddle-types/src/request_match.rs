@@ -1,0 +1,619 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! What a rule on method and path compares: a canonical form of the request path, a path
+//! pattern, and a set of methods (`docs/spec/rules.md` R-49..R-55).
+//!
+//! A request rule only ever denies, so the canonical form errs towards matching more: it
+//! decodes, folds and collapses every spelling that some server treats as the same path, and
+//! a guest that spells `/admin` as `/%61dmin`, `//admin/`, `/x/../ADMIN` or `/admin;a=b` still
+//! meets the rule. Two paths that differ only in such spellings are the same path here even
+//! where a given server would tell them apart; that costs a request a refusal, never a bypass.
+//!
+//! Where servers disagree about a spelling (is `%2f` inside a segment a separator, does `..`
+//! count an empty segment, is `\` part of a name), one canonical form cannot over-match every
+//! server at once. [`CanonicalPath::readings`] therefore lists each reading a server may make of
+//! a request target, and a rule refuses the request when it names any of them.
+
+use std::fmt;
+
+use crate::percent::{decode_once, percent_decoded};
+
+/// Longest pattern text, in bytes.
+pub const MAX_PATH_PATTERN: usize = 512;
+
+/// Most segments a pattern has.
+pub const MAX_PATH_SEGMENTS: usize = 32;
+
+/// The path of a request target, as the server will read it: origin form (`/a/b?q`), absolute
+/// form (`http://host/a/b?q`) or `*`. Query and fragment are cut; nothing is decoded.
+///
+/// A `://` inside an origin-form path is part of the path, not a scheme:
+///
+/// ```
+/// use puddle_types::target_path;
+/// assert_eq!(target_path("/a://b/c?q=1"), "/a://b/c");
+/// assert_eq!(target_path("https://h.example/x#f"), "/x");
+/// assert_eq!(target_path("http://h.example"), "/");
+/// ```
+#[must_use]
+pub fn target_path(target: &str) -> &str {
+    crate::request_path(target)
+}
+
+/// The path as segments, in canonical form (see the module text). Equal paths have equal
+/// segments; `/` has none.
+///
+/// ```
+/// use puddle_types::CanonicalPath;
+/// let path = |p: &str| CanonicalPath::new(p).segments().join("/");
+/// assert_eq!(path("/Admin/"), "admin");
+/// assert_eq!(path("/%61dmin"), "admin");
+/// assert_eq!(path("//a/./b/../admin"), "a/admin");
+/// assert_eq!(path("/a/%2e%2e/admin"), "admin");
+/// assert_eq!(path("/a%2f..%5cadmin"), "admin");
+/// assert_eq!(path("/%252e%252e/admin"), "admin");
+/// assert_eq!(path("/admin;jsessionid=1/x"), "admin/x");
+/// assert_eq!(path("/admin./"), "admin");
+/// assert_eq!(path("/admin%00.png"), "admin");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanonicalPath {
+    segments: Vec<String>,
+}
+
+impl CanonicalPath {
+    /// The canonical form of `path`, a path without query or fragment ([`target_path`]).
+    #[must_use]
+    pub fn new(path: &str) -> Self {
+        Self {
+            segments: canonical_segments(path),
+        }
+    }
+
+    /// The segments, lower case, with no empty, `.` or `..` among them and no control
+    /// character in them. In the form [`CanonicalPath::new`] makes, no segment holds `/`, `\`
+    /// or `;`; a reading from [`CanonicalPath::readings`] may keep an escaped `/`, a `\` or a
+    /// segment's `;parameters` in a name.
+    #[must_use]
+    pub fn segments(&self) -> &[String] {
+        &self.segments
+    }
+
+    /// Every way a server may read the path of the request target `target` (origin form, with
+    /// its query), each in canonical form. A rule refuses the request when it names any of
+    /// them, because servers disagree and a rule only refuses.
+    ///
+    /// The texts read are the path itself and, where they differ:
+    ///
+    /// - the path cut at a `?` or `#` that only decoding reveals, as a hop that decodes the path
+    ///   before passing it on makes it: `/admin%3fx` is then `/admin`;
+    /// - the path with a `#` read as a plain character (a server that keeps it reads
+    ///   `/public#/../admin` as `/admin`);
+    /// - the path without a leading `//name`, which a parser that resolves the target against a
+    ///   base URL takes as an authority (`//evil.example/admin` is `/admin` there), cut from the
+    ///   path as written and from the decoded path.
+    ///
+    /// Each text is read in every combination of these choices, because servers combine them in
+    /// every way: decode the whole path and then split it, or split where it has a `/` or `\`
+    /// as written and decode each segment (a router that matches undecoded segments reads
+    /// `/repos/a%2fb` as `repos` and `a/b`); keep or drop a segment's `;parameters`; let `..`
+    /// count an empty segment or merge empty segments first; read `\` as a separator or as part
+    /// of a name; let a decoded NUL end the path or stay in a name; after splitting, resolve an
+    /// escaped `.` or `..` or leave it a name; decode one round or as many as a chain of
+    /// decoding hops might; recognise `.` and `..` only as written or also with control
+    /// characters and trailing spaces around them; drop a name's trailing dots only or its
+    /// trailing dots and spaces in any mix. A choice whose character the text does not
+    /// hold changes nothing and is left out, so a plain path has one reading.
+    ///
+    /// ```
+    /// use puddle_types::CanonicalPath;
+    /// let read = |t: &str| -> Vec<Vec<String>> {
+    ///     CanonicalPath::readings(t).iter().map(|p| p.segments().to_vec()).collect()
+    /// };
+    /// assert_eq!(read("/Admin/?q=1"), [["admin"]]);
+    /// assert_eq!(read("/repos/a%2fb"), [vec!["repos", "a", "b"], vec!["repos", "a/b"]]);
+    /// assert!(read("/admin%3fx").contains(&vec!["admin".to_owned()]));
+    /// assert!(read("//evil.example/admin").contains(&vec!["admin".to_owned()]));
+    /// ```
+    #[must_use]
+    pub fn readings(target: &str) -> Vec<Self> {
+        let path = target_path(target);
+        let decoded = percent_decoded(path);
+        let mut texts: Vec<String> = vec![path.to_owned()];
+        for decoded in [decode_once(path), decoded.clone()] {
+            if let Some(end) = decoded.find(['?', '#']) {
+                texts.push(decoded.get(..end).unwrap_or_default().to_owned());
+            }
+        }
+        if target.contains('#') {
+            let literal = target
+                .find('?')
+                .map_or(target, |query| target.get(..query).unwrap_or_default())
+                .replace('#', "%23");
+            texts.push(target_path(&literal).to_owned());
+        }
+        // The authority is cut before decoding too: a parser that resolves against a base takes
+        // it from the path as written, so an escaped `/` after it stays inside one name.
+        for text in [path, decoded.as_str()] {
+            if let Some(after) = without_authority(text) {
+                texts.push(after.to_owned());
+            }
+        }
+        let mut readings: Vec<Self> = Vec::new();
+        for text in &texts {
+            for read in Read::all_for(text) {
+                let reading = Self {
+                    segments: segments_read(text, read),
+                };
+                if !readings.contains(&reading) {
+                    readings.push(reading);
+                }
+            }
+        }
+        readings
+    }
+}
+
+/// `text` without a leading `//name` (or `\\name`), which a parser that resolves the target
+/// against a base URL takes as an authority. `None` when it has none.
+fn without_authority(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix(['/', '\\'])?.strip_prefix(['/', '\\'])?;
+    // More separators after the first two are skipped before the authority.
+    let rest = rest.trim_start_matches(['/', '\\']);
+    Some(
+        rest.find(['/', '\\'])
+            .map_or("", |at| rest.get(at..).unwrap_or_default()),
+    )
+}
+
+/// `text` up to its first NUL.
+fn to_nul(mut text: String) -> String {
+    if let Some(end) = text.find('\0') {
+        text.truncate(end);
+    }
+    text
+}
+
+fn canonical_segments(path: &str) -> Vec<String> {
+    segments_read(path, Read::default())
+}
+
+/// One way servers read a path: a set of the flags below. Every combination is a reading,
+/// because servers combine these choices in every way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Read(u16);
+
+impl Read {
+    /// Split where the path has a `/` or `\` as written and decode each segment on its own (a
+    /// router that matches undecoded segments, for which `a%2fb` is one name); otherwise the
+    /// whole path is decoded first.
+    const SPLIT_FIRST: u16 = 1;
+    /// Keep a segment's `;parameters` as part of it; servlet containers drop them.
+    const KEEP_PARAMS: u16 = 2;
+    /// Count an empty segment when `..` takes one away, as the WHATWG URL parser does
+    /// (`/admin//..` is `/admin/`); otherwise empty segments go first, as when a server merges
+    /// slashes.
+    const KEEP_EMPTY: u16 = 4;
+    /// Read `\` as part of a name, as nginx does (`/admin/a\b/..` is `/admin/` there);
+    /// otherwise it separates segments, as on Windows and in the WHATWG URL parser.
+    const BACKSLASH_IN_NAME: u16 = 8;
+    /// Read a decoded NUL as part of a name; otherwise it ends the path, as C servers end it.
+    const NUL_IN_NAME: u16 = 16;
+    /// With [`Self::SPLIT_FIRST`]: resolve an escaped `.` or `..` (`%2e%2e`) as the WHATWG URL
+    /// parser does; otherwise it is a name.
+    const ESCAPED_DOTS: u16 = 32;
+    /// Decode one round only, as nearly every server does; otherwise as many as a server behind
+    /// another decoding hop might ([`percent_decoded`]).
+    const ONE_ROUND: u16 = 64;
+    /// Recognise `.` and `..` only as written; otherwise also with control characters and
+    /// trailing spaces around them (`.. ` is `..` on Windows).
+    const STRICT_DOTS: u16 = 128;
+    /// Drop a name's trailing dots and spaces in any mix, as Windows does (`admin .` is
+    /// `admin`); otherwise only its trailing dots go and a space before them stays, as on servers
+    /// that are not Windows (`/x/ ./y` has three segments there).
+    const WINDOWS_TRIM: u16 = 256;
+    /// Every flag above.
+    const ALL: u16 = 511;
+
+    /// Every reading that can differ from the others for `path`: a flag whose character the
+    /// path does not hold changes nothing, so it is left out.
+    fn all_for(path: &str) -> impl Iterator<Item = Self> {
+        let decoded = percent_decoded(path);
+        let mut relevant = 0;
+        if path.contains('%') {
+            relevant |= Self::SPLIT_FIRST | Self::ESCAPED_DOTS;
+        }
+        if decode_once(path).contains('%') {
+            relevant |= Self::ONE_ROUND;
+        }
+        if decoded.contains(';') {
+            relevant |= Self::KEEP_PARAMS;
+        }
+        if decoded.contains("..") {
+            relevant |= Self::KEEP_EMPTY;
+        }
+        if decoded.contains('\\') {
+            relevant |= Self::BACKSLASH_IN_NAME;
+        }
+        if decoded.contains('\0') {
+            relevant |= Self::NUL_IN_NAME;
+        }
+        if decoded.contains(|c: char| c.is_control() || c == ' ') {
+            relevant |= Self::STRICT_DOTS;
+        }
+        if decoded.contains(' ') && decoded.contains('.') {
+            relevant |= Self::WINDOWS_TRIM;
+        }
+        (0..=Self::ALL)
+            .filter(move |flags| flags & !relevant == 0)
+            .map(Self)
+    }
+
+    fn has(self, flag: u16) -> bool {
+        self.0 & flag != 0
+    }
+
+    fn decode(self, text: &str) -> String {
+        let decoded = if self.has(Self::ONE_ROUND) {
+            decode_once(text)
+        } else {
+            percent_decoded(text)
+        };
+        narrow_fullwidth(decoded)
+    }
+
+    fn separators(self) -> &'static [char] {
+        if self.has(Self::BACKSLASH_IN_NAME) {
+            &['/']
+        } else {
+            &['/', '\\']
+        }
+    }
+}
+
+/// `text` with each fullwidth ASCII character (`U+FF01..=U+FF5E`) as the ASCII one it looks
+/// like: Windows servers that call an ANSI API narrow it so ("best fit"), `／` and `＼` included.
+/// Other Unicode spellings are not folded (`docs/spec/rules.md` R-52).
+fn narrow_fullwidth(text: String) -> String {
+    if text.is_ascii() {
+        return text;
+    }
+    text.chars()
+        .map(|c| match u32::from(c) {
+            wide @ 0xFF01..=0xFF5E => char::from_u32(wide - 0xFEE0).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
+
+/// The segments of `path` in canonical form, read the way `read` says.
+fn segments_read(path: &str, read: Read) -> Vec<String> {
+    let mut segments: Vec<Option<String>> = Vec::new();
+    if read.has(Read::SPLIT_FIRST) {
+        for raw in path.split(read.separators()) {
+            match raw {
+                "." => {}
+                ".." => {
+                    segments.pop();
+                }
+                // A router that does not decode before matching never resolves an escaped dot.
+                _ => push_segment(
+                    &mut segments,
+                    &read.decode(raw),
+                    read,
+                    read.has(Read::ESCAPED_DOTS),
+                ),
+            }
+        }
+    } else {
+        let mut text = read.decode(path);
+        if !read.has(Read::NUL_IN_NAME) {
+            text = to_nul(text);
+        }
+        for raw in text.split(read.separators()) {
+            push_segment(&mut segments, raw, read, true);
+        }
+    }
+    segments.into_iter().flatten().collect()
+}
+
+/// Adds the decoded segment `raw` to `segments` in canonical form: with `dots`, `.` goes and
+/// `..` takes the last one away; an empty one is kept (as `None`) only when `read` counts it.
+fn push_segment(segments: &mut Vec<Option<String>>, raw: &str, read: Read, dots: bool) {
+    let raw = if read.has(Read::KEEP_PARAMS) {
+        raw
+    } else {
+        raw.split(';').next().unwrap_or_default()
+    };
+    let segment: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .to_lowercase();
+    let spaced = segment.trim_end_matches(' ');
+    let dots = dots && (!read.has(Read::STRICT_DOTS) || matches!(raw, "." | ".."));
+    match spaced {
+        "." if dots => return,
+        ".." if dots => {
+            segments.pop();
+            return;
+        }
+        _ => {}
+    }
+    let name = if read.has(Read::WINDOWS_TRIM) {
+        spaced.trim_end_matches(['.', ' '])
+    } else {
+        spaced.trim_end_matches('.')
+    };
+    if !name.is_empty() {
+        segments.push(Some(name.to_owned()));
+    } else if read.has(Read::KEEP_EMPTY) {
+        segments.push(None);
+    }
+}
+
+/// Why a path pattern was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum PathPatternError {
+    /// Empty, not starting with `/`, or longer than [`MAX_PATH_PATTERN`].
+    #[error("a path pattern starts with `/` and is at most {MAX_PATH_PATTERN} bytes")]
+    Shape,
+    /// A query or fragment: rules never see them.
+    #[error("a path pattern has no query string or fragment: rules never see them")]
+    Query,
+    /// A `*` inside a segment (`/a*`, `/*b`): a segment is a name, `*` or `**` as a whole.
+    #[error("`*` stands for a whole segment (`/repos/*/issues`), not part of one")]
+    PartialWildcard,
+    /// `**` anywhere but the end.
+    #[error("`**` may only end a pattern (`/gists/**`)")]
+    OpenNotLast,
+    /// More than [`MAX_PATH_SEGMENTS`] segments.
+    #[error("a path pattern has at most {MAX_PATH_SEGMENTS} segments")]
+    TooLong,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Segment {
+    Name(String),
+    One,
+}
+
+/// Which request paths a rule names: `/gists` is that path alone (and `/gists/`, and every
+/// spelling of it), `/repos/*/issues` has any one segment in the middle, and a closing `/**`
+/// takes any number of further segments, none included (`/gists/**` is `/gists` and everything
+/// below it, `/**` every path).
+///
+/// The pattern is written in the same canonical form paths are compared in, so `/Gists/`,
+/// `/%67ists` and `//gists` are the one pattern.
+///
+/// ```
+/// use puddle_types::{CanonicalPath, PathPattern};
+/// let pattern = PathPattern::parse("/Repos/*/issues/**").unwrap();
+/// assert_eq!(pattern.to_string(), "/repos/*/issues/**");
+/// assert!(pattern.matches(&CanonicalPath::new("/repos/me/issues")));
+/// assert!(pattern.matches(&CanonicalPath::new("/repos/me/issues/12/comments")));
+/// assert!(!pattern.matches(&CanonicalPath::new("/repos/me")));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathPattern {
+    segments: Vec<Segment>,
+    open: bool,
+}
+
+/// Stands in for `*` while the text is canonicalised; no real segment can hold it, because
+/// control characters are removed from them.
+const ONE: &str = "\u{1}one";
+const OPEN: &str = "\u{1}open";
+
+impl PathPattern {
+    /// Every path (`/**`).
+    #[must_use]
+    pub fn any() -> Self {
+        Self {
+            segments: Vec::new(),
+            open: true,
+        }
+    }
+
+    /// Parses `text`.
+    ///
+    /// # Errors
+    /// [`PathPatternError`] for a pattern that is not a path or uses a wildcard in a way that
+    /// is not supported.
+    pub fn parse(text: &str) -> Result<Self, PathPatternError> {
+        // The private-use characters are the wildcard stand-ins below, so text with them is not
+        // a pattern someone wrote.
+        if !text.starts_with('/')
+            || text.len() > MAX_PATH_PATTERN
+            || text
+                .chars()
+                .any(|c| c.is_control() || ('\u{e000}'..='\u{e001}').contains(&c))
+        {
+            return Err(PathPatternError::Shape);
+        }
+        if text.contains(['?', '#']) {
+            return Err(PathPatternError::Query);
+        }
+        // Whole-segment wildcards are marked before decoding, so `%2a` stays a plain `*`.
+        let marked: Vec<&str> = text
+            .split('/')
+            .map(|segment| match segment {
+                "*" => ONE,
+                "**" => OPEN,
+                other => other,
+            })
+            .collect();
+        let wildcards = marked.iter().filter(|s| matches!(**s, ONE | OPEN)).count();
+        let canonical = canonical_segments_marked(&marked.join("/"));
+        // An escape that decoded into a stand-in, or a `..` that took a wildcard away, would
+        // change what the pattern says.
+        if canonical
+            .iter()
+            .filter(|s| matches!(s.as_str(), ONE | OPEN))
+            .count()
+            != wildcards
+        {
+            return Err(PathPatternError::Shape);
+        }
+        let mut segments = Vec::new();
+        let mut open = false;
+        for (at, segment) in canonical.iter().enumerate() {
+            match segment.as_str() {
+                OPEN => {
+                    open = true;
+                    if at + 1 != canonical.len() {
+                        return Err(PathPatternError::OpenNotLast);
+                    }
+                }
+                ONE => segments.push(Segment::One),
+                name if name.contains('*') => return Err(PathPatternError::PartialWildcard),
+                name => segments.push(Segment::Name(name.to_owned())),
+            }
+        }
+        if segments.len() > MAX_PATH_SEGMENTS {
+            return Err(PathPatternError::TooLong);
+        }
+        Ok(Self { segments, open })
+    }
+
+    /// Whether `path` is one this pattern names.
+    #[must_use]
+    pub fn matches(&self, path: &CanonicalPath) -> bool {
+        let have = path.segments();
+        let fits = if self.open {
+            have.len() >= self.segments.len()
+        } else {
+            have.len() == self.segments.len()
+        };
+        fits && self
+            .segments
+            .iter()
+            .zip(have)
+            .all(|(want, got)| match want {
+                Segment::One => true,
+                Segment::Name(name) => name == got,
+            })
+    }
+}
+
+/// [`canonical_segments`], keeping the two wildcard markers as they are: their control
+/// character would otherwise be filtered out.
+fn canonical_segments_marked(text: &str) -> Vec<String> {
+    // The markers hold a control character that `canonical_segments` removes, so they are
+    // swapped for private-use characters on the way in and back on the way out.
+    const ONE_STAND: &str = "\u{e000}";
+    const OPEN_STAND: &str = "\u{e001}";
+    let swapped = text.replace(ONE, ONE_STAND).replace(OPEN, OPEN_STAND);
+    canonical_segments(&swapped)
+        .into_iter()
+        .map(|segment| match segment.as_str() {
+            ONE_STAND => ONE.to_owned(),
+            OPEN_STAND => OPEN.to_owned(),
+            _ => segment,
+        })
+        .collect()
+}
+
+impl fmt::Display for PathPattern {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.segments.is_empty() && !self.open {
+            return f.write_str("/");
+        }
+        let mut out = String::new();
+        for segment in &self.segments {
+            match segment {
+                Segment::One => out.push_str("/*"),
+                Segment::Name(name) => {
+                    out.push('/');
+                    out.push_str(name);
+                }
+            }
+        }
+        if self.open {
+            out.push_str("/**");
+        }
+        f.write_str(&out)
+    }
+}
+
+/// Why a method was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not an HTTP method")]
+pub struct MethodError(String);
+
+/// The methods a rule names; none named is every method.
+///
+/// ```
+/// use puddle_types::Methods;
+/// let methods = Methods::parse(["delete", "Put"]).unwrap();
+/// assert_eq!(methods.to_string(), "DELETE,PUT");
+/// assert!(methods.matches_any(["put"]));
+/// assert!(Methods::any().matches_any(["PATCH"]));
+/// assert!(Methods::parse(["GE T"]).is_err());
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Methods(Vec<String>);
+
+/// Most methods one rule names.
+pub const MAX_METHODS: usize = 16;
+
+impl Methods {
+    /// Every method.
+    #[must_use]
+    pub fn any() -> Self {
+        Self::default()
+    }
+
+    /// The methods named, upper-cased and without duplicates.
+    ///
+    /// # Errors
+    /// [`MethodError`] for something that is not an HTTP token, or more than [`MAX_METHODS`].
+    pub fn parse<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Self, MethodError> {
+        let mut methods: Vec<String> = Vec::new();
+        for name in names {
+            let valid = !name.is_empty()
+                && name.len() <= 32
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+            if !valid {
+                return Err(MethodError(name.to_owned()));
+            }
+            let upper = name.to_ascii_uppercase();
+            if !methods.contains(&upper) {
+                methods.push(upper);
+            }
+        }
+        if methods.len() > MAX_METHODS {
+            return Err(MethodError(format!("more than {MAX_METHODS} methods")));
+        }
+        methods.sort();
+        Ok(Self(methods))
+    }
+
+    /// The methods, upper case and sorted; empty for every method.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.0
+    }
+
+    /// Whether any of `candidates` is named (case does not matter), or no method is named.
+    #[must_use]
+    pub fn matches_any<'a>(&self, candidates: impl IntoIterator<Item = &'a str>) -> bool {
+        if self.0.is_empty() {
+            return true;
+        }
+        candidates
+            .into_iter()
+            .any(|candidate| self.0.iter().any(|m| m.eq_ignore_ascii_case(candidate)))
+    }
+}
+
+impl fmt::Display for Methods {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.join(","))
+    }
+}
+
+#[cfg(test)]
+mod tests;

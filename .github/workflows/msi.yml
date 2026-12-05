@@ -1,0 +1,571 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds Puddle's per-user MSI on a clean windows-2025 runner and tests it the way a user meets it:
+# a silent install, the installed program starting and finding its runtime, an upgrade over the
+# previous MSI that keeps the data folder, the installed program's real test boot, a workspace made
+# from the stock image that runs a command and is deleted, and an uninstall that leaves nothing
+# outside Puddle's own data folders (ci/msi-install-test.ps1). A runner without a usable hypervisor
+# skips the boot steps with a warning, except on a pull request, where that fails (as vm-windows). Not a required check: it runs on pull requests that
+# touch the installer, the first-run pages or the scripts that walk them (paths below; develop's installed-app walk
+# was red for 5 days after a change to the pages that no pull request ran it for), nightly on develop (skipped when this workflow already has a
+# green run on the commit), and by hand. The MSI of the run is kept as an artifact.
+#
+# The `upgrade` job tests the upgrade a user makes, on a machine of its own: it installs a
+# release's MSI, once for every published release (the `baselines` job lists them; a user may skip
+# versions) (ci/fetch-baseline-msi.sh; while there is no release, the MSI the newest green develop
+# run kept; the dispatch input `baseline_run` names another run's), makes a workspace and writes files
+# to its volume and its root disk (the home folder, a file outside both that stands for an installed
+# package), upgrades to this run's build, and checks that the workspace starts with both intact (its
+# sandbox kept) under the newer runtime (ci/msi-install-test.ps1
+# -BaselineMsi), and that the state a user builds up (rules, a pending request, variables, a secret,
+# settings, an identity, a file in the workspace folder) is equal after it (crates/puddle-app/e2e/upgrade-state.mjs). The
+# dispatch input `plant_breakage` shows the job fails when a migration loses data. The msi job installs
+# through the installer's own dialogs (UI Automation clicks them and logs their text, under 60 s), opens
+# Puddle from the Start menu shortcut ("Welcome to Puddle"), reads the refusal dialog of an upgrade over a
+# running Puddle, launches with --at-login (tray icon, no window) and uninstalls with a stopped workspace
+# (data and volume stay, a reinstall lists it with its files); the dispatch input `plant_footprint` shows
+# each of those checks fails on the breakage it guards against.
+#
+# The `usable` job is the "usable" bar (install, create, approve, edit, build, push) with no person: it installs the MSI
+# this run built, per user, starts the installed app, and drives its real window with Windows UI Automation, plus the REST API for what
+# no screen shows (crates/puddle-app/e2e/usable.mjs, uia.mjs, uia.ps1; a release build has no DevTools port): an SSH remote is refused with the explicit message, a workspace
+# is created from the lab's own Git forge (Gitea's Windows release, pinned: Forgejo ships none; its account,
+# token and certificate are made for the run, so no outside host, account or
+# secret is used and a pull request from a fork can run it), requests are approved in the inbox, the browser
+# editor opens in its own window, a real `npm run build` and `npm test` run in the workspace, and `git push`
+# reaches Forgejo with the injected credential while no token is in the guest, the audit log or the API.
+# Then the shell around the window, with the workspace running (desktop.ps1): the Terminal tab runs a command
+# typed with real keys, the close button hides to the tray with one Windows notification while the guest runs
+# on, a new request notifies only while the window is not in front, Activity's export lands in Downloads, the
+# first run's "Copy report" reaches the Windows clipboard, and the tray's Quit ends every Puddle process.
+# The same job runs a second time behind the lab's company network (matrix `network: company`, the "also on the
+# corporate lab network" half of the bar): the machine's only way out is the lab company proxy from `puddle-lab`
+# (crates/puddle-e2e/src/lab/standing.rs), set up as a company sets up a Windows computer: a PAC file as the user's
+# automatic configuration script, a proxy behind it that wants the Windows sign-in (NTLM through SSPI) and inspects
+# TLS, and its root in the machine's certificate store. The checks are the same, plus checks that the workspace's
+# traffic went through that proxy (the app's network-health report and the proxy's own log). Squid has no Windows
+# build, so the proxy there is mitmproxy doing both jobs.
+# What only a person can still check (SmartScreen, a real company network, how it reads) is not here. A red nightly opens
+# "Nightly red: msi" through nightly-signal.yml. Never retried.
+#
+# Release dry run: the dispatch input `release_tag` (`vX.Y.Z`) builds and tests the MSI as the release of that tag
+# would: every program and the package report X.Y.Z (ci/build-msi.sh), the install test checks `puddle --version`
+# against it, the upgrade job upgrades to it, the release pin check (`cargo xtask release-pins`) runs, and the
+# MSI's SHA256SUMS is kept as the artifact `release-dry-run-sha256sums`. It cannot publish: no tag exists or is
+# made, every job here has `contents: read` and no secret, so its token can neither push a tag nor create a release.
+# release.yml calls this workflow (`workflow_call`) with the pushed tag as `release_tag`: the MSI and SHA256SUMS it
+# keeps are the files the draft release carries, so the MSI that passed these jobs is the MSI that ships.
+name: msi
+
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - .github/workflows/msi.yml
+      - ci/build-msi.sh
+      - ci/msi-install-test.ps1
+      - ci/msi-install-test/**
+      - ci/fetch-baseline-msi.sh
+      - ci/fetch-tauri-cli.sh
+      - ci/fetch-wix.sh
+      - ci/check-wix-pin.sh
+      - ci/wix.sha256
+      - ci/fetch-retry.sh
+      - ci/tauri-cli.sha256
+      - ci/msb-runtime.sha256
+      - ci/code-server.sha256
+      - crates/puddle-app/tauri.conf.json
+      - crates/puddle-app/wix/**
+      - crates/puddle-app/build.rs
+      - crates/puddle-app/e2e/usable.mjs
+      - crates/puddle-app/e2e/terminal-render.mjs
+      - crates/puddle-app/e2e/broken-page.mjs
+      - crates/puddle-app/e2e/cdp.mjs
+      - crates/puddle-app/e2e/uia.mjs
+      - crates/puddle-app/e2e/uia.ps1
+      - crates/puddle-app/e2e/upgrade-state.mjs
+      - crates/puddle-app/e2e/upgrade-compare.mjs
+      - crates/puddle-app/e2e/poll.mjs
+      - crates/puddle-app/e2e/child-end.mjs
+      - crates/puddle-app/e2e/desktop.ps1
+      - ui/src/lib/welcome/**
+      - ui/src/routes/welcome/**
+      - ci/fetch-forgejo.sh
+      - ci/forgejo.sha256
+      - crates/puddle-e2e/src/lab/forgejo.rs
+      - crates/puddle-e2e/src/bin/puddle-lab-forgejo.rs
+      - crates/puddle-e2e/src/bin/puddle-lab.rs
+      - crates/puddle-e2e/src/lab/standing.rs
+      - crates/puddle-e2e/src/lab/interceptor.rs
+      - crates/puddle-e2e/src/lab/ntlm_proxy_addon.py
+      - ci/lab/requirements.txt
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "The release's tag (vX.Y.Z): build, stamp and test the MSI as that release, and keep its SHA256SUMS"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release dry run: build, stamp and test the MSI as the release of this tag (vX.Y.Z) would, and keep its SHA256SUMS; makes no tag and publishes nothing"
+        required: false
+        default: ""
+      msi_run_id:
+        description: "Run only the usable job, on the MSI that this earlier run of the workflow kept (skips the build)"
+        required: false
+        default: ""
+      plant_footprint:
+        description: "Run the msi job's install test with a planted installer breakage (no-shortcut, wrong-shortcut-target, visible-at-login, data-lost, slow-install, no-refusal or kill-skipped) and expect it to fail: shows that each footprint check catches the breakage it guards against"
+        required: false
+        default: ""
+      baseline_run:
+        description: "Run the upgrade job from the MSI this earlier run of the workflow kept (kept 14 days) instead of the newest: an upgrade from a build before a guest layout change, such as 45515025599 (develop 45e31395, the volume still at /workspaces/<id>)"
+        required: false
+        default: ""
+      plant_breakage:
+        description: "Run the upgrade job with a planted breakage (drop-table, empty-env, empty-pending or route-throws) and expect it to fail: shows that the upgrade's state checks catch a migration that loses data and a screen that throws"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msi-${{ github.ref == 'refs/heads/develop' && github.run_id || github.ref }}
+  # A release (or its dry run) is never cancelled by a later push to the same ref.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && inputs.release_tag == '' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  # ci/build-msi.sh: while the workspace is 0.0.0, programs and MSIs of this workflow report 0.0.<run number>.
+  BUILD_NUMBER: ${{ github.run_number }}
+  # The release dry run's tag (empty otherwise): ci/build-msi.sh stamps its version instead of the one above.
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  msi:
+    name: msi (build, install, upgrade, uninstall)
+    if: ${{ inputs.msi_run_id == '' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    # `actions: read` for ci/should-run.sh.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: install-test helpers (self-test)
+        shell: pwsh
+        run: ./ci/msi-install-test.ps1 -SelfTest
+      - name: anything new since the last green run?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/should-run.sh msi.yml
+      - name: Toolchain (from rust-toolchain.toml)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.changed.outputs.run == 'true'
+        with:
+          tool: cargo-about@0.9.2
+      - name: Node for the UI
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Tauri command line (pinned, checksum-verified)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: |
+          ci/fetch-tauri-cli.sh "$RUNNER_TEMP/tauri-cli"
+          cygpath -w "$RUNNER_TEMP/tauri-cli" >>"$GITHUB_PATH"
+      # Tauri downloads its WiX toolset itself, without a retry (one HTTP 500 from github.com failed the whole chain on
+      # 2026-11-18). ci/build-msi.sh seeds the folder Tauri reads from ci/wix.sha256 first; this proves the pinned
+      # Tauri still reads that very name, URL and hash, so the seeded copy is the one it uses.
+      - name: Tauri still reads the pinned WiX (name, URL, hash)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: ci/check-wix-pin.sh "$RUNNER_TEMP/tauri-cli/cargo-tauri.exe"
+      - name: WiX download cache (keyed on the pin)
+        id: wix-cache
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/wix-cache
+          key: wix-${{ runner.os }}-${{ hashFiles('ci/wix.sha256') }}
+      - name: UI build (the shell embeds it)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        env:
+          # A by-hand run planting `route-throws` builds the UI with its Activity screen throwing (ui/src/lib/plant.ts).
+          VITE_PUDDLE_PLANT_ROUTE_THROW: ${{ inputs.plant_breakage == 'route-throws' && 'activity' || '' }}
+        run: cd ui && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      - name: stage the runtime, code-server, agent and CLI
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/build-msi.sh stage "$RUNNER_TEMP/msi-stage"
+      # The workspace's own version, then the next patch: the upgrade test installs the first and
+      # upgrades to the second. Only the first MSI is kept: the second carries the same program
+      # under a newer package version, so its `puddle --version` would not match its file name.
+      - name: build the shell (release)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: ci/build-msi.sh shell "$RUNNER_TEMP/msi-stage"
+      - name: pack the MSI and a newer one for the upgrade test
+        id: pack
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: |
+          # The folder Tauri reads is seeded from the cache or a retried download (ci/build-msi.sh, ci/fetch-wix.sh).
+          export FETCH_CACHE_DIR="$HOME/wix-cache"
+          current=$(ci/build-msi.sh version)
+          next=${current%.*}.$(( ${current##*.} + 1 ))
+          echo "current=$current next=$next"
+          ci/build-msi.sh bundle "$RUNNER_TEMP/msi-stage" "$RUNNER_TEMP/msi-out" "$current"
+          ci/build-msi.sh bundle "$RUNNER_TEMP/msi-stage" "$RUNNER_TEMP/msi-upgrade" "$next"
+          ls -l "$RUNNER_TEMP/msi-out" "$RUNNER_TEMP/msi-upgrade"
+          echo "FIRST_MSI=$(cygpath -w "$RUNNER_TEMP/msi-out/Puddle_${current}_x64_en-US.msi")" >>"$GITHUB_ENV"
+          echo "NEXT_MSI=$(cygpath -w "$RUNNER_TEMP/msi-upgrade/Puddle_${next}_x64_en-US.msi")" >>"$GITHUB_ENV"
+      - name: release dry run (the pin check and SHA256SUMS)
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        shell: bash
+        run: |
+          cargo xtask release-pins --os windows
+          cd "$RUNNER_TEMP/msi-out"
+          sha256sum -- *.msi >SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - name: WiX download cache (save on a miss)
+        if: ${{ !cancelled() && steps.changed.outputs.run == 'true' && steps.wix-cache.outputs.cache-hit != 'true' && steps.pack.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/wix-cache
+          key: ${{ steps.wix-cache.outputs.cache-primary-key }}
+      - name: install, start, boot a workspace, upgrade, uninstall
+        if: steps.changed.outputs.run == 'true'
+        shell: pwsh
+        # A healthy run takes 22 to 25 minutes here (the build before it takes 40 to 55 of the job's 90).
+        # Past 40 the step fails by its own name with the installer logs uploaded, not by the job limit
+        # or by hand, which reads as a hang.
+        timeout-minutes: 40
+        env:
+          PLANT_FOOTPRINT: ${{ inputs.plant_footprint }}
+        run: |
+          if (-not $env:PLANT_FOOTPRINT) {
+            ./ci/msi-install-test.ps1 -Msi $env:FIRST_MSI -UpgradeMsi $env:NEXT_MSI -LogDir "$env:RUNNER_TEMP\msi-logs"
+            return
+          }
+          # A by-hand run with one installer breakage planted: the step passes only when the test fails.
+          $failed = $false
+          try {
+            ./ci/msi-install-test.ps1 -Msi $env:FIRST_MSI -UpgradeMsi $env:NEXT_MSI -LogDir "$env:RUNNER_TEMP\msi-logs" -PlantFootprint $env:PLANT_FOOTPRINT
+          } catch {
+            $failed = $true
+            Write-Host "the planted breakage '$env:PLANT_FOOTPRINT' failed the install test, as it must: $_"
+          }
+          if (-not $failed) { throw "the planted breakage '$env:PLANT_FOOTPRINT' did not fail the install test" }
+      - name: upload the MSI
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: puddle-msi
+          path: ${{ runner.temp }}/msi-out/*.msi
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: upload the release dry run's SHA256SUMS
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run-sha256sums
+          path: ${{ runner.temp }}/msi-out/SHA256SUMS
+          retention-days: 14
+      # For the upgrade job only: the same program as the kept MSI, under the next package version.
+      - name: upload the newer MSI for the upgrade job
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: puddle-msi-next
+          path: ${{ runner.temp }}/msi-upgrade/*.msi
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: upload the installer logs
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: puddle-msi-logs
+          path: ${{ runner.temp }}/msi-logs
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The releases the upgrade job starts from, one leg each: a user may skip versions, so every
+  # published release is a baseline, not the newest alone (`[""]` while there is none).
+  baselines:
+    name: upgrade baselines (every published release)
+    needs: msi
+    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.list.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tags=$(ci/fetch-baseline-msi.sh --list)" >>"$GITHUB_OUTPUT"
+
+  upgrade:
+    name: upgrade (from ${{ matrix.baseline || 'the newest develop MSI' }}, a workspace with files)
+    needs: [msi, baselines]
+    # Runs although the install test failed: the MSIs are kept by then, and the two say different things.
+    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' && needs.baselines.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      # One red release must not hide the others: each says whether that jump works.
+      fail-fast: false
+      matrix:
+        baseline: ${{ fromJSON(needs.baselines.outputs.tags) }}
+    # `actions: read` to download the MSI an earlier run kept.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the MSI a user upgrades from (this leg's release)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_RUN: ${{ inputs.baseline_run }}
+          BASELINE_TAG: ${{ matrix.baseline }}
+        run: |
+          msi=$(ci/fetch-baseline-msi.sh "$RUNNER_TEMP/msi-baseline" "$BASELINE_TAG" | tail -n 1)
+          echo "BASELINE_MSI=$(cygpath -w "$msi")" >>"$GITHUB_ENV"
+      - name: this run's build, under the next package version
+        id: next-msi
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: puddle-msi-next
+          path: ${{ runner.temp }}/msi-next
+      - name: say it when the msi job produced no artifact
+        if: steps.next-msi.outcome == 'failure'
+        shell: bash
+        env:
+          MSI_RESULT: ${{ needs.msi.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "::error title=the msi job produced no artifact::the msi job (result: $MSI_RESULT) uploaded no puddle-msi-next, so this job has nothing to upgrade to; read the msi job's log first: $RUN_URL"
+          exit 1
+      # The upgrade-state checks (crates/puddle-app/e2e/upgrade-state.mjs) run on this Node.
+      - name: Node (the upgrade-state driver)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: install the older build, build up a user's state, upgrade, check the state and the files
+        shell: pwsh
+        env:
+          PLANT_BREAKAGE: ${{ inputs.plant_breakage }}
+        run: |
+          $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
+          if (-not $env:PLANT_BREAKAGE) {
+            ./ci/msi-install-test.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs"
+            return
+          }
+          # A by-hand run that damages the older build's data after its quit: the run passes only when the test fails.
+          $failed = $false
+          try {
+            ./ci/msi-install-test.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs" -PlantBreakage $env:PLANT_BREAKAGE
+          } catch {
+            $failed = $true
+            Write-Host "the planted breakage '$env:PLANT_BREAKAGE' failed the upgrade test, as it must: $_"
+          }
+          if (-not $failed) { throw "the planted breakage '$env:PLANT_BREAKAGE' did not fail the upgrade test" }
+      - name: what the app and the runtime logged
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'msi-logs\runtime-logs'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+      - name: upload the installer and runtime logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: puddle-msi-upgrade-logs-${{ matrix.baseline || 'develop' }}
+          path: ${{ runner.temp }}/msi-logs
+          retention-days: 14
+          if-no-files-found: ignore
+
+  usable:
+    name: ${{ matrix.name }}
+    needs: msi
+    strategy:
+      # The two runs say different things: a red company run must not hide the direct one.
+      fail-fast: false
+      matrix:
+        include:
+          - network: direct
+            name: "usable (installed app: create, approve, editor, build, push)"
+          - network: company
+            name: "usable (behind the company network: PAC, NTLM sign-in, TLS inspection)"
+    # Runs although the install test failed: the MSI is kept by then, and the two say different things.
+    if: ${{ !cancelled() && (needs.msi.outputs.run == 'true' || inputs.msi_run_id != '') }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      FORGE_NAME: forgejo.lab.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: whp
+        uses: ./.github/actions/whp-preflight
+        with:
+          title: msi usable
+          fail-events: pull_request
+      - name: the MSI this run built
+        id: built-msi
+        if: ${{ steps.whp.outputs.ok == 'true' && inputs.msi_run_id == '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: puddle-msi
+          path: ${{ runner.temp }}/msi
+      - name: say it when the msi job produced no artifact
+        if: steps.built-msi.outcome == 'failure'
+        shell: bash
+        env:
+          MSI_RESULT: ${{ needs.msi.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "::error title=the msi job produced no artifact::the msi job (result: $MSI_RESULT) uploaded no puddle-msi, so this job has no MSI to install; read the msi job's log first: $RUN_URL"
+          exit 1
+      - name: the MSI an earlier run kept (by hand, msi_run_id)
+        if: ${{ steps.whp.outputs.ok == 'true' && inputs.msi_run_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: puddle-msi
+          path: ${{ runner.temp }}/msi
+          run-id: ${{ inputs.msi_run_id }}
+          github-token: ${{ github.token }}
+      - name: Node (the driver)
+        if: steps.whp.outputs.ok == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Toolchain (from rust-toolchain.toml)
+        if: steps.whp.outputs.ok == 'true'
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      # Forgejo has no Windows release: the lab runs Gitea's (the project Forgejo forked from) through the same fixture.
+      - name: the lab's Git forge for Windows (pinned release; download, verify)
+        if: steps.whp.outputs.ok == 'true'
+        shell: bash
+        run: |
+          ci/fetch-forgejo.sh "$(cygpath -u "$RUNNER_TEMP")/forge" "" windows
+          {
+            echo "PUDDLE_FORGEJO_BIN=$(cygpath -w "$RUNNER_TEMP/forge/forgejo.exe")"
+            echo "PUDDLE_REQUIRE_FORGEJO=1"
+          } >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/forge/forgejo.exe" --version
+      - name: the lab Forgejo program (puddle-e2e)
+        if: steps.whp.outputs.ok == 'true'
+        shell: bash
+        run: cargo build --locked -p puddle-e2e --bin puddle-lab-forgejo
+      # The company network's proxy: mitmproxy (NTLM sign-in and TLS inspection), pinned with hashes like the lab
+      # tests' (ci/lab/requirements.txt), and the lab's standing program that starts it.
+      - name: mitmproxy and the lab program for the company network
+        if: ${{ steps.whp.outputs.ok == 'true' && matrix.network == 'company' }}
+        shell: bash
+        run: |
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          python3 -m venv "$RUNNER_TEMP/lab-venv"
+          "$RUNNER_TEMP/lab-venv/Scripts/python.exe" -m pip install --retries 10 --timeout 60 --require-hashes --no-deps --quiet -r ci/lab/requirements.txt
+          "$RUNNER_TEMP/lab-venv/Scripts/mitmdump.exe" --version
+          cargo build --locked -p puddle-e2e --bin puddle-lab
+          {
+            echo "PUDDLE_MITMDUMP_BIN=$(cygpath -w "$RUNNER_TEMP/lab-venv/Scripts/mitmdump.exe")"
+            echo "PUDDLE_REQUIRE_MITMPROXY=1"
+            echo "USABLE_COMPANY_LAB_BIN=$(cygpath -w "$PWD/target/debug/puddle-lab.exe")"
+          } >> "$GITHUB_ENV"
+      - name: name the forge's host; a folder for the run's output
+        if: steps.whp.outputs.ok == 'true'
+        shell: pwsh
+        run: |
+          # The name points at this machine, as a company's internal name would through its DNS. The usable run
+          # starts the forge itself (a step's background processes do not outlive it) and puts its root in the
+          # machine's store before the app starts.
+          Add-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 $env:FORGE_NAME"
+          ipconfig /flushdns | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 'usable-out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          "USABLE_OUT=$out" >> $env:GITHUB_ENV
+          "USABLE_FORGE_NAME=$env:FORGE_NAME" >> $env:GITHUB_ENV
+          "USABLE_LAB_BIN=$((Resolve-Path 'target\debug\puddle-lab-forgejo.exe').Path)" >> $env:GITHUB_ENV
+      - name: install the MSI per user
+        if: steps.whp.outputs.ok == 'true'
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "$env:RUNNER_TEMP\msi" -Filter *.msi | Select-Object -First 1
+          $log = Join-Path $env:USABLE_OUT 'msiexec.log'
+          $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$($msi.FullName)`"", '/qn', '/norestart', '/l*v', "`"$log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec exited with $($p.ExitCode); see $log" }
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\Puddle" | Select-Object -First 20 Name
+      - name: the usable run (installed app, through its window)
+        if: steps.whp.outputs.ok == 'true'
+        shell: bash
+        timeout-minutes: 60
+        run: node crates/puddle-app/e2e/usable.mjs
+      - name: stop the lab Forgejo and the company proxy, remove their roots and hosts line
+        if: ${{ always() && steps.whp.outputs.ok == 'true' }}
+        shell: pwsh
+        run: |
+          Get-Process puddle-app, msb -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          certutil -delstore Root "Puddle lab Forgejo root" | Out-Null
+          certutil -delstore Root "Puddle lab interceptor root" | Out-Null
+          Get-Process puddle-lab, mitmdump -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          # What the app and the runtime logged, for a failed run.
+          if (-not $env:USABLE_OUT) { exit 0 }
+          $logs = Join-Path $env:USABLE_OUT 'runtime-logs'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+      - name: upload screenshots and logs
+        if: ${{ always() && steps.whp.outputs.ok == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: usable-run-${{ matrix.network }}
+          path: |
+            ${{ runner.temp }}/usable-out/*.png
+            ${{ runner.temp }}/usable-out/*.log
+            ${{ runner.temp }}/usable-out/*.out
+            ${{ runner.temp }}/usable-out/uia-tree-*.txt
+            ${{ runner.temp }}/usable-out/terminal-render.json
+            ${{ runner.temp }}/usable-out/terminal-menu.json
+            ${{ runner.temp }}/usable-out/forgejo-server.log
+            ${{ runner.temp }}/usable-out/company-proxy.log
+            ${{ runner.temp }}/usable-out/company-lab.out
+            ${{ runner.temp }}/usable-out/runtime-logs/**
+          retention-days: 14
+          if-no-files-found: ignore

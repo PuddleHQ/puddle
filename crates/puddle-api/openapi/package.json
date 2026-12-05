@@ -1,0 +1,12 @@
+{
+  "name": "puddle-api-codegen",
+  "private": true,
+  "description": "Pins openapi-typescript, which turns openapi.json into schema.d.ts (cargo xtask openapi; ADR 0004)",
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.8"
+  }
+}

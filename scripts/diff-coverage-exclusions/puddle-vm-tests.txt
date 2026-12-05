@@ -1,0 +1,11 @@
+# Lines the diff-coverage gate accepts although a coverage run measured them as never executed, under crates/puddle-vm-tests/.
+# Format, matching and the sort rule: ui/scripts/diff-coverage.ts and docs/STANDARDS.md, "Coverage". Every
+# path glob here starts with crates/puddle-vm-tests/; the gate refuses another crate's entry, so two pull requests that
+# touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
+crates/puddle-vm-tests/src/driver.rs | detail: "node gave no pipes".to_owned(), | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
+crates/puddle-vm-tests/src/driver.rs | kill_group(child.id()); | Only reached in the no-pipes branch next to it: Node::command pipes every stream, so the driver always has them; the branch is there for the type
+crates/puddle-vm-tests/src/driver.rs | let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {\n#[cfg(unix)]\nkill_group(child.id());\nreturn Err(HarnessError::Browser { | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
+crates/puddle-vm-tests/src/driver.rs | return Err(HarnessError::Browser {\ndetail: "node gave no pipes".to_owned(),\n}); | Node::command pipes stdin, stdout and stderr of every child it starts, so the driver always has its pipes; the branch is there for the type
+crates/puddle-vm-tests/src/env.rs | let _ = std::fs::remove_file(Path::new("/dev/shm").join(name));\n}\n} | the closing brace of `if cfg!(target_os = "linux")`: llvm-cov counts the implicit else (every other OS) as a branch of this run; the_metrics_segments_msb_left_for_a_home_are_unlinked covers the body
+crates/puddle-vm-tests/src/env.rs | pid_of_record(handle.local_state().and_then(\|local\| local.pid), name) | needs the process id msb recorded for a running sandbox: only the vm-linux and vm-windows lanes have one; pid_of_record, which decides what the id means, is unit-tested
+crates/puddle-vm-tests/src/env/cleanup.rs | * | lists, stops and removes real msb sandboxes (microVMs): only the `vm-linux` and `vm-windows` lanes can run it; the folder helpers it calls (`keep_logs`, the prefix check) are unit-tested in `env`

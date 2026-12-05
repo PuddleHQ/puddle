@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Turns a pushed release tag (vX.Y.Z) into a GitHub Release, in four jobs (docs/plan/release-pipeline.md
+# in the workspace, slice S2):
+#
+#   verify   the tag's shape; on a tag push, that the tagged commit is on main; that the workspace version is
+#            0.0.0 or the tag's; the release pin check (`cargo xtask release-pins --os windows`: the runtime
+#            files the MSI ships have a pinned hash), and the same check on a fork tag with no pins, which must
+#            fail (a check that passes on anything proves nothing); the release-feature check.
+#   build    msi.yml called with the tag: builds the MSI stamped X.Y.Z, installs, upgrades, uninstalls it and
+#            runs the usable bar on it, and keeps the MSI and its SHA256SUMS as artifacts of this run.
+#   draft    a DRAFT release on the pushed tag with that MSI and SHA256SUMS (not public).
+#   publish  waits for the reviewer of the `release` environment, then turns the draft into the release.
+#
+# A dispatch is a dry run and never more: `draft` and `publish` run only when the run's event is a tag push
+# (their `if:`), and they are the only jobs with `contents: write` or an environment. A dispatch runs verify
+# and build on the dispatched ref with the given tag name and makes no tag, release or draft. The guard is
+# checked by ci/release-workflow-test.sh. The release's notes are written in the draft before approving.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Dry run: verify and build the MSI as the release of this tag (vX.Y.Z) would; makes no tag, draft or release"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify (tag, main, version, release pins, release features)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: the tag and its version
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+        run: |
+          [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+            { echo "::error::'$TAG' is not a release tag vX.Y.Z"; exit 1; }
+          version=${TAG#v}
+          workspace=$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)
+          [ "$workspace" = 0.0.0 ] || [ "$workspace" = "$version" ] ||
+            { echo "::error::the workspace version is $workspace, the tag says $version"; exit 1; }
+          echo "tag=$TAG version=$version (workspace $workspace)"
+          { echo "tag=$TAG"; echo "version=$version"; } >>"$GITHUB_OUTPUT"
+      - name: the tagged commit is on main (tag pushes; a dry run only says it)
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          git fetch --no-tags --quiet origin main
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "$GITHUB_SHA is on main"
+          elif [ "$EVENT" = push ]; then
+            echo "::error::$GITHUB_SHA is not on main: a release is tagged on main (merge develop into main first)"
+            exit 1
+          else
+            echo "::notice::dry run: $GITHUB_SHA is not on main; a tag push from it would stop here"
+          fi
+      - name: Toolchain (from rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - name: the release pin check
+        shell: bash
+        run: cargo xtask release-pins --os windows
+      - name: the release pin check refuses a fork tag with no pins
+        shell: bash
+        run: |
+          if out=$(cargo xtask release-pins --os windows --tag v0.0.0-puddle.0 2>&1); then
+            echo "::error::release-pins passed for a fork tag with no pins: $out"
+            exit 1
+          fi
+          echo "$out"
+          grep -q 'v0.0.0-puddle.0 has no msb hash for windows' <<<"$out" ||
+            { echo "::error::release-pins failed for another reason than the missing pins"; exit 1; }
+      - name: the release-feature check (no test-only feature in what ships)
+        shell: bash
+        run: cargo xtask release-features --target x86_64-pc-windows-msvc
+
+  build:
+    name: build and test the MSI
+    needs: verify
+    # The called jobs ask for `actions: read` (ci/should-run.sh, the upgrade job's baseline download).
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/msi.yml
+    with:
+      release_tag: ${{ needs.verify.outputs.tag }}
+
+  draft:
+    name: draft release (MSI and SHA256SUMS; tag pushes only)
+    needs: [verify, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: puddle-msi
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dry-run-sha256sums
+          path: dist
+      - name: the files are the tested MSI and its SHA256SUMS
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          cd dist
+          ls -l
+          [ "$(ls)" = "$(printf '%s\n' "Puddle_${VERSION}_x64_en-US.msi" SHA256SUMS)" ] ||
+            { echo "::error::expected Puddle_${VERSION}_x64_en-US.msi and SHA256SUMS only"; exit 1; }
+          sha256sum -c SHA256SUMS
+      - name: create the draft (on the pushed tag; never makes a tag)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "Puddle $VERSION" \
+            --notes "Draft made by release.yml run $GITHUB_RUN_ID. Write the notes here, then approve the run's publish job." \
+            "dist/Puddle_${VERSION}_x64_en-US.msi" dist/SHA256SUMS
+
+  publish:
+    name: publish (after the release environment's reviewer approves)
+    needs: [verify, draft]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: publish the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft) | [.assets[].name] | sort | join(" ")')
+          [ "$assets" = "Puddle_${VERSION}_x64_en-US.msi SHA256SUMS" ] ||
+            { echo "::error::$TAG is not a draft with the MSI and SHA256SUMS (assets: '$assets')"; exit 1; }
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,isDraft --jq .

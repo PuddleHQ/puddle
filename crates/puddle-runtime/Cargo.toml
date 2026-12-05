@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "puddle-runtime"
+description = "The bundled msb runtime: child-process environment, private MSB_HOME and the exact-version check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+puddle-fs = { workspace = true }
+puddle-process = { workspace = true }
+puddle-types = { workspace = true }
+sha2 = { workspace = true }
+object = { workspace = true, features = ["std", "read_core", "elf", "pe", "coff"] }
+thiserror = { workspace = true }
+
+[features]
+# Lets `PUDDLE_DEV_ANY_RUNTIME=1` accept a runtime of another version, for developers testing an
+# unreleased msb build. Never enabled by a shipped crate: a release build with it fails to compile,
+# and `tests/dev_override.rs` fails when anything in the workspace turns it on.
+dev-override = []
+
+[dev-dependencies]
+object = { workspace = true, features = ["write"] }
+puddle-test-kit = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

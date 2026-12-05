@@ -26,3 +26,6 @@ pub fn build_runtime() -> io::Result<Runtime> {
         .max_blocking_threads(MAX_BLOCKING_THREADS)
         .build()
 }
+
+#[cfg(test)]
+mod tests;

@@ -34,3 +34,8 @@ fn an_overridden_or_unpinned_runtime_check_is_logged_as_a_warning() {
     log_runtime_checks(&VersionStatus::Exact, &DigestStatus::Verified);
     assert_eq!(logs.text(), "", "a clean check logs nothing");
 }
+
+#[test]
+fn a_plain_platform_accepts_no_runtime_version_override() {
+    assert_eq!(SystemPlatform::new().dev_override(), DevOverride::none());
+}

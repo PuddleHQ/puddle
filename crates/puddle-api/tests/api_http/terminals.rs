@@ -178,6 +178,9 @@ async fn a_terminal_echoes_follows_a_resize_and_ends_with_the_shells_status() {
         json!({"type": "ended", "reason": "exited", "status": 3})
     );
     assert_eq!(closes_with(&mut socket).await, CloseCode::Normal);
+    // The page answers the close; the handler is done once the server has seen it.
+    drop(socket);
+    api.running.shutdown().await;
 }
 
 #[tokio::test]
@@ -674,6 +677,8 @@ async fn a_session_that_vanishes_without_an_end_is_a_crash_and_pings_are_ignored
         }
     }
     assert_eq!(closes_with(&mut socket).await, CloseCode::Normal);
+    drop(socket);
+    api.running.shutdown().await;
 }
 
 /// Shutdown returns only once an open terminal's socket task has let go of the store, even when

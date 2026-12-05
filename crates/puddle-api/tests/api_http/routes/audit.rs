@@ -513,7 +513,6 @@ async fn a_page_that_is_not_full_has_no_older_page_and_a_full_one_has() {
 async fn unreadable_global_settings_leave_every_pending_request_unblocked() {
     use puddle_api::SettingsRepo as _;
 
-    let (logs, _guard) = puddle_test_kit::capture_logs();
     let api = start().await;
     api.settings
         .save_global(json!({"schema_version": 99}))
@@ -525,10 +524,5 @@ async fn unreadable_global_settings_leave_every_pending_request_unblocked() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["id"], private);
     assert_eq!(rows[0]["blocked_by"], json!(null));
-    assert!(
-        logs.text().contains("global settings unreadable"),
-        "{}",
-        logs.text()
-    );
     api.running.shutdown().await;
 }

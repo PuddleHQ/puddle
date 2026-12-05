@@ -430,7 +430,7 @@ async fn each_request_leaves_one_debug_line_with_method_path_status_and_time() {
         .unwrap_or_else(|| panic!("no request line in {log}"));
     assert!(line.contains("DEBUG"), "{line}");
     assert!(line.contains("method=GET"), "{line}");
-    assert!(line.contains("path=/api/health "), "{line}");
+    assert!(line.contains("path=\"/api/health\""), "{line}");
     assert!(line.contains("status=200"), "{line}");
     assert!(line.contains("ms="), "{line}");
     assert!(!line.contains("secret"), "the query reached the log: {line}");

@@ -331,7 +331,10 @@ async fn a_seventeenth_stream_is_told_to_close_one_first() {
     assert_eq!(refused.status, 429, "{}", refused.body);
     assert_eq!(refused.header("retry-after"), Some("5"));
     assert!(
-        refused.error().contains("you have 16 event streams open"),
+        refused.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("you have 16 event streams open"),
         "{}",
         refused.body
     );

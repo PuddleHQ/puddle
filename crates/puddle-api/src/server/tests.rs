@@ -165,6 +165,56 @@ async fn the_network_share_refuses_a_connection_over_it_and_says_so() {
 }
 
 #[tokio::test]
+async fn a_connection_still_open_after_the_grace_period_is_closed_and_logged() {
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpStream;
+
+    let (log, _guard) = puddle_test_kit::capture_logs();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let open = Arc::new(Semaphore::new(1));
+    let (stop, shutdown) = watch::channel(false);
+    let task = tokio::spawn(serve(
+        listener,
+        Admission::Loopback,
+        Dispatch {
+            router: Router::new(),
+            editor: None,
+        },
+        open.clone(),
+        None,
+        shutdown,
+    ));
+
+    // A silent client keeps its connection open (the header read timeout is far off).
+    let mut holder = TcpStream::connect(addr).await.unwrap();
+    puddle_test_kit::eventually(
+        "the silent client holds the slot",
+        Duration::from_secs(5),
+        || open.available_permits() == 0,
+    )
+    .await;
+    let began = std::time::Instant::now();
+    stop.send(true).unwrap();
+    task.await.unwrap();
+    assert!(
+        began.elapsed() >= SHUTDOWN_GRACE,
+        "serve returned after {:?}, before the grace period",
+        began.elapsed()
+    );
+    assert!(
+        log.text().contains("still open after the grace period"),
+        "{}",
+        log.text()
+    );
+    let mut byte = [0_u8; 1];
+    let read = tokio::time::timeout(Duration::from_secs(5), holder.read(&mut byte))
+        .await
+        .expect("the connection is closed once serve returns");
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+}
+
+#[tokio::test]
 async fn an_upgraded_socket_leaves_the_connection_budget_and_a_plain_request_holds_its_slot() {
     use axum::extract::ws::WebSocketUpgrade;
     use axum::routing::get;

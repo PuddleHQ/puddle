@@ -82,7 +82,7 @@ const REASON_WORDS: Record<ReasonCode, string> = {
     "Puddle could not make its certificate for this host",
   connection_limit: "the workspace had too many connections open",
   ip_rule: "a rule on that address denies it",
-  login_not_kept: "Puddle no longer keeps the login that was asked for",
+  login_not_kept: "Puddle does not keep the login that was asked for",
   token_endpoint_spliced:
     "the request sent a credential Puddle chose to another address than its sign-in endpoint",
   peek_refused: "the request body was not one Puddle reads",
@@ -404,8 +404,7 @@ function switchLabel(enabled: boolean | null): string {
 function closedDetail(reason: string): string {
   if (reason === "workspace_deleted")
     return "closed: its workspace was deleted";
-  if (reason === "stale")
-    return "closed: not repeated for 7 days (Puddle no longer does this)";
+  if (reason === "stale") return "closed: not repeated for 7 days";
   return `closed: ${reason}`;
 }
 
@@ -666,7 +665,7 @@ export function describe(record: AuditRecord): RowView {
         type,
         destination: null,
         outcome: null,
-        detail: `${record.count} ${record.count === 1 ? "request" : "requests"} refused for volume (Puddle no longer does this)`,
+        detail: `${record.count} ${record.count === 1 ? "request" : "requests"} refused for volume`,
       };
     case "rule_created":
     case "rule_expired":

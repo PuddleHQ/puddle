@@ -4,8 +4,9 @@
 //! starts the program at sign-in.
 //!
 //! The entry sits behind [`LoginEntry`] so the rest of the shell, and its tests, never touch the
-//! system's own list. Windows has an implementation (the current user's `Run` key); other systems
-//! get [`Unsupported`], which says so when the switch is turned on.
+//! system's own list. Windows has an implementation (the current user's `Run` key) and Linux one
+//! (an XDG autostart file); other systems get [`Unsupported`], which says so when the switch is
+//! turned on.
 //!
 //! The installer removes the Windows entry when Puddle is uninstalled, so no sign-in ever starts a
 //! program that is gone (the installer's own test checks it).
@@ -117,11 +118,11 @@ pub fn started_at_login<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item 
 
 /// The entry of a system that has no implementation: nothing is ever there, and turning it on
 /// says why it does not work.
-#[cfg(any(test, not(windows)))]
+#[cfg(any(test, not(any(windows, target_os = "linux"))))]
 #[derive(Debug, Clone, Copy)]
 pub struct Unsupported(pub &'static str);
 
-#[cfg(any(test, not(windows)))]
+#[cfg(any(test, not(any(windows, target_os = "linux"))))]
 impl LoginEntry for Unsupported {
     fn command(&self) -> Result<Option<String>, LoginError> {
         Ok(None)
@@ -144,11 +145,23 @@ pub fn system() -> std::sync::Arc<dyn LoginEntry> {
 }
 
 /// The entry of the system Puddle runs on.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn system() -> std::sync::Arc<dyn LoginEntry> {
+    std::sync::Arc::new(DesktopFile::user())
+}
+
+/// The entry of the system Puddle runs on.
+#[cfg(not(any(windows, target_os = "linux")))]
 #[must_use]
 pub fn system() -> std::sync::Arc<dyn LoginEntry> {
     std::sync::Arc::new(Unsupported(std::env::consts::OS))
 }
+
+#[cfg(any(test, target_os = "linux"))]
+mod desktop_file;
+#[cfg(any(test, target_os = "linux"))]
+pub use desktop_file::DesktopFile;
 
 #[cfg(windows)]
 pub use run_key::RunKey;

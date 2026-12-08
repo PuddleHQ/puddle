@@ -116,6 +116,28 @@ describe("the emulator", () => {
     expect(document.activeElement).toBe(screen.term.textarea);
   });
 
+  it("copies with the terminal focused even when a menu button held focus", async () => {
+    const { screen } = make();
+    const button = document.createElement("button");
+    document.body.append(button);
+    let focusedAtCopy: Element | null = null;
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: () => {
+        focusedAtCopy = document.activeElement;
+        return true;
+      },
+    });
+    await new Promise<void>((done) =>
+      screen.write(new TextEncoder().encode("abc"), done),
+    );
+    screen.selectAll();
+    button.focus();
+    screen.copy();
+    expect(focusedAtCopy).toBe(screen.term.textarea);
+    button.remove();
+  });
+
   it("selects all and clears, and copies only a selection", async () => {
     const { screen } = make();
     expect(screen.hasSelection()).toBe(false);

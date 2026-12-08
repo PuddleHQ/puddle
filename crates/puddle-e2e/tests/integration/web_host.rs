@@ -403,6 +403,10 @@ async fn a_client_that_closes_before_the_tls_handshake_is_counted_and_the_site_k
     assert_eq!(web.failed_handshakes(), 2);
 }
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 #[tokio::test]
 async fn a_client_that_asks_for_h2_is_served_over_http_2() {
     use std::sync::Arc;

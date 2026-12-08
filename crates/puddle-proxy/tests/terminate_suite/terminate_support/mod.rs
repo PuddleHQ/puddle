@@ -40,6 +40,10 @@ pub(crate) const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 /// The secret the test injector adds. Never expected anywhere but at the fake upstream.
 pub(crate) const CANARY: &str = "canary-9f3a7c51e2b84d06";
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

@@ -391,6 +391,10 @@ pub(super) fn issue(
 }
 
 /// A root, and a server configuration for a leaf signed by it for `name`.
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 pub(super) fn tls_config(
     root_name: &str,
     names: &[String],

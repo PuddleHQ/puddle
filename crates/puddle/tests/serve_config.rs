@@ -417,6 +417,10 @@ async fn status_of<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     text(&reply).lines().next().unwrap_or_default().to_owned()
 }
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_host_started_with_remote_serving_answers_a_proxy_over_tls_and_a_loopback_client_as_before()
  {

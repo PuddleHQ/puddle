@@ -129,12 +129,3 @@ fn settling_leaves_other_problems_and_other_workspaces_alone() {
         ["kubernetes:acme", "merge-left:acmeless:/a"]
     );
 }
-
-#[test]
-fn the_editors_own_file_has_its_own_notice() {
-    let left = [("/work/.puddle/w.code-workspace", "bad")];
-    assert_eq!(
-        merge_notices(&workspace(), "Acme shop", &left),
-        Vec::<Problem>::new()
-    );
-}

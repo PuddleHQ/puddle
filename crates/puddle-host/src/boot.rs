@@ -169,8 +169,6 @@ pub(crate) struct GuestInputs<'a> {
     pub(crate) root: &'a GuestPath,
     /// Where login shells land; `None` is the volume root.
     pub(crate) start_folder: Option<&'a StartFolder>,
-    /// The multi-root file for the editor, when the workspace has two or more checkouts.
-    pub(crate) editor_file: Option<&'a GuestFile>,
     /// The editor defaults (theme, font size, extensions, key bindings) the agent merges into the
     /// editor's settings, when any is set.
     pub(crate) editor_defaults: Option<&'a GuestFile>,
@@ -370,9 +368,6 @@ impl BootKit {
         if let Some(step) = guest.older_mount {
             builder = builder.file(step.clone()).step(step.path().clone());
         }
-        if let Some(file) = guest.editor_file {
-            builder = builder.file(file.clone());
-        }
         if let Some(file) = guest.editor_defaults {
             builder = builder.file(file.clone());
         }
@@ -438,7 +433,7 @@ impl BootKit {
     }
 
     /// How the browser editor's server `kind` runs in workspace `id`: its data on the volume, the
-    /// volume as the folder it opens, or the multi-root file once an attach wrote one. `None` for
+    /// volume as the folder it opens. `None` for
     /// code-server when this host bundles none; Microsoft's server needs nothing bundled (the
     /// guest downloads it).
     pub(crate) fn editor(

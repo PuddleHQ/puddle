@@ -74,6 +74,11 @@ describe("the start folder setting", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows /workspace as the placeholder of the empty field", () => {
+    mount();
+    expect(field()).toHaveAttribute("placeholder", "/workspace");
+  });
+
   it("names the workspace root when nothing is set and there is no one repository", () => {
     mount({ repositories: [] });
     expect(

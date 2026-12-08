@@ -47,8 +47,22 @@ undone() {
         }' "$1" "$2" "$3"
 }
 
-# True when the file is a lockfile and every line the net diff (file $2) adds or removes is a version pin.
+# True when the file is a lockfile and every line the net diff (file $2) adds or removes is a version pin, or the
+# file is a workflow or action file and every such line is a pinned action (`uses: owner/repo@<40 hex> # v1.2.3`,
+# T-3202: Dependabot's second bump of one action undid 30 of the 60 lines of its first).
 version_pins_only() {
+    case $1 in
+    .github/workflows/*.yml | .github/actions/*/action.yml)
+        awk '
+            /^(\+\+\+|---|@@|diff |index )/ { next }
+            /^[+-]/ {
+                t = substr($0, 2); gsub(/^[ \t]+/, "", t)
+                if (t !~ /^(- )?uses: [A-Za-z0-9._\/-]+@[0-9a-f]{40}( # v?[0-9][0-9A-Za-z.+-]*)?$/) other = 1
+            }
+            END { exit other }' "$2"
+        return
+        ;;
+    esac
     case ${1##*/} in package-lock.json | Cargo.lock) ;; *) return 1 ;; esac
     awk '
         /^(\+\+\+|---|@@|diff |index )/ { next }
@@ -125,6 +139,17 @@ lock_pins() {
     done
 }
 
+# Prints a workflow with six pinned actions at version $1 (the 40 hex digits are the digit $1 repeated).
+action_pins() {
+    local i sha
+    sha=$(printf '%040d' 0 | tr 0 "$1")
+    printf 'jobs:\n  j:\n    steps:\n'
+    for i in 1 2 3 4 5 6; do
+        printf '      - uses: owner/action%s@%s # v1.%s.0\n' "$i" "$sha" "$1"
+    done
+    printf '      - run: echo "the same step in every version"\n'
+}
+
 self_test() {
     local d out
     d=$(mktemp -d)
@@ -137,11 +162,14 @@ self_test() {
         printf 'alpha line one\nalpha line two\nalpha line three\nalpha line four\nalpha line five\n' >f.txt
         printf 'unrelated content that stays\n' >g.txt
         lock_pins 1 >package-lock.json
+        mkdir -p .github/workflows
+        action_pins 1 >.github/workflows/w.yml
         git add . && git commit -qm base
         printf 'alpha line one\nbeta fixed two\nbeta fixed three\nbeta fixed four\nbeta fixed five\n' >f.txt
         git commit -qam 'fix: rename the lines (#77)'
         git branch -q stale HEAD~1
         lock_pins 2 >package-lock.json
+        action_pins 2 >.github/workflows/w.yml
         git commit -qam 'chore(deps): bump the tools (#79)'
         printf 'a new file with new lines\n' >h.txt
         git add . && git commit -qm 'feat: another change (#78)'
@@ -160,6 +188,12 @@ Reverts #77'
         git checkout -q -B pr-lockbump develop
         lock_pins 3 >package-lock.json
         git commit -qam 'chore(deps): bump the tools again'
+        git checkout -q -B pr-actionbump develop
+        action_pins 3 >.github/workflows/w.yml
+        git commit -qam 'chore(deps): bump the actions again'
+        git checkout -q -B pr-actionedit develop
+        action_pins 1 | sed 's/the same step in every version/a changed step/' >.github/workflows/w.yml
+        git commit -qam 'chore: roll the actions back and edit a step'
         git checkout -q -B pr-lockedit develop
         lock_pins 3 | sed 's/"name": "pkg/"name": "other/' >package-lock.json
         git commit -qam 'chore: rename packages in the lockfile'
@@ -186,6 +220,14 @@ Reverts #77'
     }
     out=$(check_in "$d" pr-lockbump 2>&1) || {
         echo "self-test: a second bump of the same lockfile pins was called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-actionbump 2>&1) || {
+        echo "self-test: a second bump of the same action pins was called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-actionedit 2>&1) && {
+        echo "self-test: a workflow edit beyond action pins passed: $out" >&2
         return 1
     }
     out=$(check_in "$d" pr-lockedit 2>&1) && {

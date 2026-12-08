@@ -566,6 +566,11 @@ impl SandboxWindows {
             .inner_size(1400.0, 900.0)
             .zoom_hotkeys_enabled(settings.zoom_hotkeys)
             .devtools(false)
+            // Tauri's own drop handler would take a file dragged in from the host's file manager
+            // before the page sees it (on Windows it replaces WebView2's), so the editor's native
+            // upload by drop on its explorer never ran. Navigation of a dropped file stays refused
+            // by `on_navigation`.
+            .disable_drag_drop_handler()
             .on_navigation(navigation_handler(
                 policy,
                 hooks.open_external.clone(),

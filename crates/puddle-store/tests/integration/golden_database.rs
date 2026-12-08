@@ -68,8 +68,7 @@ fn snapshot(path: &Path) -> Tables {
                 .unwrap();
             let columns: Vec<String> = stmt
                 .column_names()
-                .iter()
-                .map(|c| (*c).to_owned())
+                .map(str::to_owned)
                 .collect();
             let rows = stmt
                 .query_map([], |r| {

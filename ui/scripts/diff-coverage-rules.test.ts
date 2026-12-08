@@ -123,4 +123,11 @@ describe("skippedVmTests", () => {
       skippedVmTests([at("src/vm_a.ts", "#[test]")], () => body("a")),
     ).toEqual([]);
   });
+  it("flags a test whose fn is not found within a few lines (it cannot be shown to be a vm_ test)", () => {
+    const p = "crates/a/src/vm_support/t.rs";
+    expect(
+      skippedVmTests([at(p, "#[test]")], () => ["x", "// no fn here"]),
+    ).toHaveLength(1);
+    expect(skippedVmTests([at(p, "#[test]")], () => undefined)).toHaveLength(1);
+  });
 });

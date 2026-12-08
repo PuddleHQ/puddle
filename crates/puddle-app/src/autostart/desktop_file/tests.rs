@@ -53,6 +53,7 @@ fn no_file_is_no_entry_and_removing_it_is_no_error() {
 fn a_path_with_spaces_is_quoted_and_special_characters_are_escaped_per_the_spec() {
     let dir = tempfile::tempdir().unwrap();
     let entry = DesktopFile::in_dir(dir.path());
+    // flake-ok: command text only, never opened on disk
     let exe = Path::new("/home/a b/My $App/100%/q\"`\\/puddle-app");
     apply(&entry, true, exe).unwrap();
     assert!(file_text(dir.path()).contains(
@@ -96,6 +97,7 @@ fn the_user_folder_follows_the_config_home_then_the_home_folder() {
     );
     assert_eq!(
         dir(var("relative"), var("/home/u")),
+        // flake-ok: compared as a value, never opened on disk
         Some(PathBuf::from("/home/u/.config/autostart"))
     );
     assert_eq!(dir(None, var("")), None);

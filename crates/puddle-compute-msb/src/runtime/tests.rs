@@ -343,12 +343,7 @@ async fn private_runtime_with(
     let tmp = puddle_test_kit::private_tempdir();
     let base = tmp.path().to_path_buf();
     // flake-ok: paths that must not exist; no test here boots a VM
-    let config = MsbConfig::new(
-        base.join("h"),
-        "/no/msb",
-        "/no/libkrunfw",
-        base.join("s"),
-    );
+    let config = MsbConfig::new(base.join("h"), "/no/msb", "/no/libkrunfw", base.join("s"));
     (MsbRuntime::open(change(config)).await.unwrap(), tmp)
 }
 

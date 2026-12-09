@@ -151,6 +151,8 @@ lock_pins() {
 
 self_test() {
     local d out
+    # The caller's pull request (CI sets these) must not steer the throwaway cases.
+    unset PR_TITLE PR_BODY PR_NUMBER GH_TOKEN GITHUB_TOKEN
     d=$(mktemp -d)
     # shellcheck disable=SC2064 # expand now: $d is local
     trap "rm -rf '$d'" RETURN

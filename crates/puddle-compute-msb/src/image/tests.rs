@@ -505,15 +505,16 @@ impl FakeRegistry {
 fn sha256_of(bytes: &[u8]) -> String {
     use sha2::Digest as _;
     let hash = sha2::Sha256::digest(bytes);
-    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = hash.iter().fold(String::new(), |mut acc, b| {
+        use std::fmt::Write as _;
+        let _ = write!(acc, "{b:02x}");
+        acc
+    });
     format!("sha256:{hex}")
 }
 
-/// A registry on loopback that serves one image (`app:1`: a manifest, a config with an entrypoint,
-/// environment, working directory, user and label, and one uncompressed layer with one file), the
-/// way a real one does: `/v2/`, then the manifest by tag, then the config and layer blobs.
-async fn registry_with_an_image() -> FakeRegistry {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+/// The bytes of the image `app:1`: (layer, config, manifest).
+fn image_blobs() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut layer = Vec::new();
     {
         let mut builder = tar::Builder::new(&mut layer);
@@ -558,6 +559,17 @@ async fn registry_with_an_image() -> FakeRegistry {
         }]
     }))
     .unwrap();
+    (layer, config, manifest)
+}
+
+/// A registry on loopback that serves one image (`app:1`: a manifest, a config with an entrypoint,
+/// environment, working directory, user and label, and one uncompressed layer with one file), the
+/// way a real one does: `/v2/`, then the manifest by tag, then the config and layer blobs.
+async fn registry_with_an_image() -> FakeRegistry {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (layer, config, manifest) = image_blobs();
+    let layer_digest = sha256_of(&layer);
+    let config_digest = sha256_of(&config);
     let manifest_digest = sha256_of(&manifest);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

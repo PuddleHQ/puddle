@@ -506,6 +506,17 @@ describe("CreateWorkspaceForm with several repositories", () => {
     );
   });
 
+  it("closes an open row when its Edit button is clicked again", async () => {
+    open();
+    await screen.findByRole("region");
+    await setUrl(1, "https://github.com/acme/api.git");
+    const edit = screen.getByRole("button", { name: "Edit repository 1" });
+    expect(edit).toHaveAttribute("aria-expanded", "true");
+    await fireEvent.click(edit);
+    expect(screen.queryByLabelText("Git repository (HTTPS)")).toBeNull();
+    expect(edit).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("shows what is wrong with a closed row in its line, and Create opens that row", async () => {
     const { create } = open();
     await screen.findByRole("region");

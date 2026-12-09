@@ -688,7 +688,7 @@
                   <fieldset class="repo" disabled={working}>
                     <legend>Repository {at + 1}</legend>
                     <RepoSpecEditor
-                      bind:row={rows[at]!}
+                      row={rows[at]!}
                       idBase="new-ws-r{row.key}"
                       errors={problemsOf(row)}
                       identities={identities.identities}

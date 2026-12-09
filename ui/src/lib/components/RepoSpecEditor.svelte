@@ -17,9 +17,9 @@
   // It changes `row` in place and leaves everything about the list (clashes, order, focus) to the
   // owner, which hears of a change through `onedit`.
   let {
-    row = $bindable(),
+    row,
     idBase,
-    errors = {},
+    errors,
     identities,
     offered,
     selected,
@@ -36,7 +36,7 @@
     /** Prefix of the field ids (`<idBase>-url`, `-directory`, ...). */
     idBase: string;
     /** What the owner knows is wrong with each field, shown under it. */
-    errors?: RowProblems;
+    errors: RowProblems;
     /** Every identity the user has. */
     identities: Identity[];
     /** The ones that cover this row's address. */

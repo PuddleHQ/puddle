@@ -798,20 +798,16 @@ fn is_forward(target: &Target) -> bool {
 }
 
 /// The address a window opens a place on: the editor's own page with the place in its query,
-/// `/?workspace=<file>` for the multi-root file and `/?folder=<path>` for a folder, the form both
-/// servers read. Nothing else is built: the path is always `/`, the query has this one key, and
+/// `/?folder=<path>`, the form both servers read. Nothing else is built: the path is always `/`, the query has this one key, and
 /// the path in the value is encoded, so it can't add a key, a path or a fragment.
 #[must_use]
 pub fn start_url(origin: &Url, open: &OpenTarget) -> Url {
     let mut url = origin.clone();
     url.set_path("/");
     url.set_fragment(None);
-    let key = if open.is_workspace_file {
-        "workspace"
-    } else {
-        "folder"
-    };
-    url.query_pairs_mut().clear().append_pair(key, &open.path);
+    url.query_pairs_mut()
+        .clear()
+        .append_pair("folder", &open.path);
     url
 }
 

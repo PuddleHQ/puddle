@@ -2,38 +2,27 @@
 use super::*;
 use puddle_store::UserId;
 
-fn target(path: &str, file: bool) -> DesktopTarget {
+fn target(path: &str) -> DesktopTarget {
     DesktopTarget {
         ssh_host: "puddle-web".into(),
         path: path.into(),
-        is_workspace_file: file,
     }
 }
 
 #[test]
-fn a_folder_and_a_multi_root_file_open_through_the_ssh_host() {
+fn a_folder_opens_through_the_ssh_host() {
     assert_eq!(
-        arguments(&target("/workspace/app", false)),
+        arguments(&target("/workspace/app")),
         [
             "--folder-uri",
             "vscode-remote://ssh-remote+puddle-web/workspace/app"
-        ]
-    );
-    assert_eq!(
-        arguments(&target(
-            "/workspace/.puddle/editor/abc.code-workspace",
-            true
-        )),
-        [
-            "--file-uri",
-            "vscode-remote://ssh-remote+puddle-web/workspace/.puddle/editor/abc.code-workspace"
         ]
     );
 }
 
 #[test]
 fn a_path_is_percent_encoded_so_it_cannot_change_the_uri() {
-    let [_, uri] = arguments(&target("/w/a b?x#y&z%", false));
+    let [_, uri] = arguments(&target("/w/a b?x#y&z%"));
     assert_eq!(
         uri,
         "vscode-remote://ssh-remote+puddle-web/w/a%20b%3Fx%23y%26z%25"
@@ -43,7 +32,7 @@ fn a_path_is_percent_encoded_so_it_cannot_change_the_uri() {
 #[test]
 fn the_link_for_another_machine_has_the_same_encoded_place_as_the_command() {
     assert_eq!(
-        target("/w/a b?x#y&z%", false).open_uri(),
+        target("/w/a b?x#y&z%").open_uri(),
         "vscode://vscode-remote/ssh-remote+puddle-web/w/a%20b%3Fx%23y%26z%25"
     );
 }
@@ -92,7 +81,7 @@ mod commands {
             &format!("printf '%s\\n' \"$@\" > '{}'", out.display()),
         );
         launcher
-            .open_desktop(&record(), &target("/workspace", false))
+            .open_desktop(&record(), &target("/workspace"))
             .await
             .unwrap();
         assert_eq!(
@@ -106,7 +95,7 @@ mod commands {
         let dir = tempfile::tempdir().unwrap();
         let launcher = script(dir.path(), "echo 'no display' >&2; exit 3");
         let err = launcher
-            .open_desktop(&record(), &target("/w", false))
+            .open_desktop(&record(), &target("/w"))
             .await
             .unwrap_err()
             .to_string();
@@ -121,7 +110,7 @@ mod commands {
         let dir = tempfile::tempdir().unwrap();
         let launcher = script(dir.path(), "exec sleep 1").with_patience(Duration::from_millis(100));
         launcher
-            .open_desktop(&record(), &target("/w", false))
+            .open_desktop(&record(), &target("/w"))
             .await
             .unwrap();
     }
@@ -140,7 +129,7 @@ mod commands {
             .build()
             .unwrap();
         runtime
-            .block_on(launcher.open_desktop(&record(), &target("/w", false)))
+            .block_on(launcher.open_desktop(&record(), &target("/w")))
             .unwrap();
         let pid = std::fs::read_to_string(&pid_file)
             .unwrap()
@@ -165,7 +154,7 @@ mod commands {
     async fn a_missing_command_names_the_fix_and_the_host_to_open_by_hand() {
         let launcher = VsCodeLauncher::with_program("/nonexistent/code");
         let err = launcher
-            .open_desktop(&record(), &target("/w", false))
+            .open_desktop(&record(), &target("/w"))
             .await
             .unwrap_err()
             .to_string();
@@ -183,7 +172,7 @@ mod commands {
         // Not executable.
         let launcher = VsCodeLauncher::with_program(path);
         let err = launcher
-            .open_desktop(&record(), &target("/w", false))
+            .open_desktop(&record(), &target("/w"))
             .await
             .unwrap_err()
             .to_string();
@@ -228,10 +217,10 @@ mod batch_file {
         let (launcher, seen) = stub(&spaced);
         let path = "/workspace b%PATH%&calc^x|y<z>(1)!q";
         launcher
-            .open_desktop(&record(), &target(path, false))
+            .open_desktop(&record(), &target(path))
             .await
             .unwrap();
-        let [flag, uri] = arguments(&target(path, false));
+        let [flag, uri] = arguments(&target(path));
         let got = std::fs::read_to_string(seen).unwrap();
         // `%1` keeps the quotes Rust puts round an argument `cmd` could misread; the value
         // inside them is the URI, byte for byte.
@@ -249,7 +238,7 @@ mod batch_file {
         let path = dir.path().join("code.cmd");
         std::fs::write(&path, "@echo off\r\necho no display 1>&2\r\nexit /b 3\r\n").unwrap();
         let err = VsCodeLauncher::with_program(path)
-            .open_desktop(&record(), &target("/w", false))
+            .open_desktop(&record(), &target("/w"))
             .await
             .unwrap_err()
             .to_string();

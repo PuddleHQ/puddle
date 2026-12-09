@@ -873,3 +873,15 @@ async fn a_session_that_cannot_be_had_is_an_error_and_is_not_kept() {
             .is_err()
     );
 }
+
+#[test]
+fn the_editor_window_builder_leaves_file_drops_to_the_page() {
+    // The mock runtime keeps no webview attributes a test could read back, so this reads the
+    // builder chain itself: with Tauri's drop handler on, a file dragged from the host's file
+    // manager never reaches the editor's own upload-by-drop (Windows).
+    let source = include_str!("../sandbox_window.rs");
+    let from = source.find("fn build<R: Runtime>(").expect("build exists");
+    let body = &source[from..];
+    let chain = &body[..body.find("builder.build()").expect("build ends")];
+    assert!(chain.contains(".disable_drag_drop_handler()"));
+}

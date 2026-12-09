@@ -232,6 +232,31 @@ describe("run on a real git repository", () => {
     }
   });
 
+  it("fails and names an added test in a vm_ module that the nextest profiles skip", () => {
+    const f = join(dir, "src/vm_kit.rs");
+    const git = (...a: string[]) =>
+      execFileSync("git", a, { cwd: dir, env: cleanGitEnv() });
+    writeFileSync(f, "#[test]\nfn the_key_is_fixed() {}\n");
+    git("add", "-N", "src/vm_kit.rs");
+    try {
+      writeFileSync(
+        join(dir, "l.info"),
+        `SF:${dir}/src/a.rs\nDA:2,1\nDA:3,1\nDA:4,1\nend_of_record\n`,
+      );
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(run(opts(join(dir, "l.info")), dir)).toBe(1);
+      const out = err.mock.calls.flat().join("\n");
+      expect(out).toContain(
+        "t: 1 added test(s) sit in a module whose path has a vm_ segment",
+      );
+      expect(out).toContain("  src/vm_kit.rs:1");
+      expect(out).toContain("name each test vm_* if it is a VM test.");
+    } finally {
+      git("rm", "-q", "--cached", "-f", "src/vm_kit.rs");
+      rmSync(f, { force: true });
+    }
+  });
+
   it("runs in the current directory by default", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(run(opts(join(dir, "nope.info")))).toBe(1);

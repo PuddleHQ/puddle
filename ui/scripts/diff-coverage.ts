@@ -313,6 +313,7 @@ export function judge(
       continue;
     }
     const file = source(a.path);
+    if (file && insideTracingCall(file, a.line)) continue; // reads unrun though the log shows it
     const hit = matchers.find(({ e, re }) => {
       if (!re.test(a.path)) return false;
       if (e.lines === "*") return true;
@@ -336,6 +337,81 @@ export function judge(
   }
   report.notMeasured = [...unmeasured].sort();
   return report;
+}
+
+/** The opening line of a `tracing` macro call whose arguments continue on the next lines. */
+const TRACING_OPEN =
+  /\b(?:tracing::)?(?:trace|debug|info|warn|error|event|span)!\s*\(/;
+
+/** How far above a line the opener of its macro call may stand. */
+const TRACING_REACH = 40;
+
+/** Net open parentheses of a line, with string literals and a trailing `//` comment left out. */
+function parenDepth(line: string): number {
+  const bare = line
+    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    .replace(/'(?:[^'\\]|\\.)'/g, "''")
+    .replace(/\/\/.*$/, "");
+  let d = 0;
+  for (const c of bare) {
+    if (c === "(") d += 1;
+    else if (c === ")") d -= 1;
+  }
+  return d;
+}
+
+/**
+ * True when 1-based `line` of `file` continues a multi-line `tracing` macro call (`info!(`, `tracing::warn!(`, ...):
+ * a field or message line, or the closing `);`, but never the opener. llvm-cov counts such argument lines
+ * as unrun even when the log shows the event (a reconcile log call's fields stayed at 0 while the test read
+ * the logged counts), so judging them only makes a worker write an exclusion for a line that did run. The
+ * opener line itself is judged, so an event that never fires still fails. It can't see: an argument
+ * with a side effect (a call that only that field runs) shares the exemption.
+ */
+export function insideTracingCall(file: string[], line: number): boolean {
+  let depth = 0;
+  for (let n = line - 1; n >= 1 && n >= line - TRACING_REACH; n -= 1) {
+    const text = file[n - 1] ?? "";
+    // Walking up, `depth` is the open parentheses the lines below `n` (up to the line before `line`) hold.
+    const d = parenDepth(text);
+    if (TRACING_OPEN.test(text) && d + depth > 0) return true;
+    depth += d;
+    // A statement boundary above the line ends the search: the line is not inside a call.
+    if (/[;{}]\s*$/.test(text.replace(/\/\/.*$/, "").trimEnd()) && d <= 0)
+      return false;
+  }
+  return false;
+}
+
+/** A test attribute line: `#[test]`, `#[tokio::test]`, `#[tokio::test(flavor = "...")]`, `#[rstest]`. */
+const TEST_ATTRIBUTE = /^\s*#\[(?:[\w:]+::)?(?:test|rstest)\b/;
+
+/**
+ * Added test functions that the default and `ci` nextest profiles skip (`.config/nextest.toml`:
+ * `not (test(/(^|::)vm_/) | binary(/^vm_/))`) without being VM tests: a test in a `src/` file whose module
+ * path has a segment starting `vm_` (a folder, or the file's own name) never runs in the coverage run, so it
+ * covers nothing and fails no CI job (a `vm_support::kit::tests` test once sat there and never ran). A test whose own name
+ * starts `vm_` is a VM test on purpose (STANDARDS.md, "VM tests") and `tests/vm_*.rs` is a VM binary; both pass.
+ * It can't see: an inline `mod vm_x { #[test] ... }` inside a file whose path has no such segment.
+ */
+export function skippedVmTests(
+  added: AddedLine[],
+  source: Source,
+): AddedLine[] {
+  return added.filter((a) => {
+    if (!a.path.endsWith(".rs") || !TEST_ATTRIBUTE.test(a.text)) return false;
+    const segments = a.path.split("/");
+    const src = segments.indexOf("src");
+    if (src < 0) return false;
+    const modules = segments.slice(src + 1).map((s) => s.replace(/\.rs$/, ""));
+    if (!modules.some((m) => m.startsWith("vm_"))) return false;
+    const file = source(a.path) ?? [];
+    for (let n = a.line; n < Math.min(file.length, a.line + 6); n += 1) {
+      const fn = /\bfn\s+(\w+)/.exec(file[n] ?? "");
+      if (fn) return !fn[1]?.startsWith("vm_");
+    }
+    return true;
+  });
 }
 
 /**
@@ -652,6 +728,7 @@ export function run(opts: Options, cwd: string = process.cwd()): number {
     opts.partial !== true,
   );
   const report = judge(added, coverage, exclusions, source, notes);
+  const skipped = skippedVmTests(added, source);
   for (const n of new Set(notes)) console.log(`${opts.label}: note: ${n}`);
   if (report.notMeasured.length > 0) {
     console.log(
@@ -683,7 +760,16 @@ export function run(opts: Options, cwd: string = process.cwd()): number {
       `  Cover them, or list them with a reason in the exclusion file (reviewed like code).`,
     );
   }
-  if (failing.length > 0 || report.uncovered.length > 0) {
+  if (skipped.length > 0) {
+    console.error(
+      `${opts.label}: ${skipped.length} added test(s) sit in a module whose path has a vm_ segment; the default and ci nextest profiles skip them, so they never run and cover nothing:`,
+    );
+    for (const u of skipped) console.error(`  ${u.path}:${u.line}`);
+    console.error(
+      `  Move them out of the vm_ module (a test file at the crate root works), or name each test vm_* if it is a VM test.`,
+    );
+  }
+  if (failing.length > 0 || report.uncovered.length > 0 || skipped.length > 0) {
     // Last line of the output, so a failure never hides among the notes above it in a CI log.
     console.error(
       `${opts.label} FAILED: ${report.uncovered.length} uncovered line(s), ${failing.length} stale exclusion(s); details above`,

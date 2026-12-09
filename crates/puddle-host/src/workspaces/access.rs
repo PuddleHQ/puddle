@@ -51,8 +51,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     }
 
     /// What a desktop editor opens in the running workspace `record`, once its ssh entry is in
-    /// place: the multi-root file when the editor opens one, else the start folder or the volume
-    /// root. Asked again, it writes the entry again, so an entry that could not be written when the
+    /// place: the start folder or the volume root. Asked again, it writes the entry again, so an entry that could not be written when the
     /// endpoint opened (a config file that was locked) gets another try now, and says why if it
     /// fails again.
     ///
@@ -104,20 +103,13 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         })
     }
 
-    /// What an editor opens in the running `guest`: the multi-root file when the editor opens one,
-    /// else the start folder or the volume root. The desktop and the browser attach share it.
+    /// What an editor opens in the running `guest`: the start folder or the volume root. The desktop and the browser attach share it.
     pub(super) fn open_target(record: &WorkspaceRecord, guest: &GuestState) -> OpenTarget {
-        match &guest.editor_file {
-            Some(file) => OpenTarget {
-                path: file.path().as_str().to_owned(),
-                is_workspace_file: true,
-            },
-            None => OpenTarget {
-                path: crate::editor_file::start_path(&guest.root, record.start_folder.as_ref())
-                    .as_str()
-                    .to_owned(),
-                is_workspace_file: false,
-            },
+        OpenTarget {
+            path: crate::editor_file::start_path(&guest.root, record.start_folder.as_ref())
+                .as_str()
+                .to_owned(),
+            is_workspace_file: false,
         }
     }
 

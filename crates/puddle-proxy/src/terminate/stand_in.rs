@@ -182,8 +182,10 @@ impl std::fmt::Debug for StandIn {
     }
 }
 
+/// `from_bytes`, not `from_str`: http 1.6 rejects non-ASCII in `from_str`, and a secret may hold UTF-8
+/// that the request path sends as opaque header bytes (`header_value`).
 fn is_header_safe(value: &str) -> bool {
-    !value.is_empty() && HeaderValue::from_str(value).is_ok()
+    !value.is_empty() && HeaderValue::from_bytes(value.as_bytes()).is_ok()
 }
 
 fn is_name(name: &str) -> bool {

@@ -22,9 +22,12 @@
 #       folder Tauri reads (ci/fetch-wix.sh: retry, cache, checksum), so Tauri never downloads it itself.
 #
 # Version stamp: while the workspace is the unversioned develop line (0.0.0), setting BUILD_NUMBER
-# (the CI run number) makes every program this script compiles report 0.0.<BUILD_NUMBER> and the
-# default package version the same, so a later build is strictly newer than an earlier one
-# (the upgrade test requires it). A numbered workspace version is left alone.
+# (the CI run number) makes every program this script compiles report the stamp ci/develop-version.sh
+# computes and the default package version the same, so a later build is strictly newer than an earlier
+# one (the upgrade test requires it). NEWEST_RELEASE_TAG (the newest published release vX.Y.Z, msi.yml
+# sets it) puts the stamp above that release, X.(Y+1).<BUILD_NUMBER>; without it the stamp is
+# 0.0.<BUILD_NUMBER>, which Windows Installer refuses to upgrade to from any release (1603). A numbered
+# workspace version is left alone.
 # RELEASE_TAG (a release tag `vX.Y.Z`, msi.yml's dry-run input) stamps X.Y.Z instead, whatever the
 # workspace says: the build a release of that tag would make, without the tag existing.
 #
@@ -132,14 +135,7 @@ workspace_version() {
         esac
     fi
     cargo_version=$(awk -F'"' '/^version = / { print $2; exit }' "$root/Cargo.toml")
-    if [ "$cargo_version" = 0.0.0 ] && [ -n "${BUILD_NUMBER:-}" ]; then
-        case "$BUILD_NUMBER" in
-        *[!0-9]*) fail "BUILD_NUMBER '$BUILD_NUMBER' is not a number" ;;
-        esac
-        echo "0.0.$BUILD_NUMBER"
-    else
-        echo "$cargo_version"
-    fi
+    "$here/develop-version.sh" "$cargo_version" "${BUILD_NUMBER:-}" "${NEWEST_RELEASE_TAG:-}"
 }
 
 # The release build of the shell, without packing it: the slow step, done once.

@@ -5,7 +5,7 @@
 //!
 //! The entry sits behind [`LoginEntry`] so the rest of the shell, and its tests, never touch the
 //! system's own list. Windows has an implementation (the current user's `Run` key) and Linux one
-//! (an XDG autostart file); other systems get [`Unsupported`], which says so when the switch is
+//! (an XDG autostart file); other systems get `Unsupported`, which says so when the switch is
 //! turned on.
 //!
 //! The installer removes the Windows entry when Puddle is uninstalled, so no sign-in ever starts a

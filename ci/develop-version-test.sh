@@ -21,10 +21,14 @@ want 0.2.475 0.0.0 475 v0.1.7
 want 1.1.9 0.0.0 9 v1.0.3
 want 0.1.0 0.1.0 475 v0.1.0
 want 0.0.0 0.0.0 "" v0.1.0
-for args in "0.0.0 x1 v0.1.0" "0.0.0 70000 v0.1.0" "0.0.0 5 0.1.0" "0.0.0 5 v0.1" "0.0.0 5 v0.1.0.1" "0.0.0 5 v0.255.0" "0.0.0"; do
-    # shellcheck disable=SC2086
-    if "$script" $args >/dev/null 2>&1; then bad "accepted: $args"; fi
-done
+refuse() { if "$script" "$@" >/dev/null 2>&1; then bad "accepted: $*"; fi; }
+refuse 0.0.0 x1 v0.1.0
+refuse 0.0.0 70000 v0.1.0
+refuse 0.0.0 5 0.1.0
+refuse 0.0.0 5 v0.1
+refuse 0.0.0 5 v0.1.0.1
+refuse 0.0.0 5 v0.255.0
+refuse 0.0.0
 
 # The reason of the 1603: the stamp must compare above the release it follows (field by field, numerically).
 v=$("$script" 0.0.0 1 v0.1.0)

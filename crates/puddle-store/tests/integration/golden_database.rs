@@ -66,10 +66,7 @@ fn snapshot(path: &Path) -> Tables {
             let mut stmt = conn
                 .prepare(&format!("SELECT * FROM \"{table}\" ORDER BY rowid"))
                 .unwrap();
-            let columns: Vec<String> = stmt
-                .column_names()
-                .map(str::to_owned)
-                .collect();
+            let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
             let rows = stmt
                 .query_map([], |r| {
                     columns

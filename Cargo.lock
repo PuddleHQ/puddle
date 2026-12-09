@@ -7357,10 +7357,12 @@ name = "puddle-types"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "psl",
  "puddle-test-kit",
  "puddle-types",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "url",

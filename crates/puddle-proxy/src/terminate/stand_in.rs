@@ -52,7 +52,6 @@ use super::token_body::TokenBody;
 
 mod answer;
 mod scan;
-mod shared;
 mod url_target;
 
 pub(crate) use answer::{
@@ -223,7 +222,7 @@ impl StandIn {
         }
         if let Some(base) = hosts
             .wildcard_bases()
-            .find(|base| shared::covers_public_suffix(base))
+            .find(|base| puddle_types::covers_public_suffix(base))
         {
             return Err(StandInError::SharedDomain(base.to_owned()));
         }

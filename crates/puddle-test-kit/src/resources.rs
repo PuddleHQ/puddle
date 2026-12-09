@@ -288,6 +288,27 @@ pub fn private_tempdir() -> tempfile::TempDir {
     tempfile::tempdir().expect("make a private temporary folder for a test")
 }
 
+/// [`private_tempdir`] under `/tmp` whatever `TMPDIR` says. A unix socket path holds 108 bytes and msb
+/// builds one under its home, so a test that opens an msb home cannot sit under the long temporary
+/// folder of a remote check or a deep worktree.
+///
+/// # Panics
+/// When the folder cannot be made.
+#[must_use]
+pub fn private_short_tempdir() -> tempfile::TempDir {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new()
+            .prefix("pd")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .expect("make a private short temporary folder for a test")
+    }
+    #[cfg(not(unix))]
+    private_tempdir()
+}
+
 /// A temporary folder with a unique name that is removed when the value drops.
 #[derive(Debug)]
 pub struct TestDir(tempfile::TempDir);

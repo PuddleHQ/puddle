@@ -55,7 +55,7 @@ fn a_system_without_an_implementation_has_no_entry_and_says_so_when_asked_to_mak
     );
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[test]
 fn the_system_entry_off_this_platform_is_the_unsupported_one() {
     let entry = system();

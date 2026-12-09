@@ -43,6 +43,18 @@ function sharedParent(row: Row): string | null {
   return parent !== own && parent.endsWith(own) ? parent : null;
 }
 
+/** Rows under one key; the first is the lead, so a bucket is never empty. */
+interface Bucket {
+  lead: Row;
+  rows: Row[];
+}
+
+function addTo(map: Map<string, Bucket>, key: string, row: Row) {
+  const bucket = map.get(key);
+  if (bucket) bucket.rows.push(row);
+  else map.set(key, { lead: row, rows: [row] });
+}
+
 /** The rules an "all" click on these rows makes. Nothing here reaches beyond the rows' workspaces. */
 export function planGroupAction(
   effect: Effect,
@@ -54,24 +66,21 @@ export function planGroupAction(
   const workspaces = [...new Set(eligible.map((r) => r.request.workspace))];
   for (const workspace of workspaces) {
     const own = eligible.filter((r) => r.request.workspace === workspace);
-    const hostsAt = new Map<string, Set<string>>();
+    const atParent = new Map<string, Bucket>();
     for (const row of own) {
       const parent = sharedParent(row);
-      if (parent === null) continue;
-      const hosts = hostsAt.get(parent) ?? new Set<string>();
-      hosts.add(row.request.host.toLowerCase());
-      hostsAt.set(parent, hosts);
+      if (parent !== null) addTo(atParent, parent, row);
     }
-    // Narrowest parent first, so a wider one only meets what the narrow ones left.
-    const parents = [...hostsAt.entries()]
-      .filter(([, hosts]) => hosts.size >= 2)
-      .map(([parent]) => parent)
-      .sort((a, b) => b.split(".").length - a.split(".").length);
+    // A row has one shared parent, but a wider rule still covers the rows of a narrower one: narrowest first.
     const left = new Set(own);
-    for (const parent of parents) {
-      const covered = [...left].filter((r) => sharedParent(r) === parent);
-      const [lead] = covered;
-      if (!lead) continue;
+    const widest = (a: string, b: string) =>
+      b.split(".").length - a.split(".").length;
+    for (const [parent, { lead, rows: covered }] of [...atParent].sort(
+      ([a], [b]) => widest(a, b),
+    )) {
+      if (new Set(covered.map((r) => r.request.host.toLowerCase())).size < 2) {
+        continue;
+      }
       for (const row of covered) left.delete(row);
       steps.push({
         workspace,
@@ -81,14 +90,9 @@ export function planGroupAction(
         rowIds: covered.map((r) => r.request.id),
       });
     }
-    const byHost = new Map<string, Row[]>();
-    for (const row of left) {
-      const host = row.request.host.toLowerCase();
-      byHost.set(host, [...(byHost.get(host) ?? []), row]);
-    }
-    for (const [host, same] of byHost) {
-      const [lead] = same;
-      if (!lead) continue;
+    const byHost = new Map<string, Bucket>();
+    for (const row of left) addTo(byHost, row.request.host.toLowerCase(), row);
+    for (const [host, { lead, rows: same }] of byHost) {
       steps.push({
         workspace,
         parent: null,

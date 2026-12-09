@@ -82,6 +82,11 @@ describe("planGroupAction", () => {
     expect(plan.count).toBe(5);
   });
 
+  it("makes an exact rule for a host without a dot", () => {
+    const plan = planGroupAction("allow", [row("intranet", "intranet")]);
+    expect(planLabels(plan)).toEqual(["intranet"]);
+  });
+
   it("leaves out an allow that is blocked, and says so, but a deny covers it", () => {
     const rows = [
       row("a.example.com", "example.com"),
@@ -139,5 +144,7 @@ describe("joinProviderGroups", () => {
       single("10.0.0.2"),
     ];
     expect(joinProviderGroups(groups)).toEqual(groups);
+    const dotless = [single("intranet"), single("printer")];
+    expect(joinProviderGroups(dotless)).toEqual(dotless);
   });
 });

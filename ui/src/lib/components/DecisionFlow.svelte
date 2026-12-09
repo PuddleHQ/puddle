@@ -143,7 +143,12 @@
   }
 
   // "Allow all N" / "Deny all N" for a group: one confirm naming the rules, then one call per rule.
-  let groupAsk = $state<{ plan: GroupPlan } | null>(null);
+  let groupPlan = $state.raw<GroupPlan>({
+    effect: "allow",
+    steps: [],
+    count: 0,
+    skipped: 0,
+  });
   let groupOpen = $state(false);
   let groupWorking = $state(false);
 
@@ -155,8 +160,7 @@
       : `${workspaceIds.length} workspaces`;
   };
   const groupSummary = $derived.by(() => {
-    if (!groupAsk) return "";
-    const { plan } = groupAsk;
+    const plan = groupPlan;
     const verb = plan.effect === "allow" ? "Allow" : "Deny";
     const rules = plan.steps.length;
     return `${verb} ${plan.count} waiting ${plan.count === 1 ? "request" : "requests"} with ${rules} ${rules === 1 ? "rule" : "rules"} for ${groupWho(plan)}, permanently`;
@@ -169,14 +173,12 @@
       store.blockedBy(r.request),
     );
     if (plan.steps.length === 0) return;
-    groupAsk = { plan };
+    groupPlan = plan;
     groupOpen = true;
   }
 
   async function runGroup() {
-    const ask = groupAsk;
-    if (!ask || groupWorking) return;
-    const { plan } = ask;
+    const plan = groupPlan;
     groupWorking = true;
     const done: Decided[] = [];
     let failure: string | null = null;
@@ -203,7 +205,6 @@
     } finally {
       groupWorking = false;
       groupOpen = false;
-      groupAsk = null;
     }
     if (failure !== null) {
       toasts.push(
@@ -283,19 +284,14 @@
 
 <ConfirmDialog
   bind:open={groupOpen}
-  title={groupAsk?.plan.effect === "deny"
-    ? `Deny all ${groupAsk.plan.count}?`
-    : `Allow all ${groupAsk?.plan.count ?? 0}?`}
+  title={`${groupPlan.effect === "deny" ? "Deny" : "Allow"} all ${groupPlan.count}?`}
   summary={groupSummary}
-  detail={groupAsk ? planDetail(groupAsk.plan) : ""}
-  confirmLabel={groupAsk?.plan.effect === "deny" ? "Deny all" : "Allow all"}
-  tone={groupAsk?.plan.effect === "deny" ? "deny" : "allow"}
+  detail={planDetail(groupPlan)}
+  confirmLabel={groupPlan.effect === "deny" ? "Deny all" : "Allow all"}
+  tone={groupPlan.effect === "deny" ? "deny" : "allow"}
   working={groupWorking}
   holdOpen
   onConfirm={() => void runGroup()}
-  onCancel={() => {
-    if (!groupWorking) groupAsk = null;
-  }}
 />
 <ConfirmDialog
   bind:open={confirmOpen}

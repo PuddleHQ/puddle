@@ -64,6 +64,7 @@ on:
     paths:
       - .github/workflows/msi.yml
       - ci/build-msi.sh
+      - ci/develop-version.sh
       - ci/msi-install-test.ps1
       - ci/msi-install-test/**
       - ci/fetch-baseline-msi.sh
@@ -141,7 +142,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
-  # ci/build-msi.sh: while the workspace is 0.0.0, programs and MSIs of this workflow report 0.0.<run number>.
+  # ci/build-msi.sh: while the workspace is 0.0.0, programs and MSIs of this workflow report X.(Y+1).<run number>
+  # for the newest published release vX.Y.Z (the step "the newest release" sets NEWEST_RELEASE_TAG), 0.0.<run number>
+  # before the first release: always above every release the upgrade job starts from.
   BUILD_NUMBER: ${{ github.run_number }}
   # The release dry run's tag (empty otherwise): ci/build-msi.sh stamps its version instead of the one above.
   RELEASE_TAG: ${{ inputs.release_tag }}
@@ -211,6 +214,17 @@ jobs:
           # A by-hand run planting `route-throws` builds the UI with its Activity screen throwing (ui/src/lib/plant.ts).
           VITE_PUDDLE_PLANT_ROUTE_THROW: ${{ inputs.plant_breakage == 'route-throws' && 'activity' || '' }}
         run: cd ui && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      # The develop line's version sorts above this release (ci/develop-version.sh). A failed listing fails the job:
+      # stamping without it would build the 0.0.<run> MSI that every release's upgrade refuses.
+      - name: the newest release (the develop version goes above it)
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          echo "NEWEST_RELEASE_TAG=$tag" >>"$GITHUB_ENV"
+          echo "newest release: '$tag'"
       - name: stage the runtime, code-server, agent and CLI
         if: steps.changed.outputs.run == 'true'
         shell: bash

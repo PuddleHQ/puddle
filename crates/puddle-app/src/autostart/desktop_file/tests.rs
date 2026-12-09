@@ -106,3 +106,45 @@ fn the_user_folder_follows_the_config_home_then_the_home_folder() {
     assert_eq!(none.command().unwrap(), None);
     none.clear().unwrap();
 }
+
+#[test]
+fn the_current_users_entry_uses_the_session_folders() {
+    let expected = DesktopFile::from_env(
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    );
+    assert_eq!(DesktopFile::user().dir, expected.dir);
+    // Building the system entry reads and writes nothing.
+    assert_eq!(std::sync::Arc::strong_count(&crate::autostart::system()), 1);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_or_removed_says_what_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("puddle.desktop")).unwrap();
+    let entry = DesktopFile::in_dir(dir.path());
+    assert!(
+        entry
+            .command()
+            .unwrap_err()
+            .to_string()
+            .starts_with("the start-at-sign-in entry could not be read")
+    );
+    assert!(
+        entry
+            .clear()
+            .unwrap_err()
+            .to_string()
+            .starts_with("the start-at-sign-in entry could not be removed")
+    );
+}
+
+#[test]
+fn text_that_is_not_a_quoted_program_is_kept_as_it_is() {
+    for text in ["puddle --at-login", "\"unterminated", "x\" --at-login"] {
+        assert_eq!(exec_from_command(text), text);
+    }
+    for text in ["puddle --at-login", "\"unterminated"] {
+        assert_eq!(command_from_exec(text), text);
+    }
+}

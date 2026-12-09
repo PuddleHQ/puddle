@@ -2159,6 +2159,7 @@ dependencies = [
 name = "puddle-types"
 version = "0.0.0"
 dependencies = [
+ "psl",
  "serde",
  "serde_json",
  "thiserror",

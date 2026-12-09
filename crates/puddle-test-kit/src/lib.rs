@@ -40,7 +40,8 @@ pub use logs::{
 pub use pe::pe_stack_reserve_bytes;
 pub use process::ProcessGuard;
 pub use resources::{
-    ReservedPort, TestDir, accepts, bound_port, http_status, private_tempdir, quiet_port,
+    ReservedPort, TestDir, accepts, bound_port, http_status, private_short_tempdir,
+    private_tempdir, quiet_port,
 };
 #[cfg(unix)]
 pub use script::{feed_stdin, write_executable, write_executable_bytes};

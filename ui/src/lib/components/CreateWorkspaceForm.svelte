@@ -223,6 +223,11 @@
     }
   });
 
+  /** An address with any user name and password dropped, so the table never repeats a secret the form refuses. */
+  function withoutCredentials(address: string): string {
+    return address.replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#]*@/i, "$1");
+  }
+
   /** The https:// address a row's field means, or what was typed while it names none. */
   function addressOf(row: RowDraft): string {
     const resolved = resolveRepoAddress(row.url);
@@ -406,7 +411,7 @@
 
   /** The address the table shows: what the row will clone, or what is missing. */
   function summaryAddress(row: RowDraft): string {
-    const address = addressOf(row);
+    const address = withoutCredentials(addressOf(row));
     if (address !== "") return address;
     return row.source === "folder" && row.localPath.trim() !== ""
       ? cleanPath(row.localPath)

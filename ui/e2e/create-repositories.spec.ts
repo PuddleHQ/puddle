@@ -511,7 +511,8 @@ test.describe("the list of repositories", () => {
       await control.scrollIntoViewIfNeeded();
       await boxSide(control, "width").toBeGreaterThanOrEqual(24);
       await boxSide(control, "height").toBeGreaterThanOrEqual(24);
-      await insideBy(dialog, control).toBeGreaterThanOrEqual(0);
+      // One pixel of slack: WebKit lays a table cell out in 1/64 px steps and can end a control 1/32 px past the edge.
+      await insideBy(dialog, control, 1).toBeGreaterThanOrEqual(0);
     }
   });
 });

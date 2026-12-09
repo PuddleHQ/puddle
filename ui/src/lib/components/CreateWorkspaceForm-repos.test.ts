@@ -530,6 +530,21 @@ describe("CreateWorkspaceForm with several repositories", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("never repeats a typed user name or password in the row's line", async () => {
+    open();
+    await screen.findByRole("region");
+    await setUrl(
+      1,
+      "https://acme:s3cret-pat@dev.azure.com/acme/shop/_git/shop-api",
+    );
+    await fireEvent.click(add());
+    const line = screen.getAllByTestId("repo-row")[0]!;
+    expect(line).toHaveTextContent(
+      "https://dev.azure.com/acme/shop/_git/shop-api",
+    );
+    expect(line).not.toHaveTextContent("s3cret-pat");
+  });
+
   it("removes the open row and leaves the others as lines", async () => {
     const { create } = open();
     await screen.findByRole("region");

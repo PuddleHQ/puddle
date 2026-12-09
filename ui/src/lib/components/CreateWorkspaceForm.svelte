@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import RepositoryAddress from "./RepositoryAddress.svelte";
+  import RepoSpecEditor from "./RepoSpecEditor.svelte";
   import RepositoryHostsNotice from "./RepositoryHostsNotice.svelte";
   import { allowedNotice, type HostCheck } from "#lib/workspaces/hosts.ts";
   import { covering, type Identity } from "#lib/identities/model.ts";
@@ -17,7 +17,6 @@
   import {
     matchingUrl,
     pushBlock,
-    pushBlockText,
     type PushBlock,
     type RepoView,
   } from "#lib/repos/model.ts";
@@ -160,6 +159,8 @@
   /** What each row was refused for, by the row's key: after a submit, or the service's words. */
   let rowErrors = $state<Record<number, RowProblems>>({});
   let working = $state(false);
+  /** The key of the row whose fields are open (the first, so one repository costs no extra click); the rest are one line each. */
+  let editing = $state<number | null>(untrack(() => rows[0]?.key ?? null));
   // The first repository is already in the rows, so only a later change of it replaces them.
   let taken: typeof prefill = untrack(() => prefill);
 
@@ -217,6 +218,7 @@
       row.listedBy = prefill.identity;
       blockPush(row, prefill.pushBlock ?? null);
       rows = [row];
+      editing = row.key;
       rowErrors = {};
     }
   });
@@ -247,6 +249,15 @@
     rowErrors[row.key]?.[field] ??
     (field === "url" ? addressProblem(row) : undefined) ??
     live.get(row.key)?.[field];
+
+  const problemsOf = (row: RowDraft): RowProblems => {
+    const found: RowProblems = {};
+    for (const field of ["localPath", "url", "directory"] as const) {
+      const text = problem(row, field);
+      if (text !== undefined) found[field] = text;
+    }
+    return found;
+  };
 
   const offeredFor = (row: RowDraft) =>
     matchingUrl(identities.identities, addressOf(row), row.listedBy);
@@ -334,8 +345,7 @@
 
   // Focus starts on the first address, as the dialog did.
   onMount(() => {
-    const first = rows[0];
-    if (first) document.getElementById(`new-ws-r${first.key}-url`)?.focus();
+    if (editing !== null) focus(`new-ws-r${editing}-url`);
   });
 
   const focus = (id: string) => document.getElementById(id)?.focus();
@@ -345,6 +355,7 @@
     if (rows.length >= MAX_REPOSITORIES) return;
     const row = fresh();
     rows = [...rows, row];
+    editing = row.key;
     await tick();
     focus(rowId(row, "url"));
   }
@@ -370,11 +381,48 @@
   }
 
   async function removeRow(at: number) {
+    const gone = rows[at];
     rows = rows.filter((_, i) => i !== at);
+    if (gone && editing === gone.key) editing = null;
     await tick();
     const next = rows[at];
-    if (next) focus(rowId(next, "url"));
+    if (next) focus(rowId(next, "edit"));
     else focus("new-ws-add");
+  }
+
+  /** Opens the row's fields (closing the one that was open), or closes them again. */
+  async function toggleEdit(row: RowDraft) {
+    if (editing === row.key) return closeEdit(row);
+    editing = row.key;
+    await tick();
+    focus(rowId(row, "url"));
+  }
+
+  async function closeEdit(row: RowDraft) {
+    editing = null;
+    await tick();
+    focus(rowId(row, "edit"));
+  }
+
+  /** The address the table shows: what the row will clone, or what is missing. */
+  function summaryAddress(row: RowDraft): string {
+    const address = addressOf(row);
+    if (address !== "") return address;
+    return row.source === "folder" && row.localPath.trim() !== ""
+      ? cleanPath(row.localPath)
+      : "No address yet";
+  }
+
+  /** One line for the table: how the repository gets there, whether it can push, and as whom. */
+  function willHappen(row: RowDraft): string {
+    const how =
+      row.source === "folder" ? "Copies the checkout" : "Clones the repository";
+    const identity = previews[row.key]?.identity;
+    return [
+      how,
+      row.push ? "can push" : "fetch only",
+      ...(identity ? [`as ${identity.label}`] : []),
+    ].join(", ");
   }
 
   /**
@@ -463,6 +511,8 @@
   }
 
   async function showAndFocus(id: string | null) {
+    const owner = id?.match(/^new-ws-r(\d+)-/);
+    if (owner) editing = Number(owner[1]);
     await tick();
     if (id) focus(id);
   }
@@ -585,220 +635,93 @@
       </p>
     {/if}
 
-    {#each rows as row, at (row.key)}
-      {@const offered = offeredFor(row)}
-      {@const urlError = problem(row, "url")}
-      {@const dirError = problem(row, "directory")}
-      <fieldset class="repo" disabled={working}>
-        <legend>Repository {at + 1}</legend>
-        <div
-          class="source"
-          role="radiogroup"
-          aria-label="Where the code comes from"
-        >
-          <label>
-            <input
-              type="radio"
-              name={rowId(row, "source")}
-              value="address"
-              bind:group={row.source}
-              onchange={() => {
-                rowErrors = { ...rowErrors, [row.key]: {} };
-              }}
-              data-testid="source-address"
-            />
-            Clone from an address
-          </label>
-          {#if session.mayUseServerFolders}
-            <label>
-              <input
-                type="radio"
-                name={rowId(row, "source")}
-                value="folder"
-                bind:group={row.source}
-                onchange={() => {
-                  rowErrors = { ...rowErrors, [row.key]: {} };
-                }}
-                data-testid="source-folder"
-              />
-              From a folder on this computer
-            </label>
-          {/if}
-        </div>
-
-        {#if row.source === "folder"}
-          {@const localError = problem(row, "localPath")}
-          <div class="field">
-            <label for={rowId(row, "localPath")}>Folder of the checkout</label>
-            <div class="with-action">
-              <input
-                class="input-fill"
-                id={rowId(row, "localPath")}
-                type="text"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="/home/you/project or C:\Users\you\project"
-                bind:value={row.localPath}
-                oninput={() => {
-                  rowErrors = { ...rowErrors, [row.key]: {} };
-                }}
-                aria-invalid={localError ? "true" : undefined}
-                aria-describedby={localError
-                  ? rowId(row, "localPath-error")
-                  : rowId(row, "localPath-hint")}
-              />
-              {#if desktop}
+    {#if rows.length > 0}
+      <table class="repos" aria-label="Repositories">
+        <thead>
+          <tr>
+            <th scope="col">Repository</th>
+            <th scope="col">Branch</th>
+            <th scope="col">Directory</th>
+            <th scope="col">What will happen</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as row, at (row.key)}
+            {@const shownProblem =
+              problem(row, "url") ??
+              problem(row, "localPath") ??
+              problem(row, "directory")}
+            <tr data-testid="repo-row" class:open={editing === row.key}>
+              <td class="address">{summaryAddress(row)}</td>
+              <td>Default branch</td>
+              <td><code>{directoryFor(row)}</code></td>
+              <td class:bad={!!shownProblem}>
+                {shownProblem ?? willHappen(row)}
+              </td>
+              <td class="row-actions">
                 <button
                   type="button"
                   class="btn"
-                  data-testid="choose-folder"
-                  disabled={choosing}
-                  onclick={() => chooseFolder(row)}
+                  id={rowId(row, "edit")}
+                  aria-label="Edit repository {at + 1}"
+                  aria-expanded={editing === row.key}
+                  disabled={working}
+                  onclick={() => toggleEdit(row)}
                 >
-                  Choose folder
+                  Edit
                 </button>
-              {/if}
-            </div>
-            {#if localError}
-              <p class="error" id={rowId(row, "localPath-error")} role="alert">
-                {localError}
-              </p>
-            {:else}
-              <p class="hint" id={rowId(row, "localPath-hint")}>
-                Puddle copies your commits and branches from the .git folder.
-                Uncommitted changes, untracked files such as .env, and hooks
-                stay on this computer.
-              </p>
+                <button
+                  type="button"
+                  class="btn"
+                  aria-label="Remove repository {at + 1}"
+                  disabled={working}
+                  onclick={() => removeRow(at)}
+                >
+                  Remove
+                </button>
+              </td>
+            </tr>
+            {#if editing === row.key}
+              <tr class="editor">
+                <td colspan="5">
+                  <fieldset class="repo" disabled={working}>
+                    <legend>Repository {at + 1}</legend>
+                    <RepoSpecEditor
+                      row={rows[at]!}
+                      idBase="new-ws-r{row.key}"
+                      errors={problemsOf(row)}
+                      identities={identities.identities}
+                      offered={offeredFor(row)}
+                      selected={selectedFor(row)}
+                      preview={previews[row.key]}
+                      mayUseFolders={session.mayUseServerFolders}
+                      {desktop}
+                      {choosing}
+                      onedit={() => {
+                        rowErrors = { ...rowErrors, [row.key]: {} };
+                      }}
+                      onleave={() => (left = { ...left, [row.key]: true })}
+                      onfolder={() => chooseFolder(row)}
+                      onpick={(repo, by) => picked(row, repo, by)}
+                    />
+                    <div>
+                      <button
+                        type="button"
+                        class="btn"
+                        onclick={() => closeEdit(row)}
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </fieldset>
+                </td>
+              </tr>
             {/if}
-          </div>
-        {/if}
-
-        <RepositoryAddress
-          id={rowId(row, "url")}
-          bind:value={row.url}
-          label={row.source === "folder"
-            ? "Git repository (HTTPS, optional)"
-            : "Git repository (HTTPS)"}
-          identities={identities.identities}
-          error={urlError ?? null}
-          hint={row.source === "folder"
-            ? "Left empty, the checkout's own origin is used. An SSH origin on GitHub, GitLab, Bitbucket or Azure DevOps is turned into its HTTPS address; for any other host, give the HTTPS address here."
-            : "An HTTPS URL, owner/repo for GitHub, or an SSH address of GitHub, GitLab, Bitbucket or Azure DevOps (git@github.com:you/project.git); the repository is cloned over HTTPS."}
-          picker={row.source === "address"}
-          oninput={() => {
-            row.listedBy = null;
-            blockPush(row, null);
-            row.identity = null;
-            rowErrors = { ...rowErrors, [row.key]: {} };
-            left = { ...left, [row.key]: false };
-          }}
-          onblur={() => (left = { ...left, [row.key]: true })}
-          onPick={(repo, by) => picked(row, repo, by)}
-        />
-
-        <div class="field">
-          <label for={rowId(row, "directory")}>Directory</label>
-          <input
-            id={rowId(row, "directory")}
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder={directoryFor({ ...row, directory: "" })}
-            bind:value={row.directory}
-            oninput={() => {
-              rowErrors = { ...rowErrors, [row.key]: {} };
-            }}
-            aria-invalid={dirError ? "true" : undefined}
-            aria-describedby={dirError
-              ? rowId(row, "directory-error")
-              : rowId(row, "directory-hint")}
-          />
-          {#if dirError}
-            <p class="error" id={rowId(row, "directory-error")} role="alert">
-              {dirError}
-            </p>
-          {:else}
-            <p class="hint" id={rowId(row, "directory-hint")}>
-              The folder it is cloned into, on the workspace's disk. It follows
-              the address until you type one.
-            </p>
-          {/if}
-        </div>
-
-        <div class="field">
-          <label for={rowId(row, "identity")}>Git identity</label>
-          <select
-            id={rowId(row, "identity")}
-            value={selectedFor(row)}
-            aria-describedby={previews[row.key]
-              ? rowId(row, "identity-preview")
-              : undefined}
-            onchange={(event) => {
-              row.identity = event.currentTarget.value;
-            }}
-          >
-            <option value="">Let Puddle choose</option>
-            {#if offered.length > 0}
-              <optgroup label="Cover this repository">
-                {#each offered as identity (identity.id)}
-                  <option value={String(identity.id)}>
-                    {identity.label}{identity.id === row.listedBy
-                      ? " (listed this repository)"
-                      : ""}
-                  </option>
-                {/each}
-              </optgroup>
-            {/if}
-            {#if identities.identities.length > offered.length}
-              <optgroup label="Other identities">
-                {#each identities.identities.filter((i) => !offered.some((o) => o.id === i.id)) as identity (identity.id)}
-                  <option value={String(identity.id)}>{identity.label}</option>
-                {/each}
-              </optgroup>
-            {/if}
-          </select>
-          {#if previews[row.key]}
-            {@const preview = previews[row.key]!}
-            <p
-              class="hint"
-              class:warn={!preview.covered}
-              id={rowId(row, "identity-preview")}
-              aria-live="polite"
-            >
-              {preview.text}
-            </p>
-          {/if}
-        </div>
-
-        <div class="boxes">
-          <label class="choice">
-            <input
-              type="checkbox"
-              bind:checked={row.push}
-              disabled={!!row.pushBlock}
-              aria-describedby={rowId(row, "boxes-hint")}
-            />
-            Push
-          </label>
-        </div>
-        <p class="hint" id={rowId(row, "boxes-hint")}>
-          The workspace can always fetch from this repository. Push says whether
-          it may also send to it. You can change that later on its Git tab.
-          {#if row.pushBlock}{pushBlockText(row.pushBlock)}{/if}
-        </p>
-
-        <div>
-          <button
-            type="button"
-            class="btn"
-            aria-label="Remove repository {at + 1}"
-            onclick={() => removeRow(at)}
-          >
-            Remove
-          </button>
-        </div>
-      </fieldset>
-    {/each}
+          {/each}
+        </tbody>
+      </table>
+    {/if}
 
     <div>
       <button
@@ -1072,28 +995,36 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-md);
   }
-  .boxes,
-  .source {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-4);
+  .repos {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
   }
-  .source label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--control-size);
+  .repos th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--color-text-muted);
   }
-  .with-action {
-    display: flex;
-    gap: var(--space-2);
-    align-items: stretch;
+  .repos th,
+  .repos td {
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--color-border-subtle);
+    vertical-align: top;
   }
-  .boxes .choice {
-    min-height: var(--control-size);
+  .repos .address {
+    overflow-wrap: anywhere;
   }
-  .warn {
-    color: var(--color-warning);
+  .repos .bad {
+    color: var(--color-danger);
+  }
+  .row-actions {
+    white-space: nowrap;
+  }
+  .row-actions .btn + .btn {
+    margin-left: var(--space-1);
+  }
+  .repos .editor td {
+    padding: 0;
   }
   .btn:disabled {
     opacity: 0.6;

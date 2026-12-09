@@ -708,17 +708,16 @@ describe("CreateWorkspaceForm", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Add another repository" }),
     );
-    await fireEvent.input(
-      screen.getAllByLabelText("Git repository (HTTPS)")[1]!,
-      { target: { value: "https://github.com/acme/api.git" } },
-    );
+    // Add opened the second row's fields; the first is a line in the table.
+    await type("Git repository (HTTPS)", "https://github.com/acme/api.git");
     await fireEvent.click(submit());
     expect(
       screen.getByRole("button", { name: "Remove repository 1" }),
     ).toBeDisabled();
     expect(
-      screen.getAllByLabelText("Git repository (HTTPS)")[0],
+      screen.getByRole("button", { name: "Edit repository 1" }),
     ).toBeDisabled();
+    expect(field("Git repository (HTTPS)").closest("fieldset")).toBeDisabled();
     finish({ ok: false, message: "the service is busy" });
     await vi.waitFor(() =>
       expect(
@@ -869,6 +868,9 @@ describe("CreateWorkspaceForm", () => {
       await type("Memory (GiB)", "3");
       first.unmount();
       again();
+      expect(screen.getByTestId("repo-row")).toHaveTextContent(
+        "https://github.com/acme/web.git",
+      );
       expect(field("Git repository (HTTPS)").value).toBe(
         "https://github.com/acme/web.git",
       );
@@ -889,6 +891,9 @@ describe("CreateWorkspaceForm", () => {
           prefill: { url: "https://github.com/acme/api.git", identity: null },
         },
       } as never);
+      expect(screen.getByTestId("repo-row")).toHaveTextContent(
+        "https://github.com/acme/api.git",
+      );
       expect(field("Git repository (HTTPS)").value).toBe(
         "https://github.com/acme/api.git",
       );
@@ -910,7 +915,7 @@ describe("CreateWorkspaceForm", () => {
       prefill: { url: "https://github.com/acme/web.git", identity: null },
     } as never);
     await vi.waitFor(() =>
-      expect(field("Git repository (HTTPS)").value).toBe(
+      expect(screen.getByTestId("repo-row")).toHaveTextContent(
         "https://github.com/acme/web.git",
       ),
     );

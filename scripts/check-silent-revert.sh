@@ -49,7 +49,7 @@ undone() {
 
 # True when the file is a package manifest or lockfile and every line the net diff (file $2) adds or removes is a
 # version pin: a `version`/`resolved`/`integrity`/`checksum` line, or a `"name": "1.2.3"` dependency line (package.json
-# dependencies, the lockfile's optionalDependencies). T-3200: the login-tools bump moved the dependency lines of
+# dependencies, the lockfile's optionalDependencies). Example: a login-tools bump moved the dependency lines of
 # package.json and the lockfile that the bump of 14 days before had moved, and went red.
 version_pins_only() {
     case ${1##*/} in package.json | package-lock.json | Cargo.lock) ;; *) return 1 ;; esac
@@ -65,7 +65,7 @@ version_pins_only() {
 
 # True when the change declares itself a docs change: the title (else every commit subject) starts with `docs`.
 # A docs change that cuts a page undoes the lines an earlier docs commit added; that is the change, not a stale
-# branch (T-3169). Only Markdown files are exempt, so code that a docs-titled change reverts still counts.
+# branch. Only Markdown files are exempt, so code that a docs-titled change reverts still counts.
 docs_change() {
     local subjects
     if [ -n "${PR_TITLE:-}" ]; then

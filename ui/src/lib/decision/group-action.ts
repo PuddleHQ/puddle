@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// "Allow all N" and "Deny all N" for an inbox group (D-411 Q1 option A), as pure functions: the
+// "Allow all N" and "Deny all N" for an inbox group, as pure functions: the
 // rows of a group go in, the rules a click would make come out. The rule for each host is the
 // narrowest one that still answers a burst: a suffix only where two or more waiting hosts share a
 // parent BELOW their registrable domain (`*.vsblob.vsassets.io`, never `*.vsassets.io`), an exact

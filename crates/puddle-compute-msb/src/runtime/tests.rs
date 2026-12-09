@@ -344,7 +344,7 @@ async fn private_runtime_with(
     let base = tmp.path().to_path_buf();
     // flake-ok: paths that must not exist; no test here boots a VM
     let config = MsbConfig::new(
-        base.join("home"),
+        base.join("h"),
         "/no/msb",
         "/no/libkrunfw",
         base.join("s"),

@@ -15,7 +15,9 @@ pub enum PatternError {
     #[error("a suffix pattern needs a name, not an ip literal")]
     SuffixOfIp,
     /// The suffix is a public suffix, or shorter (R-4).
-    #[error("suffix .{0} is a public suffix; use a longer one")]
+    #[error(
+        "`*.{0}` is a public suffix (it covers a whole registry such as .com or .co.uk); give a longer name such as *.example.{0}"
+    )]
     PublicSuffix(String),
     /// The suffix is not a suffix of the pending row's host (R-15).
     #[error("suffix .{suffix} does not cover host {host}")]
@@ -34,13 +36,32 @@ pub enum PatternError {
 pub struct SuffixPattern(DomainName);
 
 impl SuffixPattern {
-    /// Builds the suffix `.base`, refusing public suffixes and anything shorter (R-4).
+    /// Builds the suffix `.base` for a rule, refusing registry suffixes such as `.com` and
+    /// `.co.uk` (R-4). A provider's own suffix from the private section of the list
+    /// (`blob.core.windows.net`, `github.io`) is accepted: the user names it on purpose.
     ///
     /// # Errors
-    /// [`PatternError::PublicSuffix`] when `base` has no registrable domain.
+    /// [`PatternError::PublicSuffix`] when `base` is a registry suffix.
     pub fn new(base: DomainName) -> Result<Self, PatternError> {
-        if psl::domain(base.as_str().as_bytes()).is_none() {
-            return Err(PatternError::PublicSuffix(base.as_str().to_owned()));
+        Self::checked(base, true)
+    }
+
+    /// As [`Self::new`], but refuses every entry of the list, private section included: for a
+    /// secret's host list, where a name anyone can register would receive the secret.
+    ///
+    /// # Errors
+    /// [`PatternError::PublicSuffix`] when `base` is on the list.
+    pub fn new_strict(base: DomainName) -> Result<Self, PatternError> {
+        Self::checked(base, false)
+    }
+
+    fn checked(base: DomainName, allow_private: bool) -> Result<Self, PatternError> {
+        let bytes = base.as_str().as_bytes();
+        if psl::domain(bytes).is_none() {
+            let private = psl::suffix(bytes).and_then(|s| s.typ()) == Some(psl::Type::Private);
+            if !(allow_private && private) {
+                return Err(PatternError::PublicSuffix(base.as_str().to_owned()));
+            }
         }
         Ok(Self(base))
     }
@@ -81,15 +102,33 @@ impl Pattern {
     /// assert_eq!(Pattern::parse("*.example.com").unwrap().to_string(), ".example.com");
     /// assert_eq!(Pattern::parse("api.example.com").unwrap().to_string(), "api.example.com");
     /// assert!(Pattern::parse(".co.uk").is_err());
+    /// assert!(Pattern::parse("*.blob.core.windows.net").is_ok());
+    /// assert!(Pattern::parse_strict("*.blob.core.windows.net").is_err());
     /// ```
     ///
     /// # Errors
     /// A [`PatternError`] for an invalid host or a too-broad suffix.
     pub fn parse(input: &str) -> Result<Self, PatternError> {
+        Self::parse_with(input, SuffixPattern::new)
+    }
+
+    /// As [`Pattern::parse`], but a suffix on the private section of the public suffix list is
+    /// refused too (a secret's host list).
+    ///
+    /// # Errors
+    /// A [`PatternError`] for an invalid host or a suffix on the list.
+    pub fn parse_strict(input: &str) -> Result<Self, PatternError> {
+        Self::parse_with(input, SuffixPattern::new_strict)
+    }
+
+    fn parse_with(
+        input: &str,
+        suffix: fn(DomainName) -> Result<SuffixPattern, PatternError>,
+    ) -> Result<Self, PatternError> {
         let base = input.strip_prefix("*.").or_else(|| input.strip_prefix('.'));
         match base {
             Some(base) => match Host::parse_normalised(base)? {
-                Host::Name(name) => SuffixPattern::new(name).map(Self::Suffix),
+                Host::Name(name) => suffix(name).map(Self::Suffix),
                 Host::Ip(_) => Err(PatternError::SuffixOfIp),
             },
             None => Ok(Self::Exact(Host::parse_normalised(input)?)),

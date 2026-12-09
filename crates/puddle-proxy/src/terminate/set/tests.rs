@@ -73,3 +73,12 @@ fn a_checked_pattern_makes_the_same_set_as_its_text() {
     assert!(set.contains(&host("a.example.com")));
     assert!(!set.contains(&host("example.com")));
 }
+
+#[test]
+fn a_provider_storage_wildcard_matches_accounts_below_it_only() {
+    let set = TerminationSet::parse(["*.blob.core.windows.net"]).unwrap();
+    assert!(set.contains(&host("myaccount.blob.core.windows.net")));
+    assert!(!set.contains(&host("blob.core.windows.net")));
+    assert!(!set.contains(&host("myaccount.blob.core.windows.net.evil.example")));
+    assert!(!set.contains(&host("myaccountblob.core.windows.net")));
+}

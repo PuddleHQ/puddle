@@ -165,7 +165,7 @@ fn r03_suffix_rule_matches_below_but_not_the_apex_nor_ips() {
 
 #[test]
 fn r04_suffix_must_be_longer_than_a_public_suffix() {
-    for bad in [".com", "*.co.uk", ".github.io"] {
+    for bad in [".com", "*.co.uk", ".uk"] {
         assert!(matches!(
             Pattern::parse(bad),
             Err(PatternError::PublicSuffix(_))
@@ -186,6 +186,24 @@ fn r04_suffix_must_be_longer_than_a_public_suffix() {
     ));
     assert_eq!(store.pending(id).unwrap().state, PendingState::Requested);
     assert_eq!(audit(&store).len(), audit_before);
+}
+
+#[test]
+fn r04_a_provider_suffix_rule_is_added_and_decides_its_accounts() {
+    let (_, store) = fixture();
+    add(&store, Some("a"), "*.blob.core.windows.net", Effect::Allow);
+    assert!(matches!(
+        decide(&store, "a", "myaccount.blob.core.windows.net"),
+        Decision::Allow { .. }
+    ));
+    assert!(matches!(
+        decide(&store, "a", "blob.core.windows.net"),
+        Decision::Pending(_)
+    ));
+    assert!(matches!(
+        decide(&store, "a", "myaccount.blob.core.windows.net.evil.example"),
+        Decision::Pending(_)
+    ));
 }
 
 #[test]

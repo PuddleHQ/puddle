@@ -40,7 +40,7 @@ fn r03_suffix_of_ip_literal_is_refused() {
 
 #[test]
 fn r04_public_suffix_patterns_are_refused() {
-    for bad in [".com", "*.co.uk", ".github.io", ".localhost", ".uk"] {
+    for bad in [".com", "*.co.uk", ".localhost", ".uk"] {
         assert!(
             matches!(Pattern::parse(bad), Err(PatternError::PublicSuffix(_))),
             "{bad}"
@@ -54,6 +54,42 @@ fn r04_public_suffix_patterns_are_refused() {
     ] {
         assert!(Pattern::parse(ok).is_ok(), "{ok}");
     }
+}
+
+#[test]
+fn r04_provider_suffix_from_the_private_section_is_accepted_for_rules() {
+    for ok in [
+        "*.blob.core.windows.net",
+        ".blob.core.windows.net",
+        "*.github.io",
+        "*.s3.amazonaws.com",
+    ] {
+        let p = Pattern::parse(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert_eq!(p.kind(), PatternKind::Suffix);
+    }
+    let p = Pattern::parse("*.blob.core.windows.net").unwrap();
+    assert_eq!(p.to_string(), ".blob.core.windows.net");
+    assert!(p.matches(&host("myaccount.blob.core.windows.net")));
+    assert!(!p.matches(&host("blob.core.windows.net")));
+    assert!(!p.matches(&host("myaccount.blob.core.windows.net.evil.net")));
+    assert!(!p.matches(&host("windows.net")));
+}
+
+#[test]
+fn r04_strict_parse_refuses_the_private_section_too() {
+    for bad in ["*.blob.core.windows.net", ".github.io", "*.com"] {
+        assert!(
+            matches!(Pattern::parse_strict(bad), Err(PatternError::PublicSuffix(_))),
+            "{bad}"
+        );
+    }
+    assert!(Pattern::parse_strict("*.example.com").is_ok());
+}
+
+#[test]
+fn r04_refusal_names_the_problem_and_the_accepted_form() {
+    let msg = Pattern::parse("*.com").unwrap_err().to_string();
+    assert!(msg.contains("public suffix") && msg.contains("*.example."), "{msg}");
 }
 
 #[test]

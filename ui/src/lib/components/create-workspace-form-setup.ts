@@ -80,3 +80,10 @@ export const submit = () =>
   screen.getByRole("button", { name: /Create workspace|Creating/ });
 export const type = (label: string, value: string) =>
   fireEvent.input(field(label), { target: { value } });
+
+/** Opens row `n`'s fields in the repository table (the table shows one editor at a time). */
+export async function editRow(n = 1) {
+  const edit = screen.getByRole("button", { name: `Edit repository ${n}` });
+  if (edit.getAttribute("aria-expanded") !== "true")
+    await fireEvent.click(edit);
+}

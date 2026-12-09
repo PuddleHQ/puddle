@@ -306,9 +306,6 @@ struct GuestState {
     start_folder: Option<StartFolder>,
     /// The volume's mount point, `/workspace`.
     root: GuestPath,
-    /// The multi-root file the editor opens when the workspace has two or more checkouts, as the
-    /// last attach wrote it; `None` has the hook take Puddle's lines out of it.
-    editor_file: Option<GuestFile>,
     /// The editor defaults file as of this start; `None` has the hook delete the file.
     editor_defaults: Option<GuestFile>,
     /// The user sessions, clones and checks run as until the next start: the setting as of this
@@ -497,14 +494,6 @@ fn room(added: u64, free: u64) -> Room {
 /// `name` as the user reads it, or `id` for a workspace the list no longer holds.
 fn name_or_id(name: Option<&DisplayName>, id: &WorkspaceId) -> String {
     name.map_or_else(|| id.to_string(), |name| name.as_str().to_owned())
-}
-
-/// The title of the problem about the editor's file in `record`'s workspace.
-fn editor_file_title(record: &WorkspaceRecord) -> String {
-    format!(
-        "Puddle could not update the editor's file in {}",
-        record.label()
-    )
 }
 
 /// The key of a problem of `kind` about one workspace.

@@ -568,6 +568,12 @@ lines, because that is a dependency bump.
   has no coverage report of the base, so a moved line that a test covered before and no longer does shows
   only in the workspace ratchet.
 
+  Two rules keep the gate honest about what a test run can show. The argument lines of a multi-line
+  `tracing` macro call (`info!(`, `tracing::warn!(` ...; every line after the opener) are not judged: llvm-cov reads
+  them as unrun even when the log shows the event; the opener is still judged. And an added test in a
+  `src/` module whose path has a `vm_` segment fails the gate, because the default and `ci` nextest
+  profiles skip it (it never runs and covers nothing); name the test `vm_*` if it is a VM test, else move it.
+
   A line that legitimately can't run in CI goes in its own crate's file under
   `scripts/diff-coverage-exclusions/` (`<crate>.txt`, `ui.txt` for the SPA). The gate refuses an entry
   whose path glob is outside its file's crate. One file per crate keeps two pull requests that touch

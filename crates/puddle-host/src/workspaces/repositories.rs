@@ -98,24 +98,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         cache.map_or_else(BTreeMap::new, |cache| branches_in(&cache))
     }
 
-    /// Keeps `list` as the last listing of `id` when it is newer than the one kept, so the
-    /// workspaces list shows its branches.
-    pub(super) async fn keep_listing(
-        &self,
-        id: &WorkspaceId,
-        began: u64,
-        list: &puddle_workspace::CheckoutList,
-    ) {
-        let cache = self.listing_cache(id);
-        let mut cached = cache.lock().await;
-        if cached
-            .as_ref()
-            .is_none_or(|(started, _, _)| *started < began)
-        {
-            *cached = Some((began, self.inner.clock.now_ms(), found(list)));
-        }
-    }
-
     /// The checkouts of workspace `id`: listed now when it runs, else the last listing.
     pub(super) async fn checkouts_of(&self, id: &WorkspaceId) -> Result<Checkouts, WorkspaceError> {
         let asked = self.inner.clock.now_ms();

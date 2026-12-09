@@ -155,10 +155,14 @@ export class XtermScreen implements Screen {
 
   /**
    * Copies the selection as plain text through the webview's own copy event, which the emulator
-   * answers with the selection. With nothing selected it does nothing.
+   * answers with the selection. With nothing selected it does nothing. The emulator listens for
+   * that event on its own element, and the event goes to the focused element: the right-click
+   * menu's Copy button holds focus when it is chosen, so focus moves back first (without
+   * it `execCommand` returned true and the clipboard stayed as it was).
    */
   copy(): boolean {
     if (!this.term.hasSelection()) return false;
+    if (!this.term.element?.contains(document.activeElement)) this.term.focus();
     return document.execCommand("copy");
   }
 

@@ -628,7 +628,7 @@ describe("a record as a row", () => {
     });
     for (const [reason, detail] of [
       ["workspace_deleted", "closed: its workspace was deleted"],
-      ["stale", "closed: not repeated for 7 days (Puddle no longer does this)"],
+      ["stale", "closed: not repeated for 7 days"],
     ] as const) {
       expect(
         row({
@@ -897,7 +897,7 @@ describe("a record as a row", () => {
     ).toMatchObject({
       workspace: "shop",
       destination: null,
-      detail: "40 requests refused for volume (Puddle no longer does this)",
+      detail: "40 requests refused for volume",
     });
     expect(
       row({
@@ -906,7 +906,7 @@ describe("a record as a row", () => {
         workspace_id: "shop",
         count: 1,
       } as AuditRecord).detail,
-    ).toBe("1 request refused for volume (Puddle no longer does this)");
+    ).toBe("1 request refused for volume");
     expect(
       row({
         type: "audit_trimmed",

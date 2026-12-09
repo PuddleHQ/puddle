@@ -46,7 +46,7 @@ does not.
     workspace's id. It forgets the key when the endpoint is a new one, since a rebuilt sandbox has a
     new key, and keeps it when an attach finds the endpoint the entry already names.
 11. "Open in VS Code" runs VS Code's `code` command on the workspace's ssh host
-    (`--folder-uri`, or `--file-uri` for the multi-root file). It refuses with the reason when
+    (`--folder-uri`). It refuses with the reason when
     direct SSH is off, the endpoint or entry is missing, or `code` is not found or fails.
 12. A direct SSH that is on but not usable (no endpoint, no login key, an entry that cannot be
     written) is a problem on the workspace, with the reason, until it works or the switch goes off.

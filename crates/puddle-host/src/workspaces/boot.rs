@@ -7,13 +7,11 @@ use std::time::Duration;
 use puddle_boot::{Gate, GatedSandbox};
 use puddle_compute::{DiskSize, ExecRequest, ImageConfig, Runtime, Sandbox as _};
 use puddle_services::{workspaces::StartFolder, workspaces::WorkspaceRecord};
-use puddle_types::{
-    CheckoutDir, GuestEnv, GuestFile, GuestPath, Problem, WorkspaceId, WorkspaceStep,
-};
+use puddle_types::{GuestEnv, GuestFile, GuestPath, Problem, WorkspaceId, WorkspaceStep};
 
 use puddle_workspace::{Layout, WorkspaceError};
 
-use super::{GuestState, HostWorkspaces, Live, editor_file_title, problem_key};
+use super::{GuestState, HostWorkspaces, Live, problem_key};
 use crate::boot::{GuestInputs, MiseLayer, root_disk_size};
 use crate::git_hosts::{
     Authors, GitProblem, SshListing, authors, credentials_problem, left_out_problem,
@@ -152,7 +150,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         older_mount: Option<GuestFile>,
     ) -> Result<(puddle_boot::BootPlan, GuestEnv, GuestState), OpError> {
         let name = &record.id;
-        let start_folder = record.start_folder.as_ref();
         let terminals = crate::editor_file::terminal_folder(record);
         let session_user = record.session_user;
         let label = record.label();
@@ -172,14 +169,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         let wanted = authors(&began.git);
         self.report_git_settings(name, &began.git, &wanted);
         let root = Layout::new()?.mount().clone();
-        // Only a running guest can list the checkouts, so the multi-root file the last attach
-        // wrote stays as it is and the editor server opens it at this start; the next attach
-        // writes it again. A start folder replaces it.
-        let editor_file = start_folder
-            .is_none()
-            .then(|| crate::editor_file::workspace_file_path(&root, name))
-            .flatten()
-            .map(GuestFile::kept);
         let state = GuestState {
             label: label.to_owned(),
             editor,
@@ -191,7 +180,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             dev_cert: inner.kit.dev_cert().await,
             start_folder: terminals,
             root,
-            editor_file,
             editor_defaults: self.editor_defaults_file(name),
             session_user,
             ssh_agent: began.ssh_agent,
@@ -209,7 +197,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 dev_cert: state.dev_cert.as_ref(),
                 root: &state.root,
                 start_folder: state.start_folder.as_ref(),
-                editor_file: state.editor_file.as_ref(),
                 editor_defaults: state.editor_defaults.as_ref(),
                 session_user: state.session_user,
                 ssh_agent: state.ssh_agent,
@@ -516,12 +503,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         };
         let replanned = GuestState {
             start_folder: crate::editor_file::terminal_folder(record),
-            // Opening a folder replaces the multi-root window; the next attach writes it again.
-            editor_file: if record.start_folder.is_some() {
-                None
-            } else {
-                guest.editor_file.clone()
-            },
             ..guest
         };
         let key = problem_key("start-folder-file", name);
@@ -536,7 +517,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                     .and_then(|e| e.guest.as_mut())
                 {
                     state.start_folder.clone_from(&replanned.start_folder);
-                    state.editor_file.clone_from(&replanned.editor_file);
                 }
             }
             Err(reason) => {
@@ -610,34 +590,11 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         }
     }
 
-    /// The checkouts the editor opens. An image with no git can't describe checkouts (the
-    /// checkouts screen says so), but the editor needs only their names, which a scan for `.git`
-    /// entries gives.
-    async fn editor_checkouts(
-        &self,
-        gated: &GatedSandbox<R::Sandbox>,
-        id: &WorkspaceId,
-    ) -> Result<crate::editor_file::Found, WorkspaceError> {
-        let workspaces = &self.inner.workspaces;
-        let began = self.inner.clock.now_ms();
-        let list = match workspaces.list_checkouts(gated.ungated(), id).await {
-            Err(WorkspaceError::GitMissing { .. }) => {
-                workspaces.list_checkout_names(gated.ungated(), id).await?
-            }
-            Ok(list) => {
-                self.keep_listing(id, began, &list).await;
-                list
-            }
-            Err(e) => return Err(e),
-        };
-        Ok(crate::editor_file::Found::from_listing(&list))
-    }
-
-    /// At an attach: the editor's target. With no start folder and two or more checkouts the
-    /// multi-root file is written again (through the boot hook, which merges only `folders` and
-    /// leaves a file it cannot parse as it is, with a problem naming it); with fewer, Puddle's
-    /// lines are taken out of it.
-    pub(super) async fn refresh_editor_file(&self, record: &WorkspaceRecord) {
+    /// At an attach and a rename: checks the start folder still exists, so the editor opens a folder
+    /// that is there. The editor never opens a generated multi-root file; one an earlier version
+    /// wrote has Puddle's lines taken out of it by the boot hook at the next start, because no plan
+    /// lists it any more.
+    pub(super) async fn recheck_start_folder(&self, record: &WorkspaceRecord) {
         let name = &record.id;
         let inner = &self.inner;
         let Some(rewrite) = inner
@@ -659,68 +616,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         };
         self.check_start_folder(name, &gated, &guest.root, record.start_folder.as_ref())
             .await;
-        let key = problem_key("editor-file", name);
-        let not_updated = |reason: &dyn std::fmt::Display| {
-            tracing::warn!(workspace = %name, %reason, "the editor's target is not updated");
-            inner.problems.raise(
-                Problem::new(
-                    key.clone(),
-                    editor_file_title(record),
-                    format!(
-                        "{reason}. The editor opens what it opened before until the next attach \
-                         works."
-                    ),
-                )
-                .about(name.clone()),
-            );
-        };
-        let found = match self.editor_checkouts(&gated, &record.id).await {
-            Ok(found) => found,
-            Err(e) => {
-                not_updated(&e);
-                return;
-            }
-        };
-        let file = multi_root_file(record, &guest.root, &found);
-        let replanned = GuestState {
-            editor_file: file,
-            ..guest.clone()
-        };
-        let report = match self.run_plan_report(name, &gated, &replanned).await {
-            Ok(report) => report,
-            Err(reason) => {
-                not_updated(&reason);
-                return;
-            }
-        };
-        if let Some(state) = inner
-            .live
-            .lock()
-            .await
-            .get_mut(name)
-            .and_then(|e| e.guest.as_mut())
-        {
-            state.editor_file.clone_from(&replanned.editor_file);
-        }
-        let left = report.left_files();
-        match left
-            .iter()
-            .find(|(path, _)| path.ends_with(".code-workspace"))
-        {
-            Some((path, why)) => inner.problems.raise(
-                Problem::new(
-                    key,
-                    editor_file_title(record),
-                    format!(
-                        "{path} was left as it is: {why}. The editor opens it as it is, or \
-                         the volume root when it lists no folder, until the file is fixed or \
-                         deleted."
-                    ),
-                )
-                .about(name.clone()),
-            ),
-            _ => inner.problems.clear(&key),
-        }
     }
 }
 
@@ -729,22 +624,4 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
 fn window_authority(name: &WorkspaceId, port: u16) -> String {
     let origin = puddle_front::origin_of(port, name);
     origin.strip_prefix("http://").unwrap_or(&origin).to_owned()
-}
-
-/// The multi-root file the editor opens for `found`, `None` when it opens the start folder or the
-/// volume root instead.
-fn multi_root_file(
-    record: &WorkspaceRecord,
-    root: &GuestPath,
-    found: &crate::editor_file::Found,
-) -> Option<GuestFile> {
-    let order: Vec<CheckoutDir> = record
-        .repositories
-        .iter()
-        .map(|r| r.directory.clone())
-        .collect();
-    crate::editor_file::multi_root_folders(root, record.start_folder.as_ref(), found, &order)
-        .and_then(|folders| {
-            crate::editor_file::workspace_file(root, &record.id, record.label(), &folders)
-        })
 }

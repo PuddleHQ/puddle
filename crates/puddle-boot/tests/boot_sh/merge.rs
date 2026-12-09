@@ -147,6 +147,64 @@ fn a_file_the_tool_cannot_parse_is_left_and_the_boot_goes_on() {
     assert!(stdout.contains("files applied (2 changed)"), "{stdout}");
 }
 
+/// The file an earlier version generated for the editor; the current host plans no entry for it.
+const STALE_EDITOR_FILE: &str = "/workspace/.puddle/editor/w.code-workspace";
+
+#[test]
+fn a_generated_editor_file_an_earlier_plan_merged_has_its_keys_removed_when_the_plan_stops_listing_it()
+ {
+    for sh in shells() {
+        let fr = FakeRoot::new(&sh);
+        let out = fr.run(&plan_with(vec![merged(STALE_EDITOR_FILE)]));
+        assert!(out.status.success(), "{}", show(&out));
+        let out = fr.run(&plan_with(vec![]));
+        assert!(out.status.success(), "{}", show(&out));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains(&format!(
+                "Puddle's keys removed from {STALE_EDITOR_FILE} (no longer in the plan): changed"
+            )),
+            "{stdout}"
+        );
+        assert_eq!(
+            merge_calls(&fr).last().unwrap(),
+            &format!("merge-file remove {STALE_EDITOR_FILE}")
+        );
+        assert_eq!(
+            fr.read("/var/lib/puddle/merge-files"),
+            format!("{MACHINE_SETTINGS_GUEST}\n")
+        );
+    }
+}
+
+#[test]
+fn an_unparsable_generated_editor_file_is_left_as_it_is_and_the_boot_goes_on() {
+    let fr = FakeRoot::new(&shells()[0]);
+    let out = fr.run(&plan_with(vec![merged(STALE_EDITOR_FILE)]));
+    assert!(out.status.success(), "{}", show(&out));
+    std::fs::write(
+        fr.path("/merge-answer"),
+        "left: the file is not valid JSON: EOF while parsing at line 1 column 1\n",
+    )
+    .unwrap();
+    let out = fr.run(&plan_with(vec![]));
+    assert!(out.status.success(), "{}", show(&out));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !stdout.contains(&format!("Puddle's keys removed from {STALE_EDITOR_FILE}")),
+        "{stdout}"
+    );
+    assert_eq!(
+        merge_calls(&fr).last().unwrap(),
+        &format!("merge-file remove {STALE_EDITOR_FILE}")
+    );
+    // The record is dropped: the file is not retried at every boot.
+    assert_eq!(
+        fr.read("/var/lib/puddle/merge-files"),
+        format!("{MACHINE_SETTINGS_GUEST}\n")
+    );
+}
+
 #[test]
 fn a_failing_or_odd_merge_tool_fails_the_boot_with_its_message() {
     let fr = FakeRoot::new(&shells()[0]);

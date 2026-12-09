@@ -852,7 +852,7 @@
           type="text"
           autocomplete="off"
           spellcheck="false"
-          placeholder="The workspace root"
+          placeholder="/workspace"
           bind:value={startFolder}
           oninput={() => {
             const { start_folder: _gone, ...rest } = errors;

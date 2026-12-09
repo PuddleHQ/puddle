@@ -56,8 +56,9 @@ rel="$root/.github/workflows/release.yml"
 draft=$(awk '/^  draft:$/ { on = 1; next } /^  [A-Za-z0-9_-]+:$/ { on = 0 } on' "$rel")
 grep -qE '^ *uses: actions/attest@[0-9a-f]{40} ' <<<"$draft" ||
     { echo "release-workflow-test: FAIL: draft does not attest with a pinned actions/attest" >&2; fail=1; }
+subjects=$(grep -A4 'subject-path:' <<<"$draft" || true)
 for subject in '_x64_en-US.msi' 'dist/SHA256SUMS'; do
-    grep -A4 'subject-path:' <<<"$draft" | grep -qF "$subject" ||
+    [[ "$subjects" == *"$subject"* ]] ||
         { echo "release-workflow-test: FAIL: the attestation subjects miss $subject" >&2; fail=1; }
 done
 grep -q 'gh attestation verify' <<<"$draft" ||
@@ -66,7 +67,7 @@ verify_line=$(grep -n 'gh attestation verify' <<<"$draft" | head -1 | cut -d: -f
 create_line=$(grep -n 'gh release create' <<<"$draft" | head -1 | cut -d: -f1)
 { [ -n "$verify_line" ] && [ -n "$create_line" ] && [ "$verify_line" -lt "$create_line" ]; } ||
     { echo "release-workflow-test: FAIL: gh attestation verify does not run before gh release create" >&2; fail=1; }
-others=$(grep -nE '^ *(id-token|attestations): write' "$rel" | wc -l)
+others=$(grep -cE '^ *(id-token|attestations): write' "$rel" || true)
 [ "$others" = 2 ] && [ "$(grep -cE '^ *(id-token|attestations): write' <<<"$draft")" = 2 ] ||
     { echo "release-workflow-test: FAIL: id-token and attestations write must appear on the draft job only" >&2; fail=1; }
 grep -qE 'id-token|attestations' "$root/.github/workflows/msi.yml" &&

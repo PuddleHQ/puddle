@@ -530,7 +530,7 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
                 record
             };
             self.follow_rename(&record).await;
-            self.refresh_editor_file(&record).await;
+            self.recheck_start_folder(&record).await;
             Ok(record)
         })
     }
@@ -626,7 +626,7 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
             let id = workspace.id();
             let record = self.get_record(id)?;
             admit(&record, Action::Attach)?;
-            self.refresh_editor_file(&record).await;
+            self.recheck_start_folder(&record).await;
             match mode {
                 AttachMode::Browser => Ok(self.attach_browser(&record).await),
                 AttachMode::Desktop => Ok(match self.desktop_target(&record).await {

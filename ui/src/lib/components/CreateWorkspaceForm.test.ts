@@ -100,6 +100,14 @@ describe("the default image's description", () => {
     );
   });
 
+  it("names /workspace as the start folder an empty field means", async () => {
+    mountWith(null);
+    expect(screen.getByLabelText("Start folder")).toHaveAttribute(
+      "placeholder",
+      "/workspace",
+    );
+  });
+
   it("drops the line once an image is typed, and shows none before it is known", async () => {
     mountWith("Debian trixie dev container with git");
     await type("Image", "ghcr.io/acme/dev:1");

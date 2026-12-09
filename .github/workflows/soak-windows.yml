@@ -81,7 +81,7 @@ jobs:
           GIVEN: ${{ inputs.msi_run_id }}
         run: |
           # A green run is not enough: a scheduled run on an unchanged develop is green and keeps no MSI
-          # (T-3202: PR 2168 failed with "Artifact not found for name: puddle-msi" on the 2026-12-05 schedule run).
+          # (PR 2168 failed with "Artifact not found for name: puddle-msi" on the 2026-12-05 schedule run).
           id=$GIVEN
           if [ -z "$id" ]; then
             for cand in $(gh run list -R "$GITHUB_REPOSITORY" --workflow msi.yml --branch develop --status success --limit 20 --json databaseId --jq '.[].databaseId'); do

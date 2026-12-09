@@ -49,7 +49,7 @@ undone() {
 
 # True when the file is a lockfile and every line the net diff (file $2) adds or removes is a version pin, or the
 # file is a workflow or action file and every such line is a pinned action (`uses: owner/repo@<40 hex> # v1.2.3`,
-# T-3202: Dependabot's second bump of one action undid 30 of the 60 lines of its first).
+# (for example Dependabot's second bump of one action undid 30 of the 60 lines of its first).
 version_pins_only() {
     case $1 in
     .github/workflows/*.yml | .github/actions/*/action.yml)

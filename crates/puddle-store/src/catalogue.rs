@@ -165,6 +165,10 @@ pub const BUILT_IN_SETS: &[BuiltInSet] = &[
                 "playwright.download.prss.microsoft.com",
                 "Playwright browser downloads"
             ),
+            entry!(
+                "storage.googleapis.com",
+                "Chromium downloads (Chrome for Testing); any Google Cloud Storage bucket"
+            ),
         ],
     },
     BuiltInSet {

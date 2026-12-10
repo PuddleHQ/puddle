@@ -70,6 +70,7 @@ const OUTSIDE_THE_SETS: &[(&str, &[&str])] = &[
         &[
             "cdn.playwright.dev",
             "playwright.download.prss.microsoft.com",
+            "storage.googleapis.com",
         ],
     ),
     ("rustup", &["sh.rustup.rs", "static.rust-lang.org"]),

@@ -6665,7 +6665,7 @@ export interface components {
          *     global value, then Puddle's default) applies.
          */
         SettingsLayer: {
-            accent?: components["schemas"]["AccentColour"] | null;
+            accent: components["schemas"]["AccentColour"] | null;
             /**
              * @description Whether a login made inside the workspace (Claude Code, `gh`, Copilot CLI) is captured:
              *     Puddle keeps the real token on the host and the workspace holds a stand-in that works

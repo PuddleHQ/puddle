@@ -758,6 +758,9 @@ fn kept_login_row(login: &puddle_logins::KeptLogin) -> KeptLogin {
 mod clone_detail_tests;
 
 #[cfg(test)]
+mod usage_tests;
+
+#[cfg(test)]
 mod room_for_a_grow_tests;
 
 #[cfg(test)]

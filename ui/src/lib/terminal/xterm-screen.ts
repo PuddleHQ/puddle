@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The emulator: xterm.js behind the small `Screen` the session talks to. It lives as long as its
 // sub-tab, so leaving the Terminal tab keeps the scrollback; a view mounts it into the page
-// and takes it out again. No clipboard, file or image add-on is loaded, so an OSC 52 request to set
-// the clipboard and an image protocol do nothing.
+// and takes it out again. The only clipboard add-on is write-only: an OSC 52 request to set the
+// clipboard is honoured up to a size cap and announced, a request to read it is answered with
+// nothing. No file or image add-on is loaded, so an image protocol does nothing.
+import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IDisposable } from "@xterm/xterm";
@@ -50,7 +52,16 @@ export interface Screen {
   selectAll(): void;
   clear(): void;
   hasSelection(): boolean;
+  /** A program set the clipboard (OSC 52): `chars` long, `undo` clears it again; `refused` when over the cap. */
+  onClipboardWrite: (event: ClipboardWrite) => void;
 }
+
+export type ClipboardWrite =
+  | { kind: "copied"; chars: number; undo: () => void }
+  | { kind: "refused"; chars: number };
+
+/** The most characters one OSC 52 request may put on the clipboard. */
+export const OSC52_CAP = 100_000;
 
 /** What links in the output need from the page. */
 export interface LinkContext {
@@ -65,6 +76,7 @@ export class XtermScreen implements Screen {
   readonly term: Terminal;
   onHover: (text: string | null) => void = () => {};
   onLeave: () => void = () => {};
+  onClipboardWrite: (event: ClipboardWrite) => void = () => {};
   readonly #fit = new FitAddon();
   readonly #listeners: IDisposable[] = [];
 
@@ -85,24 +97,55 @@ export class XtermScreen implements Screen {
       linkHandler: { activate, hover, leave, allowNonHttpProtocols: false },
     });
     this.term.loadAddon(this.#fit);
+    this.term.loadAddon(new ClipboardAddon(undefined, this.#osc52()));
     this.term.loadAddon(new WebLinksAddon(activate, { hover, leave }));
     this.term.attachCustomKeyEventHandler((event) => this.#onKey(event));
   }
 
+  /** Write only: a read request gets an empty answer, so the guest never sees the host clipboard. */
+  #osc52(): IClipboardProvider {
+    return {
+      readText: () => "",
+      writeText: async (_selection, text) => {
+        if (text.length > OSC52_CAP) {
+          this.onClipboardWrite({ kind: "refused", chars: text.length });
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          return;
+        }
+        this.onClipboardWrite({
+          kind: "copied",
+          chars: text.length,
+          undo: () => void navigator.clipboard.writeText("").catch(() => {}),
+        });
+      },
+    };
+  }
+
   #onKey(event: KeyboardEvent): boolean {
     if (event.type !== "keydown") return true;
-    const action: KeyAction = keyAction({
-      key: event.key,
-      ctrlKey: event.ctrlKey,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-      metaKey: event.metaKey,
-      altGraph: event.getModifierState("AltGraph"),
-    });
+    const action: KeyAction = keyAction(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        altGraph: event.getModifierState("AltGraph"),
+      },
+      this.term.hasSelection(),
+    );
     switch (action) {
       case "copy":
         event.preventDefault();
         this.copy();
+        return false;
+      case "copy-clear":
+        event.preventDefault();
+        if (this.copy()) this.term.clearSelection();
         return false;
       case "paste":
         // The webview's own paste event from this key press feeds the emulator; no clipboard permission.

@@ -2,7 +2,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { emulatorDom } from "#lib/testing/fake-terminal.ts";
 import type { PortEntry } from "#lib/workspaces/ports.ts";
-import { XtermScreen } from "./xterm-screen.ts";
+import {
+  OSC52_CAP,
+  XtermScreen,
+  type ClipboardWrite,
+} from "./xterm-screen.ts";
 
 beforeAll(emulatorDom);
 
@@ -262,6 +266,39 @@ describe("keys", () => {
     expect(sent).toEqual([]);
   });
 
+  it("copies and clears the selection on Ctrl+C, and interrupts without one", async () => {
+    const { screen } = make();
+    const sent: string[] = [];
+    screen.onInput((t) => sent.push(t));
+    const exec = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: exec,
+    });
+    const interrupt = press(screen, { key: "c", ctrlKey: true, keyCode: 67 });
+    expect(interrupt.defaultPrevented).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+    expect(sent).toEqual(["\u0003"]);
+    await new Promise<void>((done) =>
+      screen.write(new TextEncoder().encode("abc"), done),
+    );
+    screen.selectAll();
+    const copy = press(screen, { key: "c", ctrlKey: true, keyCode: 67 });
+    expect(copy.defaultPrevented).toBe(true);
+    expect(exec).toHaveBeenCalledWith("copy");
+    expect(screen.hasSelection()).toBe(false);
+    expect(sent).toEqual(["\u0003"]);
+  });
+
+  it("leaves Ctrl+V to the paste event instead of sending a literal-next byte", () => {
+    const { screen } = make();
+    const sent: string[] = [];
+    screen.onInput((t) => sent.push(t));
+    const paste = press(screen, { key: "v", ctrlKey: true, keyCode: 86 });
+    expect(paste.defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
   it("leaves the terminal on F6", () => {
     const { screen } = make();
     let left = 0;
@@ -361,5 +398,67 @@ describe("links", () => {
       "https://a.b/",
       null,
     ]);
+  });
+});
+
+describe("OSC 52", () => {
+  async function osc52(screen: XtermScreen, payload: string) {
+    await new Promise<void>((done) =>
+      screen.write(new TextEncoder().encode(`\u001b]52;c;${payload}\u0007`), done),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  function clipboard() {
+    const write = vi.fn(() => Promise.resolve());
+    const read = vi.fn(() => Promise.resolve("host secret"));
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: write, readText: read },
+    });
+    return { write, read };
+  }
+
+  it("copies what a program asks for and announces it with an Undo", async () => {
+    const { write } = clipboard();
+    const { screen } = make();
+    const events: ClipboardWrite[] = [];
+    screen.onClipboardWrite = (e) => events.push(e);
+    await osc52(screen, btoa("hello"));
+    expect(write).toHaveBeenCalledWith("hello");
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expect(event).toMatchObject({ kind: "copied", chars: 5 });
+    if (event?.kind === "copied") event.undo();
+    expect(write).toHaveBeenLastCalledWith("");
+  });
+
+  it("refuses a request over the cap and copies nothing", async () => {
+    const { write } = clipboard();
+    const { screen } = make();
+    const events: ClipboardWrite[] = [];
+    screen.onClipboardWrite = (e) => events.push(e);
+    await osc52(screen, btoa("a".repeat(OSC52_CAP + 1)));
+    expect(write).not.toHaveBeenCalled();
+    expect(events).toEqual([{ kind: "refused", chars: OSC52_CAP + 1 }]);
+  });
+
+  it("answers a read request with nothing and never reads the clipboard", async () => {
+    const { read } = clipboard();
+    const { screen } = make();
+    const sent: string[] = [];
+    screen.onInput((t) => sent.push(t));
+    await osc52(screen, "?");
+    expect(read).not.toHaveBeenCalled();
+    expect(sent.join("")).not.toContain("host secret");
+  });
+
+  it("says nothing when the webview refuses the write", async () => {
+    const { write } = clipboard();
+    write.mockRejectedValueOnce(new Error("denied"));
+    const { screen } = make();
+    const events: ClipboardWrite[] = [];
+    screen.onClipboardWrite = (e) => events.push(e);
+    await osc52(screen, btoa("hello"));
+    expect(events).toEqual([]);
   });
 });

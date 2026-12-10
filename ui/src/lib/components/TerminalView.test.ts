@@ -8,6 +8,7 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalSession } from "#lib/terminal/session.svelte.ts";
+import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { FakeScreen } from "#lib/testing/fake-terminal.ts";
 import TerminalView from "./TerminalView.svelte";
 
@@ -92,6 +93,22 @@ describe("TerminalView", () => {
       expect(props.onLeave).toHaveBeenCalled();
       fake.onHover(null);
     });
+  });
+
+  it("announces a program's clipboard write with an Undo, and a refused one as an error", async () => {
+    const { fake } = make();
+    const undo = vi.fn();
+    fake.onClipboardWrite({ kind: "copied", chars: 5, undo });
+    const copied = toasts.items.at(-1);
+    expect(copied?.message).toBe("Terminal copied 5 characters");
+    expect(copied?.action?.label).toBe("Undo");
+    await toasts.act(copied?.id ?? 0);
+    expect(undo).toHaveBeenCalledOnce();
+    fake.onClipboardWrite({ kind: "refused", chars: 200_000 });
+    const refused = toasts.items.at(-1);
+    expect(refused?.tone).toBe("error");
+    expect(refused?.message).toContain("200000 characters");
+    toasts.dismiss(refused?.id ?? 0);
   });
 
   it("fits the emulator again when its area changes", () => {

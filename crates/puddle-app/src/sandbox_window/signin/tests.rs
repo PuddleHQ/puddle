@@ -155,3 +155,68 @@ async fn an_answer_whose_body_never_ends_is_not_read() {
     .expect("the sign-in does not wait for the end of the body");
     assert_eq!(answer.unwrap().value(), "abc123");
 }
+
+/// A front whose editor is not up for the first `starting` logins: it answers those 502, as the
+/// front does while the editor server does not accept connections, then sets the session.
+async fn starting_editor(starting: usize) -> (SocketAddr, Arc<Mutex<usize>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let logins = Arc::new(Mutex::new(0));
+    let count = logins.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let count = count.clone();
+            let service = service_fn(move |_request: Request<hyper::body::Incoming>| {
+                let count = count.clone();
+                async move {
+                    let n = {
+                        let mut n = count.lock().unwrap();
+                        *n += 1;
+                        *n
+                    };
+                    let answer = if n <= starting {
+                        Response::builder().status(502)
+                    } else {
+                        Response::builder()
+                            .status(302)
+                            .header(SET_COOKIE, "code-server-session=abc123; Path=/; HttpOnly")
+                    };
+                    Ok::<_, std::convert::Infallible>(
+                        answer.body(Full::new(Bytes::from_static(b"page"))).unwrap(),
+                    )
+                }
+            });
+            tokio::spawn(
+                hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service),
+            );
+        }
+    });
+    (addr, logins)
+}
+
+#[tokio::test]
+async fn a_login_while_the_editor_is_starting_is_tried_again_until_it_is_up() {
+    let (addr, logins) = starting_editor(2).await;
+    let cookie = sign_in(addr, &workspace(), &fixture::password("login"))
+        .await
+        .unwrap();
+    assert_eq!(cookie.value(), "abc123");
+    assert_eq!(*logins.lock().unwrap(), 3);
+}
+
+#[tokio::test]
+async fn an_editor_that_never_comes_up_gives_no_session_after_the_wait() {
+    let (addr, logins) = starting_editor(usize::MAX).await;
+    let err = sign_in_within(
+        addr,
+        &workspace(),
+        &fixture::password("login"),
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, SignInError::NoSession(502)), "{err}");
+    let tries = *logins.lock().unwrap();
+    assert!((2..=5).contains(&tries), "{tries} logins in 2 s");
+}

@@ -723,6 +723,14 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             kept_one,
             "the reload started a new server instead of reusing the running one (servers before [{before}], after [{after}])"
         );
+        // The next window opens the same folder on the same server, and VS Code reconnects a new window
+        // to every terminal the server still keeps. Left running, this one comes back there next to the
+        // new terminal, and when it comes back first it is the one that gets the typed line.
+        s.shell(&format!("kill {pid}")).await;
+        eventually_async("the terminal's process ended", SHOWS, || async {
+            (!s.alive(pid).await).then_some(())
+        })
+        .await;
     }
 
     /// U8, the other setting: with `remote.SSH.useLocalServer` on, a terminal's process also outlives

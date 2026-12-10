@@ -60,6 +60,44 @@ describe("the title", () => {
   });
 });
 
+describe("the summary beside the form", () => {
+  const summary = () =>
+    screen.getByRole("complementary", { name: "What will be created" });
+
+  it("follows the name, image, memory and CPUs as they are edited", async () => {
+    mountWithLimits({ max_cpus: 8, host_cpus: 16 });
+    expect(summary()).toHaveTextContent("Not named yet");
+    expect(summary()).toHaveTextContent("Default development image");
+    expect(summary()).toHaveTextContent("8 GiB");
+    expect(summary()).toHaveTextContent("CPUs 4");
+    await type("Name", "api work");
+    await type("Image", "ghcr.io/acme/dev:1");
+    await type("Memory (GiB)", "12");
+    await fireEvent.input(screen.getByLabelText("CPUs"), {
+      target: { value: "6" },
+    });
+    expect(summary()).toHaveTextContent("api work");
+    expect(summary()).toHaveTextContent("ghcr.io/acme/dev:1");
+    expect(summary()).toHaveTextContent("12 GiB");
+    expect(summary()).toHaveTextContent("CPUs 6");
+  });
+
+  it("names the repositories, or says the disk is empty", async () => {
+    mount();
+    expect(summary()).toHaveTextContent("Repositories");
+    expect(summary()).toHaveTextContent("No address yet");
+    await type("Git repository (HTTPS)", "https://github.com/acme/api.git");
+    expect(summary()).toHaveTextContent("https://github.com/acme/api.git");
+  });
+
+  it("holds nothing to focus, so the tab order stays the form's", () => {
+    mount();
+    expect(
+      summary().querySelectorAll("a, button, input, select, [tabindex]"),
+    ).toHaveLength(0);
+  });
+});
+
 describe("the default image's description", () => {
   function mountWith(description: string | null, image: string | null = null) {
     render(CreateWorkspaceForm, {

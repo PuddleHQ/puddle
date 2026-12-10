@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Self-test of ci/dispatch-on-develop.sh with a fake `gh`: a workflow with no scheduled or manual run on
+# develop's head is dispatched; a green or running one is not; a red one is again; a pull request or merge
+# queue run does not count; a failed lookup dispatches nothing and exits 1. Also checks the workflow that
+# calls it. Prints ok only when every case passes.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/dispatch-on-develop.sh"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-on-develop-test.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+bad() { echo "dispatch-on-develop-test: FAIL: $*" >&2; fail=1; }
+
+mkdir "$tmp/bin"
+# fake gh: `api` prints a sha; `run list` applies the real --jq to $FAKE_RUNS (a JSON array); `workflow run` is logged.
+cat >"$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_LOG"
+case $1 in
+api) echo deadbeef0123456789 ;;
+run)
+    [ "${FAKE_FAIL:-}" = 1 ] && exit 1
+    jq=""
+    while [ "$#" -gt 0 ]; do [ "$1" = --jq ] && jq=$2; shift; done
+    jq -r "$jq" "$FAKE_RUNS"
+    ;;
+workflow) [ "${FAKE_DISPATCH_FAIL:-}" = 1 ] && exit 1; exit 0 ;;
+esac
+GH
+chmod +x "$tmp/bin/gh"
+
+# case <label> <runs json> <want dispatches> <want exit> [VAR=value]
+case_() {
+    local label=$1 runs=$2 want=$3 wantrc=$4 rc=0 got
+    shift 4
+    echo "$runs" >"$tmp/runs"
+    : >"$tmp/log"
+    env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_LOG="$tmp/log" FAKE_RUNS="$tmp/runs" "$@" "$script" vm-linux.yml >/dev/null 2>&1 || rc=$?
+    got=$(grep -c '^workflow run vm-linux.yml -R o/r --ref develop$' "$tmp/log")
+    [ "$got" = "$want" ] || bad "$label: $got dispatches, want $want"
+    [ "$rc" = "$wantrc" ] || bad "$label: exit $rc, want $wantrc"
+}
+
+case_ "no run" '[]' 1 0
+case_ "green nightly" '[{"event":"schedule","status":"completed","conclusion":"success"}]' 0 0
+case_ "green manual run" '[{"event":"workflow_dispatch","status":"completed","conclusion":"success"}]' 0 0
+case_ "running manual run" '[{"event":"workflow_dispatch","status":"in_progress","conclusion":null}]' 0 0
+case_ "queued scheduled run" '[{"event":"schedule","status":"queued","conclusion":null}]' 0 0
+case_ "red nightly runs again" '[{"event":"schedule","status":"completed","conclusion":"failure"}]' 1 0
+case_ "cancelled run runs again" '[{"event":"workflow_dispatch","status":"completed","conclusion":"cancelled"}]' 1 0
+case_ "green queue run does not count" '[{"event":"merge_group","status":"completed","conclusion":"success"},{"event":"pull_request","status":"completed","conclusion":"success"}]' 1 0
+case_ "failed lookup" '[]' 0 1 FAKE_FAIL=1
+case_ "failed dispatch" '[]' 1 1 FAKE_DISPATCH_FAIL=1
+[ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" >/dev/null 2>&1; echo $?)" = 2 ] || bad "no argument must exit 2"
+
+# The workflow: a cron, develop's script, and the workflow named in nightly-signal's list.
+wf="$here/../.github/workflows/develop-nightly.yml"
+[ -f "$wf" ] || bad "no develop-nightly.yml"
+grep -q '^  schedule:' "$wf" || bad "develop-nightly.yml has no schedule"
+grep -q 'ref: develop' "$wf" || bad "develop-nightly.yml must check out develop (its cron runs the copy on main)"
+grep -q 'ci/dispatch-on-develop.sh vm-linux.yml' "$wf" || bad "develop-nightly.yml does not dispatch vm-linux.yml"
+grep -q 'actions: write' "$wf" || bad "develop-nightly.yml needs actions: write"
+
+[ "$fail" = 0 ] && echo ok
+exit "$fail"

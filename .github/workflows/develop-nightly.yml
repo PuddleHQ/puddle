@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The nightly for develop. GitHub starts a `schedule` trigger only from the default branch, which is main, so the
+# cron of vm-linux.yml tests main and no VM test has run on develop between pull requests (light CI mode skips
+# them there). This workflow's cron runs the copy on main; it checks out develop for the script and dispatches
+# vm-linux on develop's head unless that commit already has a green, queued or running scheduled or manual
+# run (ci/dispatch-on-develop.sh). The dispatched run is a manual run on develop, so nightly-signal.yml opens
+# "Nightly red: vm-linux" when it fails and closes the issue after a green one. About 170 runner-minutes and 38
+# minutes of wall time per run (measured on runs 47185357735 and 47264218958), at most one run a day per
+# develop head. This file must reach main (the next release merge) for the cron to start.
+name: develop-nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: develop-nightly
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: vm-linux on develop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: dispatch the workflows on develop's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/dispatch-on-develop.sh vm-linux.yml

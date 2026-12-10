@@ -431,6 +431,19 @@ describe("OSC 52", () => {
     expect(write).toHaveBeenLastCalledWith("");
   });
 
+  it("does not fail when the webview refuses the Undo", async () => {
+    const { write } = clipboard();
+    const { screen } = make();
+    const events: ClipboardWrite[] = [];
+    screen.onClipboardWrite = (e) => events.push(e);
+    await osc52(screen, btoa("hello"));
+    write.mockRejectedValueOnce(new Error("denied"));
+    const [event] = events;
+    if (event?.kind === "copied") event.undo();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(write).toHaveBeenLastCalledWith("");
+  });
+
   it("still copies when nothing listens for the announcement", async () => {
     const { write } = clipboard();
     const { screen } = make();

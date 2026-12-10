@@ -136,6 +136,9 @@ describe("TerminalView", () => {
     expect(schemeListeners).toEqual([]);
     fake.onHover("x");
     fake.onLeave();
+    const before = toasts.items.length;
+    fake.onClipboardWrite({ kind: "refused", chars: 1 });
+    expect(toasts.items).toHaveLength(before);
   });
 
   describe("the right-click menu", () => {

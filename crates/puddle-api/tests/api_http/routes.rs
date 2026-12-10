@@ -199,12 +199,17 @@ async fn deny_with_wider_choices_covers_the_suffix_everywhere() {
 #[tokio::test]
 async fn a_pending_row_says_whether_its_suffix_offer_is_accepted() {
     let api = start().await;
-    let account = api.request("box", "bucket.s3.amazonaws.com");
+    let bucket = api.request("box", "bucket.s3.amazonaws.com");
     let plain = api.request("box", "api.example.com");
     let address = api.request("box", "10.0.0.5");
-    for (id, accepted) in [(account, true), (plain, true), (address, false)] {
+    for (id, accepted) in [(bucket, true), (plain, true), (address, false)] {
         let row = api.get(&format!("/api/pending/{id}")).await.json();
-        assert_eq!(row["suffix_offer_accepted"], accepted, "row {id}: {row}");
+        let flag = row["suffix_offer_accepted"].as_bool();
+        assert_eq!(
+            flag,
+            Some(accepted),
+            "suffix_offer_accepted differs for one pending row"
+        );
     }
     let wide = api.request("box", "www.amazonaws.com");
     let row = api.get(&format!("/api/pending/{wide}")).await.json();

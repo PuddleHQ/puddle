@@ -193,12 +193,12 @@ test.describe("the checkouts on the disk", () => {
     await section(page).getByRole("button", { name: "Add repository" }).click();
     await dialog
       .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/docs.git");
+      .fill("https://github.com/acme/guides.git");
     await dialog.getByLabel("Directory").fill("handbook");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "handbook")).toBeVisible();
-    await expect(rowOf(page, "docs")).toHaveCount(0);
+    await expect(rowOf(page, "guides")).toHaveCount(0);
 
     await open(page, backend, "parked");
     const add = section(page).getByRole("button", { name: "Add repository" });

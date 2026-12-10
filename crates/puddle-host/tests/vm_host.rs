@@ -4520,6 +4520,7 @@ async fn vm_host_shell_init_is_checked_read_only_sourced_by_login_shells_and_res
     let mut story = boot_shell_init_story().await;
     phase_shi_loud_and_broken_scripts_refused(&story).await;
     phase_shi_quiet_script_saved_and_sourced(&story).await;
+    phase_shi_non_login_interactive_bash_sources_it_once(&story).await;
     phase_shi_live_variable_reaches_login_shells(&story).await;
     phase_shi_guest_cannot_change_the_folder(&story).await;
     phase_shi_replaced_loader_restored(&mut story).await;
@@ -4538,8 +4539,8 @@ async fn vm_host_shell_init_is_checked_read_only_sourced_by_login_shells_and_res
 }
 
 /// The shell init the story saves.
-const SHI_SAVED: &str =
-    "export PUDDLE_SHELL_INIT_PROBE='from the shell init'\nshell_init_probe() { echo probed; }\n";
+const SHI_SAVED: &str = "export PUDDLE_SHELL_INIT_PROBE='from the shell init'\nshell_init_probe() { echo probed; }\n\
+     SHELL_INIT_RUNS=$((${SHELL_INIT_RUNS:-0}+1))\n";
 
 /// The one booted VM of the shell-init story and what its phases share.
 struct ShellInitStory {
@@ -4687,6 +4688,29 @@ async fn phase_shi_quiet_script_saved_and_sourced(s: &ShellInitStory) {
         clean, s.quiet_before,
         "the image's login shell said something new"
     );
+}
+
+/// A non-login interactive bash (an editor's terminal) sees the variable and the function too, and
+/// a login interactive bash, which reads both `bash.bashrc` and the profile loader, runs the
+/// script once.
+async fn phase_shi_non_login_interactive_bash_sources_it_once(s: &ShellInitStory) {
+    let seen = s
+        .guest(
+            "bash -ic 'printenv PUDDLE_SHELL_INIT_PROBE; shell_init_probe; echo runs=$SHELL_INIT_RUNS' 2>&1 || true",
+        )
+        .await;
+    assert!(seen.contains("from the shell init"), "{seen}");
+    assert!(seen.contains("probed"), "{seen}");
+    assert!(seen.contains("runs=1"), "{seen}");
+    let login = s
+        .guest("bash -lic 'echo runs=$SHELL_INIT_RUNS' 2>&1 || true")
+        .await;
+    assert!(login.contains("runs=1"), "{login}");
+    // A script (not interactive) is left alone.
+    let script = s
+        .guest("bash -c 'echo \"[${PUDDLE_SHELL_INIT_PROBE-unset}]\"' 2>&1 || true")
+        .await;
+    assert!(script.contains("[unset]"), "{script}");
 }
 
 /// A variable added while the workspace runs reaches the login shells opened from then on, with no

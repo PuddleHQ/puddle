@@ -318,6 +318,9 @@ pub struct UiPrefs {
     /// or the failure line; default on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_low_disk_space: Option<bool>,
+    /// Notify when a create or start that took long finishes, ready or failed; default on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_workspace_ready: Option<bool>,
     /// The free space, in GB, under which `puddle doctor` warns and the app says so; default 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_warn_free_gb: Option<FreeGb>,
@@ -386,6 +389,8 @@ impl UiPrefs {
     pub const DEFAULT_START_AT_LOGIN: bool = false;
     /// Puddle's default for [`UiPrefs::notify_low_disk_space`].
     pub const DEFAULT_NOTIFY_LOW_DISK_SPACE: bool = true;
+    /// Puddle's default for [`UiPrefs::notify_workspace_ready`].
+    pub const DEFAULT_NOTIFY_WORKSPACE_READY: bool = true;
 
     /// The theme in use.
     #[must_use]
@@ -506,6 +511,13 @@ impl UiPrefs {
     pub fn notify_low_disk_space(&self) -> bool {
         self.notify_low_disk_space
             .unwrap_or(Self::DEFAULT_NOTIFY_LOW_DISK_SPACE)
+    }
+
+    /// Whether a slow create or start notifies when it finishes.
+    #[must_use]
+    pub fn notify_workspace_ready(&self) -> bool {
+        self.notify_workspace_ready
+            .unwrap_or(Self::DEFAULT_NOTIFY_WORKSPACE_READY)
     }
 
     /// The warning and failure lines for free space, a failure line above the warning line

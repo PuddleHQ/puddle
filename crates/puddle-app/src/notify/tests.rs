@@ -54,6 +54,7 @@ fn the_first_request_shows_at_once_and_names_the_workspace_host_and_port() {
             title: "demo is asking for access".to_owned(),
             body: "registry.example.org:443 is waiting for your decision.".to_owned(),
             request: Some(5),
+            workspace: None,
         }]
     );
 }
@@ -81,6 +82,7 @@ fn requests_in_the_window_fold_into_one_summary_when_it_ends() {
                        your decision."
                 .to_owned(),
             request: Some(2),
+            workspace: None,
         }]
     );
     assert_eq!(n.deadline(), None, "the summary holds nothing back");
@@ -486,4 +488,208 @@ fn the_announcement_names_the_same_workspace_as_the_request() {
     };
     assert_eq!(workspace_of(&announced), workspace_of(&opened));
     assert_eq!(workspace_of(&announced), Some(&name("demo")));
+}
+
+fn step(workspace: &str, step: WorkspaceStep, detail: Option<&str>) -> Event {
+    Event::WorkspaceProgress {
+        workspace: name(workspace),
+        step,
+        detail: detail.map(str::to_owned),
+        repository: None,
+        bytes_done: None,
+        bytes_total: None,
+    }
+}
+
+/// A start that began at `t0` and finishes `after` later with `last`.
+fn start_then(
+    n: &mut Notifier,
+    p: &UiPrefs,
+    front: bool,
+    after: Duration,
+    last: Event,
+) -> Vec<Notice> {
+    let t0 = Instant::now();
+    for s in [WorkspaceStep::Starting, WorkspaceStep::WaitingForAgent] {
+        assert!(n.handle(t0, p, front, &step("demo", s, None)).is_empty());
+    }
+    n.handle(t0 + after, p, front, &last)
+}
+
+#[test]
+fn a_start_that_finished_fast_says_nothing_and_a_slow_one_says_it_is_ready() {
+    let done = || step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(
+            &mut Notifier::default(),
+            &prefs(),
+            false,
+            SLOW_START - secs(1),
+            done()
+        ),
+        NONE
+    );
+    let mut n = Notifier::default();
+    n.name(&name("demo"), "Demo <b>");
+    assert_eq!(
+        start_then(&mut n, &prefs(), false, SLOW_START, done()),
+        [Notice {
+            title: "Demo ?b? is ready".to_owned(),
+            body: "It finished starting. Open it from Puddle.".to_owned(),
+            request: None,
+            workspace: Some("demo".to_owned()),
+        }]
+    );
+}
+
+#[test]
+fn a_slow_create_counts_from_its_first_step_and_says_it_once() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    n.handle(
+        t0,
+        &prefs(),
+        false,
+        &step("demo", WorkspaceStep::PreparingVolume, None),
+    );
+    n.handle(
+        t0 + secs(30),
+        &prefs(),
+        false,
+        &step("demo", WorkspaceStep::Starting, None),
+    );
+    let done = step("demo", WorkspaceStep::Done, None);
+    assert_eq!(n.handle(t0 + secs(60), &prefs(), false, &done).len(), 1);
+    assert_eq!(n.handle(t0 + secs(61), &prefs(), false, &done), NONE);
+}
+
+#[test]
+fn a_slow_start_in_the_front_window_says_nothing_unless_the_front_switch_is_off() {
+    let done = || step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &prefs(), true, secs(60), done()),
+        NONE
+    );
+    let mut anywhere = prefs();
+    anywhere.notify_only_unfocused = Some(false);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &anywhere, true, secs(60), done()).len(),
+        1
+    );
+}
+
+#[test]
+fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
+    let failed = |d| step("demo", WorkspaceStep::Failed, d);
+    let notices = start_then(
+        &mut Notifier::default(),
+        &prefs(),
+        false,
+        secs(45),
+        failed(Some("the image <pull> failed")),
+    );
+    assert_eq!(notices[0].title, "demo did not start");
+    assert_eq!(notices[0].body, "the image ?pull? failed");
+    assert_eq!(notices[0].workspace.as_deref(), Some("demo"));
+    for none in [None, Some("  ")] {
+        let notices = start_then(
+            &mut Notifier::default(),
+            &prefs(),
+            false,
+            secs(45),
+            failed(none),
+        );
+        assert_eq!(
+            notices[0].body,
+            "It failed to start. Open it in Puddle to see why."
+        );
+    }
+    let long = "x".repeat(500);
+    let notices = start_then(
+        &mut Notifier::default(),
+        &prefs(),
+        false,
+        secs(45),
+        failed(Some(&long)),
+    );
+    assert_eq!(notices[0].body.chars().count(), MAX_QUOTED_CHARS + 1);
+}
+
+#[test]
+fn the_ready_switch_turns_the_notice_off() {
+    let mut off = prefs();
+    off.notify_workspace_ready = Some(false);
+    let done = step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &off, false, secs(60), done),
+        NONE
+    );
+}
+
+#[test]
+fn a_slow_stop_or_delete_never_says_a_workspace_is_ready() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    let at = |n: &mut Notifier, s: u64, e: Event| n.handle(t0 + secs(s), &prefs(), false, &e);
+    at(&mut n, 0, step("demo", WorkspaceStep::Stopping, None));
+    assert_eq!(
+        at(&mut n, 90, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+    // A stop that began after a start's first step ends that start's clock.
+    at(&mut n, 100, step("demo", WorkspaceStep::Starting, None));
+    at(&mut n, 101, step("demo", WorkspaceStep::Removing, None));
+    assert_eq!(
+        at(&mut n, 200, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+    // A clone into a running workspace starts no clock.
+    at(&mut n, 300, step("demo", WorkspaceStep::Cloning, None));
+    assert_eq!(
+        at(&mut n, 400, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+}
+
+#[test]
+fn each_workspace_has_its_own_start_clock_and_only_an_end_asks_for_a_name() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    n.handle(
+        t0,
+        &prefs(),
+        false,
+        &step("slow", WorkspaceStep::Starting, None),
+    );
+    n.handle(
+        t0 + secs(50),
+        &prefs(),
+        false,
+        &step("fast", WorkspaceStep::Starting, None),
+    );
+    let at = t0 + secs(60);
+    assert_eq!(
+        n.handle(
+            at,
+            &prefs(),
+            false,
+            &step("fast", WorkspaceStep::Done, None)
+        ),
+        NONE
+    );
+    assert_eq!(
+        n.handle(
+            at,
+            &prefs(),
+            false,
+            &step("slow", WorkspaceStep::Done, None)
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        workspace_of(&step("demo", WorkspaceStep::Starting, None)),
+        None
+    );
+    assert_eq!(
+        workspace_of(&step("demo", WorkspaceStep::Failed, None)),
+        Some(&name("demo"))
+    );
 }

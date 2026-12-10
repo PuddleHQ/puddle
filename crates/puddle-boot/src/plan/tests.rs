@@ -761,9 +761,12 @@ fn interactive_bash_sources_the_shell_init_once_and_zsh_not_at_all() {
     let twice = format!("{interactive}; {interactive}; printf %s \"$RUNS\"");
     assert_eq!(sh_out(&twice, &[]), "1");
     // Not interactive: the init is left alone.
-    let plain = write("off.sh", &text);
+    let not_interactive = write("off.sh", &text);
     assert_eq!(
-        sh_out(&format!("{plain}; printf %s \"${{RUNS-none}}\""), &[]),
+        sh_out(
+            &format!("{not_interactive}; printf %s \"${{RUNS-none}}\""),
+            &[]
+        ),
         "none"
     );
 }

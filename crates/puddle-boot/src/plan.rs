@@ -46,7 +46,7 @@ pub const PROMPT_NAME_FILE_GUEST: &str = "/etc/profile.d/04-puddle-prompt-name.s
 /// Set (not exported) by [`prompt_name_file`] the first time it runs in a shell process. A login
 /// shell reads `/etc/profile.d` and `bash.bashrc` and a plain interactive bash only the latter;
 /// both source the file, and the swap is installed once.
-pub const PROMPT_NAME_LOADED_SENTINEL: &str = "PUDDLE_PROMPT_NAME_LOADED";
+const PROMPT_NAME_LOADED_SENTINEL: &str = "PUDDLE_PROMPT_NAME_LOADED";
 
 /// The sudo rule that gives a non-root session user root without a password.
 pub const SUDOERS_SESSION_GUEST: &str = "/etc/sudoers.d/puddle-session";

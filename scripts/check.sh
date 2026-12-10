@@ -11,6 +11,7 @@
 #   - platform-literals
 #   - standalone
 #   - git-pins
+#   - fuzz-lock
 #   - mutants-exclusions
 #   - quality
 #   - layering
@@ -343,6 +344,8 @@ run_gate() {
         ;;
     # A test that returns early because a prerequisite is missing passes without testing; this fails
     # the hidden forms (docs/STANDARDS.md, "Skipped tests").
+    # fuzz/ is its own workspace: a dependency a shared crate gained must reach fuzz/Cargo.lock too (a root `--locked` run never sees it).
+    fuzz-lock) CARGO="$cargo" scripts/check-fuzz-lock.sh ;;
     silent-skips) scripts/check-silent-skips.sh --self-test && scripts/check-silent-skips.sh ;;
     # A change that undoes a merged commit of the last 14 days without naming it (self-test only here; CI passes the PR's base).
     silent-revert) scripts/check-silent-revert.sh --self-test && scripts/check-silent-revert.sh ;;
@@ -730,6 +733,7 @@ quality
 layering
 git-env
 secrets
+fuzz-lock
 clippy
 clippy-windows
 dormant

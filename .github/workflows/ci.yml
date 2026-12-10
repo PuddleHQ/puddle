@@ -521,9 +521,9 @@ jobs:
           ci/apt-retry.sh sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver
           cargo build -p puddle-app --all-features --locked
           xvfb-run -a node crates/puddle-app/e2e/origins-webkit.mjs
-      - name: cargo-deny (bans, licences, sources; advisories run in their own job)
+      - name: cargo-deny (bans, licences, sources; advisories run in their own job) and the fuzz lock
         if: ${{ !cancelled() }}
-        run: scripts/check.sh deny
+        run: scripts/check.sh deny fuzz-lock
       # The notices verdict is a function of the manifests, the lockfile, cargo-about's config and version and xtask
       # (`notices_inputs_hash` in scripts/check.sh). A develop run that passes saves a stamp in a cache entry named by
       # that hash; a run on the same inputs restores it and the gate skips (about 90 s of a warm job). A pull request

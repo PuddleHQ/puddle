@@ -242,6 +242,15 @@ pub(crate) async fn cancel_image_download(
     Json(state.workspaces.cancel_image_download())
 }
 
+/// The routes of the image download a person starts ahead of the first create.
+pub(crate) fn image_download_routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(
+        get_image_download,
+        start_image_download,
+        cancel_image_download
+    ))
+}
+
 /// The principal's workspaces, each with its handle.
 async fn own(
     state: &AppState,

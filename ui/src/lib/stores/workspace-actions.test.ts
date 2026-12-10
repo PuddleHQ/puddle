@@ -40,6 +40,27 @@ beforeEach(async () => {
 const messages = () => toasts.items.map((t) => t.message);
 const w = (name: string) => store.byId("w-" + name)!;
 
+describe("scratch", () => {
+  it("creates the next free scratch-N with no repository and opens it", async () => {
+    api.list = [workspace("scratch-1")];
+    await store.refresh();
+    await actions.createScratch();
+    expect(api.bodies.at(-1)).toMatchObject({
+      name: "scratch-2",
+      repositories: [],
+    });
+    expect(goto).toHaveBeenCalledWith(expect.stringMatching(/^\/workspaces\//));
+  });
+
+  it("a refusal is an error toast and goes nowhere", async () => {
+    goto.mockClear();
+    api.refuse.set("POST /api/workspaces", { status: 500, message: "Broke." });
+    await actions.createScratch();
+    expect(messages()[0]).toMatch(/Could not create a scratch workspace/);
+    expect(goto).not.toHaveBeenCalled();
+  });
+});
+
 describe("start, stop and reclaim", () => {
   it("start and stop go to the service", async () => {
     await actions.start(w("down"));

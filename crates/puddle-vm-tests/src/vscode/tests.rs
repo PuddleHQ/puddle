@@ -380,8 +380,7 @@ async fn a_terminal_takes_the_first_folder_when_asked_and_types_its_line() {
     // Each line goes to the shown terminal, the new one: the second line never lands in the first.
     let focused: Vec<&&str> = calls.iter().filter(|c| c.ends_with(" focus")).collect();
     assert_eq!(
-        focused,
-        [&".terminal-wrapper.active .xterm-helper-textarea first focus"; 2],
+        focused, [&".terminal-wrapper.active .xterm-helper-textarea first focus"; 2],
         "{calls:?}"
     );
     // The folder question is the input's placeholder, not text of the widget.

@@ -659,7 +659,9 @@
                 problem(row, "localPath") ??
                 problem(row, "directory")}
               <tr data-testid="repo-row" class:open={editing === row.key}>
-                <td class="address" data-label="Repository">{summaryAddress(row)}</td>
+                <td class="address" data-label="Repository">
+                  {summaryAddress(row)}
+                </td>
                 <td data-label="Branch">Default branch</td>
                 <td data-label="Directory"><code>{directoryFor(row)}</code></td>
                 <td class:bad={!!shownProblem} data-label="What will happen">

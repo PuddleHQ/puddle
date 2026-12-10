@@ -632,7 +632,8 @@
             <button
               type="button"
               class="btn deny"
-              disabled={!allows(workspace, "delete")}
+              disabled={!allows(workspace, "delete") &&
+                workspace.status !== "running"}
               onclick={() => void actions.askDelete(workspace)}
             >
               <Trash2 aria-hidden="true" size={16} />{actions.checking ===
@@ -640,7 +641,7 @@
                 ? "Checking…"
                 : "Delete workspace…"}
             </button>
-            {#if !allows(workspace, "delete") && workspace.busy === null}
+            {#if !allows(workspace, "delete") && workspace.status !== "running" && workspace.busy === null}
               <p class="why">Stop the workspace before deleting it.</p>
             {/if}
           </td>

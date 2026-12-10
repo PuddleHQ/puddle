@@ -14,6 +14,7 @@ import { toasts as defaultToasts, type ToastQueue } from "./toasts.svelte.ts";
 import { readRemoved, type Removed } from "#lib/workspaces/removed.ts";
 import {
   operationLabel,
+  isDown,
   type DeleteCheck,
   type Workspace,
 } from "#lib/workspaces/model.ts";
@@ -23,6 +24,10 @@ export interface DeleteState {
   check: DeleteCheck;
   /** What Puddle removes from its own records besides the disk; `null` when it could not be counted. */
   removes: Removed | null;
+  /** The workspace was running when asked: confirming stops it first (the API refuses to delete a running one). */
+  stopsFirst: boolean;
+  /** The stop that comes first is in progress. */
+  stopping: boolean;
   /** A delete request is in flight. */
   working: boolean;
   /** Why the last delete request failed, when it did (a changed workspace shows the new list). */
@@ -44,7 +49,16 @@ type Store = Pick<
   | "remove"
   | "refresh"
   | "dismissProgress"
+  | "byId"
+  | "progress"
 >;
+
+/** How long a stop that comes before a delete may take, and how often it is looked at. */
+export interface StopWait {
+  limitMs: number;
+  pollMs: number;
+}
+const DEFAULT_STOP_WAIT: StopWait = { limitMs: 60_000, pollMs: 250 };
 
 const DONE_WORDS: Record<string, (label: string) => string> = {
   creating: (name) => `Created ${name}.`,
@@ -96,6 +110,7 @@ export class WorkspaceActions {
 
   readonly #store: Store;
   readonly #toasts: Toasts;
+  readonly #stopWait: StopWait;
 
   readonly #removed: (name: string) => Promise<Removed | null>;
   /** Where a link the host could not open itself is followed: this page's own location. */
@@ -106,7 +121,9 @@ export class WorkspaceActions {
     toasts: Toasts = defaultToasts,
     removed: (name: string) => Promise<Removed | null> = readRemoved,
     location: Pick<Location, "assign"> = window.location,
+    stopWait: StopWait = DEFAULT_STOP_WAIT,
   ) {
+    this.#stopWait = stopWait;
     this.#store = store;
     this.#toasts = toasts;
     this.#removed = removed;
@@ -285,17 +302,104 @@ export class WorkspaceActions {
       workspace: w,
       check: result.value,
       removes,
+      stopsFirst: w.status === "running",
+      stopping: false,
       working: false,
       error: null,
     };
     this.deleteOpen = true;
   };
 
+  /** Waits for a stop to end: `null` when the workspace is down, else why it is not. */
+  async #waitStopped(id: string, name: string): Promise<string | null> {
+    const end = Date.now() + this.#stopWait.limitMs;
+    for (;;) {
+      const w = this.#store.byId(id);
+      if (!w) return `${name} no longer exists.`;
+      if (w.busy === null && isDown(w.status)) return null;
+      const failed = this.#store.progress[id];
+      if (failed?.failed) {
+        return failed.detail
+          ? `Stopping ${name} failed: ${failed.detail}`
+          : `Stopping ${name} failed.`;
+      }
+      if (Date.now() >= end) {
+        return `${name} is still stopping. Wait for it to stop, then delete it.`;
+      }
+      await new Promise((done) => setTimeout(done, this.#stopWait.pollMs));
+    }
+  }
+
+  /**
+   * A running workspace is stopped first, then what would be lost is read again on the stopped disk.
+   * Returns the state to continue with, or `null` when the dialog is left showing why it stopped.
+   */
+  async #stopFirst(state: DeleteState): Promise<DeleteState | null> {
+    const { workspace } = state;
+    // A stop that ran past the limit may be over or still going by the next try: ask for a stop only
+    // when the workspace is neither down nor stopping.
+    const live = this.#store.byId(workspace.id);
+    const asked =
+      !live || live.busy === "stopping" || isDown(live.status)
+        ? null
+        : await this.#store.stopWorkspace(workspace.id);
+    const why =
+      asked && !asked.ok
+        ? asked.message
+        : await this.#waitStopped(workspace.id, workspace.name);
+    if (why !== null) {
+      this.deleting = { ...state, stopping: false, working: false, error: why };
+      return null;
+    }
+    const again = await this.#store.checkDelete(workspace.id);
+    if (!again.ok) {
+      this.deleting = {
+        ...state,
+        stopsFirst: false,
+        stopping: false,
+        working: false,
+        error: `${workspace.name} is stopped, but Puddle couldn't check it for unsaved work: ${again.message}`,
+      };
+      return null;
+    }
+    const next = {
+      ...state,
+      check: again.value,
+      stopsFirst: false,
+      stopping: false,
+    };
+    if (again.value.fingerprint !== state.check.fingerprint) {
+      this.deleting = {
+        ...next,
+        removes: await this.#removed(workspace.id),
+        working: false,
+        error: `${workspace.name} is stopped and the list changed. Check it, then delete.`,
+      };
+      return null;
+    }
+    return next;
+  }
+
   /** Deletes what the user saw listed. If it changed meanwhile, shows the new list instead. */
   confirmDelete = async (): Promise<void> => {
     const state = this.deleting;
     if (!state || state.working) return;
-    this.deleting = { ...state, working: true, error: null };
+    this.deleting = {
+      ...state,
+      working: true,
+      stopping: state.stopsFirst,
+      error: null,
+    };
+    if (state.stopsFirst) {
+      const stopped = await this.#stopFirst(this.deleting);
+      if (!stopped) return;
+      this.deleting = { ...stopped, working: true, error: null };
+      return this.#deleteNow(stopped);
+    }
+    return this.#deleteNow(state);
+  };
+
+  async #deleteNow(state: DeleteState): Promise<void> {
     const result = await this.#store.remove(
       state.workspace.id,
       state.check.fingerprint,
@@ -324,7 +428,7 @@ export class WorkspaceActions {
       }
     }
     this.deleting = { ...state, working: false, error: result.message };
-  };
+  }
 
   dismissProgress = (w: Workspace): void => {
     this.#store.dismissProgress(w.id);

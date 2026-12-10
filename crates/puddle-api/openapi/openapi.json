@@ -17920,7 +17920,8 @@
           "start_folder",
           "local_path",
           "url",
-          "directory"
+          "directory",
+          "confirm_provider_suffix"
         ]
       },
       "Event": {
@@ -20543,6 +20544,10 @@
           "effect"
         ],
         "properties": {
+          "confirm_provider_suffix": {
+            "type": "boolean",
+            "description": "Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every\naccount of that provider, including other people's. Needed for such a suffix, which only\na rule for one workspace may hold. Left out: `false`."
+          },
           "effect": {
             "$ref": "#/components/schemas/Effect",
             "description": "Allow or deny."
@@ -24945,6 +24950,10 @@
           "expires_at"
         ],
         "properties": {
+          "confirm_provider_suffix": {
+            "type": "boolean",
+            "description": "Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every\naccount of that provider, including other people's. Needed for such a suffix, which only\na rule for one workspace may hold. Left out: `false`."
+          },
           "effect": {
             "$ref": "#/components/schemas/Effect",
             "description": "Allow or deny."

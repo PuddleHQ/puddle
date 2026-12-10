@@ -66,6 +66,7 @@
   let editing = $state<Rule | null>(null);
   let draftEditing = $state<Rule | null>(null);
   let confirmGlobalOpen = $state(false);
+  let confirmProviderOpen = $state(false);
   let expiryRule = $state<Rule | null>(null);
   let expiryOpen = $state(false);
   let deleting = $state<Rule | null>(null);
@@ -154,6 +155,7 @@
   /** "every workspace", or "rule set Client X". */
   function draftWhere(rule: NewRule): string {
     const scope = rule.scope;
+    if (scope.type === "workspace") return `in workspace ${scope.workspace}`;
     if (scope.type !== "set") return "for every workspace";
     const name = setChoices.find((s) => s.id === scope.set)?.name ?? "?";
     return `in rule set ${name}, which is on for every workspace`;
@@ -198,7 +200,18 @@
       confirmGlobalOpen = true;
       return null;
     }
-    return editing ? finishEdit(editing, rule) : finishAdd(rule);
+    const refusal = editing
+      ? await finishEdit(editing, rule)
+      : await finishAdd(rule);
+    if (refusal?.field === "confirm") {
+      // A provider's shared suffix: say what it covers and let the user confirm it.
+      draft = rule;
+      draftEditing = editing;
+      addOpen = false;
+      confirmProviderOpen = true;
+      return null;
+    }
+    return refusal;
   }
 
   function editRule(rule: Rule) {
@@ -246,6 +259,22 @@
     const refusal = edited
       ? await finishEdit(edited, rule)
       : await finishAdd(rule);
+    if (refusal) {
+      addError = refusal;
+      addOpen = true;
+    }
+  }
+
+  async function confirmProvider() {
+    const rule = draft;
+    const edited = draftEditing;
+    draft = null;
+    draftEditing = null;
+    if (!rule) return;
+    const confirmed = { ...rule, confirm_provider_suffix: true };
+    const refusal = edited
+      ? await finishEdit(edited, confirmed)
+      : await finishAdd(confirmed);
     if (refusal) {
       addError = refusal;
       addOpen = true;
@@ -498,6 +527,20 @@
     : "Allow in every workspace"}
   tone={draft?.effect === "deny" ? "deny" : "allow"}
   onConfirm={() => void confirmGlobal()}
+  onCancel={cancelGlobal}
+/>
+<ConfirmDialog
+  bind:open={confirmProviderOpen}
+  title="Cover every account of this provider?"
+  summary={draft
+    ? `${draft.effect === "deny" ? "Deny" : "Allow"} ${draft.pattern} ${draftWhere(draft)}`
+    : ""}
+  detail="This name is shared by the provider's customers: the rule also covers other people's accounts, not only yours. Allowing it lets this workspace reach any of them. A narrower rule such as an account of your own (for example myaccount.blob.core.windows.net) is safer."
+  confirmLabel={draft?.effect === "deny"
+    ? "Deny every account"
+    : "Allow every account"}
+  tone={draft?.effect === "deny" ? "deny" : "allow"}
+  onConfirm={() => void confirmProvider()}
   onCancel={cancelGlobal}
 />
 <Toast />

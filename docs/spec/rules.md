@@ -54,12 +54,16 @@ a binding never allows a host, and a toggle never allows a destination (R-14).
   not `example.com` itself *(default)*. Input `*.example.com` is accepted and stored as
   `.example.com`. A suffix rule never matches an IP literal.
 - **R-4 A suffix must be longer than a public suffix.** `.com`, `.co.uk` and other entries of the
-  bundled public suffix list (ICANN and private sections) are refused as suffix patterns. So is a
-  suffix with a public suffix below it: `*.windows.net`, `*.core.windows.net` and `*.amazonaws.com`
-  each cover every storage account or bucket of the provider, so they are refused like the narrower
-  `*.blob.core.windows.net`. The refusal says to use an exact host name or a longer suffix that only
-  the user's own names sit under (`*.vsblob.vsassets.io` is accepted). Stored rules are never
-  re-checked, so a list update can't make one unreadable.
+  public suffix list's ICANN section are refused as suffix patterns. So is a suffix with a public
+  suffix below it: `*.windows.net`, `*.core.windows.net` and `*.amazonaws.com` each cover every
+  storage account or bucket of the provider. The refusal says to use an exact host name or a longer
+  suffix that only the user's own names sit under (`*.vsblob.vsassets.io` is accepted). A provider's
+  shared suffix from the private section, such as `*.blob.core.windows.net`, is accepted for ONE
+  workspace after the user confirmed that it covers every account of the provider, including other
+  people's (the rule form's confirmation, `confirm_provider_suffix` in the API). It is refused for a
+  rule of every workspace, in a rule set, in a secret's host list and in a built-in group, and a
+  private entry with other list entries below it stays refused. Stored rules are never re-checked,
+  so a list update can't make one unreadable.
 - **R-5 Applicable rules** for a request: every non-expired `global` rule plus every non-expired
   `workspace` rule of that request's workspace. Another workspace's rules never apply.
 - **R-6 Precedence, most specific wins** among rules of the same precedence (R-59, R-60): (1) exact

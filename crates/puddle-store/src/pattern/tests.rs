@@ -40,7 +40,7 @@ fn r03_suffix_of_ip_literal_is_refused() {
 
 #[test]
 fn r04_public_suffix_patterns_are_refused() {
-    for bad in [".com", "*.co.uk", ".github.io", ".localhost", ".uk"] {
+    for bad in [".com", "*.co.uk", ".localhost", ".uk"] {
         assert!(
             matches!(Pattern::parse(bad), Err(PatternError::PublicSuffix(_))),
             "{bad}"
@@ -58,6 +58,66 @@ fn r04_public_suffix_patterns_are_refused() {
 }
 
 #[test]
+fn r04_provider_suffix_from_the_private_section_is_accepted_only_when_asked_for() {
+    for ok in [
+        "*.blob.core.windows.net",
+        ".blob.core.windows.net",
+        "*.github.io",
+        "*.s3.amazonaws.com",
+    ] {
+        assert!(
+            matches!(Pattern::parse(ok), Err(PatternError::ProviderSuffix(_))),
+            "{ok}"
+        );
+        let p = Pattern::parse_provider(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert_eq!(p.kind(), PatternKind::Suffix);
+        assert!(p.is_provider());
+    }
+    let p = Pattern::parse_provider("*.blob.core.windows.net").unwrap();
+    assert_eq!(p.to_string(), ".blob.core.windows.net");
+    assert!(p.matches(&host("myaccount.blob.core.windows.net")));
+    assert!(!p.matches(&host("blob.core.windows.net")));
+    assert!(!p.matches(&host("myaccount.blob.core.windows.net.evil.net")));
+    assert!(!p.matches(&host("windows.net")));
+    assert!(
+        !Pattern::parse("*.myaccount.blob.core.windows.net")
+            .unwrap()
+            .is_provider()
+    );
+}
+
+#[test]
+fn r04_provider_parse_still_refuses_registry_suffixes_and_their_parents() {
+    for bad in ["*.com", ".co.uk", "*.windows.net", "*.amazonaws.com"] {
+        assert!(Pattern::parse_provider(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn r04_provider_refusal_names_the_accepted_form() {
+    let msg = Pattern::parse("*.blob.core.windows.net")
+        .unwrap_err()
+        .to_string();
+    assert!(msg.contains("*.myaccount.blob.core.windows.net"), "{msg}");
+}
+
+#[test]
+fn r04_refusal_names_the_problem_and_the_accepted_form() {
+    let msg = Pattern::parse("*.com").unwrap_err().to_string();
+    assert!(
+        msg.contains("public suffix") && msg.contains("*.example."),
+        "{msg}"
+    );
+}
+
+#[test]
+fn r04_a_provider_suffix_above_other_list_entries_stays_refused() {
+    let parent = "accesspoint.s3-global.amazonaws.com";
+    assert!(puddle_types::is_parent_of_public_suffix(parent));
+    assert!(Pattern::parse_provider(&format!("*.{parent}")).is_err());
+}
+
+#[test]
 fn r04_registrable_bases_with_public_suffixes_below_are_refused() {
     for bad in [
         ".windows.net",
@@ -68,7 +128,9 @@ fn r04_registrable_bases_with_public_suffixes_below_are_refused() {
         assert!(
             matches!(
                 Pattern::parse(bad),
-                Err(PatternError::PublicSuffix(_) | PatternError::BroadSuffix(_))
+                Err(PatternError::PublicSuffix(_)
+                    | PatternError::ProviderSuffix(_)
+                    | PatternError::BroadSuffix(_))
             ),
             "{bad}"
         );

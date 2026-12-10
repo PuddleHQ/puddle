@@ -30,11 +30,19 @@ export class FakeRules {
   down = false;
   /** Refuse the next write with this status and message. */
   refuse: { status: number; message: string } | null = null;
+  /** Refuse a write that lacks `confirm_provider_suffix: true`, naming that field. */
+  requireProviderConfirm = false;
   /** Hold every write until this promise settles, to see a screen while a call is out. */
   hold: Promise<void> | null = null;
   #id = 500;
 
-  private reply(status: number, data?: unknown) {
+  private unconfirmed(body: Record<string, unknown>) {
+    return (
+      this.requireProviderConfirm && body["confirm_provider_suffix"] !== true
+    );
+  }
+
+  private reply(status: number, data?: unknown, field?: string) {
     const response = { status, ok: status < 400 } as Response;
     if (status < 400) return { data: copy(data), response };
     const refusal = this.refuse;
@@ -43,6 +51,7 @@ export class FakeRules {
       error: {
         error: status === 422 ? "invalid" : "internal",
         message: refusal?.message ?? "refused",
+        ...(field ? { field } : {}),
       },
       response,
     };
@@ -60,6 +69,9 @@ export class FakeRules {
     if (this.hold) await this.hold;
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.reply(this.refuse.status);
+    if (this.unconfirmed(init.body)) {
+      return this.reply(422, undefined, "confirm_provider_suffix");
+    }
     const pattern = String(init.body["pattern"]).replace(/^\*/, "");
     const created = rule(this.#id++, {
       pattern,
@@ -81,6 +93,9 @@ export class FakeRules {
     if (this.hold) await this.hold;
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.reply(this.refuse.status);
+    if (path === "/api/rules/{id}" && this.unconfirmed(init.body)) {
+      return this.reply(422, undefined, "confirm_provider_suffix");
+    }
     const found = this.rules.find((r) => r.id === init.params.path.id);
     if (!found) return this.reply(404);
     if (path.endsWith("/enabled")) {

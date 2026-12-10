@@ -501,6 +501,11 @@ pub struct NewRuleRequest {
     /// 1 to 9, higher wins. Left out: the default of the group the rule goes into, else 5.
     #[serde(default)]
     pub precedence: Option<u8>,
+    /// Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every
+    /// account of that provider, including other people's. Needed for such a suffix, which only
+    /// a rule for one workspace may hold. Left out: `false`.
+    #[serde(default)]
+    pub confirm_provider_suffix: bool,
 }
 
 /// A precedence a client sent, checked: 1 to 9.
@@ -528,14 +533,14 @@ impl NewRuleRequest {
             effect,
             expires_at,
             precedence,
+            confirm_provider_suffix,
         } = self;
         let precedence = checked_precedence(precedence)?;
         let (suffix, base) = normalise_pattern("pattern", &pattern)?;
         let text = if suffix { format!(".{base}") } else { base };
         let new = store::NewRule {
-            scope: scope.into(),
-            pattern: store::Pattern::parse(&text)
-                .map_err(|err| ApiError::invalid(format!("pattern: {err}")))?,
+            scope: scope.clone().into(),
+            pattern: parse_rule_pattern(&text, &scope, confirm_provider_suffix)?,
             effect: effect.into(),
             expires_at,
             created_by: store::Actor::Api,
@@ -564,6 +569,11 @@ pub struct UpdateRuleRequest {
     /// 1 to 9, higher wins. Left out: the rule keeps its precedence.
     #[serde(default)]
     pub precedence: Option<u8>,
+    /// Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every
+    /// account of that provider, including other people's. Needed for such a suffix, which only
+    /// a rule for one workspace may hold. Left out: `false`.
+    #[serde(default)]
+    pub confirm_provider_suffix: bool,
 }
 
 impl UpdateRuleRequest {
@@ -578,18 +588,45 @@ impl UpdateRuleRequest {
             effect,
             expires_at,
             precedence,
+            confirm_provider_suffix,
         } = self;
         let (suffix, base) = normalise_pattern("pattern", &pattern)?;
         let text = if suffix { format!(".{base}") } else { base };
         Ok(store::RuleEdit {
+            pattern: parse_rule_pattern(&text, &scope, confirm_provider_suffix)?,
             scope: scope.into(),
-            pattern: store::Pattern::parse(&text)
-                .map_err(|err| ApiError::invalid(format!("pattern: {err}")))?,
             effect: effect.into(),
             expires_at,
             precedence: checked_precedence(precedence)?,
         })
     }
+}
+
+/// Parses a rule's pattern. A provider's shared suffix is accepted only for one workspace and
+/// only when the client confirmed it (R-4); the refusal says what is accepted.
+fn parse_rule_pattern(
+    text: &str,
+    scope: &RuleScope,
+    confirmed: bool,
+) -> Result<store::Pattern, ApiError> {
+    match store::Pattern::parse(text) {
+        Err(store::PatternError::ProviderSuffix(base)) => {
+            if !matches!(scope, RuleScope::Workspace { .. }) {
+                return Err(ApiError::invalid(format!(
+                    "pattern: `*.{base}` covers every account of its provider, including other people's, so only a rule for one workspace may use it; pick a workspace, or allow your own account such as `*.myaccount.{base}`"
+                )));
+            }
+            if !confirmed {
+                return Err(ApiError::invalid(format!(
+                    "pattern: `*.{base}` covers every account of its provider, including other people's; confirm it (confirm_provider_suffix) to allow it for this workspace, or allow your own account such as `*.myaccount.{base}`"
+                ))
+                .at_field(crate::error::ErrorField::ConfirmProviderSuffix));
+            }
+            store::Pattern::parse_provider(text)
+        }
+        other => other,
+    }
+    .map_err(|err| ApiError::invalid(format!("pattern: {err}")))
 }
 
 /// A pattern as the contract spells it: a suffix is `*.example.com`, never the store's

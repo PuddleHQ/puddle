@@ -216,6 +216,8 @@ impl Store {
             if edit.expires_at.is_some_and(|at| at <= now) {
                 return Err(StoreError::ExpiryNotInFuture);
             }
+            edit.pattern
+                .require_workspace_for_provider(matches!(edit.scope, Scope::Workspace(_)))?;
             match &edit.scope {
                 Scope::Workspace(workspace) => {
                     users::require_owner(tx, workspace, before.user)?;
@@ -333,6 +335,8 @@ fn insert_and_close(
     if new.expires_at.is_some_and(|at| at <= now) {
         return Err(StoreError::ExpiryNotInFuture);
     }
+    new.pattern
+        .require_workspace_for_provider(matches!(new.scope, Scope::Workspace(_)))?;
     let rule = insert_rule(tx, user, new, now, None, precedence)?;
     // A pending row's `decided_by` takes the people's actors and `system`, so a rule
     // made by a workspace create closes the rows it decides as Puddle itself.

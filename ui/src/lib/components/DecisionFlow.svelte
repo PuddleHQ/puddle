@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import DurationMenu from "./DurationMenu.svelte";
   import OptionsPopover from "./OptionsPopover.svelte";
   import { patternLabel } from "#lib/rules/pattern.ts";
   import { decidedSentence, type Decided } from "#lib/decision/decided.ts";
@@ -10,7 +11,9 @@
     describe,
     isIpLiteral,
     narrowest,
+    narrowestFor,
     needsConfirm,
+    type DurationSecs,
     type Choice,
     type Effect,
   } from "#lib/decision/model.ts";
@@ -249,12 +252,41 @@
 
   /** Opens the more-choices popover on a row's more-choices button, or closes it if it is open there. */
   export function more(row: Row, anchor: HTMLElement) {
+    menuOpen = false;
     if (optionsOpen && shown?.id === row.request.id) {
       optionsOpen = false;
       return;
     }
     shown = { id: row.request.id, anchor };
     optionsOpen = true;
+  }
+
+  // The duration menu of Allow or Deny is one instance too, with its own row, effect and anchor.
+  let menu = $state<{ id: number; effect: Effect; anchor: HTMLElement } | null>(
+    null,
+  );
+  let menuOpen = $state(false);
+  const menuRow = $derived(store.rows.find((r) => r.request.id === menu?.id));
+
+  /** Opens the duration menu of Allow or Deny on a row's caret, or closes it if it is open there. */
+  export function durations(row: Row, effect: Effect, anchor: HTMLElement) {
+    optionsOpen = false;
+    if (menuOpen && menu?.id === row.request.id && menu.effect === effect) {
+      menuOpen = false;
+      return;
+    }
+    menu = { id: row.request.id, effect, anchor };
+    menuOpen = true;
+  }
+
+  /** Which duration menu is open on this row: `"allow"`, `"deny"` or `null`. */
+  export function menuOpenFor(id: number): Effect | null {
+    return menuOpen && menu?.id === id ? menu.effect : null;
+  }
+
+  function pickDuration(row: Row, effect: Effect, secs: DurationSecs) {
+    menuOpen = false;
+    decide(row, narrowestFor(effect, secs));
   }
 
   /** Whether the popover is open on this row. */
@@ -312,6 +344,18 @@
     confirming = null;
   }}
 />
+{#if menuRow && menu}
+  <DurationMenu
+    bind:open={menuOpen}
+    effect={menu.effect}
+    host={menuRow.request.host}
+    anchor={menu.anchor}
+    onPick={(secs) => pickDuration(menuRow, menu!.effect, secs)}
+    onClose={() => {
+      menuOpen = false;
+    }}
+  />
+{/if}
 {#if optionsRow}
   <OptionsPopover
     open={optionsOpen}

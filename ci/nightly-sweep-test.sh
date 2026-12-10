@@ -21,9 +21,9 @@ cat >"$tmp/gh" <<'STUB'
 echo "$*" >>"$GH_LOG"
 case "$*" in
 *broken.yml*) exit 1 ;;
-*vm-linux.yml*) printf 'failure\thttps://example.test/runs/1\tsha1\t2026-12-10T21:40:00Z\n' ;;
-*webkit.yml*) printf 'success\thttps://example.test/runs/2\tsha2\t2026-12-10T21:10:00Z\n' ;;
-*old.yml*) printf 'failure\thttps://example.test/runs/3\tsha3\t2026-12-10T10:00:00Z\n' ;;
+*vm-linux.yml*) printf 'failure\thttps://example.test/runs/11\tredsha\t2026-12-10T21:40:00Z\n' ;;
+*webkit.yml*) printf 'success\thttps://example.test/runs/22\tgreensha\t2026-12-10T21:10:00Z\n' ;;
+*old.yml*) printf 'failure\thttps://example.test/runs/33\toldsha\t2026-12-10T10:00:00Z\n' ;;
 esac
 STUB
 chmod +x "$tmp/gh" "$tmp/nightly-sweep.sh" "$tmp/nightly-issue.sh"
@@ -36,8 +36,8 @@ sweep() { : >"$GH_LOG"; : >"$ISSUE_LOG"; got=0; "$tmp/nightly-sweep.sh" "$@" >"$
 sweep 90 vm-linux webkit old none
 [ "$got" = 0 ] || fail "exit $got: $(cat "$tmp/out")"
 grep -q -- '--branch develop --event workflow_dispatch --status completed' "$GH_LOG" || fail "run list not scoped to finished manual runs on develop: $(cat "$GH_LOG")"
-grep -qx 'vm-linux failure https://example.test/runs/1 sha1 develop' "$ISSUE_LOG" || fail "red run not handed over: $(cat "$ISSUE_LOG")"
-grep -qx 'webkit success https://example.test/runs/2 sha2 develop' "$ISSUE_LOG" || fail "green run not handed over: $(cat "$ISSUE_LOG")"
+grep -qx 'vm-linux failure https://example.test/runs/11 redsha develop' "$ISSUE_LOG" || fail "red run not handed over: $(cat "$ISSUE_LOG")"
+grep -qx 'webkit success https://example.test/runs/22 greensha develop' "$ISSUE_LOG" || fail "green run not handed over: $(cat "$ISSUE_LOG")"
 [ "$(wc -l <"$ISSUE_LOG")" = 2 ] || fail "a run outside the window or no run must not be handed over: $(cat "$ISSUE_LOG")"
 grep -q 'old: newest run ended' "$tmp/out" || fail "old run: no skip line"
 sweep 20 webkit

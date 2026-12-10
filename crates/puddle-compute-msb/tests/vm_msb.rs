@@ -719,6 +719,8 @@ async fn vm_usage_memory_rises_when_the_guest_allocates() {
         },
     )
     .await;
+    // Free the tmpfs pages first: a guest holding a gibibyte did not stop in time.
+    sh(&sb, "rm -f /dev/shm/usage-fill").await;
     sb.stop().await.unwrap();
     cleanup(&rt, &[&n]).await;
     assert_eq!(after.total_bytes, 4096 << 20, "memory total is the setting");

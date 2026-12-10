@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::ImageDownloadState;
 
 fn name() -> WorkspaceId {
     WorkspaceId::new("box").unwrap()
@@ -318,6 +319,18 @@ fn pending_rule_and_audit_events_have_fixed_shapes() {
         (
             Event::RepoListsChanged {},
             r#"{"type":"repo_lists_changed"}"#,
+            None,
+        ),
+        (
+            Event::ImageDownloadChanged {
+                download: ImageDownload {
+                    state: ImageDownloadState::Downloading,
+                    bytes_done: Some(5),
+                    bytes_total: None,
+                    reason: None,
+                },
+            },
+            r#"{"type":"image_download_changed","download":{"state":"downloading","bytes_done":5,"bytes_total":null,"reason":null}}"#,
             None,
         ),
         (
@@ -683,6 +696,7 @@ fn openapi_schema_is_the_tagged_union() {
             "request_rules_changed",
             "identities_changed",
             "repo_lists_changed",
+            "image_download_changed",
             "ssh_agent_asks_changed",
             "workspace_git_changed",
             "global_env_changed",

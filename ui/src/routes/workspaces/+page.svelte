@@ -3,6 +3,7 @@
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
   import Plus from "@lucide/svelte/icons/plus";
+  import ImageDownloadStep from "#lib/components/ImageDownloadStep.svelte";
   import OrphanVolumesNotice from "#lib/components/OrphanVolumesNotice.svelte";
   import CreateWorkspaceForm from "#lib/components/CreateWorkspaceForm.svelte";
   import WorkspaceRow from "#lib/components/WorkspaceRow.svelte";
@@ -69,6 +70,7 @@
   <LoadNotice what="the workspaces" message={workspaces.loadError} />
 {:else if workspaces.list.length === 0}
   <!-- The first workspace gets the whole form, like every later one, under the page's h1. -->
+  <ImageDownloadStep />
   <CreateWorkspaceForm embedded />
 {:else}
   <div class="columns" aria-hidden="true">

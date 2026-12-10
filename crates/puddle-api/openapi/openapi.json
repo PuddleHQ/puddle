@@ -4195,6 +4195,185 @@
         }
       }
     },
+    "/api/image-download": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Where the download of the default image stands, when a person started one ahead of the\nfirst create (`idle` until then). A client refetches nothing: `image_download_changed` carries\nthe same body.",
+        "operationId": "get_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Starts downloading the default image now, so the first create does not wait for it, and\nanswers at once. A create while it runs joins it. Doing it while one runs or after the image\nis local changes nothing; after a failure or a cancel it continues where it stopped. Nothing\nelse starts this download.",
+        "operationId": "start_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state after the start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Stops a running download. What was fetched stays, so a new start continues from it; a create\nthat had joined it pulls the image itself. With no download running it changes nothing.",
+        "operationId": "cancel_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state after the stop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox": {
       "get": {
         "tags": [
@@ -18300,6 +18479,26 @@
           },
           {
             "type": "object",
+            "description": "The image download a person started ahead of the first create moved on: more bytes, a new\nphase, done, failed or cancelled. Global. Counts at most once per whole percent.",
+            "required": [
+              "download",
+              "type"
+            ],
+            "properties": {
+              "download": {
+                "$ref": "#/components/schemas/ImageDownload",
+                "description": "Where the download stands now; the same as `GET /api/image-download`."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image_download_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The first-use questions of a workspace's filtered SSH agent changed: one opened, was\nanswered, or went when the agent was turned off for its host. Refetch\n`GET /api/ssh-agent-asks`.",
             "required": [
               "workspace",
@@ -19795,6 +19994,58 @@
             "description": "The workspaces it is on."
           }
         }
+      },
+      "ImageDownload": {
+        "type": "object",
+        "description": "The image download as `GET /api/image-download` and the `image_download_changed` event give it.",
+        "required": [
+          "state",
+          "bytes_done",
+          "bytes_total",
+          "reason"
+        ],
+        "properties": {
+          "bytes_done": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes done so far while `state` is `downloading` or `unpacking`; `null` otherwise.",
+            "minimum": 0
+          },
+          "bytes_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes in all, when known (it is not before the registry has answered); `null` otherwise.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, when `state` is `failed`; `null` otherwise. It can quote tool output:\nescape it when rendering."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImageDownloadState",
+            "description": "Where it stands."
+          }
+        }
+      },
+      "ImageDownloadState": {
+        "type": "string",
+        "description": "Where the image download stands.",
+        "enum": [
+          "idle",
+          "downloading",
+          "unpacking",
+          "ready",
+          "failed"
+        ]
       },
       "Inbox": {
         "type": "object",

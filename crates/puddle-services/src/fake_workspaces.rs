@@ -14,8 +14,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use puddle_store::{AllUsers, Clock, UserId};
 use puddle_types::{
-    CheckoutDir, EntryId, Event, EventSink, OriginRefusal, SessionUser, ToolName, ToolVersion,
-    ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
+    CheckoutDir, EntryId, Event, EventSink, ImageDownload, ImageDownloadState, OriginRefusal,
+    SessionUser, ToolName, ToolVersion, ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
 };
 use tokio::sync::watch;
 
@@ -125,6 +125,10 @@ struct Entry {
 
 struct State {
     entries: BTreeMap<WorkspaceId, Entry>,
+    /// The image download a person started, and which start is the live one (a cancelled
+    /// download's task sees a newer number and ends).
+    image_download: ImageDownload,
+    image_download_run: u64,
     fail_next: BTreeMap<Operation, String>,
     /// What a shell-init check in a running workspace answers; passes when unset.
     shell_init_check: Option<ShellInitCheck>,
@@ -205,6 +209,8 @@ impl FakeWorkspaces {
             inner: Arc::new(Inner {
                 state: Mutex::new(State {
                     entries: BTreeMap::new(),
+                    image_download: ImageDownload::plain(ImageDownloadState::Idle),
+                    image_download_run: 0,
                     fail_next: BTreeMap::new(),
                     shell_init_check: None,
                     shell_init_checked: Vec::new(),
@@ -399,6 +405,22 @@ impl FakeWorkspaces {
         let mut rx = self.inner.in_flight.subscribe();
         // The sender lives in `inner`, which this borrow keeps alive.
         let _ = rx.wait_for(|n| *n == 0).await;
+    }
+
+    /// Makes `next` the download's state and tells clients, unless a newer start or a cancel
+    /// has replaced run `run`.
+    fn set_download(&self, run: u64, next: ImageDownload) -> Option<ImageDownload> {
+        {
+            let mut state = lock(&self.inner.state);
+            if state.image_download_run != run {
+                return None;
+            }
+            state.image_download = next.clone();
+        }
+        self.inner.events.emit(Event::ImageDownloadChanged {
+            download: next.clone(),
+        });
+        Some(next)
     }
 
     fn emit_status(&self, record: &WorkspaceRecord) {
@@ -836,6 +858,61 @@ impl WorkspaceService for FakeWorkspaces {
                 .map(|e| e.record.clone())
                 .collect())
         })
+    }
+
+    fn image_download(&self) -> ImageDownload {
+        lock(&self.inner.state).image_download.clone()
+    }
+
+    fn start_image_download(&self) -> ImageDownload {
+        let run = {
+            let mut state = lock(&self.inner.state);
+            let d = &state.image_download;
+            if d.is_running() || d.state == ImageDownloadState::Ready {
+                return d.clone();
+            }
+            state.image_download_run += 1;
+            state.image_download_run
+        };
+        let first = self.set_download(
+            run,
+            ImageDownload {
+                bytes_done: Some(0),
+                bytes_total: Some(FAKE_PULL_BYTES),
+                ..ImageDownload::plain(ImageDownloadState::Downloading)
+            },
+        );
+        let this = self.clone();
+        tokio::spawn(async move {
+            for done in FAKE_PULL_DOWNLOAD {
+                tokio::time::sleep(this.inner.step_delay).await;
+                let counted = ImageDownload {
+                    bytes_done: Some(done),
+                    bytes_total: Some(FAKE_PULL_BYTES),
+                    ..ImageDownload::plain(ImageDownloadState::Downloading)
+                };
+                if this.set_download(run, counted).is_none() {
+                    return;
+                }
+            }
+            this.set_download(run, ImageDownload::plain(ImageDownloadState::Ready));
+        });
+        first.unwrap_or_else(|| self.image_download())
+    }
+
+    fn cancel_image_download(&self) -> ImageDownload {
+        let mut state = lock(&self.inner.state);
+        if !state.image_download.is_running() {
+            return state.image_download.clone();
+        }
+        state.image_download_run += 1;
+        state.image_download = ImageDownload::plain(ImageDownloadState::Idle);
+        let now = state.image_download.clone();
+        drop(state);
+        self.inner.events.emit(Event::ImageDownloadChanged {
+            download: now.clone(),
+        });
+        now
     }
 
     fn default_image_description(&self) -> Option<String> {

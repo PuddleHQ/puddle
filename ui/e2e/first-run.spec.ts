@@ -258,6 +258,32 @@ test("a fresh install is led through every step and then opens on the workspaces
   await staysEmpty(page, csp);
 });
 
+test("the Done step downloads the workspace image only when asked and shows it ready", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await expect(heading(page, "You're all set")).toBeVisible();
+  const imageState = async () =>
+    (
+      (await (
+        await request.get("/api/image-download", { headers: auth(backend) })
+      ).json()) as { state: string }
+    ).state;
+  // Nothing was fetched by showing the step.
+  await expect.poll(imageState).toBe("idle");
+  await page
+    .getByRole("button", { name: "Download the workspace image now" })
+    .click();
+  // The fixture's download is instant; the bytes and Cancel are covered by the unit tests.
+  await expect(page.getByRole("status")).toContainText(
+    "The workspace image is downloaded",
+  );
+  await expect.poll(imageState).toBe("ready");
+});
+
 test("a blocking finding stops the flow until it is fixed, and the report can be copied", async ({
   page,
   backend,

@@ -197,6 +197,51 @@ pub(crate) async fn default_image(
     })
 }
 
+/// Where the download of the default image stands, when a person started one ahead of the
+/// first create (`idle` until then). A client refetches nothing: `image_download_changed` carries
+/// the same body.
+#[utoipa::path(
+    get,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn get_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.image_download())
+}
+
+/// Starts downloading the default image now, so the first create does not wait for it, and
+/// answers at once. A create while it runs joins it. Doing it while one runs or after the image
+/// is local changes nothing; after a failure or a cancel it continues where it stopped. Nothing
+/// else starts this download.
+#[utoipa::path(
+    post,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state after the start", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn start_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.start_image_download())
+}
+
+/// Stops a running download. What was fetched stays, so a new start continues from it; a create
+/// that had joined it pulls the image itself. With no download running it changes nothing.
+#[utoipa::path(
+    delete,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state after the stop", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn cancel_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.cancel_image_download())
+}
+
 /// The principal's workspaces, each with its handle.
 async fn own(
     state: &AppState,

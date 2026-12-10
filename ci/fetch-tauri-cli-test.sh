@@ -26,6 +26,16 @@ printf '# comment\n9.9.9 %s %s\n' "$asset" "$sum" >"$pins"
 "$tmp/ci/fetch-tauri-cli.sh" "$tmp/out" 2>/dev/null || fail "a pinned release did not install"
 [ -f "$tmp/out/cargo-tauri" ] || fail "no cargo-tauri in the folder"
 
+# The Windows asset is a zip, and the runner may have no unzip (Git for Windows lacks it).
+zip=cargo-tauri-test.zip
+python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[2], "w"); z.write(sys.argv[1], "cargo-tauri.exe"); z.close()' "$tmp/src/cargo-tauri" "$tmp/site/tauri-cli-v9.9.9/$zip"
+mkdir -p "$tmp/no-unzip"
+printf '#!/bin/sh\nexit 127\n' >"$tmp/no-unzip/unzip"
+chmod +x "$tmp/no-unzip/unzip"
+printf '9.9.9 %s %s\n' "$zip" "$(sha256sum <"$tmp/site/tauri-cli-v9.9.9/$zip" | cut -d' ' -f1)" >"$pins"
+PATH="$tmp/no-unzip:$PATH" "$tmp/ci/fetch-tauri-cli.sh" "$tmp/zip" 2>/dev/null || fail "a pinned zip did not install without unzip"
+[ -f "$tmp/zip/cargo-tauri.exe" ] || fail "no cargo-tauri.exe from the zip"
+
 printf '9.9.9 %s %s\n' "$asset" "$(printf 0 | sha256sum | cut -d' ' -f1)" >"$pins"
 if "$tmp/ci/fetch-tauri-cli.sh" "$tmp/bad" 2>"$tmp/err"; then fail "a changed download was accepted"; fi
 grep -q "checksum mismatch" "$tmp/err" || fail "the mismatch is not named"

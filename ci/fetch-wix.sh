@@ -48,8 +48,7 @@ if ! cache_get fetch-wix "$name" "$want" "$work/$name"; then
     fi
     cache_put "$name" "$work/$name"
 fi
-mkdir -p "$work/tree"
-unzip -q -o "$work/$name" -d "$work/tree"
+unpack_zip "$work/$name" "$work/tree"
 wix_complete "$work/tree" || { echo "fetch-wix: $name lacks a file Tauri checks ($required)" >&2; exit 1; }
 # An incomplete folder is replaced whole, as Tauri does.
 [ ! -e "$dest" ] || rm -r "$dest"

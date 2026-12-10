@@ -27,7 +27,7 @@ use crate::audit::{
 use crate::clock::Clock;
 use crate::engine::{Hit, RuleIndex};
 use crate::error::StoreError;
-use crate::pattern::{Pattern, registrable_domain};
+use crate::pattern::{Pattern, registrable_domain, suffix_offer_accepted};
 use crate::pending::{
     Decided, InboxGroup, PatternChoice, PendingRow, PendingState, Resolution, ScopeChoice,
 };
@@ -668,6 +668,7 @@ impl Store {
                 first_seen: row.first_seen,
                 last_seen: row.last_seen,
                 attempts: row.attempts,
+                suffix_offer_accepted: suffix_offer_accepted(&row.host),
             },
         });
         Ok(PendingOutcome::New(id))

@@ -164,10 +164,14 @@ describe("the more-choices popover", () => {
 });
 
 describe("a request that needs an exact allow", () => {
-  async function optionsFor(exactOnly: boolean) {
+  async function optionsFor(exactOnly: boolean, suffixOffered = true) {
     setsApi.sets = [mine(4, { name: "Client X" })];
     inbox.add(
-      request(1, { host: "a.example.com", exact_only: exactOnly }),
+      request(1, {
+        host: "a.example.com",
+        exact_only: exactOnly,
+        suffix_offer_accepted: suffixOffered,
+      }),
       "example.com",
     );
     render(InboxPage);
@@ -193,6 +197,16 @@ describe("a request that needs an exact allow", () => {
     ).toBeNull();
     expect(
       within(dialog).getByRole("radio", { name: /^Every workspace/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no subdomain choice when the server would refuse the suffix, but keeps the rule sets", async () => {
+    const dialog = await optionsFor(false, false);
+    expect(
+      within(dialog).queryByRole("radio", { name: /^Everything under/ }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("radio", { name: /Into rule set/ }),
     ).toBeInTheDocument();
   });
 

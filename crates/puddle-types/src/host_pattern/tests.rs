@@ -52,3 +52,10 @@ fn the_error_names_the_pattern() {
         .to_string();
     assert!(message.contains("*.com"), "{message}");
 }
+
+#[test]
+fn a_provider_storage_wildcard_is_a_pattern() {
+    let p = HostPattern::parse_normalised("*.blob.core.windows.net").unwrap();
+    assert!(p.is_below());
+    assert_eq!(p.name().as_str(), "blob.core.windows.net");
+}

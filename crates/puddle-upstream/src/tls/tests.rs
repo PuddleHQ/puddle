@@ -21,6 +21,10 @@ async fn server(san: &str, years: (i64, i64)) -> Server {
 
 /// As [`server`]; with `ask_for_certificate` it also asks the client for a certificate (and
 /// goes on without one, as a server with optional client authentication does).
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 async fn server_asking(san: &str, years: (i64, i64), ask_for_certificate: bool) -> Server {
     let ca_key = rcgen::KeyPair::generate().unwrap();
     let mut ca = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();

@@ -8,10 +8,6 @@ use puddle_types::{Problem, Problems, WorkspaceId};
 /// The system `ssh_config`, where Puddle adds one `Include` line.
 const SSH_CONFIG_SYSTEM: &str = "/etc/ssh/ssh_config";
 
-/// What the editor's multi-root file is called; its own notice covers it (the attach that writes
-/// it).
-const EDITOR_FILE_SUFFIX: &str = ".code-workspace";
-
 /// The start of every key of `workspace`'s merge notices, for ending them all.
 pub(crate) fn merge_notice_prefix(workspace: &WorkspaceId) -> String {
     format!("merge-left:{workspace}:")
@@ -38,14 +34,13 @@ fn consequence(path: &str) -> &'static str {
 }
 
 /// The notices for the files the boot hook left as they were (`left`: each path with the reason
-/// the hook gave), one per file. The file editor's multi-root file is not one of them.
+/// the hook gave), one per file.
 pub(crate) fn merge_notices(
     workspace: &WorkspaceId,
     name: &str,
     left: &[(&str, impl AsRef<str>)],
 ) -> Vec<Problem> {
     left.iter()
-        .filter(|(path, _)| !path.ends_with(EDITOR_FILE_SUFFIX))
         .map(|(path, why)| {
             let why = why.as_ref();
             Problem::new(

@@ -283,6 +283,76 @@ test.describe("adding", () => {
       .toBe(before + 1);
   });
 
+  test("a provider's shared suffix needs one workspace and a confirmation", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openRules(page, backend);
+    const before = (await rules(request, backend)).length;
+    const dialog = await openAdd(page);
+    await dialog.getByLabel("Host").fill("*.blob.core.windows.net");
+    await dialog
+      .getByLabel("Workspace", { exact: true })
+      .selectOption({ label: "web-shop" });
+    await dialog.getByRole("button", { name: "Add rule" }).click();
+    const confirm = page.getByRole("alertdialog", {
+      name: "Cover every account of this provider?",
+    });
+    await expect(confirm).toContainText("*.blob.core.windows.net");
+    await expect(confirm).toContainText("other people's accounts");
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByLabel("Host")).toHaveValue(
+      "*.blob.core.windows.net",
+    );
+    await dialog.getByRole("button", { name: "Add rule" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Allow every account" })
+      .click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(rowFor(page, "*.blob.core.windows.net")).toContainText(
+      "web-shop",
+    );
+    const rule = (await rules(request, backend)).find(
+      (r) => r.pattern === "*.blob.core.windows.net",
+    );
+    expect(rule?.pattern_kind).toBe("suffix");
+    expect(rule?.scope).toEqual({ type: "workspace", workspace: "web-shop" });
+  });
+
+  test("a broad suffix stays refused even for one workspace", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openRules(page, backend);
+    const before = (await rules(request, backend)).length;
+    for (const host of ["*.amazonaws.com", "*.windows.net"]) {
+      const dialog = page.getByRole("dialog", { name: "Add a rule" });
+      if (!(await dialog.isVisible())) await openAdd(page);
+      await dialog.getByLabel("Host").fill(host);
+      await dialog
+        .getByLabel("Workspace", { exact: true })
+        .selectOption({ label: "web-shop" });
+      await dialog.getByRole("button", { name: "Add rule" }).click();
+      await expect(dialog.getByRole("alert")).toContainText(
+        "anyone can register",
+      );
+    }
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await staysEqual(
+      page,
+      async () => (await rules(request, backend)).length,
+      before,
+    );
+  });
+
   test("a bad host is refused inline; empty fields never reach the server", async ({
     page,
     backend,

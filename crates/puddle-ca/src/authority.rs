@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyPair, KeyUsagePurpose, PublicKeyData, SanType, SignatureAlgorithm, SigningKey,
+    Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PublicKeyData, SanType,
+    SignatureAlgorithm, SigningKey,
 };
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::sign::CertifiedKey;
@@ -143,7 +144,8 @@ impl CaBuilder {
         params.not_before = not_before;
         params.not_after = not_after;
 
-        let key = WipedKey(KeyPair::generate().map_err(CaError::Generate)?);
+        let key =
+            WipedKey(KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(CaError::Generate)?);
         let cert = params.self_signed(&key).map_err(CaError::Generate)?;
         Ok(WorkspaceCa {
             certificate: CaCertificate::new(&cert),
@@ -281,7 +283,7 @@ impl WorkspaceCa {
         params.not_before = not_before;
         params.not_after = not_after;
 
-        let mut key = KeyPair::generate().map_err(CaError::Generate)?;
+        let mut key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(CaError::Generate)?;
         let cert = params
             .signed_by(&key, &self.issuer)
             .map_err(CaError::Generate)?;

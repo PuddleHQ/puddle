@@ -147,6 +147,7 @@ async fn a_workspace_nobody_owns_announces_nothing_and_the_next_request_still_do
         first_seen: 1,
         last_seen: 1,
         attempts: 1,
+        suffix_offer_accepted: true,
     };
     // A request of a workspace with no recorded user reaches no stream, and nobody is told.
     puddle_types::EventSink::emit(

@@ -4211,14 +4211,13 @@ async fn vm_host_ending_the_extension_hosts_takes_the_debuggees_with_them_and_le
     host.shutdown().await;
 }
 
-/// K tier. A workspace with no start folder and two checkouts: an attach writes the multi-root
-/// file listing both (and the volume root, for the loose file), and the real code-server, started
-/// again, opens that file: a signed-in client is sent to `?workspace=<file>`, not to the volume.
-/// With one checkout left, the next start opens the folder again. (The Windows tier needs the
+/// K tier. A workspace with no start folder and two checkouts opens the volume root as a plain
+/// folder: an attach writes no multi-root file, and the real code-server sends a signed-in client
+/// to `?folder=/workspace`, before and after it starts again. (The Windows tier needs the
 /// bundle's executable bits to survive the host's file system; that run is a follow-up.)
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
+async fn vm_host_the_editor_server_opens_the_volume_root_with_two_checkouts() {
     let release = vm_support::code_server_release();
     let VmHost {
         host,
@@ -4248,7 +4247,6 @@ async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
     editor_up(&runtime, &sandbox).await;
 
     let root = "/workspace".to_owned();
-    let file = format!("{root}/.puddle/editor/{name}.code-workspace");
     // The sign-in the client of the editor makes, and where it is sent.
     let lands = || {
         guest(
@@ -4280,7 +4278,7 @@ async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
         assert_eq!(reply.status, 200, "{}", reply.body);
     };
 
-    // Two checkouts and a loose file: the attach writes the file, every checkout in it.
+    // Two checkouts and a loose file: the attach writes no file and the editor opens the volume.
     guest(
         &runtime,
         &sandbox,
@@ -4288,30 +4286,21 @@ async fn vm_host_the_editor_server_opens_a_window_with_every_checkout() {
     )
     .await;
     attach().await;
-    let written = guest(&runtime, &sandbox, &format!("cat {file}")).await;
-    for folder in [format!("{root}/api"), format!("{root}/web"), root.clone()] {
-        assert!(written.contains(&folder), "{folder} missing in {written}");
-    }
-    assert!(written.contains("workspace files"), "{written}");
-    // The running server keeps what it opened at its start; a start after the attach opens the file.
+    let editor_dir = guest(
+        &runtime,
+        &sandbox,
+        &format!("ls {root}/.puddle/editor 2>/dev/null; echo done"),
+    )
+    .await;
     assert_eq!(
-        lands().await.trim(),
-        format!("http://127.0.0.1:41337/?folder={root}")
+        editor_dir.trim(),
+        "done",
+        "a multi-root file was written: {editor_dir}"
     );
+    let volume = format!("http://127.0.0.1:41337/?folder={root}");
+    assert_eq!(lands().await.trim(), volume);
     restart().await;
-    assert_eq!(
-        lands().await.trim(),
-        format!("http://127.0.0.1:41337/?workspace={file}")
-    );
-
-    // One checkout left: the attach takes the folders out and the next start opens the volume.
-    guest(&runtime, &sandbox, &format!("rm -rf {root}/web")).await;
-    attach().await;
-    restart().await;
-    assert_eq!(
-        lands().await.trim(),
-        format!("http://127.0.0.1:41337/?folder={root}")
-    );
+    assert_eq!(lands().await.trim(), volume);
 
     host.shutdown().await;
 }

@@ -25,6 +25,7 @@ export function request(id: number, over: Partial<Req> = {}): Req {
     blocked_by: null,
     company_signal: null,
     exact_only: false,
+    suffix_offer_accepted: true,
     ...over,
   };
 }

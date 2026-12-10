@@ -479,6 +479,9 @@ pub struct PendingSummary {
     pub last_seen: u64,
     /// Requests the row stands for.
     pub attempts: u64,
+    /// Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that
+    /// suffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal.
+    pub suffix_offer_accepted: bool,
 }
 
 /// What a workspace's repository table refused, as [`Event::GitAccessDenied`] reports it.

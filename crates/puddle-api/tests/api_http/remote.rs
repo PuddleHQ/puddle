@@ -485,6 +485,10 @@ async fn proxied(allowed: &[IpAddr]) -> Proxy {
     }
 }
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 fn connector(trust: &[u8]) -> TlsConnector {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(CertificateDer::from(trust.to_vec())).unwrap();

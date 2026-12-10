@@ -87,6 +87,10 @@ fn pki() -> (String, String, Option<String>) {
 
 impl StandIn {
     /// Starts serving on port 443.
+    #[expect(
+        deprecated,
+        reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+    )]
     pub(crate) async fn start() -> Self {
         let (cert_pem, key_pem, generated_cn) = pki();
         let cert: CertificateDer<'static> = cert_der(&cert_pem);

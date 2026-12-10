@@ -101,7 +101,11 @@
       </time>{/if}
   </p>
   <DecisionControl
-    target={{ host: request.host, registrableDomain: row.domain }}
+    target={{
+      host: request.host,
+      registrableDomain: row.domain,
+      suffixAccepted: request.suffix_offer_accepted,
+    }}
     workspace={request.workspace}
     {optionsOpen}
     denyOnly={blockedBy !== null}

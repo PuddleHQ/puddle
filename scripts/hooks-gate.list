@@ -56,6 +56,7 @@ ci/fetch-gateway-test.sh
 ci/fetch-real-tools-test.sh
 ci/github-rest/check-test.sh
 ci/should-run-test.sh
+ci/dispatch-on-develop-test.sh
 ci/bisect-red-test.sh
 scripts/check-test-git-env.sh --self-test
 scripts/diff-base-test.sh
@@ -63,6 +64,7 @@ scripts/cap-test-memory-test.sh
 scripts/flake-rules-test.sh
 ci/check-mise-pin-test.sh
 ci/fetch-baseline-msi-test.sh
+ci/develop-version-test.sh
 ci/capture-upgrade-fixture-test.sh
 ci/workflow-split-test.sh
 ci/cargo-fetch-test.sh
@@ -81,3 +83,5 @@ ci/check-runtime-layout-test.sh
 ci/check-dormant-release-test.sh
 ci/test-vm-skip-policy.sh
 scripts/rustdoc-changed-test.sh
+scripts/check-fuzz-lock-test.sh
+scripts/check-self-test-env-test.sh

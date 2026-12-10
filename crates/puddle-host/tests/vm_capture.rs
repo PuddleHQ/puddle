@@ -746,7 +746,7 @@ async fn vm_capture_coexists_with_a_real_dockerd_in_both_start_orders() {
         Flavour::Apk,
         "docker:dind",
         "nftables",
-        "dl-cdn.alpinelinux.org",
+        "dl-cdn.alpinelinux.org and cdn.alpinelinux.org",
     );
     let mut sites = DOCKER_SITES.to_vec();
     sites.push(KIT_HOST);
@@ -762,7 +762,8 @@ async fn vm_capture_coexists_with_a_real_dockerd_in_both_start_orders() {
         &vm,
         &api,
         "dock",
-        &["dl-cdn.alpinelinux.org", KIT_HOST],
+        // Alpine's mirror under both names: newer images list `cdn.alpinelinux.org`.
+        &["dl-cdn.alpinelinux.org", "cdn.alpinelinux.org", KIT_HOST],
         json!({"image": "docker:dind", "memory_mib": 2048}),
     )
     .await;

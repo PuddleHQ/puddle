@@ -143,6 +143,10 @@ impl TlsClient {
         Self::build(extra_roots, Some(Arc::new(FixedClock(now))))
     }
 
+    #[expect(
+        deprecated,
+        reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+    )]
     fn build(
         extra_roots: impl IntoIterator<Item = CertificateDer<'static>>,
         clock: Option<Arc<dyn rustls::time_provider::TimeProvider>>,

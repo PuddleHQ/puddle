@@ -64,6 +64,7 @@ url = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 # Already in the tree through wry: the editor window turns the webview's browser shortcuts off.
 webview2-com = "0.39"
+# Held at 0.62: webview2-com 0.39.1 (latest) is built on windows-core 0.62, and a second windows version breaks its types.
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
 windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Already in the tree through the dialog plugin (same features): main.rs shows a start-up failure in a

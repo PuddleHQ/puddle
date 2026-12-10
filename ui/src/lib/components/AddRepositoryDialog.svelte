@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { covering, type Identity } from "#lib/identities/model.ts";
+  import { previewIdentity } from "#lib/identities/preview.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
-  import { matchingUrl } from "#lib/repos/model.ts";
+  import { matchingUrl, pushBlock, type RepoView } from "#lib/repos/model.ts";
   import {
     identities as identityStore,
     type IdentitiesStore,
@@ -15,14 +16,15 @@
   import {
     directoryFor,
     directoryProblem,
+    newRow,
     sameRepositoryKey,
   } from "#lib/workspaces/repo-rows.ts";
   import type { HostCheck } from "#lib/workspaces/hosts.ts";
   import FormDialog from "./FormDialog.svelte";
   import RepositoryHostsNotice from "./RepositoryHostsNotice.svelte";
-  import RepositoryAddress from "./RepositoryAddress.svelte";
+  import RepoSpecEditor from "./RepoSpecEditor.svelte";
 
-  // "Add repository": one row of the create form, for a running workspace. The checks are the
+  // "Add repository": one row of the create form (the shared repository editor), for a running workspace. The checks are the
   // create form's, plus the two a running workspace adds: the directory may not exist on the disk
   // yet, and the repository may not already be on the list. `onSubmit` returns the service's
   // refusal as text, or `null` when the clone started (the dialog then closes).
@@ -50,12 +52,8 @@
   let hostBlocked = $state(false);
 
   const id = $props.id();
-  let url = $state("");
-  let directory = $state("");
-  let identity = $state<string | null>(null);
-  let listedBy = $state<number | null>(null);
+  let row = $state(newRow(0));
   let pull = $state(true);
-  let push = $state(true);
   let touched = $state(false);
   /** The address field was left: its refusal shows before Clone is pressed. */
   let urlLeft = $state(false);
@@ -69,12 +67,8 @@
     if (open && !wasOpen) {
       opening += 1;
       busy = false;
-      url = "";
-      directory = "";
-      identity = null;
-      listedBy = null;
+      row = newRow(0);
       pull = true;
-      push = true;
       touched = false;
       urlLeft = false;
       refusal = null;
@@ -83,31 +77,42 @@
     wasOpen = open;
   });
 
-  const resolved = $derived(resolveRepoAddress(url));
+  const resolved = $derived(resolveRepoAddress(row.url));
   /** The https:// address the field means, or what was typed while it names none. */
-  const address = $derived("url" in resolved ? resolved.url : url.trim());
+  const address = $derived("url" in resolved ? resolved.url : row.url.trim());
   const offered = $derived<Identity[]>(
-    matchingUrl(identities.identities, address, listedBy),
+    matchingUrl(identities.identities, address, row.listedBy),
   );
   const chosenForYou = $derived.by(() => {
     const parsed = parseRepoUrl(address);
     if (!parsed.ok || offered.length === 0) return null;
-    const listed = offered.find((i) => i.id === listedBy);
+    const listed = offered.find((i) => i.id === row.listedBy);
     return (listed ?? covering(offered, parsed.host, parsed.owner))?.id ?? null;
   });
-  const selected = $derived(identity ?? String(chosenForYou ?? ""));
+  const selected = $derived(row.identity ?? String(chosenForYou ?? ""));
+  const preview = $derived.by(() => {
+    const parsed = parseRepoUrl(address);
+    if (!parsed.ok) return undefined;
+    return previewIdentity(
+      identities.identities,
+      [],
+      selected === "" ? null : Number(selected),
+      parsed.host,
+      parsed.owner,
+    );
+  });
 
-  const target = $derived(directoryFor({ url, directory }));
+  const target = $derived(directoryFor(row));
   const urlProblem = $derived.by(() => {
     if ("message" in resolved) return resolved.message;
-    const key = sameRepositoryKey(url);
+    const key = sameRepositoryKey(row.url);
     const same = entries.find((e) => sameRepositoryKey(e.url) === key);
     return same
       ? `This repository is already on the list, as ${same.directory}.`
       : null;
   });
   const directoryError = $derived.by(() => {
-    const typed = directory.trim();
+    const typed = row.directory.trim();
     const bad = typed === "" ? null : directoryProblem(typed);
     if (bad) return bad;
     if (entries.some((e) => e.directory === target))
@@ -119,17 +124,22 @@
   // A definite refusal shows as it is typed; the half-typed shorthand waits until the field is left.
   const shownUrl = $derived(
     touched ||
-      (url.trim() !== "" &&
+      (row.url.trim() !== "" &&
         (urlLeft || !(urlProblem && isIncompleteAddress(urlProblem))))
       ? urlProblem
       : null,
   );
   const shownDirectory = $derived(touched ? directoryError : null);
 
-  function picked(repo: { url: string }, by: number | null) {
-    url = repo.url;
-    listedBy = by;
-    identity = null;
+  function picked(
+    repo: Pick<RepoView, "url" | "archived" | "role">,
+    by: number | null,
+  ) {
+    row.url = repo.url;
+    row.listedBy = by;
+    row.pushBlock = pushBlock(repo);
+    if (row.pushBlock) row.push = false;
+    row.identity = null;
     document.getElementById(`${id}-directory`)?.focus();
   }
 
@@ -145,14 +155,15 @@
     busy = true;
     const mine = opening;
     try {
-      const typed = directory.trim();
+      const typed = row.directory.trim();
       const answer = await onSubmit({
         kind: "clone",
         url: address,
         ...(typed === "" ? {} : { directory: typed }),
         ...(selected === "" ? {} : { identity_id: Number(selected) }),
         pull,
-        push,
+        push: row.push,
+        ...(row.pushBlock ? { push_block: row.pushBlock } : {}),
       });
       if (mine !== opening) return;
       refusal = answer;
@@ -169,101 +180,37 @@
   description="Puddle clones it into the running workspace, next to what is already there."
 >
   <form onsubmit={submit} novalidate>
-    <RepositoryAddress
-      id="{id}-url"
-      bind:value={url}
-      label="Git repository (HTTPS)"
-      identities={identities.identities}
-      error={shownUrl}
-      hint="An HTTPS URL, owner/repo for GitHub, or an SSH address of GitHub, GitLab, Bitbucket or Azure DevOps; the repository is cloned over HTTPS."
-      oninput={() => {
-        listedBy = null;
-        identity = null;
-        refusal = null;
+    <RepoSpecEditor
+      {row}
+      idBase={id}
+      errors={{
+        ...(shownUrl ? { url: shownUrl } : {}),
+        ...(shownDirectory ? { directory: shownDirectory } : {}),
       }}
-      onblur={() => (urlLeft = true)}
-      onPick={(repo, by) => picked(repo, by)}
+      identities={identities.identities}
+      {offered}
+      {selected}
+      {preview}
+      mayUseFolders={false}
+      desktop={false}
+      onedit={() => (refusal = null)}
+      onleave={() => (urlLeft = true)}
+      onpick={picked}
     />
-
-    <div class="field">
-      <label for="{id}-directory">Directory</label>
-      <input
-        id="{id}-directory"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder={directoryFor({ url, directory: "" })}
-        bind:value={directory}
-        oninput={() => (refusal = null)}
-        aria-invalid={shownDirectory ? "true" : undefined}
-        aria-describedby={shownDirectory
-          ? `${id}-directory-error`
-          : `${id}-directory-hint`}
-      />
-      {#if shownDirectory}
-        <p class="error" id="{id}-directory-error" role="alert">
-          {shownDirectory}
-        </p>
-      {:else}
-        <p class="hint" id="{id}-directory-hint">
-          The folder it is cloned into, on the workspace's disk. It follows the
-          address until you type one.
-        </p>
-      {/if}
-    </div>
-
-    <div class="field">
-      <label for="{id}-identity">Git identity</label>
-      <select
-        id="{id}-identity"
-        value={selected}
-        onchange={(event) => {
-          identity = event.currentTarget.value;
-        }}
-      >
-        <option value="">Let Puddle choose</option>
-        {#if offered.length > 0}
-          <optgroup label="Cover this repository">
-            {#each offered as option (option.id)}
-              <option value={String(option.id)}>
-                {option.label}{option.id === listedBy
-                  ? " (listed this repository)"
-                  : ""}
-              </option>
-            {/each}
-          </optgroup>
-        {/if}
-        {#if identities.identities.length > offered.length}
-          <optgroup label="Other identities">
-            {#each identities.identities.filter((i) => !offered.some((o) => o.id === i.id)) as option (option.id)}
-              <option value={String(option.id)}>{option.label}</option>
-            {/each}
-          </optgroup>
-        {/if}
-      </select>
-    </div>
 
     <div class="boxes">
       <label class="choice">
         <input
           type="checkbox"
           bind:checked={pull}
-          aria-describedby="{id}-boxes-hint"
+          aria-describedby="{id}-pull-hint"
         />
         Pull
       </label>
-      <label class="choice">
-        <input
-          type="checkbox"
-          bind:checked={push}
-          aria-describedby="{id}-boxes-hint"
-        />
-        Push
-      </label>
     </div>
-    <p class="hint" id="{id}-boxes-hint">
-      Pull and Push say what the workspace may fetch from and send to this
-      repository. You can change them later on its Git tab.
+    <p class="hint" id="{id}-pull-hint">
+      Pull says whether the workspace may fetch from this repository. You can
+      change it later on its Git tab.
     </p>
 
     {#if refusal}<p class="error" role="alert">{refusal}</p>{/if}
@@ -287,6 +234,17 @@
 </FormDialog>
 
 <style>
+  .hint,
+  .error {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+  .hint {
+    color: var(--color-text-muted);
+  }
+  .error {
+    color: var(--color-danger);
+  }
   .boxes {
     display: flex;
     gap: var(--space-4);

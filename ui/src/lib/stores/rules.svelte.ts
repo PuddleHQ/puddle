@@ -17,10 +17,21 @@ export type NewRule = components["schemas"]["NewRuleRequest"];
 export type UpdateRule = components["schemas"]["UpdateRuleRequest"];
 export type Status = "loading" | "ready" | "failed";
 
-/** `pattern`: the server refused the pattern or expiry; `form`: anything else. */
+/**
+ * `pattern`: the server refused the pattern or expiry; `confirm`: the pattern is a provider's
+ * shared suffix, which the user must confirm first; `form`: anything else.
+ */
 export interface ServerError {
-  field: "pattern" | "form";
+  field: "pattern" | "confirm" | "form";
   message: string;
+}
+
+function refusedField(
+  status: number,
+  field: string | null | undefined,
+): ServerError["field"] {
+  if (field === "confirm_provider_suffix") return "confirm";
+  return status === 422 ? "pattern" : "form";
 }
 
 export type AddResult =
@@ -112,7 +123,7 @@ export class RulesStore {
         body: rule,
       });
       if (!data) {
-        const field = response.status === 422 ? "pattern" : "form";
+        const field = refusedField(response.status, error?.field);
         return {
           ok: false,
           field,
@@ -142,7 +153,7 @@ export class RulesStore {
         // A 404 names the rule, the workspace or the rule set that is not there; the server's
         // words say which, and a read shows whether the rule itself is gone.
         if (response.status === 404) void this.refresh();
-        const field = response.status === 422 ? "pattern" : "form";
+        const field = refusedField(response.status, error?.field);
         return {
           ok: false,
           field,

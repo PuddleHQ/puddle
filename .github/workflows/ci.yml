@@ -17,7 +17,7 @@
 # a merge queue run (the `cargo-deny` step there checks bans, licences and sources).
 # With PUDDLE_LIGHT_CI set to `on` (the light CI mode, ci/scope.sh), a pull request to develop and a merge queue run skip every heavy job here and in
 # windows.yml, vm-linux.yml and vm-windows.yml: only the `light` job and the unit tier (`unit`: fmt, clippy, deny, quick gates, Rust unit tests;
-# `unit-ui`: the UI gate without its end-to-end tests) run, and the result jobs accept the skips. The full set then runs on every push to develop and
+# `unit-ui`: the UI gate and the Chromium end-to-end specs the change touches) run, and the result jobs accept the skips. The full set then runs on every push to develop and
 # by hand (`workflow_dispatch`).
 # The `unit` and `unit-ui` tiers and the `queue-tested` lookup live in ci-unit.yml, ci-unit-ui.yml and ci-queue-tested.yml (reusable workflows;
 # ci/workflow-split-test.sh keeps every file under 1000 lines).
@@ -183,11 +183,11 @@ jobs:
       - name: Keep the unused msvc target out of the saved entry (develop only)
         if: ${{ github.ref == 'refs/heads/develop' }}
         run: rm -rf target/x86_64-pc-windows-msvc
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.146,cargo-llvm-cov@0.9.1
       - name: Node (the coverage gate's scripts, and the tests that run Node)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -414,11 +414,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
           # A develop run that fails after building still saves what it built, so the next run is warm.
           cache-on-failure: ${{ github.ref == 'refs/heads/develop' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-deny@0.20.2,typos@1.50.3,shellcheck@0.11.0,cargo-about@0.9.2,cargo-mutants@27.1.0
       - name: Node for the API contract's TypeScript types (openapi gate, ADR 0004)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -521,9 +521,9 @@ jobs:
           ci/apt-retry.sh sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver
           cargo build -p puddle-app --all-features --locked
           xvfb-run -a node crates/puddle-app/e2e/origins-webkit.mjs
-      - name: cargo-deny (bans, licences, sources; advisories run in their own job)
+      - name: cargo-deny (bans, licences, sources; advisories run in their own job) and the fuzz lock
         if: ${{ !cancelled() }}
-        run: scripts/check.sh deny
+        run: scripts/check.sh deny fuzz-lock
       # The notices verdict is a function of the manifests, the lockfile, cargo-about's config and version and xtask
       # (`notices_inputs_hash` in scripts/check.sh). A develop run that passes saves a stamp in a cache entry named by
       # that hash; a run on the same inputs restores it and the gate skips (about 90 s of a warm job). A pull request
@@ -596,8 +596,8 @@ jobs:
           fetch-depth: 0
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
-      - name: hooks (pre-push hook and runtime fetch tests)
-        run: scripts/check.sh hooks
+      - name: hooks (pre-push hook and runtime fetch tests; the env self-test needs the pinned gitleaks)
+        run: ci/fetch-gitleaks.sh "$HOME/gitleaks-bin" && PATH="$HOME/gitleaks-bin:$PATH" scripts/check.sh hooks
       - name: Cancel the rest of the merge group
         if: ${{ failure() && github.event_name == 'merge_group' }}
         continue-on-error: true
@@ -620,7 +620,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-xwin@0.23.1
       - name: llvm-rc for the msvc cross-check (tauri-winres compiles the shell's Windows resources)
@@ -699,7 +699,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the secrets gate scans the pull request's commits
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: typos@1.50.3,shellcheck@0.11.0
       - name: typos
@@ -767,7 +767,7 @@ jobs:
       # more than building the fixture cold adds to the end-to-end step: paired runs of this job with the
       # restore and without it took 1130 and 790 s.
       - name: Node for the UI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -846,7 +846,7 @@ jobs:
         run: rustup toolchain install && rustc --version
       # No Rust cache, for the reason given in the `ui` job.
       - name: Node for the UI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -908,7 +908,7 @@ jobs:
     uses: ./.github/workflows/ci-unit.yml
 
   # The light CI mode's UI unit tier (scope `unit_ui`): the `ui` job's UI gate (format, lint, types, unit and component tests
-  # with coverage, build) without the licences and end-to-end steps. Off the mode it skips.
+  # with coverage, build) without the licences step, plus the end-to-end specs the change touches (Chromium). Off the mode it skips.
   unit-ui:
     needs: scope
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.scope.outputs.unit_ui != 'false' }}
@@ -934,7 +934,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-deny@0.20.2
       - name: cargo-deny advisories
@@ -960,7 +960,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Node for the UI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

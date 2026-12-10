@@ -111,7 +111,7 @@ const DOWN = "Puddle's service isn't answering.";
 
 /** Where each field the service names goes in the create form (a row input also sets `input`). */
 const PLACES: Record<
-  components["schemas"]["ErrorField"],
+  Exclude<components["schemas"]["ErrorField"], "confirm_provider_suffix">,
   { field: Field; input?: RowInput }
 > = {
   name: { field: "name" },
@@ -130,7 +130,10 @@ function placeOf(error: components["schemas"]["ApiErrorBody"] | undefined): {
   field: Field;
   at?: RowRefusal;
 } {
-  const place = error?.field ? PLACES[error.field] : undefined;
+  const place =
+    error?.field && error.field !== "confirm_provider_suffix"
+      ? PLACES[error.field]
+      : undefined;
   if (!place) return { field: "form" };
   if (place.input && error?.row)
     return { field: place.field, at: { row: error.row, input: place.input } };

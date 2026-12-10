@@ -39,6 +39,10 @@ impl Resolver for LabResolver {
 }
 
 /// The lab root (PEM) and the registry's server config, its leaf signed by that root.
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 #[must_use]
 pub fn lab_pki() -> (String, rustls::ServerConfig) {
     let ca_key = rcgen::KeyPair::generate().unwrap();

@@ -12,6 +12,7 @@
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
   import { decidedSentence } from "#lib/decision/decided.ts";
+  import { joinProviderGroups } from "#lib/decision/group-action.ts";
   import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
   import { narrowest, type Effect } from "#lib/decision/model.ts";
   import { settled } from "#lib/decision/settled.ts";
@@ -38,7 +39,13 @@
   let limit = $state(slices.first);
   /** The A, D, J and K keys: a Settings switch, on until the user turns it off. */
   const shortcuts = $derived(globalSettings.view?.ui.inbox_shortcuts ?? true);
-  const shownGroups = $derived(limitGroups(pending.groups, limit));
+  // Singleton groups of one provider suffix (storage accounts) read as one group, so a burst of
+  // them can be answered at once; see `joinProviderGroups`.
+  const groups = $derived(joinProviderGroups(pending.groups));
+  const shownGroups = $derived(limitGroups(groups, limit));
+  /** All of a group's rows, of which the page may draw only the first ones. */
+  const rowsOf = (domain: string) =>
+    groups.find((g) => g.domain === domain)?.rows ?? [];
   const flat = $derived(shownGroups.flatMap((g) => g.rows));
   const activeId = $derived(
     flat.some((r) => r.request.id === currentId)
@@ -259,6 +266,26 @@
             />{/each}
         </h2>
         <span class="chip">{group.total} waiting</span>
+        {#if group.total > 1}
+          <span class="group-actions">
+            <button
+              type="button"
+              class="btn allow"
+              aria-label="Allow all {group.total} requests for {group.domain}"
+              onclick={() => flow?.decideGroup(rowsOf(group.domain), "allow")}
+            >
+              Allow all {group.total}
+            </button>
+            <button
+              type="button"
+              class="btn deny"
+              aria-label="Deny all {group.total} requests for {group.domain}"
+              onclick={() => flow?.decideGroup(rowsOf(group.domain), "deny")}
+            >
+              Deny all {group.total}
+            </button>
+          </span>
+        {/if}
       </div>
       <ul>
         {#each group.rows as row (row.request.id)}
@@ -389,6 +416,11 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .group-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-inline-start: auto;
   }
   .domain {
     font-family: var(--font-mono);

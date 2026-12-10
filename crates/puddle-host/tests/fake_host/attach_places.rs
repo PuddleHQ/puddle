@@ -4,8 +4,7 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_desktop_editor_opens_the_start_folder_or_the_multi_root_file_on_the_workspaces_ssh_host()
- {
+async fn the_desktop_editor_opens_the_start_folder_or_the_volume_root_on_the_workspaces_ssh_host() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);
@@ -30,21 +29,18 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_multi_root_file_on_the
     let root = attach().await;
     assert_eq!(root.ssh_host, "puddle-acme");
     assert_eq!(root.path, "/workspace");
-    assert!(!root.is_workspace_file);
 
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest
         .put_checkout("web", "https://example.org/acme/web.git");
-    let multi = attach().await;
-    assert_eq!(multi.path, "/workspace/.puddle/editor/acme.code-workspace");
-    assert!(multi.is_workspace_file);
+    let two = attach().await;
+    assert_eq!(two.path, "/workspace");
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let folder = attach().await;
     assert_eq!(folder.path, "/workspace/api");
-    assert!(!folder.is_workspace_file);
     host.shutdown().await;
 }
 
@@ -74,46 +70,6 @@ async fn a_desktop_attach_on_an_image_without_git_opens_the_folder_and_raises_no
         .cloned()
         .unwrap();
     assert_eq!(target.path, "/workspace");
-    assert!(!target.is_workspace_file);
-    assert!(problem_is(&api, "editor-file:acme", false).await.is_none());
-    host.shutdown().await;
-}
-
-/// On an image with no git, two checkouts still open the multi-root window: the editor's listing
-/// falls back to the checkout names, which need no git.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_desktop_attach_on_an_image_without_git_with_two_checkouts_opens_the_multi_root_window() {
-    let rig = Rig::named_ids();
-    rig.guest.git_missing.store(true, Ordering::SeqCst);
-    let host = rig.start().await;
-    let api = api(&host);
-    let mut events = api.events().await;
-    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
-    rig.guest
-        .put_checkout("api", "https://example.org/acme/api.git");
-    rig.guest
-        .put_checkout("web", "https://example.org/acme/web.git");
-    let reply = api
-        .post(
-            "/api/workspaces/acme/attach",
-            &json!({"mode": "desktop"}).to_string(),
-        )
-        .await;
-    assert_eq!(reply.json()["opened"], true, "{}", reply.body);
-    let target = rig
-        .launcher
-        .targets
-        .lock()
-        .unwrap()
-        .last()
-        .cloned()
-        .unwrap();
-    assert_eq!(target.path, "/workspace/.puddle/editor/acme.code-workspace");
-    assert!(target.is_workspace_file);
-    assert!(problem_is(&api, "editor-file:acme", false).await.is_none());
-    // The checkouts screen still says why it has nothing to show.
-    let list = checkouts_of(&api, "acme").await;
-    assert!(list["problem"].as_str().unwrap().contains("git"), "{list}");
     host.shutdown().await;
 }
 
@@ -128,22 +84,19 @@ async fn the_browser_editor_gets_the_same_place_to_open_as_the_desktop_one_with_
     let open = || async { browser_target(&rig, &api, "acme").await.open.unwrap() };
     let root = open().await;
     assert_eq!(root.path, "/workspace");
-    assert!(!root.is_workspace_file);
 
-    // The workspace keeps running; two checkouts appear, and the attach alone brings the file.
+    // The workspace keeps running; two checkouts appear, and the root still opens.
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest
         .put_checkout("web", "https://example.org/acme/web.git");
-    let multi = open().await;
-    assert_eq!(multi.path, "/workspace/.puddle/editor/acme.code-workspace");
-    assert!(multi.is_workspace_file);
+    let two = open().await;
+    assert_eq!(two.path, "/workspace");
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let folder = open().await;
     assert_eq!(folder.path, "/workspace/api");
-    assert!(!folder.is_workspace_file);
     host.shutdown().await;
 }
 

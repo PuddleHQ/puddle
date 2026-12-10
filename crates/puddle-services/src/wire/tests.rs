@@ -433,6 +433,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         effect: Effect::Allow,
         expires_at: None,
         precedence: None,
+        confirm_provider_suffix: false,
     };
     assert_eq!(
         typed.into_new_rule().unwrap().0.pattern.to_string(),
@@ -444,6 +445,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
         effect: Effect::Allow,
         expires_at: None,
         precedence: Some(9),
+        confirm_provider_suffix: false,
     }
     .into_new_rule()
     .unwrap();
@@ -458,6 +460,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
             effect: Effect::Allow,
             expires_at: None,
             precedence: None,
+            confirm_provider_suffix: false,
         }
         .into_new_rule()
         .is_err()
@@ -469,6 +472,7 @@ fn rules_map_with_their_scope_and_pattern_kind() {
             effect: Effect::Allow,
             expires_at: None,
             precedence: Some(bad),
+            confirm_provider_suffix: false,
         }
         .into_new_rule()
         .unwrap_err();
@@ -1292,4 +1296,45 @@ fn a_revision_names_the_covered_settings_and_a_save_matches_only_the_revision_it
     assert!(save(Some(&off_revision)).matches(&off.settings));
     assert!(!save(Some(&on_revision)).matches(&off.settings));
     assert!(!save(Some("stale")).matches(&off.settings));
+}
+
+#[test]
+fn a_provider_suffix_rule_needs_one_workspace_and_a_confirmation() {
+    let request = |scope, confirm| NewRuleRequest {
+        scope,
+        pattern: "*.blob.core.windows.net".into(),
+        effect: Effect::Allow,
+        expires_at: None,
+        precedence: None,
+        confirm_provider_suffix: confirm,
+    };
+    let workspace = || RuleScope::Workspace {
+        workspace: WorkspaceId::new("box").unwrap(),
+    };
+    let unconfirmed = request(workspace(), false).into_new_rule().unwrap_err();
+    assert!(
+        unconfirmed.message().contains("confirm"),
+        "{}",
+        unconfirmed.message()
+    );
+    assert!(
+        unconfirmed
+            .message()
+            .contains("*.myaccount.blob.core.windows.net")
+    );
+    let global = request(RuleScope::Global, true)
+        .into_new_rule()
+        .unwrap_err();
+    assert!(
+        global.message().contains("one workspace"),
+        "{}",
+        global.message()
+    );
+    let (new, _) = request(workspace(), true).into_new_rule().unwrap();
+    assert_eq!(new.pattern.to_string(), ".blob.core.windows.net");
+    for refused in ["*.com", "*.windows.net"] {
+        let mut req = request(workspace(), true);
+        req.pattern = refused.into();
+        assert!(req.into_new_rule().is_err(), "{refused}");
+    }
 }

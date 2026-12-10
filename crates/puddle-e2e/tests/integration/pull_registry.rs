@@ -15,6 +15,10 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 fn connector(root_pem: &str) -> tokio_rustls::TlsConnector {
     let body: String = root_pem
         .lines()

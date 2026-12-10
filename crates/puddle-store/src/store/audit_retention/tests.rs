@@ -182,7 +182,7 @@ fn the_sweeper_never_rebuilds_a_whole_file_and_the_next_open_does() {
 #[test]
 fn an_open_whose_rebuild_fails_logs_it_and_goes_on() {
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     conn.authorizer(Some(|context: AuthContext<'_>| match context.action {
         AuthAction::Pragma {
             pragma_name: "auto_vacuum",

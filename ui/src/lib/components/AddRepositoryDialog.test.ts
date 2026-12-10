@@ -153,6 +153,35 @@ describe("the Add repository dialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("says which identity the address will get, as the create form does", async () => {
+    open();
+    await screen.findByRole("dialog");
+    await type("Git repository (HTTPS)", "https://github.com/acme/web");
+    expect(field("Git identity")).toHaveAccessibleDescription(
+      "Uses Work: it covers acme on github.com.",
+    );
+  });
+
+  it("turns Push off and sends the block for an archived repository picked from the list", async () => {
+    const repos = h.repos as FakeRepos;
+    repos.repos = [
+      repoView("acme", "old", { identities: [1], archived: true }),
+    ];
+    const onSubmit = open();
+    await screen.findByRole("dialog");
+    await fireEvent.click(screen.getByText("Choose from your repositories"));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /acme\/old/ }),
+    );
+    expect(screen.getByRole("checkbox", { name: "Push" })).toBeDisabled();
+    await fireEvent.click(clone());
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      push: false,
+      push_block: "archived",
+    });
+  });
+
   it("refuses the same repository and a taken directory, and sends nothing", async () => {
     const onSubmit = open({
       entries: [{ url: "https://github.com/acme/api.git", directory: "api" }],

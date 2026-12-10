@@ -566,6 +566,11 @@ impl SandboxWindows {
             .inner_size(1400.0, 900.0)
             .zoom_hotkeys_enabled(settings.zoom_hotkeys)
             .devtools(false)
+            // Tauri's own drop handler would take a file dragged in from the host's file manager
+            // before the page sees it (on Windows it replaces WebView2's), so the editor's native
+            // upload by drop on its explorer never ran. Navigation of a dropped file stays refused
+            // by `on_navigation`.
+            .disable_drag_drop_handler()
             .on_navigation(navigation_handler(
                 policy,
                 hooks.open_external.clone(),
@@ -793,20 +798,16 @@ fn is_forward(target: &Target) -> bool {
 }
 
 /// The address a window opens a place on: the editor's own page with the place in its query,
-/// `/?workspace=<file>` for the multi-root file and `/?folder=<path>` for a folder, the form both
-/// servers read. Nothing else is built: the path is always `/`, the query has this one key, and
+/// `/?folder=<path>`, the form both servers read. Nothing else is built: the path is always `/`, the query has this one key, and
 /// the path in the value is encoded, so it can't add a key, a path or a fragment.
 #[must_use]
 pub fn start_url(origin: &Url, open: &OpenTarget) -> Url {
     let mut url = origin.clone();
     url.set_path("/");
     url.set_fragment(None);
-    let key = if open.is_workspace_file {
-        "workspace"
-    } else {
-        "folder"
-    };
-    url.query_pairs_mut().clear().append_pair(key, &open.path);
+    url.query_pairs_mut()
+        .clear()
+        .append_pair("folder", &open.path);
     url
 }
 

@@ -56,6 +56,16 @@ export interface Target {
   host: string;
   /** The inbox group's registrable domain (`example.co.uk`), or the IP literal. */
   registrableDomain: string;
+  /**
+   * A parent below the registrable domain that the "everything under" choice covers instead of
+   * `*.<registrable domain>` (a group action's narrowest shared parent, with its leading dot).
+   */
+  parent?: string;
+  /**
+   * Whether the server would accept `*.<registrable domain>` for this request (the row's
+   * `suffix_offer_accepted`); `false` hides the suffix offer. Left out means unknown: offered.
+   */
+  suffixAccepted?: boolean;
 }
 
 /** R-15's defaults: this workspace, the exact host, permanent. Never widened implicitly. */
@@ -76,10 +86,15 @@ export function everywhere(effect: Effect): Choice {
 
 /**
  * The suffix a "everything under ..." choice would send, or `null` when there is none: the host
- * is already the registrable domain, or the host is an IP literal (no names under it).
+ * is already the registrable domain, the host is an IP literal (no names under it), or the server
+ * would refuse the registrable domain's suffix (`*.amazonaws.com`).
  */
 export function suffixFor(target: Target): string | null {
   const host = target.host.toLowerCase();
+  if (target.parent !== undefined) {
+    return host.endsWith(target.parent.toLowerCase()) ? target.parent : null;
+  }
+  if (target.suffixAccepted === false) return null;
   const domain = target.registrableDomain.toLowerCase();
   if (host === domain || isIpLiteral(host) || isIpLiteral(domain)) return null;
   if (!host.endsWith(`.${domain}`)) return null;

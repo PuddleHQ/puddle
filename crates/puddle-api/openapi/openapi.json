@@ -17920,7 +17920,8 @@
           "start_folder",
           "local_path",
           "url",
-          "directory"
+          "directory",
+          "confirm_provider_suffix"
         ]
       },
       "Event": {
@@ -20543,6 +20544,10 @@
           "effect"
         ],
         "properties": {
+          "confirm_provider_suffix": {
+            "type": "boolean",
+            "description": "Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every\naccount of that provider, including other people's. Needed for such a suffix, which only\na rule for one workspace may hold. Left out: `false`."
+          },
           "effect": {
             "$ref": "#/components/schemas/Effect",
             "description": "Allow or deny."
@@ -20872,7 +20877,8 @@
           "program",
           "blocked_by",
           "company_signal",
-          "exact_only"
+          "exact_only",
+          "suffix_offer_accepted"
         ],
         "properties": {
           "attempts": {
@@ -20980,6 +20986,10 @@
             "$ref": "#/components/schemas/PendingState",
             "description": "Where the row is in its life."
           },
+          "suffix_offer_accepted": {
+            "type": "boolean",
+            "description": "Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that\nsuffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal:\napproving with it is refused (422), so a client offers only the exact choice."
+          },
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceId",
             "description": "The requesting workspace."
@@ -21007,7 +21017,8 @@
           "port",
           "first_seen",
           "last_seen",
-          "attempts"
+          "attempts",
+          "suffix_offer_accepted"
         ],
         "properties": {
           "attempts": {
@@ -21046,6 +21057,10 @@
           "registrable_domain": {
             "type": "string",
             "description": "The host's registrable domain (`example.co.uk` for `api.example.co.uk`; the IP literal\nitself), the key the inbox groups rows by."
+          },
+          "suffix_offer_accepted": {
+            "type": "boolean",
+            "description": "Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that\nsuffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal."
           },
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceId",
@@ -24945,6 +24960,10 @@
           "expires_at"
         ],
         "properties": {
+          "confirm_provider_suffix": {
+            "type": "boolean",
+            "description": "Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every\naccount of that provider, including other people's. Needed for such a suffix, which only\na rule for one workspace may hold. Left out: `false`."
+          },
           "effect": {
             "$ref": "#/components/schemas/Effect",
             "description": "Allow or deny."

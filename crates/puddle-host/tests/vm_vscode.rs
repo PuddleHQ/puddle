@@ -4,7 +4,7 @@
 //! runtime's SSH server, and a driver clicks and types in the real window. It stands for the VS Code
 //! half of the hands-on checks; nobody touches the window and no account is signed in.
 //!
-//! - the workspace's checkouts show as one root each in the explorer (multi-root file);
+//! - the window opens the volume root as a plain folder, its checkouts as rows in the explorer;
 //! - the guest's git extension asks the window for a GitHub token and the window answers with a canary
 //!   token a test extension hands out (it replaces the `github` provider), so the token reaches the
 //!   guest as documented while no real credential is in play;
@@ -515,7 +515,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .until(ended(name_static), Duration::from_secs(600))
             .await;
         assert_eq!(end["step"], "done", "{end}");
-        // Two checkouts in the volume root: the attach finds them and writes the multi-root file.
+        // Two checkouts in the volume root: the attach still opens the volume root as one folder.
         shell(
             &runtime,
             &sandbox,
@@ -542,10 +542,12 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .map(str::to_owned)
             .collect();
         let alias = format!("puddle-{name}");
-        assert_eq!(args[0], "--file-uri", "{args:?}");
-        assert!(
-            args[1].starts_with(&format!("vscode-remote://ssh-remote+{alias}/workspace"))
-                && args[1].ends_with(".code-workspace"),
+        assert_eq!(
+            args,
+            [
+                "--folder-uri".to_owned(),
+                format!("vscode-remote://ssh-remote+{alias}/workspace")
+            ],
             "{args:?}"
         );
         let canary_log = out.join("canary-asked.log");
@@ -571,7 +573,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         }
     }
 
-    /// The window attaches, and the explorer shows one root per checkout.
+    /// The window attaches, and the explorer shows both checkouts in the volume root.
     async fn phase_attach(s: &Story) -> VsCodeWindow {
         let first = s.launch(None, true);
         first
@@ -593,11 +595,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         for folder in ["api", "web"] {
             assert!(
                 up.folders.iter().any(|f| f == folder),
-                "the explorer has no root {folder}: {up:?}"
+                "the explorer has no row {folder}: {up:?}"
             );
         }
-        // The multi-root file sets `window.title` to the display name, so the title shows it and
-        // no longer VS Code's "(Workspace)" suffix for a file name.
+        // A plain folder: the title names the remote (`SSH: puddle-<name>`), never a workspace
+        // file with VS Code's "(Workspace)" suffix.
         assert!(up.title.contains(&s.name), "{up:?}");
         assert!(!up.title.contains("(Workspace)"), "{up:?}");
 

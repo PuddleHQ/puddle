@@ -88,14 +88,11 @@ pub struct BrowserTarget {
     pub open: Option<OpenTarget>,
 }
 
-/// A place in a running workspace an editor opens: a checkout, the volume root, or the multi-root
-/// file.
+/// A place in a running workspace an editor opens: a checkout or the volume root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenTarget {
     /// The absolute path in the guest.
     pub path: String,
-    /// Whether `path` is a `.code-workspace` file rather than a folder.
-    pub is_workspace_file: bool,
 }
 
 /// How a window signs in to a workspace's editor server. Either way the window carries the
@@ -149,11 +146,8 @@ pub trait EditorLogin: Send + Sync {
 pub struct DesktopTarget {
     /// The workspace's host name in the ssh config (`puddle-<workspace>`).
     pub ssh_host: String,
-    /// The absolute path in the guest to open: a checkout, the volume root, or the multi-root
-    /// file.
+    /// The absolute path in the guest to open: a checkout or the volume root.
     pub path: String,
-    /// Whether `path` is a `.code-workspace` file rather than a folder.
-    pub is_workspace_file: bool,
 }
 
 impl DesktopTarget {

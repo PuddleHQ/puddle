@@ -377,9 +377,10 @@ eval {
       $count{(split / /, $line)[1]}++;
       delete $buffer{$sid};
       if (scalar(keys %seen) % 64 == 0) {
-        open(my $p, ">", "/tmp/hg11.progress") or die;
+        open(my $p, ">", "/tmp/hg11.progress.tmp") or die;
         print $p scalar(keys %seen);
         close $p;
+        rename "/tmp/hg11.progress.tmp", "/tmp/hg11.progress";
       }
     }
   }
@@ -460,7 +461,7 @@ async fn vm_hostile_hg11_a_flooding_workspace_is_held_at_its_cap_and_another_is_
             )
             .await;
             let seen = out
-                .strip_prefix("pending ")
+                .strip_prefix("pending")
                 .map(|rest| rest.split_whitespace().next().and_then(|n| n.parse().ok()));
             let second = started.elapsed().as_secs();
             if printed.replace(second) != second {

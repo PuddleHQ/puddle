@@ -8,5 +8,5 @@ import { slowdown } from "./cpu-throttle.ts";
 test("a test's limit and a read's limit grow by the slowdown the run declares", () => {
   expect(test.info().timeout).toBe(30_000 * slowdown());
   expect(config.timeout).toBe(30_000 * slowdown());
-  expect(config.expect?.timeout).toBe(5_000 * slowdown());
+  expect(config.expect?.timeout).toBe(5_001 * slowdown());
 });

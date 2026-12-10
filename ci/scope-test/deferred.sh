@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Sourced by ci/scope-test.sh: the `deferred` outputs of ci/scope.sh (ci-deferred.yml).
+# shellcheck shell=bash disable=SC2154 # `bad`, `scope` and `tmp` are shared with ci/scope-test.sh, which sources this file
 # deferred_want <label> <expected "advisories advisories_npm hooks"> <light|full> <paths...>
 deferred_want() {
     local label=$1 exp=$2 mode=$3 got
@@ -26,9 +27,8 @@ deferred_want "workflow, light CI mode" "false false true" light .github/workflo
 deferred_want "script, full mode: ci.yml's hooks job runs" "false false false" full scripts/check-spdx-test.sh
 deferred_want "empty list runs everything its mode allows" "true true true" light
 deferred_want "empty list, full mode" "true true false" full
-big=$(seq 1 300 | sed 's|^|docs/f|')
-# shellcheck disable=SC2086
-deferred_want "300 files run everything" "true true true" light $big
+mapfile -t big < <(seq 1 300 | sed 's|^|docs/f|')
+deferred_want "300 files run everything" "true true true" light "${big[@]}"
 # The whole script: a pull request to develop with a fake `gh` file list, and the fail-open on a list that cannot be read.
 printf 'Cargo.lock\nscripts/x.sh\n' >"$tmp/deferred-files.txt"
 out=$(env PUDDLE_LIGHT_CI=on GITHUB_EVENT_NAME=pull_request PR_BASE_REF=develop PR_NUMBER=7 GITHUB_REPOSITORY=o/r \

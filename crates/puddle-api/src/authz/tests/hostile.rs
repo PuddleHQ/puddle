@@ -389,6 +389,7 @@ fn security_overrides(change: &Value) -> Value {
         "clipboard_read": null,
         "direct_ssh": null,
         "capture_logins": null,
+        "accent": null,
         "warn_foreign_credentials": null,
         "local_toggles": {
             "loopback": null, "private": null, "link_local": null,

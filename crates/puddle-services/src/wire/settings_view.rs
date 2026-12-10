@@ -65,9 +65,9 @@ pub struct SettingsLayer {
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub warn_foreign_credentials: Option<bool>,
-    /// The accent colour that marks the workspace in Puddle's window. `null` is none. Optional
-    /// in the body: an omitted field is `null`.
-    #[serde(default)]
+    /// The accent colour that marks the workspace in Puddle's window. `null` is none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
     pub accent: Option<AccentColour>,
     /// The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
     /// all-`null` means nothing is set at this level.

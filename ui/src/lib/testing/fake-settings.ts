@@ -28,6 +28,7 @@ const noLayer = (): S["SettingsLayer"] => ({
   direct_ssh: null,
   capture_logins: null,
   warn_foreign_credentials: null,
+  accent: null,
   editor: {
     colour_theme: null,
     font_size: null,

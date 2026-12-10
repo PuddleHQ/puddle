@@ -23,6 +23,15 @@ pub const SESSION_COOKIE: &str = "code-server-session";
 /// How long the editor gets to answer the login.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How long a sign-in keeps trying while the front answers 502, which it does while the editor
+/// server in the guest does not accept connections yet. The server starts with the workspace, and
+/// its first start after Puddle was upgraded takes several seconds, so a window opened soon after
+/// the start would otherwise fail.
+const START_WAIT: Duration = Duration::from_secs(60);
+
+/// The pause between two logins while the editor is starting.
+const RETRY_GAP: Duration = Duration::from_millis(500);
+
 /// The editor's session: a secret that signs the window in. The value is overwritten when this
 /// drops.
 #[derive(Clone, PartialEq, Eq)]
@@ -121,9 +130,31 @@ pub async fn sign_in(
     workspace: &WorkspaceId,
     password: &str,
 ) -> Result<SessionCookie, SignInError> {
-    tokio::time::timeout(TIMEOUT, post_login(front, workspace, password))
-        .await
-        .map_err(|_| SignInError::Timeout)?
+    sign_in_within(front, workspace, password, START_WAIT).await
+}
+
+/// [`sign_in`], trying again for up to `start_wait` while the front says the editor is not up.
+async fn sign_in_within(
+    front: SocketAddr,
+    workspace: &WorkspaceId,
+    password: &str,
+    start_wait: Duration,
+) -> Result<SessionCookie, SignInError> {
+    let deadline = tokio::time::Instant::now() + start_wait;
+    loop {
+        let answer = tokio::time::timeout(TIMEOUT, post_login(front, workspace, password))
+            .await
+            .map_err(|_| SignInError::Timeout)?;
+        match answer {
+            Err(SignInError::NoSession(status))
+                if status == http::StatusCode::BAD_GATEWAY.as_u16()
+                    && tokio::time::Instant::now() + RETRY_GAP < deadline =>
+            {
+                tokio::time::sleep(RETRY_GAP).await;
+            }
+            answer => return answer,
+        }
+    }
 }
 
 async fn post_login(

@@ -137,7 +137,7 @@ fn open_notice<R: Runtime>(app: &AppHandle<R>, base: &Url, opens: Opens) {
     if let Some(window) = app.get_webview_window(MAIN_LABEL)
         && let Err(err) = window.navigate(notice_url(base, opens))
     {
-        tracing::warn!(%err, "could not open a page from a notification");
+        tracing::warn!(%err, "could not open the inbox from a notification");
     }
 }
 

@@ -21,8 +21,10 @@
     current = false,
     blockedBy = null,
     optionsOpen = false,
+    menuOpen = null,
     onDecide,
     onMore,
+    onMenu,
     onFocusRow,
   }: {
     row: Row;
@@ -33,8 +35,11 @@
     /** The switched-off local toggle that makes this request unapprovable (R-14). */
     blockedBy?: LocalCategory | null;
     optionsOpen?: boolean;
+    /** Which duration menu (Allow's or Deny's) is open on this row. */
+    menuOpen?: "allow" | "deny" | null;
     onDecide: (row: Row, choice: Choice) => void;
     onMore: (row: Row, anchor: HTMLElement) => void;
+    onMenu: (row: Row, effect: "allow" | "deny", anchor: HTMLElement) => void;
     onFocusRow: (row: Row) => void;
   } = $props();
 
@@ -108,9 +113,11 @@
     }}
     workspace={request.workspace}
     {optionsOpen}
+    {menuOpen}
     denyOnly={blockedBy !== null}
     onDecide={decide}
     onMore={(anchor) => onMore(row, anchor)}
+    onMenu={(effect, anchor) => onMenu(row, effect, anchor)}
   />
   <RefusedClick count={refused} />
   {#if blockedBy === "company_network"}

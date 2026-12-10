@@ -400,6 +400,14 @@ export function suggestName(repoUrl: string): string {
   return [...name].slice(0, MAX_NAME_LENGTH).join("");
 }
 
+/** The name a workspace with no repository gets: `scratch-N` for the smallest N no workspace (ignoring case) has taken. */
+export function scratchName(all: readonly Pick<Workspace, "name">[]): string {
+  const taken = new Set(all.map((w) => w.name.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`scratch-${n}`)) n++;
+  return `scratch-${n}`;
+}
+
 export const MIN_MEMORY_MIB = 256;
 export const MAX_MEMORY_MIB = 1_048_576;
 

@@ -52,6 +52,10 @@ impl HttpsOrigin {
     pub(crate) const BODY: &str = "hello from the origin";
 
     /// Serves `BODY` to every request, one request per connection.
+    #[expect(
+        deprecated,
+        reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+    )]
     pub(crate) async fn start(name: &str) -> Self {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
         let ca_key = rcgen::KeyPair::generate().unwrap();
@@ -141,6 +145,10 @@ pub(crate) async fn https_get(
 }
 
 /// What a TLS client got over a tunnel: the handshake error, or the whole response (head and body).
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 pub(crate) async fn https_get_raw(
     tunnel: BufReader<TcpStream>,
     name: &str,

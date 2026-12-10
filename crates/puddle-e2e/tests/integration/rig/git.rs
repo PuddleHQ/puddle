@@ -445,6 +445,10 @@ impl GitRig {
     }
 
     /// As [`Self::https_raw`], trusting `roots` only.
+    #[expect(
+        deprecated,
+        reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+    )]
     pub(crate) async fn https_raw_with(
         &self,
         authority: &str,

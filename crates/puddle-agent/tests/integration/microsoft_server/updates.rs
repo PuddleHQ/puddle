@@ -27,6 +27,15 @@ fn alive(pid: &str) -> bool {
         .success()
 }
 
+/// Whether the process is there and not a zombie (`kill -0` says yes to a zombie that nothing has reaped).
+fn running_process(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim())).is_ok_and(|stat| {
+        stat.rsplit(')')
+            .next()
+            .is_some_and(|rest| !rest.trim_start().starts_with('Z'))
+    })
+}
+
 /// Stands in for the server accepting connections: the agent counts a build as started once its
 /// port answers. Bound after the fake server started, dropped before the next one is expected.
 fn accepting(port: u16) -> std::net::TcpListener {
@@ -123,6 +132,10 @@ async fn a_newer_build_is_staged_beside_the_running_one_and_runs_only_after_the_
     .await;
     assert_eq!(read(&r.f.out, "2.build").trim(), NEWER);
     assert!(!alive(&first_pid), "the old server was ended");
+    assert!(
+        !running_process(&read(&r.f.out, "1.child")),
+        "what the old server's script started was ended too, or it would keep the port"
+    );
     // Until the new build has accepted a connection, the old one is kept.
     assert_eq!(pointer(&r.builds, "previous").as_deref(), Some(COMMIT));
     assert!(r.builds.join(COMMIT).is_dir());

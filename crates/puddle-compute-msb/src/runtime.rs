@@ -138,25 +138,23 @@ impl MsbRuntime {
             .map_err(|e| runtime("open", &e))?;
         // The runtime pair and home are arguments and the environment is ignored, so a user's own
         // `MSB_*` variables never reach msb and Puddle never edits its own environment.
-        let mut builder = LocalContext::builder()
-            .home(&config.home)
-            .config_path(config.config_path())
-            .msb_path(&config.msb)
-            .libkrunfw_path(&config.libkrunfw)
-            .ignore_environment();
-        if let Some(proxy) = &config.registry_proxy {
-            builder = builder.registry_proxy(proxy.expose());
-        }
-        // `build` only reads and checks the config; the catalog opens on first use. It is opened
-        // here, so a database that does not open fails `open` (with the evidence) and not the
-        // first call that needs it.
         let opening = Instant::now();
-        let local = builder
-            .build()
-            .map_err(|e| open_failure(&config.home, opening.elapsed(), &e))?;
-        Box::pin(local.db())
-            .await
-            .map_err(|e| open_failure(&config.home, opening.elapsed(), &e))?;
+        let local = match Self::open_catalog(&config).await {
+            Err(e) if catalog::is_half_created(&e.to_string()) => {
+                let backup = catalog::backup_dir(&config.home, SystemTime::now());
+                match catalog::move_aside(&config.home, &backup).await {
+                    Ok(()) => {
+                        tracing::warn!(error = %e, backup = %backup.display(),
+                            "msb's database was left half-created by an earlier first start; \
+                             moved it aside and created a new one");
+                        Self::open_catalog(&config).await
+                    }
+                    Err(left) => Err(MicrosandboxError::Custom(format!("{e}; {left}"))),
+                }
+            }
+            opened => opened,
+        }
+        .map_err(|e| open_failure(&config.home, opening.elapsed(), &e))?;
         let sandboxes_dir = local.sandboxes_dir();
         let context = local.clone_shared();
         Ok(Self {
@@ -168,6 +166,24 @@ impl MsbRuntime {
                 locks: KeyedLocks::default(),
             }),
         })
+    }
+
+    /// msb's context for `config`, with its catalog open. `build` only reads and checks the
+    /// config and the catalog opens on first use, so it is opened here: a database that does not
+    /// open fails [`Self::open`] (with the evidence), not the first call that needs it.
+    async fn open_catalog(config: &MsbConfig) -> Result<LocalContext, MicrosandboxError> {
+        let mut builder = LocalContext::builder()
+            .home(&config.home)
+            .config_path(config.config_path())
+            .msb_path(&config.msb)
+            .libkrunfw_path(&config.libkrunfw)
+            .ignore_environment();
+        if let Some(proxy) = &config.registry_proxy {
+            builder = builder.registry_proxy(proxy.expose());
+        }
+        let local = builder.build()?;
+        Box::pin(local.db()).await?;
+        Ok(local)
     }
 
     /// The config this runtime was opened with.
@@ -863,6 +879,7 @@ fn dir_names(
     Ok(out)
 }
 
+mod catalog;
 mod live;
 
 #[cfg(test)]

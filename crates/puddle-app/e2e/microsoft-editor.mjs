@@ -4,7 +4,7 @@
 // chosen after the consent setting, and the editor window is opened from the Connect step and read over WebView2's
 // DevTools Protocol (the debug app opens the main window's port, the editor window's is the next one).
 //
-//   1. a two-checkout workspace opens in the window with one explorer root per checkout (and the volume);
+//   1. a two-checkout workspace opens in the window on the volume root (`?folder=/workspace`) with both checkouts at the top;
 //   2. a test extension (fixtures/canary-secret) keeps a made-up session in the editor's secret storage;
 //   3. the window is closed the way the close button does it and opened again from the Connect step: the extension
 //      finds the same session in secret storage (still signed in), on a new extension host.
@@ -12,9 +12,14 @@
 //      terminal runs in its own guest (`hostname`, and the workspace's name); closing all three leaves no editor WebView2 process
 //      of those workspaces and no extension host in any guest.
 //
+//   5. the editor update against Microsoft's real server: a workspace starts on the pinned build with automatic updates
+//      on, the agent stages Microsoft's newest build beside it, and with a window open the staged build is not switched to; once
+//      the window is closed the host's ask switches, the pinned build is deleted after the new one accepted a connection, and
+//      the window opened again runs the new build and finds the same session in secret storage.
+//
 // Why the pinned build is put on the volume by this script: the product installs the newest build by itself, and
 // this run must not change when Microsoft ships; the script waits for that install, then replaces the build the
-// editor starts with the pinned one and restarts the workspace. Automatic updates are switched off for the run.
+// editor starts with the pinned one and restarts the workspace. Automatic updates are switched off for the run, except in step 5.
 //
 // Environment: PUDDLE_APP_EXE (a debug build without the `fixture` feature, with `runtime/` beside it),
 // PUDDLE_AGENT_BIN (the guest agent), MS_EDITOR_PIN (ci/vscode-server.sha256), MS_EDITOR_OUT (a folder for pictures and
@@ -221,7 +226,8 @@ async function connectFromTheMainWindow(name = NAME) {
   }
 }
 
-const canaryLog = async () => (await guest(id, "cat /tmp/canary-secret.log 2>/dev/null; true", 60_000)).text;
+const canaryLogOf = async (wsId) => (await guest(wsId, "cat /tmp/canary-secret.log 2>/dev/null; true", 60_000)).text;
+const canaryLog = () => canaryLogOf(id);
 const serverNow = () => guest(id, "curl -s --max-time 3 http://127.0.0.1:41337/version", 60_000).then((r) => r.text.trim());
 
 
@@ -271,7 +277,22 @@ async function waitOwnInstall(wsId) {
 }
 
 /** The pinned build and the checkouts `checkouts`, put on the volume of `wsId` as root. */
-async function putPinned(wsId, dir, checkouts) {
+async function putPinned(wsId, dir, checkouts, withCanary = false) {
+  const data = `/workspace/.puddle/vscode-server`;
+  const extension = `${data}/extensions/puddle-test.canary-secret-0.0.1`;
+  const files = ["package.json", "extension.js"].map((name) => [name, readFileSync(join(here, "fixtures", "canary-secret", name)).toString("base64")]);
+  const registry = JSON.stringify([
+    { identifier: { id: "puddle-test.canary-secret" }, version: "0.0.1", location: { $mid: 1, path: extension, scheme: "file" }, relativeLocation: "puddle-test.canary-secret-0.0.1", metadata: {} },
+  ]);
+  const canary = withCanary
+    ? [
+        `mkdir -p ${extension}`,
+        ...files.map(([name, b64]) => `printf '%s' '${b64}' | base64 -d > ${extension}/${name}`),
+        `printf '%s' '${registry}' > ${data}/extensions/extensions.json`,
+        `if id agent >/dev/null 2>&1; then chown -R agent:agent ${data}/extensions; fi`,
+        "rm -f /tmp/canary-secret.log",
+      ]
+    : [];
   const script = [
     "set -eu",
     `builds=${dir}; commit=${commit}; tmp=$builds/$commit.tar.gz.partial`,
@@ -285,6 +306,7 @@ async function putPinned(wsId, dir, checkouts) {
     `mv "$builds/$commit.partial" "$builds/$commit"`,
     `: > "$builds/$commit/.puddle-installed"`,
     `printf '%s' "$commit" > "$builds/current"`,
+    ...canary,
     `cd /workspace`,
     ...checkouts.map((c) => `[ -d ${c}/.git ] || git init -q ${c}`),
     `if id agent >/dev/null 2>&1; then chown -R agent:agent ${checkouts.join(" ")}; fi`,
@@ -514,9 +536,9 @@ try {
   const opened = await explorerOf(editor, "first-open");
   await picture(editor, "first-open");
   const roots = opened.rows.filter((r) => r.level === "1").map((r) => r.name);
-  // The multi-root file lists the checkouts (the volume itself only when loose files sit beside them): api and web, nothing else.
-  check("the window shows one explorer root per checkout", JSON.stringify([...roots].sort()) === JSON.stringify(["api", "web"]), JSON.stringify(opened.rows));
-  check("the window opened the multi-root file the attach wrote", /\.puddle\/editor\/[^/]+\.code-workspace/.test(opened.where.search), JSON.stringify(opened.where));
+  // The editor opens the volume root as a plain folder: the checkouts are its top rows (beside `.puddle`).
+  check("the window shows both checkouts at the top of the volume root", ["api", "web"].every((n) => roots.includes(n)), JSON.stringify(opened.rows));
+  check("the window opened the volume root as a plain folder", /folder=\/workspace$/.test(opened.where.search), JSON.stringify(opened.where));
 
   // 2. The test extension stores its session in the editor's secret storage when it first runs.
   const stored = await until("the canary session to be stored", async () => (await canaryLog()).match(/ stored (canary-\S+)/)?.[1] ?? false, 120_000, 3000).catch(() => undefined);
@@ -536,7 +558,7 @@ try {
   const kept = await until("the extension host of the reopened window to read its secret", async () => (await canaryLog()).split("\n").find((l) => / found /.test(l)) ?? false, 180_000, 3000).catch(() => undefined);
   check("the reopened window's extension finds the same session in secret storage (still signed in)", kept?.includes(` found ${stored} `) === true, (await canaryLog()).slice(-400));
   const rootsAgain = reopened.rows.filter((r) => r.level === "1").map((r) => r.name);
-  check("the reopened window shows the same roots", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
+  check("the reopened window shows the same top rows", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
   again.close();
 
 
@@ -562,7 +584,8 @@ try {
     const shown = await explorerOf(w.window, `${w.name}-window`);
     await picture(w.window, `${w.name}-roots`);
     const rootNames = shown.rows.filter((r) => r.level === "1").map((r) => r.name);
-    check(`${w.name}: its window shows its own roots and no other workspace's`, JSON.stringify([...rootNames].sort()) === JSON.stringify([...w.checkouts].sort()), JSON.stringify(shown.rows));
+    const others = all.filter((o) => o !== w).flatMap((o) => o.checkouts);
+    check(`${w.name}: its window shows its own checkouts and no other workspace's`, w.checkouts.every((n) => rootNames.includes(n)) && !others.some((n) => rootNames.includes(n)), JSON.stringify(shown.rows));
     check(`${w.name}: its window is on its own origin`, shown.where.href.includes(`${w.id}.localhost`), shown.where.href);
   }
   // A command typed in each window's terminal runs in that window's own guest.
@@ -593,6 +616,107 @@ try {
     const hosts = async () => (await guest(w.id, "ps -eo args= | grep -c '[e]xtensionHost'", 60_000)).text.trim();
     const ended = await until(`the extension hosts of ${w.name} to end`, async () => (await hosts()) === "0", 90_000, 3000).then(() => true, () => false);
     check(`${w.name}: its guest has no extension host left`, ended, `extensionHost processes: ${await hosts()}`);
+  }
+
+  // 5. The editor update against Microsoft's real server. Automatic updates are on for this workspace only: it starts on the
+  // pinned (older) build, the agent looks a minute after the server starts and stages Microsoft's newest build beside it.
+  const newest = await fetch("https://update.code.visualstudio.com/api/latest/server-linux-x64-web/stable", { signal: AbortSignal.timeout(30_000) })
+    .then((r) => r.json())
+    .then((j) => j.version)
+    .catch(() => undefined);
+  if (!/^[0-9a-f]{40}$/.test(newest ?? "")) {
+    check("Microsoft's update service names the newest build", false, String(newest));
+  } else if (newest === commit) {
+    note(`the editor update is not run: the pinned build ${commit} is Microsoft's newest, so nothing newer can be staged`);
+  } else {
+    for (const w of all) await api("POST", `/api/workspaces/${w.id}/stop`);
+    for (const w of all) await until(`${w.name} to stop`, async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === w.id)?.status === "stopped", 120_000, 2000).catch(() => {});
+    const updatesOn = await saveGlobalSettings({ vscode_server: { auto_update: true } });
+    check("automatic editor updates are switched on for the update run", updatesOn.status === 200, `${updatesOn.status} ${updatesOn.body.slice(0, 200)}`);
+    const UPD = "msupdate";
+    const upd = { name: UPD, checkouts: ["alpha", "beta"] };
+    upd.id = await createRunning(UPD);
+    const dir = await waitOwnInstall(upd.id);
+    const put = await putPinned(upd.id, dir, upd.checkouts, true);
+    check(`${UPD}: the pinned build, the test extension and its checkouts are on the volume`, put.code === 0 && put.text.includes("pinned-installed"), put.text.slice(-300));
+    await restart(upd.id);
+    const pointerOf = async (name) => (await guest(upd.id, `cat ${dir}/${name} 2>/dev/null; true`, 60_000)).text.trim();
+    const foldersOf = async () => (await guest(upd.id, `ls ${dir} | grep -E '^[0-9a-f]{40}$' | sort`, 60_000)).text.split(/\s+/).filter(Boolean);
+    const runningCommit = async () => (await guest(upd.id, `ps -eo args= | grep -oE 'servers/[0-9a-f]{40}/' | head -n 1`, 60_000)).text.trim();
+    const editorOf5 = async () => {
+      const pattern = new RegExp(`^https?://${upd.id}\\.localhost:\\d+/`);
+      const target = await until(`the editor window of ${UPD}`, async () => {
+        for (let k = 0; k < 4; k++) {
+          const t = await pageTarget(editorPort + 2 * k, pattern).catch(() => undefined);
+          if (t) return t;
+        }
+        return false;
+      }, 240_000, 1000);
+      return connect(target.webSocketDebuggerUrl);
+    };
+    const closeWindow = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "window-close.ps1"), "-Title", `^${UPD} - `], { encoding: "utf8" });
+
+    const onPinned = await until("the editor server to run the pinned build", async () => (await runningCommit()) === `servers/${commit}/`, 180_000, 3000).then(() => true, () => false);
+    check(`${UPD}: the workspace starts on the pinned build, older than Microsoft's newest`, onPinned && (await pointerOf("current")) === commit, `current ${await pointerOf("current")}, pinned ${commit}, newest ${newest}`);
+
+    // A window open: it counts as connected for the workspace.
+    await connectFromTheMainWindow(UPD);
+    const win = await editorOf5();
+    await explorerOf(win, `${UPD}-first-open`);
+    const session = await until("the canary session to be stored", async () => (await canaryLogOf(upd.id)).match(/ stored (canary-\S+)/)?.[1] ?? false, 120_000, 3000).catch(() => undefined);
+    check(`${UPD}: the test extension stored a canary session in secret storage`, session !== undefined, (await canaryLogOf(upd.id)).slice(-300));
+
+    // The agent stages the newest build beside the running one.
+    const staged = await until("the agent to stage a newer build", async () => {
+      const s = await pointerOf("staged");
+      return /^[0-9a-f]{40}$/.test(s) && s !== commit ? s : false;
+    }, 900_000, 10_000).catch(async (err) => {
+      const tail = await guest(upd.id, "tail -n 40 /run/puddle/agent.log", 60_000);
+      note(`${err.message}; the agent says:\n${tail.text}`);
+      return undefined;
+    });
+    check(`${UPD}: the agent staged Microsoft's newest build beside the pinned one`, staged !== undefined && (await foldersOf()).includes(staged), `staged ${staged}, newest ${newest}, folders ${(await foldersOf()).join(",")}`);
+    if (staged !== undefined && staged !== newest) note(`the staged build ${staged} is not the newest ${newest} (Microsoft shipped in between)`);
+
+    // With the window open the host asks every 5 minutes and is refused: wait longer than one round and see nothing switched.
+    let switchedWhileOpen = "";
+    for (let waited = 0; waited < 390_000 && !switchedWhileOpen; waited += 30_000) {
+      await sleep(30_000);
+      const now = await pointerOf("current");
+      if (now !== commit) switchedWhileOpen = now;
+    }
+    const stillOpen = await win.evaluate("document.querySelectorAll('.monaco-workbench').length > 0").catch(() => false);
+    check(`${UPD}: with a window open the staged build is not switched to`, switchedWhileOpen === "" && (await runningCommit()) === `servers/${commit}/` && stillOpen, `current ${await pointerOf("current")}, running ${await runningCommit()}, window up ${stillOpen}`);
+    win.close();
+
+    // The window closes; the host's next ask switches.
+    const closedAt = Date.now();
+    const closedUpd = closeWindow();
+    check(`${UPD}: the editor window is closed like the close button`, closedUpd.status === 0, closedUpd.stdout.trim());
+    await sleep(10_000);
+    const switched = await until("the host to switch to the staged build", async () => ((await pointerOf("current")) === staged ? true : false), 600_000, 10_000).then(() => true, () => false);
+    check(`${UPD}: after the window closed the editor switched to the staged build`, switched, `current ${await pointerOf("current")}, staged ${staged}, after ${Math.round((Date.now() - closedAt) / 1000)} s`);
+    const confirmedNew = await until("the new build to accept a connection", async () => ((await pointerOf("confirmed")) === staged ? true : false), 180_000, 5000).then(() => true, () => false);
+    const oldGone = await until("the old build to be deleted", async () => !(await foldersOf()).includes(commit) && (await pointerOf("previous")) === "", 120_000, 5000).then(() => true, () => false);
+    check(`${UPD}: the old build is deleted once the new one accepted a connection`, confirmedNew && oldGone, `confirmed ${await pointerOf("confirmed")}, previous '${await pointerOf("previous")}', folders ${(await foldersOf()).join(",")}`);
+    check(`${UPD}: the editor server runs the new build`, (await runningCommit()) === `servers/${staged}/`, `running ${await runningCommit()}; /version says ${(await guest(upd.id, "curl -s --max-time 3 http://127.0.0.1:41337/version", 60_000)).text.trim()}`);
+
+    // The window opened again runs the new build and still finds the same session.
+    await sleep(10_000);
+    await connectFromTheMainWindow(UPD);
+    const win2 = await editorOf5();
+    const rows = await explorerOf(win2, `${UPD}-reopen`);
+    await picture(win2, `${UPD}-reopen`);
+    const seen = await win2.evaluate(`[...performance.getEntriesByType('resource')].map((e) => e.name).join(' ').includes('${staged}') || document.documentElement.innerHTML.includes('${staged}')`).catch(() => false);
+    check(`${UPD}: the reopened window runs the new build`, seen === true, JSON.stringify(rows.where));
+    const found = await until("the extension host of the reopened window to read its secret", async () => (await canaryLogOf(upd.id)).split("\n").find((l) => / found /.test(l)) ?? false, 180_000, 3000).catch(() => undefined);
+    check(`${UPD}: the reopened window finds the same session in secret storage`, found?.includes(` found ${session} `) === true, (await canaryLogOf(upd.id)).slice(-400));
+
+    const dump = await guest(upd.id, `cd ${dir}; ls -la; for f in current previous confirmed staged rejected; do echo "== $f"; cat $f 2>&1; echo; done; ps -eo pid,etime,args | grep -E 'code-server|server-main|node' | grep -v grep | cut -c1-220; tail -n 120 /run/puddle/agent.log`, 60_000).catch(() => ({ text: "" }));
+    writeFileSync(join(out, "update-guest.txt"), dump.text);
+    win2.close();
+    closeWindow();
+    all.push(upd);
   }
 
   // Stop the workspaces, as the user does at the end (the data folder is a temp one and goes with the runner).

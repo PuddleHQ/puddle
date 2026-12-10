@@ -253,6 +253,139 @@ async fn a_database_that_cannot_open_says_how_long_it_took_and_what_its_folder_h
     );
 }
 
+/// The first migration whose schema change a killed first start left without its history row:
+/// it adds `snapshot_id`, the column of the error users saw.
+const HALF_APPLIED: &str = "m20260829_000001_split_snapshot_identity";
+
+/// A home whose catalog a first start left half-created: msb created it, then the process was
+/// killed after [`HALF_APPLIED`] changed the schema and before its history row was written (and
+/// before any later migration recorded itself). Returns the config and the number of history
+/// rows left.
+async fn half_created_home(base: &Path) -> (MsbConfig, i64) {
+    // flake-ok: paths that must not exist; no test here boots a VM
+    let config = MsbConfig::new(
+        base.join("home"),
+        "/no/msb",
+        "/no/libkrunfw",
+        base.join("s"),
+    );
+    drop(MsbRuntime::open(config.clone()).await.unwrap());
+    let db = rusqlite::Connection::open(config.home.join("db").join("msb.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute(
+        "DELETE FROM seaql_migrations WHERE version >= ?1",
+        [HALF_APPLIED],
+    )
+    .unwrap();
+    let left = db
+        .query_row("SELECT COUNT(*) FROM seaql_migrations", [], |r| r.get(0))
+        .unwrap();
+    (config, left)
+}
+
+fn history_rows(db: &Path) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM seaql_migrations", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// The folders `db.broken-*` in `home`.
+fn backups(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(home)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("db.broken-"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_catalog_a_killed_first_start_left_half_created_is_moved_aside_and_made_anew() {
+    let tmp = puddle_test_kit::private_short_tempdir();
+    let (config, left) = half_created_home(tmp.path()).await;
+    let home = config.home.clone();
+
+    let rt = MsbRuntime::open(config).await.unwrap();
+
+    assert!(rt.records().await.unwrap().is_empty());
+    let moved = backups(&home);
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    // The old catalog is kept as it was, beside the new one, which has every migration.
+    assert_eq!(history_rows(&moved[0].join("msb.db")), left);
+    assert!(history_rows(&home.join("db").join("msb.db")) > left);
+}
+
+#[tokio::test]
+async fn a_half_created_catalog_that_holds_a_record_is_left_where_it_is() {
+    let tmp = puddle_test_kit::private_short_tempdir();
+    let (config, _) = half_created_home(tmp.path()).await;
+    let home = config.home.clone();
+    let db = home.join("db").join("msb.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO sandbox (name, config, status, ephemeral) VALUES ('ws', '{}', 'Stopped', 0)",
+            [],
+        )
+        .unwrap();
+
+    let error = MsbRuntime::open(config).await.err().unwrap().to_string();
+
+    assert!(
+        error.contains("duplicate column name: snapshot_id")
+            && error.contains("Puddle left the database as it is: it holds records (1 in sandbox)")
+            && error.contains("database folder"),
+        "{error}"
+    );
+    assert!(backups(&home).is_empty());
+    let kept: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM sandbox", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 1);
+}
+
+#[tokio::test]
+async fn a_catalog_whose_records_cannot_be_counted_or_that_cannot_be_moved_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let db = home.join("db");
+    std::fs::create_dir_all(&db).unwrap();
+    std::fs::write(db.join("msb.db"), b"not a database").unwrap();
+    let backup = catalog::backup_dir(&home, SystemTime::UNIX_EPOCH);
+    assert_eq!(backup, home.join("db.broken-0"));
+    let error = catalog::move_aside(&home, &backup).await.unwrap_err();
+    assert!(error.contains("records could not be counted"), "{error}");
+    assert!(db.join("msb.db").is_file() && !backup.exists());
+
+    // An empty catalog, and a folder already where it would go.
+    std::fs::remove_file(db.join("msb.db")).unwrap();
+    rusqlite::Connection::open(db.join("msb.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE seaql_migrations (version TEXT); CREATE TABLE sandbox (id INTEGER)",
+        )
+        .unwrap();
+    std::fs::create_dir_all(backup.join("taken")).unwrap();
+    let error = catalog::move_aside(&home, &backup).await.unwrap_err();
+    assert!(
+        error.contains("could not move the database aside"),
+        "{error}"
+    );
+    assert!(db.join("msb.db").is_file());
+}
+
+#[test]
+fn only_the_duplicate_column_error_counts_as_a_half_created_catalog() {
+    assert!(catalog::is_half_created(
+        "error returned from database: (code: 1) duplicate column name: snapshot_id"
+    ));
+    assert!(!catalog::is_half_created("database is locked"));
+}
+
 #[test]
 fn every_sdk_status_maps_one_to_one() {
     let pairs = [

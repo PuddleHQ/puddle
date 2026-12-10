@@ -4,7 +4,10 @@
 // and takes it out again. The only clipboard add-on is write-only: an OSC 52 request to set the
 // clipboard is honoured up to a size cap and announced, a request to read it is answered with
 // nothing. No file or image add-on is loaded, so an image protocol does nothing.
-import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
+import {
+  ClipboardAddon,
+  type IClipboardProvider,
+} from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IDisposable } from "@xterm/xterm";

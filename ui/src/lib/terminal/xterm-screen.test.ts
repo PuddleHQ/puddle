@@ -2,11 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { emulatorDom } from "#lib/testing/fake-terminal.ts";
 import type { PortEntry } from "#lib/workspaces/ports.ts";
-import {
-  OSC52_CAP,
-  XtermScreen,
-  type ClipboardWrite,
-} from "./xterm-screen.ts";
+import { OSC52_CAP, XtermScreen, type ClipboardWrite } from "./xterm-screen.ts";
 
 beforeAll(emulatorDom);
 
@@ -404,7 +400,10 @@ describe("links", () => {
 describe("OSC 52", () => {
   async function osc52(screen: XtermScreen, payload: string) {
     await new Promise<void>((done) =>
-      screen.write(new TextEncoder().encode(`\u001b]52;c;${payload}\u0007`), done),
+      screen.write(
+        new TextEncoder().encode(`\u001b]52;c;${payload}\u0007`),
+        done,
+      ),
     );
     await new Promise((r) => setTimeout(r, 0));
   }

@@ -29,7 +29,6 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_volume_root_on_the_wor
     let root = attach().await;
     assert_eq!(root.ssh_host, "puddle-acme");
     assert_eq!(root.path, "/workspace");
-    assert!(!root.is_workspace_file);
 
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
@@ -37,13 +36,11 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_volume_root_on_the_wor
         .put_checkout("web", "https://example.org/acme/web.git");
     let two = attach().await;
     assert_eq!(two.path, "/workspace");
-    assert!(!two.is_workspace_file);
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let folder = attach().await;
     assert_eq!(folder.path, "/workspace/api");
-    assert!(!folder.is_workspace_file);
     host.shutdown().await;
 }
 
@@ -73,7 +70,6 @@ async fn a_desktop_attach_on_an_image_without_git_opens_the_folder_and_raises_no
         .cloned()
         .unwrap();
     assert_eq!(target.path, "/workspace");
-    assert!(!target.is_workspace_file);
     host.shutdown().await;
 }
 
@@ -88,7 +84,6 @@ async fn the_browser_editor_gets_the_same_place_to_open_as_the_desktop_one_with_
     let open = || async { browser_target(&rig, &api, "acme").await.open.unwrap() };
     let root = open().await;
     assert_eq!(root.path, "/workspace");
-    assert!(!root.is_workspace_file);
 
     // The workspace keeps running; two checkouts appear, and the root still opens.
     rig.guest
@@ -97,13 +92,11 @@ async fn the_browser_editor_gets_the_same_place_to_open_as_the_desktop_one_with_
         .put_checkout("web", "https://example.org/acme/web.git");
     let two = open().await;
     assert_eq!(two.path, "/workspace");
-    assert!(!two.is_workspace_file);
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let folder = open().await;
     assert_eq!(folder.path, "/workspace/api");
-    assert!(!folder.is_workspace_file);
     host.shutdown().await;
 }
 

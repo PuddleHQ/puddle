@@ -103,7 +103,7 @@ fn registry_source_finds_the_exact_version_in_any_index() {
 }
 
 /// The table is the parents of the list `psl` is built from. After a `psl` bump this fails
-/// until `UPDATE_PSL_PARENTS=1 cargo test -p puddle-proxy --lib public_suffix_parents_match`
+/// until `UPDATE_PSL_PARENTS=1 cargo test -p puddle-types --lib public_suffix_parents_match`
 /// rewrites the file.
 #[test]
 fn public_suffix_parents_match_the_psl_crate_rules() {
@@ -123,8 +123,7 @@ fn public_suffix_parents_match_the_psl_crate_rules() {
         .collect::<Vec<_>>()
         .join("\n");
     text.push('\n');
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/terminate/stand_in/public_suffix_parents.txt");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/public_suffix/parents.txt");
     let have: BTreeSet<String> = PARENTS.iter().map(|p| (*p).to_owned()).collect();
     if std::env::var_os("UPDATE_PSL_PARENTS").is_some() {
         std::fs::write(file, text).unwrap();
@@ -132,12 +131,12 @@ fn public_suffix_parents_match_the_psl_crate_rules() {
         assert_eq!(
             want.difference(&have).collect::<Vec<_>>(),
             Vec::<&String>::new(),
-            "missing from public_suffix_parents.txt"
+            "missing from parents.txt"
         );
         assert_eq!(
             have.difference(&want).collect::<Vec<_>>(),
             Vec::<&String>::new(),
-            "stale in public_suffix_parents.txt"
+            "stale in parents.txt"
         );
     }
 }

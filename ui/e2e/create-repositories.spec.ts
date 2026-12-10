@@ -85,6 +85,24 @@ const dialogOf = (page: Page): Locator =>
   page.getByRole("region", { name: "New workspace" });
 const rowOf = (page: Page, n: number): Locator =>
   dialogOf(page).getByRole("group", { name: `Repository ${n}` });
+/** The table line of repository `n`: its address, branch, directory, what will happen, Edit and Remove. */
+const lineOf = (page: Page, n: number): Locator =>
+  dialogOf(page)
+    .getByTestId("repo-row")
+    .nth(n - 1);
+/** Opens repository `n`'s fields; the table shows one editor at a time, and Add opens the new row's. */
+async function openRow(page: Page, n: number): Promise<Locator> {
+  const edit = dialogOf(page).getByRole("button", {
+    name: `Edit repository ${n}`,
+  });
+  if ((await edit.getAttribute("aria-expanded")) !== "true") await edit.click();
+  await expect(rowOf(page, n)).toBeVisible();
+  return rowOf(page, n);
+}
+const fillAddr = async (page: Page, n: number, value: string) => {
+  await openRow(page, n);
+  await addrOf(page, n).fill(value);
+};
 const addrOf = (page: Page, n: number): Locator =>
   rowOf(page, n).getByLabel("Git repository (HTTPS)");
 const addButton = (page: Page): Locator =>
@@ -132,13 +150,15 @@ test.describe("the list of repositories", () => {
     await expect(rowOf(page, 3).getByLabel("Directory")).toBeFocused();
     await page.keyboard.type("cli-tool");
 
-    // Remove the middle row: focus moves to the next row's address, which is row 2 now.
-    await rowOf(page, 2)
+    // Remove the middle row: focus moves to the next row's Edit button, which is row 2 now.
+    await dialogOf(page)
       .getByRole("button", { name: "Remove repository 2" })
       .focus();
     await page.keyboard.press("Enter");
-    await expect(rowOf(page, 3)).toHaveCount(0);
-    await expect(addrOf(page, 2)).toBeFocused();
+    await expect(lineOf(page, 3)).toHaveCount(0);
+    await expect(
+      dialogOf(page).getByRole("button", { name: "Edit repository 2" }),
+    ).toBeFocused();
     await expect(addrOf(page, 2)).toHaveValue(CLI);
 
     // And one more, so the list has three again.
@@ -181,6 +201,41 @@ test.describe("the list of repositories", () => {
     ]);
   });
 
+  test("two repositories are two table lines, one editor opens at a time, and Create sends both", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openList(page, backend);
+    const dialog = await openCreate(page);
+    // One repository costs no extra click: the first row's fields are open.
+    await expect(addrOf(page, 1)).toBeFocused();
+    await addrOf(page, 1).fill(API);
+    await addButton(page).click();
+    await fillAddr(page, 2, WEB);
+    await expect(lineOf(page, 1)).toContainText(API);
+    await expect(lineOf(page, 1)).toContainText("Default branch");
+    await expect(lineOf(page, 2)).toContainText(WEB);
+    await expect(dialog.getByLabel("Git repository (HTTPS)")).toHaveCount(1);
+
+    await openRow(page, 1);
+    await expect(dialog.getByLabel("Git repository (HTTPS)")).toHaveCount(1);
+    await expect(addrOf(page, 1)).toHaveValue(API);
+    await rowOf(page, 1).getByLabel("Directory").fill("backend");
+    await rowOf(page, 1).getByRole("button", { name: "Done" }).click();
+    await expect(dialog.getByLabel("Git repository (HTTPS)")).toHaveCount(0);
+    await expect(lineOf(page, 1)).toContainText("backend");
+
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(async () => listed(await workspace(request, backend, "api")))
+      .toEqual([
+        { url: API, directory: "backend" },
+        { url: WEB, directory: "web" },
+      ]);
+  });
+
   test("an Azure DevOps address with the organisation as user name is accepted and stored without it", async ({
     page,
     request,
@@ -188,7 +243,9 @@ test.describe("the list of repositories", () => {
   }) => {
     await openList(page, backend);
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill(
+    await fillAddr(
+      page,
+      1,
       "https://acme@dev.azure.com/acme/shop/_git/shop-api",
     );
     await dialog.getByLabel("Name").fill("shop");
@@ -220,7 +277,7 @@ test.describe("the list of repositories", () => {
       "https://acme:s3cret-pat@dev.azure.com/acme/shop/_git/shop-api",
       "https://token@example.com/acme/shop.git",
     ]) {
-      await addrOf(page, 1).fill(url);
+      await fillAddr(page, 1, url);
       await dialog.getByLabel("Name").fill("shop");
       await dialog.getByRole("button", { name: "Create workspace" }).click();
       await expect(rowOf(page, 1).getByRole("alert")).toHaveText(refusal);
@@ -292,15 +349,17 @@ test.describe("the list of repositories", () => {
   }) => {
     await openList(page, backend);
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill(API);
+    await fillAddr(page, 1, API);
     await addButton(page).click();
-    await addrOf(page, 2).fill("https://gitlab.com/other/api.git");
-    for (const n of [1, 2]) {
-      await expect(rowOf(page, n).getByLabel("Directory")).toHaveAttribute(
-        "aria-invalid",
-        "true",
-      );
-    }
+    await fillAddr(page, 2, "https://gitlab.com/other/api.git");
+    // Row 2's fields are open; row 1 is a line in the table that carries the same complaint.
+    await expect(rowOf(page, 2).getByLabel("Directory")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(lineOf(page, 1)).toContainText(
+      "Repository 2, the later one, also goes into api.",
+    );
     await expect(rowOf(page, 2).getByRole("alert")).toHaveText(
       "Repository 1, the earlier one, also goes into api. Use another directory, such as api-2.",
     );
@@ -328,15 +387,14 @@ test.describe("the list of repositories", () => {
     await expect(rowOf(page, 1).getByLabel("Directory")).toBeFocused();
     await staysEmpty(page, madeBeyond(request, backend, known));
 
+    await openRow(page, 2);
     await rowOf(page, 2).getByLabel("Directory").fill("api-2");
-    await expect(rowOf(page, 1).getByLabel("Directory")).not.toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
     await expect(rowOf(page, 2).getByLabel("Directory")).not.toHaveAttribute(
       "aria-invalid",
       "true",
     );
+    await expect(lineOf(page, 1)).not.toContainText("also goes into");
+    await expect(lineOf(page, 2)).not.toContainText("also goes into");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     const made = await workspace(request, backend, "api");
@@ -351,9 +409,9 @@ test.describe("the list of repositories", () => {
     await openList(page, backend);
     const known = await workspaceNames(request, backend);
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill("https://github.com/Acme/API.git");
+    await fillAddr(page, 1, "https://github.com/Acme/API.git");
     await addButton(page).click();
-    await addrOf(page, 2).fill("https://github.com/acme/api/");
+    await fillAddr(page, 2, "https://github.com/acme/api/");
     await rowOf(page, 2).getByLabel("Directory").fill("again");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(addrOf(page, 2)).toBeFocused();
@@ -380,15 +438,16 @@ test.describe("the list of repositories", () => {
     await backend.control.reset("git-identities");
     await openList(page, backend);
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill("https://github.com/acme/ledger.git");
+    await fillAddr(page, 1, "https://github.com/acme/ledger.git");
     await expect(
       rowOf(page, 1).getByLabel("Git identity").locator("option:checked"),
     ).toHaveText("Work");
     await addButton(page).click();
-    await addrOf(page, 2).fill("https://github.com/someone/notes.git");
+    await fillAddr(page, 2, "https://github.com/someone/notes.git");
     await expect(
       rowOf(page, 2).getByLabel("Git identity").locator("option:checked"),
     ).toHaveText("Personal");
+    await openRow(page, 2);
     await rowOf(page, 2).getByRole("checkbox", { name: "Push" }).uncheck();
     await dialog.getByLabel("Start folder").fill("ledger");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
@@ -440,8 +499,8 @@ test.describe("the list of repositories", () => {
     await addButton(page).click();
     const controls = [
       addButton(page),
-      rowOf(page, 1).getByRole("button", { name: "Remove repository 1" }),
-      rowOf(page, 2).getByRole("button", { name: "Remove repository 2" }),
+      dialogOf(page).getByRole("button", { name: "Remove repository 1" }),
+      dialogOf(page).getByRole("button", { name: "Remove repository 2" }),
       rowOf(page, 2).getByLabel("Git identity"),
       rowOf(page, 2).getByLabel("Directory"),
       rowOf(page, 2).getByLabel("Git repository (HTTPS)"),
@@ -452,7 +511,8 @@ test.describe("the list of repositories", () => {
       await control.scrollIntoViewIfNeeded();
       await boxSide(control, "width").toBeGreaterThanOrEqual(24);
       await boxSide(control, "height").toBeGreaterThanOrEqual(24);
-      await insideBy(dialog, control).toBeGreaterThanOrEqual(0);
+      // One pixel of slack: WebKit lays a table cell out in 1/64 px steps and can end a control 1/32 px past the edge.
+      await insideBy(dialog, control, 1).toBeGreaterThanOrEqual(0);
     }
   });
 });
@@ -464,9 +524,9 @@ test.describe("a clone that fails", () => {
   }) => {
     await openList(page, backend);
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill(API);
+    await fillAddr(page, 1, API);
     await addButton(page).click();
-    await addrOf(page, 2).fill(WEB);
+    await fillAddr(page, 2, WEB);
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
     // Both clones ran in the fake; the host would have raised this for the one that failed.
@@ -509,12 +569,12 @@ test.describe("the host note", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     await addButton(page).click();
-    await addrOf(page, 2).fill(DOCS);
+    await fillAddr(page, 2, DOCS);
     await addButton(page).click();
-    await addrOf(page, 3).fill("https://codeberg.org/acme/tools.git");
+    await fillAddr(page, 3, "https://codeberg.org/acme/tools.git");
     await expect(dialog.getByTestId("hosts-new")).toContainText("codeberg.org");
     const remove = (n: number) =>
-      rowOf(page, n).getByRole("button", { name: `Remove repository ${n}` });
+      dialogOf(page).getByRole("button", { name: `Remove repository ${n}` });
     // The form is a screen now, so the page scrolls, not the form: scroll whatever holds it.
     const toEnd = () =>
       dialog.evaluate((el) => {
@@ -531,7 +591,7 @@ test.describe("the host note", () => {
     await expect.poll(scrolls).toBe(true);
 
     await remove(3).click();
-    await expect(rowOf(page, 3)).toHaveCount(0);
+    await expect(lineOf(page, 3)).toHaveCount(0);
     await expect(dialog.getByTestId("hosts-new")).not.toContainText(
       "codeberg.org",
     );
@@ -539,7 +599,7 @@ test.describe("the host note", () => {
     await toEnd();
     await expect.poll(() => remove(1).boundingBox()).not.toBeNull();
     await remove(2).click();
-    await expect(rowOf(page, 2)).toHaveCount(0);
+    await expect(lineOf(page, 2)).toHaveCount(0);
     await toEnd();
     await expect.poll(() => remove(1).boundingBox()).not.toBeNull();
     const before = await remove(1).boundingBox();
@@ -558,11 +618,11 @@ test.describe("the row", () => {
     await expect(card(page, "web-shop")).toContainText("acme/web-shop");
     await expect(card(page, "web-shop")).not.toContainText("more");
     const dialog = await openCreate(page);
-    await addrOf(page, 1).fill(API);
+    await fillAddr(page, 1, API);
     await addButton(page).click();
-    await addrOf(page, 2).fill(WEB);
+    await fillAddr(page, 2, WEB);
     await addButton(page).click();
-    await addrOf(page, 3).fill(CLI);
+    await fillAddr(page, 3, CLI);
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(card(page, "api")).toContainText("acme/api and 2 more");
   });
@@ -584,9 +644,9 @@ for (const scheme of ["light", "dark"] as const) {
       const csp = await watchCsp(page);
       await openList(page, backend);
       const dialog = await openCreate(page);
-      await addrOf(page, 1).fill(API);
+      await fillAddr(page, 1, API);
       await addButton(page).click();
-      await addrOf(page, 2).fill("https://gitlab.com/o/api.git");
+      await fillAddr(page, 2, "https://gitlab.com/o/api.git");
       await rowOf(page, 2).getByText("Choose from your repositories").click();
       await expect(rowOf(page, 2).getByLabel("Directory")).toHaveAttribute(
         "aria-invalid",
@@ -597,17 +657,13 @@ for (const scheme of ["light", "dark"] as const) {
       await dialog.getByRole("button", { name: "Create workspace" }).click();
       await expect(rowOf(page, 1).getByLabel("Directory")).toBeFocused();
       await scan(page, "refused");
-      await rowOf(page, 2)
-        .getByRole("button", { name: /^Remove/ })
-        .click();
+      await dialog.getByRole("button", { name: "Remove repository 2" }).click();
       // The host note under the buttons drops gitlab.com 300 ms later and loses a line; the dialog
       // is scrolled to its end, so row 1 moves down with it and a press under way ends on nothing.
       await expect(dialog.getByTestId("hosts-new")).toContainText(
         "allows github.com for this workspace",
       );
-      await rowOf(page, 1)
-        .getByRole("button", { name: /^Remove/ })
-        .click();
+      await dialog.getByRole("button", { name: "Remove repository 1" }).click();
       await expect(dialog).toContainText("No repository");
       await scan(page, "no repository");
       scan.done();
@@ -636,6 +692,7 @@ test.describe("a checkout on this computer", () => {
 
       await openList(page, backend);
       const dialog = await openCreate(page);
+      await openRow(page, 1);
       await rowOf(page, 1).getByLabel("From a folder on this computer").check();
       const folder = rowOf(page, 1).getByLabel("Folder of the checkout");
       await expect(folder).toBeVisible();
@@ -687,6 +744,7 @@ test.describe("a checkout on this computer", () => {
   }) => {
     await openList(page, backend);
     await openCreate(page);
+    await openRow(page, 1);
     await rowOf(page, 1).getByLabel("From a folder on this computer").check();
     await expect(
       rowOf(page, 1).getByLabel("Folder of the checkout"),
@@ -719,6 +777,7 @@ test.describe("a checkout on this computer", () => {
     });
     await openList(page, backend);
     const dialog = await openCreate(page);
+    await openRow(page, 1);
     await rowOf(page, 1).getByLabel("From a folder on this computer").check();
     const folder = rowOf(page, 1).getByLabel("Folder of the checkout");
     const choose = rowOf(page, 1).getByRole("button", {
@@ -774,7 +833,7 @@ test.describe("validation speed", () => {
     await openList(page, backend);
     await openCreate(page);
     // One input event, then the clock starts: the typing itself is not what is measured.
-    await addrOf(page, 1).fill("https://user:pw@github.com/acme/api");
+    await fillAddr(page, 1, "https://user:pw@github.com/acme/api");
     await expect(dialogOf(page).getByRole("alert")).toContainText(
       "Remove the user name and password",
       { timeout: LOCAL_MS },

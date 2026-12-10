@@ -51,7 +51,22 @@ undone() {
 # version pin: a `version`/`resolved`/`integrity`/`checksum` line, or a `"name": "1.2.3"` dependency line (package.json
 # dependencies, the lockfile's optionalDependencies). Example: a login-tools bump moved the dependency lines of
 # package.json and the lockfile that the bump of 14 days before had moved, and went red.
+# Also true when the file is a workflow or action file and every such line is a pinned action
+# (`uses: owner/repo@<40 hex> # v1.2.3`; for example Dependabot's second bump of one action undid 30 of the 60 lines
+# of its first).
 version_pins_only() {
+    case $1 in
+    .github/workflows/*.yml | .github/actions/*/action.yml)
+        awk '
+            /^(\+\+\+|---|@@|diff |index )/ { next }
+            /^[+-]/ {
+                t = substr($0, 2); gsub(/^[ \t]+/, "", t)
+                if (t !~ /^(- )?uses: [A-Za-z0-9._\/-]+@[0-9a-f]{40}( # v?[0-9][0-9A-Za-z.+-]*)?$/) other = 1
+            }
+            END { exit other }' "$2"
+        return
+        ;;
+    esac
     case ${1##*/} in package.json | package-lock.json | Cargo.lock) ;; *) return 1 ;; esac
     awk '
         /^(\+\+\+|---|@@|diff |index )/ { next }
@@ -149,6 +164,17 @@ lock_pins() {
     done
 }
 
+# Prints a workflow with six pinned actions at version $1 (the 40 hex digits are the digit $1 repeated).
+action_pins() {
+    local i sha
+    sha=$(printf '%040d' 0 | tr 0 "$1")
+    printf 'jobs:\n  j:\n    steps:\n'
+    for i in 1 2 3 4 5 6; do
+        printf '      - uses: owner/action%s@%s # v1.%s.0\n' "$i" "$sha" "$1"
+    done
+    printf '      - run: echo "the same step in every version"\n'
+}
+
 self_test() {
     local d out
     # The caller's pull request (CI sets these) must not steer the throwaway cases.
@@ -164,12 +190,15 @@ self_test() {
         printf 'unrelated content that stays\n' >g.txt
         lock_pins 1 >package-lock.json
         manifest 1.0.1 >package.json
+        mkdir -p .github/workflows
+        action_pins 1 >.github/workflows/w.yml
         git add . && git commit -qm base
         printf 'alpha line one\nbeta fixed two\nbeta fixed three\nbeta fixed four\nbeta fixed five\n' >f.txt
         git commit -qam 'fix: rename the lines (#77)'
         git branch -q stale HEAD~1
         lock_pins 2 >package-lock.json
         manifest 2.1.332 >package.json
+        action_pins 2 >.github/workflows/w.yml
         git commit -qam 'chore(deps): bump the tools (#79)'
         printf 'page line one\npage line two\npage line three\npage line four\npage line five\npage line six\n' >d.md
         git add . && git commit -qm 'docs: add a page (#80)'
@@ -190,6 +219,12 @@ Reverts #77'
         git checkout -q -B pr-lockbump develop
         lock_pins 3 >package-lock.json
         git commit -qam 'chore(deps): bump the tools again'
+        git checkout -q -B pr-actionbump develop
+        action_pins 3 >.github/workflows/w.yml
+        git commit -qam 'chore(deps): bump the actions again'
+        git checkout -q -B pr-actionedit develop
+        action_pins 1 | sed 's/the same step in every version/a changed step/' >.github/workflows/w.yml
+        git commit -qam 'chore: roll the actions back and edit a step'
         git checkout -q -B pr-lockedit develop
         lock_pins 3 | sed 's/"name": "pkg/"name": "other/' >package-lock.json
         git commit -qam 'chore: rename packages in the lockfile'
@@ -231,6 +266,14 @@ Reverts #77'
     }
     out=$(check_in "$d" pr-lockbump 2>&1) || {
         echo "self-test: a second bump of the same lockfile pins was called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-actionbump 2>&1) || {
+        echo "self-test: a second bump of the same action pins was called a revert: $out" >&2
+        return 1
+    }
+    out=$(check_in "$d" pr-actionedit 2>&1) && {
+        echo "self-test: a workflow edit beyond action pins passed: $out" >&2
         return 1
     }
     out=$(check_in "$d" pr-lockedit 2>&1) && {

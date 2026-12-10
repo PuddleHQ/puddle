@@ -45,6 +45,7 @@ mod percent;
 mod policy;
 mod problems;
 mod program;
+mod public_suffix;
 mod query_name;
 mod reason_code;
 mod request_match;
@@ -96,6 +97,7 @@ pub use policy::{
 };
 pub use problems::{Problem, Problems};
 pub use program::{PROGRAM_MAX_CHARS, Program};
+pub use public_suffix::covers_public_suffix;
 pub use query_name::{MAX_QUERY_NAME_LEN, QueryName};
 pub use reason_code::{FailedRequestCode, LimitCode, PassThroughCode, ReasonCode, ReasonPrefix};
 pub use request_match::{

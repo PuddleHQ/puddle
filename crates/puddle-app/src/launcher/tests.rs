@@ -137,23 +137,13 @@ async fn a_browser_attach_signs_in_and_opens_the_workspace_s_window_on_the_origi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_browser_attach_opens_the_multi_root_file_or_the_start_folder_the_target_names() {
-    let cases = [
-        (
-            OpenTarget {
-                path: "/workspace/.puddle/editor/w.code-workspace".into(),
-                is_workspace_file: true,
-            },
-            "/?workspace=%2Fworkspace%2F.puddle%2Feditor%2Fw.code-workspace",
-        ),
-        (
-            OpenTarget {
-                path: "/workspace/api".into(),
-                is_workspace_file: false,
-            },
-            "/?folder=%2Fworkspace%2Fapi",
-        ),
-    ];
+async fn a_browser_attach_opens_the_start_folder_the_target_names() {
+    let cases = [(
+        OpenTarget {
+            path: "/workspace/api".into(),
+        },
+        "/?folder=%2Fworkspace%2Fapi",
+    )];
     for (open, expected) in cases {
         let app = tauri::test::mock_app();
         let data = tempfile::tempdir().unwrap();
@@ -185,8 +175,7 @@ async fn a_signed_in_browser_attach_navigates_to_the_place_after_the_cookie() {
     let (addr, _logins) = front(&secret).await;
     let mut target = target(addr, Some(EditorSignIn::Form(Arc::new(Password(secret)))));
     target.open = Some(OpenTarget {
-        path: "/workspace/.puddle/editor/w.code-workspace".into(),
-        is_workspace_file: true,
+        path: "/workspace/api".into(),
     });
 
     launcher
@@ -201,7 +190,7 @@ async fn a_signed_in_browser_attach_navigates_to_the_place_after_the_cookie() {
         .unwrap()
         .to_string();
     assert!(
-        url.starts_with(&format!("{}/?workspace=", target.origin)),
+        url.starts_with(&format!("{}/?folder=", target.origin)),
         "{url}"
     );
 }
@@ -501,7 +490,6 @@ async fn the_desktop_editor_goes_through_the_code_command_and_opens_no_window() 
     let target = DesktopTarget {
         ssh_host: "puddle-demo".into(),
         path: "/workspace".into(),
-        is_workspace_file: false,
     };
     let err = launcher
         .open_desktop(&record("demo"), &target)

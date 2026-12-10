@@ -4,13 +4,21 @@
   import { SvelteSet } from "svelte/reactivity";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import OptionsPopover from "./OptionsPopover.svelte";
+  import { patternLabel } from "#lib/rules/pattern.ts";
   import { decidedSentence, type Decided } from "#lib/decision/decided.ts";
   import {
     describe,
     isIpLiteral,
+    narrowest,
     needsConfirm,
     type Choice,
+    type Effect,
   } from "#lib/decision/model.ts";
+  import {
+    planDetail,
+    planGroupAction,
+    type GroupPlan,
+  } from "#lib/decision/group-action.ts";
   import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
   import { pending as defaultStore } from "#lib/stores/pending.svelte.ts";
   import { isOn, setsOnFor, userSetNumber } from "#lib/rules/sets.ts";
@@ -134,6 +142,110 @@
     );
   }
 
+  // "Allow all N" / "Deny all N" for a group: one confirm naming the rules, then one call per rule.
+  let groupPlan = $state.raw<GroupPlan>({
+    effect: "allow",
+    steps: [],
+    count: 0,
+    skipped: 0,
+  });
+  let groupOpen = $state(false);
+  let groupWorking = $state(false);
+
+  const groupWho = (plan: GroupPlan) => {
+    const workspaceIds = [...new Set(plan.steps.map((s) => s.workspace))];
+    const [first] = workspaceIds;
+    return workspaceIds.length === 1 && first !== undefined
+      ? `workspace ${spoken(first)}`
+      : `${workspaceIds.length} workspaces`;
+  };
+  const groupSummary = $derived.by(() => {
+    const plan = groupPlan;
+    const verb = plan.effect === "allow" ? "Allow" : "Deny";
+    const rules = plan.steps.length;
+    return `${verb} ${plan.count} waiting ${plan.count === 1 ? "request" : "requests"} with ${rules} ${rules === 1 ? "rule" : "rules"} for ${groupWho(plan)}, permanently`;
+  });
+
+  /** Asks first, then decides every row of a group: the rules are the narrowest that cover them (see `planGroupAction`). */
+  export function decideGroup(rows: readonly Row[], effect: Effect) {
+    optionsOpen = false;
+    const plan = planGroupAction(effect, rows, (r) =>
+      store.blockedBy(r.request),
+    );
+    if (plan.steps.length === 0) return;
+    groupPlan = plan;
+    groupOpen = true;
+  }
+
+  async function runGroup() {
+    const plan = groupPlan;
+    groupWorking = true;
+    const done: Decided[] = [];
+    let failure: string | null = null;
+    try {
+      for (const step of plan.steps) {
+        // A wider rule made earlier in the run may have closed this one's rows already.
+        const row = store.rows.find((r) => r.request.id === step.leadId);
+        if (!row) continue;
+        const result = await store.decide(
+          row,
+          {
+            ...narrowest(plan.effect),
+            match: step.parent === null ? "exact" : "suffix",
+          },
+          false,
+          step.parent ?? undefined,
+        );
+        if (result.ok) done.push(result.decided);
+        else if (result.reason !== "stale") {
+          failure = result.message;
+          break;
+        }
+      }
+    } finally {
+      groupWorking = false;
+      groupOpen = false;
+    }
+    if (failure !== null) {
+      toasts.push(
+        `Stopped after ${done.length} of ${plan.steps.length} rules: ${failure}`,
+        { tone: "error", ms: 8000 },
+      );
+    }
+    if (done.length > 0) {
+      const closed = done.reduce((n, d) => n + 1 + d.alsoClosed, 0);
+      const verb = plan.effect === "allow" ? "Allowed" : "Denied";
+      toasts.push(
+        `${verb} ${closed} ${closed === 1 ? "request" : "requests"} with ${done.length} ${done.length === 1 ? "rule" : "rules"}: ${done
+          .slice(0, 3)
+          .map((d) =>
+            patternLabel({ pattern: d.pattern, pattern_kind: d.patternKind }),
+          )
+          .join(", ")}${done.length > 3 ? ", ..." : ""}.`,
+        {
+          action: { label: "Undo all", run: () => undoAll(done) },
+          // Long enough to read a dozen names and reach the button.
+          ms: 30_000,
+        },
+      );
+    }
+    await settleFocus(null);
+  }
+
+  /** Takes a whole group decision back, newest rule first. */
+  async function undoAll(all: Decided[]) {
+    let failed = 0;
+    for (const d of [...all].reverse()) {
+      if (!(await store.undo(d)).ok) failed += 1;
+    }
+    toasts.push(
+      failed === 0
+        ? `Undone: ${all.length} ${all.length === 1 ? "rule" : "rules"}. The requests are back in the list.`
+        : `Puddle couldn't undo ${failed} of ${all.length} rules. They are listed on the Rules page.`,
+      { ms: failed === 0 ? 5000 : 8000, tone: failed === 0 ? "info" : "error" },
+    );
+  }
+
   /** Opens the more-choices popover on a row's more-choices button, or closes it if it is open there. */
   export function more(row: Row, anchor: HTMLElement) {
     if (optionsOpen && shown?.id === row.request.id) {
@@ -170,6 +282,17 @@
   }
 </script>
 
+<ConfirmDialog
+  bind:open={groupOpen}
+  title={`${groupPlan.effect === "deny" ? "Deny" : "Allow"} all ${groupPlan.count}?`}
+  summary={groupSummary}
+  detail={planDetail(groupPlan)}
+  confirmLabel={groupPlan.effect === "deny" ? "Deny all" : "Allow all"}
+  tone={groupPlan.effect === "deny" ? "deny" : "allow"}
+  working={groupWorking}
+  holdOpen
+  onConfirm={() => void runGroup()}
+/>
 <ConfirmDialog
   bind:open={confirmOpen}
   title={confirming?.choice.effect === "deny"

@@ -422,18 +422,9 @@ fn target(name: &str, data: &Path, cookie: Option<SessionCookie>) -> Target {
 #[test]
 fn the_start_address_is_the_editor_s_root_with_the_place_as_its_only_query() {
     let origin = Url::parse("http://demo.localhost:4800/").unwrap();
-    let file = OpenTarget {
-        path: "/workspace/.puddle/editor/w.code-workspace".into(),
-        is_workspace_file: true,
-    };
     let folder = OpenTarget {
         path: "/workspace/api".into(),
-        is_workspace_file: false,
     };
-    assert_eq!(
-        start_url(&origin, &file).as_str(),
-        "http://demo.localhost:4800/?workspace=%2Fworkspace%2F.puddle%2Feditor%2Fw.code-workspace"
-    );
     assert_eq!(
         start_url(&origin, &folder).as_str(),
         "http://demo.localhost:4800/?folder=%2Fworkspace%2Fapi"
@@ -441,7 +432,6 @@ fn the_start_address_is_the_editor_s_root_with_the_place_as_its_only_query() {
     // A path made to smuggle in a second key, a path or a fragment stays one encoded value.
     let hostile = OpenTarget {
         path: "/x&folder=/etc#frag?y=/../../a b".into(),
-        is_workspace_file: false,
     };
     let url = start_url(&origin, &hostile);
     assert_eq!(url.path(), "/");
@@ -452,7 +442,7 @@ fn the_start_address_is_the_editor_s_root_with_the_place_as_its_only_query() {
     assert_eq!(pairs[0].1, "/x&folder=/etc#frag?y=/../../a b");
     // The window's own policy keeps it where it is, and the origin is the one policy.
     let policy = OriginPolicy::new(&origin, None);
-    for open in [&file, &folder, &hostile] {
+    for open in [&folder, &hostile] {
         assert_eq!(policy.classify(&start_url(&origin, open)), Navigation::Stay);
     }
 }

@@ -25,7 +25,7 @@ env:
 
 jobs:
   # The light CI mode's UI unit tier (scope `unit_ui`): the `ui` job's UI gate (format, lint, types, unit and component tests
-  # with coverage, build) without the licences and end-to-end steps. Off the mode it skips.
+  # with coverage, build) without the licences step, then the end-to-end specs the change touches on Chromium. Off the mode it skips.
   unit-ui:
     name: unit (UI format, lint, types, unit tests)
     permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
       - name: Node for the UI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -67,6 +67,29 @@ jobs:
           fi
       - name: UI (format, lint, types, unit and component tests with coverage, build)
         run: scripts/check.sh ui
+      # Only the end-to-end specs this change adds or edits, on Chromium: a red spec cannot merge unseen, and a change with no spec in
+      # its diff costs nothing. No Rust cache, as in the `ui` job: the fixture server builds cold. The full set (both browsers) still runs
+      # on every push to develop and by hand. A change to a helper or to the app that no spec file in the diff covers is not run here.
+      - name: UI end-to-end, the specs this change touches (Playwright, Chromium)
+        env:
+          PUDDLE_E2E_PROJECTS: chromium
+        run: |
+          specs=$(git diff --name-only --diff-filter=d "${DIFF_BASE:-origin/develop}" HEAD -- 'ui/e2e/*.spec.ts' | sed 's|^ui/||' | tr '\n' ' ')
+          if [ -z "${specs// /}" ]; then
+            echo "no end-to-end spec in this diff; nothing to run"
+            exit 0
+          fi
+          echo "specs: $specs"
+          PUDDLE_E2E_SPECS="$specs" scripts/check.sh ui-e2e
+      - name: upload UI end-to-end results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-ui-e2e-results
+          path: |
+            ui/playwright-report
+            ui/test-results
+          if-no-files-found: ignore
       - name: Cancel the rest of the merge group
         if: ${{ failure() && github.event_name == 'merge_group' }}
         continue-on-error: true

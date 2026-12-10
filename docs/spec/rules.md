@@ -54,7 +54,12 @@ a binding never allows a host, and a toggle never allows a destination (R-14).
   not `example.com` itself *(default)*. Input `*.example.com` is accepted and stored as
   `.example.com`. A suffix rule never matches an IP literal.
 - **R-4 A suffix must be longer than a public suffix.** `.com`, `.co.uk` and other entries of the
-  bundled public suffix list (ICANN and private sections) are refused as suffix patterns.
+  bundled public suffix list (ICANN and private sections) are refused as suffix patterns. So is a
+  suffix with a public suffix below it: `*.windows.net`, `*.core.windows.net` and `*.amazonaws.com`
+  each cover every storage account or bucket of the provider, so they are refused like the narrower
+  `*.blob.core.windows.net`. The refusal says to use an exact host name or a longer suffix that only
+  the user's own names sit under (`*.vsblob.vsassets.io` is accepted). Stored rules are never
+  re-checked, so a list update can't make one unreadable.
 - **R-5 Applicable rules** for a request: every non-expired `global` rule plus every non-expired
   `workspace` rule of that request's workspace. Another workspace's rules never apply.
 - **R-6 Precedence, most specific wins** among rules of the same precedence (R-59, R-60): (1) exact
@@ -296,9 +301,8 @@ readable as JSONL (one record per line).
   `rule_updated`, `rule_deleted`, `rule_expired` (with the full rule), `request_rule_created`,
   `request_rule_deleted` (R-49, the rule on method and path with its host, methods and path, and for
   a deletion why and by whom), `workspace_op` (R-56), `audit_trimmed` (`deleted_records`,
-  `oldest_ts_kept`), and the rule set records of R-43. Records written by earlier versions still
-  read: `pending_suppressed` (`workspace_id`, `count`) and `pending_expired` with reason `stale`;
-  nothing writes them any more.
+  `oldest_ts_kept`), and the rule set records of R-43. Records of the kinds `pending_suppressed`
+  (`workspace_id`, `count`) and `pending_expired` with reason `stale` still read.
   On a decrypted host whose client refuses Puddle's certificate (it does not trust the workspace's
   CA) the decision stays what the rule said and the reason is `guest_tls_rejected`; when Puddle's
   own CA cannot make the certificate for the host (an expired CA, a failure while issuing), the
@@ -578,7 +582,7 @@ the API. *Added 2026-10-08.*
   Telemetry, experiment and certificate-status hosts are not in it. They are ordinary traffic (R-1).
   Instead the browser editor does not ask for them. Its first-open settings turn telemetry and
   experiments off (`telemetry.telemetryLevel`, `workbench.enableExperiments`), so
-  `mobile.events.data.microsoft.com` and `default.exp-tas.com` no longer wait in the Inbox on a
+  `mobile.events.data.microsoft.com` and `default.exp-tas.com` do not wait in the Inbox on a
   first open (a workspace whose settings file already exists keeps its own). When the reasons
   change, one `system_managed_changed` record per scope says which reasons were added and removed,
   and open requests the new hosts decide are closed by `system` (R-37).
@@ -610,7 +614,7 @@ the API. *Added 2026-10-08.*
   (`{"kind": "solid", "color": "#rrggbb"}`) that is one solid colour today, so a gradient can be
   added later as another kind without a migration and a stored `solid` fill keeps reading. A
   built-in set's fill is part of its catalogue entry and fixed. A set the user made stores its
-  own in a nullable column. A set with none, including every set made before colours, has the
+  own in a nullable column. A set with none, including every set without a stored colour, has the
   default of its number, taken round and round from a fixed palette. The API sends the fill on every
   set. On create it is optional, and on update leaving it out keeps the colour. Only a solid `#rrggbb` is
   accepted (either case, stored in lower case); anything else is a `422`. `rule_set_created`,

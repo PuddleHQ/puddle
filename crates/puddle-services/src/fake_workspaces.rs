@@ -1330,7 +1330,6 @@ impl WorkspaceService for FakeWorkspaces {
                     let target = DesktopTarget {
                         ssh_host: format!("puddle-{}", record.id),
                         path: "/workspace".to_owned(),
-                        is_workspace_file: false,
                     };
                     Ok(
                         match self.inner.launcher.open_desktop(&record, &target).await {

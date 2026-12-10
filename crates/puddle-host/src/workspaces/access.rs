@@ -99,7 +99,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         Ok(DesktopTarget {
             ssh_host: ssh_host(name),
             path: open.path,
-            is_workspace_file: open.is_workspace_file,
         })
     }
 
@@ -109,7 +108,6 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             path: crate::editor_file::start_path(&guest.root, record.start_folder.as_ref())
                 .as_str()
                 .to_owned(),
-            is_workspace_file: false,
         }
     }
 

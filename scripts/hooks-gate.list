@@ -18,6 +18,7 @@ scripts/check-test-git-env.sh
 ci/dependabot-notices-test.sh
 scripts/coverage-run-test.sh
 ci/nightly-issue-test.sh
+ci/nightly-sweep-test.sh
 ci/stress-test.sh
 ci/vm-partition-test.sh
 scripts/check-spdx-test.sh

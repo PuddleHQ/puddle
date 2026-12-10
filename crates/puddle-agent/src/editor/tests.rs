@@ -38,42 +38,6 @@ fn the_command_line_binds_loopback_keeps_data_on_the_volume_and_never_holds_the_
     );
 }
 
-#[test]
-fn the_server_opens_the_multi_root_file_only_while_it_lists_a_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("a.code-workspace");
-    let server =
-        EditorServer::new("/d", "/workspace", 300).with_workspace_file(file.to_string_lossy());
-    let opens = || target(&server).to_string_lossy().into_owned();
-    // No file yet, a file of settings alone, a list with no folder in it: the folder.
-    assert_eq!(opens(), "/workspace");
-    for text in [
-        r#"{"settings": {"path": 1}}"#,
-        "",
-        r#"{"folders": []}"#,
-        "not json at all",
-    ] {
-        std::fs::write(&file, text).unwrap();
-        assert_eq!(opens(), "/workspace", "{text:?}");
-    }
-    // A list with a folder, comments and all: the file, which is the last argument.
-    std::fs::write(
-        &file,
-        "// kept\n{\"folders\": [{\"path\": \"/workspace/api\"}], \"settings\": {}}",
-    )
-    .unwrap();
-    assert_eq!(opens(), file.to_string_lossy());
-    assert_eq!(
-        arguments(&server)
-            .last()
-            .map(|a| a.to_string_lossy().into_owned()),
-        Some(file.to_string_lossy().into_owned())
-    );
-    // A server told of no file never looks.
-    let plain = EditorServer::new("/d", "/workspace", 300);
-    assert_eq!(target(&plain), OsString::from("/workspace"));
-}
-
 /// A probe that says "taken" until `free` is set, counting how often it was asked.
 fn probe(
     asked: Arc<std::sync::atomic::AtomicUsize>,

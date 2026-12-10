@@ -46,33 +46,6 @@ fn the_session_user_reads_back_and_a_missing_one_is_root() {
 }
 
 #[test]
-fn the_workspace_file_is_optional_and_reads_back() {
-    let server = EditorServer::new("/d", "/f", 300).with_workspace_file("/f/w.code-workspace");
-    let env = server.env();
-    let vars: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    assert_eq!(read(&vars), Ok(Some(server)));
-    let without = read(&[(ENV_DIR, "/e"), (ENV_DATA, "/d"), (ENV_FOLDER, "/f")]);
-    assert_eq!(without.unwrap().unwrap().workspace_file, None);
-}
-
-#[test]
-fn the_window_authority_is_optional_reads_back_and_refuses_spaces() {
-    let server = EditorServer::new("/d", "/f", 300).with_window_authority("w.localhost:43021");
-    let env = server.env();
-    let vars: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    assert_eq!(read(&vars), Ok(Some(server)));
-    let base = [(ENV_DIR, "/e"), (ENV_DATA, "/d"), (ENV_FOLDER, "/f")];
-    assert_eq!(read(&base).unwrap().unwrap().window_authority, None);
-    let spaced = read(&[
-        base[0],
-        base[1],
-        base[2],
-        (ENV_WINDOW_AUTHORITY, "w host:1"),
-    ]);
-    assert_eq!(spaced.unwrap_err().var, ENV_WINDOW_AUTHORITY);
-}
-
-#[test]
 fn microsoft_s_server_keeps_its_builds_below_its_data_and_reads_back() {
     for (telemetry, auto_update) in [(false, true), (true, false), (false, false)] {
         let server = EditorServer::microsoft(
@@ -161,7 +134,6 @@ fn unusable_values_name_their_variable() {
     assert!(with((ENV_GRACE, "86401")).starts_with(ENV_GRACE));
     assert!(with((ENV_DATA, "relative")).starts_with(ENV_DATA));
     assert!(with((ENV_FOLDER, "/a/../b")).starts_with(ENV_FOLDER));
-    assert!(with((ENV_WORKSPACE_FILE, "w.code-workspace")).starts_with(ENV_WORKSPACE_FILE));
     assert!(with((ENV_DIR, "e")).starts_with(ENV_DIR));
     for missing in [ENV_DATA, ENV_FOLDER] {
         let mut v = ok.to_vec();

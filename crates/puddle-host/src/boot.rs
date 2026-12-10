@@ -432,13 +432,12 @@ impl BootKit {
         }
     }
 
-    /// How the browser editor's server `kind` runs in workspace `id`: its data on the volume, the
+    /// How the browser editor's server `kind` runs: its data on the volume, the
     /// volume as the folder it opens. `None` for
     /// code-server when this host bundles none; Microsoft's server needs nothing bundled (the
     /// guest downloads it).
     pub(crate) fn editor(
         &self,
-        id: &WorkspaceId,
         grace_secs: u32,
         kind: ServerKind,
     ) -> Result<Option<EditorServer>, BootInputError> {
@@ -448,7 +447,7 @@ impl BootKit {
         let layout = Layout::new()?;
         let data = layout.puddle_dir()?;
         let mount = layout.mount().to_string();
-        let mut server = match kind {
+        let server = match kind {
             ServerKind::CodeServer => {
                 EditorServer::new(format!("{data}/{EDITOR_DATA_DIR}"), mount, grace_secs)
             }
@@ -465,8 +464,6 @@ impl BootKit {
                 },
             ),
         };
-        server.workspace_file = crate::editor_file::workspace_file_path(layout.mount(), id)
-            .map(|file| file.as_str().to_owned());
         Ok(Some(server))
     }
 

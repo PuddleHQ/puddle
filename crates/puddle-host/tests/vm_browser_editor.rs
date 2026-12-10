@@ -1375,7 +1375,7 @@ struct CutLink {
 
 /// The editor's own worker modules. The workbench imports them a few seconds after the explorer
 /// shows, not before, so a link cut earlier fails their import and the page reports it. The
-/// TextMate tokenizer's worker comes last, three to four seconds after the other two on an idle
+/// syntax tokenizer's worker comes last, three to four seconds after the other two on an idle
 /// host and later under load.
 const LAZY_WORKER_MODULES: [&str; 3] = [
     "extensionHostWorkerMain.js",

@@ -106,6 +106,36 @@ function Get-Footprint {
     $lines | Sort-Object -Unique
 }
 
+# The hosted runner image has Firefox, whose scheduled tasks (background update, default browser
+# agent, under \Mozilla\) create %LOCALAPPDATA%\Mozilla and %APPDATA%\Mozilla when they first run.
+# Since the install test became its own job it starts a few minutes after the runner boots, and in
+# most runs those folders appeared during the test, so the footprint check reported them as
+# Puddle's leftovers (Puddle never writes there). Disabled before the first footprint, they cannot
+# write into the watched folders while the test runs.
+function Disable-RunnerBackgroundTasks {
+    $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
+    foreach ($task in $tasks) {
+        $info = $task | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+        $task | Stop-ScheduledTask -ErrorAction SilentlyContinue
+        try {
+            $task | Disable-ScheduledTask -ErrorAction Stop | Out-Null
+            Write-Host "disabled the runner's scheduled task '$($task.TaskName)' (last run $($info.LastRunTime))"
+        } catch {
+            Write-Host "could not disable the runner's scheduled task '$($task.TaskName)': $_"
+        }
+    }
+}
+
+# A leftover with what tells its owner: when it was made and the first paths inside it.
+function Format-Leftover([string]$Line) {
+    $path = $Line -replace '^\w+ ', ''
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $Line }
+    $inside = @(Get-ChildItem -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue |
+            Select-Object -First 3 | ForEach-Object FullName)
+    "$Line (made $($item.CreationTimeUtc.ToString('HH:mm:ss')) UTC$(if ($inside) { "; holds $($inside -join ', ')" }))"
+}
+
 function Get-UninstallEntries {
     $views = @(
         'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -792,6 +822,7 @@ foreach ($path in @($Msi, $BaselineMsi, $UpgradeMsi) | Where-Object { $_ }) {
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Expect (-not (Test-Path -LiteralPath $InstallDir)) "$InstallDir exists before the test: not a clean machine"
 Expect (-not (Test-Path -LiteralPath $DataDir)) "$DataDir exists before the test: not a clean machine"
+Disable-RunnerBackgroundTasks
 $before = Get-Footprint
 
 # Whether this machine can boot VMs, decided once. Where it cannot, the boot steps are skipped and
@@ -959,7 +990,7 @@ $unexpected = @($added | Where-Object {
     $leaf = ($_ -replace '^\w+ ', '')
     -not ($_.StartsWith('top ') -and ($AllowedLeftovers -contains (Split-Path -Leaf $leaf)))
 })
-Expect ($unexpected.Count -eq 0) "the uninstall left: $($unexpected -join '; ')"
+Expect ($unexpected.Count -eq 0) "the uninstall left: $(($unexpected | ForEach-Object { Format-Leftover $_ }) -join '; ')"
 $removed = @($before | Where-Object { $after -notcontains $_ })
 Write-Host "left behind on purpose: $(($added | ForEach-Object { $_ -replace '^\w+ ', '' }) -join ', ')"
 Write-Host "gone from the machine since the start (not Puddle's): $($removed.Count)"

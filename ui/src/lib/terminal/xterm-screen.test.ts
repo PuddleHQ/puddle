@@ -431,6 +431,16 @@ describe("OSC 52", () => {
     expect(write).toHaveBeenLastCalledWith("");
   });
 
+  it("still copies when nothing listens for the announcement", async () => {
+    const { write } = clipboard();
+    const { screen } = make();
+    await osc52(screen, btoa("hello"));
+    expect(write).toHaveBeenCalledWith("hello");
+    const big = make().screen;
+    await osc52(big, btoa("a".repeat(OSC52_CAP + 1)));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a request over the cap and copies nothing", async () => {
     const { write } = clipboard();
     const { screen } = make();

@@ -30,7 +30,7 @@
 //! build that exits before that is dropped for the previous one ([`roll_back`]). The server's
 //! settings, extensions and secrets are in the data folder, not in a build, so they carry over.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -635,15 +635,9 @@ fn unpack(
     Ok(())
 }
 
-/// The server's command line (without the program). `target` is what [`crate::editor::target`]
-/// says the editor opens.
+/// The server's command line (without the program): the folder the editor opens comes last.
 #[must_use]
-pub fn arguments(
-    server: &EditorServer,
-    telemetry: bool,
-    token_file: &Path,
-    target: &OsStr,
-) -> Vec<OsString> {
+pub fn arguments(server: &EditorServer, telemetry: bool, token_file: &Path) -> Vec<OsString> {
     let data = Path::new(&server.data);
     let mut args: Vec<OsString> = vec![
         "--host".into(),
@@ -667,15 +661,8 @@ pub fn arguments(
     if !telemetry {
         args.push("--disable-telemetry".into());
     }
-    args.push(
-        if target == OsStr::new(&server.folder) {
-            "--default-folder"
-        } else {
-            "--default-workspace"
-        }
-        .into(),
-    );
-    args.push(target.to_owned());
+    args.push("--default-folder".into());
+    args.push((&server.folder).into());
     args
 }
 

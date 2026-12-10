@@ -186,13 +186,13 @@ fn the_command_line_carries_the_terms_the_token_file_and_the_telemetry_choice() 
         },
     );
     let token = Path::new("/run/puddle/editor-password");
-    let args = |telemetry: bool, target: &str| -> Vec<String> {
-        arguments(&server, telemetry, token, OsStr::new(target))
+    let args = |telemetry: bool| -> Vec<String> {
+        arguments(&server, telemetry, token)
             .into_iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
     };
-    let off = args(false, "/w");
+    let off = args(false);
     let after = |flag: &str| {
         let at = off.iter().position(|a| a == flag).unwrap();
         off[at + 1].as_str()
@@ -217,11 +217,5 @@ fn the_command_line_carries_the_terms_the_token_file_and_the_telemetry_choice() 
     };
     assert_eq!(after("--server-data-dir"), under("server-data"));
     assert_eq!(after("--extensions-dir"), under("extensions"));
-    assert!(!args(true, "/w").iter().any(|a| a == "--disable-telemetry"));
-    // The multi-root file is a workspace, not a folder.
-    let file = args(false, "/w/.puddle/editor/w.code-workspace");
-    assert_eq!(
-        file[file.len() - 2..],
-        ["--default-workspace", "/w/.puddle/editor/w.code-workspace"]
-    );
+    assert!(!args(true).iter().any(|a| a == "--disable-telemetry"));
 }

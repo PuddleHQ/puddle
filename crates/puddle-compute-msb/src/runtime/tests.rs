@@ -340,7 +340,7 @@ async fn a_half_created_catalog_that_holds_a_record_is_left_where_it_is() {
             && error.contains("database folder"),
         "{error}"
     );
-    assert!(backups(&home).is_empty());
+    assert_eq!(backups(&home), Vec::<PathBuf>::new());
     let kept: i64 = rusqlite::Connection::open(&db)
         .unwrap()
         .query_row("SELECT COUNT(*) FROM sandbox", [], |r| r.get(0))

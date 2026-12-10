@@ -4,7 +4,7 @@
 // chosen after the consent setting, and the editor window is opened from the Connect step and read over WebView2's
 // DevTools Protocol (the debug app opens the main window's port, the editor window's is the next one).
 //
-//   1. a two-checkout workspace opens in the window with one explorer root per checkout (and the volume);
+//   1. a two-checkout workspace opens in the window on the volume root (`?folder=/workspace`) with both checkouts at the top;
 //   2. a test extension (fixtures/canary-secret) keeps a made-up session in the editor's secret storage;
 //   3. the window is closed the way the close button does it and opened again from the Connect step: the extension
 //      finds the same session in secret storage (still signed in), on a new extension host.
@@ -536,9 +536,9 @@ try {
   const opened = await explorerOf(editor, "first-open");
   await picture(editor, "first-open");
   const roots = opened.rows.filter((r) => r.level === "1").map((r) => r.name);
-  // The multi-root file lists the checkouts (the volume itself only when loose files sit beside them): api and web, nothing else.
-  check("the window shows one explorer root per checkout", JSON.stringify([...roots].sort()) === JSON.stringify(["api", "web"]), JSON.stringify(opened.rows));
-  check("the window opened the multi-root file the attach wrote", /\.puddle\/editor\/[^/]+\.code-workspace/.test(opened.where.search), JSON.stringify(opened.where));
+  // The editor opens the volume root as a plain folder: the checkouts are its top rows (beside `.puddle`).
+  check("the window shows both checkouts at the top of the volume root", ["api", "web"].every((n) => roots.includes(n)), JSON.stringify(opened.rows));
+  check("the window opened the volume root as a plain folder", /folder=\/workspace$/.test(opened.where.search), JSON.stringify(opened.where));
 
   // 2. The test extension stores its session in the editor's secret storage when it first runs.
   const stored = await until("the canary session to be stored", async () => (await canaryLog()).match(/ stored (canary-\S+)/)?.[1] ?? false, 120_000, 3000).catch(() => undefined);
@@ -558,7 +558,7 @@ try {
   const kept = await until("the extension host of the reopened window to read its secret", async () => (await canaryLog()).split("\n").find((l) => / found /.test(l)) ?? false, 180_000, 3000).catch(() => undefined);
   check("the reopened window's extension finds the same session in secret storage (still signed in)", kept?.includes(` found ${stored} `) === true, (await canaryLog()).slice(-400));
   const rootsAgain = reopened.rows.filter((r) => r.level === "1").map((r) => r.name);
-  check("the reopened window shows the same roots", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
+  check("the reopened window shows the same top rows", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
   again.close();
 
 
@@ -584,7 +584,8 @@ try {
     const shown = await explorerOf(w.window, `${w.name}-window`);
     await picture(w.window, `${w.name}-roots`);
     const rootNames = shown.rows.filter((r) => r.level === "1").map((r) => r.name);
-    check(`${w.name}: its window shows its own roots and no other workspace's`, JSON.stringify([...rootNames].sort()) === JSON.stringify([...w.checkouts].sort()), JSON.stringify(shown.rows));
+    const others = all.filter((o) => o !== w).flatMap((o) => o.checkouts);
+    check(`${w.name}: its window shows its own checkouts and no other workspace's`, w.checkouts.every((n) => rootNames.includes(n)) && !others.some((n) => rootNames.includes(n)), JSON.stringify(shown.rows));
     check(`${w.name}: its window is on its own origin`, shown.where.href.includes(`${w.id}.localhost`), shown.where.href);
   }
   // A command typed in each window's terminal runs in that window's own guest.
@@ -710,6 +711,9 @@ try {
     check(`${UPD}: the reopened window runs the new build`, seen === true, JSON.stringify(rows.where));
     const found = await until("the extension host of the reopened window to read its secret", async () => (await canaryLogOf(upd.id)).split("\n").find((l) => / found /.test(l)) ?? false, 180_000, 3000).catch(() => undefined);
     check(`${UPD}: the reopened window finds the same session in secret storage`, found?.includes(` found ${session} `) === true, (await canaryLogOf(upd.id)).slice(-400));
+
+    const dump = await guest(upd.id, `cd ${dir}; ls -la; for f in current previous confirmed staged rejected; do echo "== $f"; cat $f 2>&1; echo; done; ps -eo pid,etime,args | grep -E 'code-server|server-main|node' | grep -v grep | cut -c1-220; tail -n 120 /run/puddle/agent.log`, 60_000).catch(() => ({ text: "" }));
+    writeFileSync(join(out, "update-guest.txt"), dump.text);
     win2.close();
     closeWindow();
     all.push(upd);

@@ -91,8 +91,8 @@ fn a_folder_that_cannot_be_made_says_what_failed() {
 fn the_user_folder_follows_the_config_home_then_the_home_folder() {
     // Absolute on every system the tests run on (`/cfg` is not absolute on Windows); compared as
     // values, never opened.
-    let base = std::env::temp_dir();
-    let (cfg, home) = (base.join("cfg"), base.join("home"));
+    let base = tempfile::tempdir().unwrap();
+    let (cfg, home) = (base.path().join("cfg"), base.path().join("home"));
     let var = |v: &Path| Some(OsString::from(v));
     let dir = |c, h| DesktopFile::from_env(c, h).dir;
     assert_eq!(dir(var(&cfg), var(&home)), Some(cfg.join("autostart")));

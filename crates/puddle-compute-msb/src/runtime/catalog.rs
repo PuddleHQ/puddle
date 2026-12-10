@@ -39,12 +39,12 @@ pub(super) fn backup_dir(home: &Path, now: SystemTime) -> PathBuf {
 /// Why the catalog folder stays where it is, in words for the user.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Kept {
-    #[error("Puddle left the database as it is: its records could not be counted ({0})")]
+    #[error("the database was left as it is: its records could not be counted ({0})")]
     Uncounted(#[from] rusqlite::Error),
     /// Each table that holds rows, as "<count> in <table>".
-    #[error("Puddle left the database as it is: it holds records ({})", .0.join(", "))]
+    #[error("the database was left as it is: it holds records ({})", .0.join(", "))]
     HoldsRecords(Vec<String>),
-    #[error("Puddle could not move the database aside to {} ({source})", .backup.display())]
+    #[error("the database could not be moved aside to {} ({source})", .backup.display())]
     NotMoved {
         backup: PathBuf,
         source: std::io::Error,

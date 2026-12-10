@@ -149,7 +149,7 @@ impl MsbRuntime {
                              moved it aside and created a new one");
                         Self::open_catalog(&config).await
                     }
-                    Err(left) => Err(MicrosandboxError::Custom(format!("{e}. {left}"))),
+                    Err(left) => Err(MicrosandboxError::Custom(format!("{e}; {left}"))),
                 }
             }
             opened => opened,

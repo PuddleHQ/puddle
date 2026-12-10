@@ -336,7 +336,7 @@ async fn a_half_created_catalog_that_holds_a_record_is_left_where_it_is() {
 
     assert!(
         error.contains("duplicate column name: snapshot_id")
-            && error.contains("Puddle left the database as it is: it holds records (1 in sandbox)")
+            && error.contains("the database was left as it is: it holds records (1 in sandbox)")
             && error.contains("database folder"),
         "{error}"
     );
@@ -377,10 +377,7 @@ async fn a_catalog_whose_records_cannot_be_counted_or_that_cannot_be_moved_stays
         .await
         .unwrap_err()
         .to_string();
-    assert!(
-        error.contains("could not move the database aside"),
-        "{error}"
-    );
+    assert!(error.contains("could not be moved aside"), "{error}");
     assert!(db.join("msb.db").is_file());
 }
 

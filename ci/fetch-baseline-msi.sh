@@ -10,7 +10,7 @@
 # `--list` prints the tags of all published releases as a JSON array for a job matrix, newest
 # first (`[""]` while there is none: one job, which takes the develop fallback). While there is no
 # release yet, the baseline is the MSI
-# the newest msi workflow run on develop whose `msi` job passed kept (the `puddle-msi` artifact, 14
+# the newest msi workflow run on develop whose `msi (build)` and `msi install` jobs passed kept (the `puddle-msi` artifact, 14
 # days; the run's other jobs may be red, the upgrade job among them), from a commit other than this one, so the upgrade still crosses commits,
 # and from a run that started before this one: the package version is 0.0.<run number>, so a develop run
 # that started later holds a higher version, and Windows Installer refuses to upgrade down to this build (error 1603). Prints the MSI's path on the
@@ -70,15 +70,18 @@ else
         run="" from=""
         while read -r id head; do
             [ -n "$id" ] || continue
-            # The job that built and installed the MSI, not the run: a run whose upgrade or usable
-            # job is red still kept an MSI that installed, and judging the run made the baseline
-            # unobtainable while the upgrade job itself was the red one.
-            if [ "$(gh run view "$id" -R "$repo" --json jobs --jq '[.jobs[] | select(.name | startswith("msi (")) | .conclusion] | first // ""')" = success ]; then
+            # The two jobs that built the MSI and installed it, not the run: a run whose upgrade or
+            # usable job is red still kept an MSI that installed, and judging the run made the baseline
+            # unobtainable while the upgrade job itself was the red one. Both are named: the build job
+            # alone passes for an MSI whose install test failed.
+            if [ "$(gh run view "$id" -R "$repo" --json jobs --jq '
+                    [.jobs[] | select(.name == "msi (build)" or (.name | startswith("msi install ("))) | .conclusion]
+                    | if length == 2 and all(. == "success") then "success" else "" end')" = success ]; then
                 run=$id from=$head
                 break
             fi
         done < <(printf '%s\n' "$candidates" | head -n "$max_candidates")
-        [ -n "$run" ] || die "$repo has no release and no develop run of msi.yml with a passing msi job that kept an MSI (puddle-msi, kept 14 days) on another commit"
+        [ -n "$run" ] || die "$repo has no release and no develop run of msi.yml with passing msi build and install jobs that kept an MSI (puddle-msi, kept 14 days) on another commit"
         gh run download "$run" -R "$repo" --name puddle-msi --dir "$out" || die "could not download the MSI of run $run"
         source="develop at ${from:0:9} (msi run $run; no release yet)"
     fi

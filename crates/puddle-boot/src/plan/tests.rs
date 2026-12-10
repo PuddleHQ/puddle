@@ -673,10 +673,11 @@ fn bash_and_zsh_startup_files_get_the_same_exports_as_a_merged_block() {
             panic!("{path} is not merged")
         };
         assert_eq!(spec.format(), puddle_types::MergeFormat::ShellBlock);
-        assert_eq!(
-            spec.entries()[0].value(),
+        // Both start with the same exports; bash then adds the shell init (tested below).
+        assert!(
+            spec.entries()[0].value().starts_with(
             "if [ -z \"${PUDDLE_SHELL_ENV_APPLIED:-}\" ]; then\n  export PUDDLE_SHELL_ENV_APPLIED=1\n  export ODD='a'\\''b $c'\n  export PLAIN='x'\nfi"
-        );
+        ));
     }
 }
 
@@ -734,6 +735,43 @@ fn a_nested_shell_keeps_what_its_caller_set_instead_of_the_blocks_exports() {
 }
 
 #[test]
+fn interactive_bash_sources_the_shell_init_once_and_zsh_not_at_all() {
+    let plan = BootPlan::builder(&ImageConfig::default())
+        .env(&env_of(&[("PLAIN", "x")]))
+        .build()
+        .unwrap();
+    let block = shell_block_of(&plan, BASH_RC_GUEST);
+    assert!(block.contains(". /puddle/shell-init/init.sh"), "{block}");
+    assert!(!shell_block_of(&plan, ZSH_ENV_GUEST).contains("shell-init"));
+    // Run the block twice in one interactive `sh` (as a login bash does: bash.bashrc, then the
+    // loader) against a stand-in init that counts: it runs once. The block's path is the guest's,
+    // so the stand-in replaces it in the text.
+    let dir = tempfile::tempdir().unwrap();
+    let init = dir.path().join("init.sh");
+    std::fs::write(&init, "RUNS=$((${RUNS:-0}+1))\n").unwrap();
+    let init_path = init.display().to_string().replace('\\', "/");
+    let text = block.replace("/puddle/shell-init/init.sh", &init_path);
+    let write = |name: &str, text: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, text).unwrap();
+        format!(". '{}'", file.display().to_string().replace('\\', "/"))
+    };
+    // `$-` holds `i` in an interactive shell; the test's `sh -c` is not one, so it is faked.
+    let interactive = write("on.sh", &text.replace("case $- in", "case i in"));
+    let twice = format!("{interactive}; {interactive}; printf %s \"$RUNS\"");
+    assert_eq!(sh_out(&twice, &[]), "1");
+    // Not interactive: the init is left alone.
+    let not_interactive = write("off.sh", &text);
+    assert_eq!(
+        sh_out(
+            &format!("{not_interactive}; printf %s \"${{RUNS-none}}\""),
+            &[]
+        ),
+        "none"
+    );
+}
+
+#[test]
 fn interactive_shells_activate_mise_only_with_the_layer_on_and_the_code_trusted() {
     let build = |pairs: &[(&str, &str)]| {
         BootPlan::builder(&ImageConfig::default())
@@ -747,8 +785,8 @@ fn interactive_shells_activate_mise_only_with_the_layer_on_and_the_code_trusted(
     ]);
     let bash = shell_block_of(&on, BASH_RC_GUEST);
     assert!(
-        bash.ends_with(
-            "*i*) command -v mise >/dev/null 2>&1 && eval \"$(mise activate bash)\" ;; esac"
+        bash.contains(
+            "*i*) command -v mise >/dev/null 2>&1 && eval \"$(mise activate bash)\" ;; esac\n"
         ),
         "{bash}"
     );

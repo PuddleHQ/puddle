@@ -1059,7 +1059,7 @@ fn racing_with(path: &Path, action: impl Fn(&Path) + Send + 'static) -> Connecti
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-    let conn = Connection::open(path).unwrap();
+    let mut conn = Connection::open(path).unwrap();
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .unwrap();
     let other = path.to_owned();

@@ -135,6 +135,19 @@ describe("suffixFor", () => {
     ).toBeNull();
   });
 
+  it("still offers a provider-wide base, and the API's refusal text reaches the user", () => {
+    // The UI has no public-suffix list. The store refuses `*.amazonaws.com` (public suffixes lie
+    // below it) with a message that names the accepted form, and the inbox shows that message.
+    const aws = {
+      host: "ec2.us-east-1.amazonaws.com",
+      registrableDomain: "amazonaws.com",
+    };
+    expect(suffixFor(aws)).toBe(".amazonaws.com");
+    expect(patternLabel({ ...narrowest("allow"), match: "suffix" }, aws)).toBe(
+      "*.amazonaws.com",
+    );
+  });
+
   it("ignores case", () => {
     expect(
       suffixFor({ host: "A.Example.COM", registrableDomain: "example.com" }),

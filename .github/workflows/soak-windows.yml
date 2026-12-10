@@ -12,7 +12,7 @@
 # is 25 minutes). A pull request that touches the soak runs a 12 minute day three times to prove the path
 # and the checks: once as it is, and twice with a planted breakage (WINSOAK_PLANT) that must fail exactly
 # the check that guards against it; the first also plants a crash event for the collector. The MSI is the
-# one an earlier msi run kept (input msi_run_id, else the newest green msi run on develop). Not a required
+# one an earlier msi run kept (input msi_run_id, else the newest green msi run on develop that kept its MSI). Not a required
 # check. A red scheduled run opens "Nightly red: soak-windows" through nightly-signal.yml. Never retried.
 name: soak-windows
 
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       msi_run_id:
-        description: "The msi run whose MSI to install (default: the newest green msi run on develop)"
+        description: "The msi run whose MSI to install (default: the newest green msi run on develop that kept its MSI)"
         required: false
         default: ""
       hour_secs:
@@ -72,7 +72,7 @@ jobs:
         with:
           title: soak windows
           fail-events: pull_request schedule
-      - name: the MSI (the one given, else the newest green msi run on develop)
+      - name: the MSI (the one given, else the newest green msi run on develop that kept its MSI)
         id: msi
         if: steps.whp.outputs.ok == 'true'
         shell: bash
@@ -80,8 +80,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GIVEN: ${{ inputs.msi_run_id }}
         run: |
-          id=${GIVEN:-$(gh run list -R "$GITHUB_REPOSITORY" --workflow msi.yml --branch develop --status success --limit 1 --json databaseId --jq '.[0].databaseId')}
-          [ -n "$id" ] || { echo "::error::no green msi run on develop to take the MSI from; pass msi_run_id"; exit 1; }
+          # A green run is not enough: a scheduled run on an unchanged develop is green and keeps no MSI
+          # (PR 2168 failed with "Artifact not found for name: puddle-msi" on the 2026-12-05 schedule run).
+          id=$GIVEN
+          if [ -z "$id" ]; then
+            for cand in $(gh run list -R "$GITHUB_REPOSITORY" --workflow msi.yml --branch develop --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$cand/artifacts" --jq '[.artifacts[] | select(.name == "puddle-msi" and (.expired | not))] | length')
+              if [ "$n" -gt 0 ]; then id=$cand; break; fi
+            done
+          fi
+          [ -n "$id" ] || { echo "::error::no green msi run on develop that kept its MSI; pass msi_run_id"; exit 1; }
           echo "run=$id" >> "$GITHUB_OUTPUT"
       - name: download the MSI
         if: steps.whp.outputs.ok == 'true'
@@ -93,7 +101,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Node (the driver)
         if: steps.whp.outputs.ok == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Toolchain (from rust-toolchain.toml)

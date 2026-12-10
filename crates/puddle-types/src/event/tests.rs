@@ -322,18 +322,6 @@ fn pending_rule_and_audit_events_have_fixed_shapes() {
             None,
         ),
         (
-            Event::ImageDownloadChanged {
-                download: ImageDownload {
-                    state: ImageDownloadState::Downloading,
-                    bytes_done: Some(5),
-                    bytes_total: None,
-                    reason: None,
-                },
-            },
-            r#"{"type":"image_download_changed","download":{"state":"downloading","bytes_done":5,"bytes_total":null,"reason":null}}"#,
-            None,
-        ),
-        (
             Event::WorkspaceGitChanged {
                 workspace: WorkspaceId::new("box").unwrap(),
             },
@@ -668,6 +656,22 @@ fn per_workspace_json_is_unchanged_by_global_events() {
         assert_eq!(serde_json::to_string(&got).unwrap(), json);
     }
     assert!(serde_json::from_str::<Event>(r#"{"type":"oom_kill","pid":1,"process":"x"}"#).is_err());
+}
+
+#[test]
+fn an_image_download_event_is_global_and_carries_the_download() {
+    let event = Event::ImageDownloadChanged {
+        download: ImageDownload {
+            state: ImageDownloadState::Downloading,
+            bytes_done: Some(5),
+            bytes_total: None,
+            reason: None,
+        },
+    };
+    let json = r#"{"type":"image_download_changed","download":{"state":"downloading","bytes_done":5,"bytes_total":null,"reason":null}}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+    assert_eq!(event.workspace(), None);
 }
 
 #[cfg(feature = "openapi")]

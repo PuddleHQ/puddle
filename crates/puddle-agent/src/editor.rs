@@ -677,6 +677,7 @@ async fn stop(child: &mut tokio::process::Child) -> io::Result<std::process::Exi
         // Gone already is as good as ended.
         let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGTERM);
     }
+    #[cfg(target_os = "linux")]
     let deadline = Instant::now() + STOP_GRACE;
     let status = if let Ok(status) = tokio::time::timeout(STOP_GRACE, child.wait()).await {
         status

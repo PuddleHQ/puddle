@@ -221,3 +221,20 @@ proptest! {
         let _ = Pattern::parse(&s);
     }
 }
+
+#[test]
+fn r04_a_provider_suffix_that_is_itself_above_other_list_entries_is_broad() {
+    // `appspot.com` is a private-section entry and `*.appspot.com`'s children (`r.appspot.com`)
+    // are list entries too: a rule for it would cover names anyone can register.
+    let base = "appspot.com";
+    assert!(puddle_types::is_parent_of_public_suffix(base));
+    assert!(psl::domain(base.as_bytes()).is_none());
+    assert!(matches!(
+        Pattern::parse_provider(&format!("*.{base}")),
+        Err(PatternError::BroadSuffix(b)) if b == base
+    ));
+    assert!(matches!(
+        Pattern::parse(&format!("*.{base}")),
+        Err(PatternError::ProviderSuffix(b)) if b == base
+    ));
+}

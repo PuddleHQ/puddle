@@ -118,6 +118,15 @@ fn r04_a_provider_suffix_above_other_list_entries_stays_refused() {
 }
 
 #[test]
+fn r04_a_provider_suffix_that_is_itself_a_list_entry_with_entries_below_stays_refused() {
+    // `appspot.com` is itself a private-section suffix and the list has entries below it.
+    let base = "appspot.com";
+    assert!(puddle_types::is_parent_of_public_suffix(base));
+    let err = Pattern::parse_provider("*.appspot.com").unwrap_err();
+    assert!(matches!(err, PatternError::BroadSuffix(_)), "{err}");
+}
+
+#[test]
 fn r04_registrable_bases_with_public_suffixes_below_are_refused() {
     for bad in [
         ".windows.net",

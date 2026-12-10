@@ -27,6 +27,23 @@ describe("pathParts and displayPath", () => {
         .join(""),
     ).toBe("/a/b");
   });
+  it("leaves a long run that does not look like a credential as plain text", () => {
+    expect(pathParts("/abcdefghijklmnopqrstuvwxyz/x")).toEqual([
+      { text: "/abcdefghijklmnopqrstuvwxyz/x", secret: false },
+    ]);
+  });
+  it("starts with a secret and ends on one without empty plain parts", () => {
+    expect(pathParts("ghp_abcdefghijklmnopqrstuvwx1")).toEqual([
+      { text: "ghp_abcdefghijklmnopqrstuvwx1", secret: true },
+    ]);
+    expect(pathParts("sk-a1/ghp_abcdefghijklmnopqrstuvwx1/sk-b2")).toEqual([
+      { text: "sk-a1", secret: true },
+      { text: "/", secret: false },
+      { text: "ghp_abcdefghijklmnopqrstuvwx1", secret: true },
+      { text: "/", secret: false },
+      { text: "sk-b2", secret: true },
+    ]);
+  });
   it("hides a token inside a segment, as in /bot<token>/send", () => {
     expect(
       displayPath("/bot123/ghp_abcdefghijklmnopqrstuvwx1/send", {

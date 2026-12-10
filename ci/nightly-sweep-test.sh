@@ -21,9 +21,9 @@ cat >"$tmp/gh" <<'STUB'
 echo "$*" >>"$GH_LOG"
 case "$*" in
 *broken.yml*) exit 1 ;;
-*vm-linux.yml*) printf 'failure\thttps://example.test/runs/11\tredsha\t2026-12-10T21:40:00Z\n' ;;
-*webkit.yml*) printf 'success\thttps://example.test/runs/22\tgreensha\t2026-12-10T21:10:00Z\n' ;;
-*old.yml*) printf 'failure\thttps://example.test/runs/33\toldsha\t2026-12-10T10:00:00Z\n' ;;
+*vm-linux.yml*) printf '%s\t%s\t%s\t%s\n' failure https://example.test/runs/11 redsha 2026-12-10T21:40:00Z ;;
+*webkit.yml*) printf '%s\t%s\t%s\t%s\n' success https://example.test/runs/22 greensha 2026-12-10T21:10:00Z ;;
+*old.yml*) printf '%s\t%s\t%s\t%s\n' failure https://example.test/runs/33 oldsha 2026-12-10T10:00:00Z ;;
 esac
 STUB
 chmod +x "$tmp/gh" "$tmp/nightly-sweep.sh" "$tmp/nightly-issue.sh"

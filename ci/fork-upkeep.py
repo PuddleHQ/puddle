@@ -400,7 +400,7 @@ def self_test():
         _commit(repo, "o.txt", "old\n", "fix: old copy")
         git(repo, "checkout", "-q", "-b", "fork3", base)
         _commit(repo, "n.txt", "new\n", "fix: restacked")
-        git(repo, "merge", "-q", "-s", "ours", "--no-edit", "-m", "Merge the puddle stack 1", "oldstack")
+        git(repo, "merge", "-q", "-s", "ours", "--no-edit", "-m", "Merge the release stack 1", "oldstack")
         git(repo, "checkout", "-q", "-b", "bump", "fork3")
         _commit(repo, "p.txt", "p\n", "build(deps): bump on the pull request branch")
         git(repo, "checkout", "-q", "fork3")

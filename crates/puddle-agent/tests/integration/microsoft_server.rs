@@ -35,7 +35,9 @@ const RELEASE: &str = "1.143.1";
 const PLATFORM: &str = "server-linux-x64-web";
 const TOP: &str = "vscode-server-linux-x64-web";
 
-/// Records what it was started with in `OUT/<start number>.*`, then waits to be killed.
+/// Records what it was started with in `OUT/<start number>.*`, then waits to be killed. Like Microsoft's
+/// `bin/code-server`, it runs the long-lived part as a child (`OUT/<n>.child` is its pid) without `exec`,
+/// so a signal to the script alone leaves that part running.
 const FAKE_SERVER: &str = r#"#!/bin/sh
 n=1
 while [ -e "OUT/$n.pid" ]; do n=$((n + 1)); done
@@ -52,7 +54,14 @@ RUN
 fn server_script(out: &str, tag: &str, crash: bool) -> String {
     FAKE_SERVER
         .replace("BUILD", tag)
-        .replace("RUN", if crash { "exit 3" } else { "exec sleep 600" })
+        .replace(
+            "RUN",
+            if crash {
+                "exit 3"
+            } else {
+                "sleep 600 & echo $! >\"OUT/$n.child\"; wait"
+            },
+        )
         .replace("OUT", out)
 }
 

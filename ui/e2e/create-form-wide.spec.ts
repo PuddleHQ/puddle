@@ -23,15 +23,15 @@ for (const width of [1280, 1920, 2560]) {
         name: "What will be created",
       });
       await expect(summary).toBeVisible();
-      const f = (await form.boundingBox())!;
-      const s = (await summary.boundingBox())!;
-      if (width >= 1920) {
-        expect(f.width).toBeGreaterThan(704);
-        expect(s.x).toBeGreaterThanOrEqual(f.x + f.width);
-        expect(Math.abs(s.y - f.y)).toBeLessThan(200);
-      } else {
-        expect(s.y).toBeGreaterThanOrEqual(f.y + f.height - 1);
-      }
+      await expect
+        .poll(async () => {
+          const f = (await form.boundingBox())!;
+          const s = (await summary.boundingBox())!;
+          return width >= 1920
+            ? f.width > 704 && s.x >= f.x + f.width && Math.abs(s.y - f.y) < 200
+            : s.y >= f.y + f.height - 1;
+        })
+        .toBe(true);
       await page.getByLabel("Name", { exact: true }).fill("wide one");
       await page.getByLabel("Memory (GiB)").fill("6");
       await expect(summary).toContainText("wide one");

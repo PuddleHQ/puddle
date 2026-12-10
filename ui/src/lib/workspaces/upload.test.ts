@@ -146,6 +146,19 @@ describe("uploadPasted", () => {
     expect(second?.message).toBe("Uploaded ok to /workspace/uploads/ok");
   });
 
+  it("copies through the browser clipboard when none is given", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    wire.handler = () =>
+      Promise.resolve(json({ path: "/workspace/uploads/a" }, 201));
+    await uploadPasted("shop", [file("a")]);
+    toasts.items[0]?.action?.run();
+    expect(writeText).toHaveBeenCalledWith("/workspace/uploads/a");
+  });
+
   it("survives a clipboard that refuses the copy", async () => {
     wire.handler = () => Promise.resolve(json({ path: "/p" }, 201));
     await uploadPasted("shop", [file("a")], () =>

@@ -6,6 +6,7 @@
 //! parties: mise's site, GitHub, nodejs.org); the per-pull-request jobs skip it and the weekly
 //! `full-test` workflow runs it.
 #![expect(
+    clippy::expect_used,
     clippy::unwrap_used,
     clippy::print_stderr,
     reason = "VM test: a failed step fails the test; what each step said goes to the log"

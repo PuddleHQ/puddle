@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The nightly for develop. GitHub starts a `schedule` trigger only from the default branch, which is main, so the
-# cron of vm-linux.yml tests main and no VM test has run on develop between pull requests (light CI mode skips
-# them there). This workflow's cron runs the copy on main; it checks out develop for the script and dispatches
-# vm-linux on develop's head unless that commit already has a green, queued or running scheduled or manual
-# run (ci/dispatch-on-develop.sh). The dispatched run is a manual run on develop, so nightly-signal.yml opens
-# "Nightly red: vm-linux" when it fails and closes the issue after a green one. About 170 runner-minutes and 38
-# minutes of wall time per run (measured on runs 47185357735 and 47264218958), at most one run a day per
-# develop head. This file must reach main (the next release merge) for the cron to start.
+# crons of vm-linux, vm-windows, windows, webkit and msi test main and nothing ran them on develop between
+# pull requests (light CI mode skips the VM tests there). This workflow's cron runs the copy on main; it checks
+# out develop for the script and dispatches each workflow on develop's head unless that commit already has a
+# green, queued or running scheduled or manual run (ci/dispatch-on-develop.sh). A dispatched run is a manual run
+# on develop, so nightly-signal.yml opens "Nightly red: <workflow>" when it fails and closes the issue after a
+# green one. Cost of one run, summed over its jobs (measured on runs of 2026-12-04 and 2026-12-05): vm-linux
+# 170 runner-minutes (38 wall), vm-windows 185 (52), windows 170 (45), msi 100 (80), webkit 19 (19), so about
+# 650 a day at most, once per develop head. Not dispatched: `ci` (its schedule runs only the advisories
+# jobs, already red or green on main) and `mutants` (2,240 runner-minutes, 5 hours wall: more than all five
+# together, so it stays on main's cron). This file must be on main for the cron to start.
 name: develop-nightly
 
 on:
@@ -24,7 +27,7 @@ concurrency:
 
 jobs:
   dispatch:
-    name: vm-linux on develop
+    name: nightlies on develop
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,4 +39,4 @@ jobs:
       - name: dispatch the workflows on develop's head
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ci/dispatch-on-develop.sh vm-linux.yml
+        run: ci/dispatch-on-develop.sh vm-linux.yml vm-windows.yml windows.yml webkit.yml msi.yml

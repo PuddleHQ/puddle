@@ -6,7 +6,7 @@
 # the sweep also runs when a required workflow finishes: a PR goes green at that moment, and the run waits out the
 # settle time first. Reads PR metadata only and never checks out or runs PR code.
 # The same run also cancels the runs of merge groups the queue dissolved (ci/cancel-dissolved-groups.sh), which
-# ci/cancel-group.sh cannot do because no job failed. A scheduled run executes the copy on the default branch (develop).
+# ci/cancel-group.sh cannot do because no job failed. A scheduled run executes the copy on the default branch (main), so a change to this file takes effect for the cron with the next release merge.
 name: merge-queue-sweep
 
 on:

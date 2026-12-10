@@ -60,7 +60,9 @@ wf="$here/../.github/workflows/develop-nightly.yml"
 [ -f "$wf" ] || bad "no develop-nightly.yml"
 grep -q '^  schedule:' "$wf" || bad "develop-nightly.yml has no schedule"
 grep -q 'ref: develop' "$wf" || bad "develop-nightly.yml must check out develop (its cron runs the copy on main)"
-grep -q 'ci/dispatch-on-develop.sh vm-linux.yml' "$wf" || bad "develop-nightly.yml does not dispatch vm-linux.yml"
+for w in vm-linux vm-windows windows webkit msi; do
+    grep -Eq "ci/dispatch-on-develop.sh .*\\b$w\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch $w.yml"
+done
 grep -q 'actions: write' "$wf" || bad "develop-nightly.yml needs actions: write"
 
 [ "$fail" = 0 ] && echo ok

@@ -193,6 +193,10 @@ fn command(
         .args(&launch.args)
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    // Its own process group: Microsoft's `bin/code-server` is a shell script that runs `node` without `exec`, so a
+    // signal to the script alone leaves the server running and holding the port ([`stop`] ends the group).
+    #[cfg(unix)]
+    command.process_group(0);
     if let Some(password) = password.filter(|_| launch.password_env) {
         command.env("PASSWORD", password);
     }
@@ -660,21 +664,37 @@ fn settle_trial(control: &Control, commit: &str) {
     }
 }
 
-/// Ends `child` with `TERM` (so the server ends what it started), `KILL` after [`STOP_GRACE`].
+/// Ends `child` and everything it started with `TERM`, `KILL` after [`STOP_GRACE`]. The server runs in its own
+/// process group ([`command`]) because the program may be a script whose `node` outlives a signal to the script.
 async fn stop(child: &mut tokio::process::Child) -> io::Result<std::process::ExitStatus> {
     #[cfg(target_os = "linux")]
-    if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok()) {
-        use nix::sys::signal::{Signal, kill};
-        use nix::unistd::Pid;
+    let group = child
+        .id()
+        .and_then(|p| i32::try_from(p).ok())
+        .map(|p| nix::unistd::Pid::from_raw(-p));
+    #[cfg(target_os = "linux")]
+    if let Some(group) = group {
         // Gone already is as good as ended.
-        let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+        let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGTERM);
     }
-    if let Ok(status) = tokio::time::timeout(STOP_GRACE, child.wait()).await {
+    #[cfg(target_os = "linux")]
+    let deadline = Instant::now() + STOP_GRACE;
+    let status = if let Ok(status) = tokio::time::timeout(STOP_GRACE, child.wait()).await {
         status
     } else {
         child.start_kill()?;
         child.wait().await
+    };
+    // The program ended; what it started may still be ending (or never got the signal).
+    #[cfg(target_os = "linux")]
+    if let Some(group) = group {
+        while nix::sys::signal::kill(group, None).is_ok() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // Nothing left to kill is the usual case.
+        let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
     }
+    status
 }
 
 /// Whether something already accepts connections on the server's port.

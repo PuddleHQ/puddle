@@ -39,6 +39,7 @@ pub mod backend;
 pub mod badge;
 pub mod crash;
 pub mod desktop;
+pub mod download;
 #[cfg(feature = "fixture")]
 mod fixture;
 pub mod icon;

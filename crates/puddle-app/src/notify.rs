@@ -420,5 +420,24 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, notice: &Notice, sound: bool) {
     }
 }
 
+/// The extra a download notice carries: the saved file a click shows in its folder.
+pub const REVEAL_EXTRA: &str = "reveal";
+
+/// Shows what a download from an editor window did. It is the answer to the person's own action,
+/// so no Settings switch silences it and it makes no sound.
+pub fn show_download<R: Runtime>(app: &AppHandle<R>, note: &crate::download::DownloadNote) {
+    let mut builder = app
+        .notification()
+        .builder()
+        .title(&note.title)
+        .body(&note.body);
+    if let Some(path) = &note.reveal {
+        builder = builder.extra(REVEAL_EXTRA, path.to_string_lossy().into_owned());
+    }
+    if let Err(err) = builder.show() {
+        tracing::warn!(%err, "could not show a download notice");
+    }
+}
+
 #[cfg(test)]
 mod tests;

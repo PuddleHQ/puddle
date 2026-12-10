@@ -47,6 +47,7 @@ use tauri::{
 };
 use url::Url;
 
+use crate::download::{DownloadNotify, Downloads};
 use crate::navigation::{Navigation, OriginPolicy};
 #[cfg(windows)]
 use crate::webview_environment;
@@ -271,6 +272,8 @@ pub struct Hooks {
     /// Called when a workspace's last window is gone, so the guest can end the editor's extension
     /// hosts. Called from the window system's thread: it must not wait.
     pub last_closed: Arc<dyn Fn(&WorkspaceId) + Send + Sync>,
+    /// Tells the user how a download from the editor started and ended.
+    pub download: DownloadNotify,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -576,7 +579,8 @@ impl SandboxWindows {
                 hooks.open_external.clone(),
                 hooks.refused.clone(),
             ))
-            .on_permission_request(permission_handler(settings));
+            .on_permission_request(permission_handler(settings))
+            .on_download(download_handler(hooks.download.clone()));
         #[cfg(windows)]
         let first_window = features.is_none();
         builder = match features {
@@ -837,6 +841,26 @@ fn session_cookie(target: &Target, cookie: &SessionCookie) -> Cookie<'static> {
         // network path reaches a loopback origin.
         .same_site(tauri::webview::cookie::SameSite::Lax)
         .build()
+}
+
+/// The handler for a file the editor window downloads (see [`Downloads`]).
+fn download_handler<R: Runtime>(
+    notify: DownloadNotify,
+) -> impl Fn(Webview<R>, tauri::webview::DownloadEvent<'_>) -> bool + Send + Sync + 'static {
+    use tauri::webview::DownloadEvent;
+    let downloads = Downloads::new(notify);
+    move |_webview, event| {
+        match event {
+            DownloadEvent::Requested { url, destination } => {
+                downloads.requested(url, destination, |p| p.exists());
+            }
+            DownloadEvent::Finished { url, path, success } => {
+                downloads.finished(&url, path, success, Path::is_dir);
+            }
+            _ => {}
+        }
+        true
+    }
 }
 
 #[cfg(test)]

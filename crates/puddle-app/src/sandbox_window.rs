@@ -852,7 +852,7 @@ fn download_handler<R: Runtime>(
     move |_webview, event| {
         match event {
             DownloadEvent::Requested { url, destination } => {
-                downloads.requested(url, destination, |p| p.exists());
+                downloads.requested(url, destination, Path::exists);
             }
             DownloadEvent::Finished { url, path, success } => {
                 downloads.finished(&url, path, success, Path::is_dir);

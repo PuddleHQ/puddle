@@ -42,7 +42,7 @@ pub fn free_path(wanted: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
         .file_name()
         .map_or_else(|| "download".into(), |n| n.to_string_lossy().into_owned());
     let (stem, extension) = split_extension(&name);
-    (1u32..)
+    (1..=u32::MAX)
         .map(|n| wanted.with_file_name(format!("{stem} ({n}){extension}")))
         .find(|candidate| !exists(candidate))
         .unwrap_or_else(|| wanted.to_path_buf())

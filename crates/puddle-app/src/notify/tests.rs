@@ -507,32 +507,26 @@ fn start_then(
     p: &UiPrefs,
     front: bool,
     after: Duration,
-    last: Event,
+    last: &Event,
 ) -> Vec<Notice> {
     let t0 = Instant::now();
     for s in [WorkspaceStep::Starting, WorkspaceStep::WaitingForAgent] {
-        assert!(n.handle(t0, p, front, &step("demo", s, None)).is_empty());
+        assert_eq!(n.handle(t0, p, front, &step("demo", s, None)), NONE);
     }
-    n.handle(t0 + after, p, front, &last)
+    n.handle(t0 + after, p, front, last)
 }
 
 #[test]
 fn a_start_that_finished_fast_says_nothing_and_a_slow_one_says_it_is_ready() {
     let done = || step("demo", WorkspaceStep::Done, None);
     assert_eq!(
-        start_then(
-            &mut Notifier::default(),
-            &prefs(),
-            false,
-            SLOW_START - secs(1),
-            done()
-        ),
+        start_then(&mut Notifier::default(), &prefs(), false, secs(19), &done()),
         NONE
     );
     let mut n = Notifier::default();
     n.name(&name("demo"), "Demo <b>");
     assert_eq!(
-        start_then(&mut n, &prefs(), false, SLOW_START, done()),
+        start_then(&mut n, &prefs(), false, SLOW_START, &done()),
         [Notice {
             title: "Demo ?b? is ready".to_owned(),
             body: "It finished starting. Open it from Puddle.".to_owned(),
@@ -566,13 +560,13 @@ fn a_slow_create_counts_from_its_first_step_and_says_it_once() {
 fn a_slow_start_in_the_front_window_says_nothing_unless_the_front_switch_is_off() {
     let done = || step("demo", WorkspaceStep::Done, None);
     assert_eq!(
-        start_then(&mut Notifier::default(), &prefs(), true, secs(60), done()),
+        start_then(&mut Notifier::default(), &prefs(), true, secs(60), &done()),
         NONE
     );
     let mut anywhere = prefs();
     anywhere.notify_only_unfocused = Some(false);
     assert_eq!(
-        start_then(&mut Notifier::default(), &anywhere, true, secs(60), done()).len(),
+        start_then(&mut Notifier::default(), &anywhere, true, secs(60), &done()).len(),
         1
     );
 }
@@ -585,7 +579,7 @@ fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
         &prefs(),
         false,
         secs(45),
-        failed(Some("the image <pull> failed")),
+        &failed(Some("the image <pull> failed")),
     );
     assert_eq!(notices[0].title, "demo did not start");
     assert_eq!(notices[0].body, "the image ?pull? failed");
@@ -596,7 +590,7 @@ fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
             &prefs(),
             false,
             secs(45),
-            failed(none),
+            &failed(none),
         );
         assert_eq!(
             notices[0].body,
@@ -609,7 +603,7 @@ fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
         &prefs(),
         false,
         secs(45),
-        failed(Some(&long)),
+        &failed(Some(&long)),
     );
     assert_eq!(notices[0].body.chars().count(), MAX_QUOTED_CHARS + 1);
 }
@@ -620,7 +614,7 @@ fn the_ready_switch_turns_the_notice_off() {
     off.notify_workspace_ready = Some(false);
     let done = step("demo", WorkspaceStep::Done, None);
     assert_eq!(
-        start_then(&mut Notifier::default(), &off, false, secs(60), done),
+        start_then(&mut Notifier::default(), &off, false, secs(60), &done),
         NONE
     );
 }

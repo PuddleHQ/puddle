@@ -104,9 +104,9 @@ pub fn workspace_of(event: &Event) -> Option<&WorkspaceId> {
         }
         Event::OomKill { workspace, .. }
         | Event::DiskNearlyFull { workspace, .. }
-        | Event::StatusChanged { workspace, .. } => Some(workspace),
+        | Event::StatusChanged { workspace, .. }
         // Only an operation's end can notify, and progress events are frequent: only they ask for a name.
-        Event::WorkspaceProgress {
+        | Event::WorkspaceProgress {
             workspace,
             step: WorkspaceStep::Done | WorkspaceStep::Failed,
             ..

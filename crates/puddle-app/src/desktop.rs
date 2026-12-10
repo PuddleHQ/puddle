@@ -110,7 +110,9 @@ pub fn notice_url(base: &Url, opens: Opens) -> Url {
 /// What a click on a notification asks for: `None` for any action but the click itself.
 fn tapped(performed: &ActionPerformed) -> Option<Opens> {
     (performed.action_id() == "tap").then(|| {
-        let extra = performed.notification().map(|n| n.extra());
+        let extra = performed
+            .notification()
+            .map(tauri_plugin_notification::ActiveNotification::extra);
         if let Some(workspace) = extra
             .and_then(|e| e.get(WORKSPACE_EXTRA))
             .and_then(Value::as_str)

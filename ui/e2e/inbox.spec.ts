@@ -795,7 +795,7 @@ test.describe("keyboard only", () => {
     );
   });
 
-  test("Tab reaches Allow, Deny and the more-choices button of a row in order; the options are a normal form that Escape closes", async ({
+  test("Tab reaches Allow, Deny, their duration carets and the more-choices button of a row in order; the options are a normal form that Escape closes", async ({
     page,
     request,
     backend,
@@ -806,7 +806,15 @@ test.describe("keyboard only", () => {
     await row.waitFor();
     await row.getByRole("button", { name: /^Allow/ }).focus();
     await page.keyboard.press("Tab");
+    await expect(
+      row.getByRole("button", { name: /^How long to allow/ }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(row.getByRole("button", { name: /^Deny/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      row.getByRole("button", { name: /^How long to deny/ }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     const chevron = row.getByRole("button", { name: /^More choices/ });
     await expect(chevron).toBeFocused();
@@ -1002,7 +1010,7 @@ test.describe("accessibility", () => {
     await openInbox(page, backend);
     const row = rowFor(page, "registry.example.org");
     await expect(row).toBeVisible();
-    await expect(row.getByRole("button")).toHaveCount(3);
+    await expect(row.getByRole("button")).toHaveCount(5);
     const buttons = [
       ...(await row.getByRole("button").all()),
       page.getByRole("button", { name: "Keyboard shortcuts" }),

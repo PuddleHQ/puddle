@@ -66,8 +66,7 @@ test.describe("scratch workspace", () => {
       headers: { Authorization: `Bearer ${backend.token}` },
     });
     expect(response.ok()).toBe(true);
-    expect(
-      ((await response.json()) as { repositories: unknown[] }).repositories,
-    ).toEqual([]);
+    const body = (await response.json()) as { repositories: unknown[] };
+    expect(body.repositories).toEqual([]);
   });
 });

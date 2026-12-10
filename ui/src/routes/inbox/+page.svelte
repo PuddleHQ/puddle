@@ -207,6 +207,19 @@
     flow?.decide(row, narrowest(effect));
   }
 
+  /** Shift+A and Shift+D: open the duration menu of the current row's Allow or Deny. */
+  function durationMenu(effect: Effect) {
+    if (currentId === null || currentId !== activeId) return;
+    const row = request(currentId);
+    if (!row) return;
+    const blocked = pending.blockedBy(row.request);
+    if (effect === "allow" && blocked) return quick(effect);
+    const anchor = rowElement(row.request.id)?.querySelector<HTMLElement>(
+      `[data-caret="${effect}"]`,
+    );
+    if (anchor) flow?.durations(row, effect, anchor);
+  }
+
   function move(step: 1 | -1) {
     if (flat.length === 0) return;
     const index = flat.findIndex((r) => r.request.id === activeId);
@@ -235,12 +248,18 @@
       case "A":
         event.preventDefault();
         // A held key repeats: one press decides one row.
-        if (!event.repeat) quick("allow");
+        if (!event.repeat) {
+          if (event.shiftKey) durationMenu("allow");
+          else quick("allow");
+        }
         return;
       case "d":
       case "D":
         event.preventDefault();
-        if (!event.repeat) quick("deny");
+        if (!event.repeat) {
+          if (event.shiftKey) durationMenu("deny");
+          else quick("deny");
+        }
         return;
       case "j":
       case "J":
@@ -364,7 +383,9 @@
             current={row.request.id === activeId}
             blockedBy={pending.blockedBy(row.request)}
             optionsOpen={flow?.optionsOpenFor(row.request.id) ?? false}
+            menuOpen={flow?.menuOpenFor(row.request.id) ?? null}
             onMore={(r, anchor) => flow?.more(r, anchor)}
+            onMenu={(r, effect, anchor) => flow?.durations(r, effect, anchor)}
             onDecide={(r, choice) => flow?.decide(r, choice)}
             onFocusRow={(r) => {
               currentId = r.request.id;

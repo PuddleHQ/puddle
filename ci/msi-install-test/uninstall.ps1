@@ -95,7 +95,7 @@ function Test-UninstallRunningApp([string]$Package, [string]$Policy) {
         # The test planted the ssh config (and ~/.ssh on a runner that had none): that folder is the test's, not
         # Puddle's, so it goes before the footprint is compared.
         if (-not $sshDirExisted) { Remove-Item -LiteralPath $sshDir -Recurse -Force -ErrorAction SilentlyContinue }
-        $added = @(Get-Footprint | Where-Object { $before -notcontains $_ })
+        $added = Get-Leftovers $before @(Get-Footprint)
         Expect ($added.Count -eq 0) "the full removal left: $($added -join '; ')"
         Write-Host 'the full removal left no process, folder, sign-in entry or ssh config line of Puddle'
     } finally {

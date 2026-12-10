@@ -78,6 +78,12 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$ProductName"
 # uninstaller leaves these on purpose: they are the user's data and settings.
 $DataDir = Join-Path $env:LOCALAPPDATA 'puddle'
 $AllowedLeftovers = @('puddle', 'be.tijsvankampen.puddle')
+# Two folders a GitHub Windows runner makes by itself, not Puddle (Puddle's window is WebView2; it writes no
+# Mozilla folder). The image's Firefox has a daily task, "Firefox Default Browser Agent", set to start when
+# available and never run on the image, so it runs once 5 to 10 minutes after every boot (firefox.exe
+# --backgroundtask defaultagent) and makes these two; an idle runner showed it 6 times in 6. They are allowed
+# only as these exact top-level paths: anything new inside another folder, or elsewhere, still fails.
+$RunnerLeftovers = @((Join-Path $env:LOCALAPPDATA 'Mozilla'), (Join-Path $env:APPDATA 'Mozilla'))
 
 function Step([string]$Message) { Write-Host "==> $Message" }
 function Fail([string]$Message) { throw "msi-install-test: $Message" }
@@ -104,6 +110,14 @@ function Get-Footprint {
         if (Test-Path -LiteralPath $key) { $lines.Add("reg $key") }
     }
     $lines | Sort-Object -Unique
+}
+
+# The footprint lines in $After and not in $Before, less the runner's own folders and the top-level names in $Keep.
+function Get-Leftovers([string[]]$Before, [string[]]$After, [string[]]$Keep = @()) {
+    @($After | Where-Object { $Before -notcontains $_ } | Where-Object {
+        $path = $_ -replace '^\w+ ', ''
+        -not ($_.StartsWith('top ') -and (($RunnerLeftovers -contains $path) -or ($Keep -contains (Split-Path -Leaf $path))))
+    })
 }
 
 function Get-UninstallEntries {
@@ -749,6 +763,12 @@ if ($SelfTest) {
     Check 'a shortcut to the program passes' ($null -eq (Find-ShortcutProblem 'C:\x\Puddle\puddle-app.exe' 'C:\X\Puddle\puddle-app.exe'))
     Check 'a shortcut to another program is named' ((Find-ShortcutProblem 'C:\x\Puddle\puddle.exe' 'C:\x\Puddle\puddle-app.exe') -match 'opens .*puddle.exe, not')
     Check 'a shortcut with no target is named' ((Find-ShortcutProblem '' 'C:\x') -match 'no target')
+    # The leftover check: the runner's two Mozilla folders and Puddle's data pass; the same name anywhere else does not.
+    $was = @("top $env:TEMP")
+    Check "the runner's Firefox folders are not leftovers" (@(Get-Leftovers $was ($was + ($RunnerLeftovers | ForEach-Object { "top $_" })) $AllowedLeftovers).Count -eq 0)
+    Check 'Puddle data folders are kept only when named' (@(Get-Leftovers $was ($was + "top $DataDir") $AllowedLeftovers).Count -eq 0 -and @(Get-Leftovers $was ($was + "top $DataDir")).Count -eq 1)
+    Check 'a Mozilla folder elsewhere is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:USERPROFILE 'Mozilla')", "deep $(Join-Path $InstallDir 'Mozilla')") $AllowedLeftovers).Count -eq 2)
+    Check 'another new folder in AppData is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:APPDATA 'com.example.stray')") $AllowedLeftovers).Count -eq 1)
     Check 'this process sees its own visible windows as none when it has none' (@([PuddleWin]::VisibleWindows(0)).Count -eq 0)
     # The install-folder digest: equal for the same bytes, different when one byte or one file changes.
     $savedInstallDir = $InstallDir
@@ -955,10 +975,7 @@ Expect ($strays.Count -eq 0) "the uninstall left Puddle processes running: $(($s
 Expect ($null -eq (Get-LoginEntry)) "the uninstall left the sign-in entry, which would start a program that is gone at every sign-in: $(Get-LoginEntry)"
 $after = Get-Footprint
 $added = @($after | Where-Object { $before -notcontains $_ })
-$unexpected = @($added | Where-Object {
-    $leaf = ($_ -replace '^\w+ ', '')
-    -not ($_.StartsWith('top ') -and ($AllowedLeftovers -contains (Split-Path -Leaf $leaf)))
-})
+$unexpected = Get-Leftovers $before $after $AllowedLeftovers
 Expect ($unexpected.Count -eq 0) "the uninstall left: $($unexpected -join '; ')"
 $removed = @($before | Where-Object { $after -notcontains $_ })
 Write-Host "left behind on purpose: $(($added | ForEach-Object { $_ -replace '^\w+ ', '' }) -join ', ')"

@@ -126,6 +126,15 @@ fn the_prompt_name_file_shows_the_workspace_name_where_bash_shows_the_host_name(
         let odd = "it's $(touch pwned) `x` $HOME \\h \\u";
         assert_eq!(shown(odd), format!("agent@{odd}:{odd}$"), "{why}");
         assert!(!fr.path("/pwned").exists());
+        // A login shell that reads the file from /etc/profile.d and again through bash.bashrc
+        // installs the swap once.
+        let file = fr.path("/prompt-name.sh");
+        let twice = format!(". '{0}'; . '{0}'; echo \"$PROMPT_COMMAND\"", file.display());
+        assert_eq!(
+            run("qa-first", true, &twice),
+            "__puddle_prompt",
+            "{why}"
+        );
         // A non-interactive bash keeps its variables to itself.
         assert_eq!(
             run("qa-first", false, "echo \"[${PROMPT_COMMAND-}]\""),

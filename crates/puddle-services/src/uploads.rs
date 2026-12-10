@@ -169,6 +169,7 @@ impl UploadService for FakeUploads {
                     }
                     (n, _) => format!("{name} ({n})"),
                 };
+                // flake-ok: a path inside the guest, always POSIX, never a path of this computer.
                 let path = format!("{}/{candidate}", folder.trim_end_matches('/'));
                 if !state.files.iter().any(|(w, p, _)| *w == id && *p == path) {
                     break path;

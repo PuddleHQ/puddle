@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubApi } from "#lib/testing/stub-api.ts";
-import { WorkspaceUsageStore, type WorkspaceUsage } from "./workspace-usage.svelte.ts";
+import {
+  WorkspaceUsageStore,
+  type WorkspaceUsage,
+} from "./workspace-usage.svelte.ts";
 
 const sample: WorkspaceUsage = {
   running: true,
@@ -16,7 +19,10 @@ let calls: string[];
 const make = () =>
   new WorkspaceUsageStore(
     stubApi<"GET">({
-      GET: async (_path: string, init: { params: { path: { id: string } } }) => {
+      GET: async (
+        _path: string,
+        init: { params: { path: { id: string } } },
+      ) => {
         calls.push(init.params.path.id);
         if (answer instanceof Error) throw answer;
         return answer;

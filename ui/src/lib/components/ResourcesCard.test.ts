@@ -71,7 +71,13 @@ describe("ResourcesCard", () => {
   });
 
   it("shows configured sizes and no live bars when stopped", async () => {
-    await show("stopped", { ...base, running: false, cpu_percent: null, memory: null, root_disk: null });
+    await show("stopped", {
+      ...base,
+      running: false,
+      cpu_percent: null,
+      memory: null,
+      root_disk: null,
+    });
     expect(text("cpu-text")).toBe("Off, 4 vCPUs");
     expect(text("memory-text")).toBe("Off, 4 GiB");
     // Only the disks the host can still measure keep a bar.

@@ -19,7 +19,8 @@ export function cpuBar(
 }
 
 /** `1 vCPU`, `4 vCPUs`. */
-export const vcpus = (n: number): string => `${n} ${n === 1 ? "vCPU" : "vCPUs"}`;
+export const vcpus = (n: number): string =>
+  `${n} ${n === 1 ? "vCPU" : "vCPUs"}`;
 
 /** `1.2 GiB of 4 GiB`, with the share for the bar; `null` when the figure is missing. */
 export function figureBar(

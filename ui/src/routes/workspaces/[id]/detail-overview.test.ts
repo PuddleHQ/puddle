@@ -710,9 +710,7 @@ describe("the overview", () => {
     cleanup();
     render(Settings);
     expect(
-      await screen.findByText(
-        /deleting only removes the workspace from Puddle/,
-      ),
+      await screen.findByText(/this removes the workspace from Puddle/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Delete workspace…" }),

@@ -2,7 +2,7 @@
 // Stand-ins for the emulator and the socket of a terminal, and the two jsdom gaps the real emulator
 // meets (no `matchMedia`, no canvas).
 import type { SocketLike } from "#lib/terminal/session.svelte.ts";
-import type { Screen } from "#lib/terminal/xterm-screen.ts";
+import type { ClipboardWrite, Screen } from "#lib/terminal/xterm-screen.ts";
 import type { Size } from "#lib/terminal/wire.ts";
 
 export class FakeSocket implements SocketLike {
@@ -58,6 +58,7 @@ export class FakeScreen implements Screen {
   rows = 24;
   onHover: (text: string | null) => void = () => {};
   onLeave: () => void = () => {};
+  onClipboardWrite: (event: ClipboardWrite) => void = () => {};
   input: (text: string) => void = () => {};
   binary: (bytes: Uint8Array) => void = () => {};
   resize: (size: Size) => void = () => {};

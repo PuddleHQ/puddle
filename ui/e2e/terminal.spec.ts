@@ -590,6 +590,36 @@ test("dragging the mouse selects text that Ctrl+Shift+C and the menu's Copy put 
   await expect(screen(page)).toContainText("$ from clipboard");
 });
 
+test("Ctrl+C copies a selection and clears it, Ctrl+V pastes it back", async ({
+  page,
+  backend,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Chromium-only clipboard grant");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, backend);
+  await start(page);
+  await run(page, "colors");
+  await expect(screen(page)).toContainText("underlined");
+  const row = screen(page)
+    .locator("span", { hasText: /^red-text$/ })
+    .first();
+  const box = await row.boundingBox();
+  if (!box) throw new Error("the sample row has no box");
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 2, box.y + box.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await page.keyboard.press("Control+C");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("red-text");
+  await page.keyboard.press("Control+V");
+  await expect(screen(page)).toContainText("$ red-text");
+});
+
 test("the terminal's colours follow the theme", async ({ page, backend }) => {
   await open(page, backend);
   await start(page);

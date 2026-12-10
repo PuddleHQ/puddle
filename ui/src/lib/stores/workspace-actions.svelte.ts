@@ -15,6 +15,7 @@ import { readRemoved, type Removed } from "#lib/workspaces/removed.ts";
 import {
   operationLabel,
   isDown,
+  scratchName,
   type DeleteCheck,
   type Workspace,
 } from "#lib/workspaces/model.ts";
@@ -51,6 +52,8 @@ type Store = Pick<
   | "dismissProgress"
   | "byId"
   | "progress"
+  | "create"
+  | "list"
 >;
 
 /** How long a stop that comes before a delete may take, and how often it is looked at. */
@@ -143,6 +146,19 @@ export class WorkspaceActions {
   };
 
   /** The New workspace screen, with a repository filled in when one is given. */
+  /** Makes a `scratch-N` workspace with no repository and the default image and resources, and opens it. */
+  createScratch = async (): Promise<void> => {
+    const result = await this.#store.create({
+      name: scratchName(this.#store.list),
+      repositories: [],
+    });
+    if (!result.ok) {
+      this.#fail(`Could not create a scratch workspace: ${result.message}`);
+      return;
+    }
+    void goto(`/workspaces/${encodeURIComponent(result.value.id)}`);
+  };
+
   openCreate = (from?: {
     url: string;
     identity: number | null;

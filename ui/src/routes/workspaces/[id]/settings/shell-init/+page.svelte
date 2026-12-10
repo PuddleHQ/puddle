@@ -82,11 +82,7 @@
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Shell init</h2>
     <p class="muted">
-      A script that every login shell in this workspace runs: bash and zsh
-      terminals and SSH logins. It must print nothing, because tools that script
-      a login shell read its output. Puddle keeps the text on this computer and
-      the workspace sees it read-only; a change made from inside is undone at
-      the next start.
+      A script every login shell runs. It must print nothing. Up to 48 KiB.
     </p>
 
     {#if store.restored}
@@ -132,7 +128,7 @@
           aria-invalid={problem ? "true" : undefined}></textarea>
         <p class="hint" id="{fid}-hint">
           {view.saved ? "Saved." : "Nothing saved yet."}
-          Up to 48 KiB. Line ends are saved as LF.
+          Line ends are saved as LF.
         </p>
       </div>
       {#if problem}

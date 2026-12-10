@@ -138,3 +138,27 @@ describe("Allow all when a decision throws", () => {
     spy.mockRestore();
   });
 });
+
+describe("The duration menu on the workspace page", () => {
+  it("opens the menu of how long from a row's Allow caret", async () => {
+    inbox.add(
+      request(41, { host: "a.example.com", first_seen: 1_000 }),
+      "example.com",
+    );
+    stop = pending.start();
+    render(WaitingRequests, {
+      props: { workspace: "demo", name: "Demo" },
+    } as never);
+    const caret = await vi.waitFor(() => {
+      const el = document.querySelector('[data-caret="allow"]');
+      expect(el).toBeTruthy();
+      return el as Element;
+    });
+
+    await fireEvent.click(caret);
+
+    expect(
+      await screen.findByRole("menuitem", { name: "Allow for 30 minutes" }),
+    ).toBeTruthy();
+  });
+});

@@ -712,8 +712,8 @@ fn a_start_at_sign_in_hides_the_window_to_the_tray_or_minimizes_it_without_one()
 fn a_click_opens_the_inbox_in_the_main_window() {
     let rig = rig(TrayState::Shown);
     let base = Url::parse("http://127.0.0.1:4000/").unwrap();
-    open_inbox(rig.app.handle(), &base, Opens::Request(3));
-    open_inbox(rig.app.handle(), &base, Opens::Inbox);
+    open_notice(rig.app.handle(), &base, Opens::Request(3));
+    open_notice(rig.app.handle(), &base, Opens::Inbox);
 }
 
 fn performed(action: &str, request: Option<i64>) -> ActionPerformed {
@@ -723,6 +723,22 @@ fn performed(action: &str, request: Option<i64>) -> ActionPerformed {
         "notification": { "id": 1, "extra": extra },
     }))
     .unwrap()
+}
+
+#[test]
+fn a_click_on_a_ready_notification_opens_its_workspace() {
+    let performed: ActionPerformed = serde_json::from_value(json!({
+        "actionId": "tap",
+        "notification": { "id": 1, "extra": { WORKSPACE_EXTRA: "demo" } },
+    }))
+    .unwrap();
+    assert_eq!(
+        tapped(&performed),
+        Some(Opens::Workspace("demo".to_owned()))
+    );
+    let rig = rig(TrayState::Shown);
+    let base = Url::parse("http://127.0.0.1:4000/").unwrap();
+    on_tap(rig.app.handle(), &base, &performed);
 }
 
 #[test]

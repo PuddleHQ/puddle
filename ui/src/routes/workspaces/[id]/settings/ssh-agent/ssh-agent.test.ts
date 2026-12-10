@@ -94,7 +94,7 @@ describe("the SSH agent tab", () => {
     render(Page);
     await hostBox();
     expect(screen.getByText("Off for every host.")).toBeTruthy();
-    expect(screen.getByText(/It never signs commits/)).toBeTruthy();
+    expect(screen.getByText(/Off until you add a host/)).toBeTruthy();
   });
 
   it("turns a host on for every key", async () => {

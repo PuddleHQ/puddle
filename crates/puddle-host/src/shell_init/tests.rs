@@ -28,6 +28,11 @@ fn the_constants_are_valid_guest_paths_and_the_loader_sources_the_mounted_file()
     let loader = loader();
     let text = String::from_utf8(loader.contents().to_vec()).unwrap();
     assert!(text.contains(". /puddle/shell-init/init.sh"), "{text}");
+    assert!(text.contains("PUDDLE_SHELL_INIT_LOADED=1"), "{text}");
+    assert_eq!(
+        puddle_boot::SHELL_INIT_FILE_GUEST,
+        format!("{GUEST_DIR}/{FILE_NAME}")
+    );
     assert_eq!(loader.path().as_str(), LOADER_GUEST);
 }
 

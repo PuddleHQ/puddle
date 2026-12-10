@@ -30,6 +30,15 @@ pub const ZSH_ENV_GUEST: &str = "/etc/zsh/zshenv";
 /// environment, so the block applies again there.
 const SHELL_ENV_SENTINEL: &str = "PUDDLE_SHELL_ENV_APPLIED";
 
+/// The user's shell init, mounted read-only by the host (a missing file does nothing).
+pub const SHELL_INIT_FILE_GUEST: &str = "/puddle/shell-init/init.sh";
+
+/// Set (not exported) by whichever startup file sources [`SHELL_INIT_FILE_GUEST`] first in a shell
+/// process. A login shell reads `/etc/profile.d` and, in Debian's `/etc/profile`, `bash.bashrc`
+/// too; each checks this and the init runs once. Not exported on purpose: functions and aliases
+/// do not reach a nested shell, so that one has to source the init itself.
+pub const SHELL_INIT_LOADED_SENTINEL: &str = "PUDDLE_SHELL_INIT_LOADED";
+
 const SUDOERS_MODE: FileMode = FileMode::new(0o440);
 
 /// The files for `env`: none when it is empty.
@@ -52,8 +61,17 @@ pub(super) fn files(env: &GuestEnv) -> Result<Vec<GuestFile>, PlanError> {
         "if [ -z \"${{{SHELL_ENV_SENTINEL}:-}}\" ]; then\n  export {SHELL_ENV_SENTINEL}=1\n{exports}\nfi"
     );
     let activate = activates_mise(env);
-    let merged = |path: &str, hook: Option<&str>| -> Result<GuestFile, PlanError> {
-        let body = hook.map_or_else(|| exports.clone(), |h| format!("{exports}\n{h}"));
+    let init = shell_init_bash();
+    let bash_hooks: Vec<&str> = activate
+        .then_some(MISE_ACTIVATE_BASH)
+        .into_iter()
+        .chain([init.as_str()])
+        .collect();
+    let zsh_hooks: Vec<&str> = activate.then_some(MISE_ACTIVATE_ZSH).into_iter().collect();
+    let merged = |path: &str, hooks: &[&str]| -> Result<GuestFile, PlanError> {
+        let body = hooks
+            .iter()
+            .fold(exports.clone(), |b, h| format!("{b}\n{h}"));
         let spec = MergeSpec::new(
             MergeFormat::ShellBlock,
             vec![MergeEntry::shell_block(&body)],
@@ -64,9 +82,19 @@ pub(super) fn files(env: &GuestEnv) -> Result<Vec<GuestFile>, PlanError> {
     };
     Ok(vec![
         sudoers,
-        merged(BASH_RC_GUEST, activate.then_some(MISE_ACTIVATE_BASH))?,
-        merged(ZSH_ENV_GUEST, activate.then_some(MISE_ACTIVATE_ZSH))?,
+        merged(BASH_RC_GUEST, &bash_hooks)?,
+        merged(ZSH_ENV_GUEST, &zsh_hooks)?,
     ])
+}
+
+/// Interactive bash: the user's shell init, so a non-login shell (an editor's terminal, `su`) has
+/// the variables and functions a login shell has. Zsh gets none: `zshenv` is read by every zsh
+/// including scripts, and the init is written for bash and `sh`.
+fn shell_init_bash() -> String {
+    format!(
+        "case $- in *i*) if [ -z \"${{{SHELL_INIT_LOADED_SENTINEL}:-}}\" ] && [ -r {SHELL_INIT_FILE_GUEST} ]; then \
+         {SHELL_INIT_LOADED_SENTINEL}=1; . {SHELL_INIT_FILE_GUEST}; fi ;; esac"
+    )
 }
 
 /// Interactive bash: mise's prompt hook, so a repository's `[env]` follows `cd`. Skipped while

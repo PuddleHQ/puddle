@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use puddle_boot::SHELL_INIT_LOADED_SENTINEL;
 use puddle_compute::{ExecOutput, ExecRequest, FileMount};
 use puddle_store::Store;
 use puddle_types::{GuestFile, SessionUser, WorkspaceId, guest_path};
@@ -43,7 +44,9 @@ pub(crate) fn loader() -> GuestFile {
     let text = format!(
         "# Loads the shell init that Puddle keeps for this workspace. The copy it loads is read-only\n\
          # here: change it in puddle.\n\
-         if [ -r {GUEST_DIR}/{FILE_NAME} ]; then\n    . {GUEST_DIR}/{FILE_NAME}\nfi\n"
+         # A login bash that also read /etc/bash.bashrc has loaded it already.\n\
+         if [ -z \"${{{SHELL_INIT_LOADED_SENTINEL}:-}}\" ] && [ -r {GUEST_DIR}/{FILE_NAME} ]; then\n    \
+         {SHELL_INIT_LOADED_SENTINEL}=1\n    . {GUEST_DIR}/{FILE_NAME}\nfi\n"
     );
     GuestFile::new(guest_path!(LOADER_GUEST), text.into_bytes())
 }

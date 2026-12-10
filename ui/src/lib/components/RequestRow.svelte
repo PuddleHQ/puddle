@@ -10,6 +10,8 @@
   } from "#lib/decision/local-labels.ts";
   import type { Choice } from "#lib/decision/model.ts";
   import { guarded, settled } from "#lib/decision/settled.ts";
+  import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
+  import { suggestedSet } from "#lib/rules/sets.ts";
   import RefusedClick from "./RefusedClick.svelte";
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
   import type { Row } from "#lib/stores/pending.svelte.ts";
@@ -53,6 +55,10 @@
         relativeTime(request.last_seen, now),
   );
   const why = $derived(companySignalText(request.company_signal));
+  // A built-in set that is off and would allow this host: a way to answer a whole toolchain at once.
+  const suggestion = $derived(
+    suggestedSet(ruleSets.sets, request.host, request.workspace),
+  );
 </script>
 
 <li
@@ -113,6 +119,12 @@
     onMore={(anchor) => onMore(row, anchor)}
   />
   <RefusedClick count={refused} />
+  {#if suggestion && blockedBy === null}
+    <p class="suggest">
+      The rule set <a href="/rules"><b>{suggestion.name}</b></a> is off and allows
+      this host. Switching it on allows the whole toolchain at once.
+    </p>
+  {/if}
   {#if blockedBy === "company_network"}
     <p class="blocked">
       This is <b>on your company network</b>{#if why}: {why}{/if}. Company
@@ -187,6 +199,7 @@
     font-size: var(--text-sm);
     color: var(--color-text-muted);
   }
+  .suggest,
   .blocked {
     grid-column: 1 / -1;
     margin-top: var(--space-2);

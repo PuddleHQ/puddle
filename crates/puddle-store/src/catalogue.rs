@@ -136,6 +136,109 @@ pub const BUILT_IN_SETS: &[BuiltInSet] = &[
             entry!("tuf-repo-cdn.sigstore.dev", "Python download attestations"),
         ],
     },
+    BuiltInSet {
+        slug: "rust-toolchain",
+        name: "Rust toolchain",
+        description: "What rustup and cargo reach on a clean machine: the rustup installer, the Rust toolchain downloads, and the crates.io index and crate files.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0xb7, 0x41, 0x0e)),
+        entries: &[
+            entry!("sh.rustup.rs", "rustup installer script"),
+            entry!("static.rust-lang.org", "Rust toolchain downloads"),
+            entry!("index.crates.io", "crates.io index"),
+            entry!("crates.io", "crates.io"),
+            entry!("static.crates.io", "crate files"),
+        ],
+    },
+    BuiltInSet {
+        slug: "browser-testing",
+        name: "Browser testing",
+        description: "The browser downloads of Playwright (`npx playwright install`) and the npm registry that serves Playwright itself.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0x2b, 0x9c, 0x6a)),
+        entries: &[
+            entry!("registry.npmjs.org", "the Playwright package"),
+            entry!("cdn.playwright.dev", "Playwright browser downloads"),
+            entry!(
+                "playwright.download.prss.microsoft.com",
+                "Playwright browser downloads"
+            ),
+        ],
+    },
+    BuiltInSet {
+        slug: "containers",
+        name: "Containers",
+        description: "Docker Hub (sign-in, image index and image layers) and the GitHub container registry, for `docker pull` and `docker run` in the workspace.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0x1f, 0x6f, 0xb2)),
+        entries: &[
+            entry!("registry-1.docker.io", "Docker Hub images"),
+            entry!("auth.docker.io", "Docker Hub sign-in tokens"),
+            entry!(
+                "production.cloudfront.docker.com",
+                "Docker Hub image layers"
+            ),
+            entry!(
+                "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
+                "Docker Hub image layers"
+            ),
+            entry!("ghcr.io", "GitHub container registry"),
+            entry!(
+                "pkg-containers.githubusercontent.com",
+                "GitHub container registry image layers"
+            ),
+        ],
+    },
+    BuiltInSet {
+        slug: "dotnet-sdk",
+        name: ".NET SDK",
+        description: "The .NET install script, the SDK and runtime downloads, and the NuGet package feed.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0x51, 0x2b, 0xd4)),
+        entries: &[
+            entry!("dot.net", ".NET install script"),
+            entry!("builds.dotnet.microsoft.com", "SDK and runtime downloads"),
+            entry!("ci.dot.net", "SDK and runtime downloads"),
+            entry!("api.nuget.org", "NuGet feed"),
+            entry!("globalcdn.nuget.org", "NuGet package files"),
+        ],
+    },
+    BuiltInSet {
+        slug: "node-toolchains",
+        name: "Node toolchains",
+        description: "Node.js downloads and the npm and Yarn registries, for npm, pnpm, Yarn and Corepack.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0x5f, 0x9e, 0x2f)),
+        entries: &[
+            entry!("nodejs.org", "Node.js downloads and headers"),
+            entry!("registry.npmjs.org", "npm registry"),
+            entry!("registry.yarnpkg.com", "Yarn registry"),
+        ],
+    },
+    BuiltInSet {
+        slug: "python-toolchains",
+        name: "Python toolchains",
+        description: "PyPI, the pip bootstrap script, and the uv installer with the Python builds it downloads.",
+        default_on: false,
+        effect: Effect::Allow,
+        fill: Fill::solid(Rgb::new(0xc9, 0xa2, 0x27)),
+        entries: &[
+            entry!("pypi.org", "PyPI index"),
+            entry!("files.pythonhosted.org", "PyPI downloads"),
+            entry!("bootstrap.pypa.io", "pip bootstrap script"),
+            entry!("astral.sh", "uv installer"),
+            entry!("github.com", "uv and Python build downloads"),
+            entry!(
+                "release-assets.githubusercontent.com",
+                "uv and Python build download files"
+            ),
+        ],
+    },
 ];
 
 /// The slug of the built-in set the managed mise layer's hosts live in; hidden while the layer is

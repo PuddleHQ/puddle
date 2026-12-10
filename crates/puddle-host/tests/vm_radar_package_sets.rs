@@ -197,6 +197,34 @@ sudo docker info >/dev/null
 sudo docker run --rm python:3.12-slim pip install --root-user-action=ignore requests
 ";
 
+const DOCKER_PULL: &str = "
+sudo mkdir -p /var/lib/docker
+(sudo nohup dockerd >/tmp/dockerd.log 2>&1 &)
+for i in $(seq 1 60); do sudo docker info >/dev/null 2>&1 && break; sleep 1; done
+sudo docker info >/dev/null
+sudo docker pull python:3.12-slim
+";
+
+/// A cold cargo build, as the first day does it: the toolchain from rustup, then a crate with two
+/// dependencies from crates.io.
+const COLD_CARGO_BUILD: &str = r#"
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+. ~/.cargo/env
+mkdir -p ~/cold/src
+cat > ~/cold/Cargo.toml <<'TOML'
+[package]
+name = "cold"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+itoa = "1"
+semver = "1"
+TOML
+echo 'pub fn digits(n: u64) -> String { itoa::Buffer::new().format(n).to_owned() }' > ~/cold/src/lib.rs
+cd ~/cold
+cargo build
+"#;
+
 /// Writes the files the steps read.
 const PROJECT_FILES: &str = r#"
 mkdir -p ~/js ~/gitdep/src
@@ -659,4 +687,52 @@ async fn vm_radar_package_sets_without_the_pypi_download_host_the_pip_step_fails
     // Not asserted: a pip that was still backing off when the report was read can hold the
     // guest past the graceful stop, and the test is about the report, not the stop.
     drop(vm.host.shutdown().await);
+}
+
+/// Leg 3: the per-use sets "Rust toolchain", "Browser testing" and "Containers" (and the Debian
+/// set for apt) are the only allowances; a cold rustup and cargo build, `npx playwright install`
+/// and `docker pull` finish with no rule of the user's, no refusal and no inbox row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_radar_package_sets_the_per_use_sets_carry_a_cold_cargo_build_playwright_and_docker_pull()
+ {
+    let (vm, workspace, api) = bare_workspace("rpu").await;
+    for slug in [
+        "debian-ubuntu",
+        "rust-toolchain",
+        "browser-testing",
+        "containers",
+    ] {
+        switch_on(&api, slug).await;
+    }
+    write_project(&vm, &workspace).await;
+    let tool = |name, script, mins| Tool {
+        name,
+        script,
+        limit: Duration::from_mins(mins),
+    };
+    let steps = [
+        tool("apt_setup", APT_SETUP, 15),
+        tool("cold_cargo_build", COLD_CARGO_BUILD, 15),
+        tool("playwright", PLAYWRIGHT, 10),
+        tool("docker_pull", DOCKER_PULL, 10),
+    ];
+    let mut seen = 0;
+    let mut reported = BTreeSet::new();
+    let mut failures = Vec::new();
+    for step in &steps {
+        let report = run_tool(&vm, &workspace, step, &mut seen, &mut reported).await;
+        eprintln!(
+            "RADAR hosts tool={} by_sets={:?} by_rules={:?}",
+            report.name, report.by_set, report.by_rule
+        );
+        if let Some(why) = report.failure(&BTreeSet::new()) {
+            failures.push(why);
+        }
+    }
+    assert!(failures.is_empty(), "the radar: {failures:#?}");
+    let end = open_rows(&vm, &workspace);
+    assert!(end.is_empty(), "open inbox rows at the end: {end:?}");
+
+    let down = vm.host.shutdown().await;
+    assert!(down.sandboxes.all_stopped(), "{down:?}");
 }

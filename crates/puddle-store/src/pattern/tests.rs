@@ -48,12 +48,38 @@ fn r04_public_suffix_patterns_are_refused() {
     }
     for ok in [
         ".example.com",
+        ".vsblob.vsassets.io",
         ".example.co.uk",
         ".me.github.io",
         ".corp.internal",
     ] {
         assert!(Pattern::parse(ok).is_ok(), "{ok}");
     }
+}
+
+#[test]
+fn r04_registrable_bases_with_public_suffixes_below_are_refused() {
+    for bad in [
+        ".windows.net",
+        "*.core.windows.net",
+        "*.amazonaws.com",
+        ".blob.core.windows.net",
+    ] {
+        assert!(
+            matches!(
+                Pattern::parse(bad),
+                Err(PatternError::PublicSuffix(_) | PatternError::BroadSuffix(_))
+            ),
+            "{bad}"
+        );
+    }
+    for bad in [".windows.net", "*.core.windows.net", "*.amazonaws.com"] {
+        let err = Pattern::parse(bad).unwrap_err();
+        assert!(matches!(err, PatternError::BroadSuffix(_)), "{bad}: {err}");
+        assert!(err.to_string().contains("exact host name"), "{err}");
+    }
+    assert!(Pattern::parse("example.com").is_ok());
+    assert!(Pattern::parse("*.example.com").is_ok());
 }
 
 #[test]

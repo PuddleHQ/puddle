@@ -17,6 +17,12 @@ pub enum PatternError {
     /// The suffix is a public suffix, or shorter (R-4).
     #[error("suffix .{0} is a public suffix; use a longer one")]
     PublicSuffix(String),
+    /// The suffix is registrable but has public suffixes below it, such as `*.amazonaws.com`
+    /// (`s3.amazonaws.com` is one), so it covers names anyone can register (R-4).
+    #[error(
+        "suffix .{0} covers names anyone can register under it; use an exact host name, or a longer suffix below it that only your own names sit under"
+    )]
+    BroadSuffix(String),
     /// The suffix is not a suffix of the pending row's host (R-15).
     #[error("suffix .{suffix} does not cover host {host}")]
     NotASuffixOf {
@@ -34,13 +40,17 @@ pub enum PatternError {
 pub struct SuffixPattern(DomainName);
 
 impl SuffixPattern {
-    /// Builds the suffix `.base`, refusing public suffixes and anything shorter (R-4).
+    /// Builds the suffix `.base`, refusing public suffixes, anything shorter and bases with public suffixes below them (R-4).
     ///
     /// # Errors
-    /// [`PatternError::PublicSuffix`] when `base` has no registrable domain.
+    /// [`PatternError::PublicSuffix`] when `base` has no registrable domain;
+    /// [`PatternError::BroadSuffix`] when public suffixes lie below it.
     pub fn new(base: DomainName) -> Result<Self, PatternError> {
         if psl::domain(base.as_str().as_bytes()).is_none() {
             return Err(PatternError::PublicSuffix(base.as_str().to_owned()));
+        }
+        if puddle_types::covers_public_suffix(base.as_str()) {
+            return Err(PatternError::BroadSuffix(base.as_str().to_owned()));
         }
         Ok(Self(base))
     }

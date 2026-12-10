@@ -532,7 +532,10 @@ run_gate() {
             fi
             ;;
         esac
-        (cd ui && PUDDLE_CARGO="$cargo" npx playwright test)
+        # PUDDLE_E2E_SPECS (space-separated paths under ui/, e.g. e2e/inbox.spec.ts) narrows the run to those specs: the PR gate's UI unit tier
+        # runs only the specs a pull request touches. Unset or empty runs them all.
+        # shellcheck disable=SC2086 # the list is words by design
+        (cd ui && PUDDLE_CARGO="$cargo" npx playwright test ${PUDDLE_E2E_SPECS:-})
         ;;
     test)
         # shellcheck disable=SC2086 # $skip_app is empty or one `--exclude <crate>` pair

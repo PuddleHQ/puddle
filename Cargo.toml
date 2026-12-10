@@ -112,7 +112,7 @@ proptest = { version = "1.11", default-features = false, features = ["std"] }
 psl = "2.1"
 # UTS #46 host-name mapping (IDNA to ASCII) for the proxy's name normalisation.
 idna = "1.1"
-rusqlite = { version = "0.39", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"
 thiserror = "2"
 # Names the program that holds a port this computer wants to forward to (Linux, Windows, macOS).
@@ -142,7 +142,7 @@ dirs = "7"
 # Canonical paths without Windows' `\\?\` prefix where a plain path means the same (the checkout
 # mount rule compares a path with its canonical form; already in the tree).
 dunce = "1.0.5"
-windows-sys = "0.61"
+windows-sys = "0.101"
 # `getaddrinfo` with its error code kept (the proxy tells "no such name" from "lookup failed" by it); std and tokio keep only text.
 dns-lookup = "4.0.2"
 # Per-sandbox CA and leaf certificates. ring, not aws-lc-rs: aws-lc-sys carries the

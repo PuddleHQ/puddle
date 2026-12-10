@@ -289,6 +289,7 @@ export class PendingStore {
     const target: Target = {
       host: row.request.host,
       registrableDomain: row.domain,
+      suffixAccepted: row.request.suffix_offer_accepted,
       ...(parent === undefined ? {} : { parent }),
     };
     const built = build(choice, target, confirmed);

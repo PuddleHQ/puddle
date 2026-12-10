@@ -5547,6 +5547,12 @@ export interface components {
             rule_set: string | null;
             /** @description Where the row is in its life. */
             state: components["schemas"]["PendingState"];
+            /**
+             * @description Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that
+             *     suffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal:
+             *     approving with it is refused (422), so a client offers only the exact choice.
+             */
+            suffix_offer_accepted: boolean;
             /** @description The requesting workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         };
@@ -5592,6 +5598,11 @@ export interface components {
              *     itself), the key the inbox groups rows by.
              */
             registrable_domain: string;
+            /**
+             * @description Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that
+             *     suffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal.
+             */
+            suffix_offer_accepted: boolean;
             /** @description The workspace that asked. */
             workspace: components["schemas"]["WorkspaceId"];
         };

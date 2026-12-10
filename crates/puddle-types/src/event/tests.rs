@@ -226,6 +226,7 @@ fn a_pick_for_a_new_request_has_a_fixed_shape_and_names_the_workspace() {
         first_seen: 1,
         last_seen: 2,
         attempts: 3,
+        suffix_offer_accepted: true,
     };
     let event = Event::PendingNotify {
         request,
@@ -267,6 +268,7 @@ fn pending_rule_and_audit_events_have_fixed_shapes() {
         first_seen: 1,
         last_seen: 2,
         attempts: 3,
+        suffix_offer_accepted: true,
     };
     for (event, json, workspace) in [
         (

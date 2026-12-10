@@ -12,8 +12,8 @@ use crate::audit::{
 };
 use crate::engine::Hit;
 use crate::error::StoreError;
-use crate::pattern::registrable_domain;
 use crate::pattern::{Pattern, SuffixPattern};
+use crate::pattern::{registrable_domain, suffix_offer_accepted};
 use crate::pending::{PendingRow, PendingState};
 use crate::rule::{Actor, Effect, NewRule, Precedence, Rule, Scope};
 use crate::users::UserId;
@@ -254,6 +254,7 @@ pub(super) fn reopen_rows(
                 first_seen: row.first_seen,
                 last_seen: row.last_seen,
                 attempts: row.attempts,
+                suffix_offer_accepted: suffix_offer_accepted(&row.host),
             },
         });
         reopened.push(row);

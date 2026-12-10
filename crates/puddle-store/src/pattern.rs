@@ -267,5 +267,15 @@ pub fn registrable_domain(host: &Host) -> String {
     }
 }
 
+/// Whether the suffix rule `*.<registrable domain>` for `host` would be accepted (R-4), which is the
+/// one suffix the inbox offers. `false` for an IP literal, and for a domain that covers names anyone
+/// can register (`amazonaws.com`, which has public suffixes below it). The registrable domain is never
+/// a provider's shared suffix (accounts sit below those), so no confirmation applies here.
+#[must_use]
+pub fn suffix_offer_accepted(host: &Host) -> bool {
+    matches!(host, Host::Name(_))
+        && Pattern::parse(&format!(".{}", registrable_domain(host))).is_ok()
+}
+
 #[cfg(test)]
 mod tests;

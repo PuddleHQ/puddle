@@ -197,6 +197,50 @@ async fn deny_with_wider_choices_covers_the_suffix_everywhere() {
 }
 
 #[tokio::test]
+async fn a_pending_row_says_whether_its_suffix_offer_is_accepted() {
+    let api = start().await;
+    let account = api.request("box", "bucket.s3.amazonaws.com");
+    let plain = api.request("box", "api.example.com");
+    let address = api.request("box", "10.0.0.5");
+    for (id, accepted) in [(account, true), (plain, true), (address, false)] {
+        let row = api.get(&format!("/api/pending/{id}")).await.json();
+        assert_eq!(row["suffix_offer_accepted"], accepted, "row {id}: {row}");
+    }
+    let wide = api.request("box", "www.amazonaws.com");
+    let row = api.get(&format!("/api/pending/{wide}")).await.json();
+    assert_eq!(row["suffix_offer_accepted"], false, "{row}");
+    let inbox = api.get("/api/inbox").await.json();
+    let listed: Vec<&Value> = inbox["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["requests"].as_array().unwrap())
+        .filter(|r| r["id"] == wide)
+        .collect();
+    assert_eq!(listed[0]["suffix_offer_accepted"], false);
+
+    // What the flag stands for: the server refuses the broad suffix and says what is accepted.
+    let reply = api
+        .send(
+            "POST",
+            &format!("/api/pending/{wide}/approve"),
+            Some(&json!({"suffix": "*.amazonaws.com"})),
+        )
+        .await;
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(reply.error(), "invalid");
+    let message = reply.json()["message"].as_str().unwrap().to_owned();
+    assert!(
+        message.contains("covers names anyone can register under it")
+            && message.contains("use an exact host name, or a longer suffix"),
+        "{message}"
+    );
+    let row = api.get(&format!("/api/pending/{wide}")).await.json();
+    assert_eq!(row["state"], "requested");
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
 async fn bad_decisions_are_refused_without_changing_anything() {
     let api = start().await;
     let id = api.request("box", "api.example.com");

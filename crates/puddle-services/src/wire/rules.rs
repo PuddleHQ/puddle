@@ -158,6 +158,10 @@ pub struct PendingRequest {
     /// it, so approving with a suffix or into a rule set is refused (rules spec R-16). A client
     /// offers only the exact choice for an open one.
     pub exact_only: bool,
+    /// Whether the suffix rule `*.<registrable domain>` would be accepted. `false` when that
+    /// suffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal:
+    /// approving with it is refused (422), so a client offers only the exact choice.
+    pub suffix_offer_accepted: bool,
 }
 
 impl PendingRequest {
@@ -182,6 +186,7 @@ impl PendingRequest {
             program,
             exact_only,
         } = row;
+        let suffix_offer_accepted = store::suffix_offer_accepted(&host);
         Ok(Self {
             id: id.get(),
             workspace,
@@ -199,6 +204,7 @@ impl PendingRequest {
             blocked_by: None,
             company_signal: None,
             exact_only,
+            suffix_offer_accepted,
         })
     }
 }

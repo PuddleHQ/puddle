@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import DecisionControl from "./DecisionControl.svelte";
   import HostName from "./HostName.svelte";
   import {
@@ -52,11 +53,14 @@
       relativeTime(request.first_seen, now) !==
         relativeTime(request.last_seen, now),
   );
+  const accent = $derived(workspaces.byId(request.workspace)?.accent ?? null);
   const why = $derived(companySignalText(request.company_signal));
 </script>
 
 <li
   class="req"
+  class:ws-accented={accent}
+  style={accentStyle(accent)}
   class:current
   data-request-id={request.id}
   aria-current={current ? "true" : undefined}

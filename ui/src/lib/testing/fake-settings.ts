@@ -249,6 +249,7 @@ export class FakeSettings {
         direct_ssh: this.pick(l.direct_ssh),
         capture_logins: this.pick(l.capture_logins, true),
         warn_foreign_credentials: this.pick(l.warn_foreign_credentials, true),
+        accent: { value: null, source: "default" },
         clipboard_read: {
           value: l.clipboard_read ?? "ask",
           source: l.clipboard_read === null ? "default" : "global",

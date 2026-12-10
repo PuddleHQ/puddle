@@ -1,5 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import AccentPicker from "./AccentPicker.svelte";
+  import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
+  import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import RepoSpecEditor from "./RepoSpecEditor.svelte";
@@ -78,6 +81,7 @@
     settings = globalSettingsStore,
     hostCheck = undefined,
     defaultImage = defaultImageStore,
+    applyAccent = saveAccent,
   }: {
     store?: Pick<WorkspaceStore, "create"> &
       Partial<Pick<WorkspaceStore, "list">>;
@@ -105,7 +109,10 @@
     hostCheck?: HostCheck;
     /** What the default image is, read each time the form opens (the host may only know it after the first download). */
     defaultImage?: Pick<DefaultImage, "image" | "description" | "load">;
+    /** Saves the chosen colour on the new workspace; the answer says whether it was kept. */
+    applyAccent?: (id: string, accent: AccentColour) => Promise<boolean>;
   } = $props();
+  let accent = $state<AccentColour | null>(null);
   let hostBlocked = $state(false);
 
   type FormField = Exclude<Field, "repo_url">;
@@ -522,6 +529,13 @@
     if (id) focus(id);
   }
 
+  /** Writes the colour into a workspace's own settings. */
+  async function saveAccent(id: string, colour: AccentColour) {
+    const own = new WorkspaceSettings();
+    await own.load(id);
+    return (await own.change({ accent: colour })).ok;
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (working) return;
@@ -564,6 +578,11 @@
       warnAboutIdentities(result.value);
       const allowed = allowedNotice(result.value.allowed_hosts);
       if (allowed) toasts.push(allowed, { ms: 10_000 });
+      if (accent !== null && !(await applyAccent(result.value.id, accent)))
+        toasts.push(
+          "The workspace was made, but its colour was not saved. Choose it again in the workspace's settings.",
+          { ms: 10_000 },
+        );
       onCreated?.(result.value);
       return;
     }
@@ -883,6 +902,18 @@
           </p>
         </div>
       {/if}
+      <div class="field">
+        <span>Colour</span>
+        <AccentPicker
+          label="Workspace colour"
+          value={accent}
+          onchange={(c) => (accent = c)}
+        />
+        <p class="hint">
+          Marks the workspace in the list, on its page, in its terminals and on
+          its requests. You can change it later.
+        </p>
+      </div>
     </fieldset>
 
     {#if errors.form}

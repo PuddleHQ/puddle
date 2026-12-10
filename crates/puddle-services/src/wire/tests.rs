@@ -92,6 +92,7 @@ fn full_layer() -> settings::WorkspaceLayer {
             "direct_ssh": true,
             "capture_logins": false,
             "warn_foreign_credentials": false,
+            "accent": "teal",
             "editor": {
                 "colour_theme": "Default Dark Modern", "font_size": 14,
                 "extensions": ["rust-lang.rust-analyzer"],

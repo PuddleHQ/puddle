@@ -11,6 +11,7 @@
   import { WorkspacePortsStore } from "#lib/stores/workspace-ports.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import { tabHref } from "#lib/workspaces/tabs.ts";
   import { allows } from "#lib/workspaces/model.ts";
   import type { TerminalSession } from "#lib/terminal/session.svelte.ts";
@@ -140,6 +141,8 @@
               type="button"
               role="tab"
               class="tab"
+              class:ws-accented={workspace?.accent}
+              style={accentStyle(workspace?.accent)}
               data-terminal={session.number}
               id="{fid}-tab-{session.number}"
               aria-selected={session === shown}

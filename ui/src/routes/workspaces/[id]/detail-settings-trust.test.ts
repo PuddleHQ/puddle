@@ -40,6 +40,7 @@ vi.mock("#lib/stores/request-rules.svelte.ts", async (original) =>
 vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 
 import { notices } from "#lib/notify/notices.svelte.ts";
+import LayoutHost from "./LayoutHost.svelte";
 import Settings from "./settings/+page.svelte";
 import { installReset, load, openSettingsTab } from "./detail-setup.ts";
 
@@ -546,5 +547,26 @@ describe("the settings tab, logins and certificates", () => {
     await load();
     const { container } = render(Settings);
     expect(container.textContent?.trim()).toBe("");
+  });
+
+  it("sets the workspace colour from the Advanced part, shows it on the page header and clears it", async () => {
+    await load();
+    render(LayoutHost, { Page: Settings });
+    await screen.findByLabelText("Memory");
+    await fireEvent.click(screen.getByRole("radio", { name: "Green" }));
+    await screen.findByText("Colour saved.");
+    expect(api.overrides["w-demo"]?.accent).toBe("green");
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".head.ws-accented")?.getAttribute("style"),
+      ).toContain("--ws-colour-green"),
+    );
+    await fireEvent.click(screen.getByRole("radio", { name: "None" }));
+    await vi.waitFor(() =>
+      expect(api.overrides["w-demo"]?.accent ?? null).toBeNull(),
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector(".head.ws-accented")).toBeNull(),
+    );
   });
 });

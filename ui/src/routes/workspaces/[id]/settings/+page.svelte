@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import AccentPicker from "#lib/components/AccentPicker.svelte";
+  import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import EditorOverrideRow from "#lib/components/EditorOverrideRow.svelte";
   import InterceptionSetting from "#lib/components/InterceptionSetting.svelte";
@@ -154,6 +156,11 @@
     const ok = await save({ direct_ssh: value }, DIRECT_SSH_LABEL);
     if (ok) await workspaces.refresh();
     return ok;
+  }
+
+  async function saveAccent(value: AccentColour | null) {
+    const ok = await save({ accent: value }, "Colour");
+    if (ok) await workspaces.refresh();
   }
 
   async function savePorts(value: boolean | null) {
@@ -554,6 +561,20 @@
       <tbody>
         <tr class="group">
           <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
+        </tr>
+        <tr>
+          <th scope="row">Colour</th>
+          <td colspan="2">
+            <AccentPicker
+              label="Workspace colour"
+              value={settings.effective.accent.value}
+              onchange={saveAccent}
+            />
+            <p class="hint">
+              Marks this workspace in the list, on its page, in its terminals
+              and on its requests. Applies at once.
+            </p>
+          </td>
         </tr>
         <tr>
           <th scope="row">Image</th>

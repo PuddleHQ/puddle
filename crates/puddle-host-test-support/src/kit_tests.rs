@@ -23,6 +23,8 @@ fn the_guest_scripts_name_the_package_manager_of_the_image() {
     assert!(apt.contains("tar -cf - . | base64 -w0"));
     let apk = Flavour::Apk.build("nft");
     assert!(apk.contains("apk --no-cache fetch -R -o /root/kit nft"));
+    // A fetch that reads no index exits 0 with no file; the build says so instead of an empty kit.
+    assert!(apk.contains("ls /root/kit/*.apk") && apk.contains("fetched no package"));
     assert!(Flavour::Apt.install().contains("apt-get install"));
     assert!(Flavour::Apt.install().contains("--no-download"));
     assert!(

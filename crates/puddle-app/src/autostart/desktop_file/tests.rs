@@ -89,18 +89,18 @@ fn a_folder_that_cannot_be_made_says_what_failed() {
 
 #[test]
 fn the_user_folder_follows_the_config_home_then_the_home_folder() {
-    let var = |v: &str| Some(OsString::from(v));
+    // Absolute on every system the tests run on (`/cfg` is not absolute on Windows); compared as
+    // values, never opened.
+    let base = tempfile::tempdir().unwrap();
+    let (cfg, home) = (base.path().join("cfg"), base.path().join("home"));
+    let var = |v: &Path| Some(OsString::from(v));
     let dir = |c, h| DesktopFile::from_env(c, h).dir;
+    assert_eq!(dir(var(&cfg), var(&home)), Some(cfg.join("autostart")));
     assert_eq!(
-        dir(var("/cfg"), var("/home/u")),
-        Some(PathBuf::from("/cfg/autostart"))
+        dir(Some(OsString::from("relative")), var(&home)),
+        Some(home.join(".config").join("autostart"))
     );
-    assert_eq!(
-        dir(var("relative"), var("/home/u")),
-        // flake-ok: compared as a value, never opened on disk
-        Some(PathBuf::from("/home/u/.config/autostart"))
-    );
-    assert_eq!(dir(None, var("")), None);
+    assert_eq!(dir(None, Some(OsString::new())), None);
     let none = DesktopFile::from_env(None, None);
     assert!(none.set("x").is_err());
     assert_eq!(none.command().unwrap(), None);

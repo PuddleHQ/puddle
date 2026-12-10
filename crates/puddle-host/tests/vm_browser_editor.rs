@@ -82,55 +82,18 @@ const WINDOW_STATE: &str = r"(() => {
   };
 })()";
 
-/// What the window keeps in its browser storage and which of its loads failed, for a window whose
-/// explorer does not get ready. A web workbench opens a remote multi-root file from the copy its
-/// last window cached (`CachedConfigurations`), then reads the file itself; when that read fails
-/// or comes back empty, the window keeps the file's identity with no folder and says "No Folder
-/// Opened" without an error. The cached copy says which of the two reads gave the folders, and
-/// the failed loads name the addresses the console only counts.
-const WINDOW_STORAGE: &str = "(async () => {
-  const failed = performance.getEntriesByType('resource')
+/// The window's loads that failed, for a window whose explorer does not get ready: they name the
+/// addresses the console only counts.
+const WINDOW_FAILED_LOADS: &str = "performance.getEntriesByType('resource')
     .filter(e => e.responseStatus >= 400)
-    .map(e => `${e.responseStatus} ${e.name}`);
-  const text = v => typeof v === 'string' ? v : new TextDecoder().decode(v);
-  const cached = await new Promise(done => {
-    const open = indexedDB.open('vscode-web-db');
-    open.onerror = () => done(`(no database: ${open.error})`);
-    open.onsuccess = () => {
-      const db = open.result;
-      const store = 'vscode-userdata-store';
-      if (!db.objectStoreNames.contains(store)) { done(`(no ${store})`); return; }
-      const all = db.transaction(store, 'readonly').objectStore(store);
-      const keys = all.getAllKeys();
-      keys.onerror = () => done(`(keys not read: ${keys.error})`);
-      keys.onsuccess = () => {
-        const wanted = keys.result.filter(k => String(k).includes('CachedConfigurations'));
-        if (!wanted.length) { done({}); return; }
-        const found = {};
-        for (const key of wanted) {
-          const get = all.get(key);
-          get.onsuccess = get.onerror = () => {
-            found[key] = get.result === undefined ? null : text(get.result).slice(0, 2000);
-            if (Object.keys(found).length === wanted.length) done(found);
-          };
-        }
-      };
-    };
-  });
-  return { failed, cached };
-})()";
+    .map(e => `${e.responseStatus} ${e.name}`)";
 
 /// The guest's side of a window whose explorer does not get ready: the editor server's command
-/// line, the multi-root file with its times (a write at the window's start shows in them), the
-/// volume, the boot hook's last report (an attach rewrites the file through it), any cached copy
-/// on the server, and the end of the server's own logs.
+/// line, the volume, the boot hook's last report and the end of the server's own logs.
 const SERVER_STATE: &str = r#"
 ps -eo pid,etimes,args | grep -e '[c]ode-server' | cut -c1-2000
 data=$(ps -eo args= | grep -o -e '--user-data-dir [^ ]*' | head -n 1 | cut -d' ' -f2)
-for f in /workspace/.puddle/editor/*.code-workspace; do [ -f "$f" ] && { echo "== $f"; cat "$f"; echo; stat -c 'inode %i, %s bytes, modified %y, changed %z' "$f"; }; done
-echo "== /workspace/.puddle/editor"; ls -la --time-style=full-iso /workspace/.puddle/editor/
 echo "== boot report"; tail -n 20 /run/puddle/boot.log
-for f in $(find "$data" -path '*CachedConfigurations*' -type f 2>/dev/null); do echo "== $f"; head -c 2000 "$f"; echo; done
 echo "== volume"; ls -a /workspace/
 for f in $(find "$data/logs" -type f 2>/dev/null | sort | tail -n 12); do echo "== $f"; tail -n 30 "$f"; done
 echo "== agent"; tail -n 30 /run/puddle/agent.log
@@ -170,10 +133,10 @@ async fn explorer(
                 Ok(outcome) => outcome.result.to_string(),
                 Err(e) => format!("(not read: {e})"),
             };
-            let storage = PageRequest::new("", "true")
-                .result(WINDOW_STORAGE)
+            let failed_loads = PageRequest::new("", "true")
+                .result(WINDOW_FAILED_LOADS)
                 .budget(PAGE_BUDGET);
-            let storage = match shell.browser.lock().await.wait(page, &storage).await {
+            let failed_loads = match shell.browser.lock().await.wait(page, &failed_loads).await {
                 Ok(outcome) => outcome.result.to_string(),
                 Err(e) => format!("(not read: {e})"),
             };
@@ -187,9 +150,9 @@ async fn explorer(
             tracing::error!(workspace = %sandbox, step, %logs, "the window's own logs");
             // Logged before the guest is asked: a guest that does not answer fails the test in
             // `guest_within`, and the window's state must not be lost with it.
-            tracing::error!(workspace = %sandbox, step, error = %e, %window, %storage, "the explorer did not get ready");
+            tracing::error!(workspace = %sandbox, step, error = %e, %window, %failed_loads, "the explorer did not get ready");
             // One reload of the same window, after the dump: folders on the second load say the
-            // window's first read of the multi-root file lost a race, none say the server's answer
+            // window's first read of the folder lost a race, none say the server's answer
             // was wrong; either way the next failure names which.
             let reload = PageRequest::new("", "true")
                 .result("(setTimeout(() => location.reload(), 0), true)")
@@ -206,9 +169,20 @@ async fn explorer(
     }
 }
 
-/// The ids of the workspaces the editor keeps storage for, and of those it has a cached copy of
-/// the multi-root file for: `storage= <ids> cached= <ids>`.
-const WORKSPACE_IDS: &str = "cd /workspace/.puddle/code-server/user-data/User && echo storage= $(ls workspaceStorage 2>/dev/null | grep -v '[.]') cached= $(ls caches/CachedConfigurations/workspaces 2>/dev/null)";
+/// The explorer's top rows of a window on the volume root (from [`EXPLORER_ROWS`]) show the two
+/// checkouts and the loose file as entries of the one folder.
+fn assert_top_rows(rows: &Value) {
+    let top: Vec<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["level"] == "1")
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    for entry in ["api", "web", "notes.txt"] {
+        assert!(top.contains(&entry), "{entry} is not a top row: {rows}");
+    }
+}
 
 /// Waits until the editor server answers its health check.
 const EDITOR_UP: &str = "for i in $(seq 1 100); do curl -sf -o /dev/null http://127.0.0.1:41337/healthz && exit 0; sleep 1; done; exit 1";
@@ -541,12 +515,12 @@ impl Launcher for ShellStandIn {
 
 /// Appended to a window's address when its log level is raised: the web workbench reads
 /// `logLevel` from the `payload` query (a JSON list of pairs), and keeps its logs, the file
-/// service's reads of the multi-root file among them, in the page's `vscode-logs-store`.
+/// service's reads among them, in the page's `vscode-logs-store`.
 const PAGE_TRACE: &str = "&payload=%5B%5B%22logLevel%22%2C%22trace%22%5D%5D";
 
 /// The window's own logs from `vscode-logs-store`: every file's name and size, and the lines of
-/// the biggest ones that name a workspace file read, a cancel, an error or the remote file
-/// system, so a window that shows no folders says which read of the multi-root file failed.
+/// the biggest ones that name a file read, a cancel, an error or the remote file system, so a
+/// window that shows no folder says which read failed.
 const WINDOW_LOGS: &str = "(async () => {
   const text = v => typeof v === 'string' ? v : new TextDecoder().decode(v);
   return await new Promise(done => {
@@ -563,7 +537,7 @@ const WINDOW_LOGS: &str = "(async () => {
         const wanted = keys.result;
         if (!wanted.length) { done([]); return; }
         const found = [];
-        const interesting = /code-workspace|readFile|atomic|cancel|error|remoteFilesystem|RemoteFileSystem|workspace/i;
+        const interesting = /readFile|atomic|cancel|error|remoteFilesystem|RemoteFileSystem|workspace/i;
         for (const key of wanted) {
           const get = all.get(key);
           get.onsuccess = get.onerror = () => {
@@ -579,7 +553,7 @@ const WINDOW_LOGS: &str = "(async () => {
 })()";
 
 /// The address the shell's window opens: the editor's root with the place the host named, as the
-/// shell builds it (`/?workspace=<file>` or `/?folder=<path>`), or the root alone.
+/// shell builds it (`/?folder=<path>`), or the root alone.
 fn start_address(target: &BrowserTarget) -> String {
     match &target.open {
         Some(open) => {
@@ -690,13 +664,12 @@ async fn windows_become(windows: &puddle_front::Windows, workspace: &WorkspaceId
 }
 
 /// K tier, code-server. An attach in the browser opens the workspace's editor signed in (no
-/// login page, and the password nowhere in an address), and with the server already running on the
-/// volume root the window itself opens the multi-root file with one root per checkout and the
-/// volume; the front counts the window. Closing the window ends the guest's real extension
+/// login page, and the password nowhere in an address) on the volume root as a plain folder, its
+/// two checkouts and loose file listed in the explorer; the front counts the window. Closing the window ends the guest's real extension
 /// host (the shell's last-window cleanup) and keeps the terminal host; opening it again within the
 /// grace finds the editor with the kept session (no second sign-in). A stop closes the window
 /// before the guest goes; the next start makes a new password, and the window opens signed in
-/// again with a new sign-in on the same file.
+/// again with a new sign-in on the same folder.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_close_ends_the_extension_hosts()
@@ -765,57 +738,15 @@ async fn vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_clos
     );
     assert!(answer.get("url").is_none_or(Value::is_null), "{answer}");
     let rows = explorer(&shell, &runtime, &sandbox, "first window", EXPLORER_ROWS).await;
-    // The agent puts the editor's cached copy of the multi-root file in place under the id the
-    // workbench gives the window's workspace, which it mirrors from the workbench's internals.
-    // The window's own storage folder carries the workbench's id: an editor release that keys
-    // its cache another way fails here, not later as windows that open with no folders.
-    let (storage, cached) = puddle_test_kit::eventually_async(
-        "the window's storage folder",
-        Duration::from_secs(90),
-        || async {
-            let line = guest(&runtime, &sandbox, WORKSPACE_IDS).await;
-            let words = |part: &str| -> Vec<String> {
-                part.split_whitespace().map(str::to_owned).collect()
-            };
-            match line
-                .trim()
-                .strip_prefix("storage=")
-                .and_then(|rest| rest.split_once("cached="))
-            {
-                Some((storage, cached)) if !storage.trim().is_empty() => {
-                    Ok((words(storage), words(cached)))
-                }
-                _ => Err(format!("the guest shows {line}")),
-            }
-        },
-    )
-    .await;
-    assert!(
-        storage.iter().all(|id| cached.contains(id)),
-        "the window's workspace ids {storage:?} have no cached copy among {cached:?}: the editor \
-         no longer keys its cache the way the agent mirrors it"
-    );
     let place = shell.wait(&name, "true", WHERE, PAGE_BUDGET).await;
     assert_eq!(place["login"], false, "{place}");
     let password = guest(&runtime, &sandbox, "cat /run/puddle/editor-password").await;
     for seen in [&origin, &place.to_string()] {
         assert!(!seen.contains(password.trim()), "the password is in {seen}");
     }
-    // The server was running with the volume root before the attach found two checkouts: the
-    // window itself asks for the multi-root file the attach wrote, so no restart is needed.
-    let file = format!("{root}/.puddle/editor/{name}.code-workspace");
-    assert_eq!(place["search"], format!("?workspace={file}"), "{place}");
-    let roots: Vec<&str> = rows
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["level"] == "1")
-        .filter_map(|row| row["name"].as_str())
-        .collect();
-    assert!(
-        roots.contains(&"api") && roots.contains(&"web") && roots.len() == 3,
-        "{rows}"
-    );
+    // Two checkouts open as one plain folder, the volume root: never a multi-root window.
+    assert_eq!(place["search"], format!("?folder={root}"), "{place}");
+    assert_top_rows(&rows);
     assert_eq!(*shell.sign_ins.lock().unwrap(), 1);
     windows_become(windows, &sandbox, true).await;
     let open = counts_until(&runtime, &sandbox, "the window's extension host", |line| {
@@ -930,8 +861,7 @@ async fn vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_clos
     windows_become(windows, &sandbox, false).await;
 
     // The start is a new boot with a new password: the shell signs in again and the window opens
-    // signed in. The server started with the multi-root file the attach wrote, so the window
-    // opens it, not the volume the last window showed, with one root per checkout and the volume.
+    // signed in, on the same plain folder.
     let start = api.post(&format!("/api/workspaces/{name}/start"), "").await;
     assert_eq!(start.status, 202, "{}", start.body);
     let end = events
@@ -954,19 +884,8 @@ async fn vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_clos
     let place = shell.wait(&name, "true", WHERE, PAGE_BUDGET).await;
     assert_eq!(place["login"], false, "{place}");
     assert_eq!(*shell.sign_ins.lock().unwrap(), sign_ins);
-    let file = format!("{root}/.puddle/editor/{name}.code-workspace");
-    assert_eq!(place["search"], format!("?workspace={file}"), "{place}");
-    let roots: Vec<&str> = rows
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["level"] == "1")
-        .filter_map(|row| row["name"].as_str())
-        .collect();
-    assert!(
-        roots.contains(&"api") && roots.contains(&"web") && roots.len() == 3,
-        "{rows}"
-    );
+    assert_eq!(place["search"], format!("?folder={root}"), "{place}");
+    assert_top_rows(&rows);
 
     host.shutdown().await;
     drop(host);
@@ -1735,19 +1654,20 @@ const WORK_FILES: &str = r#"
 set -e
 cd "$1"
 git init -q api && git init -q web && echo loose >notes.txt
-mkdir -p api/lib/router api/.vscode
+mkdir -p api/lib/router .vscode
 printf 'function route(path) { return path; }\nfunction other() { return 1; }\nmodule.exports = { route, other };\n' >api/lib/router/index.js
 printf 'function web() { return 2; }\n' >web/other.js
 printf 'const a = 1;\nconst b = a + 1;\nconsole.log("hit", b);\nsetTimeout(() => {}, 100000);\n' >api/app.js
-printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >api/.vscode/launch.json
+printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/api/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >.vscode/launch.json
 chown -R agent:agent .
 "#;
 
 /// K tier, code-server. Working in the window as the playbooks' editing steps do: Quick Open,
 /// the command palette, a save that the guest sees, a search across both checkouts, a terminal
 /// whose output is read back, a server started there that the Ports view lists on 3000, and a
-/// Node breakpoint that is hit. A checkout added while the window is open shows in it, or the
-/// window offers a reload. No page reports an uncaught error.
+/// Node breakpoint that is hit (the launch configuration is the volume root's, the folder the
+/// window opens). A checkout added while the window is open shows in its explorer. No page
+/// reports an uncaught error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports_and_hits_a_breakpoint()
@@ -1952,7 +1872,7 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
     assert!(stack.iter().any(|row| row.contains("app.js")), "{stack:?}");
     shell.press(name, "Shift+F5").await;
 
-    // A checkout added while the window is open: the first window shows it, or offers a reload.
+    // A checkout added while the window is open shows in the first window's explorer.
     // The explorer is the side bar's view again before the attach opens a second window.
     shell.press(name, "Control+Shift+e").await;
     shell
@@ -1972,31 +1892,21 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
     let first = shell.page_at(name, 0).await;
     let request = PageRequest::new(
         "",
-        "[...document.querySelectorAll('.explorer-folders-view .monaco-list-row .label-name')].some(e => e.textContent === 'third') || [...document.querySelectorAll('.notifications-toasts .notification-list-item, .monaco-dialog-box')].some(e => /reload/i.test(e.textContent))",
+        "[...document.querySelectorAll('.explorer-folders-view .monaco-list-row .label-name')].some(e => e.textContent === 'third')",
     )
-    .result(
-        "({ third: [...document.querySelectorAll('.explorer-folders-view .monaco-list-row .label-name')].some(e => e.textContent === 'third'), reload: [...document.querySelectorAll('.notifications-toasts .notification-list-item, .monaco-dialog-box')].some(e => /reload/i.test(e.textContent)) })",
-    )
+    .result("true")
     .budget(Duration::from_secs(120));
     let waited = shell.browser.lock().await.wait(first, &request).await;
-    let outcome = match waited {
-        Ok(outcome) => outcome.result,
-        Err(e) => {
-            let state = PageRequest::new("", "true")
-                .result(WINDOW_STATE)
-                .budget(PAGE_BUDGET);
-            let window = shell.browser.lock().await.wait(first, &state).await;
-            let file = editor
-                .guest(&format!(
-                    "cat {root}/.puddle/editor/{name}.code-workspace; ls -a {root}"
-                ))
-                .await;
-            panic!(
-                "the open window neither shows the added checkout nor offers a reload: {e}\nwindow: {window:?}\nguest:\n{file}"
-            );
-        }
-    };
-    eprintln!("a checkout added to the open window: {outcome}");
+    if let Err(e) = waited {
+        let state = PageRequest::new("", "true")
+            .result(WINDOW_STATE)
+            .budget(PAGE_BUDGET);
+        let window = shell.browser.lock().await.wait(first, &state).await;
+        let volume = editor.guest(&format!("ls -a {root}")).await;
+        panic!(
+            "the open window does not show the added checkout: {e}\nwindow: {window:?}\nguest:\n{volume}"
+        );
+    }
 
     let errors = shell.page_errors.lock().unwrap().clone();
     assert!(errors.is_empty(), "the pages reported errors: {errors:?}");
@@ -2473,9 +2383,6 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
 /// Rounds before the memory baseline is read.
 const WARM_UP_ROUNDS: u32 = 2;
 
-/// Whether the editor has cached the multi-root file in its own configuration cache: `yes` or `no`.
-const WORKSPACE_CACHED: &str = "ls /workspace/.puddle/code-server/user-data/User/caches/CachedConfigurations/workspaces/*/workspace.json >/dev/null 2>&1 && echo yes || echo no";
-
 /// What the guest's processes hold in memory, summed (bytes), four samples one second apart; the
 /// round's figure is the lowest of them.
 const GUEST_RSS_SAMPLES: &str =
@@ -2510,28 +2417,6 @@ async fn vm_soak_browser_code_server_ten_opens_and_closes_leave_no_extension_hos
     for round in 1..=10 {
         editor.attach().await;
         editor.explorer(&format!("window {round}")).await;
-        // The window is not closed before the editor has cached the multi-root file. Without that
-        // cache entry the next window starts from an empty cached copy, and on a busy host the web
-        // workbench (VS Code 1.141) can drop the real file's folders when its read answers while
-        // the workspace is still being set up: the window then shows "No Folder Opened" until a
-        // reload. The workbench writes the entry seconds after it opens, later than a soak round
-        // takes on a loaded runner, so without this wait every window is such a first window.
-        puddle_test_kit::eventually_async(
-            "the editor cached the multi-root file",
-            Duration::from_secs(90),
-            || async {
-                let cached = editor.guest(WORKSPACE_CACHED).await;
-                if cached.trim() == "yes" {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "the cache entry is not there yet ({})",
-                        cached.trim()
-                    ))
-                }
-            },
-        )
-        .await;
         windows_become(windows, sandbox, true).await;
         let open = counts_until(
             &editor.vm.runtime,

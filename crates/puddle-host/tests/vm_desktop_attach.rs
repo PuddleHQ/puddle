@@ -252,7 +252,7 @@ mod attach {
             "{said}"
         );
         phase_editor_opens(&story).await;
-        phase_two_checkouts_open_the_multi_root_window(&story).await;
+        phase_two_checkouts_open_the_volume_root(&story).await;
         phase_hostile_guest(&story).await;
         story.host.shutdown().await;
     }
@@ -422,9 +422,9 @@ mod attach {
         );
     }
 
-    /// On an image without git (Alpine here) two checkouts still open the multi-root window: the
-    /// listing for the editor scans for `.git` entries and runs no git.
-    async fn phase_two_checkouts_open_the_multi_root_window(s: &Story) {
+    /// Two checkouts (on an image without git, Alpine here) open the volume root as a plain
+    /// folder, and the attach writes no multi-root file.
+    async fn phase_two_checkouts_open_the_volume_root(s: &Story) {
         let made = guest(
             &s.runtime,
             &s.sandbox,
@@ -443,11 +443,24 @@ mod attach {
         let args = std::fs::read_to_string(&s.seen)
             .unwrap()
             .replace("\r\n", "\n");
-        assert!(
-            args.starts_with("--file-uri\nvscode-remote://ssh-remote+")
-                && args.contains(".puddle/editor/")
-                && args.contains(".code-workspace"),
+        assert_eq!(
+            args.lines().collect::<Vec<_>>(),
+            [
+                "--folder-uri",
+                &format!("vscode-remote://ssh-remote+{}/workspace", s.alias)
+            ],
             "{args}"
+        );
+        let files = guest(
+            &s.runtime,
+            &s.sandbox,
+            "ls /workspace/.puddle/editor 2>/dev/null; echo done",
+        )
+        .await;
+        assert_eq!(
+            files.trim(),
+            "done",
+            "a multi-root file was written: {files}"
         );
     }
 

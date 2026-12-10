@@ -49,7 +49,7 @@ describe("copy that explains what was", () => {
         const rel = relative(docs, p);
         return (
           p.endsWith(".md") &&
-          !/^(research|adr|architecture)\//.test(rel) &&
+          !/^(research|adr|architecture)[\\/]/.test(rel) &&
           rel !== "STANDARDS.md"
         );
       }),

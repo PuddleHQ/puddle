@@ -5811,7 +5811,7 @@ async fn vm_host_creates_after_the_image_was_downloaded_ahead_without_an_image_s
     events
         .until(
             |e| e["type"] == "image_download_changed" && e["download"]["state"] == "ready",
-            Duration::from_secs(900),
+            Duration::from_mins(15),
         )
         .await;
 

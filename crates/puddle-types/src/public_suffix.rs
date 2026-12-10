@@ -16,11 +16,13 @@ static PARENTS: LazyLock<HashSet<&'static str>> =
 
 /// Whether a `*.base` pattern would cover names anyone can register: `base` is a public suffix,
 /// or one of the public suffixes lies below it.
+#[must_use]
 pub fn covers_public_suffix(base: &str) -> bool {
     psl::domain(base.as_bytes()).is_none() || is_parent_of_public_suffix(base)
 }
 
 /// Whether one of the public suffixes lies strictly below `base`.
+#[must_use]
 pub fn is_parent_of_public_suffix(base: &str) -> bool {
     PARENTS.contains(base)
 }

@@ -72,16 +72,14 @@ fn two_downloads_started_together_with_one_name_get_two_names() {
 
 #[test]
 fn the_notices_name_the_file_and_the_path() {
-    let path = Path::new("/home/u/Downloads/report (1).pdf");
+    let path = Path::new("Downloads").join("report (1).pdf");
+    let path = path.as_path();
     let start = started(path);
     assert_eq!(start.title, "Downloading report (1).pdf");
     assert_eq!(start.reveal, None);
     let done = saved(path);
     assert_eq!(done.title, "Downloaded report (1).pdf");
-    assert!(
-        done.body
-            .contains("Saved to /home/u/Downloads/report (1).pdf.")
-    );
+    assert!(done.body.contains(&format!("Saved to {}.", path.display())));
     assert_eq!(done.reveal.as_deref(), Some(path));
     let bad = failed(path, failure_reason(true));
     assert_eq!(bad.title, "Could not download report (1).pdf");

@@ -32,10 +32,10 @@ deferred_want "300 files run everything" "true true true" light "${big[@]}"
 # The whole script: a pull request to develop with a fake `gh` file list, and the fail-open on a list that cannot be read.
 printf 'Cargo.lock\nscripts/x.sh\n' >"$tmp/deferred-files.txt"
 out=$(env PUDDLE_LIGHT_CI=on GITHUB_EVENT_NAME=pull_request PR_BASE_REF=develop PR_NUMBER=7 GITHUB_REPOSITORY=o/r \
-    PATH="$tmp/bin:$PATH" FAKE_HEAD=abc123 FAKE_FILES="$tmp/deferred-files.txt" "$scope" deferred 2>/dev/null | sort | tr '\n' ' ')
-[ "$out" = "advisories_npm=false advisories=true hooks=true " ] || bad "deferred: whole script on a pull request: got '$out'"
+    PATH="$tmp/bin:$PATH" FAKE_HEAD=abc123 FAKE_FILES="$tmp/deferred-files.txt" "$scope" deferred 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
+[ "$out" = "advisories=true advisories_npm=false hooks=true " ] || bad "deferred: whole script on a pull request: got '$out'"
 out=$(env PUDDLE_LIGHT_CI=on GITHUB_EVENT_NAME=pull_request PR_BASE_REF=develop PR_NUMBER=7 GITHUB_REPOSITORY=o/r \
-    PATH="$tmp/bin:$PATH" FAKE_MODE=error "$scope" deferred 2>/dev/null | sort | tr '\n' ' ')
-[ "$out" = "advisories_npm=true advisories=true hooks=true " ] || bad "deferred: an unreadable file list must run everything: got '$out'"
-out=$(env -u PR_NUMBER GITHUB_EVENT_NAME=push PUDDLE_LIGHT_CI=on "$scope" deferred 2>/dev/null | sort | tr '\n' ' ')
-[ "$out" = "advisories_npm=true advisories=true hooks=false " ] || bad "deferred: another event: got '$out'"
+    PATH="$tmp/bin:$PATH" FAKE_MODE=error "$scope" deferred 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
+[ "$out" = "advisories=true advisories_npm=true hooks=true " ] || bad "deferred: an unreadable file list must run everything: got '$out'"
+out=$(env -u PR_NUMBER GITHUB_EVENT_NAME=push PUDDLE_LIGHT_CI=on "$scope" deferred 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
+[ "$out" = "advisories=true advisories_npm=true hooks=false " ] || bad "deferred: another event: got '$out'"

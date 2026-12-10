@@ -74,11 +74,8 @@
         <option value="known_only">{NAMES.known_only}</option>
       </select>
       <p class="desc" id="ws-interception-mode-desc">
-        {WARNINGS[store.effectiveMode]}
-        Connections that aren't HTTPS, servers that ask for a client certificate and
-        servers whose certificate Puddle doesn't accept go through untouched. Hosts
-        with a credential, secret, login capture or rule on method and path are always
-        decrypted. It applies at once, no restart.
+        {store.effectiveMode === "known_only" ? WARNINGS.known_only : ""}
+        Applies at once.
       </p>
       <p class="from">
         <span class="meta">
@@ -102,7 +99,7 @@
     </div>
     <NeverDecryptEditor
       label="Never decrypt in this workspace"
-      hint="One host name per line, or *. and a domain such as *.example.com. These stay untouched while the mode decrypts unlisted hosts. Hosts with a credential are always decrypted."
+      hint="One host per line; *.example.com works."
       names={store.names}
       save={(names) => store.saveNames(names)}
     />

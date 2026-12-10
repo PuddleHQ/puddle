@@ -13,7 +13,6 @@
     LOCAL_LABELS,
     type LocalCategory,
   } from "#lib/decision/local-labels.ts";
-  import { CPUS_NOTE } from "#lib/settings/cpus.ts";
   import {
     EMPTY_MEANS,
     extensionsText,
@@ -30,10 +29,7 @@
   import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
-  import {
-    DIRECT_SSH_HINT,
-    DIRECT_SSH_LABEL,
-  } from "#lib/workspaces/direct-ssh.ts";
+  import { DIRECT_SSH_LABEL } from "#lib/workspaces/direct-ssh.ts";
   import {
     allows,
     diskLabel,
@@ -244,7 +240,7 @@
           {
             key: "memory",
             label: "Memory",
-            hint: "A change applies at the next restart.",
+            hint: "Applies at the next start.",
             value: String(effective.memory.value),
             options: memoryChoices(effective.memory.value),
             source: effective.memory.source,
@@ -262,7 +258,7 @@
           {
             key: "cpus",
             label: "CPUs",
-            hint: CPUS_NOTE,
+            hint: "Applies at the next start.",
             value: String(effective.cpus.value),
             options: cpuChoices(settings.maxCpus, effective.cpus.value),
             source: effective.cpus.source,
@@ -288,12 +284,12 @@
             effective.direct_ssh,
             ALLOW_OPTIONS,
             saveDirectSsh,
-            `${DIRECT_SSH_HINT} Applies at once.`,
+            "Lets desktop VS Code, JetBrains and other SSH clients connect.",
           ),
           {
             key: "clipboard",
             label: "Pages reading the clipboard",
-            hint: "When a page in this workspace's browser window reads the clipboard from a script.",
+            hint: "Whether pages in the editor window may read it.",
             value: effective.clipboard_read.value,
             options: CLIPBOARD_OPTIONS,
             source: effective.clipboard_read.source,
@@ -321,7 +317,7 @@
               note("capture", ok);
               return ok;
             },
-            "Puddle keeps the real token on this computer and the workspace gets a stand-in. A change applies when the workspace next starts.",
+            "Puddle holds the real token; the workspace gets a stand-in. Applies at the next start.",
           ),
           yesNo(
             "foreign-warning",
@@ -330,7 +326,7 @@
             SWITCH_OPTIONS,
             (value) =>
               save({ warn_foreign_credentials: value }, "Credential warning"),
-            "A notice and a flag in the Activity log name the website and the kind of token, never the token. Applies to the next request.",
+            "Names the site and kind of token, never the token.",
           ),
         ],
       },
@@ -341,7 +337,7 @@
           {
             key: "ports-auto-forward",
             label: "Forward new ports to this computer on their own",
-            hint: "A port that starts listening in the workspace opens on the same number here (never below 1024, at most 32 at once) and a notice says so. Off, the notice has a Forward button instead. Puddle forwards nothing on its own while it is served to other computers.",
+            hint: "Off: you get a Forward button instead.",
             value: onOff(settings.ports.auto_forward ?? true),
             options: SWITCH_OPTIONS,
             source:
@@ -381,13 +377,13 @@
             "mise",
             "Manage this workspace's tools with mise",
             "Tools with mise",
-            "Turning it off leaves the tools and mise.toml as they are.",
+            "Off leaves installed tools as they are.",
           ),
           tool(
             "repo_code",
             "Let mise run the repository's own code",
             "Running repository code",
-            "A repository's mise.toml can run hooks and templates. With this off, mise does not trust that file.",
+            "Off: mise does not trust the repository's mise.toml.",
           ),
         ],
       });
@@ -419,10 +415,7 @@
         <p>The new memory applies the next time the workspace starts.</p>
       {/if}
       {#if cpusHint}
-        <p>
-          The new CPU count applies the next time the workspace starts; it keeps
-          its current count until then.
-        </p>
+        <p>The new CPU count applies the next time the workspace starts.</p>
       {/if}
       {#if captureHint}
         <p>The new login setting applies the next time the workspace starts.</p>
@@ -494,7 +487,7 @@
         <EditorOverrideRow
           id="editor-theme"
           label="Editor colour theme"
-          hint="Applies when the editor next starts. Empty follows the system colour scheme."
+          hint="Empty follows the system colour scheme."
           value={settings.effective.editor.colour_theme.value ?? ""}
           source={settings.effective.editor.colour_theme.source}
           parse={parseTheme}
@@ -507,7 +500,7 @@
         <EditorOverrideRow
           id="editor-font-size"
           label="Font size (pixels)"
-          hint="From 8 to 40. Empty keeps the editor's own size."
+          hint="From 8 to 40."
           value={fontSizeText(settings.effective.editor.font_size.value)}
           source={settings.effective.editor.font_size.source}
           parse={parseFontSize}
@@ -520,7 +513,7 @@
         <EditorOverrideRow
           id="editor-extensions"
           label="Extensions to install"
-          hint="One publisher.name id per line. This list replaces the global one; empty means none."
+          hint="One publisher.name per line. Replaces the global list."
           value={extensionsText(settings.effective.editor.extensions.value)}
           source={settings.effective.editor.extensions.source}
           parse={parseExtensions}
@@ -531,7 +524,7 @@
         <EditorOverrideRow
           id="editor-keybindings"
           label="Key bindings"
-          hint="A JSON array of key and command objects. It replaces the global bindings; empty means none."
+          hint="A JSON array. Replaces the global bindings."
           value={settings.effective.editor.keybindings.value ?? ""}
           source={settings.effective.editor.keybindings.source}
           parse={parseKeybindings}
@@ -542,7 +535,7 @@
         <EditorOverrideRow
           id="editor-custom-settings"
           label="Custom editor settings"
-          hint="A JSON object of editor settings, without comments. It replaces the global object; empty means none."
+          hint="A JSON object, no comments. Replaces the global settings."
           value={settings.effective.editor.settings.value ?? ""}
           source={settings.effective.editor.settings.source}
           parse={parseCustomSettings}
@@ -582,12 +575,7 @@
         <tr>
           <th scope="row">
             Disk space
-            <span class="hint">
-              Reclaiming gives disk the workspace no longer uses back to your
-              computer. Resetting the root disk (a stopped workspace) removes
-              what was installed outside the volume. Making it bigger works for
-              a running or a stopped workspace and is kept when it is reset.
-            </span>
+            <span class="hint"> Reclaim, reset or grow the root disk. </span>
           </th>
           <td colspan="2"><RootDiskControls {workspace} /></td>
         </tr>
@@ -620,11 +608,10 @@
             Delete workspace
             <span class="hint">
               {#if workspace.status === "volume_missing"}
-                The disk is already gone, so deleting only removes the workspace
-                from Puddle.
+                The disk is already gone; this removes the workspace from
+                Puddle.
               {:else}
-                Deleting removes the workspace and its disk. Puddle first lists
-                uncommitted changes, unpushed commits and stashes.
+                Removes the workspace and its disk.
               {/if}
             </span>
           </th>

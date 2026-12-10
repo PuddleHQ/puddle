@@ -27,9 +27,8 @@
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Environment</h2>
     <p class="muted">
-      Variables the programs in this workspace start with, and secrets Puddle
-      keeps for it. This workspace's own come first; the ones every workspace
-      gets are listed after them and can be overridden here (or changed in
+      Variables and secrets this workspace starts with. Its own come first; the
+      global ones can be overridden here (or changed in
       <a href="/settings#s-env">Settings</a>).
     </p>
     <p class="muted">

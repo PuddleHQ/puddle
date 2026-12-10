@@ -39,6 +39,7 @@ fn the_ssh_agent_pipe_is_unset_by_default_and_a_blank_value_is_unset() {
 fn the_free_space_lines_default_to_20_and_5_gb_and_a_stored_pair_out_of_order_is_clamped() {
     let defaults = UiPrefs::default();
     assert!(defaults.notify_low_disk_space());
+    assert!(defaults.notify_workspace_ready());
     let limits = defaults.disk_limits();
     assert_eq!((limits.warn().gb(), limits.fail().gb()), (20, 5));
 

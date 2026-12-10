@@ -26,6 +26,16 @@
     };
   });
 
+  let creatingScratch = $state(false);
+  async function scratch() {
+    creatingScratch = true;
+    try {
+      await actions.createScratch();
+    } finally {
+      creatingScratch = false;
+    }
+  }
+
   const waitingBy = $derived.by(() => {
     const counts: Record<string, number> = {};
     for (const row of pending.rows)
@@ -47,14 +57,27 @@
       </p>
     {/if}
   </div>
-  {#if workspaces.list.length > 0}
-    <button
-      type="button"
-      class="btn primary"
-      onclick={() => actions.openCreate()}
-    >
-      <Plus aria-hidden="true" size={16} />New workspace
-    </button>
+  {#if workspaces.status === "ready"}
+    <div class="buttons">
+      {#if workspaces.list.length > 0}
+        <button
+          type="button"
+          class="btn primary"
+          onclick={() => actions.openCreate()}
+        >
+          <Plus aria-hidden="true" size={16} />New workspace
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="btn"
+        disabled={creatingScratch}
+        title="A workspace with an empty disk and no repository, ready at once"
+        onclick={scratch}
+      >
+        Scratch
+      </button>
+    </div>
   {/if}
 </div>
 
@@ -108,6 +131,10 @@
     justify-content: space-between;
     gap: var(--space-4);
     margin-bottom: var(--space-4);
+  }
+  .buttons {
+    display: flex;
+    gap: var(--space-2);
   }
   .sub,
   .muted {

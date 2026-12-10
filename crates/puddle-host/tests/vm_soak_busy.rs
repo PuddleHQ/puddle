@@ -420,8 +420,8 @@ while [ "$(date +%s)" -lt "$END" ]; do
 done
 "#;
 
-/// Seconds of `/proc/loadavg`'s first field, the memory the host has available and the free
-/// space of the drive that holds the VMs' disks, for the log.
+/// Seconds of `/proc/loadavg`'s first field, the memory the host has available and what the VM
+/// root (the disk images among it) takes on the host's drive, for the log.
 fn host_load() -> String {
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     let mem = std::fs::read_to_string("/proc/meminfo")
@@ -430,25 +430,23 @@ fn host_load() -> String {
         .find(|l| l.starts_with("MemAvailable:"))
         .unwrap_or_default()
         .to_owned();
-    let free = std::env::var_os(puddle_vm_tests::ROOT_VAR)
+    let held = std::env::var_os(puddle_vm_tests::ROOT_VAR)
         .and_then(|root| {
-            std::process::Command::new("df")
-                .args(["--output=avail", "-BM"])
+            std::process::Command::new("du")
+                .args(["-sm"])
                 .arg(root)
                 .output()
                 .ok()
         })
-        .map(|out| {
+        .and_then(|out| {
             String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .nth(1)
-                .unwrap_or("?")
-                .trim()
-                .to_owned()
+                .split_whitespace()
+                .next()
+                .map(str::to_owned)
         })
         .unwrap_or_else(|| "?".to_owned());
     format!(
-        "load {} / {mem} / VM disks' drive {free} free",
+        "load {} / {mem} / the VM root holds {held} MiB on the host",
         load.split_whitespace().next().unwrap_or("?")
     )
 }

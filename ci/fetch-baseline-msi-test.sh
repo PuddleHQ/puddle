@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Self-test of ci/fetch-baseline-msi.sh with a fake `gh` (no network): a release's MSI wins; a
-# release without one fails; with no release, the newest develop run with a passing msi job on another commit that
+# release without one fails; with no release, the newest develop run with passing msi build and install jobs on another commit that
 # kept an MSI is taken, and runs of this commit, of other branches, expired ones and red ones are
 # passed over, as are runs that started after this one (a higher package version); no candidate fails with the reason. The fake answers `--jq` with jq over a fixture,
 # so the script's own filter is what selects. Prints ok only when every case passes.
@@ -41,7 +41,7 @@ case "$1 $2" in
     : >"$dir/$FAKE_RELEASE_MSI"
     ;;
 "api repos/o/r/actions/artifacts?name=puddle-msi&per_page=100") jq -r "$jq_filter" "$FAKE_ARTIFACTS" ;;
-"run view") awk -v id="$3" '$1 == id { print $2 }' "$FAKE_CONCLUSIONS" | jq -R "{jobs: [{name: \"upgrade (x)\", conclusion: \"failure\"}, {name: \"msi (build, install)\", conclusion: .}]}" | jq -r "$jq_filter" ;;
+"run view") awk -v id="$3" '$1 == id { print $2, ($3 == "" ? $2 : $3) }' "$FAKE_CONCLUSIONS" | jq -R "split(\" \") | {jobs: [{name: \"upgrade (x)\", conclusion: \"failure\"}, {name: \"msi (build)\", conclusion: .[0]}, {name: \"msi install (install, start, boot a workspace, upgrade, uninstall)\", conclusion: .[1]}]}" | jq -r "$jq_filter" ;;
 "run download") : >"$dir/Puddle_0.0.0_x64_en-US.msi" ;;
 *) echo "fake gh: unexpected call: $*" >&2; exit 2 ;;
 esac
@@ -60,7 +60,7 @@ artifact() { printf '{"expired":%s,"workflow_run":{"id":%s,"head_branch":"%s","h
     artifact 55 develop eeeeeeeeeeee false
     printf ']}'
 } >"$tmp/artifacts.json"
-printf '60 success\n59 success\n58 success\n57 failure\n56 success\n55 success\n' >"$tmp/green"
+printf '60 success\n59 success\n58 success\n57 failure\n56 success success\n55 success\n' >"$tmp/green"
 printf '60 success\n57 failure\n' >"$tmp/red"
 
 n=0
@@ -102,9 +102,19 @@ run "a develop run that started later" FAKE_TAG= GITHUB_RUN_ID=56
 grep -q "^run download 55 " "$tmp/log" || bad "a later develop run: did not take run 55 (run 56 is this run's own number): $(cat "$tmp/log")"
 grep -qE "^run view (60|59|58|57|56) " "$tmp/log" && bad "a later develop run: looked at a run that is not older than this one"
 
+# Run 56 built fine but its install job failed: its MSI must not be the baseline; 55 is.
+printf '56 success failure\n55 success\n' >"$tmp/install-red"
+run "install job failed" FAKE_TAG= FAKE_CONCLUSIONS="$tmp/install-red"
+[ "$rc" = 0 ] || bad "install job failed: exit $rc ($err)"
+grep -q "^run download 56 " "$tmp/log" && bad "install job failed: took the MSI of a run whose install job failed"
+grep -q "^run download 55 " "$tmp/log" || bad "install job failed: did not fall through to run 55: $(cat "$tmp/log")"
+printf '56 success failure\n' >"$tmp/install-only-red"
+run "only an install-red run" FAKE_TAG= FAKE_CONCLUSIONS="$tmp/install-only-red"
+[ "$rc" = 1 ] || bad "only an install-red run: exit $rc, want 1"
+
 run "no green run" FAKE_TAG= FAKE_CONCLUSIONS="$tmp/red"
 [ "$rc" = 1 ] || bad "no green run: exit $rc, want 1"
-[[ $err == *"no release and no develop run of msi.yml with a passing msi job"* ]] || bad "no green run: the reason is not named: $err"
+[[ $err == *"no release and no develop run of msi.yml with passing msi build and install jobs"* ]] || bad "no green run: the reason is not named: $err"
 
 run "few candidates" FAKE_TAG= BASELINE_MAX_CANDIDATES=1
 [ "$rc" = 1 ] || bad "a red newest candidate within a limit of one: exit $rc, want 1"

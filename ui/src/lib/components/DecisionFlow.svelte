@@ -74,6 +74,7 @@
           {
             host: confirming.row.request.host,
             registrableDomain: confirming.row.domain,
+            suffixAccepted: confirming.row.request.suffix_offer_accepted,
           },
           spoken(confirming.row.request.workspace),
         )
@@ -317,6 +318,7 @@
     target={{
       host: optionsRow.request.host,
       registrableDomain: optionsRow.domain,
+      suffixAccepted: optionsRow.request.suffix_offer_accepted,
     }}
     workspace={optionsRow.request.workspace}
     anchor={shown?.anchor ?? null}

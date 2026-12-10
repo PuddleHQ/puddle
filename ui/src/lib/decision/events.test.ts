@@ -99,9 +99,17 @@ describe("asInboxEvent", () => {
         blocked_by: null,
         company_signal: null,
         exact_only: false,
+        suffix_offer_accepted: true,
       },
       registrable_domain: "example.com",
     });
+    // The short form carries the server's verdict on the suffix offer.
+    expect(
+      asInboxEvent({
+        type: "pending_opened",
+        request: { ...summary, suffix_offer_accepted: false },
+      }),
+    ).toMatchObject({ request: { suffix_offer_accepted: false } });
     // An empty domain is no domain: the list is refetched instead.
     expect(
       asInboxEvent({

@@ -204,6 +204,15 @@ fn specificity_orders_exact_then_longer_suffix() {
 }
 
 #[test]
+fn r04_suffix_offer_is_accepted_only_for_a_registrable_domain_the_store_would_take() {
+    assert!(suffix_offer_accepted(&host("a.example.com")));
+    assert!(suffix_offer_accepted(&host("example.co.uk")));
+    assert!(!suffix_offer_accepted(&host("www.amazonaws.com")));
+    assert!(!suffix_offer_accepted(&host("10.1.2.3")));
+    assert!(!suffix_offer_accepted(&host("com")));
+}
+
+#[test]
 fn r18_registrable_domain_groups() {
     assert_eq!(
         registrable_domain(&host("a.b.example.co.uk")),

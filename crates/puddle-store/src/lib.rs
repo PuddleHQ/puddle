@@ -56,7 +56,9 @@ pub use identity::{
     IdentityDraft, IdentityId, MAX_CREDENTIALS, Owner, Signing, check_attachable, collision,
     resolve,
 };
-pub use pattern::{Pattern, PatternError, SuffixPattern, registrable_domain};
+pub use pattern::{
+    Pattern, PatternError, SuffixPattern, registrable_domain, suffix_offer_accepted,
+};
 pub use pending::{
     Decided, InboxGroup, PatternChoice, PendingRow, PendingState, Resolution, ScopeChoice,
 };

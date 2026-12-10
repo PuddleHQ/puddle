@@ -230,6 +230,7 @@ async fn a_burst_of_requests_overflowing_the_hub_buffer_still_tells_every_owner(
                     first_seen: 1,
                     last_seen: 1,
                     attempts: 1,
+                    suffix_offer_accepted: true,
                 },
             },
         );

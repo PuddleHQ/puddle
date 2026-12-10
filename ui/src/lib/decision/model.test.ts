@@ -135,17 +135,31 @@ describe("suffixFor", () => {
     ).toBeNull();
   });
 
-  it("still offers a provider-wide base, and the API's refusal text reaches the user", () => {
-    // The UI has no public-suffix list. The store refuses `*.amazonaws.com` (public suffixes lie
-    // below it) with a message that names the accepted form, and the inbox shows that message.
+  it("offers no suffix the server marked as refused, such as a provider-wide base", () => {
+    // The server knows the public suffix list: `*.amazonaws.com` is refused (public suffixes lie
+    // below it), so the row says so and no offer is made.
     const aws = {
       host: "ec2.us-east-1.amazonaws.com",
       registrableDomain: "amazonaws.com",
     };
+    expect(suffixFor({ ...aws, suffixAccepted: false })).toBeNull();
+    expect(suffixFor({ ...aws, suffixAccepted: true })).toBe(".amazonaws.com");
     expect(suffixFor(aws)).toBe(".amazonaws.com");
-    expect(patternLabel({ ...narrowest("allow"), match: "suffix" }, aws)).toBe(
-      "*.amazonaws.com",
-    );
+    const refused = { ...aws, suffixAccepted: false };
+    expect(
+      build({ ...narrowest("allow"), match: "suffix" }, refused, false),
+    ).toEqual({ ok: false, error: "no_suffix" });
+  });
+
+  it("keeps a group's shared parent whatever the registrable domain's verdict", () => {
+    expect(
+      suffixFor({
+        host: "a.vsblob.vsassets.io",
+        registrableDomain: "vsassets.io",
+        parent: ".vsblob.vsassets.io",
+        suffixAccepted: false,
+      }),
+    ).toBe(".vsblob.vsassets.io");
   });
 
   it("ignores case", () => {

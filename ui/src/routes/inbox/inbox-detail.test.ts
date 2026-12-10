@@ -192,6 +192,19 @@ describe("the Inbox row detail", () => {
     expect(within(detail).getByTestId("detail-summary")).toBeVisible();
   });
 
+  it("says an exact-only request needs an exact allow", async () => {
+    seed();
+    inbox.open[0] = {
+      ...inbox.open[0]!,
+      request: request(1, { host: "a.example.com", exact_only: true }),
+    };
+    await ready();
+    await fireEvent.click(chevron("a.example.com"));
+    expect(await panel("a.example.com")).toHaveTextContent(
+      "only an exact allow works",
+    );
+  });
+
   it("names why a blocked request waits", async () => {
     seed();
     inbox.add(

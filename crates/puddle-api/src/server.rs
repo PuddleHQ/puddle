@@ -232,6 +232,10 @@ impl Admission {
 
 /// The TLS acceptor for the network listener: TLS 1.2 and 1.3, HTTP/1.1, no client certificate
 /// (who may connect is decided by address, before the handshake).
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 fn tls_acceptor(identity: &crate::remote::TlsIdentity) -> Result<TlsAcceptor, ServeError> {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     let fail = |e: rustls::Error| ServeError::Tls(e.to_string());

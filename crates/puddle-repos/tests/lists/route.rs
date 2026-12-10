@@ -100,6 +100,10 @@ impl Pki {
         }
     }
 
+    #[expect(
+        deprecated,
+        reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+    )]
     fn acceptor(&self) -> TlsAcceptor {
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),

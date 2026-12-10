@@ -78,7 +78,7 @@ impl InjectedHeader {
         if crate::terminate::request::is_proxy_owned(&name) {
             return Err(HeaderError::Name);
         }
-        HeaderValue::from_str(value.expose()).map_err(|_| HeaderError::Value)?;
+        HeaderValue::from_bytes(value.expose().as_bytes()).map_err(|_| HeaderError::Value)?;
         Ok(Self { name, value })
     }
 

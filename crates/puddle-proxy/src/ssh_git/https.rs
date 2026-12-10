@@ -302,6 +302,10 @@ fn server_name(host: &Host) -> Result<ServerName<'static>, GitSshFailure> {
 }
 
 /// A TLS client that trusts only `root`, the workspace's CA, and speaks HTTP/1.1.
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 fn tls_connector(
     root: CertificateDer<'static>,
     host: &Host,

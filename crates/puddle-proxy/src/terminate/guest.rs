@@ -276,6 +276,10 @@ fn name_is(sni: Option<&str>, host: &str) -> bool {
     matches!(&wanted, Some(Host::Name(name)) if name.to_string() == host)
 }
 
+#[expect(
+    deprecated,
+    reason = "ring-only tree; rustls 0.23.48 deprecates the ring provider"
+)]
 fn provider() -> Arc<CryptoProvider> {
     static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
     Arc::clone(PROVIDER.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider())))

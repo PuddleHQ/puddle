@@ -24,6 +24,8 @@ amazonwebservices.com.cn
 amazonwebservices.eu
 amba.host
 aomori.jp
+aos.qa.quanticxusercontent.com
+aos.quanticxusercontent.com
 ap-east-1.amazonaws.com
 ap-east-1.amazoncognito.com
 ap-east-1.on.aws
@@ -471,6 +473,7 @@ mx-central-1.on.aws
 myjino.ru
 mynetname.net
 mythic-beasts.com
+myxclade.com
 møre-og-romsdal.no
 nabu.casa
 nagano.jp
@@ -555,7 +558,9 @@ prod.thingdust.io
 project-study.com
 pstmn.io
 pythonanywhere.com
+qa.quanticxusercontent.com
 qcx.io
+quanticxusercontent.com
 quickconnect.cn
 quickconnect.to
 r.cloud.int.apple
@@ -674,6 +679,7 @@ ut.us
 va.no
 va.us
 val.run
+vekrunapp.com
 vestfold.no
 vf.no
 vi.us
@@ -686,6 +692,7 @@ wakayama.jp
 webaccel.jp
 webhosting.be
 website.ncloudstorage.com
+weweb.app
 wi.us
 wiardweb.com
 windows.net

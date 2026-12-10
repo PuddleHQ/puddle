@@ -24686,6 +24686,7 @@
           "inbox_shortcuts",
           "start_at_login",
           "notify_low_disk_space",
+          "notify_workspace_ready",
           "disk_warn_free_gb",
           "disk_fail_free_gb",
           "ssh_agent_pipe",
@@ -24867,6 +24868,13 @@
               "null"
             ],
             "description": "Notify when a workspace stops or crashes without being asked to (default on)."
+          },
+          "notify_workspace_ready": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Notify when a create or start that took over 20 s finishes, ready or failed (default on)."
           },
           "palette": {
             "oneOf": [

@@ -67,12 +67,8 @@
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">SSH agent</h2>
     <p class="muted">
-      Lets <span class="mono">ssh</span> in this workspace log in to a host with a
-      key from your own SSH agent, without the key leaving this computer. It is off
-      for every host until you turn it on for one here. Puddle signs only the login
-      to that host, only for a connection it saw the workspace open there, and the
-      first time for each key it asks you in the Inbox. It never signs commits, and
-      never for a Git host Puddle already handles.
+      Lets <span class="mono">ssh</span> in this workspace use keys from your SSH
+      agent, per host. Off until you add a host.
     </p>
 
     {#if store.hosts.length === 0}

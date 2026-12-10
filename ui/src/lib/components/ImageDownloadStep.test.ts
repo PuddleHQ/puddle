@@ -82,4 +82,15 @@ describe("the image download step", () => {
       screen.getByRole("button", { name: "Download the workspace image now" }),
     ).toBeInTheDocument();
   });
+
+  it("says so under the button when the host cannot be reached", async () => {
+    const { api } = mount({});
+    api.POST.mockRejectedValueOnce(new Error("down"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Download the workspace image now" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "did not answer",
+    );
+  });
 });

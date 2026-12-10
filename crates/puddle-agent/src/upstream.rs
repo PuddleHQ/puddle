@@ -86,6 +86,11 @@ impl Upstream {
                     .collect(),
                 config.editor.as_ref().map(editor_stream::EditorAccess::of),
                 editor_control.clone(),
+                config
+                    .editor
+                    .as_ref()
+                    .filter(|e| !e.server.user.is_root())
+                    .map(|e| e.server.user.name().to_owned()),
             ),
             editor_control,
         }

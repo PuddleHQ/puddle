@@ -2,7 +2,7 @@
 //! The streams the host opens to the agent, told apart by their preamble
 //! ([`puddle_agent_proto::kind`]): `forward` (a connection to a guest port, [`crate::forward`]),
 //! `host-control` (a message to act on, [`crate::host_control`]) and `editor` (the editor server,
-//! [`crate::editor_stream`]). Anything else is dropped.
+//! [`crate::editor_stream`]) and `upload` (a file to store, [`crate::upload`]). Anything else is dropped.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,6 +26,8 @@ pub struct HostStreams {
     editor: Option<EditorAccess>,
     /// What a `host-control` message reaches of the editor server, `None` while the agent runs none.
     control: Option<Arc<Control>>,
+    /// The session user an uploaded file goes to, `None` for root.
+    upload_user: Option<String>,
 }
 
 impl HostStreams {
@@ -37,12 +39,14 @@ impl HostStreams {
         servers: Vec<PathBuf>,
         editor: Option<EditorAccess>,
         control: Option<Arc<Control>>,
+        upload_user: Option<String>,
     ) -> Arc<Self> {
         Arc::new(Self {
             forwards,
             servers,
             editor,
             control,
+            upload_user,
         })
     }
 
@@ -62,6 +66,9 @@ impl HostStreams {
             }
             Ok((StreamKind::Editor, 1)) => {
                 editor_stream::serve(stream, self.editor.as_ref()).await;
+            }
+            Ok((StreamKind::Upload, 1)) => {
+                crate::upload::serve(stream, self.upload_user.as_deref()).await;
             }
             _ => tracing::debug!("a stream from the host with an unusable preamble was dropped"),
         }

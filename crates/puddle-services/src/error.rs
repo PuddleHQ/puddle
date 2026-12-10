@@ -19,6 +19,7 @@ use crate::proxy_sign_in::ProxySignInError;
 use crate::repos::ReposError;
 use crate::restore::RestoreServiceError;
 use crate::terminals::TerminalError;
+use crate::uploads::UploadServiceError;
 use crate::workspaces::WorkspaceError;
 
 /// What went wrong, as a stable code a client can switch on.
@@ -446,6 +447,23 @@ impl From<PortsServiceError> for ApiError {
             }
             PortsServiceError::Invalid(m) => Self::invalid(m),
             PortsServiceError::NotForwarded(m) => Self::not_found(m),
+        }
+    }
+}
+
+impl From<UploadServiceError> for ApiError {
+    fn from(err: UploadServiceError) -> Self {
+        match err {
+            UploadServiceError::Unavailable(m) | UploadServiceError::Failed(m) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, m)
+            }
+            UploadServiceError::NotRunning(m) => {
+                Self::new(StatusCode::CONFLICT, ErrorCode::Conflict, m)
+            }
+            UploadServiceError::Invalid(m) => Self::invalid(m),
+            UploadServiceError::TooLarge(m) => {
+                Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::PayloadTooLarge, m)
+            }
         }
     }
 }

@@ -505,6 +505,11 @@ export class FakeWorkspaces {
     const id = init.params?.path?.["id"];
     const found = this.find(id);
     if (!found) return this.reply(404, undefined, "no such workspace");
+    if (path === "/api/workspaces/{id}/uploads/{name}") {
+      return this.reply(201, {
+        path: `/workspace/uploads/${String(init.params?.path?.["name"])}`,
+      });
+    }
     if (path === "/api/workspaces/{id}/interception/learned/{host}/permanent") {
       const host = String(init.params?.path?.["host"]);
       const had = this.learned[found.id] ?? [];

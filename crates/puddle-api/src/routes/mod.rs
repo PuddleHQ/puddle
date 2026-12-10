@@ -30,6 +30,7 @@ use puddle_services::proxy_sign_in::ProxySignInService;
 use puddle_services::repos::RepoService;
 use puddle_services::restore::RestoreService;
 use puddle_services::terminals::{Registry, TerminalService};
+use puddle_services::uploads::UploadService;
 use puddle_services::workspaces::WorkspaceService;
 
 mod admin;
@@ -70,6 +71,7 @@ mod start_folder;
 mod terminals;
 mod tools;
 mod ui_errors;
+pub(crate) mod uploads;
 mod workspaces;
 
 /// Writes a `workspace_op` record of `user` for a change a request made (all of them reach Puddle
@@ -146,6 +148,8 @@ pub(crate) struct AppState {
     /// The credential store check the first-run banner retries.
     pub(crate) credential_store: Arc<dyn CredentialStoreService>,
     pub(crate) ports: Arc<dyn PortsService>,
+    /// Puts a file into a running workspace.
+    pub(crate) uploads: Arc<dyn UploadService>,
     pub(crate) learned: Arc<dyn LearnedService>,
     pub(crate) terminal_service: Arc<dyn TerminalService>,
     /// The tickets handed out and the terminals open.
@@ -407,6 +411,15 @@ pub(crate) fn upload_router() -> OpenApiRouter<AppState> {
         .layer(axum::extract::DefaultBodyLimit::max(
             restore::MAX_UPLOAD_BYTES,
         ))
+}
+
+/// The upload of a file into a workspace: a body of up to the largest file, which the rest of the
+/// API never takes. It has no total time limit (only an idle one, in the route), so a large file is
+/// not cut off at the routes' 30 s.
+pub(crate) fn file_upload_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(uploads::upload_file))
+        .layer(axum::extract::DefaultBodyLimit::disable())
 }
 
 /// What a workspace keeps beside its Git settings: its environment, its shell init and the logins

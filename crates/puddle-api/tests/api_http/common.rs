@@ -17,7 +17,7 @@ use puddle_services::{
     dev_cert::DevCertService, doctor::DoctorService, fake_workspaces::FakeLauncher,
     fake_workspaces::FakeWorkspaces, learned::FakeLearned, network_health::NetworkHealthService,
     ports::FakePorts, proxy_sign_in::FakeProxySignIns, repos::FakeRepos, restore::RestoreService,
-    terminals::FakeTerminals,
+    terminals::FakeTerminals, uploads::FakeUploads,
 };
 use puddle_store::{Limits, ManualClock, Store};
 use puddle_types::{EgressRequest, Host, SuffixAllows, WorkspaceId};
@@ -49,6 +49,8 @@ pub(crate) struct Api {
     pub(crate) repos: Arc<FakeRepos>,
     /// The ports service the API runs on.
     pub(crate) ports: Arc<FakePorts>,
+    /// The uploads service the API runs on.
+    pub(crate) uploads: Arc<FakeUploads>,
     /// The learned pass-through hosts the API serves.
     pub(crate) learned: Arc<FakeLearned>,
     /// The terminals service the API runs on.
@@ -257,6 +259,8 @@ async fn start_inner(options: Options) -> Api {
     };
     let ports = Arc::new(FakePorts::new());
     let services = services.with_ports(ports.clone());
+    let uploads = Arc::new(FakeUploads::new());
+    let services = services.with_uploads(uploads.clone());
     let learned = Arc::new(FakeLearned::new());
     let services = services.with_learned(learned.clone());
     let terminals = Arc::new(FakeTerminals::new());
@@ -286,6 +290,7 @@ async fn start_inner(options: Options) -> Api {
         secrets,
         repos,
         ports,
+        uploads,
         learned,
         terminals,
         proxy_sign_ins,

@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.33.0"
+    "version": "0.34.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -14234,6 +14234,182 @@
           }
         }
       }
+    },
+    "/api/workspaces/{id}/uploads/{name}": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Stores the request body as the file `name` in a folder of the running workspace and answers\nthe path it got. The body is the file's bytes and is passed on as it arrives, so a large file\ndoes not sit in memory and the request has no total time limit (it ends when no byte arrives for\na minute). `Content-Length` is required. Nothing is overwritten: a taken name becomes\n`name (1).ext`, `name (2).ext`, and the answer says which.",
+        "operationId": "upload_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "workspace id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "the file's name: one path part, at most 255 bytes",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "an absolute folder in the workspace; missing parts are created (default /workspace/uploads)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the file",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "the file is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedFile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "no part of the file arrived for a minute; nothing is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the workspace is not running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "no Content-Length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "the file is larger than 4 GiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the name or folder is refused, or the body is not as long as Content-Length says; the message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "uploads are not available, or the workspace could not store the file (its disk is full, a folder is not writable); the message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -24997,6 +25173,19 @@
         },
         "additionalProperties": false
       },
+      "UploadedFile": {
+        "type": "object",
+        "description": "Where a stored file is.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file's full path in the workspace. It differs from the name asked for when that name\nwas taken (`a (1).txt`): nothing is overwritten."
+          }
+        }
+      },
       "UserRole": {
         "type": "string",
         "description": "What an account is.",
@@ -25772,6 +25961,10 @@
     {
       "name": "workspaces",
       "description": "Workspaces: their own disk with the repositories Puddle manages for them, and the sandbox that runs them"
+    },
+    {
+      "name": "uploads",
+      "description": "Files the user puts into a running workspace: streamed in, never overwriting"
     },
     {
       "name": "ports",

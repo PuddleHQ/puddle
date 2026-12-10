@@ -15,6 +15,7 @@
 //! | `ssh-agent` v1 | agent | served: one client of the guest's SSH agent socket, the agent protocol both ways ([`crate::host::AgentStream`]) |
 //! | `host-control` v1 | host | served by the agent: one [`crate::host_control::HostMessage`] line, one reply line ([`crate::host_control`]) |
 //! | `editor` v1 | host | served by the agent: a connection to the editor server, or its password ([`crate::editor_stream`]) |
+//! | `upload` v1 | host | served by the agent: one file the host writes into the guest ([`crate::upload`]) |
 //!
 //! The host closes a stream of a reserved or unknown kind, or an unsupported version, with a
 //! logged reason.
@@ -46,11 +47,13 @@ pub enum StreamKind {
     HostControl,
     /// Opened by the host: a connection to the guest's editor server, or the server's password.
     Editor,
+    /// Opened by the host: one file, written into a folder of the guest.
+    Upload,
 }
 
 impl StreamKind {
     /// Every registered kind.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Control,
         Self::Resolve,
         Self::Forward,
@@ -58,6 +61,7 @@ impl StreamKind {
         Self::SshAgent,
         Self::HostControl,
         Self::Editor,
+        Self::Upload,
     ];
 
     /// The kind's name in the preamble.
@@ -71,6 +75,7 @@ impl StreamKind {
             Self::SshAgent => "ssh-agent",
             Self::HostControl => "host-control",
             Self::Editor => "editor",
+            Self::Upload => "upload",
         }
     }
 
@@ -91,6 +96,7 @@ impl StreamKind {
             Self::SshAgent => b"\0puddle-ssh-agent/1\n",
             Self::HostControl => b"\0puddle-host-control/1\n",
             Self::Editor => b"\0puddle-editor/1\n",
+            Self::Upload => b"\0puddle-upload/1\n",
         }
     }
 

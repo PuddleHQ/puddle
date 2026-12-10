@@ -4992,6 +4992,94 @@ async fn vm_host_a_login_shell_lands_in_the_start_folder_and_a_missing_one_opens
         .await;
 }
 
+/// A file put into a running workspace through the API arrives whole: 300 MiB of pseudo-random
+/// bytes, one request, and the guest's `sha256sum` of the file equals the host's. A second upload
+/// under the same name is numbered and the first file is untouched; the files belong to the session
+/// user; a stopped workspace refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_host_an_uploaded_file_of_300_mib_arrives_whole_and_a_taken_name_is_numbered() {
+    use sha2::{Digest as _, Sha256};
+    let VmHost {
+        host,
+        runtime,
+        settings,
+        ..
+    } = start_vm_host("upload").await;
+    let name = format!("{}-upload", settings.prefix.as_str());
+    let sandbox = WorkspaceId::new(&name).unwrap();
+    let api = Api::new(host.url(), host.token());
+    let mut events = api.events().await;
+    let name_static: &'static str = Box::leak(name.clone().into_boxed_str());
+    let reply = api
+        .post(
+            "/api/workspaces",
+            &json!({"name": name, "repositories": [], "memory_mib": 1024}).to_string(),
+        )
+        .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
+        .until(ended(name_static), Duration::from_secs(600))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+
+    // Bytes that do not repeat, so a dropped or doubled piece changes the checksum.
+    let mut bytes = vec![0u8; 300 * 1024 * 1024];
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    for chunk in bytes.chunks_mut(8) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let word = state.to_le_bytes();
+        chunk.copy_from_slice(&word[..chunk.len()]);
+    }
+    let host_sum = puddle_types::hex_lower(&Sha256::digest(&bytes));
+    let path = format!("/api/workspaces/{name}/uploads/big%20file.bin");
+    let reply = api.post_file(&path, &bytes, Duration::from_secs(600)).await;
+    assert_eq!(reply.status, 201, "{}", reply.body);
+    assert_eq!(reply.json()["path"], "/workspace/uploads/big file.bin");
+    let guest_sum = guest(
+        &runtime,
+        &sandbox,
+        "sha256sum '/workspace/uploads/big file.bin' | cut -d' ' -f1",
+    )
+    .await;
+    assert_eq!(guest_sum.trim(), host_sum);
+    let left = guest(&runtime, &sandbox, "ls -A /workspace/uploads").await;
+    assert_eq!(left.trim(), "big file.bin", "a hidden file was left behind");
+
+    // The same name again: numbered, the first file untouched.
+    let again = api
+        .post_file(&path, b"second", Duration::from_secs(60))
+        .await;
+    assert_eq!(again.status, 201, "{}", again.body);
+    assert_eq!(again.json()["path"], "/workspace/uploads/big file (1).bin");
+    let guest_sum = guest(
+        &runtime,
+        &sandbox,
+        "sha256sum '/workspace/uploads/big file.bin' | cut -d' ' -f1; cat '/workspace/uploads/big file (1).bin'",
+    )
+    .await;
+    assert_eq!(guest_sum.trim(), format!("{host_sum}\nsecond"));
+
+    // The session user owns what it was sent.
+    let owner = guest(
+        &runtime,
+        &sandbox,
+        "stat -c %U '/workspace/uploads/big file.bin'",
+    )
+    .await;
+    let user = guest(&runtime, &sandbox, "stat -c %U /workspace").await;
+    assert_eq!(owner.trim(), user.trim());
+
+    let stopped = api.post(&format!("/api/workspaces/{name}/stop"), "").await;
+    assert_eq!(stopped.status, 202, "{}", stopped.body);
+    events
+        .until(ended(name_static), Duration::from_secs(300))
+        .await;
+    let refused = api.post_file(&path, b"late", Duration::from_secs(60)).await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+}
+
 /// The next thing the terminal says, within `within`.
 async fn terminal_next(
     link: &mut puddle_services::terminals::TerminalLink,

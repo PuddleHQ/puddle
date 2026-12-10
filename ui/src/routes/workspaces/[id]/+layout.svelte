@@ -11,8 +11,14 @@
   import { pending } from "#lib/stores/pending.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
-  import { canRename } from "#lib/workspaces/model.ts";
+  import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { canRename, isDown } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
+  import {
+    PASTE_TABS,
+    pastedFiles,
+    uploadPasted,
+  } from "#lib/workspaces/upload.ts";
 
   let { children } = $props();
 
@@ -23,6 +29,22 @@
     pending.rows.filter((r) => r.request.workspace === workspace?.id).length,
   );
 
+  // A Ctrl+V of files copied in the file manager puts them in the workspace (overview and terminal
+  // only: a paste of text, or on another tab, is left alone).
+  function onpaste(event: ClipboardEvent) {
+    if (!workspace || !PASTE_TABS.includes(current)) return;
+    const files = pastedFiles(event);
+    if (files.length === 0) return;
+    event.preventDefault();
+    if (isDown(workspace.status)) {
+      toasts.push("Start the workspace to paste files into it.", {
+        tone: "error",
+      });
+      return;
+    }
+    void uploadPasted(workspace.id, files);
+  }
+
   // A workspace that was here and is gone (deleted, here or elsewhere) takes you back to the list.
   // The layout outlives a move to another id, so what was seen is the id, not a flag.
   let seen = "";
@@ -32,6 +54,8 @@
       void goto("/workspaces");
   });
 </script>
+
+<svelte:window {onpaste} />
 
 {#if workspace}
   <div class="head">

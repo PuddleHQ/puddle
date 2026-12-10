@@ -490,6 +490,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/interception/learned/{host}/permanent"
             | "/api/workspaces/{id}/repositories"
             | "/api/workspaces/{id}/repositories/{entry}/clone"
+            | "/api/workspaces/{id}/uploads/{name}"
             | "/api/workspaces/{id}/reset-root-disk"
             | "/api/workspaces/{id}/grow-root-disk",
         ) => (A::ChangeWorkspace, WS),

@@ -248,6 +248,29 @@ describe("local destinations", () => {
     );
   });
 
+  it("Shift+A explains instead of opening a menu, and Shift+D still opens Deny's duration menu", async () => {
+    await local(false);
+    await vi.waitFor(() =>
+      expect(screen.getByText(/can't be approved yet/)).toBeInTheDocument(),
+    );
+    await fireEvent.keyDown(document.body, { key: "A", shiftKey: true });
+    expect(
+      await screen.findByText(/Can't allow 192\.168\.1\.10 yet/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).toBeNull();
+    await fireEvent.keyDown(document.body, { key: "D", shiftKey: true });
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: /^Deny\s+for 1 hour$/ }),
+    );
+    await vi.waitFor(() =>
+      expect(inbox.rules[0]).toMatchObject({
+        effect: "deny",
+        pattern: "192.168.1.10",
+        expires_at: 5_000_000,
+      }),
+    );
+  });
+
   it("approves normally once its toggle is on", async () => {
     await local(true);
     await fireEvent.click(

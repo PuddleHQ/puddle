@@ -631,6 +631,28 @@ test.describe("keyboard only", () => {
         scope: { type: "workspace", workspace: "shop" },
       });
     },
+    allowFor: async (s, { page, request, backend, hosts }) => {
+      await page.keyboard.press(s.keys.join("+"));
+      await page
+        .getByRole("menuitem", { name: /^Allow for 30 minutes$/ })
+        .click();
+      await expect(rowFor(page, hosts[0])).toHaveCount(0);
+      const rule = (await rules(request, backend)).find(
+        (r) => r.pattern === hosts[0],
+      );
+      expect(rule).toMatchObject({ effect: "allow" });
+      expect(rule?.expires_at).not.toBeNull();
+    },
+    denyFor: async (s, { page, request, backend, hosts }) => {
+      await page.keyboard.press(s.keys.join("+"));
+      await page.getByRole("menuitem", { name: /^Deny for 1 day$/ }).click();
+      await expect(rowFor(page, hosts[0])).toHaveCount(0);
+      const rule = (await rules(request, backend)).find(
+        (r) => r.pattern === hosts[0],
+      );
+      expect(rule).toMatchObject({ effect: "deny" });
+      expect(rule?.expires_at).not.toBeNull();
+    },
     next: async (s, { page, hosts }) => {
       await page.keyboard.press(letter(s));
       await expect(rowFor(page, hosts[1])).toHaveAttribute(

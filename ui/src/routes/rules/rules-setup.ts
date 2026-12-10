@@ -26,6 +26,7 @@ export function installReset() {
     api.bodies = [];
     api.down = false;
     api.refuse = null;
+    api.requireProviderConfirm = false;
     rulesStore.rules = [];
     rulesStore.status = "loading";
     requestApi.rules = [];

@@ -335,6 +335,57 @@ describe("adding", () => {
       /isn't answering/,
     );
   });
+  it("asks before a provider's shared suffix, then sends the confirmation", async () => {
+    const dialog = await open();
+    api.requireProviderConfirm = true;
+    await fill(dialog, "*.blob.core.windows.net");
+    await fireEvent.click(within(dialog).getByLabelText("Deny"));
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add rule" }),
+    );
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Cover every account of this provider?",
+    });
+    expect(confirm).toHaveTextContent(
+      "Deny *.blob.core.windows.net in workspace shop",
+    );
+    expect(api.bodies).toHaveLength(1);
+    expect(api.bodies[0]).not.toHaveProperty("confirm_provider_suffix");
+    await fireEvent.click(
+      within(confirm).getByRole("button", { name: "Cancel" }),
+    );
+    const again = await screen.findByRole("dialog", { name: "Add a rule" });
+    expect(within(again).getByLabelText("Host")).toHaveValue(
+      "*.blob.core.windows.net",
+    );
+    await fireEvent.click(
+      within(again).getByRole("button", { name: "Add rule" }),
+    );
+    const second = await screen.findByRole("alertdialog");
+    await fireEvent.click(
+      await within(second).findByRole("button", { name: "Deny every account" }),
+    );
+    await waitFor(() => expect(api.bodies).toHaveLength(3));
+    expect(api.bodies[2]).toMatchObject({ confirm_provider_suffix: true });
+    await waitFor(() => expect(toasts.items.length).toBeGreaterThan(0));
+  });
+  it("labels the confirmation for an allow, and reopens the form when the server still refuses", async () => {
+    const dialog = await open();
+    api.requireProviderConfirm = true;
+    await fill(dialog, "*.blob.core.windows.net");
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add rule" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    api.refuse = { status: 422, message: "the suffix is not allowed here" };
+    await fireEvent.click(
+      within(confirm).getByRole("button", { name: "Allow every account" }),
+    );
+    const back = await screen.findByRole("dialog", { name: "Add a rule" });
+    expect(await within(back).findByRole("alert")).toHaveTextContent(
+      "The suffix is not allowed here.",
+    );
+  });
   it("asks before a rule for every workspace, and Cancel returns to the form", async () => {
     const dialog = await open();
     await fireEvent.click(within(dialog).getByLabelText(/Every workspace/));
@@ -488,6 +539,26 @@ describe("editing a rule in place", () => {
     expect(within(dialog).getByLabelText("Host")).toHaveValue("*.com");
     expect(rulesStore.rules.find((r) => r.id === 1)?.pattern).toBe(
       "registry.npmjs.org",
+    );
+  });
+
+  it("asks before a provider's shared suffix on an edit, then saves it over the same rule", async () => {
+    seed();
+    const dialog = await open(
+      /Edit rule: deny \*\.github\.com for workspace shop/,
+    );
+    api.requireProviderConfirm = true;
+    await save(dialog);
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Cover every account of this provider?",
+    });
+    await fireEvent.click(
+      within(confirm).getByRole("button", { name: "Deny every account" }),
+    );
+    await waitFor(() => expect(api.bodies).toHaveLength(2));
+    expect(api.bodies[1]).toMatchObject({ confirm_provider_suffix: true });
+    expect(api.calls.filter((c) => c === "PUT /api/rules/{id}")).toHaveLength(
+      2,
     );
   });
 

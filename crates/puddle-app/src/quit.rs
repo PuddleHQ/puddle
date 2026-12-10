@@ -45,6 +45,7 @@ impl Phase {
             title: title.to_owned(),
             body: body.to_owned(),
             request: None,
+            workspace: None,
         })
     }
 }

@@ -180,6 +180,29 @@ describe("every line of the shortcuts list does what it says", () => {
         }),
       );
     },
+    allowFor: async (s) => {
+      await pressShifted(s);
+      await pickFromMenu("Allow for 30 minutes");
+      await vi.waitFor(() =>
+        expect(inbox.rules[0]).toMatchObject({
+          effect: "allow",
+          pattern: "a.example.com",
+          scope: { type: "workspace", workspace: "demo" },
+          expires_at: 5_000_000,
+        }),
+      );
+    },
+    denyFor: async (s) => {
+      await pressShifted(s);
+      await pickFromMenu("Deny for 1 day");
+      await vi.waitFor(() =>
+        expect(inbox.rules[0]).toMatchObject({
+          effect: "deny",
+          pattern: "a.example.com",
+          expires_at: 5_000_000,
+        }),
+      );
+    },
     next: async (s) => {
       await press(singleKey(s));
       expect(rowOf("b.example.com")).toHaveAttribute("aria-current", "true");
@@ -245,6 +268,19 @@ describe("every line of the shortcuts list does what it says", () => {
       ]);
     },
   };
+
+  /** Shift plus the letter a two-key line names. */
+  const pressShifted = async (s: InboxShortcut) => {
+    expect(s.keys).toHaveLength(2);
+    expect(s.keys[0]).toBe("Shift");
+    await fireEvent.keyDown(document.body, {
+      key: s.keys[1] ?? "",
+      shiftKey: true,
+    });
+  };
+
+  const pickFromMenu = async (name: string) =>
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
 
   /** The letter a single-key line names, as the key event carries it. */
   const singleKey = (s: InboxShortcut) => {

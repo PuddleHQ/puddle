@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { toasts } from "#lib/stores/toasts.svelte.ts";
   import type { TerminalSession } from "#lib/terminal/session.svelte.ts";
   import type { Size } from "#lib/terminal/wire.ts";
 
@@ -40,6 +41,19 @@
     const look = () => screen.applyLook(document.body);
     screen.onHover = (text) => (hovered = text);
     screen.onLeave = onLeave;
+    screen.onClipboardWrite = (event) => {
+      if (event.kind === "refused") {
+        toasts.push(
+          `Terminal tried to copy ${event.chars} characters; over the limit, so nothing was copied`,
+          { tone: "error" },
+        );
+      } else {
+        toasts.push(`Terminal copied ${event.chars} characters`, {
+          action: { label: "Undo", run: event.undo },
+          ms: 8000,
+        });
+      }
+    };
     look();
     screen.mount(target);
     screen.label(name);
@@ -58,6 +72,7 @@
       scheme.removeEventListener("change", look);
       screen.onHover = () => {};
       screen.onLeave = () => {};
+      screen.onClipboardWrite = () => {};
       screen.unmount();
     };
   });

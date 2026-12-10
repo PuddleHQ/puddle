@@ -7,7 +7,15 @@
 
 /** One line per shortcut; the tests key their proofs by it. */
 export type InboxShortcutId =
-  "allow" | "deny" | "next" | "previous" | "more" | "details" | "everywhere";
+  | "allow"
+  | "deny"
+  | "allowFor"
+  | "denyFor"
+  | "next"
+  | "previous"
+  | "more"
+  | "details"
+  | "everywhere";
 
 export interface InboxShortcut {
   id: InboxShortcutId;
@@ -30,6 +38,18 @@ export const INBOX_SHORTCUTS: readonly InboxShortcut[] = [
     id: "deny",
     keys: ["D"],
     does: "Deny the marked request for its workspace",
+    singleKey: true,
+  },
+  {
+    id: "allowFor",
+    keys: ["Shift", "A"],
+    does: "Choose how long to allow the marked request (30 minutes, 1 hour, 1 day, permanently)",
+    singleKey: true,
+  },
+  {
+    id: "denyFor",
+    keys: ["Shift", "D"],
+    does: "Choose how long to deny the marked request",
     singleKey: true,
   },
   {

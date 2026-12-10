@@ -422,6 +422,7 @@ describe("notification and inbox switches", () => {
       "notify_low_disk_space",
       true,
     ],
+    ["A workspace is ready after a slow start", "notify_workspace_ready", true],
     [
       "Confirm before a rule affects every workspace",
       "confirm_global_rules",

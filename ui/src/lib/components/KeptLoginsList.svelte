@@ -80,10 +80,7 @@
     </div>
     <button type="button" class="btn" onclick={reload}>Try again</button>
   {:else if store.logins.length === 0}
-    <p class="desc">
-      Puddle keeps no logins for this workspace. A login made inside it appears
-      here while capture is on.
-    </p>
+    <p class="desc">None.</p>
   {:else}
     <ul>
       {#each store.logins as login (login.service)}

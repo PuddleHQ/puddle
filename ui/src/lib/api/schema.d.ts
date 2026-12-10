@@ -7322,6 +7322,8 @@ export interface components {
             notify_oom: boolean | null;
             /** @description Notify when a workspace stops or crashes without being asked to (default on). */
             notify_unexpected_stop: boolean | null;
+            /** @description Notify when a create or start that took over 20 s finishes, ready or failed (default on). */
+            notify_workspace_ready: boolean | null;
             palette: components["schemas"]["PaletteChoice"] | null;
             /** @description The system sound with a notification (default off). */
             sound: boolean | null;

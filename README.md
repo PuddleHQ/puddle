@@ -37,6 +37,16 @@ Windows Hypervisor Platform, and restart.
 5. Start Puddle. The first-run page lists anything that is missing. `puddle doctor` runs the
    same checks in a terminal.
 
+To check a download came from the release workflow, not only that the hash matches, install the
+[GitHub CLI](https://cli.github.com) and run, in the folder with the files:
+
+```
+gh attestation verify Puddle_<version>_x64_en-US.msi -R PuddleHQ/puddle
+gh attestation verify SHA256SUMS -R PuddleHQ/puddle
+```
+
+Each command prints the workflow run that built the file. An error means do not run the MSI.
+
 Puddle does not check for updates yet. Install a new version the same way.
 
 ## Building from source

@@ -547,7 +547,7 @@ test("colour escapes from the shell are drawn in distinct colours, bold and unde
     .toContain("xterm-underline");
 });
 
-test("dragging the mouse selects text that Ctrl+Shift+C copies, and the menu pastes the clipboard", async ({
+test("dragging the mouse selects text that Ctrl+Shift+C and the menu's Copy put on the clipboard, and the menu pastes it", async ({
   page,
   backend,
   browserName,
@@ -570,6 +570,15 @@ test("dragging the mouse selects text that Ctrl+Shift+C copies, and the menu pas
   });
   await page.mouse.up();
   await page.keyboard.press("Control+Shift+C");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("red-text");
+  // The menu's Copy button holds focus when chosen; it must still put the selection on the clipboard.
+  await page.evaluate(() => navigator.clipboard.writeText("stale"));
+  await page
+    .getByRole("group", { name: "Terminal 1, web-shop" })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("red-text");

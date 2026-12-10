@@ -134,7 +134,7 @@
         type="text"
         autocomplete="off"
         spellcheck="false"
-        placeholder="Empty: the workspace root"
+        placeholder="/workspace"
         bind:value={text}
         oninput={() => {
           touched = true;
@@ -176,8 +176,7 @@
   <p class="desc">
     New terminals land in {where}, and the editor opens {stored === ""
       ? "the workspace root"
-      : "it"}. Several checkouts at the workspace root open together in the
-    editor.
+      : "it"}.
   </p>
 </section>
 

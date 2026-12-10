@@ -77,7 +77,7 @@ fn a_directory_name_that_is_not_utf8_is_listed_so_reconcile_can_call_it_foreign(
 
 #[tokio::test]
 async fn pruning_a_sandbox_deletes_the_images_its_journal_no_longer_names() {
-    let tmp = puddle_test_kit::private_tempdir();
+    let tmp = puddle_test_kit::private_short_tempdir();
     let base = tmp.path().to_path_buf();
     let config = MsbConfig::new(
         base.join("home"),
@@ -100,7 +100,7 @@ async fn pruning_a_sandbox_deletes_the_images_its_journal_no_longer_names() {
 
 #[tokio::test]
 async fn open_gives_the_sdk_the_runtime_pair_and_home_as_arguments() {
-    let tmp = puddle_test_kit::private_tempdir();
+    let tmp = puddle_test_kit::private_short_tempdir();
     let base = tmp.path().to_path_buf();
     let config = MsbConfig::new(
         base.join("home"),
@@ -127,7 +127,7 @@ async fn create_refuses_a_mount_outside_the_share_or_of_the_wrong_kind_before_an
     use puddle_compute::{FileMount, SandboxSpec};
     use puddle_types::GuestPath;
 
-    let tmp = puddle_test_kit::private_tempdir();
+    let tmp = puddle_test_kit::private_short_tempdir();
     let base = tmp.path().to_path_buf();
     let share = base.join("home").join("guest-share");
     std::fs::create_dir_all(share.join("tree")).unwrap();
@@ -171,7 +171,7 @@ async fn create_refuses_a_checkout_that_breaks_its_rule_or_has_a_route_before_an
     use puddle_compute::{FileMount, SandboxSpec, VsockRoute};
     use puddle_types::GuestPath;
 
-    let tmp = puddle_test_kit::private_tempdir();
+    let tmp = puddle_test_kit::private_short_tempdir();
     let base = dunce::canonicalize(tmp.path()).unwrap();
     let home = base.join("data").join("msb");
     let share = base.join("data").join("guest-share");
@@ -340,7 +340,7 @@ async fn private_runtime() -> (MsbRuntime, tempfile::TempDir) {
 async fn private_runtime_with(
     change: impl FnOnce(MsbConfig) -> MsbConfig,
 ) -> (MsbRuntime, tempfile::TempDir) {
-    let tmp = puddle_test_kit::private_tempdir();
+    let tmp = puddle_test_kit::private_short_tempdir();
     let base = tmp.path().to_path_buf();
     // flake-ok: paths that must not exist; no test here boots a VM
     let config = MsbConfig::new(

@@ -107,7 +107,6 @@ fn a_launcher_with_no_window_has_nothing_to_close_and_nothing_to_forget() {
     let desktop = DesktopTarget {
         ssh_host: "puddle-demo".into(),
         path: "/".into(),
-        is_workspace_file: false,
     };
     futures_util::FutureExt::now_or_never(NoWindow.open_desktop(&record, &desktop))
         .unwrap()
@@ -1296,7 +1295,6 @@ fn the_editor_links_percent_encode_the_path_and_keep_its_safe_characters() {
         ssh_host: "puddle-shop".into(),
         // flake-ok: only turned into a link and compared as a value, never opened as a path
         path: "/home/me/my project/a-b_c.d~e/ü".into(),
-        is_workspace_file: false,
     };
     assert_eq!(
         target.remote_uri(),

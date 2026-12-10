@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The start folder, the multi-root file and the development certificate.
+//! The start folder, the stale multi-root file and the development certificate.
 
 use super::*;
 
@@ -183,8 +183,7 @@ pub(super) async fn stop_and_start(api: &Api, events: &mut support::Events, name
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_attach_writes_the_multi_root_file_for_two_checkouts_and_a_file_it_cannot_parse_is_a_problem()
- {
+async fn the_plan_holds_no_editor_workspace_file_at_an_attach_a_rename_or_a_start() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);
@@ -201,28 +200,15 @@ async fn an_attach_writes_the_multi_root_file_for_two_checkouts_and_a_file_it_ca
     };
     let file = ".puddle/editor/acme.code-workspace";
 
-    // One checkout, or none: the root opens and the plan holds no file.
-    attach().await;
-    assert!(!last_plan(&rig).contains(file));
+    // Two checkouts and a loose file: the plan never holds the file, at an attach, a rename or a
+    // start, so the hook takes Puddle's lines out of one an earlier version wrote.
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
-    attach().await;
-    assert!(!last_plan(&rig).contains(file));
-
-    // Two, and a loose file: the plan merges `folders` into the file, one folder per checkout and
-    // the volume root last.
     rig.guest
         .put_checkout("web", "https://example.org/acme/web.git");
     rig.guest.other_entries.store(2, Ordering::SeqCst);
     attach().await;
-    let plan = last_plan(&rig);
-    assert!(plan.contains(file), "{plan}");
-    for folder in ["/workspace/api", "/workspace/web", "workspace files"] {
-        assert!(plan.contains(folder), "{folder}: {plan}");
-    }
-    // The window is titled with the display name, not the id the file is named by, and a rename
-    // writes the file again with the new name.
-    assert!(plan.contains("${separator}acme${separator}"), "{plan}");
+    assert!(!last_plan(&rig).contains(file));
     let renamed = api
         .patch(
             "/api/workspaces/acme",
@@ -230,88 +216,10 @@ async fn an_attach_writes_the_multi_root_file_for_two_checkouts_and_a_file_it_ca
         )
         .await;
     assert_eq!(renamed.status, 200, "{}", renamed.body);
-    let plan = last_plan(&rig);
-    assert!(plan.contains(file), "{plan}");
-    assert!(plan.contains("${separator}Handbook${separator}"), "{plan}");
-    // A start keeps the file as the last attach wrote it, so the editor server opens it at once
-    // (only a running guest can list the checkouts).
-    stop_and_start(&api, &mut events, "acme").await;
-    let plan = last_plan(&rig);
-    assert!(
-        plan.contains(&format!("\npuddle_keep '/workspace/{file}'\n")),
-        "{plan}"
-    );
-    // A start folder replaces the window: Puddle's lines go again, at an attach and at a start.
-    put_start_folder(&api, "acme", Some("api")).await;
-    attach().await;
     assert!(!last_plan(&rig).contains(file));
     stop_and_start(&api, &mut events, "acme").await;
     assert!(!last_plan(&rig).contains(file));
-    put_start_folder(&api, "acme", None).await;
-
-    // A file the hook cannot parse is left alone and a problem names it, until it parses.
-    *rig.guest.boot_says.lock().unwrap() =
-        format!("puddle-boot: /workspace/{file} left as it is: expected a value at line 1\n");
     attach().await;
-    let (_, detail) = problem_is(&api, "editor-file:acme", true).await.unwrap();
-    assert!(detail.contains("left as it is"), "{detail}");
-    attach().await;
-    assert!(problem_is(&api, "editor-file:acme", false).await.is_none());
-
-    // Another merged file left first does not hide it: the notice looks at every left file.
-    *rig.guest.boot_says.lock().unwrap() = format!(
-        "puddle-boot: /home/agent/.docker/config.json left as it is: the file is not UTF-8\n\
-         puddle-boot: /workspace/{file} left as it is: expected a value at line 1\n"
-    );
-    attach().await;
-    let (_, detail) = problem_is(&api, "editor-file:acme", true).await.unwrap();
-    assert!(detail.contains(file), "{detail}");
-    assert!(!detail.contains("docker"), "{detail}");
-}
-
-/// Setting a start folder on a running workspace replaces the multi-root window at once: the plan
-/// the guest gets no longer holds the file, and when the next attach cannot list the checkouts the
-/// editor still opens the folder, not the file the folder replaced.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_start_folder_set_on_a_running_workspace_drops_the_multi_root_file_before_any_attach() {
-    let rig = Rig::named_ids();
-    let host = rig.start().await;
-    let api = api(&host);
-    let mut events = api.events().await;
-    create_with_direct_ssh(&host, &api, &mut events, "acme", true).await;
-    rig.guest
-        .put_checkout("api", "https://example.org/acme/api.git");
-    rig.guest
-        .put_checkout("web", "https://example.org/acme/web.git");
-    let attach = || async {
-        let reply = api
-            .post(
-                "/api/workspaces/acme/attach",
-                &json!({"mode": "desktop"}).to_string(),
-            )
-            .await;
-        assert_eq!(reply.json()["opened"], true, "{}", reply.body);
-        rig.launcher
-            .targets
-            .lock()
-            .unwrap()
-            .last()
-            .cloned()
-            .unwrap()
-    };
-    let file = ".puddle/editor/acme.code-workspace";
-    assert!(attach().await.is_workspace_file);
-
-    let reply = put_start_folder(&api, "acme", Some("api")).await;
-    assert_eq!(reply.status, 200, "{}", reply.body);
-    let plan = last_plan(&rig);
-    assert!(!plan.contains(file), "{plan}");
-
-    rig.guest.fail_listing.store(true, Ordering::SeqCst);
-    let target = attach().await;
-    assert_eq!(target.path, "/workspace/api");
-    assert!(!target.is_workspace_file);
-    host.shutdown().await;
 }
 
 /// A workspace that runs, with nothing else going on in its guest.
@@ -423,32 +331,4 @@ async fn a_start_folder_changed_while_the_workspace_is_stopped_ends_the_problems
             .await
             .is_none()
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_attach_that_cannot_list_or_write_the_editors_file_says_so_until_one_works() {
-    let rig = Rig::named_ids();
-    let (_host, api) = quiet_workspace(&rig, "acme").await;
-    let attach = || async {
-        let reply = api
-            .post(
-                "/api/workspaces/acme/attach",
-                &json!({"mode": "browser"}).to_string(),
-            )
-            .await;
-        assert_eq!(reply.status, 200, "{}", reply.body);
-    };
-    // The listing is the first command of an attach with no start folder, the plan the second.
-    for skip in [0, 1] {
-        rig.runtime.inject(
-            Op::Exec,
-            Fault::once(disk_error("exec")).only_for("acme").after(skip),
-        );
-        attach().await;
-        let (title, detail) = problem_is(&api, "editor-file:acme", true).await.unwrap();
-        assert!(title.contains("editor's file"), "{title}");
-        assert!(detail.contains("no space left"), "{detail}");
-        attach().await;
-        assert!(problem_is(&api, "editor-file:acme", false).await.is_none());
-    }
 }

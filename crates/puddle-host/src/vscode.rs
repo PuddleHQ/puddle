@@ -120,15 +120,10 @@ fn one_line(text: &str) -> String {
     }
 }
 
-/// The arguments that open `target`: `--folder-uri` or `--file-uri` with a `vscode-remote` URI on
-/// the workspace's ssh host.
+/// The arguments that open `target`: `--folder-uri` with a `vscode-remote` URI on the workspace's
+/// ssh host.
 pub(crate) fn arguments(target: &DesktopTarget) -> [String; 2] {
-    let flag = if target.is_workspace_file {
-        "--file-uri"
-    } else {
-        "--folder-uri"
-    };
-    [flag.to_owned(), target.remote_uri()]
+    ["--folder-uri".to_owned(), target.remote_uri()]
 }
 
 #[cfg(test)]

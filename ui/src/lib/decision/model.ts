@@ -56,6 +56,11 @@ export interface Target {
   host: string;
   /** The inbox group's registrable domain (`example.co.uk`), or the IP literal. */
   registrableDomain: string;
+  /**
+   * A parent below the registrable domain that the "everything under" choice covers instead of
+   * `*.<registrable domain>` (a group action's narrowest shared parent, with its leading dot).
+   */
+  parent?: string;
 }
 
 /** R-15's defaults: this workspace, the exact host, permanent. Never widened implicitly. */
@@ -80,6 +85,9 @@ export function everywhere(effect: Effect): Choice {
  */
 export function suffixFor(target: Target): string | null {
   const host = target.host.toLowerCase();
+  if (target.parent !== undefined) {
+    return host.endsWith(target.parent.toLowerCase()) ? target.parent : null;
+  }
   const domain = target.registrableDomain.toLowerCase();
   if (host === domain || isIpLiteral(host) || isIpLiteral(domain)) return null;
   if (!host.endsWith(`.${domain}`)) return null;

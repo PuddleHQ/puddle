@@ -4273,7 +4273,7 @@ export interface components {
          * @description The input of a request a refusal is about, so a form can put the message beside it.
          * @enum {string}
          */
-        ErrorField: "name" | "repo_url" | "image" | "memory_mib" | "cpus" | "start_folder" | "local_path" | "url" | "directory";
+        ErrorField: "name" | "repo_url" | "image" | "memory_mib" | "cpus" | "start_folder" | "local_path" | "url" | "directory" | "confirm_provider_suffix";
         /**
          * @description Something the user should hear about. Serialised as one internally tagged enum
          *     (`{"type":"oom_kill",...}`, ADR 0002).
@@ -5327,6 +5327,12 @@ export interface components {
         };
         /** @description A rule to create directly (not from a pending request). */
         NewRuleRequest: {
+            /**
+             * @description Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every
+             *     account of that provider, including other people's. Needed for such a suffix, which only
+             *     a rule for one workspace may hold. Left out: `false`.
+             */
+            confirm_provider_suffix?: boolean;
             /** @description Allow or deny. */
             effect: components["schemas"]["Effect"];
             /**
@@ -7275,6 +7281,12 @@ export interface components {
          *     and never reads as a change. The rule keeps its id, creator, creation time and switch.
          */
         UpdateRuleRequest: {
+            /**
+             * @description Confirms that a suffix on a provider's shared name (`*.blob.core.windows.net`) covers every
+             *     account of that provider, including other people's. Needed for such a suffix, which only
+             *     a rule for one workspace may hold. Left out: `false`.
+             */
+            confirm_provider_suffix?: boolean;
             /** @description Allow or deny. */
             effect: components["schemas"]["Effect"];
             /**

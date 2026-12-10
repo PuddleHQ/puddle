@@ -90,6 +90,8 @@ pub enum ErrorField {
     Url,
     /// With `row`: that entry's `directory`.
     Directory,
+    /// A rule's `confirm_provider_suffix`: the pattern needs the user's confirmation first.
+    ConfirmProviderSuffix,
 }
 
 /// The body of every error response.

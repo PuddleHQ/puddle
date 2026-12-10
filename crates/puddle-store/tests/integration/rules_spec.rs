@@ -64,7 +64,7 @@ fn decide(store: &Store, workspace: &str, host: &str) -> Decision {
 fn rule(scope: Option<&str>, pattern: &str, effect: Effect) -> NewRule {
     NewRule {
         scope: scope.map_or(Scope::Global, |s| Scope::Workspace(sb(s))),
-        pattern: Pattern::parse(pattern).unwrap(),
+        pattern: Pattern::parse_provider(pattern).unwrap(),
         effect,
         expires_at: None,
         created_by: Actor::Cli,
@@ -204,6 +204,34 @@ fn r04_a_provider_suffix_rule_is_added_and_decides_its_accounts() {
         decide(&store, "a", "myaccount.blob.core.windows.net.evil.example"),
         Decision::Pending(_)
     ));
+}
+
+#[test]
+fn r04_a_provider_suffix_rule_is_refused_outside_one_workspace() {
+    let (_, store) = fixture();
+    let owner = store.as_user(puddle_store::UserId::OWNER);
+    let global = rule(None, "*.blob.core.windows.net", Effect::Allow);
+    assert!(matches!(
+        owner.add_rule(&global),
+        Err(StoreError::Pattern(PatternError::ProviderSuffix(_)))
+    ));
+    // Moving a workspace rule to every workspace is refused the same way.
+    let id = add(&store, Some("a"), "*.blob.core.windows.net", Effect::Allow);
+    let edit = puddle_store::RuleEdit {
+        scope: Scope::Global,
+        pattern: Pattern::parse_provider("*.blob.core.windows.net").unwrap(),
+        effect: Effect::Allow,
+        expires_at: None,
+        precedence: None,
+    };
+    assert!(matches!(
+        store.update_rule(id, &edit, Actor::Cli),
+        Err(StoreError::Pattern(PatternError::ProviderSuffix(_)))
+    ));
+    // Parents of list entries and registry suffixes stay refused for the confirmed form too.
+    for bad in ["*.windows.net", "*.com"] {
+        assert!(Pattern::parse_provider(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

@@ -583,12 +583,7 @@ const WINDOW_LOGS: &str = "(async () => {
 fn start_address(target: &BrowserTarget) -> String {
     match &target.open {
         Some(open) => {
-            let key = if open.is_workspace_file {
-                "workspace"
-            } else {
-                "folder"
-            };
-            format!("{}/?{key}={}", target.origin, open.path)
+            format!("{}/?folder={}", target.origin, open.path)
         }
         None => format!("{}/", target.origin),
     }

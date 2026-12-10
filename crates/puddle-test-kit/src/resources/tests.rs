@@ -205,6 +205,21 @@ fn a_private_tempdir_is_owner_only_whatever_the_umask() {
     assert_eq!(mode & 0o7777, 0o700, "{}", dir.path().display());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_private_short_tempdir_ignores_a_long_tmpdir_and_stays_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = private_short_tempdir();
+    let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o700, "{}", dir.path().display());
+    assert!(dir.path().starts_with("/tmp"), "{}", dir.path().display());
+    assert!(
+        dir.path().as_os_str().len() < 20,
+        "{}",
+        dir.path().display()
+    );
+}
+
 #[test]
 fn a_test_dir_is_unique_labelled_and_removed_on_drop() {
     let one = TestDir::new("kit-a-");

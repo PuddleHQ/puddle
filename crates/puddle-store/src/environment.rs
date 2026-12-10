@@ -223,8 +223,10 @@ impl SecretHost {
             )));
         }
         let lower = text.to_ascii_lowercase();
-        let pattern = Pattern::parse_strict(&lower).map_err(|err| match err {
-            crate::pattern::PatternError::PublicSuffix(base) => invalid(format!(
+        let pattern = Pattern::parse(&lower).map_err(|err| match err {
+            crate::pattern::PatternError::PublicSuffix(base)
+            | crate::pattern::PatternError::ProviderSuffix(base)
+            | crate::pattern::PatternError::BroadSuffix(base) => invalid(format!(
                 "*.{base} covers names anyone can register; list the exact hosts instead"
             )),
             other => invalid(format!("{text:?} is not a usable host: {other}")),

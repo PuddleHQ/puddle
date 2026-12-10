@@ -92,3 +92,76 @@ fn a_row_of_another_user_is_unknown() {
         Err(StoreError::UnknownPending(_))
     ));
 }
+
+/// A record that carries the row's pending id and port but differs in one other field, so only
+/// the filter keeps it out.
+fn stray(store: &crate::Store, id: PendingId, edit: impl FnOnce(&mut ConnectionEvent)) {
+    let mut event = ConnectionEvent::new(
+        &request("api.example.com"),
+        ConnectionDecision::Pending,
+        ConnectionReason::NoRule,
+    );
+    event.pending_id = Some(id);
+    event.http = Some(HttpRequestLine::new("GET", "/stray"));
+    edit(&mut event);
+    store.record_connection(&event).unwrap();
+}
+
+fn mine_only(store: &crate::Store, id: PendingId) {
+    attempt(store, id, Some(("GET", "/mine")), "api.example.com");
+    let got = store.as_user(UserId::OWNER).pending_requests(id).unwrap();
+    let seen: Vec<_> = got
+        .groups
+        .iter()
+        .map(|g| (g.path.as_deref(), g.count))
+        .collect();
+    assert_eq!(seen, [(Some("/mine"), 1)]);
+}
+
+#[test]
+fn a_record_of_another_workspace_is_left_out() {
+    let store = store();
+    let id = new_pending(&store, "api.example.com");
+    let other = puddle_types::WorkspaceId::new("other").unwrap();
+    crate::testing::own(&store, &other);
+    stray(&store, id, |e| e.workspace = Some(other));
+    mine_only(&store, id);
+}
+
+#[test]
+fn a_record_with_another_outcome_is_left_out() {
+    let store = store();
+    let id = new_pending(&store, "api.example.com");
+    stray(&store, id, |e| {
+        e.decision = ConnectionDecision::Allow;
+        e.reason = ConnectionReason::Rule;
+    });
+    mine_only(&store, id);
+}
+
+#[test]
+fn a_record_of_another_host_is_left_out() {
+    let store = store();
+    let id = new_pending(&store, "api.example.com");
+    stray(&store, id, |e| {
+        e.host = puddle_types::Host::parse_normalised("elsewhere.example.org").unwrap();
+    });
+    mine_only(&store, id);
+}
+
+#[test]
+fn more_requests_than_one_page_are_all_counted() {
+    let store = crate::store::test_fixtures::store_with(crate::Limits {
+        connection_records_per_second: 100_000,
+        ..crate::Limits::default()
+    })
+    .1;
+    let id = new_pending(&store, "api.example.com");
+    let total = PAGE as usize + 1;
+    for _ in 0..total {
+        attempt(&store, id, Some(("GET", "/same")), "api.example.com");
+    }
+    let got = store.as_user(UserId::OWNER).pending_requests(id).unwrap();
+    assert_eq!(got.groups.len(), 1);
+    assert_eq!(got.groups[0].count, total as u64);
+}

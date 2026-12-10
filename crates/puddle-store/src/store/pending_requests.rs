@@ -51,10 +51,10 @@ impl UserStore<'_> {
     /// [`StoreError::UnknownPending`] for a row of another user, or a database error.
     pub fn pending_requests(&self, id: PendingId) -> Result<PendingRequests, StoreError> {
         let row = self.pending(id)?;
+        // `audit_query` keeps the read to this user's records, and the loop below keeps only the
+        // `connection` records of this row, so neither needs a filter field.
         let filter = AuditFilter {
-            user: Some(self.user),
             workspace: Some(row.workspace.clone()),
-            kind: Some("connection"),
             outcome: Some(AuditOutcome::Pending),
             host_contains: Some(row.host.to_string()),
             ..AuditFilter::default()
@@ -86,9 +86,6 @@ impl UserStore<'_> {
                     count: 1,
                     last_ts: record.ts,
                 });
-            }
-            if page.len() < PAGE as usize {
-                break;
             }
             cursor = AuditCursor::Before(Some(last));
         }

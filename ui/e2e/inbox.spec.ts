@@ -1031,7 +1031,8 @@ test.describe("accessibility", () => {
     await openInbox(page, backend);
     const row = rowFor(page, "registry.example.org");
     await expect(row).toBeVisible();
-    await expect(row.getByRole("button")).toHaveCount(3);
+    // The expand chevron, Allow, Deny and More options.
+    await expect(row.getByRole("button")).toHaveCount(4);
     const buttons = [
       ...(await row.getByRole("button").all()),
       page.getByRole("button", { name: "Keyboard shortcuts" }),

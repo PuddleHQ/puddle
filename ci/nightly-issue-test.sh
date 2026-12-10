@@ -24,22 +24,22 @@ esac
 STUB
 chmod +x "$tmp/gh"
 
-# run <name> <want exit> <conclusion> <open issues json> [GREEN_SHA]; write calls land in $tmp/gh.log
+# run <name> <want exit> <conclusion> <open issues json> [GREEN_SHA] [branch, default develop]; write calls land in $tmp/gh.log
 run() {
-    local name=$1 want=$2 conclusion=$3 open=$4 green=${5:-} got=0
+    local name=$1 want=$2 conclusion=$3 open=$4 green=${5:-} branch=${6:-develop} got=0
     : >"$tmp/gh.log"
     : >"$tmp/body.md"
     OPEN_ISSUES=$open GREEN_SHA=$green GH_LOG="$tmp/gh.log" tmp_body="$tmp/body.md" NIGHTLY_GH="$tmp/gh" \
-        "$here/nightly-issue.sh" vm-linux "$conclusion" https://example.test/runs/9 bad1234 >"$tmp/out" 2>&1 || got=$?
+        "$here/nightly-issue.sh" vm-linux "$conclusion" https://example.test/runs/9 bad1234 "$branch" >"$tmp/out" 2>&1 || got=$?
     [ "$got" = "$want" ] || fail "$name: exit $got, wanted $want: $(cat "$tmp/out")"
 }
 writes() { grep -c "^issue " "$tmp/gh.log" || true; }
-open='[{"number":5,"title":"Nightly red: vm-linux"},{"number":6,"title":"Nightly red: windows"}]'
+open='[{"number":5,"title":"Nightly red: vm-linux (develop)"},{"number":6,"title":"Nightly red: windows (develop)"},{"number":7,"title":"Nightly red: vm-linux (main)"}]'
 
 run "red, no open issue" 0 failure '[]' good5678
-grep -q '^issue create --title Nightly red: vm-linux ' "$tmp/gh.log" || fail "red: no issue created: $(cat "$tmp/gh.log")"
+grep -q '^issue create --title Nightly red: vm-linux (develop) ' "$tmp/gh.log" || fail "red: no issue created: $(cat "$tmp/gh.log")"
 { grep -q 'good5678' "$tmp/body.md" && grep -q 'ci/bisect-red.sh vm-linux.yml --good good5678 --bad bad1234' "$tmp/body.md"; } || fail "red: body lacks the bisect command: $(cat "$tmp/body.md")"
-{ grep -q -- '--workflow vm-linux.yml' "$tmp/gh.log" && grep -q -- '--event schedule' "$tmp/gh.log"; } || fail "red: last green not asked for the workflow's scheduled runs"
+{ grep -q -- '--workflow vm-linux.yml' "$tmp/gh.log" && grep -q -- '--branch develop' "$tmp/gh.log"; } || fail "red: last green not asked for the workflow's runs on the run's branch"
 run "red, no green nightly known" 0 timed_out '[]'
 grep -q 'No green nightly' "$tmp/body.md" || fail "red without a green run: body must say the suspects are unknown"
 run "red, issue open" 0 failure "$open" good5678
@@ -48,6 +48,16 @@ run "startup failure counts" 0 startup_failure '[]'
 [ "$(writes)" = 1 ] || fail "startup_failure must open an issue"
 run "green closes the open issue" 0 success "$open"
 grep -q '^issue close 5 ' "$tmp/gh.log" && [ "$(writes)" = 1 ] || fail "green must close #5 only (not the windows one): $(cat "$tmp/gh.log")"
+# One issue per workflow and branch: a run on one branch never touches the other branch's issue.
+run "green on main closes only main's issue" 0 success "$open" '' main
+grep -q '^issue close 7 ' "$tmp/gh.log" && [ "$(writes)" = 1 ] || fail "green on main must close #7 only, not develop's #5: $(cat "$tmp/gh.log")"
+run "red on main, only develop's issue open" 0 failure '[{"number":5,"title":"Nightly red: vm-linux (develop)"}]' good5678 main
+grep -q '^issue create --title Nightly red: vm-linux (main) ' "$tmp/gh.log" && [ "$(writes)" = 1 ] || fail "red on main must open its own issue: $(cat "$tmp/gh.log")"
+grep -q -- '--branch main' "$tmp/gh.log" || fail "red on main: last green not asked for main"
+run "red on develop, only main's issue open" 0 failure '[{"number":7,"title":"Nightly red: vm-linux (main)"}]' good5678
+grep -q '^issue create ' "$tmp/gh.log" || fail "red on develop must not edit main's #7: $(cat "$tmp/gh.log")"
+run "green on develop, only main's issue open" 0 success '[{"number":7,"title":"Nightly red: vm-linux (main)"}]'
+[ "$(writes)" = 0 ] || fail "green on develop must not close main's issue"
 run "green, nothing open" 0 success "$open" # an issue of another workflow stays
 run "green, no issue at all" 0 success '[]'
 [ "$(writes)" = 0 ] || fail "green with no issue must write nothing"
@@ -59,7 +69,7 @@ export RUN_FAIL=1
 run "gh run list fails" 1 failure '[]'
 unset RUN_FAIL
 [ "$(writes)" = 0 ] || fail "a failed lookup must not open a half-filled issue"
-[ "$("$here/nightly-issue.sh" a b c >/dev/null 2>&1; echo $?)" = 2 ] || fail "wrong argument count must exit 2"
+[ "$("$here/nightly-issue.sh" a b c d >/dev/null 2>&1; echo $?)" = 2 ] || fail "wrong argument count must exit 2"
 
 # Structure of the workflow that calls it.
 wf="$here/../.github/workflows/nightly-signal.yml"

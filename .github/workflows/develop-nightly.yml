@@ -7,9 +7,10 @@
 # on develop, so nightly-signal.yml opens "Nightly red: <workflow>" when it fails and closes the issue after a
 # green one. Cost of one run, summed over its jobs (measured on runs of 2026-12-04 and 2026-12-05): vm-linux
 # 170 runner-minutes (38 wall), vm-windows 185 (52), windows 170 (45), msi 100 (80), webkit 19 (19), so about
-# 650 a day at most, once per develop head. Not dispatched: `ci` (its schedule runs only the advisories
-# jobs, already red or green on main) and `mutants` (2,240 runner-minutes, 5 hours wall: more than all five
-# together, so it stays on main's cron). This file must be on main for the cron to start.
+# 650 a day at most, once per develop head. `mutants` (2,237 runner-minutes, 303 wall: more than all five
+# together, and 3 of its last 6 nightlies were cancelled) is dispatched on Sundays only, by the day gate of
+# ci/dispatch-on-develop.sh; it is not a required check. Not dispatched: `ci` (its schedule runs only the
+# advisories jobs, already red or green on main). This file must be on main for the cron to start.
 name: develop-nightly
 
 on:
@@ -40,3 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/dispatch-on-develop.sh vm-linux.yml vm-windows.yml windows.yml webkit.yml msi.yml
+      - name: the weekly mutants sweep on develop's head (Sundays)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/dispatch-on-develop.sh --weekday 7 mutants.yml

@@ -423,6 +423,18 @@ impl FakeWorkspaces {
         Some(next)
     }
 
+    /// One step of the canned download: the pause, then `done` bytes. `false` when a newer
+    /// start or a cancel has replaced the run.
+    async fn advance_download(&self, run: u64, done: u64) -> bool {
+        tokio::time::sleep(self.inner.step_delay).await;
+        let counted = ImageDownload {
+            bytes_done: Some(done),
+            bytes_total: Some(FAKE_PULL_BYTES),
+            ..ImageDownload::plain(ImageDownloadState::Downloading)
+        };
+        self.set_download(run, counted).is_some()
+    }
+
     fn emit_status(&self, record: &WorkspaceRecord) {
         self.inner.events.emit(Event::StatusChanged {
             workspace: record.id.clone(),
@@ -885,13 +897,7 @@ impl WorkspaceService for FakeWorkspaces {
         let this = self.clone();
         tokio::spawn(async move {
             for done in FAKE_PULL_DOWNLOAD {
-                tokio::time::sleep(this.inner.step_delay).await;
-                let counted = ImageDownload {
-                    bytes_done: Some(done),
-                    bytes_total: Some(FAKE_PULL_BYTES),
-                    ..ImageDownload::plain(ImageDownloadState::Downloading)
-                };
-                if this.set_download(run, counted).is_none() {
+                if !this.advance_download(run, done).await {
                     return;
                 }
             }

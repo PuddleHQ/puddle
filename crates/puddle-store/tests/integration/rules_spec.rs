@@ -217,7 +217,7 @@ fn r04_a_provider_suffix_rule_is_refused_outside_one_workspace() {
     ));
     // Moving a workspace rule to every workspace is refused the same way.
     let id = add(&store, Some("a"), "*.blob.core.windows.net", Effect::Allow);
-    let edit = puddle_store::RuleEdit {
+    let edit = RuleEdit {
         scope: Scope::Global,
         pattern: Pattern::parse_provider("*.blob.core.windows.net").unwrap(),
         effect: Effect::Allow,

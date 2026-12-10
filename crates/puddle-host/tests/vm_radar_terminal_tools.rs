@@ -91,7 +91,6 @@ async fn editor_terminal(vm: &VmHost, ws: &WorkspaceId) -> String {
     format!("{}{}", out.stdout_text(), out.stderr_text())
 }
 
-#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_radar_terminal_of_the_workspace_page_finds_the_tools_the_editor_terminal_finds() {
     let net = web_internet(&[], WebOptions::default(), named_id_options()).await;

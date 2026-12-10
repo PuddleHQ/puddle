@@ -19,6 +19,16 @@
 #   guest tools cache (vm-guest-env-tools-*)     the develop nightly or a dispatch   0.34
 #   total wanted (2026-11-06)                                                       about 10.0 of 10
 #
+# Outside the table (2026-12-10, the cap was passed again with 11.8 GB reported): the nightly stress and macos-doctor
+# rust-cache entries (1.35 and 0.70 GB, saved by develop), apt-debs-* (one per package set and per hash of ci.yml and
+# ci-unit.yml, 8 generations of 20 to 137 MB, 1.8 GB over the newest), codeql-trap-* (54 entries of 12 MB on develop), and the
+# same npm, gitleaks, vscode and gateway keys saved again for pull refs and task branches (46 MB each, 12 of them).
+# ci/cache-gc.sh now drops the first two families, keeps the newest apt-debs and codeql-trap entry per ref, and drops a
+# task-branch or pull-ref entry whose key develop or main holds. main's own entries stay even where develop holds the same
+# key: main is the default branch, so the main and release/* runs (the release workflow, msi, windows) read main's entries,
+# and release/* refs are left to the two-day rule. With the apt-debs-* entries (about 0.8 GiB, the newest per package set) and
+# codeql-trap-* (0.03 GiB) the wanted set is about 10.8 GiB, so the budget rule below trims the cheapest rust rebuilds first.
+#
 # The table above was 9.61 on 2026-10-24 (sizes as of 2026-11-06: `linux` 4.26, `windows` 1.84); the `gates` and `mutants`
 # entries and the guest tools cache came later, so the wanted set leaves no room for a replacement.
 # On 2026-11-06 the guest tools cache (saved at 11:10, restored by queue runs from 11:16 on) was purged by 12:50, together with every entry older than the

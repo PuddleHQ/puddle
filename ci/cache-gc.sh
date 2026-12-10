@@ -10,6 +10,12 @@
 #   - on develop/main, every windows-clippy entry (nothing saves one any more: 1.4 GB for a job that light CI skips);
 #     CodeQL's overlay databases (one per language and CodeQL version per run, 5 to 105 MB each) are a group too, so
 #     only the newest per language stays;
+#   - on develop/main, every rust-cache entry of a family outside the wanted set (linux, windows, fuzz, gates, mutants:
+#     stress and macos-doctor, saved nightly, held 1.9 GB on 2026-12-10), and the older apt-debs-* and codeql-trap-* entries
+#     of a group (apt-debs keys carry a hash of the workflow files, so every edit left 60 to 138 MB behind);
+#   - on a task branch or pull request ref, an entry whose key develop or main holds too (the run reads the trunk's copy; the
+#     pull refs held 12 identical 46 MB npm entries). Never main's own copy of develop's key: main is the default branch, so
+#     the release runs on main and release/* read main's entries, and release/* refs are left to the two-day rule;
 #   - on any other ref (task branches, pull requests), entries not used for two days;
 #   - on a merge queue ref (refs/heads/gh-readonly-queue/...), every entry at once: only a rerun of
 #     that one queue entry could read it, and the steps that save on a miss on any ref (npm,
@@ -50,7 +56,8 @@ while IFS=$'\t' read -r id ref key size; do
                  elif (.key | startswith("notices-ok-")) then "notices-ok"
                  elif (.key | startswith("vm-guest-env-tools-")) then "vm-guest-env-tools"
                  elif (.key | test("^codeql-overlay-base-database-1-[0-9a-f]+-[a-z-]+-[0-9]+\\.[0-9]+\\.[0-9]+-")) then .key | sub("-[0-9]+\\.[0-9]+\\.[0-9]+-.*$"; "")
-                 elif (.key | test("^(forgejo|gateway|vscode|gitleaks)-.*-[0-9a-f]{64}$")) then .key | sub("-[0-9a-f]{64}$"; "")
+                 elif (.key | test("^(forgejo|gateway|vscode|gitleaks|wix|apt-debs)-.*-[0-9a-f]{64}$")) then .key | sub("-[0-9a-f]{64}$"; "")
+                 elif (.key | test("^codeql-trap-.*-[0-9a-f]{40}$")) then .key | sub("-[0-9a-f]{40}$"; "")
                  else null end;
       def trunk: .ref == "refs/heads/develop" or .ref == "refs/heads/main";
       ( [ .[] | select(trunk and (group != null)) | . + {g: group} ]
@@ -60,7 +67,13 @@ while IFS=$'\t' read -r id ref key size; do
       | ( [ .[] | select((trunk | not) and (.last_accessed_at < $cutoff)) ] ) as $stale
       | ( [ .[] | select(.ref | startswith("refs/heads/gh-readonly-queue/")) ] ) as $queue
       | ( [ .[] | select(trunk and (.key | startswith("v0-rust-windows-clippy-"))) ] ) as $unsaved
-      | ($old + $orphans + $stale + $queue + $unsaved | unique_by(.id))[] | [.id, .ref, .key, .size_in_bytes] | @tsv')
+      | ( [ .[] | select(trunk and (.key | startswith("v0-rust-"))
+                         and (.key | test("^v0-rust-(linux|windows|fuzz|gates|mutants)-([A-Za-z0-9_]+-)*[0-9a-f]{8}-[0-9a-f]{8}$") | not)) ] ) as $unwanted
+      | ( [ .[] | select(trunk) | .key ] ) as $trunkkeys
+      | ( [ .[] | select((trunk | not) and (.ref | startswith("refs/heads/gh-readonly-queue/") | not)
+                         and (.ref | startswith("refs/heads/release/") | not)
+                         and (.key as $k | $trunkkeys | any(. == $k))) ] ) as $dups
+      | ($old + $orphans + $stale + $queue + $unsaved + $unwanted + $dups | unique_by(.id))[] | [.id, .ref, .key, .size_in_bytes] | @tsv')
 
 # Budget: GitHub stops saving ANY new entry (a fresh unique key included) once the repo holds more than 10 GB, whatever
 # the 20 GB storage-limit setting says, and reports it as "Unable to reserve cache ... another job may be creating this

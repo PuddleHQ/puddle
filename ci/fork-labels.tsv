@@ -50,6 +50,7 @@ microsandbox	candidate	pick	fix(sdk): probe msb without a console window on Wind
 microsandbox	candidate	pick	feat(sdk): a buffered exec can cap the output it keeps	generic SDK option (a chatty guest command grows the host buffer without bound)
 microsandbox	candidate	pick	fix(agentd): never refuse a bulk purge, so a client disconnect cannot stop the VM	generic guest bug (a client that disconnects during a bulk purge stops the VM)
 microsandbox	candidate	pick	fix(sdk): create a new catalog in one transaction	generic catalog bug (a first start stopped part-way left a half-migrated catalog that every later open failed on with "duplicate column name"); upstream's first open has the same call
+microsandbox	candidate	pick	build(deps): age 0.11 -> 0.13, drops curve25519-dalek 4.1.3 (RUSTSEC-2026-0620)	dependency bump for a security advisory (upstream main still pins age 0.11); drops out once upstream moves to age 0.13
 microsandbox	permanent	regen	build: version the puddle fork as*	the fork's version commit, regenerated per release
 libkrun	candidate	pick	fix(vsock): return custom stream credit within the guest's window	generic vsock bug; upstream main has since changed the same function
 libkrun	candidate	pick	fix(vsock): forward a guest shutdown only after its buffered bytes	generic vsock bug

@@ -50,6 +50,7 @@
     formatMib,
     isIncompleteAddress,
     resolveRepoAddress,
+    scratchName,
     suggestName,
     type Workspace,
   } from "#lib/workspaces/model.ts";
@@ -75,6 +76,7 @@
     onCreated,
     onCancel,
     embedded = false,
+    empty = false,
     settings = globalSettingsStore,
     hostCheck = undefined,
     defaultImage = defaultImageStore,
@@ -99,6 +101,8 @@
     onCancel?: () => void;
     /** Shown under another screen's h1 (the empty Workspaces page): the title is an h2, so the page keeps one h1. */
     embedded?: boolean;
+    /** Opens with no repository row, for a workspace with an empty disk; the name suggested is `scratch-N`. */
+    empty?: boolean;
     /** The global settings, which say how many CPUs a workspace may have and gets by default. */
     settings?: Pick<GlobalSettings, "view" | "load">;
     /** For tests: the host check. */
@@ -111,7 +115,8 @@
   type FormField = Exclude<Field, "repo_url">;
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
-  const kept = untrack(() => prefill) ? null : savedDraft();
+  const kept =
+    untrack(() => prefill) || untrack(() => empty) ? null : savedDraft();
   // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
   const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
     !!draft &&
@@ -146,7 +151,9 @@
     kept
       ? // What stopped a push is looked up again from the repository lists (see `blockRestored`).
         kept.rows.map((row) => ({ ...row, pushBlock: null }))
-      : [firstRow()],
+      : untrack(() => empty)
+        ? []
+        : [firstRow()],
   );
   let name = $state(kept?.name ?? "");
   let nameTouched = $state(kept?.nameTouched ?? false);
@@ -319,6 +326,10 @@
   $effect(() => {
     if (nameTouched) return;
     const first = rows[0];
+    if (!first) {
+      name = scratchName(store.list ?? []);
+      return;
+    }
     // From a folder with no address typed, the folder's name stands in for the address's.
     const folder =
       first?.source === "folder" && first.url.trim() === ""

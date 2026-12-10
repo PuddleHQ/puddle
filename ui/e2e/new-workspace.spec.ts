@@ -27,3 +27,47 @@ test.describe("new workspace page", () => {
     await expectNoAxeViolations(page, "form opened from a repository");
   });
 });
+
+test.describe("scratch workspace", () => {
+  test("the Scratch button makes scratch-N with no repository and opens it", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await backend.control.reset("lived-in");
+    await backend.signIn(page);
+    await page.goto("/workspaces");
+    await page.getByRole("button", { name: "Scratch", exact: true }).click();
+    await expect(page).toHaveURL(/\/workspaces\/scratch-\d+/);
+    const name = decodeURIComponent(
+      new URL(page.url()).pathname.split("/")[2]!,
+    );
+    const response = await request.get(`/api/workspaces/${name}`, {
+      headers: { Authorization: `Bearer ${backend.token}` },
+    });
+    const made = (await response.json()) as { repositories: unknown[] };
+    expect(made.repositories).toEqual([]);
+  });
+
+  test("the form opened empty creates with zero repository rows", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await backend.control.reset("lived-in");
+    await backend.signIn(page);
+    await page.goto("/workspaces/new?empty=1");
+    await expect(page.getByTestId("repo-row")).toHaveCount(0);
+    await expect(page.getByLabel("Name")).toHaveValue(/^scratch-\d+$/);
+    const name = await page.getByLabel("Name").inputValue();
+    await page.getByRole("button", { name: "Create workspace" }).click();
+    await expect(page).toHaveURL(/\/workspaces$/);
+    const response = await request.get(`/api/workspaces/${name}`, {
+      headers: { Authorization: `Bearer ${backend.token}` },
+    });
+    expect(response.ok()).toBe(true);
+    expect(
+      ((await response.json()) as { repositories: unknown[] }).repositories,
+    ).toEqual([]);
+  });
+});

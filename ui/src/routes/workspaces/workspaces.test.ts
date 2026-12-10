@@ -157,6 +157,27 @@ describe("the workspace list", () => {
     expect(goto).toHaveBeenCalledWith("/workspaces/new");
   });
 
+  it("creates scratch-N from the Scratch button and opens it", async () => {
+    api.list = [workspace("scratch-1")];
+    await mount();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Scratch" }),
+    );
+    await vi.waitFor(() => expect(goto).toHaveBeenCalled());
+    expect(api.bodies.at(-1)).toMatchObject({
+      name: "scratch-2",
+      repositories: [],
+    });
+    expect(goto.mock.calls.at(-1)![0]).toMatch(/^\/workspaces\/.+/);
+  });
+
+  it("offers Scratch on the empty list too", async () => {
+    await mount();
+    expect(
+      await screen.findByRole("button", { name: "Scratch" }),
+    ).toBeVisible();
+  });
+
   it("starts a workspace from its row", async () => {
     api.list = [workspace("docs")];
     await mount();

@@ -48,10 +48,10 @@ const choose = (value: string) =>
   fireEvent.change(select(), { target: { value } });
 
 describe("the session user setting", () => {
-  it("shows the stored user and says sudo makes agent root", () => {
+  it("shows the stored user and names agent with sudo and root", () => {
     mount({ session_user: "root" });
     expect(select()).toHaveValue("root");
-    expect(screen.getByText(/becomes root with/)).toBeInTheDocument();
+    expect(screen.getByText(/\(with sudo\) or/)).toBeInTheDocument();
   });
 
   it("saves a change and says it applies at the next start of a running workspace", async () => {

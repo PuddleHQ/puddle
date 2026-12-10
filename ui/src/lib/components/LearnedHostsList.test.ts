@@ -32,9 +32,7 @@ const show = () => render(LearnedHostsList, { id: "w-web" });
 describe("the hosts a tool refused Puddle's certificate for", () => {
   it("explains an empty list", async () => {
     show();
-    expect(
-      await screen.findByText(/^None\. A host appears here/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("None.")).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
   });
 

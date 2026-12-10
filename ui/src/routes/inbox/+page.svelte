@@ -18,7 +18,20 @@
   import { settled } from "#lib/decision/settled.ts";
   import { relativeTime } from "#lib/format/relative-time.ts";
   import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
-  import { limitGroups, pending, slices } from "#lib/stores/pending.svelte.ts";
+  import {
+    countByWorkspace,
+    filterRows,
+    loadInboxFilter,
+    saveInboxFilter,
+  } from "#lib/decision/workspace-filter.ts";
+  import WorkspaceFilter from "#lib/components/WorkspaceFilter.svelte";
+  import { browserStorage } from "#lib/theme/theme.ts";
+  import {
+    groupRows,
+    limitGroups,
+    pending,
+    slices,
+  } from "#lib/stores/pending.svelte.ts";
   import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
   import {
     sshAgentAsks,
@@ -41,7 +54,37 @@
   const shortcuts = $derived(globalSettings.view?.ui.inbox_shortcuts ?? true);
   // Singleton groups of one provider suffix (storage accounts) read as one group, so a burst of
   // them can be answered at once; see `joinProviderGroups`.
-  const groups = $derived(joinProviderGroups(pending.groups));
+  // The workspace filter: the chosen workspace (remembered), or all. It narrows the list, so the
+  // keys, the slices and the group actions all work on what is shown; the sidebar badge and the
+  // tray count stay global, since they read the store, not this list.
+  let chosen = $state<string | null>(loadInboxFilter(browserStorage()));
+  const counts = $derived(countByWorkspace(pending.rows));
+  // A remembered workspace that has since been deleted filters nothing.
+  const filter = $derived(
+    chosen !== null &&
+      workspaces.status === "ready" &&
+      !workspaces.byId(chosen) &&
+      !counts.has(chosen)
+      ? null
+      : chosen,
+  );
+  const options = $derived(
+    [...new Set([...counts.keys(), ...(filter === null ? [] : [filter])])]
+      .map((id) => ({
+        id,
+        label: workspaces.labelOf(id),
+        count: counts.get(id) ?? 0,
+      }))
+      .sort(
+        (a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id),
+      ),
+  );
+  const visibleRows = $derived(filterRows(pending.rows, filter));
+  function choose(workspace: string | null) {
+    chosen = workspace;
+    saveInboxFilter(browserStorage(), workspace);
+  }
+  const groups = $derived(joinProviderGroups(groupRows(visibleRows)));
   const shownGroups = $derived(limitGroups(groups, limit));
   /** All of a group's rows, of which the page may draw only the first ones. */
   const rowsOf = (domain: string) =>
@@ -88,7 +131,7 @@
       markedFirst = true;
       afterPaint(() => performance.mark("puddle:inbox-painted"));
     }
-    if (limit < pending.count) {
+    if (limit < visibleRows.length) {
       // The next slice waits for the paint of the rows already drawn, so a big slice never
       // delays the first paint.
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,7 +167,11 @@
     const id = wanted;
     wanted = null;
     // The row may sit below the slice drawn so far: widen the slice to cover it.
-    const index = pending.groups
+    // A request the filter hides is one the user was told about: show every workspace.
+    const target = pending.rows.find((r) => r.request.id === id);
+    if (target && filter !== null && target.request.workspace !== filter)
+      choose(null);
+    const index = groupRows(visibleRows)
       .flatMap((g) => g.rows)
       .findIndex((r) => r.request.id === id);
     if (index < 0) return;
@@ -160,6 +207,19 @@
     flow?.decide(row, narrowest(effect));
   }
 
+  /** Shift+A and Shift+D: open the duration menu of the current row's Allow or Deny. */
+  function durationMenu(effect: Effect) {
+    if (currentId === null || currentId !== activeId) return;
+    const row = request(currentId);
+    if (!row) return;
+    const blocked = pending.blockedBy(row.request);
+    if (effect === "allow" && blocked) return quick(effect);
+    const anchor = rowElement(row.request.id)?.querySelector<HTMLElement>(
+      `[data-caret="${effect}"]`,
+    );
+    if (anchor) flow?.durations(row, effect, anchor);
+  }
+
   function move(step: 1 | -1) {
     if (flat.length === 0) return;
     const index = flat.findIndex((r) => r.request.id === activeId);
@@ -188,12 +248,18 @@
       case "A":
         event.preventDefault();
         // A held key repeats: one press decides one row.
-        if (!event.repeat) quick("allow");
+        if (!event.repeat) {
+          if (event.shiftKey) durationMenu("allow");
+          else quick("allow");
+        }
         return;
       case "d":
       case "D":
         event.preventDefault();
-        if (!event.repeat) quick("deny");
+        if (!event.repeat) {
+          if (event.shiftKey) durationMenu("deny");
+          else quick("deny");
+        }
         return;
       case "j":
       case "J":
@@ -258,6 +324,28 @@
     <p>Nothing is waiting. New requests from your workspaces appear here.</p>
   </section>
 {:else}
+  {#if options.length > 1 || filter !== null}
+    <WorkspaceFilter
+      {options}
+      total={pending.count}
+      selected={filter}
+      onSelect={choose}
+    />
+  {/if}
+  {#if groups.length === 0 && filter !== null}
+    <section class="empty" data-testid="filter-empty">
+      <h2>All quiet here</h2>
+      <p>
+        Nothing is waiting for <span class="mono">
+          {workspaces.labelOf(filter)}
+        </span>.
+        {#if pending.count > 0}
+          {pending.count}
+          {pending.count === 1 ? "request is" : "requests are"} waiting in other workspaces.
+        {/if}
+      </p>
+    </section>
+  {/if}
   {#each shownGroups as group (group.domain)}
     <section class="group" aria-labelledby="group-{group.domain}">
       <div class="group-head">
@@ -295,7 +383,9 @@
             current={row.request.id === activeId}
             blockedBy={pending.blockedBy(row.request)}
             optionsOpen={flow?.optionsOpenFor(row.request.id) ?? false}
+            menuOpen={flow?.menuOpenFor(row.request.id) ?? null}
             onMore={(r, anchor) => flow?.more(r, anchor)}
+            onMenu={(r, effect, anchor) => flow?.durations(r, effect, anchor)}
             onDecide={(r, choice) => flow?.decide(r, choice)}
             onFocusRow={(r) => {
               currentId = r.request.id;

@@ -29,7 +29,7 @@ use crate::autostart::{self, LoginEntry};
 use crate::backend::{Backend, WorkspaceLabel};
 use crate::badge::{self, OpenRequests};
 use crate::icon::{self, Wanted};
-use crate::notify::{self, Notice, Notifier, REQUEST_EXTRA};
+use crate::notify::{self, Notice, Notifier, REQUEST_EXTRA, WORKSPACE_EXTRA};
 use crate::quit_shortcut;
 use crate::tray::{self, CloseAction, MENU_QUIT, MinimizeAction, Tray, TrayState};
 use crate::window::MAIN_LABEL;
@@ -76,22 +76,33 @@ fn prefs_or_default(repo: &dyn SettingsRepo) -> UiPrefs {
 }
 
 /// Where a click on a notification goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opens {
     /// The inbox as it is.
     Inbox,
     /// The inbox with this request current.
     Request(i64),
+    /// The page of the workspace with this id.
+    Workspace(String),
 }
 
 /// The address a notification opens.
 #[must_use]
-pub fn inbox_url(base: &Url, opens: Opens) -> Url {
+pub fn notice_url(base: &Url, opens: Opens) -> Url {
     let mut url = base.clone();
-    url.set_path("/inbox");
+    url.set_query(None);
     match opens {
-        Opens::Inbox => url.set_query(None),
-        Opens::Request(id) => url.set_query(Some(&format!("request={id}"))),
+        Opens::Inbox => url.set_path("/inbox"),
+        Opens::Request(id) => {
+            url.set_path("/inbox");
+            url.set_query(Some(&format!("request={id}")));
+        }
+        Opens::Workspace(id) => {
+            url.set_path("/workspaces");
+            if let Ok(mut segments) = url.path_segments_mut() {
+                segments.push(&id);
+            }
+        }
     }
     url
 }
@@ -99,9 +110,17 @@ pub fn inbox_url(base: &Url, opens: Opens) -> Url {
 /// What a click on a notification asks for: `None` for any action but the click itself.
 fn tapped(performed: &ActionPerformed) -> Option<Opens> {
     (performed.action_id() == "tap").then(|| {
-        performed
+        let extra = performed
             .notification()
-            .and_then(|n| n.extra().get(REQUEST_EXTRA))
+            .map(tauri_plugin_notification::ActiveNotification::extra);
+        if let Some(workspace) = extra
+            .and_then(|e| e.get(WORKSPACE_EXTRA))
+            .and_then(Value::as_str)
+        {
+            return Opens::Workspace(workspace.to_owned());
+        }
+        extra
+            .and_then(|e| e.get(REQUEST_EXTRA))
             .and_then(Value::as_i64)
             .map_or(Opens::Inbox, Opens::Request)
     })
@@ -119,22 +138,22 @@ fn revealed(performed: &ActionPerformed) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// A click on a notification: opens the inbox where the notification pointed.
+/// A click on a notification: shows a downloaded file in its folder, or opens the page it pointed at.
 fn on_tap<R: Runtime>(app: &AppHandle<R>, base: &Url, performed: &ActionPerformed) {
     if let Some(file) = revealed(performed) {
         if let Err(err) = tauri_plugin_opener::reveal_item_in_dir(&file) {
             tracing::warn!(%err, "could not show a downloaded file in its folder");
         }
     } else if let Some(opens) = tapped(performed) {
-        open_inbox(app, base, opens);
+        open_notice(app, base, opens);
     }
 }
 
-/// Brings the main window up on the inbox, at the request a notification was about.
-fn open_inbox<R: Runtime>(app: &AppHandle<R>, base: &Url, opens: Opens) {
+/// Brings the main window up on the page a notification was about: the inbox, at its request, or a workspace.
+fn open_notice<R: Runtime>(app: &AppHandle<R>, base: &Url, opens: Opens) {
     crate::shell::focus_main(app);
     if let Some(window) = app.get_webview_window(MAIN_LABEL)
-        && let Err(err) = window.navigate(inbox_url(base, opens))
+        && let Err(err) = window.navigate(notice_url(base, opens))
     {
         tracing::warn!(%err, "could not open the inbox from a notification");
     }
@@ -207,6 +226,7 @@ impl Buttons {
                                the tray menu stops them."
                             .to_owned(),
                         request: None,
+                        workspace: None,
                     });
                 }
                 true

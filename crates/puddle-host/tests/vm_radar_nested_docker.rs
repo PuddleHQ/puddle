@@ -43,8 +43,9 @@ const HOSTS: &[&str] = &[
     "*.docker.com",
     // Docker Hub redirects blob downloads here (it was CloudFront until late 2026).
     "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
-    // Alpine's mirror, PyPI.
+    // Alpine's mirror under both names (newer images list `cdn.alpinelinux.org`), PyPI.
     "dl-cdn.alpinelinux.org",
+    "cdn.alpinelinux.org",
     "pypi.org",
     "files.pythonhosted.org",
     // .NET, Aspire, NuGet and what they fetch.

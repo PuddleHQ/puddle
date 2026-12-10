@@ -106,7 +106,7 @@ cat >"$tmp/fam.tsv" <<EOF
 52	refs/pull/9/merge	node-cache-Linux-x64-npm-$h64a	$now	$now
 53	refs/heads/develop	node-cache-Linux-x64-npm-$h64a	$now	$now
 54	refs/pull/9/merge	node-cache-Linux-x64-npm-$h64b	$now	$now
-55	refs/heads/task/t-1	node-cache-Windows-x64-npm-$h64a	$now	$now
+55	refs/heads/fix/npm-keys	node-cache-Windows-x64-npm-$h64a	$now	$now
 56	refs/heads/main	node-cache-Windows-x64-npm-$h64a	$now	$now
 57	refs/heads/release/v9	node-cache-Windows-x64-npm-$h64a	$now	$now
 EOF

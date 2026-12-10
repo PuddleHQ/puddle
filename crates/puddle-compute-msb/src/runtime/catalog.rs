@@ -36,18 +36,28 @@ pub(super) fn backup_dir(home: &Path, now: SystemTime) -> PathBuf {
     home.join(format!("db.broken-{secs}"))
 }
 
-/// Moves the catalog folder `home/db` to `backup` when its catalog holds no records. `Err` says,
-/// in words for the user, why the folder stays where it is.
-pub(super) async fn move_aside(home: &Path, backup: &Path) -> Result<(), String> {
+/// Why the catalog folder stays where it is, in words for the user.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum Kept {
+    #[error("Puddle left the database as it is: its records could not be counted ({0})")]
+    Uncounted(#[from] rusqlite::Error),
+    /// Each table that holds rows, as "<count> in <table>".
+    #[error("Puddle left the database as it is: it holds records ({})", .0.join(", "))]
+    HoldsRecords(Vec<String>),
+    #[error("Puddle could not move the database aside to {} ({source})", .backup.display())]
+    NotMoved {
+        backup: PathBuf,
+        source: std::io::Error,
+    },
+}
+
+/// Moves the catalog folder `home/db` to `backup` when its catalog holds no records.
+pub(super) async fn move_aside(home: &Path, backup: &Path) -> Result<(), Kept> {
     let dir = home.join("db");
-    let held = records(&dir.join("msb.db")).map_err(|e| {
-        format!("Puddle left the database as it is: its records could not be counted ({e})")
-    })?;
+    let held = records(&dir.join("msb.db"))?;
     if !held.is_empty() {
-        let held: Vec<String> = held.iter().map(|(t, n)| format!("{n} in {t}")).collect();
-        return Err(format!(
-            "Puddle left the database as it is: it holds records ({})",
-            held.join(", ")
+        return Err(Kept::HoldsRecords(
+            held.iter().map(|(t, n)| format!("{n} in {t}")).collect(),
         ));
     }
     let mut tries = 1;
@@ -58,11 +68,11 @@ pub(super) async fn move_aside(home: &Path, backup: &Path) -> Result<(), String>
                 tries += 1;
                 tokio::time::sleep(MOVE_WAIT).await;
             }
-            Err(e) => {
-                return Err(format!(
-                    "Puddle could not move the database aside to {} ({e})",
-                    backup.display()
-                ));
+            Err(source) => {
+                return Err(Kept::NotMoved {
+                    backup: backup.to_owned(),
+                    source,
+                });
             }
         }
     }

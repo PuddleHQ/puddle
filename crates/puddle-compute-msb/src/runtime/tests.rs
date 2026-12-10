@@ -357,7 +357,10 @@ async fn a_catalog_whose_records_cannot_be_counted_or_that_cannot_be_moved_stays
     std::fs::write(db.join("msb.db"), b"not a database").unwrap();
     let backup = catalog::backup_dir(&home, SystemTime::UNIX_EPOCH);
     assert_eq!(backup, home.join("db.broken-0"));
-    let error = catalog::move_aside(&home, &backup).await.unwrap_err();
+    let error = catalog::move_aside(&home, &backup)
+        .await
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("records could not be counted"), "{error}");
     assert!(db.join("msb.db").is_file() && !backup.exists());
 
@@ -370,7 +373,10 @@ async fn a_catalog_whose_records_cannot_be_counted_or_that_cannot_be_moved_stays
         )
         .unwrap();
     std::fs::create_dir_all(backup.join("taken")).unwrap();
-    let error = catalog::move_aside(&home, &backup).await.unwrap_err();
+    let error = catalog::move_aside(&home, &backup)
+        .await
+        .unwrap_err()
+        .to_string();
     assert!(
         error.contains("could not move the database aside"),
         "{error}"

@@ -82,11 +82,12 @@ echo REBUILT $n
 "#;
 
 /// The load until the deadline `$1` (epoch seconds): a CPU burner per core, a writer that fsyncs
-/// 256 MiB over and over, and more units of the build, one every 2 s.
+/// 256 MiB over and over, and more units of the build, one every 2 s. The writer rewrites the
+/// same blocks (`notrunc`), for the reason given at [`ROUNDS_SH`].
 const JOB_SH: &str = r#"end=$1
 cd "$HOME/soak" || exit 1
 for c in $(seq 1 "$(nproc)"); do sha256sum /dev/zero > /dev/null & done
-( while :; do dd if=/dev/zero of=spill/x bs=1M count=256 conv=fsync 2>/dev/null; done ) &
+( while :; do dd if=/dev/zero of=spill/x bs=1M count=256 conv=notrunc,fsync 2>/dev/null; done ) &
 i=$((PLAN + 1))
 while [ "$(date +%s)" -lt "$end" ]; do
   [ "$i" -le "$LAST" ] && { bash build.sh $i $i > /dev/null; i=$((i+1)); }
@@ -401,10 +402,16 @@ fn mirror() -> WebOptions {
 
 /// One workspace's rounds: a CPU, an IO and a network job at once, until `$END`. Prints one
 /// `ROUND cpu=<exit> io=<exit> net=<exit>` per round.
+///
+/// The IO job rewrites one file in place (`notrunc`) instead of writing a new one and deleting
+/// it: msb mounts a volume without `discard`, so the blocks of a file deleted in the guest stay
+/// taken on the host until a trim, and a fresh file each round grew the four disk images by up
+/// to 2 GiB a round (a CI runner fell from 81 to 8 GB free in this test, and under its 5 GB floor
+/// when the partition's other tests had left a few gigabytes).
 const ROUNDS_SH: &str = r#"mkdir -p "$HOME/round" && cd "$HOME/round" || exit 1
 while [ "$(date +%s)" -lt "$END" ]; do
   ( head -c 200M /dev/urandom | gzip -9 > /dev/null ) & cpu=$!
-  ( dd if=/dev/zero of=io.bin bs=1M count=512 conv=fsync 2>/dev/null && sha256sum io.bin > /dev/null && rm -f io.bin ) & io=$!
+  ( dd if=/dev/zero of=io.bin bs=1M count=512 conv=notrunc,fsync 2>/dev/null && sha256sum io.bin > /dev/null ) & io=$!
   ( for k in 1 2 3 4; do
       curl -sS --fail --max-time 120 -o /dev/null -w '%{size_download}\n' "https://mirror.invalid/pool/$k.bin" &
     done | awk '$1 != 25165824 { bad = 1 } END { exit bad || NR != 4 }' ) & net=$!
@@ -413,7 +420,8 @@ while [ "$(date +%s)" -lt "$END" ]; do
 done
 "#;
 
-/// Seconds of `/proc/loadavg`'s first field and the memory the host has available, for the log.
+/// Seconds of `/proc/loadavg`'s first field, the memory the host has available and the free
+/// space of the drive that holds the VMs' disks, for the log.
 fn host_load() -> String {
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     let mem = std::fs::read_to_string("/proc/meminfo")
@@ -422,8 +430,25 @@ fn host_load() -> String {
         .find(|l| l.starts_with("MemAvailable:"))
         .unwrap_or_default()
         .to_owned();
+    let free = std::env::var_os(puddle_vm_tests::ROOT_VAR)
+        .and_then(|root| {
+            std::process::Command::new("df")
+                .args(["--output=avail", "-BM"])
+                .arg(root)
+                .output()
+                .ok()
+        })
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .nth(1)
+                .unwrap_or("?")
+                .trim()
+                .to_owned()
+        })
+        .unwrap_or_else(|| "?".to_owned());
     format!(
-        "load {} / {mem}",
+        "load {} / {mem} / VM disks' drive {free} free",
         load.split_whitespace().next().unwrap_or("?")
     )
 }

@@ -47,6 +47,8 @@ impl Flavour {
                 "rm -rf /root/kit && mkdir -p /root/kit
                  apk --no-cache fetch -R -o /root/kit {packages} >/root/kit-build.log 2>&1 \
                    || {{ echo 'kit build failed:'; tail -15 /root/kit-build.log; exit 1; }} >&2
+                 ls /root/kit/*.apk >/dev/null 2>&1 \
+                   || {{ echo 'kit build fetched no package:'; tail -15 /root/kit-build.log; exit 1; }} >&2
                  cd /root/kit && tar -cf - . | base64 -w0"
             ),
         }

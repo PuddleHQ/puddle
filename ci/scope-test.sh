@@ -535,6 +535,9 @@ MAIN_ENV=()
 # The result job's verdict, the matrix and the push cases.
 # shellcheck source=ci/scope-test/verdict.sh
 . "$here/scope-test/verdict.sh"
+# The deferred jobs' scope (ci-deferred.yml).
+# shellcheck source=ci/scope-test/deferred.sh
+. "$here/scope-test/deferred.sh"
 # The full-steps guard and the workflow wiring checks.
 # shellcheck source=ci/scope-test/wiring.sh
 . "$here/scope-test/wiring.sh"

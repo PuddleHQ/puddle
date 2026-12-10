@@ -78,7 +78,6 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$ProductName"
 # uninstaller leaves these on purpose: they are the user's data and settings.
 $DataDir = Join-Path $env:LOCALAPPDATA 'puddle'
 $AllowedLeftovers = @('puddle', 'be.tijsvankampen.puddle')
-
 function Step([string]$Message) { Write-Host "==> $Message" }
 function Fail([string]$Message) { throw "msi-install-test: $Message" }
 function Expect([bool]$Condition, [string]$Message) { if (-not $Condition) { Fail $Message } }
@@ -104,36 +103,6 @@ function Get-Footprint {
         if (Test-Path -LiteralPath $key) { $lines.Add("reg $key") }
     }
     $lines | Sort-Object -Unique
-}
-
-# The hosted runner image has Firefox, whose scheduled tasks (background update, default browser
-# agent, under \Mozilla\) create %LOCALAPPDATA%\Mozilla and %APPDATA%\Mozilla when they first run.
-# Since the install test became its own job it starts a few minutes after the runner boots, and in
-# most runs those folders appeared during the test, so the footprint check reported them as
-# Puddle's leftovers (Puddle never writes there). Disabled before the first footprint, they cannot
-# write into the watched folders while the test runs.
-function Disable-RunnerBackgroundTasks {
-    $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
-    foreach ($task in $tasks) {
-        $info = $task | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
-        $task | Stop-ScheduledTask -ErrorAction SilentlyContinue
-        try {
-            $task | Disable-ScheduledTask -ErrorAction Stop | Out-Null
-            Write-Host "disabled the runner's scheduled task '$($task.TaskName)' (last run $($info.LastRunTime))"
-        } catch {
-            Write-Host "could not disable the runner's scheduled task '$($task.TaskName)': $_"
-        }
-    }
-}
-
-# A leftover with what tells its owner: when it was made and the first paths inside it.
-function Format-Leftover([string]$Line) {
-    $path = $Line -replace '^\w+ ', ''
-    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if ($null -eq $item) { return $Line }
-    $inside = @(Get-ChildItem -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue |
-            Select-Object -First 3 | ForEach-Object FullName)
-    "$Line (made $($item.CreationTimeUtc.ToString('HH:mm:ss')) UTC$(if ($inside) { "; holds $($inside -join ', ')" }))"
 }
 
 function Get-UninstallEntries {
@@ -666,6 +635,7 @@ function Test-WorkspaceLifecycle($Conn) {
 
 # The phases live in ci/msi-install-test/: dot-sourced here, at script scope, so they share the
 # parameters and variables above and every function they define is visible to the code below.
+. "$PSScriptRoot/msi-install-test/leftovers.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
@@ -779,6 +749,12 @@ if ($SelfTest) {
     Check 'a shortcut to the program passes' ($null -eq (Find-ShortcutProblem 'C:\x\Puddle\puddle-app.exe' 'C:\X\Puddle\puddle-app.exe'))
     Check 'a shortcut to another program is named' ((Find-ShortcutProblem 'C:\x\Puddle\puddle.exe' 'C:\x\Puddle\puddle-app.exe') -match 'opens .*puddle.exe, not')
     Check 'a shortcut with no target is named' ((Find-ShortcutProblem '' 'C:\x') -match 'no target')
+    # The leftover check: the runner's two Mozilla folders and Puddle's data pass; the same name anywhere else does not.
+    $was = @("top $env:TEMP")
+    Check "the runner's Firefox folders are not leftovers" (@(Get-Leftovers $was ($was + ($RunnerLeftovers | ForEach-Object { "top $_" })) $AllowedLeftovers).Count -eq 0)
+    Check 'Puddle data folders are kept only when named' (@(Get-Leftovers $was ($was + "top $DataDir") $AllowedLeftovers).Count -eq 0 -and @(Get-Leftovers $was ($was + "top $DataDir")).Count -eq 1)
+    Check 'a Mozilla folder elsewhere is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:USERPROFILE 'Mozilla')", "deep $(Join-Path $InstallDir 'Mozilla')") $AllowedLeftovers).Count -eq 2)
+    Check 'another new folder in AppData is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:APPDATA 'com.example.stray')") $AllowedLeftovers).Count -eq 1)
     Check 'this process sees its own visible windows as none when it has none' (@([PuddleWin]::VisibleWindows(0)).Count -eq 0)
     # The install-folder digest: equal for the same bytes, different when one byte or one file changes.
     $savedInstallDir = $InstallDir
@@ -986,10 +962,7 @@ Expect ($strays.Count -eq 0) "the uninstall left Puddle processes running: $(($s
 Expect ($null -eq (Get-LoginEntry)) "the uninstall left the sign-in entry, which would start a program that is gone at every sign-in: $(Get-LoginEntry)"
 $after = Get-Footprint
 $added = @($after | Where-Object { $before -notcontains $_ })
-$unexpected = @($added | Where-Object {
-    $leaf = ($_ -replace '^\w+ ', '')
-    -not ($_.StartsWith('top ') -and ($AllowedLeftovers -contains (Split-Path -Leaf $leaf)))
-})
+$unexpected = Get-Leftovers $before $after $AllowedLeftovers
 Expect ($unexpected.Count -eq 0) "the uninstall left: $(($unexpected | ForEach-Object { Format-Leftover $_ }) -join '; ')"
 $removed = @($before | Where-Object { $after -notcontains $_ })
 Write-Host "left behind on purpose: $(($added | ForEach-Object { $_ -replace '^\w+ ', '' }) -join ', ')"

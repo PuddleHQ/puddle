@@ -132,12 +132,12 @@ pub use rules::{
     RuleExpiryRequest, RuleList, RuleScope, ScopeChoice, UndoOutcome, UpdateRuleRequest,
 };
 pub use settings_view::{
-    AccentColour, ClipboardRead, CloseBehaviour, DensityChoice, EditorSettings, EffectiveEditor, EffectiveLimits,
-    EffectiveSettings, EffectiveToggles, GlobalSettingsRequest, GlobalSettingsView, GlobalTools,
-    Limits, LocalToggles, LogLevelChoice, PaletteChoice, ResolvedAccent, ResolvedBool, ResolvedClipboardRead,
-    ResolvedNumber, ResolvedOptionalNumber, ResolvedText, ResolvedTextList, ServerChoice,
-    SettingSource, SettingsLayer, ThemeChoice, UiPrefs, VsCodeServer, WorkspaceSettingsRequest,
-    WorkspaceSettingsView, WorkspaceTools,
+    AccentColour, ClipboardRead, CloseBehaviour, DensityChoice, EditorSettings, EffectiveEditor,
+    EffectiveLimits, EffectiveSettings, EffectiveToggles, GlobalSettingsRequest,
+    GlobalSettingsView, GlobalTools, Limits, LocalToggles, LogLevelChoice, PaletteChoice,
+    ResolvedAccent, ResolvedBool, ResolvedClipboardRead, ResolvedNumber, ResolvedOptionalNumber,
+    ResolvedText, ResolvedTextList, ServerChoice, SettingSource, SettingsLayer, ThemeChoice,
+    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceTools,
 };
 pub use shell_init::{ShellInitRequest, ShellInitSaved, ShellInitView};
 pub use ssh_agent::{

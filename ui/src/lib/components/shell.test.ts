@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
+import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const url = vi.hoisted(() => ({ pathname: "/inbox" }));
@@ -51,6 +59,7 @@ import Sidebar from "./Sidebar.svelte";
 import { theme } from "../theme/theme.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { session } from "#lib/session/session.svelte.ts";
+import { about } from "#lib/stores/about.svelte.ts";
 
 beforeEach(() => {
   url.pathname = "/inbox";
@@ -67,6 +76,9 @@ beforeEach(() => {
   // The desktop window: the shell hands the page its token, so there is nothing to sign in to.
   (globalThis as { __PUDDLE__?: unknown }).__PUDDLE__ = { token: "shell" };
   session.mode = "local";
+  about.version = null;
+  about.commit = null;
+  vi.spyOn(about, "load").mockResolvedValue();
   admin.available = false;
   admin.probe.mockClear();
   localStorage.clear();
@@ -86,7 +98,9 @@ describe("Sidebar", () => {
   it("lists the sections an owner of a single-user Puddle sees and marks the current one", () => {
     url.pathname = "/rules/abc";
     render(Sidebar);
-    const links = screen.getAllByRole("link");
+    const links = within(
+      screen.getByRole("navigation", { name: "Main" }),
+    ).getAllByRole("link");
     expect(links.map((l) => l.textContent?.trim())).toEqual([
       "Workspaces",
       "Inbox",
@@ -111,7 +125,9 @@ describe("Sidebar", () => {
     admin.available = true;
     url.pathname = "/admin";
     render(Sidebar);
-    const links = screen.getAllByRole("link").map((l) => l.textContent?.trim());
+    const links = within(screen.getByRole("navigation", { name: "Main" }))
+      .getAllByRole("link")
+      .map((l) => l.textContent?.trim());
     expect(links.at(-1)).toBe("Admin");
     expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute(
       "aria-current",
@@ -310,6 +326,85 @@ describe("root layout and signing in", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(signOut).toHaveBeenCalledOnce();
     session.user = null;
+  });
+
+  it("shows the version faintly at the foot, linking to the repository", () => {
+    about.version = "0.1.0";
+    about.commit = "0123456ab";
+    render(Sidebar);
+    const link = screen.getByTestId("sidebar-version");
+    expect(link).toHaveTextContent("Puddle 0.1.0");
+    expect(link).toHaveAttribute("href", "https://github.com/PuddleHQ/puddle");
+  });
+
+  it("says dev for a build that was not stamped, and just Puddle before the host answers", () => {
+    render(Sidebar);
+    expect(screen.getByTestId("sidebar-version")).toHaveTextContent(/^Puddle$/);
+    about.version = "0.0.0";
+    about.commit = "dev";
+    flushSync();
+    expect(screen.getByTestId("sidebar-version")).toHaveTextContent(
+      "Puddle dev",
+    );
+  });
+
+  it("opens About from the info button with the maker, version and commit, and copies them", async () => {
+    about.version = "0.1.0";
+    about.commit = "0123456ab";
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(Sidebar);
+    await fireEvent.click(screen.getByRole("button", { name: "About Puddle" }));
+    const dialog = await screen.findByRole("dialog", { name: "About Puddle" });
+    expect(dialog).toHaveTextContent("Puddle is made by Tijs van Kampen.");
+    expect(within(dialog).getByTestId("about-version")).toHaveTextContent(
+      "0.1.0",
+    );
+    expect(within(dialog).getByTestId("about-commit")).toHaveTextContent(
+      "0123456ab",
+    );
+    expect(
+      within(dialog).getByRole("link", {
+        name: "https://github.com/PuddleHQ/puddle",
+      }),
+    ).toBeVisible();
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy version and commit" }),
+    );
+    expect(writeText).toHaveBeenCalledWith("Puddle 0.1.0 (commit 0123456ab)");
+    expect(
+      await within(dialog).findByRole("button", { name: "Copied" }),
+    ).toBeVisible();
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows unknown in About while the version cannot be read, and a refused copy stays quiet", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: vi.fn(async () => {
+          throw new Error("denied");
+        }),
+      },
+      configurable: true,
+    });
+    render(Sidebar);
+    await fireEvent.click(screen.getByRole("button", { name: "About Puddle" }));
+    const dialog = await screen.findByRole("dialog", { name: "About Puddle" });
+    expect(within(dialog).getByTestId("about-version")).toHaveTextContent(
+      "unknown",
+    );
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy version and commit" }),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Copy version and commit" }),
+    ).toBeVisible();
   });
 
   it("shows nobody in the desktop window", () => {

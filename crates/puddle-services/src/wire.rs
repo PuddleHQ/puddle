@@ -165,6 +165,8 @@ pub use workspaces::{
 pub struct Health {
     /// Puddle's version.
     pub version: String,
+    /// The commit this build was made from (9 characters), or `dev` for a build that was not stamped.
+    pub commit: String,
     /// The API contract's version (`API_VERSION` in `puddle-api`).
     pub api_version: String,
     /// The build of the app this server serves, read from the build's own `_app/version.json`: a

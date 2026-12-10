@@ -26,6 +26,7 @@ async fn health_names_the_versions() {
         reply.json(),
         json!({
             "version": puddle_types::VERSION,
+            "commit": puddle_types::COMMIT,
             "api_version": puddle_api::API_VERSION,
             "ui_build_id": null
         })

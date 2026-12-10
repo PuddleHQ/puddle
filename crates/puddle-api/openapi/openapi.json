@@ -19541,6 +19541,7 @@
         "description": "The API's identity, for a client to check it reached Puddle.",
         "required": [
           "version",
+          "commit",
           "api_version",
           "ui_build_id"
         ],
@@ -19548,6 +19549,10 @@
           "api_version": {
             "type": "string",
             "description": "The API contract's version (`API_VERSION` in `puddle-api`)."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit this build was made from (9 characters), or `dev` for a build that was not stamped."
           },
           "ui_build_id": {
             "type": [

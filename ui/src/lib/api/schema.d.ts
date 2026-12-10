@@ -4857,6 +4857,8 @@ export interface components {
         Health: {
             /** @description The API contract's version (`API_VERSION` in `puddle-api`). */
             api_version: string;
+            /** @description The commit this build was made from (9 characters), or `dev` for a build that was not stamped. */
+            commit: string;
             /**
              * @description The build of the app this server serves, read from the build's own `_app/version.json`: a
              *     page that carries another build is stale and reloads. `null` when the server serves no

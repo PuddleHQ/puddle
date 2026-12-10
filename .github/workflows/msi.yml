@@ -448,6 +448,19 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # A native fault in the program (no panic, so no crash file) leaves a minidump next to the logs.
+      - name: Windows keeps a minidump when puddle-app or msb faults
+        shell: pwsh
+        run: |
+          $dumps = Join-Path $env:RUNNER_TEMP 'msi-logs\dumps'
+          New-Item -ItemType Directory -Force -Path $dumps | Out-Null
+          foreach ($exe in 'puddle-app.exe', 'msb.exe') {
+            $key = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$exe"
+            New-Item -Path $key -Force | Out-Null
+            New-ItemProperty -Path $key -Name DumpFolder -Value $dumps -PropertyType ExpandString -Force | Out-Null
+            New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $key -Name DumpCount -Value 3 -PropertyType DWord -Force | Out-Null
+          }
       - name: install the older build, build up a user's state, upgrade, check the state and the files
         shell: pwsh
         env:

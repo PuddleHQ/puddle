@@ -30,7 +30,7 @@ where
     let reply = match UploadRequest::from_line(&line) {
         Ok(request) => match store(&mut stream, &request, user).await {
             Ok(path) => UploadReply::Stored { path },
-            Err(reason) => UploadReply::refused(&reason),
+            Err(reason) => UploadReply::refused(&reason.to_string()),
         },
         Err(err) => UploadReply::refused(&format!("not an upload request: {err}")),
     };
@@ -43,26 +43,57 @@ where
     .await;
 }
 
+/// Why a file was not stored. The text goes to the host as the refusal, so each says what the user
+/// can act on.
+#[derive(Debug, thiserror::Error)]
+enum StoreError {
+    #[error("{0}")]
+    Refused(#[from] puddle_agent_proto::upload::Refusal),
+    #[error("the session user is missing: {0}")]
+    User(io::Error),
+    #[error("the folder {folder} could not be made: {source}")]
+    Folder { folder: String, source: io::Error },
+    #[error("the folder {folder} cannot be written: {source}")]
+    Write { folder: String, source: io::Error },
+    #[error("no random bytes: {0}")]
+    Random(getrandom::Error),
+    #[error("the host went away: {0}")]
+    Host(io::Error),
+    #[error("the upload broke off: {0}")]
+    Broke(io::Error),
+    #[error("the upload ended before the whole file arrived")]
+    Short,
+    #[error("the file could not be written: {0}")]
+    Disk(io::Error),
+    #[error("the file could not be given to the session user: {0}")]
+    Own(io::Error),
+    #[error("the file could not be put in place: {0}")]
+    Link(io::Error),
+    #[error("the folder holds too many files with this name")]
+    TooMany,
+}
+
 /// Receives the file and returns the path it got, or the reason it was not stored.
 async fn store<S>(
     stream: &mut S,
     request: &UploadRequest,
     user: Option<&str>,
-) -> Result<String, String>
+) -> Result<String, StoreError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let request = request.checked().map_err(|r| r.0)?;
-    let account = match user {
-        None => None,
-        Some(name) => {
-            Some(Account::read(name).map_err(|e| format!("the session user is missing: {e}"))?)
-        }
-    };
+    let request = request.checked()?;
+    let account = user
+        .map(Account::read)
+        .transpose()
+        .map_err(StoreError::User)?;
     let folder = PathBuf::from(&request.folder);
     make_folders(&folder, account.as_ref())
         .await
-        .map_err(|e| format!("the folder {} could not be made: {e}", request.folder))?;
+        .map_err(|source| StoreError::Folder {
+            folder: request.folder.clone(),
+            source,
+        })?;
     let temp = folder.join(format!(".puddle-upload-{}.part", random_hex()?));
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
@@ -70,7 +101,10 @@ where
         .mode_0644()
         .open(&temp)
         .await
-        .map_err(|e| format!("the folder {} cannot be written: {e}", request.folder))?;
+        .map_err(|source| StoreError::Write {
+            folder: request.folder.clone(),
+            source,
+        })?;
     let received = receive(stream, &mut file, request.size).await;
     drop(file);
     let linked = match received {
@@ -82,7 +116,7 @@ where
     linked
 }
 
-async fn receive<S, F>(stream: &mut S, file: &mut F, size: u64) -> Result<(), String>
+async fn receive<S, F>(stream: &mut S, file: &mut F, size: u64) -> Result<(), StoreError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     F: AsyncWrite + Unpin,
@@ -90,36 +124,22 @@ where
     stream
         .write_all(&UploadReply::Ready.to_line())
         .await
-        .map_err(|e| format!("the host went away: {e}"))?;
-    stream
-        .flush()
-        .await
-        .map_err(|e| format!("the host went away: {e}"))?;
+        .map_err(StoreError::Host)?;
+    stream.flush().await.map_err(StoreError::Host)?;
     let mut left = size;
     let mut buffer = vec![0u8; PIECE];
     while left > 0 {
         let want = usize::try_from(left).map_or(PIECE, |l| l.min(PIECE));
-        let Some(window) = buffer.get_mut(..want) else {
-            return Err("internal buffer error".into());
-        };
-        let got = stream
-            .read(window)
-            .await
-            .map_err(|e| format!("the upload broke off: {e}"))?;
+        let window = buffer.get_mut(..want).ok_or(StoreError::Short)?;
+        let got = stream.read(window).await.map_err(StoreError::Broke)?;
         if got == 0 {
-            return Err("the upload ended before the whole file arrived".into());
+            return Err(StoreError::Short);
         }
-        let Some(chunk) = buffer.get(..got) else {
-            return Err("internal buffer error".into());
-        };
-        file.write_all(chunk)
-            .await
-            .map_err(|e| format!("the file could not be written: {e}"))?;
+        let chunk = buffer.get(..got).ok_or(StoreError::Short)?;
+        file.write_all(chunk).await.map_err(StoreError::Disk)?;
         left -= got as u64;
     }
-    file.flush()
-        .await
-        .map_err(|e| format!("the file could not be written: {e}"))?;
+    file.flush().await.map_err(StoreError::Disk)?;
     Ok(())
 }
 
@@ -129,21 +149,19 @@ async fn finish(
     folder: &Path,
     name: &str,
     account: Option<&Account>,
-) -> Result<String, String> {
+) -> Result<String, StoreError> {
     if let Some(account) = account {
-        account
-            .own(temp)
-            .map_err(|e| format!("the file could not be given to the session user: {e}"))?;
+        account.own(temp).map_err(StoreError::Own)?;
     }
     for n in 0..=MAX_CLASHES {
         let target = folder.join(unique_name(name, n));
         match tokio::fs::hard_link(temp, &target).await {
             Ok(()) => return Ok(target.to_string_lossy().into_owned()),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(err) => return Err(format!("the file could not be put in place: {err}")),
+            Err(err) => return Err(StoreError::Link(err)),
         }
     }
-    Err("the folder holds too many files with this name".into())
+    Err(StoreError::TooMany)
 }
 
 /// Makes `folder` and the parents it lacks, each given to `account`.
@@ -170,9 +188,9 @@ async fn make_folders(folder: &Path, account: Option<&Account>) -> io::Result<()
     Ok(())
 }
 
-fn random_hex() -> Result<String, String> {
+fn random_hex() -> Result<String, StoreError> {
     let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).map_err(|e| format!("no random bytes: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(StoreError::Random)?;
     Ok(puddle_types::hex_lower(&bytes))
 }
 

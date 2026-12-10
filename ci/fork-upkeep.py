@@ -164,10 +164,25 @@ def try_pick(repo, sha):
 
 
 def fork_commits(repo, ship, upstream_tip):
-    """(base, [(sha, subject)] oldest first): what the shipped ref carries over upstream's branch."""
+    """(base, [(sha, subject)] oldest first): what the shipped ref carries over upstream's branch.
+
+    The walk follows first parents, so the old stack that a release merges in as a second parent is left out.
+    A GitHub pull request merge is the exception: its first parent is the old branch and its commits sit behind the
+    second parent, so they are taken from there."""
     base = out(repo, "merge-base", ship, upstream_tip)
-    lines = out(repo, "log", "--first-parent", "--no-merges", "--reverse", "--format=%H\t%s", f"{base}..{ship}")
-    return base, [tuple(line.split("\t", 1)) for line in lines.splitlines() if line]
+    lines = out(repo, "log", "--first-parent", "--reverse", "--format=%H\t%P\t%s", f"{base}..{ship}")
+    commits = []
+    for line in lines.splitlines():
+        if not line:
+            continue
+        sha, parents, subject = line.split("\t", 2)
+        parents = parents.split()
+        if len(parents) == 1:
+            commits.append((sha, subject))
+        elif subject.startswith("Merge pull request "):
+            merged = out(repo, "log", "--no-merges", "--reverse", "--format=%H\t%s", f"{parents[0]}..{parents[1]}")
+            commits += [tuple(m.split("\t", 1)) for m in merged.splitlines() if m]
+    return base, commits
 
 
 def replay(repo, upstream_tip, rows):
@@ -378,6 +393,23 @@ def self_test():
         rows2 = [Row(sha, s, None) for sha, s in commits2]
         replay(repo, tip, rows2)
         check([r.state for r in rows2] == ["conflict", "conflict"], "a commit that builds on a conflicting one conflicts")
+
+        # merges on the first-parent path: a release's stack merge keeps the old stack out, a pull request's
+        # merge brings its branch's commits in
+        git(repo, "checkout", "-q", "-b", "oldstack", base)
+        _commit(repo, "o.txt", "old\n", "fix: old copy")
+        git(repo, "checkout", "-q", "-b", "fork3", base)
+        _commit(repo, "n.txt", "new\n", "fix: restacked")
+        git(repo, "merge", "-q", "-s", "ours", "--no-edit", "-m", "Merge the release stack 1", "oldstack")
+        git(repo, "checkout", "-q", "-b", "bump", "fork3")
+        _commit(repo, "p.txt", "p\n", "build(deps): bump on the pull request branch")
+        git(repo, "checkout", "-q", "fork3")
+        git(repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #1 from x/bump", "bump")
+        _commit(repo, "q.txt", "q\n", "fix: after the merge")
+        _, commits3 = fork_commits(repo, out(repo, "rev-parse", "HEAD"), tip)
+        check([s for _, s in commits3] == ["fix: restacked", "build(deps): bump on the pull request branch",
+                                           "fix: after the merge"],
+              "a pull request merge brings its commits, a stack merge keeps the old stack out")
 
         probs = findings([ForkResult(FORKS[0], "x", base, 3, rows)], labs)
         check(any("`fix: conflicts` (permanent) conflicts" in p and "a.txt" in p for p in probs), "finding: a conflict")

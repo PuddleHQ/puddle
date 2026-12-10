@@ -56,6 +56,7 @@ ci/fetch-gateway-test.sh
 ci/fetch-real-tools-test.sh
 ci/github-rest/check-test.sh
 ci/should-run-test.sh
+ci/dispatch-on-develop-test.sh
 ci/bisect-red-test.sh
 scripts/check-test-git-env.sh --self-test
 scripts/diff-base-test.sh

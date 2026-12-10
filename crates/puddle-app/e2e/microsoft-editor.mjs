@@ -12,7 +12,7 @@
 //      terminal runs in its own guest (`hostname`, and the workspace's name); closing all three leaves no editor WebView2 process
 //      of those workspaces and no extension host in any guest.
 //
-//   5. the editor update against Microsoft's real server (AT-40): a workspace starts on the pinned build with automatic updates
+//   5. the editor update against Microsoft's real server: a workspace starts on the pinned build with automatic updates
 //      on, the agent stages Microsoft's newest build beside it, and with a window open the staged build is not switched to; once
 //      the window is closed the host's ask switches, the pinned build is deleted after the new one accepted a connection, and
 //      the window opened again runs the new build and finds the same session in secret storage.

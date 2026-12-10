@@ -690,6 +690,7 @@ async fn stop(child: &mut tokio::process::Child) -> io::Result<std::process::Exi
         while nix::sys::signal::kill(group, None).is_ok() && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        // Nothing left to kill is the usual case.
         let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
     }
     status

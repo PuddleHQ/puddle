@@ -5397,6 +5397,89 @@
         }
       }
     },
+    "/api/pending/{id}/requests": {
+      "get": {
+        "tags": [
+          "pending"
+        ],
+        "summary": "The requests recorded behind one pending request, grouped by method and path (newest first,\nat most 50 groups). Only plain HTTP records a path; no header, query string or body is ever\nrecorded.",
+        "operationId": "pending_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "pending request id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the recorded requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingRequestList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/presence": {
       "post": {
         "tags": [
@@ -20993,6 +21076,72 @@
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceId",
             "description": "The requesting workspace."
+          }
+        }
+      },
+      "PendingRequestGroup": {
+        "type": "object",
+        "description": "Recorded requests of one pending request that share a method and path (R-24, R-26).",
+        "required": [
+          "method",
+          "path",
+          "path_truncated",
+          "count",
+          "last_ts"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many recorded requests this group stands for.",
+            "minimum": 0
+          },
+          "last_ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch ms of the latest one.",
+            "minimum": 0
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The HTTP method, where Puddle read a request line (plain HTTP). `null` for a connection\nwhose request Puddle did not read, such as HTTPS before an approval. Untrusted (it comes\nfrom the guest): escape it when rendering."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path, cut to 1 KiB, without query string. `null` where `method` is. Untrusted: escape\nit when rendering, and treat a long segment as possibly secret."
+          },
+          "path_truncated": {
+            "type": "boolean",
+            "description": "Whether `path` was cut to fit."
+          }
+        }
+      },
+      "PendingRequestList": {
+        "type": "object",
+        "description": "The requests behind a pending request, as far as they were recorded: no header, query string or\nbody is ever recorded. A request the per-second record limit dropped, or the sweep merged, is\nnot in it, so the counts can be lower than the request's `attempts`.",
+        "required": [
+          "groups",
+          "more"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingRequestGroup"
+            },
+            "description": "At most 50 groups, newest first."
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many more groups there were.",
+            "minimum": 0
           }
         }
       },

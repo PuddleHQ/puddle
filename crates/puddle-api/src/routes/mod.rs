@@ -218,6 +218,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(pending::list_pending))
         .routes(routes!(pending::inbox))
         .routes(routes!(pending::get_pending))
+        .routes(routes!(pending::pending_requests))
         .routes(routes!(pending::approve))
         .routes(routes!(pending::deny))
         .merge(rules_router())

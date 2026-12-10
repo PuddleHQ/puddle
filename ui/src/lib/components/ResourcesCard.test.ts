@@ -87,10 +87,14 @@ describe("ResourcesCard", () => {
   });
 
   it("says not available for a root disk neither the guest nor the host can measure", async () => {
-    await show("running", { ...base, root_disk: null }, {
-      root_disk_size_mib: null,
-      root_disk_used_mib: null,
-    });
+    await show(
+      "running",
+      { ...base, root_disk: null },
+      {
+        root_disk_size_mib: null,
+        root_disk_used_mib: null,
+      },
+    );
     expect(text("root-text")).toBe("Not available");
     expect(screen.queryByLabelText("Root disk use")).toBeNull();
   });

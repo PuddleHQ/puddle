@@ -454,7 +454,8 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/ssh-agent"
             | "/api/workspaces/{id}/tools"
             | "/api/workspaces/{id}/tools/registry"
-            | "/api/workspaces/{id}/tools/{name}/versions",
+            | "/api/workspaces/{id}/tools/{name}/versions"
+            | "/api/workspaces/{id}/usage",
         ) => (A::ReadWorkspace, WS),
         ("GET", "/api/settings/workspaces/{workspace}") => {
             (A::ReadWorkspace, T::Workspace("workspace"))

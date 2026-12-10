@@ -25,6 +25,7 @@ use puddle_services::wire::{
     AllowedHost, AttachRequest, AttachResponse, DeleteCheck, DeleteWorkspaceRequest,
     GrowRootDiskRequest, NewWorkspaceIdentity, NewWorkspaceRequest, RenameWorkspaceRequest,
     SessionUserRequest, Workspace, WorkspaceList, WorkspaceLookupConflict, WorkspaceMatch,
+    WorkspaceUsage,
 };
 use puddle_services::workspaces::WorkspaceRecord;
 use puddle_services::workspaces::{
@@ -730,6 +731,28 @@ pub(crate) async fn grow_root_disk(
         StatusCode::ACCEPTED,
         Json(view(&state, &workspace, record).await),
     ))
+}
+
+/// How busy the running workspace is: CPU, memory and root disk as its guest reports them,
+/// sampled about once a second. A stopped workspace answers `running: false` and no figures; a
+/// figure the guest has not reported yet is `null`.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{id}/usage",
+    tag = "workspaces",
+    params(("id" = String, Path, description = "workspace id")),
+    responses(
+        (status = OK, description = "the workspace's usage now", body = WorkspaceUsage),
+        (status = NOT_FOUND, description = "no such workspace", body = ApiErrorBody)
+    )
+)]
+pub(crate) async fn workspace_usage(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> Result<Json<WorkspaceUsage>, ApiError> {
+    let workspace = owned(&state, principal, &id).await?;
+    Ok(Json(state.workspaces.usage(&workspace).await?))
 }
 
 /// What deleting the workspace would lose: uncommitted changes, unpushed commits, stashes and

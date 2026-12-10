@@ -2633,6 +2633,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How busy the running workspace is: CPU, memory and root disk as its guest reports them,
+         *     sampled about once a second. A stopped workspace answers `running: false` and no figures; a
+         *     figure the guest has not reported yet is `null`.
+         */
+        get: operations["workspace_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7319,6 +7340,19 @@ export interface components {
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
         };
+        /** @description How much of something is in use, in MiB. */
+        UsageFigure: {
+            /**
+             * Format: int64
+             * @description What there is.
+             */
+            total_mib: number;
+            /**
+             * Format: int64
+             * @description In use now.
+             */
+            used_mib: number;
+        };
         /**
          * @description What an account is.
          * @enum {string}
@@ -7654,6 +7688,32 @@ export interface components {
              *     (default on).
              */
             repo_code: boolean | null;
+        };
+        /**
+         * @description What the workspace's guest reports of its own CPU, memory and root disk, sampled about once a
+         *     second. A figure the guest has not reported is `null`: the page says "not available" rather
+         *     than showing zero.
+         */
+        WorkspaceUsage: {
+            /**
+             * Format: float
+             * @description The guest's CPU use over the last sample: 100 is one vCPU fully busy, so the most it
+             *     reads is 100 times the workspace's vCPU count. `null` when not available.
+             */
+            cpu_percent: number | null;
+            /**
+             * Format: int32
+             * @description The vCPUs the workspace has (its setting; a running one keeps what it booted with until
+             *     it restarts), also when it is stopped.
+             */
+            cpus: number;
+            memory: components["schemas"]["UsageFigure"] | null;
+            root_disk: components["schemas"]["UsageFigure"] | null;
+            /**
+             * @description The workspace runs and so has figures. A stopped one answers `false` and `null` for the
+             *     rest: its configured sizes are on the workspace itself.
+             */
+            running: boolean;
         };
     };
     responses: never;
@@ -19529,6 +19589,74 @@ export interface operations {
             };
             /** @description a bad name */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    workspace_usage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description workspace id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the workspace's usage now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceUsage"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
                 headers: {
                     [name: string]: unknown;
                 };

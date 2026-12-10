@@ -80,6 +80,7 @@ mod service;
 mod settle;
 mod start_stop_delete;
 mod tools;
+mod usage;
 
 impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
     fn on_microsoft_server(&self) -> Vec<WorkspaceId> {

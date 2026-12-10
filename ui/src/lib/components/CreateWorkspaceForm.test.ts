@@ -1012,3 +1012,42 @@ describe("CreateWorkspaceForm", () => {
     expect(toasts.items).toHaveLength(0);
   });
 });
+
+describe("opened empty (a scratch workspace)", () => {
+  it("has no repository row and suggests the next free scratch name", () => {
+    const create = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create, list: [workspace("scratch-1"), workspace("a")] },
+        settings: settings(),
+        empty: true,
+      },
+    } as never);
+    expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
+    expect(screen.getByText(/No repository: this makes/)).toBeVisible();
+    expect(field("Name")).toHaveValue("scratch-2");
+  });
+
+  it("creates with an empty repository list", async () => {
+    const create = vi.fn(async (_body: unknown) => ({
+      ok: true as const,
+      value: workspace("made", { busy: "creating", status: "created" }),
+    }));
+    const onCreated = vi.fn();
+    render(CreateWorkspaceForm, {
+      props: {
+        store: { create, list: [] },
+        onCreated,
+        settings: settings(),
+        empty: true,
+      },
+    } as never);
+    await fireEvent.click(submit());
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      name: "scratch-1",
+      repositories: [],
+    });
+    expect(onCreated).toHaveBeenCalled();
+  });
+});

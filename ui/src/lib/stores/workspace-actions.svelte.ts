@@ -14,6 +14,7 @@ import { toasts as defaultToasts, type ToastQueue } from "./toasts.svelte.ts";
 import { readRemoved, type Removed } from "#lib/workspaces/removed.ts";
 import {
   operationLabel,
+  scratchName,
   type DeleteCheck,
   type Workspace,
 } from "#lib/workspaces/model.ts";
@@ -44,6 +45,8 @@ type Store = Pick<
   | "remove"
   | "refresh"
   | "dismissProgress"
+  | "create"
+  | "list"
 >;
 
 const DONE_WORDS: Record<string, (label: string) => string> = {
@@ -126,6 +129,19 @@ export class WorkspaceActions {
   };
 
   /** The New workspace screen, with a repository filled in when one is given. */
+  /** Makes a `scratch-N` workspace with no repository and the default image and resources, and opens it. */
+  createScratch = async (): Promise<void> => {
+    const result = await this.#store.create({
+      name: scratchName(this.#store.list),
+      repositories: [],
+    });
+    if (!result.ok) {
+      this.#fail(`Could not create a scratch workspace: ${result.message}`);
+      return;
+    }
+    void goto(`/workspaces/${encodeURIComponent(result.value.id)}`);
+  };
+
   openCreate = (from?: {
     url: string;
     identity: number | null;

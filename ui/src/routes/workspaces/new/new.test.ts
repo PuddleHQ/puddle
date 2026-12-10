@@ -37,6 +37,13 @@ describe("the New workspace screen", () => {
     ).toBeNull();
   });
 
+  it("opens with no repository row from ?empty=1", async () => {
+    h.search = "?empty=1";
+    render(Page);
+    expect(await screen.findByLabelText("Name")).toBeVisible();
+    expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
+  });
+
   it("takes the repository from the link", async () => {
     h.search = "?url=https%3A%2F%2Fgithub.com%2Facme%2Fweb";
     render(Page);

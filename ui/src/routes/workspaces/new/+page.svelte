@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import CreateWorkspaceForm from "#lib/components/CreateWorkspaceForm.svelte";
@@ -17,10 +18,13 @@
       pushBlock: parsePushBlock(page.url.searchParams.get("push_block")),
     };
   });
+  // `?empty=1` opens the form with no repository row (a scratch workspace).
+  const empty = untrack(() => page.url.searchParams.get("empty") === "1");
 </script>
 
 <CreateWorkspaceForm
   {prefill}
+  {empty}
   onCreated={(workspace) =>
     void goto(
       prefill

@@ -235,7 +235,7 @@ fn a_pick_for_a_new_request_has_a_fixed_shape_and_names_the_workspace() {
     };
     assert_eq!(
         serde_json::to_string(&event).unwrap(),
-        r#"{"type":"pending_notify","request":{"id":7,"workspace":"box","host":"www.example.com","registrable_domain":"example.com","port":443,"first_seen":1,"last_seen":2,"attempts":3},"clients":["tab-1"],"desktop":false}"#
+        r#"{"type":"pending_notify","request":{"id":7,"workspace":"box","host":"www.example.com","registrable_domain":"example.com","port":443,"first_seen":1,"last_seen":2,"attempts":3,"suffix_offer_accepted":true},"clients":["tab-1"],"desktop":false}"#
     );
     assert_eq!(
         serde_json::from_str::<Event>(&serde_json::to_string(&event).unwrap()).unwrap(),
@@ -257,9 +257,8 @@ fn port_listening_event_has_a_fixed_shape() {
     assert_eq!(event.workspace(), Some(&WorkspaceId::new("box").unwrap()));
 }
 
-#[test]
-fn pending_rule_and_audit_events_have_fixed_shapes() {
-    let request = PendingSummary {
+fn summary() -> PendingSummary {
+    PendingSummary {
         id: 7,
         workspace: name(),
         host: "www.example.com".into(),
@@ -269,11 +268,15 @@ fn pending_rule_and_audit_events_have_fixed_shapes() {
         last_seen: 2,
         attempts: 3,
         suffix_offer_accepted: true,
-    };
+    }
+}
+
+#[test]
+fn pending_rule_and_audit_events_have_fixed_shapes() {
     for (event, json, workspace) in [
         (
-            Event::PendingOpened { request },
-            r#"{"type":"pending_opened","request":{"id":7,"workspace":"box","host":"www.example.com","registrable_domain":"example.com","port":443,"first_seen":1,"last_seen":2,"attempts":3}}"#,
+            Event::PendingOpened { request: summary() },
+            r#"{"type":"pending_opened","request":{"id":7,"workspace":"box","host":"www.example.com","registrable_domain":"example.com","port":443,"first_seen":1,"last_seen":2,"attempts":3,"suffix_offer_accepted":true}}"#,
             Some(name()),
         ),
         (

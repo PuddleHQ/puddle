@@ -362,7 +362,7 @@ test.describe("the detail page", () => {
       /Use the global/,
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
-    const select = page.getByLabel("Private networks", { exact: true });
+    const select = page.getByLabel("Allow direct SSH", { exact: true });
     await settled(page);
     await expect
       .poll(() =>
@@ -447,6 +447,74 @@ test.describe("the detail page", () => {
     await expect(page).toHaveURL(
       /\/workspaces\/web-shop\/settings\/environment$/,
     );
+  });
+
+  test("each control that left the Settings table is at its new page, and an old anchor leads there", async ({
+    page,
+    backend,
+  }) => {
+    const moved: [string, RegExp, string][] = [
+      [
+        "settings#local-destinations",
+        /\/workspaces\/web-shop\/network#local-destinations$/,
+        "This computer (loopback)",
+      ],
+      [
+        "settings#port-forwarding",
+        /\/workspaces\/web-shop\/settings\/ports#port-forwarding$/,
+        "Forward new ports to this computer on their own",
+      ],
+      [
+        "settings#editor",
+        /\/workspaces\/web-shop\/settings\/editor#editor$/,
+        "Pages reading the clipboard",
+      ],
+    ];
+    await openDetail(page, backend, "web-shop", "settings");
+    for (const [from, url, label] of moved) {
+      await page.goto(`/workspaces/web-shop/${from}`);
+      await expect(page).toHaveURL(url);
+      await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+    }
+    // Reached from the list, the rest are where they were put, and none is on General any more.
+    await page.goto("/workspaces/web-shop/settings/credentials");
+    await expect(
+      page.getByLabel("Keep logins made in this workspace", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Warn when a tool sends a token of its own"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Kept logins" }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings/editor");
+    for (const label of [
+      "Editor colour theme",
+      "Font size (pixels)",
+      "Extensions to install",
+      "Key bindings",
+      "Custom editor settings",
+    ]) {
+      await expect(page.getByLabel(label)).toBeVisible();
+    }
+    await page.goto("/workspaces/web-shop/network");
+    await expect(page.getByLabel("Which hosts to decrypt")).toBeVisible();
+    await expect(
+      page.getByRole("group", {
+        name: "Hosts a tool refused Puddle's certificate for",
+      }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings");
+    await expect(page.getByLabel("Memory", { exact: true })).toBeVisible();
+    for (const label of [
+      "This computer (loopback)",
+      "Pages reading the clipboard",
+      "Keep logins made in this workspace",
+      "Editor colour theme",
+      "Which hosts to decrypt",
+    ]) {
+      await expect(page.getByLabel(label)).toHaveCount(0);
+    }
   });
 
   test("start and stop work from the detail page", async ({

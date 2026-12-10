@@ -127,7 +127,7 @@
       approved yet.
       <a
         class="btn"
-        href="/workspaces/{request.workspace}/settings#local-destinations"
+        href="/workspaces/{request.workspace}/network#local-destinations"
       >
         Open the company network switch
       </a>

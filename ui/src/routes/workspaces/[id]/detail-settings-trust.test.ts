@@ -41,9 +41,19 @@ vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 
 import { notices } from "#lib/notify/notices.svelte.ts";
 import Settings from "./settings/+page.svelte";
-import { installReset, load, openSettingsTab } from "./detail-setup.ts";
+import {
+  installReset,
+  load,
+  openSettingsPart,
+  openSettingsTab,
+} from "./detail-setup.ts";
 
 const { api, workspace } = h;
+
+const openCreds = () =>
+  openSettingsPart("credentials", "Keep logins made in this workspace");
+const openNetwork = () =>
+  openSettingsPart("network", "This computer (loopback)");
 
 installReset();
 
@@ -54,7 +64,7 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("keeps logins by default, turns capture off or back to the global setting, and says the next start applies it", async () => {
-    await open();
+    await openCreds();
     const select = screen.getByLabelText(
       "Keep logins made in this workspace",
     ) as HTMLSelectElement;
@@ -83,7 +93,7 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("warns about a credential Puddle did not add by default and lets the workspace turn the warning off or follow the global setting", async () => {
-    await open();
+    await openCreds();
     const select = screen.getByLabelText(
       "Warn when a tool sends a token of its own",
     ) as HTMLSelectElement;
@@ -102,7 +112,7 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("sets the interception mode at once and saves the never-decrypt names", async () => {
-    await open();
+    await openNetwork();
     const select = (await screen.findByRole("combobox", {
       name: "Which hosts to decrypt",
     })) as HTMLSelectElement;
@@ -140,7 +150,7 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("keeps the workspace's own interception mode and says why when following the global mode again is refused", async () => {
-    await open();
+    await openNetwork();
     const select = (await screen.findByRole("combobox", {
       name: "Which hosts to decrypt",
     })) as HTMLSelectElement;
@@ -162,7 +172,7 @@ describe("the settings tab, logins and certificates", () => {
 
   it("names the global never-decrypt list read-only, and puts the mode back when the save is refused", async () => {
     api.globalNeverDecrypt = ["bank.example"];
-    await open();
+    await openNetwork();
     const select = (await screen.findByRole("combobox", {
       name: "Which hosts to decrypt",
     })) as HTMLSelectElement;
@@ -197,7 +207,7 @@ describe("the settings tab, logins and certificates", () => {
       seen("other.example", 7200),
       seen("old.example", null, 2),
     ];
-    await open();
+    await openNetwork();
     const group = await screen.findByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
     });
@@ -242,7 +252,7 @@ describe("the settings tab, logins and certificates", () => {
       seen("pinned.example", 600, 3),
       seen("other.example", null, 2),
     ];
-    await open();
+    await openNetwork();
     const group = await screen.findByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
     });
@@ -280,7 +290,7 @@ describe("the settings tab, logins and certificates", () => {
 
   it("says why a host could not be tried again and keeps the list", async () => {
     api.learned["w-demo"] = [seen("pinned.example", 600)];
-    await open();
+    await openNetwork();
     await screen.findByText("pinned.example");
     api.refuse.set("DELETE /api/workspaces/{id}/interception/learned/{host}", {
       status: 500,
@@ -302,7 +312,7 @@ describe("the settings tab, logins and certificates", () => {
       status: 500,
       message: "list broken",
     });
-    await open();
+    await openNetwork();
     expect(await screen.findByText("List broken.")).toBeInTheDocument();
   });
 
@@ -311,7 +321,7 @@ describe("the settings tab, logins and certificates", () => {
       status: 500,
       message: "store broken",
     });
-    await open();
+    await openNetwork();
     expect(await screen.findByText("Store broken.")).toBeInTheDocument();
     expect(
       screen.queryByRole("switch", { name: "Decrypt every host" }),
@@ -320,7 +330,7 @@ describe("the settings tab, logins and certificates", () => {
 
   it("doesn't mention a restart for login capture when the workspace isn't running, and puts the choice back when the save is refused", async () => {
     api.list = [workspace("demo", { status: "stopped" })];
-    await open();
+    await openCreds();
     const select = screen.getByLabelText(
       "Keep logins made in this workspace",
     ) as HTMLSelectElement;
@@ -336,7 +346,7 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("puts the credential warning choice back when the save is refused", async () => {
-    await open();
+    await openCreds();
     const select = screen.getByLabelText(
       "Warn when a tool sends a token of its own",
     ) as HTMLSelectElement;
@@ -363,7 +373,7 @@ describe("the settings tab, logins and certificates", () => {
       tone: "warning",
       title: "Claude Code login in demo can't be used.",
     });
-    await open();
+    await openCreds();
     const list = await screen.findByRole("region", { name: "Kept logins" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     expect(list).toHaveTextContent("Claude Code");
@@ -404,7 +414,7 @@ describe("the settings tab, logins and certificates", () => {
       status: 500,
       message: "boom",
     });
-    await open();
+    await openCreds();
     const list = await screen.findByRole("region", { name: "Kept logins" });
     await fireEvent.click(
       within(list).getByRole("button", {
@@ -427,11 +437,11 @@ describe("the settings tab, logins and certificates", () => {
   });
 
   it("says None when no login is kept, when the list can't be read, and when the credential store did not answer", async () => {
-    await open();
+    await openCreds();
     expect(await screen.findAllByText("None.")).not.toHaveLength(0);
     cleanup();
     api.kept["w-demo"] = { logins: [], store_readable: false };
-    await open();
+    await openCreds();
     expect(
       await screen.findByText(/couldn't read this computer's credential store/),
     ).toBeInTheDocument();
@@ -441,7 +451,7 @@ describe("the settings tab, logins and certificates", () => {
       status: 500,
       message: "boom",
     });
-    await open();
+    await openCreds();
     expect(
       await screen.findByText("Couldn't read the kept logins."),
     ).toBeInTheDocument();
@@ -452,30 +462,38 @@ describe("the settings tab, logins and certificates", () => {
 
   it("reads the kept logins again when the credential store did not answer and the user retries", async () => {
     api.kept["w-demo"] = { logins: [], store_readable: false };
-    await open();
+    await openCreds();
     await screen.findByText(/couldn't read this computer's credential store/);
     api.kept["w-demo"] = { logins: [], store_readable: true };
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findAllByText("None.")).not.toHaveLength(0);
   });
 
-  it("saves a local toggle and the clipboard, keeping the others as they were", async () => {
-    await open();
+  it("saves a local toggle on the Network page, keeping the others as they were", async () => {
+    await openNetwork();
     await fireEvent.change(screen.getByLabelText("Private networks"), {
       target: { value: "on" },
     });
     await screen.findByText("Private networks saved.");
     expect(api.overrides["w-demo"]?.local_toggles.private).toBe(true);
     expect(api.overrides["w-demo"]?.local_toggles.loopback).toBeNull();
+    await fireEvent.change(screen.getByLabelText("Private networks"), {
+      target: { value: "off" },
+    });
+    await vi.waitFor(() =>
+      expect(api.overrides["w-demo"]?.local_toggles.private).toBe(false),
+    );
+  });
+
+  it("saves the clipboard choice on the Editor page and follows the global setting again", async () => {
+    await openSettingsPart("editor", "Pages reading the clipboard");
     await fireEvent.change(
       screen.getByLabelText("Pages reading the clipboard"),
-      {
-        target: { value: "deny" },
-      },
+      { target: { value: "deny" } },
     );
     await screen.findByText("Clipboard saved.");
     expect(api.overrides["w-demo"]?.clipboard_read).toBe("deny");
-    expect(api.overrides["w-demo"]?.local_toggles.private).toBe(true);
+    expect(api.overrides["w-demo"]?.local_toggles.private).toBeNull();
     await fireEvent.click(
       screen.getByRole("button", {
         name: "Use the global setting again for Pages reading the clipboard",
@@ -483,12 +501,6 @@ describe("the settings tab, logins and certificates", () => {
     );
     await vi.waitFor(() =>
       expect(api.overrides["w-demo"]?.clipboard_read).toBeNull(),
-    );
-    await fireEvent.change(screen.getByLabelText("Private networks"), {
-      target: { value: "off" },
-    });
-    await vi.waitFor(() =>
-      expect(api.overrides["w-demo"]?.local_toggles.private).toBe(false),
     );
   });
 
@@ -503,6 +515,8 @@ describe("the settings tab, logins and certificates", () => {
       "Memory is too small.",
     );
     await vi.waitFor(() => expect(memory.value).toBe("8192"));
+    await openNetwork();
+    await openSettingsPart("editor", "Pages reading the clipboard");
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
       status: 422,
       message: "no",

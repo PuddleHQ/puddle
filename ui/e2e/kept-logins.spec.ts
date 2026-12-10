@@ -32,7 +32,7 @@ async function open(
     store_readable: storeReadable,
   });
   await backend.signIn(page);
-  await page.goto("/workspaces/web-shop/settings");
+  await page.goto("/workspaces/web-shop/settings/credentials");
   await expect(
     page.getByRole("heading", { name: "Kept logins" }),
   ).toBeVisible();

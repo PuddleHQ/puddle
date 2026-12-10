@@ -35,9 +35,19 @@ vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 import { workspaceActions } from "#lib/stores/workspace-actions.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { hasUnsavedEdits } from "#lib/stores/unsaved-edits.ts";
-import { installReset, openSettingsTab, settingsOf } from "./detail-setup.ts";
+import {
+  installReset,
+  openSettingsPart,
+  openSettingsTab,
+  settingsOf,
+} from "./detail-setup.ts";
 
 const { api, workspace } = h;
+
+const openEditor = () =>
+  openSettingsPart("editor", "Pages reading the clipboard");
+const openPorts = () =>
+  openSettingsPart("ports", "Forward new ports to this computer on their own");
 
 installReset();
 
@@ -59,17 +69,19 @@ describe("the settings tab", () => {
     expect(screen.queryByText("Puddle's default")).toBeNull();
     // Following the global setting needs no reset link.
     expect(screen.queryByRole("button", { name: /again for/ })).toBeNull();
+    // The rows that are not settings of the workspace itself moved to their own pages.
     for (const label of [
       "This computer (loopback)",
-      "Private networks",
-      "Link-local",
-      "Cloud metadata",
-      "Other special ranges",
       "Pages reading the clipboard",
+      "Keep logins made in this workspace",
+      "Editor colour theme",
+      "Forward new ports to this computer on their own",
     ]) {
-      expect(screen.getByLabelText(label)).toBeInTheDocument();
+      expect(screen.queryByLabelText(label)).toBeNull();
     }
-    expect(document.getElementById("local-destinations")).not.toBeNull();
+    expect(screen.queryByText("Kept logins")).toBeNull();
+    expect(screen.queryByText("Which hosts to decrypt")).toBeNull();
+    expect(document.getElementById("local-destinations")).toBeNull();
     expect(
       screen.getByRole("columnheader", { name: "Setting" }),
     ).toBeInTheDocument();
@@ -83,6 +95,63 @@ describe("the settings tab", () => {
       screen.getByRole("columnheader", { name: "Danger" }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("table")).toHaveLength(1);
+  });
+
+  it("keeps the local destination switches and the decryption block on the Network page", async () => {
+    await openSettingsPart("network", "This computer (loopback)");
+    for (const label of [
+      "Private networks",
+      "Link-local",
+      "Cloud metadata",
+      "Other special ranges",
+      "Company network",
+    ]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(document.getElementById("local-destinations")).not.toBeNull();
+    expect(await screen.findByText("Which hosts to decrypt")).toBeVisible();
+    expect(screen.queryByLabelText("Memory")).toBeNull();
+  });
+
+  it("puts the login switches and the kept logins together on the Credentials page", async () => {
+    await openSettingsPart("credentials", "Keep logins made in this workspace");
+    expect(
+      screen.getByLabelText("Warn when a tool sends a token of its own"),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Kept logins")).toBeVisible();
+    expect(screen.queryByLabelText("Memory")).toBeNull();
+  });
+
+  it("puts the clipboard row and the editor boxes together on the Editor page", async () => {
+    await openEditor();
+    expect(document.getElementById("editor")).not.toBeNull();
+    for (const label of [
+      "Editor colour theme",
+      "Font size (pixels)",
+      "Extensions to install",
+      "Key bindings",
+      "Custom editor settings",
+    ]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText("Memory")).toBeNull();
+  });
+
+  it("sends an old link to a group that moved to its new page, and leaves the others", async () => {
+    window.location.hash = "#local-destinations";
+    await open();
+    expect(goto).toHaveBeenCalledWith(
+      "/workspaces/w-demo/network#local-destinations",
+      {
+        replaceState: true,
+      },
+    );
+    cleanup();
+    goto.mockClear();
+    window.location.hash = "#tools";
+    await open();
+    expect(goto).not.toHaveBeenCalled();
+    window.location.hash = "";
   });
 
   it("lists stored fields it doesn't know, only when there are some", async () => {
@@ -197,7 +266,7 @@ describe("the settings tab", () => {
       keybindings: null,
       settings: null,
     };
-    await open();
+    await openEditor();
     const theme = screen.getByLabelText(
       "Editor colour theme",
     ) as HTMLInputElement;
@@ -243,7 +312,7 @@ describe("the settings tab", () => {
   });
 
   it("saves, clears and resets the font size, extensions and key bindings of a workspace on their own", async () => {
-    await open();
+    await openEditor();
     const row = (name: string) =>
       document.querySelector(`[data-setting="${name}"]`) as HTMLElement;
     const own = (name: string) =>
@@ -370,7 +439,7 @@ describe("the settings tab", () => {
   }, 30_000);
 
   it("holds an automatic reload while an editor default is typed and not saved", async () => {
-    await open();
+    await openEditor();
     expect(hasUnsavedEdits()).toBe(false);
     await fireEvent.input(screen.getByLabelText("Font size (pixels)"), {
       target: { value: "20" },
@@ -379,7 +448,7 @@ describe("the settings tab", () => {
   });
 
   it("sends nothing when Enter is pressed on an unchanged or refused value", async () => {
-    await open();
+    await openEditor();
     const size = screen.getByLabelText(
       "Font size (pixels)",
     ) as HTMLInputElement;
@@ -398,7 +467,7 @@ describe("the settings tab", () => {
       keybindings: null,
       settings: null,
     };
-    await open();
+    await openEditor();
     const size = screen.getByLabelText("Font size (pixels)");
     await fireEvent.input(size, { target: { value: "99" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("8 to 40");
@@ -468,7 +537,7 @@ describe("the settings tab", () => {
   });
 
   it("saves the automatic port forward switch, returns it to the default from the row's link, and puts it back when refused", async () => {
-    await open();
+    await openPorts();
     const label = "Forward new ports to this computer on their own";
     const forward = screen.getByLabelText(label) as HTMLSelectElement;
     expect(forward.value).toBe("on");
@@ -525,7 +594,7 @@ describe("the settings tab", () => {
   });
 
   it("keeps the first of two quick picks when the first save is still out for the second", async () => {
-    await open();
+    await openSettingsPart("network", "This computer (loopback)");
     const put = api.PUT;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -558,7 +627,7 @@ describe("the settings tab", () => {
   });
 
   it("keeps the first of two quick editor edits when the first save is still out for the second", async () => {
-    await open();
+    await openEditor();
     const put = api.PUT;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));

@@ -160,7 +160,14 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/editor");
+    const clipboard = page.getByLabel("Pages reading the clipboard", {
+      exact: true,
+    });
+    await expect(clipboard).toHaveValue("ask");
+    await clipboard.selectOption("deny");
+    await expect(page.getByText("Clipboard saved.")).toBeVisible();
+    await page.goto("/workspaces/web-shop/network");
     const loopback = page.getByLabel("This computer (loopback)", {
       exact: true,
     });
@@ -173,12 +180,6 @@ test.describe("the settings tab", () => {
     await expect(
       page.getByText("This computer (loopback) saved."),
     ).toBeVisible();
-    const clipboard = page.getByLabel("Pages reading the clipboard", {
-      exact: true,
-    });
-    await expect(clipboard).toHaveValue("ask");
-    await clipboard.selectOption("deny");
-    await expect(page.getByText("Clipboard saved.")).toBeVisible();
     const stored = (await (
       await request.get("/api/settings/workspaces/web-shop", {
         headers: auth(backend),
@@ -223,7 +224,7 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/credentials");
     const capture = page.getByLabel("Keep logins made in this workspace", {
       exact: true,
     });
@@ -322,7 +323,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const mode = page.getByRole("combobox", { name: "Which hosts to decrypt" });
     await expect(mode).toHaveValue("known_only");
     await mode.selectOption("all");
@@ -351,7 +352,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const notice = page.getByRole("region", { name: "Notices" });
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
@@ -399,7 +400,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
     });
@@ -615,6 +616,8 @@ test.describe("accessibility", () => {
       "network",
       "git",
       "settings/environment",
+      "settings/credentials",
+      "settings/editor",
       "settings/shell-init",
       "settings/ssh-agent",
       "settings/ports",

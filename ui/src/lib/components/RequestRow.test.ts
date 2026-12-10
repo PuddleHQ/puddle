@@ -180,7 +180,7 @@ describe("RequestRow", () => {
     expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Open the company network switch" }),
-    ).toHaveAttribute("href", "/workspaces/demo/settings#local-destinations");
+    ).toHaveAttribute("href", "/workspaces/demo/network#local-destinations");
   });
 
   it("still says it is on the company network when the signal is one this version doesn't know", () => {

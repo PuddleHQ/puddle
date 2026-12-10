@@ -596,8 +596,8 @@ jobs:
           fetch-depth: 0
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
-      - name: hooks (pre-push hook and runtime fetch tests)
-        run: scripts/check.sh hooks
+      - name: hooks (pre-push hook and runtime fetch tests; the env self-test needs the pinned gitleaks)
+        run: ci/fetch-gitleaks.sh "$HOME/gitleaks-bin" && PATH="$HOME/gitleaks-bin:$PATH" scripts/check.sh hooks
       - name: Cancel the rest of the merge group
         if: ${{ failure() && github.event_name == 'merge_group' }}
         continue-on-error: true

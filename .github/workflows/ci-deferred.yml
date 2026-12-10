@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Jobs that ci.yml does not run on a pull request to develop, run here when the pull request touches their inputs
+# (ci/scope.sh `deferred`): the RustSec and npm advisories (a Cargo or UI manifest or lock file, deny.toml, the audit
+# exceptions), and in the light CI mode the hooks self-tests (scripts/, ci/, the git hooks, the workflows). Without this,
+# a lock file or script change that breaks one of them went red only on the push to develop. The jobs mirror ci.yml's
+# `advisories`, `advisories-npm` and `hooks` (change both together). None is a required check: a red one shows on the
+# pull request and in pr-status, and does not block the merge queue.
+name: ci-deferred
+
+on:
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-deferred-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: scope (deferred jobs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      advisories: ${{ steps.scope.outputs.advisories }}
+      advisories_npm: ${{ steps.scope.outputs.advisories_npm }}
+      hooks: ${{ steps.scope.outputs.hooks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+      - name: which deferred jobs does this change need?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUDDLE_LIGHT_CI: ${{ vars.PUDDLE_LIGHT_CI }}
+        run: ci/scope.sh deferred
+
+  advisories:
+    name: advisories (RustSec, changed inputs)
+    needs: scope
+    if: ${{ needs.scope.outputs.advisories != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-deny@0.20.2
+      - name: cargo-deny advisories
+        run: scripts/check.sh advisories
+
+  advisories-npm:
+    name: advisories (npm, changed inputs)
+    needs: scope
+    if: ${{ needs.scope.outputs.advisories_npm != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Node for the UI
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: npm audit (production dependencies)
+        run: scripts/check.sh ui-audit
+
+  hooks:
+    name: hooks self-tests (changed inputs)
+    needs: scope
+    if: ${{ needs.scope.outputs.hooks != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: hooks (pre-push hook and runtime fetch tests; the env self-test needs the pinned gitleaks)
+        run: ci/fetch-gitleaks.sh "$HOME/gitleaks-bin" && PATH="$HOME/gitleaks-bin:$PATH" scripts/check.sh hooks

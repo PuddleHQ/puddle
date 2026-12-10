@@ -9,6 +9,8 @@
 #   ci/scope.sh verdict <spec>... the result job's check (below)
 #   ci/scope.sh full-steps <step>=<outcome>...
 #                                 the last step of a job whose steps the light mode skips (below)
+#   ci/scope.sh deferred          the outputs of ci-deferred.yml (below), from the pull request's files
+#   ci/scope.sh deferred-classify the same from a file list on stdin, for tests
 #
 # Outputs (each `true` or `false`; a job is skipped only on an explicit `false`, except the `defer_` outputs, which skip it only on an explicit `true`):
 #   ci_rust   the full Rust and repository gates of ci.yml (false: only the light lint job)
@@ -70,6 +72,15 @@
 # skips the job, which the verdict accepts as any scoped skip. Any other value, an unset variable, any other event and a pull request to another branch
 # run the full set. The verdict and `full-steps` work the mode out again from the event, never
 # from the scope job's output, so a wrong `light=true` fails the result.
+#
+# Deferred jobs (ci-deferred.yml): three ci.yml jobs never run on a pull request to develop in the light CI mode (`hooks`) or
+# in any mode (`advisories`, `advisories-npm`: a new advisory must not fail an unrelated pull request), so a change that breaks
+# one went red only on the push to develop. `ci/scope.sh deferred` says, from the pull request's files, which of them that
+# pull request can break: `advisories` (a Cargo manifest or lock file, deny.toml, ci/deny-fresh.sh), `advisories_npm` (the UI
+# manifest, lock file and audit exceptions) and `hooks` (the script self-tests' inputs: scripts/, ci/, .githooks/,
+# .gitleaks.toml, the workflows and actions; true only in the light CI mode, where ci.yml's `hooks` does not run on the pull
+# request). Each is true or false; a file list that cannot be trusted, 300 or more files and any other event give true for all
+# three (hooks only in the light CI mode).
 #
 # Classes of path (first rule wins; the list is below, in `path_class`):
 #   always   everything runs: manifests and lockfile, toolchain, lint and tool config, workflows and
@@ -258,6 +269,42 @@ light_ci() {
         *) echo "$line" ;;
         esac
     done
+}
+
+# stdin: paths. stdout: the outputs of ci-deferred.yml (`deferred` above). `all` = no trusted list: every job its mode allows.
+deferred_classify() {
+    local all=${1:-} p n=0 adv=false npm=false hooks=false
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        n=$((n + 1))
+        case $p in
+        Cargo.lock | */Cargo.lock | Cargo.toml | */Cargo.toml | deny.toml | ci/deny-fresh.sh) adv=true ;;
+        esac
+        case $p in
+        ui/package.json | ui/package-lock.json | ui/audit-exceptions.json) npm=true ;;
+        esac
+        case $p in
+        scripts/* | ci/* | .githooks/* | .gitleaks.toml | .github/workflows/* | .github/actions/*) hooks=true ;;
+        esac
+    done
+    if [ -n "$all" ] || [ "$n" -eq 0 ] || [ "$n" -ge "$MAX_FILES" ]; then
+        adv=true npm=true hooks=true
+    fi
+    # ci.yml's own `hooks` job runs on a pull request outside the light CI mode.
+    light_ci_mode || hooks=false
+    printf 'advisories=%s\nadvisories_npm=%s\nhooks=%s\n' "$adv" "$npm" "$hooks"
+}
+
+# The pull request's files for ci-deferred.yml. Any other event or an untrusted list: every job.
+deferred() {
+    local files
+    if [ "${GITHUB_EVENT_NAME:-}" != pull_request ] || [ "${PR_BASE_REF:-}" != develop ] || ! files=$(pr_files); then
+        echo "scope: no trusted file list for a pull request to develop: every deferred job runs" >&2
+        : | deferred_classify all
+        return
+    fi
+    echo "scope: $(printf '%s\n' "$files" | grep -c .) changed paths (deferred jobs)" >&2
+    printf '%s\n' "$files" | deferred_classify
 }
 
 # stdin: paths. stdout: the outputs.
@@ -495,6 +542,13 @@ main() {
     case ${1:-} in
     classify) classify ;;
     verdict) shift; verdict "$@" ;;
+    deferred-classify) deferred_classify ;;
+    deferred)
+        out=$(deferred) || out=$(: | deferred_classify all)
+        echo "$out"
+        [ -z "${GITHUB_OUTPUT:-}" ] || echo "$out" >>"$GITHUB_OUTPUT"
+        [ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo '### Deferred jobs scope'; echo '```'; echo "$out"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+        ;;
     full-steps) shift; full_steps "$@" ;;
     "")
         out=$(scope) || out=$(full_outputs)
@@ -510,7 +564,7 @@ main() {
             echo '```'
         } >>"$GITHUB_STEP_SUMMARY"
         ;;
-    *) echo "usage: scope.sh [classify | verdict <job>=<output>... | full-steps <step>=<outcome>...]" >&2; return 2 ;;
+    *) echo "usage: scope.sh [classify | deferred | deferred-classify | verdict <job>=<output>... | full-steps <step>=<outcome>...]" >&2; return 2 ;;
     esac
 }
 

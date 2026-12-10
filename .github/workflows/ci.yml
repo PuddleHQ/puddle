@@ -14,7 +14,7 @@
 # jobs when their caches exist (the `queue-tested` job); it still runs the advisories.
 # Advisories (RustSec, npm) are not one of those gates: a new advisory fails every pull request at once, whatever the pull request changes. The
 # separate `advisories` and `advisories-npm` jobs run on pull requests to main, on pushes, nightly and by hand, never on a pull request to develop or
-# a merge queue run (the `cargo-deny` step there checks bans, licences and sources).
+# a merge queue run (the `cargo-deny` step there checks bans, licences and sources). ci-deferred.yml runs them on a pull request to develop that touches their inputs (a lock file, deny.toml, a script).
 # With PUDDLE_LIGHT_CI set to `on` (the light CI mode, ci/scope.sh), a pull request to develop and a merge queue run skip every heavy job here and in
 # windows.yml, vm-linux.yml and vm-windows.yml: only the `light` job and the unit tier (`unit`: fmt, clippy, deny, quick gates, Rust unit tests;
 # `unit-ui`: the UI gate and the Chromium end-to-end specs the change touches) run, and the result jobs accept the skips. The full set then runs on every push to develop and

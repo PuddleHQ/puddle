@@ -6,6 +6,22 @@ fn host(s: &str) -> Host {
     Host::parse_normalised(s).unwrap()
 }
 
+/// Whether `name` is an entry of the compiled-in public suffix list.
+fn is_list_entry(name: &str) -> bool {
+    psl::suffix(name.as_bytes()).is_some_and(|s| s.as_bytes() == name.as_bytes() && s.is_known())
+}
+
+/// A refusal test names a list entry; after a list update that drops it the input would be
+/// refused for another reason (or accepted) and the test would stop covering its arm. Fails
+/// with the input named so the update's author sees which test input to replace.
+fn assert_still_on_list(name: &str) {
+    assert!(
+        is_list_entry(name) || puddle_types::is_parent_of_public_suffix(name),
+        "`{name}` is no longer a public suffix list entry or a parent of one: a list update \
+         dropped it, so pick another input for the test that names it"
+    );
+}
+
 #[test]
 fn r02_exact_rule_matches_identical_host_only() {
     let p = Pattern::parse("api.example.com").unwrap();
@@ -41,6 +57,11 @@ fn r03_suffix_of_ip_literal_is_refused() {
 #[test]
 fn r04_public_suffix_patterns_are_refused() {
     for bad in [".com", "*.co.uk", ".localhost", ".uk"] {
+        let name = bad.trim_start_matches("*.").trim_start_matches('.');
+        // `localhost` is refused through the list's default rule, not an entry of its own.
+        if name != "localhost" {
+            assert_still_on_list(name);
+        }
         assert!(
             matches!(Pattern::parse(bad), Err(PatternError::PublicSuffix(_))),
             "{bad}"
@@ -65,6 +86,7 @@ fn r04_provider_suffix_from_the_private_section_is_accepted_only_when_asked_for(
         "*.github.io",
         "*.s3.amazonaws.com",
     ] {
+        assert_still_on_list(ok.trim_start_matches("*.").trim_start_matches('.'));
         assert!(
             matches!(Pattern::parse(ok), Err(PatternError::ProviderSuffix(_))),
             "{ok}"
@@ -88,8 +110,15 @@ fn r04_provider_suffix_from_the_private_section_is_accepted_only_when_asked_for(
 
 #[test]
 fn r04_provider_parse_still_refuses_registry_suffixes_and_their_parents() {
-    for bad in ["*.com", ".co.uk", "*.windows.net", "*.amazonaws.com"] {
-        assert!(Pattern::parse_provider(bad).is_err(), "{bad}");
+    for bad in ["*.com", ".co.uk"] {
+        assert_still_on_list(bad.trim_start_matches("*.").trim_start_matches('.'));
+        let err = Pattern::parse_provider(bad).unwrap_err();
+        assert!(matches!(err, PatternError::PublicSuffix(_)), "{bad}: {err}");
+    }
+    for bad in ["*.windows.net", "*.amazonaws.com"] {
+        assert_still_on_list(bad.trim_start_matches("*.").trim_start_matches('.'));
+        let err = Pattern::parse_provider(bad).unwrap_err();
+        assert!(matches!(err, PatternError::BroadSuffix(_)), "{bad}: {err}");
     }
 }
 
@@ -113,14 +142,21 @@ fn r04_refusal_names_the_problem_and_the_accepted_form() {
 #[test]
 fn r04_a_provider_suffix_above_other_list_entries_stays_refused() {
     let parent = "accesspoint.s3-global.amazonaws.com";
+    assert_still_on_list(parent);
     assert!(puddle_types::is_parent_of_public_suffix(parent));
-    assert!(Pattern::parse_provider(&format!("*.{parent}")).is_err());
+    let err = Pattern::parse_provider(&format!("*.{parent}")).unwrap_err();
+    assert!(
+        matches!(err, PatternError::BroadSuffix(ref b) if b == parent),
+        "{err}"
+    );
 }
 
 #[test]
 fn r04_a_provider_suffix_that_is_itself_a_list_entry_with_entries_below_stays_refused() {
     // `appspot.com` is itself a private-section suffix and the list has entries below it.
     let base = "appspot.com";
+    assert_still_on_list(base);
+    assert!(is_list_entry(base));
     assert!(puddle_types::is_parent_of_public_suffix(base));
     let err = Pattern::parse_provider("*.appspot.com").unwrap_err();
     assert!(matches!(err, PatternError::BroadSuffix(_)), "{err}");
@@ -128,27 +164,14 @@ fn r04_a_provider_suffix_that_is_itself_a_list_entry_with_entries_below_stays_re
 
 #[test]
 fn r04_registrable_bases_with_public_suffixes_below_are_refused() {
-    for bad in [
-        ".windows.net",
-        "*.core.windows.net",
-        "*.amazonaws.com",
-        ".blob.core.windows.net",
-    ] {
-        assert!(
-            matches!(
-                Pattern::parse(bad),
-                Err(PatternError::PublicSuffix(_)
-                    | PatternError::ProviderSuffix(_)
-                    | PatternError::BroadSuffix(_))
-            ),
-            "{bad}"
-        );
-    }
     for bad in [".windows.net", "*.core.windows.net", "*.amazonaws.com"] {
+        assert_still_on_list(bad.trim_start_matches("*.").trim_start_matches('.'));
         let err = Pattern::parse(bad).unwrap_err();
         assert!(matches!(err, PatternError::BroadSuffix(_)), "{bad}: {err}");
         assert!(err.to_string().contains("exact host name"), "{err}");
     }
+    let err = Pattern::parse(".blob.core.windows.net").unwrap_err();
+    assert!(matches!(err, PatternError::ProviderSuffix(_)), "{err}");
     assert!(Pattern::parse("example.com").is_ok());
     assert!(Pattern::parse("*.example.com").is_ok());
 }

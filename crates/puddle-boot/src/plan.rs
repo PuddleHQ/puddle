@@ -21,7 +21,10 @@ mod git;
 mod shell_env;
 pub use git::{GitAuthorRule, GitIdentity};
 use git::{git_author_files, git_config};
-pub use shell_env::{BASH_RC_GUEST, SUDOERS_ENV_GUEST, ZSH_ENV_GUEST};
+pub use shell_env::{
+    BASH_RC_GUEST, SHELL_INIT_FILE_GUEST, SHELL_INIT_LOADED_SENTINEL, SUDOERS_ENV_GUEST,
+    ZSH_ENV_GUEST,
+};
 
 /// The plan's first line; `boot.sh` refuses any other.
 pub const PLAN_HEADER: &str = "# puddle-boot-plan 1";

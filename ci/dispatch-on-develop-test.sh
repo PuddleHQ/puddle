@@ -53,6 +53,20 @@ case_ "cancelled run runs again" '[{"event":"workflow_dispatch","status":"comple
 case_ "green queue run does not count" '[{"event":"merge_group","status":"completed","conclusion":"success"},{"event":"pull_request","status":"completed","conclusion":"success"}]' 1 0
 case_ "failed lookup" '[]' 0 1 FAKE_FAIL=1
 case_ "failed dispatch" '[]' 1 1 FAKE_DISPATCH_FAIL=1
+# the weekday gate: dispatches only on its day, and a bad day is a usage error
+wcase() {
+    local label=$1 today=$2 want=$3 rc=0 got
+    echo '[]' >"$tmp/runs"
+    : >"$tmp/log"
+    env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_LOG="$tmp/log" FAKE_RUNS="$tmp/runs" DISPATCH_WEEKDAY="$today" "$script" --weekday 7 mutants.yml >/dev/null 2>&1 || rc=$?
+    got=$(grep -c '^workflow run mutants.yml -R o/r --ref develop$' "$tmp/log")
+    [ "$got" = "$want" ] || bad "$label: $got dispatches, want $want"
+    [ "$rc" = 0 ] || bad "$label: exit $rc, want 0"
+}
+wcase "weekday gate, its day" 7 1
+wcase "weekday gate, another day" 3 0
+[ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" --weekday 9 mutants.yml >/dev/null 2>&1; echo $?)" = 2 ] || bad "a weekday outside 1-7 must exit 2"
+[ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" --weekday 7 >/dev/null 2>&1; echo $?)" = 2 ] || bad "--weekday without a workflow must exit 2"
 [ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" >/dev/null 2>&1; echo $?)" = 2 ] || bad "no argument must exit 2"
 
 # The workflow: a cron, develop's script, and the workflow named in nightly-signal's list.
@@ -63,6 +77,7 @@ grep -q 'ref: develop' "$wf" || bad "develop-nightly.yml must check out develop 
 for w in vm-linux vm-windows windows webkit msi; do
     grep -Eq "ci/dispatch-on-develop.sh .*\\b$w\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch $w.yml"
 done
+grep -Eq "ci/dispatch-on-develop.sh --weekday [1-7] mutants\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch mutants.yml weekly"
 grep -q 'actions: write' "$wf" || bad "develop-nightly.yml needs actions: write"
 
 [ "$fail" = 0 ] && echo ok

@@ -36,7 +36,7 @@ if [ "$got" != "$want" ]; then
 fi
 mkdir -p "$dest"
 case "$asset" in
-*.zip) unzip -q -o "$work/$asset" -d "$dest" ;;
+*.zip) unpack_zip "$work/$asset" "$dest" ;;
 *) tar -xzf "$work/$asset" -C "$dest" ;;
 esac
 bin=$dest/cargo-tauri

@@ -93,31 +93,6 @@ pub struct EditorConfig {
     pub root: PathBuf,
 }
 
-/// Most of the multi-root file that is read to see whether it lists a folder.
-const WORKSPACE_FILE_PEEK: u64 = 1 << 20;
-
-/// Whether `file` is a multi-root file that lists at least one folder. A safety net, not a parser
-/// (the file is JSON with comments the user may have edited): it asks for the `folders` key and a
-/// `path` entry anywhere, so a settings-only file, which the host leaves behind when it takes its
-/// folders out, does not open an empty window. It cannot see a `path` that belongs to another key.
-fn lists_a_folder(file: &Path) -> bool {
-    use std::io::Read as _;
-    let mut text = String::new();
-    let read = std::fs::File::open(file)
-        .and_then(|f| f.take(WORKSPACE_FILE_PEEK).read_to_string(&mut text));
-    read.is_ok() && text.contains("\"folders\"") && text.contains("\"path\"")
-}
-
-/// What the server opens, looked at each time it starts: the multi-root file when there is one
-/// that lists a folder, else the folder.
-#[must_use]
-pub fn target(server: &EditorServer) -> OsString {
-    match &server.workspace_file {
-        Some(file) if lists_a_folder(Path::new(file)) => OsString::from(file),
-        _ => OsString::from(&server.folder),
-    }
-}
-
 /// The command line of the server (without the program): the release's own flags, the target last.
 #[must_use]
 pub fn arguments(server: &EditorServer) -> Vec<OsString> {
@@ -138,14 +113,14 @@ pub fn arguments(server: &EditorServer) -> Vec<OsString> {
         "--disable-telemetry".into(),
         "--disable-update-check".into(),
         // code-server sends a window opened without a folder to the one its last window showed,
-        // over the target below; Puddle's target (the start folder or the multi-root file) wins.
+        // over the target below; Puddle's folder (the start folder or the volume root) wins.
         "--ignore-last-opened".into(),
         // The sandbox is the boundary, so the folder it opens is trusted: no "Trust Folder"
         // prompt, and the terminal's shell starts at once. Only this server gets the flag; a
         // desktop editor attached over SSH keeps its own prompt.
         "--disable-workspace-trust".into(),
     ];
-    args.push(target(server));
+    args.push(OsString::from(&server.folder));
     args
 }
 
@@ -193,6 +168,10 @@ fn command(
         .args(&launch.args)
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    // Its own process group: Microsoft's `bin/code-server` is a shell script that runs `node` without `exec`, so a
+    // signal to the script alone leaves the server running and holding the port ([`stop`] ends the group).
+    #[cfg(unix)]
+    command.process_group(0);
     if let Some(password) = password.filter(|_| launch.password_env) {
         command.env("PASSWORD", password);
     }
@@ -297,12 +276,7 @@ async fn launch(
             Ok(Launch {
                 build: Some((commit, on_trial)),
                 program: build.join(microsoft::PROGRAM),
-                args: microsoft::arguments(
-                    server,
-                    telemetry,
-                    &config.password_file,
-                    &target(server),
-                ),
+                args: microsoft::arguments(server, telemetry, &config.password_file),
                 password_env: false,
             })
         }
@@ -324,14 +298,6 @@ pub fn wait_after_refusal(refused: u32) -> Duration {
     REFUSED_WAIT
         .saturating_mul(2_u32.saturating_pow(refused.saturating_sub(1).min(16)))
         .min(MAX_REFUSED_WAIT)
-}
-
-/// Puts code-server's cached copy of the multi-root file in place for the window address the host
-/// named (see `workspace_cache`), so a window does not start from an empty copy.
-pub(crate) fn fill_workspace_cache(server: &EditorServer) {
-    if server.kind == ServerKind::CodeServer {
-        workspace_cache::fill(server, &Path::new(&server.data).join(USER_DATA));
-    }
 }
 
 /// Makes the data folders. The server makes the rest.
@@ -660,21 +626,37 @@ fn settle_trial(control: &Control, commit: &str) {
     }
 }
 
-/// Ends `child` with `TERM` (so the server ends what it started), `KILL` after [`STOP_GRACE`].
+/// Ends `child` and everything it started with `TERM`, `KILL` after [`STOP_GRACE`]. The server runs in its own
+/// process group ([`command`]) because the program may be a script whose `node` outlives a signal to the script.
 async fn stop(child: &mut tokio::process::Child) -> io::Result<std::process::ExitStatus> {
     #[cfg(target_os = "linux")]
-    if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok()) {
-        use nix::sys::signal::{Signal, kill};
-        use nix::unistd::Pid;
+    let group = child
+        .id()
+        .and_then(|p| i32::try_from(p).ok())
+        .map(|p| nix::unistd::Pid::from_raw(-p));
+    #[cfg(target_os = "linux")]
+    if let Some(group) = group {
         // Gone already is as good as ended.
-        let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+        let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGTERM);
     }
-    if let Ok(status) = tokio::time::timeout(STOP_GRACE, child.wait()).await {
+    #[cfg(target_os = "linux")]
+    let deadline = Instant::now() + STOP_GRACE;
+    let status = if let Ok(status) = tokio::time::timeout(STOP_GRACE, child.wait()).await {
         status
     } else {
         child.start_kill()?;
         child.wait().await
+    };
+    // The program ended; what it started may still be ending (or never got the signal).
+    #[cfg(target_os = "linux")]
+    if let Some(group) = group {
+        while nix::sys::signal::kill(group, None).is_ok() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // Nothing left to kill is the usual case.
+        let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
     }
+    status
 }
 
 /// Whether something already accepts connections on the server's port.
@@ -750,7 +732,6 @@ async fn start_once(
         }
     }
     if config.server.kind == ServerKind::CodeServer {
-        fill_workspace_cache(&config.server);
         defaults::merge_at_start(&config.server, &launch.program, account.as_ref())?;
     }
     let inherited = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok());
@@ -792,7 +773,6 @@ async fn start_once(
 mod control;
 mod defaults;
 mod password;
-mod workspace_cache;
 
 #[cfg(test)]
 mod tests;

@@ -4,7 +4,11 @@
 # from the default branch (main since the first release), so a workflow's own nightly cron tests main, never
 # develop. This script, run by develop-nightly.yml, is the nightly for develop.
 #
-#   ci/dispatch-on-develop.sh <workflow-file>...
+#   ci/dispatch-on-develop.sh [--weekday <1-7>] <workflow-file>...
+#
+# --weekday N (ISO, 1 = Monday .. 7 = Sunday, UTC) is a day gate: on any other day the script dispatches
+# nothing and exits 0, so a daily cron can drive a weekly workflow (mutants: 2,237 runner-minutes, 303 wall).
+# DISPATCH_WEEKDAY replaces today's number in the self-test.
 #
 # A workflow that already has a green, queued or running scheduled or manual run on develop's head is not
 # dispatched again (a pull request or merge queue run never counts: in the light CI mode they skip the VM
@@ -14,7 +18,18 @@
 # Self-test: ci/dispatch-on-develop-test.sh.
 set -uo pipefail
 
-[ "$#" -gt 0 ] || { echo "usage: dispatch-on-develop.sh <workflow-file>..." >&2; exit 2; }
+usage="usage: dispatch-on-develop.sh [--weekday <1-7>] <workflow-file>..."
+weekday=""
+if [ "${1:-}" = --weekday ]; then
+    weekday=${2:-}
+    case $weekday in [1-7]) ;; *) echo "$usage" >&2; exit 2 ;; esac
+    shift 2
+fi
+[ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
+if [ -n "$weekday" ] && [ "${DISPATCH_WEEKDAY:-$(date -u +%u)}" != "$weekday" ]; then
+    echo "not weekday $weekday (UTC): nothing to dispatch: $*"
+    exit 0
+fi
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 
 sha=$(gh api "repos/$repo/commits/develop" --jq .sha) || { echo "could not read develop's head" >&2; exit 1; }

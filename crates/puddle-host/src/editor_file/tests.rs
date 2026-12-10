@@ -14,12 +14,3 @@ fn the_start_folder_or_the_root_is_where_terminals_land() {
         "/workspace/web/src"
     );
 }
-
-#[test]
-fn the_file_has_one_place_per_workspace() {
-    let id = WorkspaceId::new("shop").unwrap();
-    assert_eq!(
-        workspace_file_path(&root(), &id).unwrap().as_str(),
-        "/workspace/.puddle/editor/shop.code-workspace"
-    );
-}

@@ -177,12 +177,8 @@ async fn a_host_with_code_server_tells_each_guest_where_to_run_the_editor_server
         seen.get("PUDDLE_AGENT_EDITOR_FOLDER").map(String::as_str),
         Some("/workspace")
     );
-    // Where an attach writes the multi-root file, for a server that starts after one.
-    assert_eq!(
-        seen.get("PUDDLE_AGENT_EDITOR_WORKSPACE_FILE")
-            .map(String::as_str),
-        Some("/workspace/.puddle/editor/acme.code-workspace")
-    );
+    assert!(!seen.contains_key("PUDDLE_AGENT_EDITOR_WORKSPACE_FILE"));
+    assert!(!seen.contains_key("PUDDLE_AGENT_EDITOR_WINDOW_AUTHORITY"));
     assert_eq!(
         seen.get("PUDDLE_AGENT_EDITOR_GRACE").map(String::as_str),
         Some("300")

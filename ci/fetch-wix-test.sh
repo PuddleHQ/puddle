@@ -25,8 +25,11 @@ export WIX_BASE_URL="file://$tmp/site"
 export FETCH_RETRY_BASE_S=0
 printf '# comment\n3.14.1 https://example.invalid/wix-test.zip %s\n' "$sum" >"$pins"
 
-# 1. a pinned zip installs, with every file Tauri checks
-"$tmp/ci/fetch-wix.sh" "$tmp/out/WixTools314" 2>/dev/null || fail "a pinned zip did not install"
+# 1. a pinned zip installs, with every file Tauri checks, on a runner without unzip (Git for Windows lacks it)
+mkdir -p "$tmp/no-unzip"
+printf '#!/bin/sh\nexit 127\n' >"$tmp/no-unzip/unzip"
+chmod +x "$tmp/no-unzip/unzip"
+PATH="$tmp/no-unzip:$PATH" "$tmp/ci/fetch-wix.sh" "$tmp/out/WixTools314" 2>/dev/null || fail "a pinned zip did not install without unzip"
 for f in $files; do [ -f "$tmp/out/WixTools314/$f" ] || fail "$f missing after install"; done
 
 # 2. a complete folder is left alone (no download: the site is gone)

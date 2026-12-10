@@ -659,10 +659,10 @@
                 problem(row, "localPath") ??
                 problem(row, "directory")}
               <tr data-testid="repo-row" class:open={editing === row.key}>
-                <td class="address">{summaryAddress(row)}</td>
-                <td>Default branch</td>
-                <td><code>{directoryFor(row)}</code></td>
-                <td class:bad={!!shownProblem}>
+                <td class="address" data-label="Repository">{summaryAddress(row)}</td>
+                <td data-label="Branch">Default branch</td>
+                <td data-label="Directory"><code>{directoryFor(row)}</code></td>
+                <td class:bad={!!shownProblem} data-label="What will happen">
                   {shownProblem ?? willHappen(row)}
                 </td>
                 <td class="row-actions">
@@ -967,6 +967,7 @@
   }
   .layout {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
@@ -1018,6 +1019,7 @@
   }
   .screen :global(form) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
   .screen :global(fieldset) {
@@ -1090,6 +1092,7 @@
   }
   .repos th,
   .repos td {
+    overflow-wrap: anywhere;
     padding: var(--space-2);
     border-bottom: 1px solid var(--color-border-subtle);
     vertical-align: top;
@@ -1100,11 +1103,37 @@
   .repos .bad {
     color: var(--color-danger);
   }
-  .row-actions {
-    white-space: nowrap;
+  .row-actions .btn {
+    white-space: normal;
   }
   .row-actions .btn + .btn {
     margin-left: var(--space-1);
+  }
+  /* Too narrow for five columns: each row becomes a block of labelled lines. */
+  @container (max-width: 40rem) {
+    .repos,
+    .repos tbody,
+    .repos tr,
+    .repos td {
+      display: block;
+    }
+    .repos thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .repos td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--color-text-muted);
+    }
+    .repos td {
+      border-bottom: 0;
+    }
+    .repos tr {
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
   }
   .repos .editor td {
     padding: 0;

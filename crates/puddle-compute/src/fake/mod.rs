@@ -68,9 +68,9 @@ pub use self::exec::{ExecContext, ExecHandler, FsError};
 use self::exec::{Files, builtin};
 pub use self::sandbox::FakeSandbox;
 use crate::{
-    Capabilities, ComputeError, DiskSize, ExecOutput, ExecRequest, ImageConfig, InUse, MountKind,
-    PullProgress, PullReport, RootDiskGrowth, RootDiskUse, Runtime, Sandbox, SandboxInfo,
-    SandboxSpec, SandboxUsage, SshStream, VolumeInfo, VolumeSpec,
+    Capabilities, ComputeError, DiskSize, DiskUse, ExecOutput, ExecRequest, ImageConfig, InUse,
+    MountKind, PullProgress, PullReport, RootDiskGrowth, RootDiskUse, Runtime, Sandbox,
+    SandboxInfo, SandboxSpec, SandboxUsage, SshStream, VolumeInfo, VolumeSpec,
 };
 
 /// The identification line the fake SSH server sends.
@@ -103,6 +103,8 @@ pub enum Op {
     Usage,
     /// [`Runtime::list`].
     List,
+    /// [`Runtime::disk_use`].
+    DiskUse,
     /// [`Runtime::remove`].
     Remove,
     /// [`Runtime::kill`].
@@ -787,6 +789,26 @@ impl Runtime for FakeRuntime {
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
+    }
+
+    async fn disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> Result<DiskUse, ComputeError> {
+        self.turn(Op::DiskUse).await;
+        let mut state = self.lock();
+        state.enter(Op::DiskUse, Some(sandbox.as_str()), None)?;
+        Ok(DiskUse {
+            root_disk: state
+                .sandboxes
+                .get(sandbox.as_str())
+                .and_then(|r| r.root_disk),
+            volume_used: state
+                .volumes
+                .get(volume.as_str())
+                .and_then(|v| state.volume_info(volume.as_str(), v).used),
+        })
     }
 
     async fn remove(&self, name: &SandboxName) -> Result<(), ComputeError> {

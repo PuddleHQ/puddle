@@ -75,7 +75,7 @@ async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
     assert_eq!(list["workspaces"][0]["root_disk_used_mib"], 241, "{list}");
     // A workspace that does not exist is answered without asking the runtime.
     rig.runtime
-        .inject(Op::ListVolumes, Fault::once(disk_error("list volumes")));
+        .inject(Op::DiskUse, Fault::once(disk_error("read the disk use")));
     assert_eq!(api.get("/api/workspaces/nope").await.status, 404);
     rig.runtime
         .set_volume_used(&volume, puddle_compute::DiskSize::mib(77));
@@ -111,6 +111,39 @@ async fn reading_one_workspace_asks_no_other_workspaces_guest() {
         asked()[before..],
         [bystander.to_string()],
         "a bystander's read must ask only its own guest, never the busy one's"
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_one_workspace_reads_no_other_workspaces_disks() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "busy").await;
+    create(&api, &mut events, "bystander").await;
+    let bystander = WorkspaceId::new("bystander").unwrap();
+    rig.runtime
+        .set_volume_used(&bystander.volume_name(), puddle_compute::DiskSize::mib(512));
+    let before = rig.runtime.calls().len();
+
+    let one = api.get("/api/workspaces/bystander").await;
+    assert_eq!(one.status, 200, "{}", one.body);
+    assert_eq!(one.json()["disk_used_mib"], 512, "{}", one.body);
+
+    // The lists read every sandbox's and every volume's disk files on the host: the image of a
+    // busy workspace took seconds to open on Windows while its guest flushed it, and the
+    // bystander's answer waited on it.
+    let read: Vec<_> = rig.runtime.calls()[before..]
+        .iter()
+        .filter(|c| matches!(c.op, Op::List | Op::ListVolumes | Op::DiskUse))
+        .map(|c| (c.op, c.target.clone()))
+        .collect();
+    assert_eq!(
+        read,
+        [(Op::DiskUse, Some(bystander.sandbox_name().to_string()))],
+        "a bystander's read must read only its own disks, never list every workspace's"
     );
     host.shutdown().await;
 }

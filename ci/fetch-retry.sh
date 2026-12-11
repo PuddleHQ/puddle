@@ -18,6 +18,8 @@
 # <out> and returns 0; a copy that does not match is named and ignored (return 1, download as usual). CI restores
 # that folder from an Actions cache keyed on the pin file, so a run needs no host at all once one run got the file.
 # cache_put <name> <file>: keeps a file the caller has just verified in FETCH_CACHE_DIR (nothing when it is unset).
+# unpack_zip <zip> <dir>: extracts a zip with Python's zipfile, which every runner has. Git for Windows
+# has no unzip on every runner image (windows-2025-vs2026 20261207.335 lacks it), so no script relies on it.
 
 download() {
     _label=$1 _url=$2 _out=$3 _max=$4
@@ -88,4 +90,9 @@ cache_put() {
     [ -n "${FETCH_CACHE_DIR:-}" ] || return 0
     mkdir -p "$FETCH_CACHE_DIR"
     cp "$2" "$FETCH_CACHE_DIR/$1"
+}
+
+unpack_zip() {
+    mkdir -p "$2"
+    python3 -I -m zipfile -e "$1" "$2"
 }

@@ -796,19 +796,7 @@ impl Runtime for FakeRuntime {
         sandbox: &SandboxName,
         volume: &VolumeName,
     ) -> Result<DiskUse, ComputeError> {
-        self.turn(Op::DiskUse).await;
-        let mut state = self.lock();
-        state.enter(Op::DiskUse, Some(sandbox.as_str()), None)?;
-        Ok(DiskUse {
-            root_disk: state
-                .sandboxes
-                .get(sandbox.as_str())
-                .and_then(|r| r.root_disk),
-            volume_used: state
-                .volumes
-                .get(volume.as_str())
-                .and_then(|v| state.volume_info(volume.as_str(), v).used),
-        })
+        self.read_disk_use(sandbox, volume).await
     }
 
     async fn remove(&self, name: &SandboxName) -> Result<(), ComputeError> {

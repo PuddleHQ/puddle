@@ -499,16 +499,27 @@ async function transferProbes(handle) {
       return { x: Math.round(window.screenX + r.left + r.width / 2), y: Math.round(window.screenY + r.top + r.height / 2), dpr: window.devicePixelRatio };
     })()`);
     if (!spot) throw new Error("no explorer row to click");
-    realInput("click", String(Math.round(spot.x * spot.dpr)), String(Math.round(spot.y * spot.dpr)));
-    await sleep(1000);
-    const focus = await handle.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className?.toString().slice(0, 80) })`);
+    // Where the click lands is read in the page: a click that misses the explorer (a wrong pixel scale) proves nothing about the paste.
+    await handle.evaluate(`window.__realClick = null; addEventListener('mousedown', (e) => { window.__realClick = { inExplorer: !!e.target.closest?.('.explorer-folders-view'), at: [e.clientX, e.clientY] }; }, { capture: true, once: true }); true`, true);
+    const tries = [];
+    let landed = false;
+    for (const scale of [spot.dpr, 1]) {
+      realInput("click", String(Math.round(spot.x * scale)), String(Math.round(spot.y * scale)));
+      await sleep(1000);
+      const hit = await handle.evaluate("window.__realClick");
+      tries.push({ scale, hit });
+      if (hit?.inExplorer) { landed = true; break; }
+      await handle.evaluate(`window.__realClick = null; addEventListener('mousedown', (e) => { window.__realClick = { inExplorer: !!e.target.closest?.('.explorer-folders-view'), at: [e.clientX, e.clientY] }; }, { capture: true, once: true }); true`, true);
+    }
+    const focus = await handle.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className?.toString().slice(0, 80), clicks: ${JSON.stringify(tries)} })`);
+    if (!landed) { record(realProbe, null, `not run: the real click never landed in the explorer ${JSON.stringify(focus)}`); throw new GiveUp("click missed"); }
     realInput("keys", "ctrl+v");
     const want = await sha256File(realPaste);
     const got = await until("the really pasted host file in the guest", async () => (await guestSha("/workspace/paste-real-probe-file.txt")) === want || false, 30_000, 2000).catch(() => false);
     record(realProbe, Boolean(got), got ? "guest sha256 equal" : `no file appeared in the guest within 30 s (page focus ${JSON.stringify(focus)})`);
     if (!got) await picture(handle, "paste-real-keys-after");
   } catch (e) {
-    record(realProbe, false, `error: ${e.message.slice(0, 300)}`);
+    if (!(e instanceof GiveUp)) record(realProbe, false, `error: ${e.message.slice(0, 300)}`);
   }
 
   // Text copied in the editor and in the terminal, read back from the host clipboard.

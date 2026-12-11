@@ -13,7 +13,7 @@
   }: { store?: Pick<WhatsNew, "announced" | "dismiss"> } = $props();
 </script>
 
-{#if store.announced}
+{#if false && store.announced}
   <div class="whats-new" role="status">
     <p>
       Puddle updated to {store.announced}.

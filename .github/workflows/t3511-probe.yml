@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [control, elevated-then-demoted, elevated-still-admin, filtered-admin-then-demoted, other-admin, policy-disablemsi, policy-disableuserinstalls, policy-aie-on-install, policy-aie-both, policy-disablerollback]
+        case: [per-machine-by-elevated-user, advertised-managed, aie-on-install, aie-both, programfiles-folder]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: fetch v0.2.1 and a develop MSI

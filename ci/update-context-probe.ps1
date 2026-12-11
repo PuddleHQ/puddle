@@ -32,7 +32,7 @@ function New-User([string]$name, [switch]$Admin) {
 function Sid([string]$name) { (Get-LocalUser -Name $name).SID.Value }
 
 # The log lines that say how Windows Installer ran and why it refused.
-$pattern = 'MSI_LUA|with user privileges|with elevated privileges|MsiRunningElevated|Privileged =|AdminUser =|UserSID =|Rejecting product|must be an Administrator|Error \d{4}|forbidden|system policy|Return value 3|Installation success or error status|Nested installation|FindRelatedProducts: Found|current install is|Skipping|managed|AlwaysInstallElevated|DisableUserInstalls|Machine policy value|User policy value|1625|1730|elevat'
+$pattern = 'MSI_LUA|with user privileges|with elevated privileges|Property\(S\): (MsiRunningElevated|Privileged|AdminUser|UserSID|ALLUSERS|MSIINSTALLPERUSER) |Rejecting product|must be an Administrator|Error \d{4}\.|forbidden|system policy|Return value 3|Installation success or error status|Nested installation|FindRelatedProducts: Found|current install is|is not managed|is managed|policy value .(AlwaysInstallElevated|DisableUserInstalls|DisableMsi|DisableRollback). is [1-9]|Doing action: RemoveExistingProducts|Action ended .*RemoveExistingProducts'
 
 function Show-Log([string]$log) {
     if (-not (Test-Path -LiteralPath $log)) { Write-Host "   (no log)"; return }
@@ -41,23 +41,23 @@ function Show-Log([string]$log) {
 }
 
 # msiexec as $user with a fresh logon (the standard token for a standard user, the UAC-filtered one for an admin).
-function Msi-As([string]$user, [string]$verb, [string]$pkg, [string]$name, [string[]]$extra = @()) {
+function Msi-As([string]$user, [string]$verb, [string]$pkg, [string]$name, [string[]]$extra = @(), [string]$ui = '/qn', [int]$timeoutSec = 900) {
     $log = Join-Path $work "$Case-$name.log"
     $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$user", $sec)
-    $argv = @($verb, "`"$pkg`"") + $extra + @('/qn', '/norestart', '/l*v', "`"$log`"")
+    $argv = @($verb, "`"$pkg`"") + $extra + @($ui, '/norestart', '/l*v', "`"$log`"")
     $p = Start-Process -FilePath msiexec.exe -ArgumentList $argv -Credential $cred -LoadUserProfile -WorkingDirectory $work -PassThru
-    $code = if ($p.WaitForExit(900000)) { $p.ExitCode } else { $p.Kill(); 'TIMEOUT' }
-    Note "$name : $user (logon token) msiexec $verb $(Split-Path -Leaf $pkg) $($extra -join ' ') -> exit $code"
+    $code = if ($p.WaitForExit($timeoutSec * 1000)) { $p.ExitCode } else { $p.Kill(); Get-Process msiexec -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 } | Stop-Process -Force -ErrorAction SilentlyContinue; "TIMEOUT after $timeoutSec s (waiting on a prompt nobody can answer)" }
+    Note "$name : $user (logon token) msiexec $verb $(Split-Path -Leaf $pkg) $($extra -join ' ') $ui -> exit $code"
     Show-Log $log
     $code
 }
 
 # msiexec as $user with the FULL (elevated) token: a scheduled task with RunLevel Highest, the token a person gets
 # from "Run as administrator" or a temporary admin grant (Admin By Request).
-function Msi-Elevated([string]$user, [string]$verb, [string]$pkg, [string]$name) {
+function Msi-Elevated([string]$user, [string]$verb, [string]$pkg, [string]$name, [string]$extra = '') {
     $log = Join-Path $work "$Case-$name.log"
     $task = "probe-$name"
-    $action = New-ScheduledTaskAction -Execute 'msiexec.exe' -Argument "$verb `"$pkg`" /qn /norestart /l*v `"$log`"" -WorkingDirectory $work
+    $action = New-ScheduledTaskAction -Execute 'msiexec.exe' -Argument "$verb `"$pkg`" $extra /qn /norestart /l*v `"$log`"" -WorkingDirectory $work
     Register-ScheduledTask -TaskName $task -Action $action -User "$env:COMPUTERNAME\$user" -Password $pw -RunLevel Highest | Out-Null
     Start-ScheduledTask -TaskName $task
     $deadline = (Get-Date).AddMinutes(15)
@@ -65,23 +65,29 @@ function Msi-Elevated([string]$user, [string]$verb, [string]$pkg, [string]$name)
     Start-Sleep 2
     $code = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
     Unregister-ScheduledTask -TaskName $task -Confirm:$false
-    Note "$name : $user (ELEVATED token, task RunLevel Highest) msiexec $verb $(Split-Path -Leaf $pkg) -> exit $code"
+    Note "$name : $user (ELEVATED token, task RunLevel Highest) msiexec $verb $(Split-Path -Leaf $pkg) $extra -> exit $code"
     Show-Log $log
     $code
 }
 
 # Every Puddle Windows Installer knows of, in every user's context (needs the runner's admin rights).
 function Show-Context([string]$when) {
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    $ctxName = @{ 1 = 'per-user-MANAGED'; 2 = 'per-user-unmanaged'; 4 = 'per-machine' }
+    # Registry view of MsiEnumProductsEx: UserData\<SID> holds each registration; Managed\<SID> marks the
+    # per-user-managed context, S-1-5-18 the per-machine one, the rest is per-user unmanaged.
+    $base = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer'
     $found = @()
-    foreach ($p in $installer.ProductsEx('', 's-1-1-0', 7)) {
-        $name = try { $p.InstallProperty('ProductName') } catch { '' }
-        if ($name -notlike 'Puddle*') { continue }
-        $ver = try { $p.InstallProperty('VersionString') } catch { '?' }
-        $loc = try { $p.InstallProperty('InstallLocation') } catch { '?' }
-        $user = try { (New-Object System.Security.Principal.SecurityIdentifier($p.UserSid)).Translate([System.Security.Principal.NTAccount]).Value } catch { $p.UserSid }
-        $found += "$($p.ProductCode) $ver $($ctxName[[int]$p.Context]) user=$user at $loc"
+    foreach ($sidKey in Get-ChildItem "$base\UserData" -ErrorAction SilentlyContinue) {
+        $sid = $sidKey.PSChildName
+        foreach ($prod in Get-ChildItem "$($sidKey.PSPath)\Products" -ErrorAction SilentlyContinue) {
+            $ip = Get-ItemProperty "$($prod.PSPath)\InstallProperties" -ErrorAction SilentlyContinue
+            if (-not $ip -or $ip.DisplayName -notlike 'Puddle*') { continue }
+            $packed = $prod.PSChildName
+            $ctx = if ($sid -eq 'S-1-5-18') { 'per-machine' }
+                elseif (Test-Path "$base\Managed\$sid\Installer\Products\$packed") { 'per-user-MANAGED' }
+                else { 'per-user-unmanaged' }
+            $user = try { (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value } catch { $sid }
+            $found += "$($ip.DisplayVersion) $ctx user=$user at $($ip.InstallLocation)"
+        }
     }
     if (-not $found) { $found = @('none') }
     Note "context $when : $($found -join ' ; ')"
@@ -100,9 +106,20 @@ function Set-Policy([string]$name, $value) {
 }
 # AlwaysInstallElevated takes effect only when set in both HKLM and the user's HKCU policy key.
 function Set-UserAie([string]$user, [int]$value) {
-    $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$user", $sec)
-    $p = Start-Process reg.exe -ArgumentList @('add', 'HKCU\SOFTWARE\Policies\Microsoft\Windows\Installer', '/v', 'AlwaysInstallElevated', '/t', 'REG_DWORD', '/d', "$value", '/f') -Credential $cred -LoadUserProfile -WorkingDirectory $work -PassThru -Wait
-    Note "user policy AlwaysInstallElevated = $value for $user (reg exit $($p.ExitCode))"
+    # HKCU\SOFTWARE\Policies is admin-only, so write the user's hive from here (loaded or not).
+    $sid = Sid $user
+    $loaded = Test-Path "Registry::HKEY_USERS\$sid"
+    if (-not $loaded) {
+        $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$user", $sec)
+        if (-not (Test-Path "C:\Users\$user\NTUSER.DAT")) { Start-Process cmd.exe -ArgumentList '/c', 'exit' -Credential $cred -LoadUserProfile -WorkingDirectory $work -Wait }
+        $loaded = Test-Path "Registry::HKEY_USERS\$sid"
+    }
+    $root = if ($loaded) { "HKU\$sid" } else { reg.exe load "HKU\probe-$user" "C:\Users\$user\NTUSER.DAT" | Out-Null; "HKU\probe-$user" }
+    reg.exe add "$root\SOFTWARE\Policies\Microsoft\Windows\Installer" /v AlwaysInstallElevated /t REG_DWORD /d $value /f | Out-Null
+    $rc = $LASTEXITCODE
+    if (-not $loaded) { [GC]::Collect(); reg.exe unload "HKU\probe-$user" | Out-Null }
+    Reset-Msiserver
+    Note "user policy AlwaysInstallElevated = $value for $user (reg exit $rc, hive $root)"
 }
 
 function Snapshot-Hklm([string]$file) {
@@ -212,6 +229,71 @@ switch ($Case) {
         Msi-As paie '/i' $old 'install-old-aie' | Out-Null
         Msi-As paie '/i' $new 'update-aie' | Out-Null
         Show-Context 'after the update'
+    }
+    'per-machine-by-elevated-user' {
+        # The person, elevated (Admin By Request), installed with ALLUSERS=1: registered per machine.
+        New-User pabr -Admin
+        Msi-Elevated pabr '/i' $old 'install-old-allusers1-elevated' 'ALLUSERS=1' | Out-Null
+        Show-Context 'after the elevated ALLUSERS=1 install'
+        Remove-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr removed from Administrators'
+        Msi-As pabr '/i' $new 'update-as-standard' | Out-Null
+        Show-Context 'after the update'
+        Msi-As pabr '/x' $old 'uninstall-old-as-standard' | Out-Null
+        Msi-As pabr '/x' $old 'uninstall-old-as-standard-basic-ui' @() '/qb' 240 | Out-Null
+        Show-Context 'after the uninstall attempts'
+    }
+    'advertised-managed' {
+        # Per-user managed: an elevated admin advertises the package to the user (msiexec /ju; what an IT
+        # deployment "assigned to the user" also makes), the person installs it, then is a standard user.
+        New-User pabr -Admin
+        Msi-Elevated pabr '/ju' $old 'advertise-old-elevated' | Out-Null
+        Show-Context 'after the advertise'
+        Msi-As pabr '/i' $old 'install-old-advertised' | Out-Null
+        Show-Context 'after the install'
+        Remove-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr removed from Administrators'
+        $code = Msi-As pabr '/i' $new 'update-as-standard'
+        Show-Context 'after the update'
+        if ($code -ne 0) { Msi-As pabr '/i' $new 'update-as-standard-basic-ui' @() '/qb' 240 | Out-Null }
+        Msi-As pabr '/x' $old 'uninstall-old-as-standard' | Out-Null
+        Show-Context 'after the uninstall attempt'
+    }
+    'aie-on-install' {
+        # AlwaysInstallElevated (machine and user) when the old version went in, cleared before the update.
+        New-User paie
+        Set-Policy AlwaysInstallElevated 1
+        Set-UserAie paie 1
+        Msi-As paie '/i' $old 'install-old-aie' | Out-Null
+        Show-Context 'after the install under AlwaysInstallElevated'
+        Set-Policy AlwaysInstallElevated $null
+        Set-UserAie paie 0
+        $code = Msi-As paie '/i' $new 'update-no-aie'
+        Show-Context 'after the update'
+        if ($code -ne 0) { Msi-As paie '/i' $new 'update-no-aie-basic-ui' @() '/qb' 240 | Out-Null }
+        Msi-As paie '/x' $old 'uninstall-old-no-aie' | Out-Null
+        Show-Context 'after the uninstall attempt'
+    }
+    'aie-both' {
+        New-User paie
+        Set-Policy AlwaysInstallElevated 1
+        Set-UserAie paie 1
+        Msi-As paie '/i' $old 'install-old-aie' | Out-Null
+        Show-Context 'after the install'
+        Msi-As paie '/i' $new 'update-aie' | Out-Null
+        Show-Context 'after the update'
+    }
+    'programfiles-folder' {
+        # The person, elevated, chose Custom setup and a folder under Program Files; later updates as a standard user.
+        New-User pabr -Admin
+        Msi-Elevated pabr '/i' $old 'install-old-programfiles-elevated' 'INSTALLDIR="C:\Program Files\Puddle"' | Out-Null
+        Show-Context 'after the elevated install'
+        Remove-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr removed from Administrators'
+        $code = Msi-As pabr '/i' $new 'update-as-standard'
+        Show-Context 'after the update'
+        if ($code -ne 0) { Msi-As pabr '/i' $new 'update-as-standard-basic-ui' @() '/qb' 240 | Out-Null }
+        Get-ChildItem 'C:\Program Files\Puddle' -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { Write-Host "   left in Program Files: $($_.Name)" }
     }
     'policy-disablerollback' {
         New-User pstd

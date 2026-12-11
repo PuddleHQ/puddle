@@ -474,10 +474,13 @@ test.describe("the detail page", () => {
     await expect(
       page.getByRole("button", { name: "Reclaim space" }),
     ).toBeVisible();
-    const fits = await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    );
-    expect(fits).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      )
+      .toBe(true);
   });
 
   test("a link to #details opens the disclosure", async ({ page, backend }) => {

@@ -64,6 +64,7 @@ const noUi = (): S["UiPrefs"] => ({
   ssh_agent_pipe: null,
   log_level: null,
   last_seen_version: null,
+  workspace_sort: null,
   confirm_global_rules: null,
   inbox_shortcuts: null,
   start_at_login: null,

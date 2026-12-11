@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The workspace list's view: which workspaces a typed filter leaves in, the order the sort menu
-// picks, and that choice remembered in the browser's storage. The choice is a view preference, not
-// a setting, so it lives only here (like the Inbox filter); every storage access is guarded.
-import type { StorageLike } from "#lib/theme/theme.ts";
+// picks. The sort is kept in Puddle's settings (`ui.workspace_sort`, see stores/workspace-sort), so
+// every browser and the desktop app show the same order; the browser's old copy is read once.
 import { sortWorkspaces, type Workspace } from "./model.ts";
+
+/** The part of the browser storage the old copy is read and removed through. */
+export type SortStorage = Pick<Storage, "getItem" | "removeItem">;
 
 export type SortOrder = "name" | "status" | "created";
 
@@ -47,22 +49,24 @@ export function orderWorkspaces(
     : byName.sort((a, b) => b.created_at - a.created_at);
 }
 
-export function loadSort(storage: StorageLike | undefined): SortOrder {
+/**
+ * The order an older build kept in this browser's storage, or `null` when there is none. The sort
+ * is a setting now; this is read once to carry the old choice over.
+ */
+export function legacySort(storage: SortStorage | undefined): SortOrder | null {
   try {
     const stored = storage?.getItem(SORT_KEY);
-    return isSortOrder(stored) ? stored : "name";
+    return isSortOrder(stored) ? stored : null;
   } catch {
-    return "name";
+    return null;
   }
 }
 
-export function saveSort(
-  storage: StorageLike | undefined,
-  order: SortOrder,
-): void {
+/** Forgets the browser's copy of the order once the setting holds it. */
+export function forgetLegacySort(storage: SortStorage | undefined): void {
   try {
-    storage?.setItem(SORT_KEY, order);
+    storage?.removeItem(SORT_KEY);
   } catch {
-    // Not remembered; the order still applies for this page.
+    // Left in place; it is only read again while the setting is empty.
   }
 }

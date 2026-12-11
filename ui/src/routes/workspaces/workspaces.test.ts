@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = await vi.hoisted(async () => {
   const inbox = await import("#lib/testing/fake-inbox.ts");
   const ws = await import("#lib/testing/fake-workspaces.ts");
+  const settings = await import("#lib/testing/fake-settings.ts");
   return {
+    settings: new settings.FakeSettings(),
     inbox: new inbox.FakeInbox(),
     source: new inbox.FakeSource(),
     request: inbox.request,
@@ -27,6 +29,14 @@ vi.mock("#lib/stores/pending.svelte.ts", async (original) => {
     }),
   };
 });
+vi.mock("#lib/stores/global-settings.svelte.ts", async (original) => {
+  const mod =
+    await original<typeof import("#lib/stores/global-settings.svelte.ts")>();
+  return {
+    ...mod,
+    globalSettings: new mod.GlobalSettings(h.settings as never),
+  };
+});
 vi.mock("#lib/stores/workspaces.svelte.ts", async (original) => {
   const mod =
     await original<typeof import("#lib/stores/workspaces.svelte.ts")>();
@@ -43,11 +53,13 @@ vi.mock("#lib/stores/workspaces.svelte.ts", async (original) => {
 import { pending } from "#lib/stores/pending.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaceActions } from "#lib/stores/workspace-actions.svelte.ts";
+import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
+import { workspaceSort } from "#lib/stores/workspace-sort.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import Layout from "./+layout.svelte";
 import ListPage from "./+page.svelte";
 
-const { inbox, source, api, workspace, request } = h;
+const { inbox, source, api, workspace, request, settings } = h;
 
 function reset() {
   inbox.open = [];
@@ -64,6 +76,10 @@ function reset() {
   workspaces.status = "loading";
   workspaces.progress = {};
   workspaces.oom = {};
+  settings.reset();
+  globalSettings.view = null;
+  workspaceSort.order = "name";
+  localStorage.clear();
   goto.mockClear();
   workspaceActions.connectOpen = false;
   workspaceActions.renameOpen = false;
@@ -331,23 +347,38 @@ describe("the workspace list filter and sort", () => {
     expect(box).toHaveValue("");
   });
 
-  it("sorts running first and newest first, and remembers the choice", async () => {
+  it("sorts running first and newest first, and keeps the choice in the settings", async () => {
     await mount();
     const menu = await screen.findByRole("combobox", { name: "Sort" });
     await fireEvent.change(menu, { target: { value: "status" } });
     expect(rows()).toEqual(["alpha", "charlie", "bravo", "delta"]);
-    expect(localStorage.getItem("puddle.workspaces.sort")).toBe("status");
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("status"));
+    expect(localStorage.getItem("puddle.workspaces.sort")).toBeNull();
     await fireEvent.change(menu, { target: { value: "created" } });
     expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("created"));
   });
 
-  it("starts on the remembered order", async () => {
+  it("starts on the order in the settings", async () => {
+    settings.ui.workspace_sort = "created";
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    await vi.waitFor(() =>
+      expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]),
+    );
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      "created",
+    );
+  });
+
+  it("carries an order kept in the browser into the settings once", async () => {
     localStorage.setItem("puddle.workspaces.sort", "created");
     await mount();
     await screen.findByText("4 workspaces, 2 running");
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("created"));
     expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
-    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue(
-      "created",
+    await vi.waitFor(() =>
+      expect(localStorage.getItem("puddle.workspaces.sort")).toBeNull(),
     );
   });
 

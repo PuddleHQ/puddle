@@ -35,17 +35,37 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// may take seconds to open while that guest flushes it.
     pub(super) async fn refresh_disk_use_of_one(&self, id: &WorkspaceId) {
         // Also while it stops: the read at a stop is the last one its guest can answer.
+        let t0 = std::time::Instant::now();
         let up = self.status_of(id).is_some_and(|s| !s.is_down());
+        let status_ms = t0.elapsed().as_millis() as u64;
         let (sandbox, volume) = (id.sandbox_name(), id.volume_name());
         let (disks, reading) =
-            tokio::join!(self.inner.runtime.disk_use(&sandbox, &volume), async {
-                if up {
-                    self.guest_root_disk_reading(id).await
-                } else {
-                    None
+            tokio::join!(
+                async {
+                    let t = std::time::Instant::now();
+                    let r = self.inner.runtime.disk_use(&sandbox, &volume).await;
+                    (r, t.elapsed().as_millis() as u64)
+                },
+                async {
+                    let t = std::time::Instant::now();
+                    let r = if up {
+                        self.guest_root_disk_reading(id).await
+                    } else {
+                        None
+                    };
+                    (r, t.elapsed().as_millis() as u64)
                 }
-            });
+            );
+        let ((disks, disk_ms), (reading, guest_ms)) = (disks, reading);
+        let joined_ms = t0.elapsed().as_millis() as u64;
         let now = self.inner.clock.now_ms();
+        let t1 = std::time::Instant::now();
+        let slot_guard = self.state();
+        let relock_ms = t1.elapsed().as_millis() as u64;
+        drop(slot_guard);
+        if joined_ms > 300 {
+            tracing::warn!(workspace = %id, status_ms, disk_ms, guest_ms, joined_ms, relock_ms, "REPRO refresh_disk_use_of_one slow");
+        }
         if let Some(slot) = self.state().slots.get_mut(id) {
             match disks {
                 Ok(disks) => {

@@ -379,16 +379,55 @@ impl std::fmt::Debug for Store {
     }
 }
 
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+/// REPRO (scratch branch only): a guard that logs a long wait for and a long hold of a store lock,
+/// with the call site that took it.
+pub(crate) struct Held<'a, T> {
+    guard: MutexGuard<'a, T>,
+    at: &'static std::panic::Location<'static>,
+    since: std::time::Instant,
+}
+
+impl<T> std::ops::Deref for Held<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.guard
+    }
+}
+
+impl<T> std::ops::DerefMut for Held<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.guard
+    }
+}
+
+impl<T> Drop for Held<'_, T> {
+    fn drop(&mut self) {
+        let held = self.since.elapsed();
+        if held > Duration::from_millis(150) {
+            tracing::warn!(held_ms = held.as_millis() as u64, at = %self.at, "REPRO store lock held long");
+        }
+    }
+}
+
+#[track_caller]
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Held<'_, T> {
     // A panic while holding the lock can't leave SQLite half-written (the transaction rolls
     // back on drop), and the other guarded state is counters, so carry on.
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    let at = std::panic::Location::caller();
+    let from = std::time::Instant::now();
+    let guard = mutex.lock().unwrap_or_else(PoisonError::into_inner);
+    let waited = from.elapsed();
+    if waited > Duration::from_millis(150) {
+        tracing::warn!(waited_ms = waited.as_millis() as u64, at = %at, "REPRO store lock waited long");
+    }
+    Held { guard, at, since: std::time::Instant::now() }
 }
 
 impl Store {
     /// The connection the audit list and search read through: the read-only one for a file store,
     /// the only one for an in-memory store.
-    pub(crate) fn audit_read(&self) -> MutexGuard<'_, Connection> {
+    #[track_caller]
+    pub(crate) fn audit_read(&self) -> Held<'_, Connection> {
         lock(self.audit_reader.as_ref().unwrap_or(&self.conn))
     }
 }

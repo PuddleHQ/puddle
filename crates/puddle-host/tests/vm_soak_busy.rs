@@ -508,6 +508,30 @@ fn start_lag_probe(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander() {
+    four_busy_and_a_bystander().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_2() {
+    four_busy_and_a_bystander().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_3() {
+    four_busy_and_a_bystander().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_4() {
+    four_busy_and_a_bystander().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_5() {
+    four_busy_and_a_bystander().await;
+}
+
+async fn four_busy_and_a_bystander() {
     let busy = secs_from("PUDDLE_VM_SOAK_MULTI_SECS", Duration::from_mins(5), 30);
     let net = web_internet(&[MIRROR], mirror(), named_id_options()).await;
     let vm = start_vm_host_platform("soakmulti", net.options.clone(), &net.platform, |_| {}).await;
@@ -553,6 +577,13 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         .collect();
 
     let clock = Instant::now();
+    eprintln!(
+        "REPRO clock zero unix_ms={}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    );
     let (witness_on, witness) = start_witness(clock);
     let (lag_on, lag) = start_lag_probe(clock);
 
@@ -566,9 +597,19 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         let ws = api
             .get(&format!("/api/workspaces/{}", bystander.as_str()))
             .await;
+        let took_ms = from.elapsed().as_secs_f64() * 1000.0;
+        if took_ms > 300.0 {
+            let sent_unix_ms = (std::time::SystemTime::now() - from.elapsed())
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            eprintln!(
+                "REPRO slow sample: sent_unix_ms={sent_unix_ms} at_ms={} took_ms={took_ms:.0}",
+                from.duration_since(clock).as_millis()
+            );
+        }
         samples.push(Sample {
             at_ms: i64::try_from(from.duration_since(clock).as_millis()).unwrap_or(i64::MAX),
-            took_ms: from.elapsed().as_secs_f64() * 1000.0,
+            took_ms,
         });
         assert_eq!(ws.status, 200, "{}", ws.body);
         peak_rss = peak_rss.max(resident_bytes(std::process::id()).unwrap_or(0));

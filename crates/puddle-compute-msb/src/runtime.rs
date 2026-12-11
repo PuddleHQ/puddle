@@ -661,11 +661,17 @@ impl Runtime for MsbRuntime {
         name: &SandboxName,
     ) -> impl Future<Output = Result<SandboxUsage, ComputeError>> + Send {
         Box::pin(async move {
+            let t = std::time::Instant::now();
             let record = self.existing(name).await?;
+            let record_ms = t.elapsed().as_millis() as u64;
             let sample = self
                 .sdk(record.metrics())
                 .await
                 .map_err(|e| map("read the usage of", name.as_str(), e))?;
+            let total_ms = t.elapsed().as_millis() as u64;
+            if total_ms > 300 {
+                tracing::warn!(sandbox = %name, record_ms, metrics_ms = total_ms - record_ms, total_ms, "REPRO msb usage slow");
+            }
             Ok(crate::usage::usage_from(&(&sample).into()))
         })
     }
@@ -713,6 +719,7 @@ impl Runtime for MsbRuntime {
         volume: &VolumeName,
     ) -> impl Future<Output = Result<DiskUse, ComputeError>> + Send {
         Box::pin(async move {
+            let t = std::time::Instant::now();
             let image = match self
                 .sdk(self.context().volumes().get(volume.as_str()))
                 .await
@@ -721,14 +728,27 @@ impl Runtime for MsbRuntime {
                 Err(MicrosandboxError::VolumeNotFound(_)) => None,
                 Err(e) => return Err(map("look up volume", volume.as_str(), e)),
             };
+            let catalog_ms = t.elapsed().as_millis() as u64;
             let dir = self.sandbox_dir(sandbox.as_str());
             let name = volume.as_str().to_owned();
-            tokio::task::spawn_blocking(move || DiskUse {
-                root_disk: root_disk::usage(&dir),
-                volume_used: used_of(&name, image),
+            let queued = std::time::Instant::now();
+            let out = tokio::task::spawn_blocking(move || {
+                let started = queued.elapsed().as_millis() as u64;
+                let w = std::time::Instant::now();
+                let root_disk = root_disk::usage(&dir);
+                let root_ms = w.elapsed().as_millis() as u64;
+                let volume_used = used_of(&name, image);
+                let volume_ms = w.elapsed().as_millis() as u64 - root_ms;
+                (DiskUse { root_disk, volume_used }, started, root_ms, volume_ms)
             })
             .await
-            .map_err(|e| runtime("read the disk use of", &e))
+            .map_err(|e| runtime("read the disk use of", &e))?;
+            let (disks, pool_wait_ms, root_ms, volume_ms) = out;
+            let total_ms = t.elapsed().as_millis() as u64;
+            if total_ms > 300 {
+                tracing::warn!(sandbox = %sandbox, catalog_ms, pool_wait_ms, root_ms, volume_ms, total_ms, "REPRO msb disk_use slow");
+            }
+            Ok(disks)
         })
     }
 

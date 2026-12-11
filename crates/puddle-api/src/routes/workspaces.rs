@@ -590,11 +590,24 @@ pub(crate) async fn get_workspace(
     principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Json<Workspace>, ApiError> {
+    let entered = std::time::SystemTime::now();
+    let t = std::time::Instant::now();
     let workspace = owned(&state, principal, &id).await?;
+    let owned_ms = t.elapsed().as_millis() as u64;
     // Like the list, so a figure is as fresh here as there.
     state.workspaces.refresh_disk_use(&workspace).await;
+    let refresh_ms = t.elapsed().as_millis() as u64 - owned_ms;
     let record = state.workspaces.get(&workspace).await?;
-    Ok(Json(view(&state, &workspace, record).await))
+    let get_ms = t.elapsed().as_millis() as u64 - owned_ms - refresh_ms;
+    let out = view(&state, &workspace, record).await;
+    let total_ms = t.elapsed().as_millis() as u64;
+    if total_ms > 300 {
+        let entered_unix_ms = entered
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        tracing::warn!(entered_unix_ms, owned_ms, refresh_ms, get_ms, view_ms = total_ms - owned_ms - refresh_ms - get_ms, total_ms, "REPRO get_workspace slow");
+    }
+    Ok(Json(out))
 }
 
 /// Renames a workspace: sets the name the UI shows. Only the name changes (the id, the volume

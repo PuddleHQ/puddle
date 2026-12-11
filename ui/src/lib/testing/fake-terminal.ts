@@ -59,6 +59,12 @@ export class FakeScreen implements Screen {
   onHover: (text: string | null) => void = () => {};
   onLeave: () => void = () => {};
   onClipboardWrite: (event: ClipboardWrite) => void = () => {};
+  onFind: () => void = () => {};
+  onFindResults: (index: number, count: number) => void = () => {};
+  finds: { query: string; direction: string; incremental: boolean }[] = [];
+  clearedFinds = 0;
+  findHit = true;
+  fontSize = 0;
   input: (text: string) => void = () => {};
   binary: (bytes: Uint8Array) => void = () => {};
   resize: (size: Size) => void = () => {};
@@ -115,6 +121,16 @@ export class FakeScreen implements Screen {
   fit(): void {}
   applyLook(): void {
     this.looks += 1;
+  }
+  setFontSize(px: number): void {
+    this.fontSize = px;
+  }
+  find(query: string, direction: "next" | "previous", incremental = false) {
+    this.finds.push({ query, direction, incremental });
+    return this.findHit;
+  }
+  clearFind(): void {
+    this.clearedFinds += 1;
   }
   setScreenReaderMode(on: boolean): void {
     this.reader = on;

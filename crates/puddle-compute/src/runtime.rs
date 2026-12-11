@@ -74,6 +74,16 @@ pub struct RootDiskUse {
     pub size: DiskSize,
 }
 
+/// What one sandbox's disks take on the host, from [`Runtime::disk_use`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DiskUse {
+    /// Its root disk's capacity, when the runtime can tell (as [`SandboxInfo::root_disk`]).
+    pub root_disk: Option<RootDiskUse>,
+    /// What its named volume takes on the host, when the runtime can tell (as
+    /// [`VolumeInfo::used`]).
+    pub volume_used: Option<DiskSize>,
+}
+
 /// A figure of how much of something is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InUse {
@@ -367,6 +377,41 @@ pub trait Runtime: Send + Sync + 'static {
     ///
     /// [`ComputeError::Runtime`].
     fn list(&self) -> impl Future<Output = Result<Vec<SandboxInfo>, ComputeError>> + Send;
+
+    /// What the disks of the sandbox `sandbox` and of the volume `volume` take on the host: the
+    /// figures [`Runtime::list`] and [`Runtime::list_volumes`] give for them. A runtime that reads
+    /// them from files on the host reads only these two disks' files here, never another
+    /// sandbox's: the image of a busy sandbox can take seconds to open while its guest flushes
+    /// it (seen on Windows), and a read of one workspace must not wait on that. This default
+    /// asks the two lists, for a runtime whose lists cost nothing more.
+    ///
+    /// # Errors
+    ///
+    /// [`ComputeError::Runtime`].
+    fn disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> impl Future<Output = Result<DiskUse, ComputeError>> + Send {
+        async move {
+            let volume_used = self
+                .list_volumes()
+                .await?
+                .into_iter()
+                .find(|v| v.name == volume.as_str())
+                .and_then(|v| v.used);
+            let root_disk = self
+                .list()
+                .await?
+                .into_iter()
+                .find(|s| s.name == sandbox.as_str())
+                .and_then(|s| s.root_disk);
+            Ok(DiskUse {
+                root_disk,
+                volume_used,
+            })
+        }
+    }
 
     /// Deletes a sandbox that is down (`Created`, `Stopped`, `Crashed`), with its root disk and
     /// owned disks. Named volumes stay.

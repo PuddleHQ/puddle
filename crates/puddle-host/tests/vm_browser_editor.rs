@@ -1686,14 +1686,16 @@ impl Editor {
 
     /// The search view's rows in `page` once one holds `needle` and the finished search sums up as
     /// `summary` ("3 results in 2 files": rows and the summary come in as the search finds them, so
-    /// neither says anything about the rows still to come until the view's progress bar is done). The search runs in the guest's extension host,
-    /// so a search that never answers fails with the guest's side as well.
+    /// neither says anything about the rows still to come while the view's progress bar runs).
+    /// The search runs in the guest's extension host, so a search that never answers fails with
+    /// the guest's side as well.
     async fn search_rows(&self, page: PageId, needle: &str, summary: &str) -> Vec<String> {
         let summary = serde_json::to_string(summary).unwrap();
-        // The view's progress bar runs until the search is done; only then is the summary final.
+        // The view's progress bar is active until the search is done (then it turns off, with a
+        // `done` class for only 200 ms); only then is the summary final.
         let summed_up = format!(
             "(document.querySelector('.search-view')?.innerText || '').includes({summary}) \
-             && document.querySelector('.search-view')?.closest('.pane')?.querySelector('.monaco-progress-container')?.classList.contains('done')"
+             && !document.querySelector('.search-view')?.closest('.pane')?.querySelector('.monaco-progress-container.active')"
         );
         match self
             .shell

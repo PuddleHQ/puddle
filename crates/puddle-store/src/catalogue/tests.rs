@@ -315,7 +315,7 @@ const SHARED_HOSTS: &[(&str, &[&str])] = &[
 
 #[test]
 fn a_host_in_two_built_in_sets_is_listed_as_shared() {
-    let mut owners: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    let mut owners = std::collections::BTreeMap::<&str, Vec<&str>>::new();
     for set in BUILT_IN_SETS {
         for entry in set.entries {
             owners.entry(entry.pattern).or_default().push(set.slug);

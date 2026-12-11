@@ -1319,6 +1319,95 @@ fn linux_boot_without_firmware_is_an_incomplete_runtime() {
     );
 }
 
+/// The test boot's check after msb exits 1 with `stderr` on `fake`'s OS.
+fn failed_boot(fake: Fake, stderr: &str) -> puddle_doctor::Check {
+    let fake = Fake {
+        boot: BootFacts::Ran {
+            outcome: exited(1, "", stderr, 40),
+            kept_logs: None,
+        },
+        ..fake
+    };
+    run(&fake, &Options::default())
+        .check(CheckId::TestBoot)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn boot_with_a_socket_path_too_long_says_so_in_the_headline() {
+    // What msb printed on a Linux host with a long TMPDIR (QA walk, 2026-12-11).
+    let stderr = "error: invalid config: sandbox runtime socket path is too long: shortest derived path is 108 bytes, but Unix socket paths on this platform must be shorter than 108 bytes; set MSB_HOME to a shorter directory";
+    let c = failed_boot(linux(), stderr);
+    assert_eq!(c.status, Status::Fail);
+    assert_eq!(c.finding, Some(Finding::BootPathTooLong));
+    assert_eq!(
+        c.summary,
+        "The test boot failed: the folder path is too long. Shorten the temp folder"
+    );
+    assert_eq!(
+        c.fix.as_deref(),
+        Some(
+            "msb keeps a Unix socket under the folder it boots in, and a socket path must stay under 108 bytes. Set the temp folder (TMPDIR on Linux and macOS, TEMP on Windows) to a shorter path, for example /tmp, and run puddle doctor again."
+        )
+    );
+    assert_eq!(
+        c.remedy.as_deref(),
+        Some(
+            "Use a shorter temp folder (set TMPDIR to a short path such as /tmp) and check again."
+        )
+    );
+    assert_eq!(c.detail.as_deref(), Some(stderr));
+}
+
+#[test]
+fn boot_on_a_full_drive_says_so_in_the_headline() {
+    let stderr = "error: No space left on device (os error 28)";
+    let c = failed_boot(linux(), stderr);
+    assert_eq!(c.finding, Some(Finding::BootDiskFull));
+    assert_eq!(
+        c.summary,
+        "The test boot failed: the drive is full. Free some space"
+    );
+    assert_eq!(
+        c.fix.as_deref(),
+        Some(
+            "Free some space on the drive that holds your temp folder (TMPDIR on Linux and macOS, TEMP on Windows) and run puddle doctor again."
+        )
+    );
+    assert_eq!(
+        c.remedy.as_deref(),
+        Some("Free some space on the drive that holds your temp folder and check again.")
+    );
+    assert_eq!(c.detail.as_deref(), Some(stderr));
+}
+
+#[test]
+fn boot_denied_a_folder_says_so_in_the_headline_off_windows() {
+    let stderr = "error: Permission denied (os error 13)";
+    let c = failed_boot(linux(), stderr);
+    assert_eq!(c.finding, Some(Finding::BootAccessDenied));
+    assert_eq!(
+        c.summary,
+        "The test boot failed: msb was denied access to a file or folder. Check the temp folder"
+    );
+    assert_eq!(
+        c.fix.as_deref(),
+        Some(
+            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then run puddle doctor again. The line below names the file or folder."
+        )
+    );
+    assert_eq!(
+        c.remedy.as_deref(),
+        Some("Make sure your temp folder is writable by you, then check again.")
+    );
+    assert_eq!(c.detail.as_deref(), Some(stderr));
+    // Windows words its own access errors ("os error 5") and keeps the generic headline for this.
+    let w = failed_boot(windows(), stderr);
+    assert_eq!(w.finding, Some(Finding::BootFailed));
+    assert_eq!(w.summary, "msb exited with 1 without booting the test VM");
+}
+
 #[test]
 fn other_os_has_no_hypervisor_support() {
     let fake = Fake {

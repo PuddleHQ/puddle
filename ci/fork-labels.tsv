@@ -51,6 +51,16 @@ microsandbox	candidate	pick	feat(sdk): a buffered exec can cap the output it kee
 microsandbox	candidate	pick	fix(agentd): never refuse a bulk purge, so a client disconnect cannot stop the VM	generic guest bug (a client that disconnects during a bulk purge stops the VM)
 microsandbox	candidate	pick	fix(sdk): create a new catalog in one transaction	generic catalog bug (a first start stopped part-way left a half-migrated catalog that every later open failed on with "duplicate column name"); upstream's first open has the same call
 microsandbox	candidate	pick	build(deps): age 0.11 -> 0.13, drops curve25519-dalek 4.1.3 (RUSTSEC-2026-0620)	dependency bump for a security advisory (upstream main still pins age 0.11); drops out once upstream moves to age 0.13
+microsandbox	candidate	pick	db: keep catalog connections for the life of the pool	generic catalog bug (sqlx's server defaults recycle a SQLite connection every 30 min, and the host process grows with each new worker thread)
+microsandbox	candidate	pick	fix(sdk): skip cleanup locks when no checkpoint store exists	backport of upstream #2235 (deletion.rs part); drops out with the first upstream release that has it
+microsandbox	candidate	pick	test(sdk): drain stop cleanup and wait for the lifecycle lock after kill	backport of upstream #2235 and #2259 (test side); drops out with the first upstream release that has them
+microsandbox	candidate	pick	fix(sdk): unlock storage leases and creation locks before closing them	generic race fix (a flock released only by close stays held while another thread's forked child has not exec'd)
+microsandbox	candidate	pick	test(sdk): signal dispatch must not follow its own lifecycle descriptor	regression test for the own-process signal fix
+microsandbox	candidate	pick	fix(sdk): never treat this process as the runtime it signals	generic SDK bug (a drain could send SIGUSR1 to the calling process)
+microsandbox	candidate	pick	fix(runtime): unlock transition and lineage guards before closing them	generic race fix, same cause as the storage lease unlock
+microsandbox	candidate	pick	test(sdk): wait for the pause-state answer in unit tests	generic test fix (a 250 ms bound expired on a loaded host)
+microsandbox	candidate	pick	test(sdk): accept child markers behind a serial libtest test name	generic test fix (signal tests failed or hung on one CPU)
+microsandbox	permanent	regen	build(deps): libkrun msb_krun-*	the fork's libkrun pin; the fork's release job regenerates it
 microsandbox	permanent	regen	build: version the puddle fork as*	the fork's version commit, regenerated per release
 libkrun	candidate	pick	fix(vsock): return custom stream credit within the guest's window	generic vsock bug; upstream main has since changed the same function
 libkrun	candidate	pick	fix(vsock): forward a guest shutdown only after its buffered bytes	generic vsock bug
@@ -78,6 +88,7 @@ libkrun	candidate	pick	fix(vsock): gather a TX packet whose data spans several d
 libkrun	candidate	pick	fix(vsock): forward the declared payload length in the TSI send paths	generic vsock bug
 libkrun	candidate	pick	fix(vsock): keep the tail of a short TSI stream send and resume when writable	generic vsock bug
 libkrun	candidate	pick	fix(block): refresh the Windows raw handle's cached length after a live grow	generic Windows bug (a live grow is not seen by the cached length)
+libkrun	candidate	pick	fix(fs): end the worker on a stop a queue handler consumed	generic virtio-fs bug (a guest poweroff hung about once in a thousand boots); upstream krun has the same code
 libkrun	permanent	pick	ci:*	the fork's own workflows; upstream has no use for them
 russh	candidate	pick	fix: drop queued data when the peer closes a channel	generic server bug (a peer that closes a channel wedges the session)
 russh	candidate	pick	fix: release a channel and call channel_close when the peer closes one the server closed first	generic server bug (the answering close of a server-closed channel leaked the channel and skipped channel_close)

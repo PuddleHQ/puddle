@@ -23,6 +23,7 @@ use puddle_services::proxy_sign_in::{NoProxySignIns, ProxySignInService};
 use puddle_services::repos::{NoRepos, RepoService};
 use puddle_services::restore::{NoRestore, RestoreService};
 use puddle_services::terminals::{NoTerminals, TerminalService};
+use puddle_services::uploads::{NoUploads, UploadService};
 use puddle_services::workspaces::{NoWorkspaces, WorkspaceService};
 
 /// What the API serves from.
@@ -81,6 +82,9 @@ pub struct Services {
     /// A workspace's ports and forwards. [`Services::new`] starts with [`NoPorts`], which answers
     /// 503; set the real one with [`Services::with_ports`].
     pub ports: Arc<dyn PortsService>,
+    /// Files put into a workspace. [`Services::new`] starts with [`NoUploads`], which answers 503;
+    /// set the real one with [`Services::with_uploads`].
+    pub uploads: Arc<dyn UploadService>,
     /// The hosts a workspace's tools refused Puddle's certificate for. [`Services::new`] starts
     /// with [`NoLearned`] (an empty list); set the real one with [`Services::with_learned`].
     pub learned: Arc<dyn LearnedService>,
@@ -138,6 +142,7 @@ impl Services {
             credential_store: Arc::new(NoCredentialStore),
             dev_cert: Arc::new(NoDevCert),
             ports: Arc::new(NoPorts),
+            uploads: Arc::new(NoUploads),
             learned: Arc::new(NoLearned),
             terminals: Arc::new(NoTerminals),
             proxy_sign_ins: Arc::new(NoProxySignIns),
@@ -247,6 +252,13 @@ impl Services {
     #[must_use]
     pub fn with_ports(mut self, ports: Arc<dyn PortsService>) -> Self {
         self.ports = ports;
+        self
+    }
+
+    /// These services with this upload implementation.
+    #[must_use]
+    pub fn with_uploads(mut self, uploads: Arc<dyn UploadService>) -> Self {
+        self.uploads = uploads;
         self
     }
 

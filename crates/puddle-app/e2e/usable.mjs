@@ -26,9 +26,11 @@
 //  10. Activity's "Export" saves a .jsonl file in Downloads, one valid JSON record a line;
 //  11. the close button still hides the window when the page failed to load (broken-page.mjs refuses
 //      every request and reloads, so the window shows the browser's error page);
-//  12. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
+//  12. the tray's workspace submenu on the running workspace: Stop stops it, Start runs it again and Open editor
+//      opens one more editor window (chosen with a real right click on the tray icon);
+//  13. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
 //      within 90 s, and a new start lists the workspace as stopped.
-// Steps 7 to 12 run in the direct run only (below): the shell does not change behind a proxy.
+// Steps 7 to 13 run in the direct run only (below): the shell does not change behind a proxy.
 //
 // Windows notifications are read from the Action Center's history for the app's AppUserModelID (the
 // Start menu shortcut's, the `identifier` in tauri.conf.json), and the window's buttons are pressed with
@@ -848,6 +850,54 @@ async function quitFromTheTray(id) {
   check("a new start lists the workspace as stopped", w?.status === "stopped", JSON.stringify(w ?? null).slice(0, 300));
 }
 
+/**
+ * The tray's workspace entries on the real workspace: Stop, then Start, then Open editor from the workspace's
+ * submenu (desktop.ps1 tray-entry, a real right click; the keyboard chooses when Automation lists no popup
+ * entries). The workspace is the only one listed, so it is the first of one. Each entry's effect is read from the
+ * API (the status) or the window list (an editor window), never from the menu itself. The workspace runs again at
+ * the end, as the next phase wants it.
+ */
+async function trayWorkspaceEntries(id) {
+  const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  const choose = (title, entry, index) => {
+    try {
+      return desktop("tray-entry", title, entry, "1", "0", String(index));
+    } catch (err) {
+      return String(err.message);
+    }
+  };
+  const chosen = (out) => out.startsWith("entry chosen");
+  // The menu follows a status change within a moment (an event, and a re-read every 10 s).
+  const settle = () => sleep(5000);
+
+  await idle(id);
+  await settle();
+  const stopAsked = choose(`${WORKSPACE} - running`, "Stop", 2);
+  const stopped = await until("the workspace to stop after the tray's Stop", async () => {
+    const w = await status();
+    return w?.status === "stopped" && !w.busy ? w : false;
+  }, 180_000, 2000).catch(async () => await status());
+  check("the tray's Stop on the running workspace stops it", chosen(stopAsked) && stopped?.status === "stopped", `${stopAsked}; status ${stopped?.status}, busy ${stopped?.busy}`);
+  if (stopped?.status !== "stopped") return;
+
+  await settle();
+  const startAsked = choose(`${WORKSPACE} - stopped`, "Start", 1);
+  const running = await until("the workspace to run after the tray's Start", async () => {
+    const w = await status();
+    return w?.status === "running" && !w.busy ? w : false;
+  }, 300_000, 2000).catch(async () => await status());
+  check("the tray's Start on the stopped workspace starts it", chosen(startAsked) && running?.status === "running", `${startAsked}; status ${running?.status}, busy ${running?.busy}`);
+  if (running?.status !== "running") return;
+
+  await settle();
+  const editors = () => appWindows().filter((t) => t.startsWith(`${WORKSPACE} - `)).length;
+  const before = editors();
+  const editorAsked = choose(`${WORKSPACE} - running`, "Open editor", 0);
+  const more = await until("an editor window after the tray's Open editor", () => (editors() > before ? editors() : false), 120_000, 1500).catch(() => editors());
+  check("the tray's Open editor opens an editor window for the workspace", chosen(editorAsked) && more > before, `${editorAsked}; editor windows ${before} before, ${more} after; windows: ${appWindows().join(" | ")}`);
+  screenshot("tray-editor");
+}
+
 // ---- the run ---------------------------------------------------------------------------------------
 
 try {
@@ -1017,6 +1067,7 @@ try {
     await phase("the request notifications", () => requestNotifications(id));
     await phase("the Activity export", exportActivity);
     await phase("the close button on a broken page", closeOnABrokenPage);
+    await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));
     await phase("the tray's Quit", () => quitFromTheTray(id));
   }
 

@@ -90,6 +90,7 @@ pub use resolve::{
 pub use values::{
     AccentColour, AppIconChoice, ClipboardRead, CloseBehaviour, DensityChoice, DiskWarningPercent,
     HexColour, LogLevelChoice, PaletteChoice, ReconnectionGrace, ServerChoice, ThemeChoice,
+    WorkspaceSortChoice,
 };
 pub use workspace::{
     MiseMode, WORKSPACE_SCHEMA_VERSION, WorkspacePorts, WorkspaceSettings, WorkspaceTools,

@@ -42,6 +42,7 @@ export function workspace(
       disk_used_mib: 2048,
       root_disk_size_mib: 4096,
       root_disk_used_mib: 1024,
+      root_disk_read_at: null,
       disk_warnings: [],
       direct_ssh: false,
       settings_error: null,

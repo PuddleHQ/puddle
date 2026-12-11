@@ -337,6 +337,19 @@ pub enum DensityChoice {
     Compact,
 }
 
+/// The order of the workspace list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSortChoice {
+    /// By name.
+    #[default]
+    Name,
+    /// Running workspaces first, then by name.
+    Status,
+    /// Newest created first.
+    Created,
+}
+
 /// The icon of Puddle's window, tray and taskbar button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

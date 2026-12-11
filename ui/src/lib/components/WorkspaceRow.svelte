@@ -19,6 +19,7 @@
     diskPercent,
     formatMib,
     isDown,
+    offersNothing,
     type Workspace,
   } from "#lib/workspaces/model.ts";
   import { repoLabel } from "#lib/workspaces/repo-label.ts";
@@ -108,8 +109,8 @@
       {/if}
     </p>
     <div class="acts">
-      {#if workspace.busy === "creating"}
-        <!-- A workspace being created reads "created" but cannot be started yet. -->
+      {#if offersNothing(workspace)}
+        <!-- A workspace being created or deleted offers no button: the chip says what is happening. -->
       {:else if down}
         <button
           type="button"
@@ -271,8 +272,7 @@
     position: absolute;
     inset: 0;
   }
-  .repo,
-  .disk {
+  .repo {
     font-size: var(--text-sm);
     color: var(--color-text-muted);
     overflow: hidden;
@@ -281,6 +281,12 @@
   }
   .repo {
     font-family: var(--font-mono);
+  }
+  /* "306 MiB / 32 GiB" is read whole: the column is sized for it, and a longer figure wraps. */
+  .disk {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
   }
   .more {
     font-family: var(--font-sans);

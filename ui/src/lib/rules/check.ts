@@ -41,6 +41,16 @@ export function decidedBy(check: RuleCheck): string {
 export function verdictLine(check: RuleCheck): string {
   const where =
     check.port === null ? check.host : `${check.host}:${check.port}`;
+  if (check.blocked_by) {
+    const blocked = `Blocked: ${check.blocked_by.message}.`;
+    return check.verdict === "asks"
+      ? blocked
+      : `${blocked} The rules alone would say: ${rulesLine(check, where)}`;
+  }
+  return rulesLine(check, where);
+}
+
+function rulesLine(check: RuleCheck, where: string): string {
   switch (check.verdict) {
     case "allowed":
       return `Allowed: ${where} is let through by ${decidedBy(check)}.`;

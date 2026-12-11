@@ -375,6 +375,11 @@ impl Fixture {
             .with_problems(state.problems.clone())
             .with_ports(state.ports.clone())
             .with_learned(state.learned.clone())
+            // The proxy's guard refuses `localhost` before any rule while the loopback toggle is off.
+            .with_block_check(Arc::new(puddle_services::FakeBlockCheck::default().with(
+                "localhost",
+                BlockReason::LocalToggle(LocalCategory::Loopback),
+            )))
             .with_terminals(Arc::new(FakeTerminals::new()))
             .with_uploads(Arc::new(puddle_services::uploads::FakeUploads::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());
@@ -1146,6 +1151,9 @@ impl State {
         record.disk_used_mib = seed.disk_used_mib;
         record.root_disk_size_mib = seed.root_disk_size_mib;
         record.root_disk_used_mib = seed.root_disk_used_mib;
+        record.root_disk_read_at = seed
+            .root_disk_read_ago_ms
+            .map(|ago| now.saturating_sub(ago));
         let list = |items: &[String]| Listing {
             items: items.to_vec(),
             more: 0,

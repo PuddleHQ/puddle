@@ -37,7 +37,8 @@
 # Then the shell around the window, with the workspace running (desktop.ps1): the Terminal tab runs a command
 # typed with real keys, the close button hides to the tray with one Windows notification while the guest runs
 # on, a new request notifies only while the window is not in front, Activity's export lands in Downloads, the
-# first run's "Copy report" reaches the Windows clipboard, and the tray's Quit ends every Puddle process.
+# first run's "Copy report" reaches the Windows clipboard, the tray's workspace submenu stops, starts and opens an editor for the
+# running workspace, and the tray's Quit ends every Puddle process.
 # The same job runs a second time behind the lab's company network (matrix `network: company`, the "also on the
 # corporate lab network" half of the bar): the machine's only way out is the lab company proxy from `puddle-lab`
 # (crates/puddle-e2e/src/lab/standing.rs), set up as a company sets up a Windows computer: a PAC file as the user's
@@ -174,23 +175,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/should-run.sh msi.yml
+      # A release dry run or tag run of a tree that an earlier run already built for the same tag takes those MSIs
+      # (ci/msi-reuse.sh) and skips the build; the install, upgrade and usable jobs below still test them.
+      - name: MSIs an earlier run built from this tree for this tag?
+        id: reuse
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REUSE_ON_TAG: ${{ vars.PUDDLE_RELEASE_REUSE_MSI }}
+        run: ci/msi-reuse.sh restore "$RUNNER_TEMP"
       - name: Toolchain (from rust-toolchain.toml)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: rustup toolchain install && rustc --version
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         with:
           tool: cargo-about@0.9.2
       - name: Node for the UI
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - name: Tauri command line (pinned, checksum-verified)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
           ci/fetch-tauri-cli.sh "$RUNNER_TEMP/tauri-cli"
@@ -199,18 +212,18 @@ jobs:
       # 2026-11-18). ci/build-msi.sh seeds the folder Tauri reads from ci/wix.sha256 first; this proves the pinned
       # Tauri still reads that very name, URL and hash, so the seeded copy is the one it uses.
       - name: Tauri still reads the pinned WiX (name, URL, hash)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: ci/check-wix-pin.sh "$RUNNER_TEMP/tauri-cli/cargo-tauri.exe"
       - name: WiX download cache (keyed on the pin)
         id: wix-cache
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/wix-cache
           key: wix-${{ runner.os }}-${{ hashFiles('ci/wix.sha256') }}
       - name: UI build (the shell embeds it)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           # A by-hand run planting `route-throws` builds the UI with its Activity screen throwing (ui/src/lib/plant.ts).
@@ -219,7 +232,7 @@ jobs:
       # The develop line's version sorts above this release (ci/develop-version.sh). A failed listing fails the job:
       # stamping without it would build the 0.0.<run> MSI that every release's upgrade refuses.
       - name: the newest release (the develop version goes above it)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -228,7 +241,7 @@ jobs:
           echo "NEWEST_RELEASE_TAG=$tag" >>"$GITHUB_ENV"
           echo "newest release: '$tag'"
       - name: stage the runtime, code-server, agent and CLI
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -237,12 +250,12 @@ jobs:
       # upgrades to the second. Only the first MSI is kept: the second carries the same program
       # under a newer package version, so its `puddle --version` would not match its file name.
       - name: build the shell (release)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: ci/build-msi.sh shell "$RUNNER_TEMP/msi-stage"
       - name: pack the MSI and a newer one for the upgrade test
         id: pack
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
           # The folder Tauri reads is seeded from the cache or a retried download (ci/build-msi.sh, ci/fetch-wix.sh).
@@ -255,9 +268,10 @@ jobs:
           ls -l "$RUNNER_TEMP/msi-out" "$RUNNER_TEMP/msi-upgrade"
       # The release pin check runs beside this job (job `release-pins`), not in its critical path.
       - name: release dry run (SHA256SUMS)
-        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != '' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
+          (cd "$RUNNER_TEMP/msi-upgrade" && sha256sum -- *.msi >SHA256SUMS)
           cd "$RUNNER_TEMP/msi-out"
           sha256sum -- *.msi >SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -269,6 +283,18 @@ jobs:
         with:
           path: ~/wix-cache
           key: ${{ steps.wix-cache.outputs.cache-primary-key }}
+      # What ci/msi-reuse.sh finds: both folders with their SHA256SUMS, named by tree and tag. Kept again on a reuse
+      # so the 14 days count from the latest run.
+      - name: keep the built MSIs for a later run of this tree
+        if: ${{ !cancelled() && steps.changed.outputs.run == 'true' && inputs.release_tag != '' && (steps.reuse.outputs.hit == 'true' || steps.pack.outcome == 'success') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.reuse.outputs.key }}
+          path: |
+            ${{ runner.temp }}/msi-out
+            ${{ runner.temp }}/msi-upgrade
+          retention-days: 14
+          if-no-files-found: error
       - name: upload the MSI
         if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

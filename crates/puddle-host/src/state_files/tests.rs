@@ -36,6 +36,7 @@ fn stored(id: &str) -> Stored {
         created_at: 7,
         disk_size_mib: 2048,
         root_disk_grown_mib: Some(32_768),
+        root_disk_reading: (Some(241), Some(1_700_000_000_000)),
         creating: false,
         deleting: false,
     }
@@ -752,4 +753,24 @@ fn a_book_with_an_impossible_state_is_refused_naming_the_entry() {
             .to_string();
         assert!(err.contains(why), "{err}");
     }
+}
+
+#[test]
+fn an_entry_from_before_the_last_root_disk_figure_loads_with_none_and_writes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspaces.json");
+    let book = WorkspaceBook::new(&path);
+    let old = json!({"version": 3, "workspaces": [{
+        "id": "a", "name": "a", "repositories": [], "start_folder": null,
+        "image": "i", "memory_mib": 512, "created_at": 0, "disk_size_mib": 1
+    }]});
+    std::fs::write(&path, old.to_string()).unwrap();
+    let loaded = book.load(&WorkspaceOwners::default()).unwrap().workspaces;
+    assert_eq!(loaded[0].root_disk_reading.0, None);
+    assert_eq!(loaded[0].root_disk_reading.1, None);
+    book.save(loaded, &BTreeSet::new(), &BTreeSet::new())
+        .unwrap();
+    let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(written["workspaces"][0].get("root_disk_used_mib").is_none());
+    assert!(written["workspaces"][0].get("root_disk_read_at").is_none());
 }

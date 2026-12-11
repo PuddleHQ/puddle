@@ -7,9 +7,10 @@
     diskLabel,
     formatMib,
     isDown,
-    rootDiskLabel,
+    rootDiskReading,
+    rootDiskText,
   } from "#lib/workspaces/model.ts";
-  import { cpuBar, figureBar, vcpus } from "#lib/workspaces/usage.ts";
+  import { cpuBar, figureBar, percent, vcpus } from "#lib/workspaces/usage.ts";
 
   let {
     workspace,
@@ -25,10 +26,23 @@
   const usage = $derived(running ? store.usage : null);
   const cpu = $derived(usage ? cpuBar(usage) : null);
   const memory = $derived(usage ? figureBar(usage.memory) : null);
-  const root = $derived(usage ? figureBar(usage.root_disk) : null);
+  // The root disk is the guest's own figure (`df /`), live while the workspace runs and the host's
+  // last reading otherwise: the same figure and words as the settings page and the list.
+  const rootUsed = $derived(
+    usage?.root_disk?.used_mib ?? workspace.root_disk_used_mib,
+  );
+  const rootSize = $derived(
+    workspace.root_disk_size_mib ?? usage?.root_disk?.total_mib ?? null,
+  );
+  const rootText = $derived.by(() => {
+    const text = rootDiskText(rootUsed, rootSize);
+    return text === null ? null : text + rootDiskReading(workspace);
+  });
+  const rootPercent = $derived(
+    rootUsed === null || rootSize === null ? null : percent(rootUsed, rootSize),
+  );
   const cpus = $derived(store.usage?.cpus ?? null);
   const volume = $derived(diskPercent(workspace, "volume"));
-  const rootHost = $derived(diskPercent(workspace, "root"));
 </script>
 
 <section class="card" aria-labelledby="res-h" data-testid="resources">
@@ -67,27 +81,14 @@
     </li>
     <li>
       <span class="name">Root disk</span>
-      {#if running && root}
-        <progress max="100" value={root.percent} aria-label="Root disk use"
-        ></progress>
-        <span class="text" data-testid="root-text">{root.label}</span>
-      {:else if rootHost !== null}
-        <progress
-          class:stale={running}
-          max="100"
-          value={rootHost}
-          aria-label="Root disk use on this computer"
-        ></progress>
-        <span class="text" data-testid="root-text">
-          {rootDiskLabel(workspace)}
-          <span class="muted">
-            (what the image takes on this computer{running
-              ? "; the guest has not reported its own figure"
-              : ""})
-          </span>
-        </span>
-      {:else}
+      {#if rootText === null}
         <span class="text muted" data-testid="root-text">Not available</span>
+      {:else}
+        {#if rootPercent !== null}
+          <progress max="100" value={rootPercent} aria-label="Root disk use"
+          ></progress>
+        {/if}
+        <span class="text" data-testid="root-text">{rootText}</span>
       {/if}
     </li>
     <li>
@@ -139,9 +140,6 @@
   }
   progress {
     width: 100%;
-  }
-  .stale {
-    opacity: 0.5;
   }
   .text {
     overflow-wrap: anywhere;

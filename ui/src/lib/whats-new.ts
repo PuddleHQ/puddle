@@ -28,15 +28,29 @@ function compare(a: Parsed, b: Parsed): number {
 /**
  * What the window does at launch: `announce` shows the banner (and records the version), `record`
  * only records it (a fresh install, or a downgrade, so a later upgrade shows its banner), `none`
- * leaves everything alone (the same version, or a version that can't be read).
+ * leaves everything alone (the same version, a version that can't be read, or not knowing yet
+ * whether this is a fresh install).
  */
 export type Decision = "announce" | "record" | "none";
 
-export function decide(last: string | null, current: string): Decision {
+/**
+ * `setUp` tells a fresh install from an upgrade when no version was stored: the first-run flow has
+ * been through (true), has not (false), or Puddle could not say (null). Builds before the stored
+ * version existed (v0.2.0, v0.2.1) left nothing behind but that fact, so an install that has been
+ * set up and stores no version is an upgrade from one of them.
+ */
+export function decide(
+  last: string | null,
+  current: string,
+  setUp: boolean | null,
+): Decision {
   const now = parse(current);
   if (!now) return "none";
   const before = last === null ? null : parse(last);
-  if (!before) return "record";
+  if (!before) {
+    if (setUp === null) return "none";
+    return setUp ? "announce" : "record";
+  }
   const order = compare(before, now);
   if (order === 0) return "none";
   return order < 0 ? "announce" : "record";

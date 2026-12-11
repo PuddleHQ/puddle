@@ -235,7 +235,7 @@ struct SandboxRecord {
 }
 
 impl SandboxRecord {
-    /// The reported root disk capacity becomes `size`; the use stays what it was.
+    /// The reported root disk capacity becomes `size`.
     fn grow_reported(&mut self, size: DiskSize) {
         if let Some(root) = &mut self.root_disk {
             root.size = size;

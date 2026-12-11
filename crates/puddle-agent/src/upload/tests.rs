@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The agent runs only in the Linux guest, and its requests carry guest paths (a folder starts with
+// `/`): a Windows temp folder is not one, so these tests have nothing to say there.
+#![cfg(unix)]
 use puddle_agent_proto::forward::read_line_exact;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -105,4 +108,14 @@ async fn a_folder_under_a_file_is_refused_with_a_reason() {
     std::fs::write(dir.path().join("f"), b"").unwrap();
     let reply = upload(&dir.path().join("f/sub"), "a", 1, b"x").await;
     assert!(matches!(reply, UploadReply::Refused { .. }), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_stream_that_closes_before_sending_a_request_gets_no_reply_and_stores_nothing() {
+    let (mut host, serving) = start();
+    host.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    host.read_to_end(&mut answer).await.unwrap();
+    serving.await.unwrap();
+    assert_eq!(answer, b"");
 }

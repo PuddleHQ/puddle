@@ -168,10 +168,9 @@ async fn vm_host_creates_a_workspace_with_progress_and_stops_cleanly() {
 }
 
 /// A new workspace boots with a 16 GiB root disk: the guest's `df` on `/` says about 16 GiB, the
-/// host reports the 16 384 MiB capacity, and the image file is sparse, so what it takes on the host
-/// (Linux holes, NTFS sparse flag on Windows) is a small part of that and not the apparent size.
+/// host reports the 16 384 MiB capacity and the guest's own use is a small part of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
+async fn vm_host_boots_a_new_workspace_with_a_16_gib_root_disk() {
     let VmHost {
         host,
         runtime,
@@ -213,16 +212,22 @@ async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
         "df shows {guest_mib} MiB for a 16 GiB root disk"
     );
 
-    // The host's view: the capacity is the 16 GiB, the use is what the file takes (sparse).
-    let workspace = api.get(&format!("/api/workspaces/{name}")).await.json();
+    // The workspace's own figure is the guest's (what df reads), of the configured 16 GiB.
+    let workspace = puddle_test_kit::eventually_async(
+        "the guest's root disk use reaches the workspace",
+        Duration::from_secs(60),
+        || async {
+            let w = api.get("/api/workspaces").await.json()["workspaces"][0].clone();
+            w["root_disk_used_mib"].is_u64().then_some(w)
+        },
+    )
+    .await;
     assert_eq!(workspace["root_disk_size_mib"], 16_384, "{workspace}");
-    let used = workspace["root_disk_used_mib"]
-        .as_u64()
-        .unwrap_or_else(|| panic!("no root disk use in {workspace}"));
-    eprintln!("root disk takes {used} MiB of 16384 on the host");
+    let used = workspace["root_disk_used_mib"].as_u64().unwrap();
+    eprintln!("root disk holds {used} MiB of 16384 in the guest");
     assert!(
         used < 16_384 / 4,
-        "a mostly empty 16 GiB root disk takes {used} MiB: the file is not sparse"
+        "a mostly empty 16 GiB root disk holds {used} MiB"
     );
     assert_eq!(workspace["disk_warnings"], json!([]), "{workspace}");
 

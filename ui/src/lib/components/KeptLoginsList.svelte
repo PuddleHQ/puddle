@@ -60,7 +60,7 @@
     done === null ? undefined : document.getElementById(headingId);
 </script>
 
-<section class="kept" aria-labelledby={headingId}>
+<section class="kept" id="ws-kept-logins" aria-labelledby={headingId}>
   <h3 id={headingId} tabindex="-1">Kept logins</h3>
   {#if store.status === "loading"}
     <p class="desc">Loading the kept logins&hellip;</p>

@@ -50,7 +50,7 @@ export function applyTheme(root: HTMLElement, choice: ThemeChoice): void {
 }
 
 /** The browser's storage, or undefined where touching it throws. */
-export function browserStorage(): StorageLike | undefined {
+export function browserStorage(): Storage | undefined {
   try {
     return globalThis.localStorage;
   } catch {

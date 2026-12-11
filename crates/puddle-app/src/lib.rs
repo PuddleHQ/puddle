@@ -53,6 +53,7 @@ pub mod sandbox_window;
 pub mod shell;
 mod signals;
 pub mod tray;
+pub mod tray_workspaces;
 #[cfg(windows)]
 mod webview_environment;
 pub mod window;

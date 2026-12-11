@@ -222,6 +222,10 @@ pub struct WorkspaceSeed {
     /// What the root disk takes on the host, in MiB.
     #[serde(default)]
     pub root_disk_used_mib: Option<u64>,
+    /// How long before now the guest gave that figure, in milliseconds; no reading time when
+    /// left out.
+    #[serde(default)]
+    pub root_disk_read_ago_ms: Option<u64>,
     /// What deleting it would lose; nothing when left out.
     #[serde(default)]
     pub unsaved: UnsavedSeed,

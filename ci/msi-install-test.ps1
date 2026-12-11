@@ -380,14 +380,16 @@ function Start-Installed([string[]]$Arguments = @()) {
     Remove-Item -LiteralPath $connectionFile -Force -ErrorAction SilentlyContinue
     $start = @{ FilePath = (Join-Path $InstallDir 'puddle-app.exe'); PassThru = $true }
     if ($Arguments.Count -gt 0) { $start.ArgumentList = $Arguments }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process @start
     $script:StartedAppPid = $app.Id
     $deadline = (Get-Date).AddSeconds(120)
     while (-not (Test-Path -LiteralPath $connectionFile)) {
         if ($app.HasExited) { Fail "puddle-app exited with $($app.ExitCode) before it wrote $connectionFile" }
         if ((Get-Date) -gt $deadline) { Fail "puddle-app wrote no $connectionFile in 120 s" }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 25
     }
+    Watch-Launch 'warm' $app $clock $connectionFile
     Start-Sleep -Seconds 5
     Expect (-not $app.HasExited) "puddle-app exited with $($app.ExitCode) within 5 s of starting"
     Get-Content -LiteralPath $connectionFile -Raw | ConvertFrom-Json
@@ -646,6 +648,7 @@ function Test-WorkspaceLifecycle($Conn) {
 # The phases live in ci/msi-install-test/: dot-sourced here, at script scope, so they share the
 # parameters and variables above and every function they define is visible to the code below.
 . "$PSScriptRoot/msi-install-test/leftovers.ps1"
+. "$PSScriptRoot/msi-install-test/launch.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
@@ -872,6 +875,7 @@ Write-Host "installed version $($first.Version) in $InstallDir"
 # The program must report the version of the package it came in (the kept MSI is named by it).
 $reported = (& (Join-Path $InstallDir 'puddle.exe') --version) -join ' '
 Expect ($reported -match [regex]::Escape($first.Version)) "puddle --version says '$reported' for package version $($first.Version)"
+Write-RunnerFacts
 Step 'the Start menu shortcut opens a window on "Welcome to Puddle"'
 Test-ShortcutOpensWelcome
 Assert-InstalledWorks $policy

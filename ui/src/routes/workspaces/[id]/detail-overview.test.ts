@@ -411,6 +411,57 @@ describe("the overview", () => {
     expect(screen.getByText("2 GiB of 32 GiB used")).toBeInTheDocument();
   });
 
+  it("says the same root disk and volume figures on the Overview and the Settings page, from the one record", async () => {
+    api.list = [
+      workspace("demo", {
+        status: "running",
+        root_disk_size_mib: 16_384,
+        root_disk_used_mib: 241,
+        disk_size_mib: 32_768,
+        disk_used_mib: 306,
+        disk_warnings: [],
+      }),
+    ];
+    await load();
+    render(Overview);
+    expect((await screen.findByTestId("root-text")).textContent?.trim()).toBe(
+      "241 MiB of 16 GiB used",
+    );
+    expect(screen.getByTestId("volume-text").textContent).toContain(
+      "306 MiB of 32 GiB used",
+    );
+    cleanup();
+    render(Settings);
+    expect(
+      await screen.findByText("241 MiB of 16 GiB used"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("306 MiB of 32 GiB used")).toBeInTheDocument();
+  });
+
+  it("calls a stopped workspace's root disk figure the last reading and says when, on the Overview and the Settings page", async () => {
+    api.list = [
+      workspace("demo", {
+        status: "stopped",
+        root_disk_size_mib: 16_384,
+        root_disk_used_mib: 241,
+        root_disk_read_at: Date.now() - 3 * 3_600_000,
+        disk_warnings: [],
+      }),
+    ];
+    await load();
+    render(Overview);
+    expect((await screen.findByTestId("root-text")).textContent?.trim()).toBe(
+      "241 MiB of 16 GiB used, last reading 3 hours ago",
+    );
+    cleanup();
+    render(Settings);
+    expect(
+      await screen.findByText(
+        "241 MiB of 16 GiB used, last reading 3 hours ago",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("resets the root disk of a stopped workspace after a confirm that says what is lost", async () => {
     api.list = [
       workspace("demo", {

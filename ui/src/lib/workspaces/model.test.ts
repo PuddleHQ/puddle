@@ -17,9 +17,12 @@ import {
   diskWarned,
   rootDiskGrowProblem,
   rootDiskLabel,
+  rootDiskReading,
+  rootDiskText,
   suggestedRootDiskGib,
   formatMib,
   isDown,
+  offersNothing,
   losses,
   nameProblem,
   operationLabel,
@@ -65,6 +68,14 @@ describe("what can be done in each state", () => {
     // The status alone would admit more; the screens offer only what the server listed.
     expect(allows(w, "reclaim")).toBe(false);
     expect(allows({ ...w, actions: [] }, "stop")).toBe(false);
+  });
+
+  it("offers no button while a workspace is being created or deleted", () => {
+    const w = workspace("w", { status: "stopped" });
+    expect(offersNothing(w)).toBe(false);
+    expect(offersNothing({ ...w, busy: "starting" })).toBe(false);
+    expect(offersNothing({ ...w, busy: "creating" })).toBe(true);
+    expect(offersNothing({ ...w, busy: "deleting" })).toBe(true);
   });
 
   it("knows the states with no VM", () => {
@@ -495,6 +506,14 @@ describe("memory", () => {
     );
   });
 
+  it("words a root disk figure from a live reading the way the record's is worded, never above the size", () => {
+    expect(rootDiskText(241, 16_384)).toBe("241 MiB of 16 GiB used");
+    expect(rootDiskText(16_384, 16_384)).toBe("16 GiB of 16 GiB used");
+    expect(rootDiskText(16_385, 16_384)).toBe("16 GiB of 16 GiB used");
+    expect(rootDiskText(null, 16_384)).toBe("16 GiB root disk");
+    expect(rootDiskText(241, null)).toBeNull();
+  });
+
   it("says what the root disk holds, only its size when unknown, nothing without a sandbox", () => {
     expect(
       rootDiskLabel(
@@ -511,6 +530,26 @@ describe("memory", () => {
         workspace("w", { root_disk_size_mib: null, root_disk_used_mib: null }),
       ),
     ).toBeNull();
+  });
+
+  it("says a stopped workspace's root disk figure is the last reading and when it was read", () => {
+    const now = Date.UTC(2026, 11, 11, 12, 0, 0);
+    const stopped = (over: Record<string, unknown>) =>
+      workspace("w", {
+        status: "stopped",
+        root_disk_size_mib: 4096,
+        root_disk_used_mib: 241,
+        root_disk_read_at: now - 3 * 3_600_000,
+        ...over,
+      });
+    expect(rootDiskReading(stopped({}), now)).toBe(
+      ", last reading 3 hours ago",
+    );
+    expect(rootDiskReading(stopped({ root_disk_read_at: null }), now)).toBe("");
+    expect(rootDiskReading(stopped({ root_disk_used_mib: null }), now)).toBe(
+      "",
+    );
+    expect(rootDiskReading(stopped({ status: "running" }), now)).toBe("");
   });
 
   it("rounds the percent down, caps it at full and needs both figures", () => {

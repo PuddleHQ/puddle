@@ -55,7 +55,9 @@ describe("the consent wording", () => {
 
   it("says why some extensions may be missing in code-server only", () => {
     expect(serverNote("code_server")).toBe(CODE_SERVER_NOTE);
-    expect(CODE_SERVER_NOTE).toMatch(/Open VSX/);
+    expect(CODE_SERVER_NOTE).toBe(
+      "Extensions come from Open VSX, not Microsoft's Marketplace.",
+    );
     expect(serverNote("microsoft")).toBe(MICROSOFT_NOTE);
   });
 });

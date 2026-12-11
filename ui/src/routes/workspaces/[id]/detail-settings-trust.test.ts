@@ -118,12 +118,20 @@ describe("the settings tab, logins and certificates", () => {
       name: "Which hosts to decrypt",
     })) as HTMLSelectElement;
     expect(select.value).toBe("known_only");
-    expect(screen.getByText(/limits the proxy/)).toBeInTheDocument();
+    expect(
+      document.getElementById("ws-interception-mode-desc"),
+    ).toHaveTextContent(
+      "On other hosts a rule can only allow or deny the whole host.",
+    );
     expect(within(select).queryByText(/Use the global/)).toBeNull();
     await fireEvent.change(select, { target: { value: "all" } });
     await screen.findByText("Interception mode saved.");
     expect(api.interception["w-demo"]?.mode).toBe("all");
-    expect(screen.queryByText(/limits the proxy/)).toBeNull();
+    expect(
+      document.getElementById("ws-interception-mode-desc"),
+    ).not.toHaveTextContent(
+      "On other hosts a rule can only allow or deny the whole host.",
+    );
     const names = screen.getByRole("textbox", {
       name: "Never decrypt in this workspace",
     });

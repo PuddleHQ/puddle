@@ -99,7 +99,12 @@ async fn a_dismiss_that_cannot_write_its_record_says_unavailable() {
     assert_eq!(reply.status, 503, "{}", reply.body);
     assert_eq!(
         reply.json(),
-        json!({ "error": "unavailable", "message": "File exists (os error 17)" })
+        json!({
+            "error": "unavailable",
+            "message": "File exists (os error 17)",
+            "field": null,
+            "row": null
+        })
     );
     api.running.shutdown().await;
 }

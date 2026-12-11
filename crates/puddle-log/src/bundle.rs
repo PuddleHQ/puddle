@@ -130,7 +130,9 @@ pub fn write_bundle(bundle: &Bundle<'_>, out: impl Write) -> Result<(), BundleEr
             Err(e) => return Err(e.into()),
         }
     }
-    info.push_str(&format!("crash files {}\n", crash_texts.len()));
+    info.push_str("crash files ");
+    info.push_str(&crash_texts.len().to_string());
+    info.push('\n');
     add(
         &mut archive,
         "info.txt",

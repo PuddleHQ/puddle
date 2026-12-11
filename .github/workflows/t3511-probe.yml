@@ -1,0 +1,39 @@
+# Probe for T-3511 (never lands): install contexts and Installer policies against a standard user's update.
+name: t3511-probe
+on:
+  push:
+    branches: [task/t-3511-probe]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    name: probe (${{ matrix.case }})
+    runs-on: windows-2025
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [control, elevated-then-demoted, elevated-still-admin, filtered-admin-then-demoted, other-admin, policy-disablemsi, policy-disableuserinstalls, policy-aie-on-install, policy-aie-both, policy-disablerollback]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: fetch v0.2.1 and a develop MSI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /c/msis/old /c/msis/new
+          gh release download v0.2.1 -R "$GITHUB_REPOSITORY" -p '*.msi' -D /c/msis/old
+          gh run download 48767738717 -R "$GITHUB_REPOSITORY" -n puddle-msi -D /c/msis/new
+          ls -la /c/msis/*
+      - name: probe
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem C:\msis\old -Filter *.msi)[0].FullName
+          $new = (Get-ChildItem C:\msis\new -Recurse -Filter *.msi)[0].FullName
+          ./ci/update-context-probe.ps1 -Case '${{ matrix.case }}' -OldMsi $old -NewMsi $new -Out C:\probe-out
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.case }}
+          path: C:\probe-out

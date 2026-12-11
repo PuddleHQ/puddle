@@ -158,6 +158,12 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "notifications",
+    "set-port-listening",
+    "A workspace opens a port",
+    "port forward listening server dev",
+  ),
+  entry(
+    "notifications",
     "set-confirm-global",
     "Confirm before a rule affects every workspace",
     "inbox global rule ask",

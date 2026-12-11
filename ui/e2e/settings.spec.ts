@@ -634,6 +634,7 @@ test("the notification and inbox switches start at Puddle's defaults, are each s
     notify_oom: "A workspace runs out of memory",
     notify_disk_full: "A workspace's disk is nearly full",
     notify_unexpected_stop: "A workspace stops on its own",
+    notify_port_listening: "A workspace opens a port",
     confirm_global_rules: "Confirm before a rule affects every workspace",
   } as const;
   for (const label of Object.values(labels)) {

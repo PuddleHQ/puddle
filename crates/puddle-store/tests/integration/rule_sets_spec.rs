@@ -413,21 +413,20 @@ fn r38_set_names_are_checked_renamed_and_deleting_a_set_deletes_its_entries() {
 fn r39_your_own_rules_decide_before_any_set() {
     let (_, store) = fixture();
     store
-        .set_system_managed(&plan(&[SystemReason::MicrosoftServer], &[]))
+        .set_system_managed(&plan(&[SystemReason::Mise], &[]))
         .unwrap();
-    // E1: your global deny of *.visualstudio.com beats System managed's exact allow.
+    // E1: your global deny of *.jdx.dev beats System managed's exact allow.
     let deny = store
         .as_user(puddle_store::UserId::OWNER)
-        .add_rule(&new_rule(Scope::Global, "*.visualstudio.com", Effect::Deny))
+        .add_rule(&new_rule(Scope::Global, "*.jdx.dev", Effect::Deny))
         .unwrap();
     assert_eq!(
-        decide(&store, "a", "update.code.visualstudio.com"),
+        decide(&store, "a", "mise.jdx.dev"),
         Decision::Deny {
             rule_id: deny.id,
             pattern: PatternKind::Suffix
         }
     );
-    assert!(decide(&store, "a", "vscode.download.prss.microsoft.com").is_allow());
     // E2: your allow of *.example.com; your set blocks ads.example.com; your exact allow wins.
     let blocks = user_set(&store, "Trackers");
     store
@@ -603,9 +602,9 @@ fn r39_a_set_may_hold_allows_and_denies_and_the_most_specific_entry_wins() {
 #[test]
 fn r41_system_managed_follows_the_plan_and_records_each_change() {
     let (_, store) = fixture();
-    let waiting = pending(decide(&store, "a", "open-vsx.org"));
+    let waiting = pending(decide(&store, "a", "mise.jdx.dev"));
     let closed = store
-        .set_system_managed(&plan(&[SystemReason::CodeServer], &[]))
+        .set_system_managed(&plan(&[], &[("a", &[SystemReason::Mise])]))
         .unwrap();
     assert_eq!(closed, vec![waiting]);
     let row = store.pending(waiting).unwrap();
@@ -614,71 +613,55 @@ fn r41_system_managed_follows_the_plan_and_records_each_change() {
         (PendingState::Allowed, Some(Actor::System), Some("system"))
     );
     assert!(matches!(
-        decide(&store, "a", "openvsx.eclipsecontent.org"),
+        decide(&store, "a", "mise-versions.jdx.dev"),
         Decision::SetAllow {
             set: RuleSetId::System,
             rule_id: None,
             ..
         }
     ));
-    // Microsoft's hosts are not allowed for code-server.
+    // Another workspace gets nothing for a's sake.
     assert!(matches!(
-        decide(&store, "a", "marketplace.visualstudio.com"),
-        Decision::Pending(_)
-    ));
-    // Direct SSH on for one workspace: Microsoft's hosts there only.
-    store
-        .set_system_managed(&plan(
-            &[SystemReason::CodeServer],
-            &[("ssh", &[SystemReason::DirectSsh])],
-        ))
-        .unwrap();
-    assert!(decide(&store, "ssh", "marketplace.visualstudio.com").is_allow());
-    assert!(matches!(
-        decide(&store, "a", "marketplace.visualstudio.com"),
+        decide(&store, "b", "mise.jdx.dev"),
         Decision::Pending(_)
     ));
     let hosts = store
         .system_managed_every_user(&puddle_store::testing::all_users())
         .unwrap();
-    assert!(hosts.iter().any(|h| h.pattern == "open-vsx.org"
-        && h.reason == SystemReason::CodeServer
-        && h.workspace.is_none()));
-    assert!(hosts.iter().any(|h| h.pattern == "*.gallery.vsassets.io"
-        && h.reason == SystemReason::DirectSsh
-        && h.workspace == Some(sb("ssh"))));
+    assert!(hosts.iter().any(|h| h.pattern == "mise.jdx.dev"
+        && h.reason == SystemReason::Mise
+        && h.workspace == Some(sb("a"))));
     // The same plan again changes and records nothing.
     let before = audit_of(&store, "system_managed_changed").len();
-    assert_eq!(before, 2);
+    assert_eq!(before, 1);
     assert_eq!(
         store
-            .set_system_managed(&plan(
-                &[SystemReason::CodeServer],
-                &[("ssh", &[SystemReason::DirectSsh])],
-            ))
+            .set_system_managed(&plan(&[], &[("a", &[SystemReason::Mise])]))
             .unwrap(),
         Vec::<PendingId>::new()
     );
     assert_eq!(audit_of(&store, "system_managed_changed").len(), before);
-    // Switching to Microsoft's server: Open VSX goes, the Marketplace comes, for everyone.
+    // Moving the reason from a to b: one record per scope.
     store
-        .set_system_managed(&plan(&[SystemReason::MicrosoftServer], &[]))
+        .set_system_managed(&plan(&[], &[("b", &[SystemReason::Mise])]))
         .unwrap();
     let records = audit_of(&store, "system_managed_changed");
     let last_two: Vec<_> = records.iter().rev().take(2).collect();
     assert!(
-        last_two.iter().any(
-            |r| r["workspace_id"] == "ssh" && r["removed"] == serde_json::json!(["direct_ssh"])
-        )
+        last_two
+            .iter()
+            .any(|r| r["workspace_id"] == "a" && r["removed"] == serde_json::json!(["mise"]))
     );
-    assert!(last_two.iter().any(|r| r["workspace_id"].is_null()
-        && r["added"] == serde_json::json!(["microsoft_server"])
-        && r["removed"] == serde_json::json!(["code_server"])));
+    assert!(
+        last_two
+            .iter()
+            .any(|r| r["workspace_id"] == "b" && r["added"] == serde_json::json!(["mise"]))
+    );
     assert!(matches!(
-        decide(&store, "a", "open-vsx.org"),
+        decide(&store, "a", "mise.jdx.dev"),
         Decision::Pending(_)
     ));
-    assert!(decide(&store, "a", "marketplace.visualstudio.com").is_allow());
+    assert!(decide(&store, "b", "mise.jdx.dev").is_allow());
     // Nothing chosen: nothing allowed.
     store.set_system_managed(&SystemPlan::default()).unwrap();
     assert_eq!(
@@ -688,7 +671,7 @@ fn r41_system_managed_follows_the_plan_and_records_each_change() {
         Vec::new()
     );
     assert!(matches!(
-        decide(&store, "a", "marketplace.visualstudio.com"),
+        decide(&store, "b", "mise.jdx.dev"),
         Decision::Pending(_)
     ));
 }
@@ -697,7 +680,7 @@ fn r41_system_managed_follows_the_plan_and_records_each_change() {
 fn r41_deleting_a_workspace_removes_its_switches_and_system_reasons() {
     let (_, store) = fixture();
     store
-        .set_system_managed(&plan(&[], &[("gone", &[SystemReason::DirectSsh])]))
+        .set_system_managed(&plan(&[], &[("gone", &[SystemReason::Mise])]))
         .unwrap();
     store
         .switch_rule_set(
@@ -804,7 +787,7 @@ fn r14_switching_sets_never_closes_a_row_that_needs_an_exact_allow() {
     }
     closed.extend(
         store
-            .set_system_managed(&plan(&[SystemReason::CodeServer], &[]))
+            .set_system_managed(&plan(&[SystemReason::Mise], &[]))
             .unwrap(),
     );
     assert_eq!(closed, Vec::<PendingId>::new());
@@ -837,10 +820,10 @@ fn r14_switching_sets_never_closes_a_row_that_needs_an_exact_allow() {
 fn r43_connection_records_name_the_set_that_decided() {
     let (_, store) = fixture();
     store
-        .set_system_managed(&plan(&[SystemReason::CodeServer], &[]))
+        .set_system_managed(&plan(&[SystemReason::Mise], &[]))
         .unwrap();
-    let request = req("a", "open-vsx.org");
-    let decision = decide(&store, "a", "open-vsx.org");
+    let request = req("a", "mise.jdx.dev");
+    let decision = decide(&store, "a", "mise.jdx.dev");
     let event = ConnectionEvent::decided(&request, &decision);
     store.record(&event);
     let record = audit_of(&store, "connection").pop().unwrap();
@@ -857,22 +840,18 @@ fn r43_connection_records_name_the_set_that_decided() {
 fn r40_system_managed_lists_every_host_with_its_reason_and_no_rule_rows() {
     let (_, store) = fixture();
     store
-        .set_system_managed(&plan(&[SystemReason::MicrosoftServer], &[]))
+        .set_system_managed(&plan(&[SystemReason::Mise], &[]))
         .unwrap();
     let hosts = store
         .system_managed_every_user(&puddle_store::testing::all_users())
         .unwrap();
-    assert_eq!(hosts.len(), SystemReason::MicrosoftServer.hosts().len());
+    assert_eq!(hosts.len(), SystemReason::Mise.hosts().len());
     for host in &hosts {
-        assert_eq!(host.reason, SystemReason::MicrosoftServer);
+        assert_eq!(host.reason, SystemReason::Mise);
         assert_eq!(host.workspace, None);
         assert_ne!(host.note, "");
     }
-    assert!(
-        SystemReason::MicrosoftServer
-            .describe()
-            .contains("Microsoft's VS Code server")
-    );
+    assert!(SystemReason::Mise.describe().contains("mise"));
     assert_eq!(
         store.rules_every_user(&puddle_store::testing::all_users()),
         Vec::new()
@@ -941,8 +920,8 @@ fn r37_stored_switches_and_reasons_this_version_cannot_read_are_ignored() {
             ('builtin:github', 'a', 1, 1, 1);
          INSERT INTO system_reasons (workspace_id, reason) VALUES
             (NULL, 'a_later_reason'),
-            ('Not A Name', 'code_server'),
-            ('a', 'code_server');",
+            ('Not A Name', 'mise'),
+            ('a', 'mise');",
     )
     .unwrap();
     drop(conn);
@@ -954,7 +933,73 @@ fn r37_stored_switches_and_reasons_this_version_cannot_read_are_ignored() {
         .system_managed_every_user(&puddle_store::testing::all_users())
         .unwrap();
     assert!(hosts.iter().all(|h| h.workspace == Some(sb("a"))));
-    assert!(decide(&store, "a", "open-vsx.org").is_allow());
+    assert!(decide(&store, "a", "mise.jdx.dev").is_allow());
+}
+
+/// The editor reasons an earlier version stored (an install updated to this one) allow nothing,
+/// and the next plan deletes them with a record that names each, per scope (R-41).
+#[test]
+fn r41_editor_reasons_of_an_earlier_version_allow_nothing_and_go_with_a_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let clock = Arc::new(ManualClock::new(T0));
+    own_workspaces(&Store::open(&path, clock.clone(), Limits::default()).unwrap());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO system_reasons (workspace_id, reason) VALUES
+            (NULL, 'code_server'),
+            ('ssh', 'direct_ssh'),
+            ('ssh', 'direct_ssh_cursor'),
+            ('ssh', 'direct_ssh_jetbrains'),
+            ('ssh', 'direct_ssh_zed'),
+            ('Not A Name', 'direct_ssh'),
+            ('ssh', 'mise');",
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path, clock, Limits::default()).unwrap();
+    for (workspace, host) in [
+        ("a", "open-vsx.org"),
+        ("ssh", "update.code.visualstudio.com"),
+        ("ssh", "cursor.blob.core.windows.net"),
+        ("ssh", "download.jetbrains.com"),
+        ("ssh", "release-assets.githubusercontent.com"),
+    ] {
+        assert!(
+            matches!(decide(&store, workspace, host), Decision::Pending(_)),
+            "{host} for {workspace}"
+        );
+    }
+    assert!(decide(&store, "ssh", "mise.jdx.dev").is_allow());
+    // The plan the settings give now: mise for ssh, as stored. Only the retired rows go.
+    store
+        .set_system_managed(&plan(&[], &[("ssh", &[SystemReason::Mise])]))
+        .unwrap();
+    let records = audit_of(&store, "system_managed_changed");
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert!(records.iter().any(|r| r["workspace_id"].is_null()
+        && r["added"] == serde_json::json!([])
+        && r["removed"] == serde_json::json!(["code_server"])));
+    assert!(records.iter().any(|r| r["workspace_id"] == "ssh"
+        && r["added"] == serde_json::json!([])
+        && r["removed"]
+            == serde_json::json!([
+                "direct_ssh",
+                "direct_ssh_cursor",
+                "direct_ssh_jetbrains",
+                "direct_ssh_zed"
+            ])));
+    assert!(decide(&store, "ssh", "mise.jdx.dev").is_allow());
+    // Gone: the same plan again changes and records nothing.
+    store
+        .set_system_managed(&plan(&[], &[("ssh", &[SystemReason::Mise])]))
+        .unwrap();
+    assert_eq!(audit_of(&store, "system_managed_changed").len(), 2);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let left: i64 = conn
+        .query_row("SELECT count(*) FROM system_reasons", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 1);
 }
 
 #[test]

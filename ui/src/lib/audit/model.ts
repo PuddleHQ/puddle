@@ -282,10 +282,16 @@ function ruleLabel(rule: Schemas["AuditRule"]): string {
   return `${rule.effect} for ${where}`;
 }
 
+/** The reasons' words. The editor reasons are from versions before Puddle stopped allowing any
+ * editor or SSH-client host by itself: kept so their records, and the one that removed them, read. */
 const SYSTEM_REASONS: Record<string, string> = {
+  mise: "mise",
   microsoft_server: "Microsoft's VS Code server",
   code_server: "code-server",
   direct_ssh: "direct SSH",
+  direct_ssh_cursor: "direct SSH for Cursor",
+  direct_ssh_jetbrains: "direct SSH for JetBrains Gateway",
+  direct_ssh_zed: "direct SSH for Zed",
 };
 
 /** How each operation reads when it went through and when it failed. */

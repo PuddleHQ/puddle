@@ -793,6 +793,11 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub notify_workspace_ready: Option<bool>,
+    /// Raise a notice when a port starts listening in a workspace (default on). It never hides the
+    /// port from the workspace's Ports tab.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub notify_port_listening: Option<bool>,
     /// The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
     /// app says so; 1 to 10000, default 20.
     #[serde(default)]
@@ -860,6 +865,7 @@ impl From<&settings::UiPrefs> for UiPrefs {
             start_at_login: u.start_at_login,
             notify_low_disk_space: u.notify_low_disk_space,
             notify_workspace_ready: u.notify_workspace_ready,
+            notify_port_listening: u.notify_port_listening,
             disk_warn_free_gb: u.disk_warn_free_gb.map(Into::into),
             disk_fail_free_gb: u.disk_fail_free_gb.map(Into::into),
             ssh_agent_pipe: u.ssh_agent_pipe.clone(),
@@ -959,6 +965,7 @@ impl UiPrefs {
             start_at_login,
             notify_low_disk_space,
             notify_workspace_ready,
+            notify_port_listening,
             disk_warn_free_gb,
             disk_fail_free_gb,
             ssh_agent_pipe,
@@ -993,6 +1000,7 @@ impl UiPrefs {
         prefs.start_at_login = start_at_login;
         prefs.notify_low_disk_space = notify_low_disk_space;
         prefs.notify_workspace_ready = notify_workspace_ready;
+        prefs.notify_port_listening = notify_port_listening;
         prefs.disk_warn_free_gb = free_gb(disk_warn_free_gb)?;
         prefs.disk_fail_free_gb = free_gb(disk_fail_free_gb)?;
         prefs.ssh_agent_pipe = agent_pipe_text(ssh_agent_pipe)?;

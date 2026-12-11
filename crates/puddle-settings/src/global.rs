@@ -321,6 +321,10 @@ pub struct UiPrefs {
     /// Notify when a create or start that took long finishes, ready or failed; default on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_workspace_ready: Option<bool>,
+    /// Raise a notice when a port starts listening in a workspace; default on. Off silences the
+    /// notice only: the port stays on the workspace's Ports tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_port_listening: Option<bool>,
     /// The free space, in GB, under which `puddle doctor` warns and the app says so; default 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_warn_free_gb: Option<FreeGb>,
@@ -406,6 +410,8 @@ impl UiPrefs {
     pub const DEFAULT_NOTIFY_WORKSPACE_READY: bool = true;
     /// Puddle's default for [`UiPrefs::restore_running`].
     pub const DEFAULT_RESTORE_RUNNING: bool = false;
+    /// Puddle's default for [`UiPrefs::notify_port_listening`].
+    pub const DEFAULT_NOTIFY_PORT_LISTENING: bool = true;
 
     /// The theme in use.
     #[must_use]
@@ -546,6 +552,13 @@ impl UiPrefs {
     pub fn notify_workspace_ready(&self) -> bool {
         self.notify_workspace_ready
             .unwrap_or(Self::DEFAULT_NOTIFY_WORKSPACE_READY)
+    }
+
+    /// Whether a port that starts listening in a workspace raises a notice.
+    #[must_use]
+    pub fn notify_port_listening(&self) -> bool {
+        self.notify_port_listening
+            .unwrap_or(Self::DEFAULT_NOTIFY_PORT_LISTENING)
     }
 
     /// The warning and failure lines for free space, a failure line above the warning line

@@ -40,6 +40,7 @@ fn the_free_space_lines_default_to_20_and_5_gb_and_a_stored_pair_out_of_order_is
     let defaults = UiPrefs::default();
     assert!(defaults.notify_low_disk_space());
     assert!(defaults.notify_workspace_ready());
+    assert!(defaults.notify_port_listening());
     let limits = defaults.disk_limits();
     assert_eq!((limits.warn().gb(), limits.fail().gb()), (20, 5));
 
@@ -416,4 +417,19 @@ fn the_ssh_agent_pipe_must_be_local_and_the_stored_extension_list_is_bounded() {
         let doc = json!({"ui": {"ssh_agent_pipe": bad}});
         assert!(GlobalSettings::from_document(doc).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn the_port_notice_switch_is_on_until_stored_off_and_round_trips() {
+    let on = GlobalSettings::from_document(json!({"ui": {}})).unwrap();
+    assert!(on.settings.ui.notify_port_listening());
+    assert_eq!(on.settings.to_document().unwrap()["ui"], json!(null));
+
+    let off =
+        GlobalSettings::from_document(json!({"ui": {"notify_port_listening": false}})).unwrap();
+    assert!(!off.settings.ui.notify_port_listening());
+    assert_eq!(
+        off.settings.to_document().unwrap()["ui"],
+        json!({"notify_port_listening": false})
+    );
 }

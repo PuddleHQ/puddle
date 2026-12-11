@@ -108,3 +108,17 @@ async fn a_dismiss_that_cannot_write_its_record_says_unavailable() {
     );
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_dismiss_without_a_data_folder_has_nothing_to_record_and_succeeds() {
+    let api = start().await;
+    let reply = api
+        .send(
+            "POST",
+            "/api/crash-notice/dismiss",
+            Some(&json!({ "at_ms": 1_700_000_000_123_u64 })),
+        )
+        .await;
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    api.running.shutdown().await;
+}

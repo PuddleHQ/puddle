@@ -286,6 +286,25 @@ async fn a_reclaim_gives_back_half_the_used_disk() {
 }
 
 #[tokio::test]
+async fn a_service_with_nothing_to_read_leaves_the_figures_as_they_are() {
+    let (fake, _) = fake();
+    let mut record = WorkspaceRecord::new(
+        id("w"),
+        UserId::OWNER,
+        DisplayName::parse("w").unwrap(),
+        Vec::new(),
+    );
+    record.disk_used_mib = Some(100);
+    fake.seed(record, Unsaved::default());
+    fake.refresh_disk_use().await;
+    let got = fake
+        .get(&OwnedWorkspace::for_test(UserId::OWNER, &id("w")))
+        .await
+        .unwrap();
+    assert_eq!(got.disk_used_mib, Some(100));
+}
+
+#[tokio::test]
 async fn reclaim_waits_out_a_boot_or_shutdown() {
     let (fake, _) = fake();
     seeded(&fake, "a", WorkspaceStatus::Starting);

@@ -591,6 +591,8 @@ pub(crate) async fn get_workspace(
     Path(id): Path<String>,
 ) -> Result<Json<Workspace>, ApiError> {
     let workspace = owned(&state, principal, &id).await?;
+    // Like the list, so a figure is as fresh here as there.
+    state.workspaces.refresh_disk_use().await;
     let record = state.workspaces.get(&workspace).await?;
     Ok(Json(view(&state, &workspace, record).await))
 }

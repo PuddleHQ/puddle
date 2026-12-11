@@ -40,6 +40,20 @@ vi.mock("#lib/stores/repos.svelte.ts", async (original) => {
   };
 });
 
+// The checkouts section has its own tests (RepositoriesSection); here it reads nothing.
+vi.mock("#lib/stores/checkouts.svelte.ts", async (original) => {
+  const mod =
+    await original<typeof import("#lib/stores/checkouts.svelte.ts")>();
+  return {
+    ...mod,
+    CheckoutsStore: class extends mod.CheckoutsStore {
+      override start() {
+        return () => {};
+      }
+    },
+  };
+});
+
 vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 vi.mock("#lib/stores/identities.svelte.ts", async (original) => {
   const mod =
@@ -494,7 +508,7 @@ describe("the repository table", () => {
     expect(table().queryByText("github.com/acme/design-tokens")).toBeNull();
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { name: "Repositories" }),
+        screen.getByRole("heading", { name: "Allowed repositories" }),
       ).toHaveFocus(),
     );
     api.refuse = { status: 500, message: "x" };
@@ -528,7 +542,7 @@ describe("the repository table", () => {
 describe("adding a repository", () => {
   const url_ = () => screen.getByLabelText("Add a repository");
   const add = () =>
-    fireEvent.click(screen.getByRole("button", { name: "Add repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow repository" }));
   const listOnly = () =>
     fireEvent.click(screen.getByLabelText("Clone immediately"));
 

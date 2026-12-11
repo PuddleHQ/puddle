@@ -96,6 +96,11 @@ export interface RowDraft {
   push: boolean;
 }
 
+/** An address with any user name and password dropped, so a table or a copy never repeats a secret the form refuses. */
+export function withoutCredentials(address: string): string {
+  return address.replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#]*@/i, "$1");
+}
+
 export function newRow(key: number, url = ""): RowDraft {
   return {
     key,

@@ -4,17 +4,17 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { page } from "$app/state";
   import EditorInstallNotice from "#lib/components/EditorInstallNotice.svelte";
+  import RecentRequests from "#lib/components/RecentRequests.svelte";
   import ResourcesCard from "#lib/components/ResourcesCard.svelte";
-  import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
   import SshCommand from "#lib/components/SshCommand.svelte";
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import VolumeMissingNotice from "#lib/components/VolumeMissingNotice.svelte";
   import WaitingRequests from "#lib/components/WaitingRequests.svelte";
-  import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
+  import { relativeTime } from "#lib/format/relative-time.ts";
   import { editorProblems } from "#lib/stores/editor-problems.svelte.ts";
   import { WorkspacePortsStore } from "#lib/stores/workspace-ports.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
-  import { allows, diskPercent } from "#lib/workspaces/model.ts";
+  import { diskPercent } from "#lib/workspaces/model.ts";
   import { forwardText } from "#lib/workspaces/ports.ts";
   import { tabHref } from "#lib/workspaces/tabs.ts";
   import "#lib/theme/controls.css";
@@ -41,17 +41,6 @@
 
   let now = $state(Date.now());
   let dismissedOom = $state<number | null>(null);
-  let copied = $state(false);
-
-  async function copyId() {
-    if (!workspace) return;
-    try {
-      await navigator.clipboard.writeText(workspace.id);
-      copied = true;
-    } catch {
-      copied = false;
-    }
-  }
 
   onMount(() => {
     const stopEditor = editorProblems.start();
@@ -116,71 +105,25 @@
     </div>
   {/if}
 
+  {#if workspace.status === "volume_missing" && workspace.busy === null}
+    <div class="notice"><VolumeMissingNotice id={workspace.id} detail /></div>
+  {/if}
+  {#each [editorProblem, editorUpdateProblem, editorSessionUserProblem] as problem, i (i)}
+    {#if problem}
+      <div class="notice">
+        <EditorInstallNotice title={problem.title} detail={problem.detail} />
+      </div>
+    {/if}
+  {/each}
+
   <div class="stack">
-    <section class="card" aria-labelledby="in-h">
-      <h2 id="in-h">Get in</h2>
-      <p class="line">
-        Created
-        <time
-          datetime={new Date(workspace.created_at).toISOString()}
-          title={absoluteTime(workspace.created_at)}
-        >
-          {relativeTime(workspace.created_at, now)}
-        </time>.
-        {#if workspace.status === "running"}
-          Open a terminal here, or use Connect for the editor and SSH.
-        {:else if allows(workspace, "start")}
-          Start it to open a terminal or the editor.
-        {/if}
-      </p>
-      <p class="line id-row">
-        <span class="muted">Workspace id</span>
-        <span class="mono">{workspace.id}</span>
-        <button
-          type="button"
-          class="btn"
-          aria-label="Copy workspace id"
-          onclick={copyId}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </p>
-      <SshCommand {workspace} />
-      {#if workspace.status === "running"}
-        <p>
-          <a class="btn primary" href={tabHref(workspace.id, "terminal")}>
-            Open a terminal
-          </a>
-        </p>
-      {/if}
-      {#if workspace.status === "volume_missing" && workspace.busy === null}
-        <VolumeMissingNotice id={workspace.id} detail />
-      {/if}
-      {#if editorProblem}
-        <EditorInstallNotice
-          title={editorProblem.title}
-          detail={editorProblem.detail}
-        />
-      {/if}
-      {#if editorUpdateProblem}
-        <EditorInstallNotice
-          title={editorUpdateProblem.title}
-          detail={editorUpdateProblem.detail}
-        />
-      {/if}
-      {#if editorSessionUserProblem}
-        <EditorInstallNotice
-          title={editorSessionUserProblem.title}
-          detail={editorSessionUserProblem.detail}
-        />
-      {/if}
-    </section>
+    <SshCommand {workspace} />
 
     <ResourcesCard {workspace} />
 
     <WaitingRequests workspace={workspace.id} name={workspace.name} />
 
-    <RepositoriesSection {workspace} />
+    <RecentRequests workspace={workspace.id} />
 
     {#if serving.length > 0}
       <section class="card" aria-labelledby="serving-h">
@@ -227,11 +170,9 @@
   p {
     margin: 0;
   }
-  .id-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
+  .notice {
+    max-width: var(--page-reading-width);
+    margin-bottom: var(--space-4);
   }
   .muted {
     color: var(--color-text-muted);

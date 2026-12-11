@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
 import { clearDraft } from "#lib/workspaces/draft.ts";
 import Page from "./+page.svelte";
 
@@ -24,6 +25,8 @@ afterEach(() => {
   clearDraft();
   h.goto.mockReset();
   h.search = "";
+  workspaces.list = [];
+  workspaces.status = "loading";
   vi.restoreAllMocks();
 });
 
@@ -91,5 +94,120 @@ describe("the New workspace screen", () => {
     await vi.waitFor(() =>
       expect(h.goto).toHaveBeenCalledWith("/workspaces/w-web"),
     );
+  });
+});
+
+describe("New workspace like this", () => {
+  const original = workspace("api", {
+    repositories: [
+      {
+        entry: "e1",
+        url: "https://github.com/acme/api.git",
+        directory: "api",
+        branch: null,
+      },
+      {
+        entry: "e2",
+        url: "https://github.com/acme/docs.git",
+        directory: "handbook",
+        branch: null,
+      },
+    ],
+    image: "ghcr.io/acme/dev:1",
+    memory_mib: 6144,
+    start_folder: "api/src",
+    accent: "orange",
+  });
+
+  function ownCpus(cpus: number | null, status: "ready" | "failed" = "ready") {
+    vi.spyOn(WorkspaceSettings.prototype, "load").mockImplementation(
+      async function (this: WorkspaceSettings) {
+        this.status = status;
+        this.overrides = status === "ready" ? ({ cpus } as never) : null;
+      },
+    );
+  }
+
+  it("fills the form from the workspace and leaves the rest out", async () => {
+    ownCpus(3);
+    workspaces.list = [original, workspace("api 2")];
+    workspaces.status = "ready";
+    h.search = "?like=w-api";
+    render(Page);
+    expect(await screen.findByLabelText("Name")).toHaveValue("api 3");
+    expect(screen.getAllByLabelText("Git repository (HTTPS)")).toHaveLength(1);
+    expect(screen.getByLabelText("Git repository (HTTPS)")).toHaveValue(
+      "https://github.com/acme/api.git",
+    );
+    expect(screen.getByLabelText("Image")).toHaveValue("ghcr.io/acme/dev:1");
+    expect(screen.getByLabelText("Memory (GiB)")).toHaveValue("6");
+    expect(screen.getByLabelText("Start folder")).toHaveValue("api/src");
+    expect(document.getElementById("new-ws-cpus-unread")).toBeNull();
+  });
+
+  it("creates with the copied repositories and opens the new workspace", async () => {
+    ownCpus(3);
+    const create = vi.spyOn(workspaces, "create").mockResolvedValue({
+      ok: true,
+      value: workspace("api 2"),
+    });
+    workspaces.list = [original];
+    workspaces.status = "ready";
+    h.search = "?like=w-api";
+    render(Page);
+    await screen.findByLabelText("Name");
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Create workspace" }),
+    );
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledWith({
+      name: "api 2",
+      image: "ghcr.io/acme/dev:1",
+      memory_mib: 6144,
+      start_folder: "api/src",
+      repositories: [
+        { url: "https://github.com/acme/api.git" },
+        { url: "https://github.com/acme/docs.git", directory: "handbook" },
+      ],
+    });
+    await vi.waitFor(() =>
+      expect(h.goto).toHaveBeenCalledWith("/workspaces/w-api%202"),
+    );
+  });
+
+  it("says so when the workspace's own CPU count could not be read", async () => {
+    ownCpus(null, "failed");
+    workspaces.list = [original];
+    workspaces.status = "ready";
+    h.search = "?like=w-api";
+    render(Page);
+    await screen.findByLabelText("Name");
+    expect(document.getElementById("new-ws-cpus-unread")).toHaveTextContent(
+      "Puddle could not read that workspace's CPU count, so the new one follows the default.",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("api 2");
+  });
+
+  it("says there is nothing to copy when the workspace is gone", async () => {
+    workspaces.list = [];
+    workspaces.status = "ready";
+    h.search = "?like=w-gone";
+    render(Page);
+    expect(
+      await screen.findByRole("heading", { name: "No such workspace" }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+  });
+
+  it("says so when the workspaces could not be read", async () => {
+    workspaces.list = [];
+    workspaces.status = "failed";
+    workspaces.loadError = "The service is not answering.";
+    h.search = "?like=w-api";
+    render(Page);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Puddle can't read the workspaces to copy one: The service is not answering.",
+    );
+    workspaces.loadError = null;
   });
 });

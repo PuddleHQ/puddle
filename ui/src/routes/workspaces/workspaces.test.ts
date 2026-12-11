@@ -229,6 +229,19 @@ describe("the workspace list", () => {
     ask.mockRestore();
   });
 
+  it("opens the New workspace screen filled from a workspace's row menu", async () => {
+    api.list = [workspace("docs")];
+    await mount();
+    await fireEvent.keyDown(
+      await screen.findByRole("button", { name: "More about docs" }),
+      { key: "Enter" },
+    );
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New workspace like this" }),
+    );
+    expect(goto).toHaveBeenCalledWith("/workspaces/new?like=w-docs");
+  });
+
   it("connects to and stops a running workspace from its row", async () => {
     api.list = [workspace("docs", { status: "running" })];
     await mount();

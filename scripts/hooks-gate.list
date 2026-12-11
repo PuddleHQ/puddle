@@ -43,6 +43,7 @@ scripts/target-names-test.sh
 scripts/no-target-dirs-test.sh
 ci/fetch-gitleaks-test.sh
 ci/fetch-code-server-test.sh
+ci/patch-code-server-test.sh
 ci/fetch-vscode-test.sh
 ci/fetch-tauri-cli-test.sh
 ci/advisories-issue-test.sh

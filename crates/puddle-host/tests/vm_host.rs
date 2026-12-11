@@ -5166,6 +5166,21 @@ async fn vm_host_a_terminal_is_a_shell_as_the_session_user_in_the_start_folder()
 
     assert_prompt_shows_name(&mut link, &user, &name).await;
 
+    // A plain interactive bash (what an editor's terminal starts) reads only bash.bashrc.
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"bash -i\r".to_vec(),
+        ))
+        .await
+        .unwrap();
+    assert_prompt_shows_name(&mut link, &user, &name).await;
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"exit\r".to_vec(),
+        ))
+        .await
+        .unwrap();
+
     // The shell's own exit ends the session with its status.
     link.input
         .send(puddle_services::terminals::TerminalInput::Bytes(

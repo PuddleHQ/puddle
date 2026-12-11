@@ -9,7 +9,9 @@ use super::repositories::{draw_entry_id, free_directory};
 use super::*;
 use crate::checkouts::AddRepository;
 use crate::owned::OwnedWorkspace;
-use puddle_types::{OriginRefusal, ToolName, ToolVersion, ToolsFileHash};
+use puddle_types::{
+    ImageDownload, ImageDownloadState, OriginRefusal, ToolName, ToolVersion, ToolsFileHash,
+};
 
 struct SecretLogin(String);
 
@@ -1310,4 +1312,16 @@ fn the_editor_links_percent_encode_the_path_and_keep_its_safe_characters() {
 fn a_build_without_workspaces_knows_no_branches() {
     let workspace = OwnedWorkspace::for_test(UserId::OWNER, &WorkspaceId::new("web").unwrap());
     assert_eq!(NoWorkspaces.known_branches(&workspace), BTreeMap::new());
+}
+
+#[tokio::test]
+async fn the_default_service_has_no_image_download_and_no_usage() {
+    let idle = ImageDownload::plain(ImageDownloadState::Idle);
+    assert_eq!(NoWorkspaces.image_download(), idle);
+    // Starting or cancelling one changes nothing where nothing can download.
+    assert_eq!(NoWorkspaces.start_image_download(), idle);
+    assert_eq!(NoWorkspaces.cancel_image_download(), idle);
+    let owned = OwnedWorkspace::for_test(UserId::OWNER, &WorkspaceId::new("demo").unwrap());
+    let err = NoWorkspaces.usage(&owned).await.unwrap_err().to_string();
+    assert!(err.contains("not available"), "{err}");
 }

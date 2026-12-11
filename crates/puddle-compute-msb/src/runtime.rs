@@ -12,7 +12,7 @@ use microsandbox::sandbox::{SandboxListBuilder, SandboxRecord, SandboxStatus as 
 use microsandbox::{Context, LocalContext, MicrosandboxError};
 use puddle_compute::{
     Capabilities, ComputeError, ImageConfig, RootDiskGrowth, Runtime, SandboxInfo, SandboxSpec,
-    VolumeInfo, VolumeSpec, VsockRoute,
+    SandboxUsage, VolumeInfo, VolumeSpec, VsockRoute,
 };
 use puddle_types::{
     CpuCount, GuestEnv, ImageRef, MemoryMib, SandboxName, VolumeName, WorkspaceStatus,
@@ -652,6 +652,21 @@ impl Runtime for MsbRuntime {
         Box::pin(async move {
             let record = self.existing(name).await?;
             Box::pin(self.grow(&record, name, size)).await
+        })
+    }
+
+    // msb samples only in a real VM: the VM tests cover this fn.
+    fn usage(
+        &self,
+        name: &SandboxName,
+    ) -> impl Future<Output = Result<SandboxUsage, ComputeError>> + Send {
+        Box::pin(async move {
+            let record = self.existing(name).await?;
+            let sample = self
+                .sdk(record.metrics())
+                .await
+                .map_err(|e| map("read the usage of", name.as_str(), e))?;
+            Ok(crate::usage::usage_from(&(&sample).into()))
         })
     }
 

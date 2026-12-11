@@ -41,6 +41,7 @@ mod repository_hosts;
 mod request_rules;
 mod restore;
 mod routes;
+mod rule_check;
 mod rule_sets;
 #[cfg(windows)]
 mod second_user;
@@ -52,4 +53,6 @@ mod terminals;
 mod tools;
 mod ui;
 mod ui_errors;
+mod uploads;
+mod usage;
 mod workspaces;

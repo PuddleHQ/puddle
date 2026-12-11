@@ -235,7 +235,12 @@ fn code_server_command(opts: &Options) -> Result<String> {
         Some(dir) => Box::new(code_server::DirReleases(PathBuf::from(dir))),
         None => Box::new(code_server::GitHubReleases(github::GitHub::public())),
     };
-    let manifest = code_server::assemble(source.as_ref(), pin, &out, licences.as_deref())?;
+    let patch_path = workspace_root().join(code_server::PATCH_FILE);
+    let patch = code_server::parse_patch(
+        &std::fs::read_to_string(&patch_path)
+            .map_err(|e| XtaskError::io(format!("reading {}", patch_path.display()), e))?,
+    )?;
+    let manifest = code_server::assemble(source.as_ref(), pin, &patch, &out, licences.as_deref())?;
     Ok(format!(
         "code-server {} unpacked in {} ({} files, sha256 {})",
         manifest.version,

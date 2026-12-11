@@ -75,7 +75,7 @@ pub use scenario::{
 };
 
 /// The built-in scenarios (`ui/e2e/fixtures/*.json`), by name.
-const BUILT_IN: [(&str, &str); 22] = [
+const BUILT_IN: [(&str, &str); 23] = [
     (
         "default",
         include_str!("../../../../ui/e2e/fixtures/default.json"),
@@ -163,6 +163,10 @@ const BUILT_IN: [(&str, &str); 22] = [
     (
         "two-running",
         include_str!("../../../../ui/e2e/fixtures/two-running.json"),
+    ),
+    (
+        "twelve-workspaces",
+        include_str!("../../../../ui/e2e/fixtures/twelve-workspaces.json"),
     ),
 ];
 
@@ -372,6 +376,7 @@ impl Fixture {
             .with_ports(state.ports.clone())
             .with_learned(state.learned.clone())
             .with_terminals(Arc::new(FakeTerminals::new()))
+            .with_uploads(Arc::new(puddle_services::uploads::FakeUploads::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());
             let mut config = ApiConfig::with_port(self.port.load(Ordering::SeqCst));
             if let Some(log) = &self.access_log {
@@ -881,6 +886,7 @@ impl State {
                     repeat: 1,
                     ago_ms: 0,
                     program: None,
+                    request_line: None,
                 },
                 now,
             )?;
@@ -898,6 +904,7 @@ impl State {
                     repeat: 1,
                     ago_ms: 0,
                     program: None,
+                    request_line: None,
                 },
                 now,
             )?;
@@ -1389,6 +1396,13 @@ impl State {
             .transpose()?;
         let request = EgressRequest::new(workspace(&seed.workspace)?, host(&seed.host)?, seed.port)
             .with_program(program);
+        if seed
+            .request_line
+            .as_ref()
+            .is_some_and(|line| line.rule.is_some())
+        {
+            return Err("a request step's request_line takes no rule".to_owned());
+        }
         self.own(&request.workspace)?;
         self.at(now, seed.ago_ms, || {
             for _ in 0..seed.repeat {
@@ -1396,8 +1410,12 @@ impl State {
                     .store
                     .decide(&request, SuffixAllows::Count)
                     .map_err(|err| err.to_string())?;
+                let mut event = ConnectionEvent::decided(&request, &decision);
+                if let Some(line) = &seed.request_line {
+                    event.http = Some(HttpRequestLine::new(line.method.as_str(), &line.path));
+                }
                 self.store
-                    .record_connection(&ConnectionEvent::decided(&request, &decision))
+                    .record_connection(&event)
                     .map_err(|err| err.to_string())?;
             }
             Ok(())

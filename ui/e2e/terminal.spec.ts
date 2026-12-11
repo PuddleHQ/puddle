@@ -667,6 +667,101 @@ test("at 390 px the page scrolls only up and down", async ({
   );
 });
 
+const rowSize = (page: Page) =>
+  screen(page).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+
+test("Ctrl+Shift+F finds line 7 among 200 numbered lines and counts the match, Escape closes it, and Ctrl+F still reaches the shell", async ({
+  page,
+  backend,
+}) => {
+  await open(page, backend);
+  await start(page);
+  const lines = Array.from(
+    { length: 200 },
+    (_, i) => `entry ${String(i + 1).padStart(3, "0")}`,
+  );
+  await paste(page, lines.join("\r") + "\r");
+  await run(page, "last");
+  await expect(screen(page)).toContainText("last", {
+    timeout: 30_000 * slowdown(),
+  });
+  await page.keyboard.press("Control+Shift+F");
+  const box = page.getByRole("textbox", { name: "Find in terminal" });
+  await expect(box).toBeFocused();
+  await box.fill("entry 007");
+  const count = page.getByRole("status").filter({ hasText: /of|No matches/ });
+  await expect(count).toHaveText("1 of 1");
+  await box.fill("entry 00");
+  await expect(count).toHaveText(/^\d+ of 9$/);
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Previous" }).click();
+  await box.fill("not in the output");
+  await expect(count).toHaveText("No matches");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expectFocused(page, input(page));
+  // Plain Ctrl+F is the shell's and opens nothing.
+  await page.keyboard.press("Control+f");
+  await expect(box).toHaveCount(0);
+});
+
+test("Ctrl+=, Ctrl+- and Ctrl+0 change the text size from 10 to 24 px, and the size is kept for a new page", async ({
+  page,
+  backend,
+}) => {
+  await open(page, backend);
+  await start(page);
+  await expect.poll(() => rowSize(page)).toBe(14);
+  await page.keyboard.press("Control+=");
+  await expect.poll(() => rowSize(page)).toBe(15);
+  for (let i = 0; i < 20; i++) await page.keyboard.press("Control+=");
+  await expect.poll(() => rowSize(page)).toBe(24);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  await expect.poll(() => rowSize(page)).toBe(24);
+  await input(page).focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("Control+-");
+  await expect.poll(() => rowSize(page)).toBe(10);
+  await page.keyboard.press("Control+0");
+  await expect.poll(() => rowSize(page)).toBe(14);
+});
+
+test("at 390 px and the largest text size the find bar does not scroll the page sideways or wrap its words", async ({
+  page,
+  backend,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, backend);
+  await start(page);
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Control+=");
+  await page.keyboard.press("Control+Shift+F");
+  await page
+    .getByRole("textbox", { name: "Find in terminal" })
+    .fill("not in the output");
+  await expect(page.getByRole("search").getByRole("status")).toHaveText(
+    "No matches",
+  );
+  await staysEqual(
+    page,
+    () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    0,
+    "the page scrolls sideways",
+  );
+  for (const name of ["Previous", "Next", "Close"]) {
+    const box = await page
+      .getByRole("search")
+      .getByRole("button", { name, exact: true })
+      .boundingBox();
+    expect(box?.height, `${name} is one line`).toBeLessThan(60);
+    expect(box?.height, `${name} target`).toBeGreaterThanOrEqual(24);
+  }
+});
+
 const stops = axeStops([["live terminal"], ["ended terminal", "menu"]]);
 for (const scheme of ["light", "dark"] as const) {
   for (const group of stops.groups) {

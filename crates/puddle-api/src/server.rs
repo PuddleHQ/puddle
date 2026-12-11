@@ -34,7 +34,7 @@ use crate::authz::{Isolation, Principal, authorize};
 use crate::front::{FrontAddresses, REFRESH_EVERY};
 use crate::remote::{NetworkListener, PublicHost, Remote, RemoteError, RemoteServing};
 use crate::remote_editor::RemoteEditor;
-use crate::routes::{AppState, api_router, slow_router, upload_router};
+use crate::routes::{AppState, api_router, file_upload_router, slow_router, upload_router};
 use crate::signin::SignIn;
 use crate::token::{ApiToken, ConnectionInfo};
 use crate::ui::{UiAssets, UiService};
@@ -414,6 +414,7 @@ fn app_state(
         credential_store: services.credential_store,
         dev_cert: services.dev_cert,
         ports: services.ports,
+        uploads: services.uploads,
         learned: services.learned,
         terminal_service: services.terminals,
         terminals: Arc::new(Registry::default()),
@@ -755,7 +756,9 @@ fn build_router(
 ) -> Router {
     let (router, _spec) = api_router().split_for_parts();
     let (slow, _spec) = slow_router().split_for_parts();
-    let (upload, _spec) = upload_router().split_for_parts();
+    let (upload, _spec) = upload_router()
+        .merge(file_upload_router())
+        .split_for_parts();
     // Every route, and only routes (not the app's files), goes through its declared check.
     let checked = axum::middleware::from_fn_with_state(state.clone(), authorize);
     router

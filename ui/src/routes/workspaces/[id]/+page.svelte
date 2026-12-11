@@ -4,6 +4,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { page } from "$app/state";
   import EditorInstallNotice from "#lib/components/EditorInstallNotice.svelte";
+  import ResourcesCard from "#lib/components/ResourcesCard.svelte";
   import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import VolumeMissingNotice from "#lib/components/VolumeMissingNotice.svelte";
@@ -172,6 +173,8 @@
         />
       {/if}
     </section>
+
+    <ResourcesCard {workspace} />
 
     <WaitingRequests workspace={workspace.id} name={workspace.name} />
 

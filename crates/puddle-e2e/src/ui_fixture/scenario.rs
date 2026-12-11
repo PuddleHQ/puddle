@@ -644,6 +644,11 @@ pub struct RequestSeed {
     /// The program in the guest that asked, as the agent would name it; none when left out.
     #[serde(default)]
     pub program: Option<String>,
+    /// The request the proxy read in clear, put on each record of the attempts (the row's
+    /// details list it); none when left out, as for a connection Puddle could not read. Its
+    /// `rule` must be left out: a pending connection is refused by no rule.
+    #[serde(default)]
+    pub request_line: Option<RequestLineSeed>,
 }
 
 /// One `connection` audit record.

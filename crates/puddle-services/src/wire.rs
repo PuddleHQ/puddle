@@ -40,6 +40,7 @@ mod repositories;
 mod repository_hosts;
 mod request_rules;
 mod restore;
+mod rule_check;
 mod rule_sets;
 mod rules;
 mod settings_view;
@@ -48,6 +49,7 @@ mod ssh_agent;
 mod start_folder;
 mod tools;
 mod ui_errors;
+mod usage;
 mod workspaces;
 
 pub use admin::{
@@ -120,6 +122,7 @@ pub use restore::{
     RestorePart, RestorePartName, RestorePreview, RestoreResult, RestoreResultView, RestoreSecret,
     RestoreWorkspace, SafetyCopy, SafetyCopyList,
 };
+pub use rule_check::{RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
 pub use rule_sets::{
     NewRuleSetRequest, RuleSetEntry, RuleSetEntryPage, RuleSetEntrySwitchRequest, RuleSetKind,
     RuleSetList, RuleSetOverride, RuleSetSwitchRequest, RuleSetSwitched, RuleSetUpdateRequest,
@@ -150,6 +153,7 @@ pub use tools::{
     RegistryTool, ToolChangeRequest, ToolEntry, ToolRegistry, ToolVersions, ToolsFile, ToolsListing,
 };
 pub use ui_errors::{UiError, UiErrorKind, UiErrorList, UiErrorReport};
+pub use usage::{UsageFigure, WorkspaceUsage};
 
 pub use workspaces::{
     AttachMode, AttachRequest, AttachResponse, DeleteCheck, DeleteWorkspaceRequest, FindingList,
@@ -166,6 +170,8 @@ pub use workspaces::{
 pub struct Health {
     /// Puddle's version.
     pub version: String,
+    /// The commit this build was made from (9 characters), or `dev` for a build that was not stamped.
+    pub commit: String,
     /// The API contract's version (`API_VERSION` in `puddle-api`).
     pub api_version: String,
     /// The build of the app this server serves, read from the build's own `_app/version.json`: a

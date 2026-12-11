@@ -284,6 +284,51 @@ test("the Done step downloads the workspace image only when asked and shows it r
   await expect.poll(imageState).toBe("ready");
 });
 
+test("the Done step starts a scratch workspace and ends on its page, running", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await page.getByRole("button", { name: "Start a scratch workspace" }).click();
+  await expect(page).toHaveURL(/\/workspaces\/(?!new)[^/]+$/);
+  await expect(heading(page, "scratch-1")).toBeVisible();
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
+  const response = await request.get("/api/workspaces/scratch-1", {
+    headers: auth(backend),
+  });
+  const body = (await response.json()) as {
+    repositories: unknown[];
+    status: string;
+  };
+  expect(body.repositories).toEqual([]);
+  await expect
+    .poll(async () => {
+      const again = await request.get("/api/workspaces/scratch-1", {
+        headers: auth(backend),
+      });
+      return ((await again.json()) as { status: string }).status;
+    })
+    .toBe("running");
+});
+
+test("the Done step opens the create form for a repository", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await page.getByRole("button", { name: "Create from a repository" }).click();
+  await expect(page).toHaveURL(/\/workspaces\/new$/);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
+});
+
 test("a blocking finding stops the flow until it is fixed, and the report can be copied", async ({
   page,
   backend,

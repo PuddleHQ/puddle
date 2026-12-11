@@ -5,8 +5,13 @@ import { request } from "#lib/testing/fake-inbox.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import RequestRow from "./RequestRow.svelte";
+import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
+import { builtIn } from "#lib/testing/fake-rule-sets.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  ruleSets.sets = [];
+});
 
 const now = 1_000_000 + 5 * 60_000;
 
@@ -31,6 +36,24 @@ function mount(
 }
 
 describe("RequestRow", () => {
+  it("suggests an off built-in set that holds the host, and nothing once it is on", () => {
+    const set = builtIn("h1", {
+      name: "Rust toolchain",
+      entries: [{ ...builtIn("x").entries[0]!, pattern: "h1.example.com" }],
+    });
+    ruleSets.sets = [set];
+    mount();
+    const li = screen.getByRole("listitem");
+    expect(li).toHaveTextContent(/The rule set Rust toolchain is off/);
+    expect(
+      screen.getByRole("link", { name: "Rust toolchain" }),
+    ).toHaveAttribute("href", "/rules");
+    cleanup();
+    ruleSets.sets = [{ ...set, global: true }];
+    mount();
+    expect(screen.getByRole("listitem")).not.toHaveTextContent("rule set");
+  });
+
   it("shows host:port, the workspace by name, tries and the last time, without a 'Workspace' label", () => {
     mount(
       {},
@@ -182,7 +205,7 @@ describe("RequestRow", () => {
     expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Open the company network switch" }),
-    ).toHaveAttribute("href", "/workspaces/demo/settings#local-destinations");
+    ).toHaveAttribute("href", "/workspaces/demo/network#local-destinations");
   });
 
   it("still says it is on the company network when the signal is one this version doesn't know", () => {

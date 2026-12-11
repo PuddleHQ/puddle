@@ -83,3 +83,67 @@ jobs:
         if: ${{ failure() && github.event_name == 'merge_group' }}
         continue-on-error: true
         uses: ./.github/actions/cancel-group
+
+  # The diff-coverage gate of the light mode (`scripts/check.sh diff-coverage-fast`, the same gate preflight runs): the tests of the crates
+  # whose .rs files the pull request changes, with coverage, then every line it adds must run in one of them or sit in
+  # scripts/diff-coverage-exclusions. Beside `unit`, so the pull request waits for the longer of the two. On 2026-12-10 and 11 about 40
+  # light-mode pull requests landed untested lines unseen (the workspace ratchet only runs on the push to develop) and develop's lines fell
+  # from 97.8 to 97.65 %. A line only another crate's tests run, or only a test that needs a tool this runner lacks (Squid, Forgejo,
+  # mitmproxy), shows as uncovered here: test it from its own crate or list it with a reason. It restores the `rust` job's cache
+  # (`linux`, saved by the develop push, instrumented build included) and saves none. The merge queue skips it: the pull request ran it.
+  unit-coverage:
+    name: unit (Rust diff coverage)
+    if: ${{ github.event_name != 'merge_group' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the diff-coverage gate needs the base commit
+      - name: crates this change touches (none ends the job)
+        id: crates
+        run: |
+          base=$(scripts/diff-base.sh)
+          [ -n "$base" ] || { echo "::error::no base commit to measure the diff from"; exit 1; }
+          crates=$(scripts/diff-coverage-crates.sh "$base")
+          echo "crates: ${crates:-none}"
+          if [ -n "$crates" ] && [ "$crates" != '*' ]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - name: free disk space on a runner that starts low
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        run: ci/free-disk.sh
+      - name: Toolchain (from rust-toolchain.toml)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        run: ci/install-toolchain.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        with:
+          shared-key: linux
+          save-if: false
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        with:
+          tool: cargo-nextest@0.9.146,cargo-llvm-cov@0.9.1
+      - name: Node (the diff-coverage script)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: apt package cache
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        uses: ./.github/actions/apt-debs-cache
+        with:
+          name: gates
+      # The same packages as `unit`: without WebKitGTK the gate leaves puddle-app out, and a build without it resolves features
+      # differently from the cached `rust` build.
+      - name: System packages (WebKitGTK to compile the desktop shell; the tray library and Xvfb for its unit test)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        timeout-minutes: 10
+        run: |
+          ci/apt-setup.sh
+          ci/apt-retry.sh sudo apt-get update
+          ci/apt-retry.sh sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-1 xvfb
+      - name: diff coverage (the changed crates' tests with coverage; every added line must run)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        run: scripts/check.sh diff-coverage-fast

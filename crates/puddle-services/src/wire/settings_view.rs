@@ -782,6 +782,12 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub log_level: Option<LogLevelChoice>,
+    /// The version of Puddle whose "what's new" banner this window last showed (or was first
+    /// opened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64
+    /// characters, no control characters.
+    #[serde(default)]
+    #[schema(required = true, max_length = 64)]
+    pub last_seen_version: Option<String>,
 }
 
 impl From<&settings::UiPrefs> for UiPrefs {
@@ -816,6 +822,7 @@ impl From<&settings::UiPrefs> for UiPrefs {
             disk_fail_free_gb: u.disk_fail_free_gb.map(Into::into),
             ssh_agent_pipe: u.ssh_agent_pipe.clone(),
             log_level: u.log_level.map(Into::into),
+            last_seen_version: u.last_seen_version.clone(),
         }
     }
 }
@@ -848,6 +855,29 @@ fn agent_pipe_text(text: Option<String>) -> Result<Option<String>, ApiError> {
     if text.chars().any(char::is_control) {
         return Err(ApiError::invalid(
             "ssh_agent_pipe holds a control character",
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+/// The longest version text the settings take.
+const LAST_SEEN_VERSION_MAX: usize = 64;
+
+/// The last seen version as stored: trimmed, a blank one unset.
+fn version_text(text: Option<String>) -> Result<Option<String>, ApiError> {
+    let Some(text) = text else { return Ok(None) };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.chars().count() > LAST_SEEN_VERSION_MAX {
+        return Err(ApiError::invalid(format!(
+            "last_seen_version is longer than {LAST_SEEN_VERSION_MAX} characters"
+        )));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(ApiError::invalid(
+            "last_seen_version holds a control character",
         ));
     }
     Ok(Some(text.to_owned()))
@@ -889,6 +919,7 @@ impl UiPrefs {
             disk_fail_free_gb,
             ssh_agent_pipe,
             log_level,
+            last_seen_version,
         } = self;
         prefs.theme = theme.map(Into::into);
         prefs.density = density.map(Into::into);
@@ -920,6 +951,7 @@ impl UiPrefs {
         prefs.disk_fail_free_gb = free_gb(disk_fail_free_gb)?;
         prefs.ssh_agent_pipe = agent_pipe_text(ssh_agent_pipe)?;
         prefs.log_level = log_level.map(Into::into);
+        prefs.last_seen_version = version_text(last_seen_version)?;
         // The failure line above the warning line would make the warning unreachable.
         settings::DiskSpaceLimits::new(
             prefs

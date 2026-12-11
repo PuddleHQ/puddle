@@ -247,6 +247,14 @@ impl FakeRuntime {
         }
     }
 
+    /// Sets what [`crate::Runtime::usage`] answers for sandbox `name` from now on. A sandbox that does
+    /// not exist is left alone.
+    pub fn set_usage(&self, name: &SandboxName, usage: crate::SandboxUsage) {
+        if let Some(record) = self.lock().sandboxes.get_mut(name.as_str()) {
+            record.usage = Some(usage);
+        }
+    }
+
     /// Whether a running sandbox grows its root disk live (the default). Off, it answers
     /// [`crate::RootDiskGrowth::NextStart`] and grows at its next boot, as msb does on Windows.
     pub fn set_live_root_grow(&self, live: bool) {

@@ -945,6 +945,73 @@ test.describe("keyboard only", () => {
     await expect(panel("detail-b.example.com")).toHaveCount(0);
   });
 
+  test("the details list the method and path of each request, mask a token-like run, cut a long path and say why an HTTPS connection has none", async ({
+    page,
+    backend,
+  }) => {
+    const token = `ghp_${"a1b2c3d4".repeat(3)}`;
+    const longPath = `/${Array.from({ length: 30 }, (_, i) => `part${i}`).join("/")}`;
+    await ask(backend, "shop", "plain.example.com", {
+      repeat: 2,
+      request_line: { method: "GET", path: "/v1/items?token=never-kept" },
+    });
+    await ask(backend, "shop", "token.example.com", {
+      request_line: { method: "POST", path: `/v1/keys/${token}/send` },
+    });
+    await ask(backend, "shop", "long.example.com", {
+      request_line: { method: "PUT", path: longPath },
+    });
+    await ask(backend, "shop", "tls.example.com");
+    await openInbox(page, backend);
+    const open = async (host: string) => {
+      await rowFor(page, host)
+        .getByRole("button", { name: /^Show the details of/ })
+        .click();
+      return page.getByRole("region", {
+        name: `Details of the request for ${host}`,
+      });
+    };
+
+    const plain = await open("plain.example.com");
+    const plainItem = plain.locator("ul.groups li");
+    await expect(plainItem).toHaveCount(1);
+    await expect(plainItem).toContainText("GET /v1/items");
+    await expect(plainItem).toContainText("×2");
+    await expect(plain).not.toContainText("never-kept");
+    await expect(plain).not.toContainText("encrypted");
+    await expect(plain.getByRole("button", { name: "Show full" })).toHaveCount(
+      0,
+    );
+
+    const masked = await open("token.example.com");
+    await expect(masked.locator("ul.groups li")).toContainText(
+      "POST /v1/keys/…/send",
+    );
+    await expect(masked).not.toContainText(token);
+    await masked.getByRole("button", { name: "Show hidden part" }).click();
+    await expect(masked.locator("ul.groups li")).toContainText(
+      `POST /v1/keys/${token}/send`,
+    );
+
+    const long = await open("long.example.com");
+    const shown = long.locator("ul.groups li .mono");
+    await expect(shown).toContainText("PUT /part0/part1");
+    await expect(shown).not.toContainText("part29");
+    await long.getByRole("button", { name: "Show full" }).click();
+    await expect(shown).toContainText("part29");
+    await expect(long.getByRole("button", { name: "Show full" })).toHaveCount(
+      0,
+    );
+
+    const tls = await open("tls.example.com");
+    await expect(tls.locator("ul.groups li")).toContainText(
+      "HTTPS connection to tls.example.com",
+    );
+    await expect(tls).toContainText(
+      "For a connection with no path, Puddle saw the address only",
+    );
+  });
+
   test("shortcuts do nothing while a field has focus or a dialog is open", async ({
     page,
     request,

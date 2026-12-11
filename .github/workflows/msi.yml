@@ -68,6 +68,7 @@ on:
       - ci/develop-version.sh
       - ci/msi-install-test.ps1
       - ci/msi-install-test/**
+      - ci/msi-crash-files.ps1
       - ci/fetch-baseline-msi.sh
       - ci/fetch-tauri-cli.sh
       - ci/fetch-wix.sh
@@ -476,16 +477,7 @@ jobs:
       # A native fault in the program (no panic, so no crash file) leaves a minidump next to the logs.
       - name: Windows keeps a minidump when puddle-app or msb faults
         shell: pwsh
-        run: |
-          $dumps = Join-Path $env:RUNNER_TEMP 'msi-logs\dumps'
-          New-Item -ItemType Directory -Force -Path $dumps | Out-Null
-          foreach ($exe in 'puddle-app.exe', 'msb.exe') {
-            $key = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$exe"
-            New-Item -Path $key -Force | Out-Null
-            New-ItemProperty -Path $key -Name DumpFolder -Value $dumps -PropertyType ExpandString -Force | Out-Null
-            New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
-            New-ItemProperty -Path $key -Name DumpCount -Value 3 -PropertyType DWord -Force | Out-Null
-          }
+        run: ./ci/msi-crash-files.ps1 -Arm (Join-Path $env:RUNNER_TEMP 'msi-logs\dumps')
       - name: install the older build, build up a user's state, upgrade, check the state and the files
         shell: pwsh
         env:
@@ -514,16 +506,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
-          # A panic leaves a crash file (crates/puddle-app/src/crash.rs); a native fault or a hang leaves
-          # only what Windows recorded (Application Error 1000, Windows Error Reporting 1001, Application Hang 1002).
-          Get-ChildItem "$env:LOCALAPPDATA\puddle\crashes" -Filter *.txt -ErrorAction SilentlyContinue |
-            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs "crash_$($_.Name)"); Write-Host "crash file $($_.Name):"; Get-Content -LiteralPath $_.FullName -TotalCount 20 }
-          $faults = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001, 1002 } -MaxEvents 50 -ErrorAction SilentlyContinue |
-            Where-Object { $_.Message -match 'puddle|msb' })
-          $faults | ForEach-Object { "$($_.TimeCreated.ToUniversalTime().ToString('o')) id $($_.Id) $($_.ProviderName)`n$($_.Message)`n" } |
-            Set-Content -LiteralPath (Join-Path $logs 'windows-faults.txt')
-          Write-Host "$($faults.Count) Windows fault record(s) name Puddle or msb"
-          $faults | Select-Object -First 5 | ForEach-Object { Write-Host "$($_.TimeCreated.ToUniversalTime().ToString('o')) id $($_.Id): $(($_.Message -split "`n" | Select-Object -First 12) -join ' | ')" }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload the installer and runtime logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -639,6 +622,10 @@ jobs:
           "USABLE_OUT=$out" >> $env:GITHUB_ENV
           "USABLE_FORGE_NAME=$env:FORGE_NAME" >> $env:GITHUB_ENV
           "USABLE_LAB_BIN=$((Resolve-Path 'target\debug\puddle-lab-forgejo.exe').Path)" >> $env:GITHUB_ENV
+      - name: Windows keeps a minidump when puddle-app or msb faults
+        if: steps.whp.outputs.ok == 'true'
+        shell: pwsh
+        run: ./ci/msi-crash-files.ps1 -Arm (Join-Path $env:USABLE_OUT 'runtime-logs\dumps')
       - name: install the MSI per user
         if: steps.whp.outputs.ok == 'true'
         shell: pwsh
@@ -668,6 +655,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload screenshots and logs
         if: ${{ always() && steps.whp.outputs.ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

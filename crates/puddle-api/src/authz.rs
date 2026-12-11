@@ -455,7 +455,8 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/ssh-agent"
             | "/api/workspaces/{id}/tools"
             | "/api/workspaces/{id}/tools/registry"
-            | "/api/workspaces/{id}/tools/{name}/versions",
+            | "/api/workspaces/{id}/tools/{name}/versions"
+            | "/api/workspaces/{id}/usage",
         ) => (A::ReadWorkspace, WS),
         ("GET", "/api/settings/workspaces/{workspace}") => {
             (A::ReadWorkspace, T::Workspace("workspace"))
@@ -491,6 +492,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/interception/learned/{host}/permanent"
             | "/api/workspaces/{id}/repositories"
             | "/api/workspaces/{id}/repositories/{entry}/clone"
+            | "/api/workspaces/{id}/uploads/{name}"
             | "/api/workspaces/{id}/reset-root-disk"
             | "/api/workspaces/{id}/grow-root-disk",
         ) => (A::ChangeWorkspace, WS),
@@ -520,7 +522,9 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         ("POST", "/api/pending/{id}/approve" | "/api/pending/{id}/deny") => {
             (A::DecideRequests, T::Pending)
         }
-        ("GET", "/api/rules" | "/api/request-rules") => (A::ReadRules, T::Own),
+        ("GET", "/api/rules" | "/api/request-rules") | ("POST", "/api/rules/check") => {
+            (A::ReadRules, T::Own)
+        }
         ("POST", "/api/rules" | "/api/request-rules") => (A::ChangeRules, T::Own),
         ("POST", "/api/rules/{id}/undo") => (A::DecideRequests, T::Rule),
         ("DELETE" | "PUT", "/api/rules/{id}")

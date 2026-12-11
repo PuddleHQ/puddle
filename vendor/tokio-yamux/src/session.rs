@@ -54,6 +54,9 @@ fn pending_weight(frame: &Frame) -> usize {
     }
 }
 
+/// puddle: the most stream events the session takes in one turn before it reads a frame.
+const EVENTS_PER_TURN: usize = 64;
+
 /// puddle: the frames held for one stream whose channel is full, oldest first, and what they weigh.
 #[derive(Default)]
 struct Backlog {
@@ -796,6 +799,17 @@ where
         }
     }
 
+    /// puddle: takes the events the streams have ready, up to a bound so one busy stream cannot
+    /// hold the session; true when none was left to take.
+    fn drain_events(&mut self, cx: &mut Context) -> Result<bool, io::Error> {
+        for _ in 0..EVENTS_PER_TURN {
+            if self.recv_events(cx)?.is_pending() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn control_poll(&mut self, cx: &mut Context) -> Poll<Option<Result<(), io::Error>>> {
         match Pin::new(&mut self.control_receiver).as_mut().poll_next(cx) {
             Poll::Ready(Some(event)) => {
@@ -884,6 +898,11 @@ where
             }
 
             let mut is_pending = self.control_poll(cx)?.is_pending();
+            // puddle: what the streams already wrote goes out before this side reacts to a frame
+            // from the peer. A reset answering data for a stream whose handle was just dropped
+            // would otherwise overtake that stream's last frames (a refusal and its close), and
+            // the peer would see the reset and never the answer.
+            is_pending &= self.drain_events(cx)?;
             let held = self.held_weight();
             if held < PENDING_WINDOWS * self.config.max_stream_window_size as usize {
                 is_pending &= self.recv_frames(cx)?.is_pending();
@@ -894,7 +913,7 @@ where
                     held
                 );
             }
-            is_pending &= self.recv_events(cx)?.is_pending();
+            is_pending &= self.drain_events(cx)?;
 
             if is_pending {
                 break;

@@ -1534,6 +1534,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Says what the rules would do for a request to an address from a workspace, without making
+         *     the request or recording anything: allowed, denied, or asks (it would wait in the Inbox),
+         *     and the rule or set that decided.
+         */
+        post: operations["check_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/{id}": {
         parameters: {
             query?: never;
@@ -2677,6 +2698,50 @@ export interface paths {
          *     version host denied the answer is an empty list and `reason`, so the UI can offer a text box.
          */
         get: operations["tool_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{id}/uploads/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stores the request body as the file `name` in a folder of the running workspace and answers
+         *     the path it got. The body is the file's bytes and is passed on as it arrives, so a large file
+         *     does not sit in memory and the request has no total time limit (it ends when no byte arrives for
+         *     a minute). `Content-Length` is required. Nothing is overwritten: a taken name becomes
+         *     `name (1).ext`, `name (2).ext`, and the answer says which.
+         */
+        post: operations["upload_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How busy the running workspace is: CPU, memory and root disk as its guest reports them,
+         *     sampled about once a second. A stopped workspace answers `running: false` and no figures; a
+         *     figure the guest has not reported yet is `null`.
+         */
+        get: operations["workspace_usage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4921,6 +4986,8 @@ export interface components {
         Health: {
             /** @description The API contract's version (`API_VERSION` in `puddle-api`). */
             api_version: string;
+            /** @description The commit this build was made from (9 characters), or `dev` for a build that was not stamped. */
+            commit: string;
             /**
              * @description The build of the app this server serves, read from the build's own `_app/version.json`: a
              *     page that carries another build is stale and reloads. `null` when the server serves no
@@ -6504,6 +6571,43 @@ export interface components {
              */
             source_pending_id: number | null;
         };
+        /** @description The answer: nothing was requested and nothing was recorded. */
+        RuleCheck: {
+            decided_by: components["schemas"]["RuleDecider"] | null;
+            /** @description The host the target names, lower case. */
+            host: string;
+            /**
+             * Format: int32
+             * @description The port the target names, if any.
+             */
+            port: number | null;
+            /** @description What the rules say. */
+            verdict: components["schemas"]["RuleVerdict"];
+        };
+        /** @description `POST /api/rules/check`: one address and the workspace that would ask for it. */
+        RuleCheckRequest: {
+            /**
+             * @description A URL (`https://api.example.com/v1`) or a host with an optional port (`example.com:443`).
+             *     Only the host decides: rules do not look at the port or the path.
+             */
+            target: string;
+            /** @description The workspace whose rules and switched-on sets answer. */
+            workspace: string;
+        };
+        /** @description What decided: a rule of the user's, or an entry of a rule set. */
+        RuleDecider: {
+            /** @description The rule's host pattern (`example.com` or `*.example.com`); `null` when `rule_id` is. */
+            pattern: string | null;
+            /** @description How the pattern matched the host. */
+            pattern_kind: components["schemas"]["PatternKind"];
+            /**
+             * Format: int64
+             * @description The rule row, when one decided; `null` for an entry of a built-in or System managed set.
+             */
+            rule_id: number | null;
+            /** @description The rule set's name, when a set decided; `null` for one of the user's own rules. */
+            set: string | null;
+        };
         /**
          * @description Why a rule was deleted.
          * @enum {string}
@@ -6693,6 +6797,11 @@ export interface components {
          * @enum {string}
          */
         RuleSwitchKind: "rule" | "request_rule" | "builtin_entry";
+        /**
+         * @description What the rules say now.
+         * @enum {string}
+         */
+        RuleVerdict: "allowed" | "denied" | "asks";
         /** @description One safety copy of the state a restore replaced. */
         SafetyCopy: {
             /** @description The folder name, the UTC time it was made (`20261115T225500Z`). */
@@ -7379,6 +7488,12 @@ export interface components {
             disk_warning_percent: number | null;
             /** @description The inbox's single-key shortcuts A, D, J and K (default on). */
             inbox_shortcuts: boolean | null;
+            /**
+             * @description The version of Puddle whose "what's new" banner this window last showed (or was first
+             *     opened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64
+             *     characters, no control characters.
+             */
+            last_seen_version: string | null;
             log_level: components["schemas"]["LogLevelChoice"] | null;
             /** @description Minimizing hides the window to the tray instead of the taskbar (default off). */
             minimize_to_tray: boolean | null;
@@ -7456,6 +7571,27 @@ export interface components {
             precedence?: number | null;
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
+        };
+        /** @description Where a stored file is. */
+        UploadedFile: {
+            /**
+             * @description The file's full path in the workspace. It differs from the name asked for when that name
+             *     was taken (`a (1).txt`): nothing is overwritten.
+             */
+            path: string;
+        };
+        /** @description How much of something is in use, in MiB. */
+        UsageFigure: {
+            /**
+             * Format: int64
+             * @description What there is.
+             */
+            total_mib: number;
+            /**
+             * Format: int64
+             * @description In use now.
+             */
+            used_mib: number;
         };
         /**
          * @description What an account is.
@@ -7793,6 +7929,32 @@ export interface components {
              *     (default on).
              */
             repo_code: boolean | null;
+        };
+        /**
+         * @description What the workspace's guest reports of its own CPU, memory and root disk, sampled about once a
+         *     second. A figure the guest has not reported is `null`: the page says "not available" rather
+         *     than showing zero.
+         */
+        WorkspaceUsage: {
+            /**
+             * Format: float
+             * @description The guest's CPU use over the last sample: 100 is one vCPU fully busy, so the most it
+             *     reads is 100 times the workspace's vCPU count. `null` when not available.
+             */
+            cpu_percent: number | null;
+            /**
+             * Format: int32
+             * @description The vCPUs the workspace has (its setting; a running one keeps what it booted with until
+             *     it restarts), also when it is stopped.
+             */
+            cpus: number;
+            memory: components["schemas"]["UsageFigure"] | null;
+            root_disk: components["schemas"]["UsageFigure"] | null;
+            /**
+             * @description The workspace runs and so has figures. A stopped one answers `false` and `null` for the
+             *     rest: its configured sizes are on the workspace itself.
+             */
+            running: boolean;
         };
     };
     responses: never;
@@ -14429,6 +14591,84 @@ export interface operations {
             };
         };
     };
+    check_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description what the rules say */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCheck"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no host can be read from the address */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     update_rule: {
         parameters: {
             query?: never;
@@ -19904,6 +20144,206 @@ export interface operations {
             };
             /** @description a bad name */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    upload_file: {
+        parameters: {
+            query?: {
+                /** @description an absolute folder in the workspace; missing parts are created (default /workspace/uploads) */
+                folder?: string;
+            };
+            header?: never;
+            path: {
+                /** @description workspace id */
+                id: string;
+                /** @description the file's name: one path part, at most 255 bytes */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description the file */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description the file is stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedFile"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no part of the file arrived for a minute; nothing is stored */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the workspace is not running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no Content-Length */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the file is larger than 4 GiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the name or folder is refused, or the body is not as long as Content-Length says; the message says why */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description uploads are not available, or the workspace could not store the file (its disk is full, a folder is not writable); the message says why */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    workspace_usage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description workspace id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the workspace's usage now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceUsage"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
                 headers: {
                     [name: string]: unknown;
                 };

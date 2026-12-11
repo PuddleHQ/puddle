@@ -89,6 +89,14 @@ export const PAGES: Readonly<Record<string, PageEntry>> = {
     path: `${W}/settings`,
     content: (main) => main.locator("table[aria-label^='Settings of']"),
   },
+  "/workspaces/[id]/settings/credentials": {
+    path: `${W}/settings/credentials`,
+    content: (main) => main.locator("table[aria-label^='Settings of']"),
+  },
+  "/workspaces/[id]/settings/editor": {
+    path: `${W}/settings/editor`,
+    content: (main) => main.locator("table[aria-label^='Settings of']"),
+  },
   "/workspaces/[id]/settings/environment": {
     path: `${W}/settings/environment`,
   },

@@ -16,7 +16,7 @@
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import { accentStyle } from "#lib/theme/workspace-colours.ts";
-  import { canRename, isDown } from "#lib/workspaces/model.ts";
+  import { canRename, isDown, likeHref } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
   import {
     PASTE_TABS,
@@ -108,6 +108,9 @@
     >
       <Pencil aria-hidden="true" size={16} />Rename
     </button>
+    <a class="btn like" href={likeHref(workspace.id)}>
+      <Copy aria-hidden="true" size={16} />New workspace like this
+    </a>
     <button
       type="button"
       class="btn"

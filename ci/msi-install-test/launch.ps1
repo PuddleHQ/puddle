@@ -37,7 +37,7 @@ function Watch-Launch([string]$Label, $App, [System.Diagnostics.Stopwatch]$Clock
                 foreach ($probe in @(@('health', '/api/health'), @('list', '/api/workspaces'))) {
                     if ($null -ne $t[$probe[0]] -or ($probe[0] -eq 'list' -and $null -eq $t.health)) { continue }
                     try {
-                        $r = Invoke-WebRequest -Uri "$($conn.url)$($probe[1])" -Headers @{ Authorization = "Bearer $($conn.token)" } -TimeoutSec 5 -SkipHttpErrorCheck
+                        $r = Invoke-WebRequest -Uri "$($conn.url)$($probe[1])" -Headers @{ Authorization = "Bearer $($conn.token)" } -TimeoutSec 5 -SkipHttpErrorCheck # fetch-ok: the local API of the program under test, polled until it answers
                         if ($r.StatusCode -eq 200) { $t[$probe[0]] = $Clock.ElapsedMilliseconds }
                     } catch { }
                 }

@@ -16,7 +16,7 @@
 # together, and 3 of its last 6 nightlies were cancelled) is dispatched on Sundays only, by the day gate of
 # ci/dispatch-on-develop.sh; it is not a required check. `soak-windows` (the installed app through a compressed
 # day on a hosted Windows runner) is dispatched at 05:17, after the 02:17 msi run has kept its MSI, with
-# hour_secs=60 (the 12 minute day, no plant) on the newest green develop MSI: SOAKMIN runner-minutes a night, once
+# hour_secs=60 (the 12 minute day, no plant) on the newest green develop MSI: 21 runner-minutes a night (run 48781917505: 21 wall, one Windows job), once
 # per develop head; its weekly 5 hour day (Sundays, 300 minutes plus setup) stays. A red one opens "Nightly red:
 # soak-windows (develop)" through the sweep in nightly-signal.yml. Not dispatched: `ci` (its schedule runs only the
 # advisories jobs, already red or green on main). This file must be on main for the cron to start.

@@ -103,6 +103,15 @@ describe("the detail layout", () => {
     expect(workspaceActions.renaming?.id).toBe("w-demo");
   });
 
+  it("links to the New workspace screen filled from the workspace", async () => {
+    api.list = [workspace("demo", { name: "Web shop" })];
+    await load();
+    render(DetailLayout, { children: (() => {}) as never });
+    expect(
+      await screen.findByRole("link", { name: "New workspace like Web shop" }),
+    ).toHaveAttribute("href", "/workspaces/new?like=w-demo");
+  });
+
   it("renames a running workspace but not one that is being created or deleted", async () => {
     await load();
     const view = render(DetailLayout, { children: (() => {}) as never });

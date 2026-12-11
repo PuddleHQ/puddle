@@ -70,3 +70,59 @@ test.describe("scratch workspace", () => {
     expect(body.repositories).toEqual([]);
   });
 });
+
+test.describe("new workspace like an existing one", () => {
+  test("the list row menu opens the form filled in, and the copy has the same repositories and settings", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await backend.control.reset("lived-in");
+    await backend.signIn(page);
+    await page.goto("/workspaces");
+    await page.getByRole("button", { name: "More about docs-site" }).click();
+    await page
+      .getByRole("menuitem", { name: "New workspace like this" })
+      .click();
+    await expect(page).toHaveURL(/\/workspaces\/new\?like=/);
+    await expect(page.getByLabel("Name")).toHaveValue("docs-site 2");
+    await expect(page.getByLabel("Git repository (HTTPS)")).toHaveValue(
+      "https://github.com/acme/docs-site.git",
+    );
+    await expect(page.getByLabel("Memory (GiB)")).toHaveValue("4");
+    await page.getByRole("button", { name: "Create workspace" }).click();
+    await expect(page).toHaveURL(/\/workspaces\/(?!new)[^/]+$/);
+    const id = new URL(page.url()).pathname.split("/")[2]!;
+    const response = await request.get(`/api/workspaces/${id}`, {
+      headers: { Authorization: `Bearer ${backend.token}` },
+    });
+    const made = (await response.json()) as {
+      name: string;
+      memory_mib: number;
+      repositories: { url: string; directory: string }[];
+    };
+    expect(made.name).toBe("docs-site 2");
+    expect(made.memory_mib).toBe(4096);
+    expect(made.repositories.map((r) => [r.url, r.directory])).toEqual([
+      ["https://github.com/acme/docs-site.git", "docs-site"],
+    ]);
+  });
+
+  test("the workspace page links to the same filled form, which has no axe violations", async ({
+    page,
+    backend,
+  }) => {
+    await backend.control.reset("lived-in");
+    await backend.signIn(page);
+    await page.goto("/workspaces");
+    await page
+      .getByRole("link", { name: /docs-site/ })
+      .first()
+      .click();
+    await page
+      .getByRole("link", { name: "New workspace like docs-site" })
+      .click();
+    await expect(page.getByLabel("Name")).toHaveValue("docs-site 2");
+    await expectNoAxeViolations(page, "form opened like a workspace");
+  });
+});

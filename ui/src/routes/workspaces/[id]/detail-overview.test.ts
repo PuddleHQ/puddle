@@ -64,67 +64,36 @@ const { inbox, api, workspace, request } = h;
 installReset();
 
 describe("the overview", () => {
-  it("shows when it was created, what waits, the repositories, what listens and the id, and nothing of its state", async () => {
+  it("shows what waits and what listens, and nothing of its state, its repositories or its id", async () => {
     inbox.add(request(1, { workspace: "w-demo" as never }), "example.com");
-    const entry = {
-      entry: "e-demo",
-      url: "https://github.com/acme/demo.git",
-      directory: "demo",
-      branch: null,
-    };
-    api.checkouts["w-demo"] = listing([checkout("demo", { entry })]);
+    api.checkouts["w-demo"] = listing([
+      checkout("demo", {
+        entry: {
+          entry: "e-demo",
+          url: "https://github.com/acme/demo.git",
+          directory: "demo",
+          branch: null,
+        },
+      }),
+    ]);
     await load();
     render(Overview);
-    expect(await screen.findByText(/^Created/)).toBeInTheDocument();
-    expect(
-      await screen.findByRole("list", { name: "Checkouts of demo" }),
-    ).toHaveTextContent("https://github.com/acme/demo.git");
-    expect(
-      screen.getByRole("link", { name: "Open a terminal" }),
-    ).toHaveAttribute("href", "/workspaces/w-demo/terminal");
     expect(
       await screen.findByRole("heading", { name: /Waiting for you/ }),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Recent requests" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get in" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Repositories" })).toBeNull();
+    expect(screen.queryByText(/acme\/demo/)).toBeNull();
+    expect(screen.queryByText("Workspace id")).toBeNull();
+    expect(screen.queryByText(/^Created/)).toBeNull();
     expect(screen.queryByText("State")).toBeNull();
-    expect(screen.getByText("Workspace id")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
     expect(
       screen.queryByRole("heading", { name: "Delete workspace" }),
     ).toBeNull();
-  });
-
-  it("shows the id in mono on a Workspace id row and copies it", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    await load();
-    render(Overview);
-    expect(await screen.findByText("Workspace id")).toBeInTheDocument();
-    expect(screen.getByText("w-demo")).toHaveClass("mono");
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Copy workspace id" }),
-    );
-    expect(writeText).toHaveBeenCalledWith("w-demo");
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
-  });
-
-  it("keeps the Copy label when the clipboard refuses the id", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    await load();
-    render(Overview);
-    const button = await screen.findByRole("button", {
-      name: "Copy workspace id",
-    });
-    await fireEvent.click(button);
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("w-demo"));
-    expect(screen.queryByText("Copied")).toBeNull();
-    expect(button).toHaveTextContent("Copy");
   });
 
   it("decides one waiting request on the Overview and leaves the others", async () => {
@@ -336,7 +305,7 @@ describe("the overview", () => {
   it("shows no serving list for a workspace that listens on nothing", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByRole("heading", { name: "Serving now" })).toBeNull();
   });
 
@@ -351,7 +320,7 @@ describe("the overview", () => {
   it("shows an out-of-memory notice that can be dismissed", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByRole("alert")).toBeNull();
     workspaces.handleEvent({
       type: "oom_kill",
@@ -683,7 +652,7 @@ describe("the overview", () => {
   it("shows no install note on a workspace whose editor works", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByText(/could not be installed/)).toBeNull();
     expect(screen.queryByText(/could not update/)).toBeNull();
     expect(screen.queryByText(/runs as root/)).toBeNull();

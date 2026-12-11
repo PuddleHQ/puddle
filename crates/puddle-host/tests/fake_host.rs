@@ -96,6 +96,8 @@ mod repositories;
 mod restart_and_crash;
 #[path = "fake_host/restore.rs"]
 mod restore;
+#[path = "fake_host/restore_running.rs"]
+mod restore_running;
 #[path = "fake_host/root_disk.rs"]
 mod root_disk;
 #[path = "fake_host/rules_after_restart.rs"]

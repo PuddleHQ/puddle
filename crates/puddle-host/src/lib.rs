@@ -55,6 +55,8 @@ mod proxy_passwords;
 mod proxy_sign_ins;
 mod quit_trims;
 mod restore;
+mod restore_running;
+mod running_at_quit;
 mod runtime;
 mod setting_changes;
 mod settings_read;

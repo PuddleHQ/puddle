@@ -103,11 +103,13 @@ A client gets the token in one of two ways.
   calls `ConnectionInfo::write`. The write goes through `puddle_fs::private::write_atomic`, which
   creates a random-named temporary file owner-only, syncs it and renames it into place. Owner-only
   means `0600` on Unix and a protected access list with one entry for the current user on Windows.
-  The reader refuses a file that others can read. Nothing deletes the file at quit. The next start
+  The reader refuses a file that others can read. A clean quit deletes the file once the API has
+  stopped (`ServedHandle::shutdown` in `crates/puddle-host/src/host/serve.rs`), in the desktop app and
+  in `puddle serve`. A crash or a kill skips that step and leaves the file behind. The next start
   overwrites it, and a backup leaves it out. Its readers are developer tools, namely the UI's
   `npm run dev` proxy and the end-to-end and soak test programs. The `puddle` command line does not
   read it. The data folder has the same owner-only protection, `0700` or a protected entry for the
-  current user on Windows, so other local accounts cannot read the file. After a quit the file holds
+  current user on Windows, so other local accounts cannot read the file. A file left by a crash holds
   a dead token, because each start generates a new one. Code that runs as the same user is out of
   scope in the [threat model](threat-model.md#1-scope-assets-and-attackers), and it can read the token from process memory anyway.
 
@@ -343,6 +345,8 @@ stderr and exits 1, and a Windows release build also shows a message box
 (`crates/puddle-app/src/main.rs`, `crates/puddle-app/src/crash.rs`). The command line maps errors to
 a message and an exit code at the top (`crates/puddle/src/main.rs`). Usage errors exit 2, and
 `doctor` exits 1 when a check fails and 3 when it could not run.
+The next launch reads both the crash files and `startup-error.txt` (`crates/puddle-log/src/crashes.rs`):
+the main window shows one dismissable notice (`GET /api/crash-notice`), and the log bundle carries the files.
 Section 6.9 walks through these paths.
 
 _Owned by:_ `puddle-services` (`error.rs`), `puddle-types` (`error.rs`, `problems.rs`), `puddle-api`

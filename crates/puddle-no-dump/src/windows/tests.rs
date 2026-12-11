@@ -87,12 +87,14 @@ fn removing_a_name_that_was_never_listed_succeeds() {
 #[test]
 fn probe_wer_return_values() {
     let name = format!("puddle-no-dump-probe-{}.exe", std::process::id());
+    let del = Command::new("reg").args(["delete", LIST, "/f"]).output().unwrap();
+    let key_gone = (del.status.code(), String::from_utf8_lossy(&del.stderr).into_owned());
     let r = [
-        ("remove absent", set_excluded(&name, false)),
+        ("remove absent, key deleted", set_excluded(&name, false)),
         ("add", set_excluded(&name, true)),
-        ("add again", set_excluded(&name, true)),
+        ("remove absent other name, key exists", set_excluded("puddle-no-dump-other.exe", false)),
         ("remove present", set_excluded(&name, false)),
-        ("remove again", set_excluded(&name, false)),
+        ("remove again, key exists but empty", set_excluded(&name, false)),
     ];
-    panic!("PROBE {r:#x?}");
+    panic!("PROBE {key_gone:?} {r:#x?}");
 }

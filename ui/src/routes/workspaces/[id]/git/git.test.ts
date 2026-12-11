@@ -494,7 +494,7 @@ describe("the repository table", () => {
     expect(table().queryByText("github.com/acme/design-tokens")).toBeNull();
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { name: "Repositories" }),
+        screen.getByRole("heading", { name: "Allowed repositories" }),
       ).toHaveFocus(),
     );
     api.refuse = { status: 500, message: "x" };

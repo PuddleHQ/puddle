@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { axeStops, watchCsp, staysEmpty } from "./support";
 
-async function open(page: Page, backend: Backend, name = "dev", tab = "") {
+async function open(page: Page, backend: Backend, name = "dev", tab = "/git") {
   await backend.installClock(page);
   await backend.signIn(page);
   await page.goto(`/workspaces/${name}${tab}`);
@@ -23,6 +23,42 @@ const rowOf = (page: Page, directory: string): Locator =>
 
 test.beforeEach(async ({ backend }) => {
   await backend.control.reset("unmanaged-checkouts");
+});
+
+test.describe("the Overview and the Git tab", () => {
+  test("the Overview holds things in motion, and every repository action is on the Git tab", async ({
+    page,
+    backend,
+  }) => {
+    await open(page, backend, "dev", "");
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Recent requests" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Get in" })).toHaveCount(0);
+    await expect(section(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
+    await expect(page.getByText(/^Created/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Terminal", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "All activity" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Git", exact: true }).click();
+    await expect(section(page)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Allowed repositories" }),
+    ).toBeVisible();
+    await expect(
+      rowOf(page, "docs").getByRole("button", { name: "Clone again: docs" }),
+    ).toBeVisible();
+    await expect(
+      rowOf(page, "scratch").or(rowOf(page, "api")).first(),
+    ).toBeVisible();
+    await expect(
+      section(page).getByRole("button", { name: "Add repository" }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("the checkouts on the disk", () => {

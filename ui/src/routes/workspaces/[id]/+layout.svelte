@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { onMount } from "svelte";
+  import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { goto } from "$app/navigation";
@@ -11,6 +13,7 @@
   import { pending } from "#lib/stores/pending.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+  import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
   import { canRename } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
 
@@ -22,6 +25,25 @@
   const waiting = $derived(
     pending.rows.filter((r) => r.request.workspace === workspace?.id).length,
   );
+
+  let now = $state(Date.now());
+  let copied = $state(false);
+  onMount(() => {
+    const clock = setInterval(() => {
+      now = Date.now();
+    }, 30_000);
+    return () => clearInterval(clock);
+  });
+
+  async function copyId() {
+    if (!workspace) return;
+    try {
+      await navigator.clipboard.writeText(workspace.id);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
 
   // A workspace that was here and is gone (deleted, here or elsewhere) takes you back to the list.
   // The layout outlives a move to another id, so what was seen is the id, not a flag.
@@ -38,6 +60,15 @@
     <div class="title">
       <p class="crumb"><a href="/workspaces">Workspaces</a> /</p>
       <h1>{workspace.name}</h1>
+      <p class="created">
+        Created
+        <time
+          datetime={new Date(workspace.created_at).toISOString()}
+          title={absoluteTime(workspace.created_at)}
+        >
+          {relativeTime(workspace.created_at, now)}
+        </time>
+      </p>
     </div>
     <button
       type="button"
@@ -47,6 +78,14 @@
       onclick={() => actions.openRename(workspace)}
     >
       <Pencil aria-hidden="true" size={16} />Rename
+    </button>
+    <button
+      type="button"
+      class="btn"
+      title="Copy the workspace id: {workspace.id}"
+      onclick={copyId}
+    >
+      <Copy aria-hidden="true" size={16} />{copied ? "Copied" : "Copy id"}
     </button>
     <StatusChip status={workspace.status} busy={workspace.busy} />
     {#if workspace.direct_ssh}<TrustedBadge />{/if}
@@ -115,6 +154,11 @@
     min-width: 0;
   }
   .crumb {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+  .created {
     margin: 0;
     font-size: var(--text-sm);
     color: var(--color-text-muted);

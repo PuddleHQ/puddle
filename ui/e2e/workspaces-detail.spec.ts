@@ -31,7 +31,7 @@ import {
 installReset();
 
 test.describe("ids and deleted workspaces", () => {
-  test("the Overview's copy button copies the id", async ({
+  test("the header's Copy id button copies the id", async ({
     page,
     context,
     backend,
@@ -43,11 +43,8 @@ test.describe("ids and deleted workspaces", () => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     }
     await openDetail(page, backend, "web-shop");
-    await expect(page.getByText("Workspace id")).toBeVisible();
-    await page.getByRole("button", { name: "Copy workspace id" }).click();
-    await expect(
-      page.getByRole("button", { name: "Copy workspace id" }),
-    ).toHaveText("Copied");
+    await page.getByRole("button", { name: "Copy id" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
     if (clipboard) {
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))

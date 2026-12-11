@@ -146,7 +146,7 @@ test("adds a repository by its address and removes one", async ({
     .click();
   await expect(table(page)).not.toContainText("design-tokens");
   await expect(
-    page.getByRole("heading", { level: 2, name: "Repositories" }),
+    page.getByRole("heading", { level: 2, name: "Allowed repositories" }),
   ).toBeFocused();
 });
 

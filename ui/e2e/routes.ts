@@ -81,7 +81,7 @@ export const PAGES: Readonly<Record<string, PageEntry>> = {
   },
   "/workspaces/[id]": {
     path: W,
-    content: (main) => main.getByRole("heading", { name: "Get in" }),
+    content: (main) => main.getByRole("heading", { name: "Recent requests" }),
   },
   "/workspaces/[id]/git": { path: `${W}/git` },
   "/workspaces/[id]/network": { path: `${W}/network` },

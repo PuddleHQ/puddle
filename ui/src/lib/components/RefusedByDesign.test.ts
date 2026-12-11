@@ -96,4 +96,36 @@ describe("the refused by design list", () => {
       "/activity?workspace=demo&q=ipv6_unsupported&range=1h",
     );
   });
+
+  it("links to Activity once per reason when both kinds were refused", async () => {
+    api.entries.push(
+      refusal(1, {
+        host: "192.0.2.9",
+        port: 9999,
+        reason: "udp_unsupported",
+        ts: NOW - 60_000,
+      }),
+      refusal(2, {
+        host: "2001:db8::9",
+        port: 443,
+        reason: "ipv6_unsupported",
+        ts: NOW - 30_000,
+      }),
+    );
+    await show();
+    expect(
+      screen
+        .getAllByRole("link")
+        .map((a) => [a.textContent?.trim(), a.getAttribute("href")]),
+    ).toEqual([
+      [
+        "UDP refusals in Activity",
+        "/activity?workspace=demo&q=udp_unsupported&range=1h",
+      ],
+      [
+        "IPv6 refusals in Activity",
+        "/activity?workspace=demo&q=ipv6_unsupported&range=1h",
+      ],
+    ]);
+  });
 });

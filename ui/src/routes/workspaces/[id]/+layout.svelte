@@ -240,7 +240,6 @@
     border-radius: var(--radius-pill);
     background: var(--color-accent);
     color: var(--color-accent-contrast);
-    font-size: var(--text-sm);
     text-align: center;
   }
   .muted {

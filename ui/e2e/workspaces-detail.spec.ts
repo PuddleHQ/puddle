@@ -743,8 +743,10 @@ test.describe("renaming", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Shop API \u00fc" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
-    await expect(page.getByText("shop-api", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toHaveAttribute(
+      "title",
+      /shop-api/,
+    );
     // Renaming changes the name and nothing else, and the address survives.
     await rename(page).click();
     const form = dialog(page);

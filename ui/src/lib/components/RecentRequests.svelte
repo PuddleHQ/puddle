@@ -61,7 +61,7 @@
           <span class="tone {row.outcome?.tone ?? 'neutral'}">
             {row.outcome?.label ?? row.type}
           </span>
-          <span class="what mono">{line(row)}</span>
+          <span class="what mono" title={line(row)}>{line(row)}</span>
           <time
             class="muted"
             datetime={new Date(row.ts).toISOString()}
@@ -110,14 +110,15 @@
     list-style: none;
   }
   .recent li {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-3);
   }
+  /* One line each: a long host is cut with an ellipsis (the full text is the title) instead of breaking. */
   .what {
-    flex: 1 1 18rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .allow {
     color: var(--color-success);

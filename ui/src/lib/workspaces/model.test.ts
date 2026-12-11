@@ -17,6 +17,7 @@ import {
   diskWarned,
   rootDiskGrowProblem,
   rootDiskLabel,
+  rootDiskText,
   suggestedRootDiskGib,
   formatMib,
   isDown,
@@ -493,6 +494,14 @@ describe("memory", () => {
     expect(diskLabel(workspace("w", { disk_used_mib: null }))).toBe(
       "32 GiB disk",
     );
+  });
+
+  it("words a root disk figure from a live reading the way the record's is worded, never above the size", () => {
+    expect(rootDiskText(241, 16_384)).toBe("241 MiB of 16 GiB used");
+    expect(rootDiskText(16_384, 16_384)).toBe("16 GiB of 16 GiB used");
+    expect(rootDiskText(16_385, 16_384)).toBe("16 GiB of 16 GiB used");
+    expect(rootDiskText(null, 16_384)).toBe("16 GiB root disk");
+    expect(rootDiskText(241, null)).toBeNull();
   });
 
   it("says what the root disk holds, only its size when unknown, nothing without a sandbox", () => {

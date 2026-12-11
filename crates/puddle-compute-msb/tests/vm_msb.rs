@@ -729,3 +729,79 @@ async fn vm_usage_memory_rises_when_the_guest_allocates() {
         "root disk {root:?}"
     );
 }
+
+/// The root disk figure of the usage answer is what the guest's own `df /` says (used bytes, and
+/// used plus free as the total), fresh and after the guest wrote a file; the image's allocation on
+/// the host is another number that the usage answer never carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vm_usage_root_disk_is_the_guests_df() {
+    let settings = support::settings();
+    let rt = support::runtime(&settings).await;
+    let s = spec(&settings, "usagedf");
+    let n = s.name.clone();
+    let sb = rt.create(s).await.expect("create");
+    let df = || async {
+        let out = sh(
+            &sb,
+            "sync; df -B1 / | tail -1 | tr -s ' ' | cut -d' ' -f2-4",
+        )
+        .await;
+        let text = out.stdout_text().into_owned();
+        let f: Vec<u64> = text
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        (f[0], f[1], f[2])
+    };
+    let sample = || async {
+        eventually_async(
+            "the guest's root disk figure",
+            Duration::from_secs(60),
+            || async { rt.usage(&n).await.ok()?.root_disk },
+        )
+        .await
+    };
+    let mut seen = Vec::new();
+    for step in ["fresh", "after 512 MiB written"] {
+        if step != "fresh" {
+            let w = sh(
+                &sb,
+                "dd if=/dev/urandom of=/root/fill bs=1M count=512 2>&1 && sync",
+            )
+            .await;
+            assert!(w.status.success(), "{}", w.stdout_text());
+        }
+        // msb samples every second: give it two.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let (total, used, avail) = df().await;
+        let usage = sample().await;
+        let host = rt
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|i| i.name == n.as_str())
+            .and_then(|i| i.root_disk);
+        eprintln!(
+            "USAGE-DF {step}: df total={total} used={used} avail={avail}; usage used={} total={}; host image used={:?} size={:?}",
+            usage.used_bytes,
+            usage.total_bytes,
+            host.map(|h| h.used.as_mib()),
+            host.map(|h| h.size.as_mib())
+        );
+        seen.push((used, avail, usage));
+    }
+    sb.stop().await.unwrap();
+    cleanup(&rt, &[&n]).await;
+    for (used, avail, usage) in seen {
+        let slack = 64 << 20;
+        assert!(
+            usage.used_bytes.abs_diff(used) < slack,
+            "used {usage:?} vs df {used}"
+        );
+        assert!(
+            usage.total_bytes.abs_diff(used + avail) < slack,
+            "total {usage:?} vs df {used}+{avail}"
+        );
+    }
+}

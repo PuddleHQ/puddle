@@ -129,6 +129,7 @@ fn make(args: &LogsArgs) -> Result<PathBuf, BundleError> {
         log_level: &level,
         settings,
         log_folder: &puddle_log::log_folder(paths.data()),
+        data_folder: Some(paths.data()),
         home: home.as_deref(),
         generated: now,
     };

@@ -14,8 +14,8 @@ use std::time::Duration;
 use proptest::prelude::*;
 use puddle_store::testing::own;
 use puddle_store::{
-    Actor, AuditCursor, AuditFilter, AuditRecord, Effect, Limits, ManualClock, NewRule, Pattern,
-    PatternChoice, PatternError, PendingState, Precedence, Resolution, RuleEdit, Scope,
+    Actor, AuditCursor, AuditFilter, AuditRecord, Cover, Effect, Limits, ManualClock, NewRule,
+    Pattern, PatternChoice, PatternError, PendingState, Precedence, Resolution, RuleEdit, Scope,
     ScopeChoice, Store, StoreError, Sweeper,
 };
 use puddle_test_kit::eventually;
@@ -2327,4 +2327,93 @@ fn an_edit_that_names_something_that_is_not_there_or_not_allowed_changes_nothing
     ));
     assert_eq!(stored(&store, id), before);
     assert_eq!(audit_of(&store, "rule_updated").len(), 0);
+}
+
+#[test]
+fn r72_a_wildcard_lists_the_rules_it_covers_and_absorbs_the_redundant_ones_in_one_record() {
+    let (_, store) = fixture();
+    let a = add(&store, None, "a.example.com", Effect::Allow);
+    let nested = add(&store, None, "*.b.example.com", Effect::Allow);
+    let denied = add(&store, None, "c.example.com", Effect::Deny);
+    let other_scope = add(&store, Some("a"), "d.example.com", Effect::Allow);
+    let elsewhere = add(&store, None, "a.example.org", Effect::Allow);
+    let wide = add(&store, None, "*.example.com", Effect::Allow);
+    let (_, covered) = store.rule_covers(wide).unwrap();
+    let listed: Vec<(RuleId, Cover)> = covered.iter().map(|c| (c.rule.id, c.cover)).collect();
+    assert_eq!(
+        listed,
+        vec![
+            (a, Cover::Redundant),
+            (nested, Cover::Redundant),
+            (denied, Cover::Stays)
+        ]
+    );
+    let before = audit(&store).len();
+
+    let (rule, removed) = store.absorb_rules(wide, &[a, nested], Actor::Ui).unwrap();
+    assert_eq!(rule.id, wide);
+    let ids: Vec<RuleId> = removed.iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec![a, nested]);
+    let left: Vec<RuleId> = store
+        .rules(puddle_store::UserId::OWNER)
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(left, vec![denied, other_scope, elsewhere, wide]);
+    let records = audit(&store);
+    assert_eq!(records.len(), before + 1, "one record for the absorb");
+    let record = records.last().unwrap();
+    assert_eq!(record["type"], "rules_absorbed");
+    assert_eq!(record["rule"]["pattern"], ".example.com");
+    assert_eq!(record["actor"], "ui");
+    assert_eq!(
+        record["removed"],
+        json!([
+            {"id": a.get(), "pattern": "a.example.com"},
+            {"id": nested.get(), "pattern": ".b.example.com"}
+        ])
+    );
+    // The wildcard decides what the removed rules decided.
+    assert!(allowed_by(decide(&store, "a", "a.example.com")).is_some_and(|id| id == wide));
+    assert!(matches!(
+        decide(&store, "a", "c.example.com"),
+        Decision::Deny { .. }
+    ));
+}
+
+#[test]
+fn r72_an_absorb_naming_a_rule_that_is_not_redundant_removes_nothing() {
+    let (_, store) = fixture();
+    let a = add(&store, None, "a.example.com", Effect::Allow);
+    let denied = add(&store, None, "c.example.com", Effect::Deny);
+    let other_scope = add(&store, Some("a"), "d.example.com", Effect::Allow);
+    let wide = add(&store, None, "*.example.com", Effect::Allow);
+    let before = audit(&store).len();
+    for refused in [denied, other_scope, RuleId::from_stored(999_999), wide] {
+        let err = store
+            .absorb_rules(wide, &[a, refused], Actor::Ui)
+            .unwrap_err();
+        assert!(
+            matches!(err, StoreError::NotRedundant(id) if id == refused),
+            "{err:?}"
+        );
+    }
+    assert!(matches!(
+        store.absorb_rules(RuleId::from_stored(999_999), &[a], Actor::Ui),
+        Err(StoreError::UnknownRule(_))
+    ));
+    let too_many = vec![a; puddle_store::MAX_ABSORBED + 1];
+    assert!(matches!(
+        store.absorb_rules(wide, &too_many, Actor::Ui),
+        Err(StoreError::TooManyAbsorbed(65))
+    ));
+    assert_eq!(store.rules(puddle_store::UserId::OWNER).len(), 4);
+    assert_eq!(audit(&store).len(), before);
+    let (_, removed) = store.absorb_rules(wide, &[], Actor::Ui).unwrap();
+    assert!(removed.is_empty());
+    assert_eq!(
+        audit(&store).len(),
+        before,
+        "an empty absorb writes no record"
+    );
 }

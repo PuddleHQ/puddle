@@ -730,6 +730,7 @@ fn audit_types_and_outcomes_cover_the_stores() {
         AuditType::RuleUpdated,
         AuditType::RuleSwitched,
         AuditType::RuleDeleted,
+        AuditType::RulesAbsorbed,
         AuditType::RuleExpired,
         AuditType::RequestRuleCreated,
         AuditType::RequestRuleDeleted,

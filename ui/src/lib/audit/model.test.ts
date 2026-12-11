@@ -696,6 +696,22 @@ describe("a record as a row", () => {
         rule: { ...rule, workspace_id: null },
       } as unknown as AuditRecord).detail,
     ).toBe("allow for workspace ?, by ui, user");
+    expect(
+      row({
+        ...base,
+        type: "rules_absorbed",
+        actor: "ui",
+        rule: { ...rule, pattern: ".example.com", pattern_kind: "suffix" },
+        removed: [
+          { id: 3, pattern: "a.example.com" },
+          { id: 4, pattern: ".b.example.com" },
+        ],
+      } as unknown as AuditRecord),
+    ).toMatchObject({
+      destination: ".example.com",
+      detail:
+        "allow for workspace shop, by ui, removed a.example.com, .b.example.com",
+    });
   });
   it("shows a refusal by a rule on method and path with its rule", () => {
     expect(

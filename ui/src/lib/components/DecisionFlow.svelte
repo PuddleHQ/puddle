@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import CoveredRulesDialog from "./CoveredRulesDialog.svelte";
   import DurationMenu from "./DurationMenu.svelte";
   import OptionsPopover from "./OptionsPopover.svelte";
   import { patternLabel } from "#lib/rules/pattern.ts";
@@ -32,6 +33,12 @@
   import type { PendingStore, Row } from "#lib/stores/pending.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import {
+    rulesStore as defaultRules,
+    type RulesStore,
+  } from "#lib/stores/rules.svelte.ts";
+  import { worthAsking, type CoveredRule } from "#lib/rules/covers.ts";
+  import type { Rule } from "#lib/rules/model.ts";
 
   // Everything that happens when someone decides a request, wherever the list is drawn: the
   // "more choices" popover, the confirm for every workspace, the toast with its undo, and where
@@ -40,11 +47,14 @@
   let {
     store = defaultStore,
     sets = defaultSets,
+    rules = defaultRules,
     heading,
   }: {
     store?: PendingStore;
     /** Your rule sets, for "into rule set" in the popover. */
     sets?: Pick<RuleSetsStore, "sets">;
+    /** Asked what a new wildcard rule covers, and to remove what it makes redundant. */
+    rules?: Pick<RulesStore, "covers" | "absorb">;
     /** Where focus goes when no row is left. */
     heading: () => HTMLElement | undefined;
   } = $props();
@@ -133,6 +143,37 @@
       action: { label: "Undo", run: () => undo(d) },
     });
     await settleFocus(nextId);
+    if (d.patternKind === "suffix") await askAboutCovered(d);
+  }
+
+  // A wildcard decided here may cover rules made earlier (R-72): the rule and what it covers.
+  let covering = $state<Pick<Rule, "id" | "pattern" | "pattern_kind"> | null>(
+    null,
+  );
+  let covered = $state.raw<CoveredRule[]>([]);
+  let coveredOpen = $state(false);
+
+  async function askAboutCovered(d: Decided) {
+    const found = await rules.covers(d.ruleId);
+    if (found === null || !worthAsking(found)) return;
+    covering = {
+      id: d.ruleId,
+      pattern: d.pattern,
+      pattern_kind: d.patternKind,
+    };
+    covered = found;
+    coveredOpen = true;
+  }
+
+  async function removeCovered(ids: number[]): Promise<string | null> {
+    const rule = covering;
+    if (!rule) return null;
+    const result = await rules.absorb(rule.id, ids);
+    if (!result.ok) return result.message;
+    toasts.push(
+      `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by ${patternLabel(rule)}.`,
+    );
+    return null;
   }
 
   /** Takes a decision back: the rule goes and the request is listed again. */
@@ -343,6 +384,12 @@
   onCancel={() => {
     confirming = null;
   }}
+/>
+<CoveredRulesDialog
+  bind:open={coveredOpen}
+  rule={covering}
+  covers={covered}
+  onRemove={removeCovered}
 />
 {#if menuRow && menu}
   <DurationMenu

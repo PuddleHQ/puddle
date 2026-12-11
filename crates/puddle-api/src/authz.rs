@@ -527,10 +527,10 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         }
         ("POST", "/api/rules" | "/api/request-rules") => (A::ChangeRules, T::Own),
         ("POST", "/api/rules/{id}/undo") => (A::DecideRequests, T::Rule),
+        ("GET", "/api/rules/{id}/covers") => (A::ReadRules, T::Rule),
         ("DELETE" | "PUT", "/api/rules/{id}")
-        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled") => {
-            (A::ChangeRules, T::Rule)
-        }
+        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled")
+        | ("POST", "/api/rules/{id}/absorb") => (A::ChangeRules, T::Rule),
         ("DELETE", "/api/request-rules/{id}") | ("PUT", "/api/request-rules/{id}/enabled") => {
             (A::ChangeRules, T::RequestRule)
         }

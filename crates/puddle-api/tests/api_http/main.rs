@@ -42,6 +42,7 @@ mod request_rules;
 mod restore;
 mod routes;
 mod rule_check;
+mod rule_covers;
 mod rule_sets;
 #[cfg(windows)]
 mod second_user;

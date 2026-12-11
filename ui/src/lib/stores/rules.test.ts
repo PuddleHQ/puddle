@@ -342,3 +342,44 @@ describe("staying current", () => {
     expect(api.calls.length).toBe(reads);
   });
 });
+
+describe("covered rules", () => {
+  it("reads what a rule covers, and nothing when the read fails", async () => {
+    const store = make();
+    api.covers.set(7, [{ rule: rule(1), cover: "redundant" }]);
+    expect((await store.covers(7))?.map((c) => [c.rule.id, c.cover])).toEqual([
+      [1, "redundant"],
+    ]);
+    expect(api.calls).toContain("GET /api/rules/{id}/covers");
+    api.down = true;
+    expect(await store.covers(7)).toBeNull();
+  });
+
+  it("removes the chosen rules in calls of at most 64 and drops them from the list", async () => {
+    api.rules = Array.from({ length: 70 }, (_, i) => rule(i + 1));
+    const store = make();
+    await store.refresh();
+    const ids = api.rules.slice(0, 65).map((r) => r.id);
+    expect(await store.absorb(70, ids)).toEqual({ ok: true });
+    expect(api.bodies.map((b) => (b as { ids: number[] }).ids.length)).toEqual([
+      64, 1,
+    ]);
+    expect(store.rules.map((r) => r.id)).toEqual([66, 67, 68, 69, 70]);
+  });
+
+  it("reports a refusal in sentence form and reads the rules again", async () => {
+    api.rules = [rule(1), rule(2)];
+    const store = make();
+    await store.refresh();
+    api.refuse = {
+      status: 409,
+      message: "rule 1 is not a rule this rule makes redundant",
+    };
+    const result = await store.absorb(2, [1]);
+    expect(result).toEqual({
+      ok: false,
+      message: "Rule 1 is not a rule this rule makes redundant.",
+    });
+    expect(store.rules.map((r) => r.id)).toEqual([1, 2]);
+  });
+});

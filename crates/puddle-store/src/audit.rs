@@ -112,6 +112,15 @@ pub enum RequestRuleWireScope {
     Workspace,
 }
 
+/// A rule an absorb removed, in the `rules_absorbed` record (R-72).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbsorbedRuleWire {
+    /// Row id.
+    pub id: i64,
+    /// `example.com` or `.example.com`.
+    pub pattern: String,
+}
+
 /// A rule as it appears in the audit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleWire {
@@ -460,6 +469,18 @@ pub enum AuditRecord {
         /// Who deleted it.
         actor: ActorWire,
     },
+    /// Rules removed because a rule covers them and makes them redundant (R-72): one record for
+    /// all of them.
+    RulesAbsorbed {
+        /// Epoch ms.
+        ts: u64,
+        /// The covering rule.
+        rule: RuleWire,
+        /// The rules removed; each had the covering rule's scope and effect.
+        removed: Vec<AbsorbedRuleWire>,
+        /// Who removed them.
+        actor: ActorWire,
+    },
     /// A rule removed by the sweeper after it expired (R-19).
     RuleExpired {
         /// Epoch ms.
@@ -641,7 +662,7 @@ impl AuditRecord {
     }
 
     /// Every `type` tag, in declaration order.
-    pub const KINDS: [&'static str; 20] = [
+    pub const KINDS: [&'static str; 21] = [
         "connection",
         "pending_created",
         "pending_decided",
@@ -651,6 +672,7 @@ impl AuditRecord {
         "rule_updated",
         "rule_switched",
         "rule_deleted",
+        "rules_absorbed",
         "rule_expired",
         "request_rule_created",
         "request_rule_deleted",
@@ -678,6 +700,7 @@ impl AuditRecord {
             Self::RuleCreated { rule, .. }
             | Self::RuleUpdated { rule, .. }
             | Self::RuleDeleted { rule, .. }
+            | Self::RulesAbsorbed { rule, .. }
             | Self::RuleExpired { rule, .. } => &rule.pattern,
             Self::RuleSwitched { pattern, .. } => pattern,
             Self::RequestRuleCreated { rule, .. } | Self::RequestRuleDeleted { rule, .. } => {
@@ -779,6 +802,7 @@ impl AuditRecord {
             | Self::RuleUpdated { .. }
             | Self::RuleSwitched { .. }
             | Self::RuleDeleted { .. }
+            | Self::RulesAbsorbed { .. }
             | Self::RuleExpired { .. }
             | Self::RequestRuleCreated { .. }
             | Self::RequestRuleDeleted { .. }
@@ -805,6 +829,7 @@ impl AuditRecord {
             Self::RuleUpdated { .. } => "rule_updated",
             Self::RuleSwitched { .. } => "rule_switched",
             Self::RuleDeleted { .. } => "rule_deleted",
+            Self::RulesAbsorbed { .. } => "rules_absorbed",
             Self::RuleExpired { .. } => "rule_expired",
             Self::RequestRuleCreated { .. } => "request_rule_created",
             Self::RequestRuleDeleted { .. } => "request_rule_deleted",
@@ -832,6 +857,7 @@ impl AuditRecord {
             | Self::RuleUpdated { ts, .. }
             | Self::RuleSwitched { ts, .. }
             | Self::RuleDeleted { ts, .. }
+            | Self::RulesAbsorbed { ts, .. }
             | Self::RuleExpired { ts, .. }
             | Self::RequestRuleCreated { ts, .. }
             | Self::RequestRuleDeleted { ts, .. }
@@ -858,6 +884,7 @@ impl AuditRecord {
             Self::RuleCreated { rule, .. }
             | Self::RuleUpdated { rule, .. }
             | Self::RuleDeleted { rule, .. }
+            | Self::RulesAbsorbed { rule, .. }
             | Self::RuleExpired { rule, .. } => rule.workspace_id.as_deref(),
             Self::RequestRuleCreated { rule, .. } | Self::RequestRuleDeleted { rule, .. } => {
                 rule.workspace_id.as_deref()

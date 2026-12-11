@@ -379,6 +379,8 @@ fn rules_router() -> OpenApiRouter<AppState> {
         .routes(routes!(rules::check_rule))
         .routes(routes!(rules::update_rule, rules::delete_rule))
         .routes(routes!(rules::undo_decision))
+        .routes(routes!(rules::rule_covers))
+        .routes(routes!(rules::absorb_rules))
         .routes(routes!(rules::set_rule_expiry))
         .routes(routes!(rules::set_rule_enabled))
         .routes(routes!(

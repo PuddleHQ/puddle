@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { page } from "$app/state";
-  import { APP_NAME, NAV, sectionFor } from "#lib/nav.ts";
+  import { APP_NAME, NAV, REPOSITORY_URL, sectionFor } from "#lib/nav.ts";
   import { session } from "#lib/session/session.svelte.ts";
   import { admin } from "#lib/stores/admin.svelte.ts";
   import { live } from "#lib/stores/live.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+  import { about } from "#lib/stores/about.svelte.ts";
+  import { onMount } from "svelte";
+  import AboutDialog from "./AboutDialog.svelte";
   import DuckMark from "./DuckMark.svelte";
 
   const current = $derived(sectionFor(page.url.pathname)?.href);
@@ -18,6 +21,13 @@
       ? `${workspaces.list.length}${running > 0 ? ` \u00b7 ${running} running` : ""}`
       : null,
   );
+
+  let aboutOpen = $state(false);
+  // "Puddle dev" for a build that was not stamped; "Puddle" alone while the host has not answered.
+  const versionLabel = $derived(
+    about.shown === null ? APP_NAME : `${APP_NAME} ${about.shown}`,
+  );
+  onMount(() => void about.load());
 </script>
 
 <aside class="sidebar">
@@ -62,8 +72,31 @@
         </button>
       </p>
     {/if}
+    <p class="version">
+      <a
+        href={REPOSITORY_URL}
+        rel="noreferrer"
+        class="version-link"
+        data-testid="sidebar-version"
+      >
+        {versionLabel}
+      </a>
+      <button
+        type="button"
+        class="about"
+        aria-label="About Puddle"
+        onclick={() => (aboutOpen = true)}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" />
+          <path d="M8 7v4.5M8 4.5v1" stroke="currentColor" stroke-width="1.5" />
+        </svg>
+      </button>
+    </p>
   </div>
 </aside>
+
+<AboutDialog bind:open={aboutOpen} />
 
 <style>
   .sidebar {
@@ -98,6 +131,37 @@
     background: none;
     color: inherit;
     text-decoration: underline;
+    cursor: pointer;
+  }
+  .version {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+  a.version-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
+    padding: 0;
+    color: inherit;
+  }
+  a.version-link:hover {
+    background: none;
+    text-decoration: underline;
+  }
+  .about {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
     cursor: pointer;
   }
   .brand {

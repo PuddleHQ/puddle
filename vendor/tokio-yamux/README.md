@@ -50,7 +50,7 @@ server a few seconds, then drops it. The guest's relay never learnt, so it kept 
 to the editor server half-open for as long as the server lived, and the server kept one socket (and
 what hangs on it) per closed window (the browser soak's guest memory grew by 10 to 14 % over
 ten windows). Data for a stream whose handle is gone is now answered with a reset, so the relay's next
-write fails and it resets the server's connection. Regression tests: `crates/puddle-agent-proto/tests/yamux_abandoned.rs`.
+write fails and it resets the server's connection. The session takes the streams' ready frames before it reads one from the peer, so that reset never overtakes the answer the stream sent just before it was dropped (a proxy refusal to a guest still sending its request). Regression tests: `crates/puddle-agent-proto/tests/yamux_abandoned.rs`.
 
 **What is not here:** upstream's tests, benches and examples. The regression tests live in the
 product's own crates and move 40 MiB through a half-closed connection:

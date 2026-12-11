@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { emulatorDom } from "#lib/testing/fake-terminal.ts";
 import type { PortEntry } from "#lib/workspaces/ports.ts";
+import { terminalFontSize } from "./font-size.svelte.ts";
 import { OSC52_CAP, XtermScreen, type ClipboardWrite } from "./xterm-screen.ts";
 
 beforeAll(emulatorDom);
@@ -293,6 +294,80 @@ describe("keys", () => {
     const paste = press(screen, { key: "v", ctrlKey: true, keyCode: 86 });
     expect(paste.defaultPrevented).toBe(false);
     expect(sent).toEqual([]);
+  });
+
+  it("sets the text size on Ctrl+=, Ctrl+- and Ctrl+0 without sending them, within 10 to 24", () => {
+    const { screen } = make();
+    const sent: string[] = [];
+    screen.onInput((t) => sent.push(t));
+    terminalFontSize.reset();
+    const up = press(screen, { key: "=", ctrlKey: true });
+    expect(up.defaultPrevented).toBe(true);
+    expect(terminalFontSize.size).toBe(15);
+    press(screen, { key: "-", ctrlKey: true });
+    press(screen, { key: "-", ctrlKey: true });
+    expect(terminalFontSize.size).toBe(13);
+    press(screen, { key: "0", ctrlKey: true });
+    expect(terminalFontSize.size).toBe(14);
+    for (let i = 0; i < 20; i++) press(screen, { key: "-", ctrlKey: true });
+    expect(terminalFontSize.size).toBe(10);
+    for (let i = 0; i < 30; i++)
+      press(screen, { key: "+", ctrlKey: true, shiftKey: true });
+    expect(terminalFontSize.size).toBe(24);
+    expect(sent).toEqual([]);
+    terminalFontSize.reset();
+  });
+
+  it("applies a size to the emulator and refits, and starts at the stored size", () => {
+    const { screen } = make();
+    screen.setFontSize(20);
+    expect(screen.term.options.fontSize).toBe(20);
+    screen.setFontSize(20);
+    expect(screen.term.options.fontSize).toBe(20);
+    terminalFontSize.set(18);
+    expect(make().screen.term.options.fontSize).toBe(18);
+    terminalFontSize.reset();
+  });
+
+  it("opens find on Ctrl+Shift+F without sending it, and plain Ctrl+F goes to the shell", () => {
+    const { screen } = make();
+    const sent: string[] = [];
+    screen.onInput((t) => sent.push(t));
+    let finds = 0;
+    screen.onFind = () => (finds += 1);
+    const find = press(screen, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(find.defaultPrevented).toBe(true);
+    expect(finds).toBe(1);
+    expect(sent).toEqual([]);
+    press(screen, { key: "f", ctrlKey: true, keyCode: 70 });
+    expect(finds).toBe(1);
+    expect(sent).toEqual(["\u0006"]);
+  });
+
+  it("finds text in the scrollback, selects it, and reports the matches", async () => {
+    const { screen } = make();
+    const lines = Array.from({ length: 50 }, (_, i) => `line ${i + 1}\r\n`);
+    await new Promise<void>((done) =>
+      screen.write(new TextEncoder().encode(lines.join("")), done),
+    );
+    const results: [number, number][] = [];
+    screen.onFindResults = (index, count) => results.push([index, count]);
+    expect(screen.find("LINE 7", "next")).toBe(true);
+    expect(screen.term.getSelection()).toBe("line 7");
+    expect(screen.find("line 7", "previous")).toBe(true);
+    expect(screen.find("line 7", "next", true)).toBe(true);
+    expect(screen.find("no such text", "next")).toBe(false);
+    expect(results.length).toBeGreaterThan(0);
+    screen.clearFind();
+  });
+
+  it("still searches and opens find when nothing listens", async () => {
+    const { screen } = make();
+    await new Promise<void>((done) =>
+      screen.write(new TextEncoder().encode("needle\r\n"), done),
+    );
+    expect(screen.find("needle", "next")).toBe(true);
+    press(screen, { key: "F", ctrlKey: true, shiftKey: true });
   });
 
   it("leaves the terminal on F6", () => {

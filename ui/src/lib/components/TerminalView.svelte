@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { terminalFontSize } from "#lib/terminal/font-size.svelte.ts";
   import type { TerminalSession } from "#lib/terminal/session.svelte.ts";
   import type { Size } from "#lib/terminal/wire.ts";
 
@@ -33,6 +34,12 @@
   let canCopy = $state(false);
   let menuEl: HTMLDivElement | undefined = $state();
 
+  let findOpen = $state(false);
+  let query = $state("");
+  let findIndex = $state(-1);
+  let findCount = $state<number | null>(null);
+  let findInput: HTMLInputElement | undefined = $state();
+
   const screen = $derived(session.screen);
   const name = $derived(`Terminal ${session.number}, ${workspaceName}`);
 
@@ -41,6 +48,17 @@
     const look = () => screen.applyLook(document.body);
     screen.onHover = (text) => (hovered = text);
     screen.onLeave = onLeave;
+    screen.onFind = () => {
+      findOpen = true;
+      void tick().then(() => {
+        findInput?.focus();
+        findInput?.select();
+      });
+    };
+    screen.onFindResults = (index, count) => {
+      findIndex = index;
+      findCount = count;
+    };
     screen.onClipboardWrite = (event) => {
       if (event.kind === "refused") {
         toasts.push(
@@ -73,6 +91,8 @@
       screen.onHover = () => {};
       screen.onLeave = () => {};
       screen.onClipboardWrite = () => {};
+      screen.onFind = () => {};
+      screen.onFindResults = () => {};
       screen.unmount();
     };
   });
@@ -83,6 +103,47 @@
   $effect(() => {
     screen.label(name);
   });
+  $effect(() => {
+    screen.setFontSize(terminalFontSize.size);
+  });
+
+  const found = $derived(
+    query === "" || findCount === null
+      ? ""
+      : findCount === 0
+        ? "No matches"
+        : `${findIndex + 1} of ${findCount}`,
+  );
+
+  function search(direction: "next" | "previous", incremental = false) {
+    if (query === "") {
+      screen.clearFind();
+      findIndex = -1;
+      findCount = null;
+    } else if (!screen.find(query, direction, incremental)) {
+      findIndex = -1;
+      findCount = 0;
+    }
+  }
+
+  function closeFind() {
+    findOpen = false;
+    query = "";
+    findIndex = -1;
+    findCount = null;
+    screen.clearFind();
+    screen.focus();
+  }
+
+  function findKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeFind();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      search(event.shiftKey ? "previous" : "next");
+    }
+  }
 
   function openMenu(event: MouseEvent) {
     event.preventDefault();
@@ -144,6 +205,35 @@
 </script>
 
 <div class="view">
+  {#if findOpen}
+    <div class="find" role="search" aria-label="Find in terminal">
+      <input
+        type="text"
+        class="find-input"
+        aria-label="Find in terminal"
+        autocomplete="off"
+        spellcheck="false"
+        bind:this={findInput}
+        bind:value={query}
+        oninput={() => search("next", true)}
+        onkeydown={findKey}
+      />
+      <span class="find-count" role="status">{found}</span>
+      <button
+        type="button"
+        class="find-button"
+        onclick={() => search("previous")}
+      >
+        Previous
+      </button>
+      <button type="button" class="find-button" onclick={() => search("next")}>
+        Next
+      </button>
+      <button type="button" class="find-button" onclick={closeFind}>
+        Close
+      </button>
+    </div>
+  {/if}
   <div
     class="screen"
     bind:this={host}
@@ -210,6 +300,45 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  .find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .find-input {
+    flex: 1 1 8rem;
+    min-width: 0;
+    min-height: var(--control-size);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+  }
+  .find-count {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+  .find-button {
+    min-width: var(--control-size);
+    min-height: var(--control-size);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .find-button:hover,
+  .find-button:focus-visible {
+    background: var(--color-accent-subtle);
   }
   .screen {
     height: min(60vh, 40rem);

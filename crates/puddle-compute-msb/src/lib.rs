@@ -43,6 +43,7 @@ mod root_disk;
 mod runtime;
 mod sandbox;
 pub mod spec;
+mod usage;
 mod volume;
 
 pub use config::{DEFAULT_RUNTIME_LOG_LEVEL, MsbConfig, SshConfig};

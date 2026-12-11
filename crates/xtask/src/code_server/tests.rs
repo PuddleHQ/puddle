@@ -206,7 +206,13 @@ fn builds_one_archive_of_the_patched_folder_with_its_notices_and_leaves_command_
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &str| std::fs::metadata(tree.join(p)).unwrap().permissions().mode() & 0o777;
+        let mode = |p: &str| {
+            std::fs::metadata(tree.join(p))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
         assert_eq!(mode("lib/node"), 0o755);
         assert_eq!(mode("LICENSE"), 0o644);
     }

@@ -114,6 +114,7 @@ const STEP_WORDS: Record<Step, string> = {
   pulling_image: "Downloading the image",
   unpacking_image: "Preparing the image",
   cloning: "Cloning the repository",
+  preparing_editor: "Preparing the editor",
   starting: "Booting the workspace",
   waiting_for_agent: "Waiting for the workspace agent",
   syncing: "Syncing your settings",
@@ -156,6 +157,8 @@ export const STEP_HINTS: Partial<Record<Step, string>> = {
     "The first workspace downloads its image once; later ones reuse it.",
   unpacking_image:
     "Turning the download into the disk the workspace boots from.",
+  preparing_editor:
+    "Unpacking the browser editor, once after Puddle is installed or updated.",
   starting: "Booting the workspace's virtual machine, every time it starts.",
   waiting_for_agent:
     "The agent inside the workspace has to answer before it is ready; this takes up to a minute or two.",
@@ -183,6 +186,8 @@ const SCRIPTS: Record<Operation, readonly Step[]> = {
 export function operationOfStep(step: Step): Operation | null {
   // Only a create reports it, and it is not one of the numbered steps ("step 2 of 3").
   if (step === "unpacking_image") return "creating";
+  // Once after an install or an update, before the boot; not one of the numbered steps either.
+  if (step === "preparing_editor") return "starting";
   // `reclaiming` is also the last step of a stop; seen alone it is taken as a reclaim.
   const found = (
     Object.entries(SCRIPTS) as [Operation, readonly Step[]][]

@@ -21,6 +21,138 @@ fn release(dir: &Path, version: &str) -> PathBuf {
     release
 }
 
+/// An installed release: `code-server.json` naming an archive of `files`, as `cargo xtask
+/// code-server` writes it.
+fn packed_release(dir: &Path, version: &str, files: &[(&str, &str, u32)]) -> PathBuf {
+    let release = dir.join("packed");
+    std::fs::create_dir_all(&release).unwrap();
+    let archive = code_server_archive::tests::pack(&release.join("code-server.tar.zst"), files);
+    let manifest = serde_json::json!({
+        "version": version,
+        "archive": {
+            "file": archive.file,
+            "sha256": archive.sha256,
+            "files": archive.files,
+            "bytes": archive.bytes,
+        },
+    });
+    std::fs::write(release.join("code-server.json"), manifest.to_string()).unwrap();
+    release
+}
+
+const PACKED: [(&str, &str, u32); 2] = [
+    ("bin/code-server", "#!/bin/sh\n", 0o755),
+    ("lib/node", "node", 0o755),
+];
+
+/// The names in `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut left: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    left
+}
+
+#[test]
+fn an_archived_release_is_unpacked_once_and_again_only_when_the_archive_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let share = tmp.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let release = packed_release(tmp.path(), "4.1.0", &PACKED);
+    let target = install_code_server(&release, &share).unwrap();
+    assert_eq!(target, share.join("code-server"));
+    assert_eq!(names(&target), [".puddle-installed", "bin", "lib"]);
+    assert_eq!(
+        std::fs::read_to_string(target.join("bin/code-server")).unwrap(),
+        "#!/bin/sh\n"
+    );
+    assert_eq!(names(&share), ["code-server"]);
+    // The same archive: nothing to do.
+    std::fs::write(target.join("sentinel"), "x").unwrap();
+    let (_, copy) = begin_code_server_install(&release, &share).unwrap();
+    assert!(copy.is_none());
+    // Another archive of the same version (a changed patch list): unpacked again.
+    let changed = packed_release(
+        &tmp.path().join("changed"),
+        "4.1.0",
+        &[("bin/code-server", "#!/bin/sh\nexit 0\n", 0o755)],
+    );
+    install_code_server(&changed, &share).unwrap();
+    assert!(!target.join("sentinel").exists() && !target.join("lib").exists());
+    assert_eq!(names(&share), ["code-server"]);
+}
+
+#[test]
+fn a_damaged_archive_fails_the_install_and_leaves_no_half_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let share = tmp.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let release = packed_release(tmp.path(), "4.1.0", &PACKED);
+    let archive = release.join("code-server.tar.zst");
+    let mut bytes = std::fs::read(&archive).unwrap();
+    bytes.truncate(bytes.len() - 8);
+    std::fs::write(&archive, bytes).unwrap();
+    let err = install_code_server(&release, &share)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("is damaged"), "{err}");
+    assert_eq!(names(&share), Vec::<String>::new());
+    // A good archive at the next start installs.
+    let good = packed_release(&tmp.path().join("good"), "4.1.0", &PACKED);
+    install_code_server(&good, &share).unwrap();
+    assert_eq!(names(&share), ["code-server"]);
+}
+
+#[test]
+fn an_unpack_cut_off_by_a_power_loss_is_done_again_at_the_next_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    let share = tmp.path().join("share");
+    // What an interrupted unpack leaves: a partial folder, and the old release with its marker.
+    std::fs::create_dir_all(share.join("code-server.partial/bin")).unwrap();
+    std::fs::write(share.join("code-server.partial/bin/code-server"), "half").unwrap();
+    std::fs::create_dir_all(share.join("code-server")).unwrap();
+    std::fs::write(
+        share.join("code-server").join(INSTALLED_MARKER),
+        "{\"version\": \"4.0.0\"}",
+    )
+    .unwrap();
+    let release = packed_release(tmp.path(), "4.1.0", &PACKED);
+    let (target, copy) = begin_code_server_install(&release, &share).unwrap();
+    copy.unwrap().run_with(&|_| Ok(u64::MAX)).unwrap();
+    assert_eq!(names(&share), ["code-server"]);
+    assert_eq!(names(&target), [".puddle-installed", "bin", "lib"]);
+    assert_eq!(
+        std::fs::read_to_string(target.join("bin/code-server")).unwrap(),
+        "#!/bin/sh\n"
+    );
+}
+
+#[test]
+fn an_unpack_without_room_on_the_drive_fails_before_writing_and_counts_the_folder_it_replaces() {
+    let tmp = tempfile::tempdir().unwrap();
+    let share = tmp.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let release = packed_release(tmp.path(), "4.1.0", &PACKED);
+    let full = |_: &Path| Ok(1_000);
+    let (_, copy) = begin_code_server_install(&release, &share).unwrap();
+    let err = copy.unwrap().run_with(&full).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::StorageFull);
+    assert!(err.to_string().contains("prepare the editor"), "{err}");
+    assert_eq!(names(&share), Vec::<String>::new());
+
+    // An older release's folder is replaced anyway: removing it first makes the room.
+    std::fs::create_dir_all(share.join("code-server")).unwrap();
+    std::fs::write(share.join("code-server/old"), "x").unwrap();
+    let old = share.join("code-server");
+    let room_once_old_is_gone = move |_: &Path| Ok(if old.exists() { 1_000 } else { u64::MAX });
+    let (target, copy) = begin_code_server_install(&release, &share).unwrap();
+    copy.unwrap().run_with(&room_once_old_is_gone).unwrap();
+    assert_eq!(names(&target), [".puddle-installed", "bin", "lib"]);
+}
+
 #[test]
 fn dockers_disk_is_20_gib_at_var_lib_docker() {
     let disk = docker_disk();
@@ -173,6 +305,23 @@ async fn a_start_waits_for_the_background_copy_and_a_complete_folder_needs_no_wa
             .installing
             .is_none()
     );
+}
+
+#[test]
+fn the_editor_is_being_prepared_only_while_its_install_runs() {
+    let install = Arc::new(Install::default());
+    let server = CodeServer {
+        path: PathBuf::from("share/code-server"),
+        installing: Some(install.clone()),
+    };
+    assert!(server.preparing());
+    install.finish(Err(Arc::new(std::io::Error::other("damaged"))));
+    assert!(!server.preparing());
+    let complete = CodeServer {
+        path: PathBuf::from("share/code-server"),
+        installing: None,
+    };
+    assert!(!complete.preparing());
 }
 
 #[tokio::test]

@@ -117,12 +117,14 @@ describe("words", () => {
       "failed",
     ];
     for (const step of steps) expect(stepLabel(step)).not.toBe("");
+    expect(stepLabel("preparing_editor")).toBe("Preparing the editor");
     expect(operationLabel("deleting")).toBe("Deleting");
   });
 
   it("tells the operation from a step alone", () => {
     expect(operationOfStep("cloning")).toBe("creating");
     expect(operationOfStep("unpacking_image")).toBe("creating");
+    expect(operationOfStep("preparing_editor")).toBe("starting");
     expect(operationOfStep("syncing")).toBe("starting");
     expect(operationOfStep("stopping")).toBe("stopping");
     expect(operationOfStep("removing")).toBe("deleting");

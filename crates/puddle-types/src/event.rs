@@ -681,6 +681,9 @@ pub enum WorkspaceStep {
     UnpackingImage,
     /// Cloning the repository.
     Cloning,
+    /// Unpacking the browser editor's server, once after Puddle was installed or updated with a
+    /// new one; every workspace start waits for it.
+    PreparingEditor,
     /// Booting the workspace's virtual machine.
     Starting,
     /// The virtual machine is up; waiting for the agent inside it to answer and for the boot

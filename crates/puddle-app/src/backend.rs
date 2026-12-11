@@ -26,7 +26,7 @@ use tokio::sync::Mutex;
 use url::Url;
 
 use crate::shell::Options;
-use crate::tray_workspaces::{Act, Control, Listed, list_of, run};
+use crate::tray_workspaces::{Act, ActError, Control, Listed, list_of, run};
 
 /// Why the backend didn't start.
 #[derive(Debug, thiserror::Error)]
@@ -446,9 +446,9 @@ impl<R: puddle_compute::Runtime + Clone + 'static> Control for HostTray<R> {
         })
     }
 
-    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), String>> {
+    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), ActError>> {
         Box::pin(async move {
-            let host = self.host.upgrade().ok_or("Puddle is closing")?;
+            let host = self.host.upgrade().ok_or(ActError::Closing)?;
             let store = host.store().clone();
             let handle = tokio::task::spawn_blocking(move || {
                 let owner = store.workspace_owner(&workspace).ok()??;
@@ -457,7 +457,7 @@ impl<R: puddle_compute::Runtime + Clone + 'static> Control for HostTray<R> {
             .await
             .ok()
             .flatten()
-            .ok_or("no such workspace")?;
+            .ok_or(ActError::NoSuchWorkspace)?;
             run(host.workspaces(), &handle, act).await
         })
     }

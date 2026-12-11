@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use puddle_services::owned::OwnedWorkspace;
-use puddle_services::workspaces::{AttachMode, WorkspaceRecord, WorkspaceService};
+use puddle_services::workspaces::{AttachMode, WorkspaceError, WorkspaceRecord, WorkspaceService};
 use puddle_store::UserId;
 use puddle_types::{Event, WorkspaceId, WorkspaceStatus, WorkspaceStep};
 use tauri::{AppHandle, Runtime};
@@ -168,13 +168,30 @@ pub fn parse_entry_id(id: &str) -> Option<(Act, WorkspaceId)> {
     Some((act, workspace))
 }
 
+/// Why an entry did nothing. It displays as the words for the log.
+#[derive(Debug, thiserror::Error)]
+pub enum ActError {
+    /// The host is shutting down.
+    #[error("Puddle is closing")]
+    Closing,
+    /// The workspace is gone, or is not the user's.
+    #[error("no such workspace")]
+    NoSuchWorkspace,
+    /// The entry is not the service's to do: the window shows pages.
+    #[error("a page is shown by the window")]
+    NotTheService,
+    /// The service refused.
+    #[error(transparent)]
+    Service(#[from] WorkspaceError),
+}
+
 /// What the menu reads the list from and acts through.
 pub trait Control: Send + Sync {
     /// The user's workspaces; empty when they cannot be read.
     fn list(&self) -> BoxFuture<'_, Vec<Listed>>;
     /// Does `act` (not [`Act::OpenPage`], which the window does) on `workspace`. The error is
     /// for the log.
-    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), String>>;
+    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), ActError>>;
 }
 
 /// The user's workspaces as the menu lists them; empty (and logged) when the service refuses.
@@ -192,12 +209,13 @@ pub async fn list_of(service: &dyn WorkspaceService, user: UserId) -> Vec<Listed
 ///
 /// # Errors
 ///
-/// What the service says, for the log; and for [`Act::OpenPage`], which is not the service's.
+/// [`ActError::Service`] with what the service says, and [`ActError::NotTheService`] for
+/// [`Act::OpenPage`].
 pub async fn run(
     service: &dyn WorkspaceService,
     workspace: &OwnedWorkspace,
     act: Act,
-) -> Result<(), String> {
+) -> Result<(), ActError> {
     match act {
         Act::Start => service.start(workspace).await.map(drop),
         Act::Stop => service.stop(workspace).await.map(drop),
@@ -205,9 +223,9 @@ pub async fn run(
             .attach(workspace, AttachMode::Browser)
             .await
             .map(drop),
-        Act::OpenPage => return Err("a page is shown by the window".to_owned()),
-    }
-    .map_err(|err| err.to_string())
+        Act::OpenPage => return Err(ActError::NotTheService),
+    }?;
+    Ok(())
 }
 
 /// What the tray's entries need once they are chosen; kept in the app's state.
@@ -235,7 +253,7 @@ pub fn chosen<R: Runtime>(app: &AppHandle<R>, choices: &Choices, act: Act, works
         match control.act(act, workspace.clone()).await {
             Ok(()) => tracing::info!(%workspace, act = act.word(), "the tray did it"),
             Err(reason) => {
-                tracing::warn!(%workspace, act = act.word(), %reason, "the tray could not do it")
+                tracing::warn!(%workspace, act = act.word(), %reason, "the tray could not do it");
             }
         }
     });

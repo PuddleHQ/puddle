@@ -232,9 +232,9 @@ async fn the_entries_make_the_calls_the_buttons_make() {
     );
 
     let page = run(&fake, &handle("up"), Act::OpenPage).await;
-    assert!(page.is_err(), "a page is the window's");
+    assert!(matches!(page, Err(ActError::NotTheService)), "{page:?}");
     let again = run(&fake, &handle("up"), Act::Stop).await;
-    assert!(again.is_err(), "a stopped workspace does not stop again");
+    assert!(matches!(again, Err(ActError::Service(_))), "{again:?}");
 }
 
 /// A list that changes and counts how often it was read.
@@ -249,7 +249,7 @@ impl Control for Scripted {
         Box::pin(async { self.list.lock().unwrap().clone() })
     }
 
-    fn act(&self, _: Act, _: WorkspaceId) -> BoxFuture<'_, Result<(), String>> {
+    fn act(&self, _: Act, _: WorkspaceId) -> BoxFuture<'_, Result<(), ActError>> {
         Box::pin(async { Ok(()) })
     }
 }

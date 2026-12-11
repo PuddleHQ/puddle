@@ -13,7 +13,7 @@ use puddle_store::{Limits, Store, SystemClock, UserId};
 use puddle_types::{EgressRequest, Host, Problems, SuffixAllows, WorkspaceId};
 
 use crate::backend::{Backend, BackendError};
-use crate::tray_workspaces::{Act, Control, Listed, State};
+use crate::tray_workspaces::{Act, ActError, Control, Listed, State};
 
 /// The variable that sets how many terminals the fixture says are open, so the quit question can
 /// be driven without a workspace.
@@ -113,7 +113,7 @@ impl Control for TrayDemo {
         &self,
         act: Act,
         workspace: WorkspaceId,
-    ) -> futures_util::future::BoxFuture<'_, Result<(), String>> {
+    ) -> futures_util::future::BoxFuture<'_, Result<(), ActError>> {
         tracing::info!(%workspace, act = act.label(), "fixture tray: chosen");
         Box::pin(async { Ok(()) })
     }

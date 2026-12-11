@@ -1047,12 +1047,12 @@ try {
     1500,
   ).catch(() => undefined);
   check("the editor opens in its own window", title !== undefined, `windows: ${appWindows().join(" | ")}`);
-  // What the window shows: the workbench's Explorer with the checkout's folder in it.
-  await step("the editor window shows the Explorer with the checkout's folder", async () => {
+  // What the window shows: the workbench's Explorer rooted at the checkout (one repository, no start folder), listing its package.json.
+  await step("the editor window shows the Explorer rooted at the checkout", async () => {
     await uia.waitFor("the Files Explorer tree", { window: EDITOR, role: "tree", name: "Files Explorer" }, 180_000);
-    await uia.waitFor("the checkout's folder in the Explorer", { window: EDITOR, role: "treeitem", name: "app" }, 60_000);
+    await uia.waitFor("the checkout's package.json in the Explorer root", { window: EDITOR, role: "treeitem", name: "package.json" }, 60_000);
   }).catch((err) => {
-    check("the editor window shows the Explorer with the checkout's folder", false, err.message);
+    check("the editor window shows the Explorer rooted at the checkout", false, err.message);
   });
   const server = await until(
     "the editor server in the guest",

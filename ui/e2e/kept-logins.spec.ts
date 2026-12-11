@@ -132,9 +132,7 @@ test("an empty list and an unreadable credential store each say so", async ({
   backend,
 }) => {
   await open(page, backend, []);
-  await expect(section(page)).toContainText(
-    "Puddle keeps no logins for this workspace.",
-  );
+  await expect(section(page)).toContainText("None.");
   await expect(section(page).getByRole("listitem")).toHaveCount(0);
   await expectNoAxeViolations(page);
 

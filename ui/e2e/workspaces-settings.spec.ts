@@ -42,7 +42,9 @@ test.describe("the settings tab", () => {
       /Use the global/,
     ]);
     await expect(
-      page.getByText(/A change applies at the next restart/),
+      page
+        .locator('[data-setting="memory"]')
+        .getByText("Applies at the next start."),
     ).toBeVisible();
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
@@ -98,7 +100,9 @@ test.describe("the settings tab", () => {
       limits.max_cpus - CPUS_MIN + 1,
     );
     await expect(
-      page.getByText(/A running workspace keeps the count it started with/),
+      page
+        .locator('[data-setting="cpus"]')
+        .getByText("Applies at the next start."),
     ).toBeVisible();
 
     const up = limits.default_cpus < limits.max_cpus;

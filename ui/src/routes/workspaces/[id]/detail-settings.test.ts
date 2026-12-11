@@ -138,7 +138,7 @@ describe("the settings tab", () => {
   });
 
   it("sends an old link to a group that moved to its new page, and leaves the others", async () => {
-    window.location.hash = "#local-destinations";
+    url.pathname = "/workspaces/w-demo/settings#local-destinations";
     await open();
     expect(goto).toHaveBeenCalledWith(
       "/workspaces/w-demo/network#local-destinations",
@@ -148,10 +148,9 @@ describe("the settings tab", () => {
     );
     cleanup();
     goto.mockClear();
-    window.location.hash = "#tools";
+    url.pathname = "/workspaces/w-demo/settings#tools";
     await open();
     expect(goto).not.toHaveBeenCalled();
-    window.location.hash = "";
   });
 
   it("lists stored fields it doesn't know, only when there are some", async () => {

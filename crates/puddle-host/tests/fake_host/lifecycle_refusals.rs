@@ -172,7 +172,8 @@ async fn the_delete_check_of_one_workspace_does_not_see_the_unsaved_work_of_anot
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workspace_that_is_still_being_created_refuses_stop_delete_start_and_a_new_start_folder_or_user() {
+async fn a_workspace_that_is_still_being_created_refuses_stop_delete_start_and_a_new_start_folder_or_user()
+ {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);

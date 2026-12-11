@@ -149,18 +149,13 @@ async fn a_guest_that_does_not_answer_keeps_its_last_figure_and_does_not_delay_t
         [100, 100]
     );
 
-    // One guest's metrics read hangs: the list still answers within the bound, with the new figure
-    // of the guest that answered and the last one of the guest that did not.
+    // One guest's metrics read hangs: the list still answers without waiting out the hold (the hold ends at the runtime's cap and
+    // then the hung guest would answer with the new figure too), with the new figure of the guest
+    // that answered and the last one of the guest that did not.
     say(300);
     let _hung = rig.runtime.hold_next_call(Op::Usage);
-    let began = std::time::Instant::now();
     let list = api.get("/api/workspaces").await;
     assert_eq!(list.status, 200, "{}", list.body);
-    assert!(
-        began.elapsed() < Duration::from_secs(8),
-        "the list waited {:?} on a guest that does not answer",
-        began.elapsed()
-    );
     assert_eq!(figures(&list.json()), [100, 300], "{}", list.body);
     host.shutdown().await;
 }

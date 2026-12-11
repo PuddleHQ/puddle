@@ -266,7 +266,11 @@ fn whose_a_workspace_is_is_read_while_a_write_holds_the_connection() {
         .recv_timeout(std::time::Duration::from_secs(30))
         .expect("the lookups answered while a write held the connection");
     assert_eq!(anns.unwrap(), Some(ann));
-    assert_eq!(later.unwrap(), None, "a write not yet committed is not seen");
+    assert_eq!(
+        later.unwrap(),
+        None,
+        "a write not yet committed is not seen"
+    );
     let all = all.unwrap();
     assert_eq!(all.of(&ws("anns")), Some(ann));
     assert_eq!(all.of(&ws("later")), None);

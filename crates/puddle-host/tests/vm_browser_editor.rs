@@ -100,6 +100,13 @@ echo "== agent"; tail -n 30 /run/puddle/agent.log
 true
 "#;
 
+/// The guest's side of a search that does not answer: the extension hosts and any ripgrep with
+/// their state and the editor server's connections; [`SERVER_STATE`] follows it.
+const SEARCH_SERVER_STATE: &str = r#"
+echo "== search processes"; ps -eo pid,etimes,stat,args | grep -e '[e]xtensionHost' -e '[r]g ' | cut -c1-600
+echo "== editor connections"; ss -tnp 2>/dev/null | grep -e ':41337' | head -n 40
+"#;
+
 /// Waits in `sandbox`'s newest page until its explorer lists rows and reads `result`. When it does
 /// not, the failure carries what the window and the guest show and which `step` of the story
 /// waited (the backtrace names only this function), so a timeout names its cause.
@@ -379,14 +386,50 @@ impl ShellStandIn {
 
     /// Waits until some row of `selector` in `page` holds `needle` and returns every row's text.
     async fn rows_with(&self, page: PageId, selector: &str, needle: &str) -> Vec<String> {
-        let selector = serde_json::to_string(selector).unwrap();
-        let needle = serde_json::to_string(needle).unwrap();
+        self.try_rows_with(page, selector, needle)
+            .await
+            .unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// [`ShellStandIn::rows_with`] that gives back, instead of a bare timeout, what the page
+    /// showed then: the rows it had, the side bar's text and the window's state.
+    async fn try_rows_with(
+        &self,
+        page: PageId,
+        selector: &str,
+        needle: &str,
+    ) -> Result<Vec<String>, String> {
+        let quoted = serde_json::to_string(selector).unwrap();
+        let wanted = serde_json::to_string(needle).unwrap();
         let rows = format!(
-            "[...document.querySelectorAll({selector})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
+            "[...document.querySelectorAll({quoted})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
         );
-        let ready = format!("{rows}.some(r => r.includes({needle}))");
-        let found = self.wait_in(page, &ready, &rows, WORKBENCH_BUDGET).await;
-        serde_json::from_value(found).unwrap()
+        let ready = format!("{rows}.some(r => r.includes({wanted}))");
+        let request = PageRequest::new("", &ready)
+            .result(&rows)
+            .budget(WORKBENCH_BUDGET);
+        let outcome = self.browser.lock().await.wait(page, &request).await;
+        match outcome {
+            Ok(outcome) => {
+                self.page_errors.lock().unwrap().extend(outcome.page_errors);
+                Ok(serde_json::from_value(outcome.result).unwrap())
+            }
+            Err(e) => {
+                let shown = format!(
+                    "({{ rows: {rows}, sidebar: (document.querySelector('.part.sidebar')?.innerText || '').slice(0, 1500), window: {WINDOW_STATE} }})"
+                );
+                let state = PageRequest::new("", "true")
+                    .result(&shown)
+                    .budget(PAGE_BUDGET);
+                let shown = match self.browser.lock().await.wait(page, &state).await {
+                    Ok(outcome) => outcome.result.to_string(),
+                    Err(e) => format!("(not read: {e})"),
+                };
+                Err(format!(
+                    "no row of `{selector}` holds `{needle}` within {WORKBENCH_BUDGET:?}: {e}; the page shows {shown}"
+                ))
+            }
+        }
     }
 
     /// Closes `workspace`'s pages, as the user closes its windows.
@@ -1626,6 +1669,31 @@ impl Editor {
             .await
     }
 
+    /// The search view's rows in `page` once one holds `needle`. The search runs in the guest's
+    /// extension host, so a search that never answers fails with the guest's side as well.
+    async fn search_rows(&self, page: PageId, needle: &str) -> Vec<String> {
+        match self
+            .shell
+            .try_rows_with(page, ".search-view .monaco-list-row", needle)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(why) => {
+                // Logged before the guest is asked: a guest that does not answer fails the test
+                // in `guest_within`, and the window's state must not be lost with it.
+                tracing::error!(workspace = %self.sandbox, %why, "the search did not answer");
+                let server = guest_within(
+                    &self.vm.runtime,
+                    &self.sandbox,
+                    &format!("{SEARCH_SERVER_STATE}{SERVER_STATE}"),
+                    PAGE_BUDGET,
+                )
+                .await;
+                panic!("{why}; the guest:\n{server}");
+            }
+        }
+    }
+
     /// The extension hosts' process ids in the guest, as a sorted line.
     async fn extension_hosts(&self) -> Vec<u32> {
         let out = self
@@ -1772,9 +1840,7 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         .await;
     shell.type_text(name, "function").await;
     shell.press(name, "Enter").await;
-    let found = shell
-        .rows_with(page, ".search-view .monaco-list-row", "function web")
-        .await;
+    let found = editor.search_rows(page, "function web").await;
     assert!(
         found
             .iter()

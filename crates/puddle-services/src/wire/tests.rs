@@ -849,7 +849,10 @@ fn rule_set_records_serialise_as_stored() {
     let other = serde_json::json!({"type": "system_managed_changed", "ts": 1,
             "workspace_id": null, "added": ["zed"], "removed": ["code_server"]});
     let record: store::AuditRecord = serde_json::from_value(other.clone()).unwrap();
-    assert_eq!(serde_json::to_value(AuditRecord::from(record)).unwrap(), other);
+    assert_eq!(
+        serde_json::to_value(AuditRecord::from(record)).unwrap(),
+        other
+    );
 }
 
 /// The wire carries the refused address and the code of an IP-rule deny as stored.

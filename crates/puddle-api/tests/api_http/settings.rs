@@ -624,6 +624,7 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
         "notify_oom",
         "notify_disk_full",
         "notify_unexpected_stop",
+        "notify_port_listening",
         "confirm_global_rules",
     ] {
         assert_eq!(view["ui"][key], false, "{key}");
@@ -633,7 +634,6 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     assert_eq!(view["ui"]["start_at_login"], true);
     assert_eq!(view["ui"]["notify_low_disk_space"], false);
     assert_eq!(view["ui"]["notify_workspace_ready"], false);
-    assert_eq!(view["ui"]["notify_port_listening"], false);
     assert_eq!(view["ui"]["disk_warn_free_gb"], 50);
     assert_eq!(view["ui"]["disk_fail_free_gb"], 10);
     assert_eq!(view["ui"]["ssh_agent_pipe"], "/run/agent.sock");

@@ -166,7 +166,7 @@
   {#if suggestion && blockedBy === null}
     <p class="suggest">
       The rule set <a href="/rules"><b>{suggestion.name}</b></a> is off and allows
-      this host. Switching it on allows the whole toolchain at once.
+      this host. Switching it on allows every host in that set at once.
     </p>
   {/if}
   {#if expanded && loadRequests}

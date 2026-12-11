@@ -386,25 +386,27 @@ impl ShellStandIn {
 
     /// Waits until some row of `selector` in `page` holds `needle` and returns every row's text.
     async fn rows_with(&self, page: PageId, selector: &str, needle: &str) -> Vec<String> {
-        self.try_rows_with(page, selector, needle)
+        self.try_rows_with(page, selector, needle, "true")
             .await
             .unwrap_or_else(|why| panic!("{why}"))
     }
 
-    /// [`ShellStandIn::rows_with`] that gives back, instead of a bare timeout, what the page
-    /// showed then: the rows it had, the side bar's text and the window's state.
+    /// [`ShellStandIn::rows_with`] that also waits for `also` (a script), and gives back, instead
+    /// of a bare timeout, what the page showed then: the rows it had, the side bar's text and the
+    /// window's state.
     async fn try_rows_with(
         &self,
         page: PageId,
         selector: &str,
         needle: &str,
+        also: &str,
     ) -> Result<Vec<String>, String> {
         let quoted = serde_json::to_string(selector).unwrap();
         let wanted = serde_json::to_string(needle).unwrap();
         let rows = format!(
             "[...document.querySelectorAll({quoted})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
         );
-        let ready = format!("{rows}.some(r => r.includes({wanted}))");
+        let ready = format!("{rows}.some(r => r.includes({wanted})) && ({also})");
         let request = PageRequest::new("", &ready)
             .result(&rows)
             .budget(WORKBENCH_BUDGET);
@@ -1669,12 +1671,18 @@ impl Editor {
             .await
     }
 
-    /// The search view's rows in `page` once one holds `needle`. The search runs in the guest's
-    /// extension host, so a search that never answers fails with the guest's side as well.
-    async fn search_rows(&self, page: PageId, needle: &str) -> Vec<String> {
+    /// The search view's rows in `page` once one holds `needle` and the view sums the search up
+    /// as `summary` ("3 results in 2 files": rows come in as the search finds them, so a row alone
+    /// says nothing about the rows still to come). The search runs in the guest's extension host,
+    /// so a search that never answers fails with the guest's side as well.
+    async fn search_rows(&self, page: PageId, needle: &str, summary: &str) -> Vec<String> {
+        let summary = serde_json::to_string(summary).unwrap();
+        let summed_up = format!(
+            "(document.querySelector('.search-view')?.innerText || '').includes({summary})"
+        );
         match self
             .shell
-            .try_rows_with(page, ".search-view .monaco-list-row", needle)
+            .try_rows_with(page, ".search-view .monaco-list-row", needle, &summed_up)
             .await
         {
             Ok(rows) => rows,
@@ -1842,7 +1850,10 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         .await;
     shell.type_text(name, "function").await;
     shell.press(name, "Enter").await;
-    let found = editor.search_rows(page, "function web").await;
+    // Two matches in api's router and one in web; the one in Puddle's own folder is not counted.
+    let found = editor
+        .search_rows(page, "function web", "3 results in 2 files")
+        .await;
     assert!(
         found
             .iter()

@@ -37,9 +37,14 @@ fn user_data(server: &EditorServer) -> PathBuf {
     }
 }
 
+/// The folder the server reads its Machine settings from.
+fn dir(server: &EditorServer) -> PathBuf {
+    user_data(server).join("Machine")
+}
+
 /// Where the server reads its Machine settings.
 pub(super) fn path(server: &EditorServer) -> PathBuf {
-    user_data(server).join("Machine").join("settings.json")
+    dir(server).join("settings.json")
 }
 
 /// The keys Puddle owns in the file.
@@ -74,9 +79,7 @@ pub(super) fn merge(server: &EditorServer) -> io::Result<Vec<PathBuf>> {
             .map(Path::to_path_buf)
             .collect();
         missing.reverse();
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
+        std::fs::create_dir_all(dir(server))?;
         made.extend(missing);
         made.push(file.clone());
     }

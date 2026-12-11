@@ -73,6 +73,19 @@ fn a_file_that_does_not_parse_is_left_as_it_is() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_settings_file_that_cannot_be_read_fails_the_merge_with_that_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = code_server(dir.path());
+    std::fs::create_dir_all(path(&server)).unwrap();
+
+    let err = merge(&server).unwrap_err();
+
+    assert_eq!(err.kind(), io::ErrorKind::IsADirectory, "{err}");
+    assert!(path(&server).is_dir(), "the folder in its place stays");
+}
+
 #[test]
 fn microsofts_server_reads_them_below_its_server_data() {
     let dir = tempfile::tempdir().unwrap();

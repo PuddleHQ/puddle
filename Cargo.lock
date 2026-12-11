@@ -6946,6 +6946,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zeroize",
+ "zstd 0.14.5",
 ]
 
 [[package]]
@@ -11740,6 +11741,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "zstd 0.14.5",
 ]
 
 [[package]]

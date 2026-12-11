@@ -70,7 +70,13 @@ describe("the Inbox row detail", () => {
     expect(within(detail).getByTestId("detail-summary").textContent).toMatch(
       /asked for a\.example\.com:443\s+4\s+times/,
     );
-    expect(detail).toHaveTextContent("program curl, as the guest named it");
+    expect(within(detail).getByTestId("detail-summary").textContent).toMatch(
+      /^\s*Workspace\s+\S+, program curl, asked for a\.example\.com:443/,
+    );
+    expect(within(detail).getByText("curl")).toHaveAttribute(
+      "title",
+      "The program that asked, as the guest named it",
+    );
     expect(await within(detail).findByText("GET /…/send")).toBeVisible();
     expect(detail).not.toHaveTextContent(SECRET);
     expect(detail).toHaveTextContent("×3");

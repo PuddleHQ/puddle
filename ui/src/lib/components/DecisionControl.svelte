@@ -70,7 +70,9 @@
       aria-haspopup="dialog"
       aria-expanded={optionsOpen}
       onclick={(event) => onMore(event.currentTarget)}
-    ></button>
+    >
+      More
+    </button>
   {/if}
 </div>
 
@@ -84,14 +86,5 @@
   .more {
     color: var(--color-text-muted);
     padding-inline: var(--space-2);
-  }
-  /* The arrow is drawn here, not as an icon element: an inbox of 500 rows draws 500 of them. */
-  .more::after {
-    content: "";
-    width: 0.5rem;
-    height: 0.5rem;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    transform: translateY(-25%) rotate(45deg);
   }
 </style>

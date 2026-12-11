@@ -45,6 +45,9 @@ describe("RequestRow", () => {
     mount();
     const li = screen.getByRole("listitem");
     expect(li).toHaveTextContent(/The rule set Rust toolchain is off/);
+    expect(li).toHaveTextContent(
+      "Switching it on allows every host in that set at once.",
+    );
     expect(
       screen.getByRole("link", { name: "Rust toolchain" }),
     ).toHaveAttribute("href", "/rules");

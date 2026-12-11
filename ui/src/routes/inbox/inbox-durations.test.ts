@@ -63,6 +63,14 @@ describe("the duration menus of Allow and Deny", () => {
         expires_at: 5_000_000,
       }),
     );
+    const row = (
+      await screen.findByRole("region", { name: "Decided just now" })
+    ).querySelector("li")!;
+    const text = row.textContent!.replace(/\s+/g, " ");
+    expect(text).toMatch(
+      /a\.example\.com for workspace demo, until [A-Z][a-z]{2} \d{1,2}, 19(69|70), \d{1,2}:\d{2}\s?[AP]M/,
+    );
+    expect(text).not.toContain("until in");
   });
 
   it("Deny's menu denies, and Permanently from the menu sets no end time", async () => {

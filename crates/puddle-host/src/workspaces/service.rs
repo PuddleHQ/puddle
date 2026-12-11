@@ -19,7 +19,9 @@ use puddle_services::{
     workspaces::admit_grow_size,
 };
 use puddle_store::{AllUsers, UserId, WorkspaceOpKind, WorkspaceOpOutcome};
-use puddle_types::{EntryId, SessionUser, WorkspaceId, WorkspaceStatus, WorkspaceStep};
+use puddle_types::{
+    EntryId, ImageDownload, SessionUser, WorkspaceId, WorkspaceStatus, WorkspaceStep,
+};
 
 use puddle_workspace::{Import, LocalCheckout};
 
@@ -132,6 +134,18 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
 
     fn default_image_description(&self) -> Option<String> {
         self.default_image_note()
+    }
+
+    fn image_download(&self) -> ImageDownload {
+        self.current_image_download()
+    }
+
+    fn start_image_download(&self) -> ImageDownload {
+        self.start_default_image_download()
+    }
+
+    fn cancel_image_download(&self) -> ImageDownload {
+        self.cancel_default_image_download()
     }
 
     fn names(&self) -> Vec<(WorkspaceId, String)> {

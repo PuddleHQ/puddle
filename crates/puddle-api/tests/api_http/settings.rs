@@ -21,6 +21,7 @@ fn null_layer() -> Value {
         "clipboard_read": null,
         "direct_ssh": null,
         "capture_logins": null,
+        "accent": null,
         "warn_foreign_credentials": null,
         "editor": {"colour_theme": null, "font_size": null, "extensions": null, "keybindings": null, "settings": null}
     })

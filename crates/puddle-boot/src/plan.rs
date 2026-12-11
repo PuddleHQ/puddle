@@ -43,6 +43,11 @@ pub const START_FOLDER_FILE_GUEST: &str = "/etc/profile.d/03-puddle-start-folder
 /// host name (see [`prompt_name_file`]).
 pub const PROMPT_NAME_FILE_GUEST: &str = "/etc/profile.d/04-puddle-prompt-name.sh";
 
+/// Set (not exported) by [`prompt_name_file`] the first time it runs in a shell process. A login
+/// shell reads `/etc/profile.d` and `bash.bashrc` and a plain interactive bash only the latter;
+/// both source the file, and the swap is installed once.
+const PROMPT_NAME_LOADED_SENTINEL: &str = "PUDDLE_PROMPT_NAME_LOADED";
+
 /// The sudo rule that gives a non-root session user root without a password.
 pub const SUDOERS_SESSION_GUEST: &str = "/etc/sudoers.d/puddle-session";
 
@@ -711,14 +716,15 @@ pub fn start_folder_file(root: &GuestPath, folder: &GuestPath) -> GuestFile {
     GuestFile::new(guest_path!(START_FOLDER_FILE_GUEST), text.into_bytes())
 }
 
-/// The login-shell file that makes an interactive bash prompt, and the terminal title that comes
-/// with it, read `agent@<name>` instead of `agent@<guest host name>`.
+/// The file that makes an interactive bash prompt, and the terminal title that comes with it, read `agent@<name>` instead of `agent@<guest host name>`.
 ///
 /// The guest's host name stays the workspace id (a typed name is never an identifier), so the
 /// file swaps the `\h` and `\H` of whatever `PS1` the user's rc files set, from `PROMPT_COMMAND`
 /// (the rc files run after this file, so the swap has to wait for the first prompt). The name sits
 /// in a variable that the prompt expands, so a `$`, a backtick or a backslash in it is text, never
-/// code. Other shells and a non-interactive bash are left alone.
+/// code. Login shells read it from `/etc/profile.d`, other interactive bash shells (an editor's
+/// terminal) through `bash.bashrc`; it runs once per shell. Other shells and a non-interactive
+/// bash are left alone.
 #[must_use]
 pub fn prompt_name_file(name: &str) -> GuestFile {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
@@ -726,6 +732,8 @@ pub fn prompt_name_file(name: &str) -> GuestFile {
         "{GENERATED}[ -n \"${{BASH_VERSION-}}\" ] || return 0\n\
          case $- in *i*) ;; *) return 0 ;; esac\n\
          shopt -q promptvars || return 0\n\
+         [ -z \"${{{PROMPT_NAME_LOADED_SENTINEL}:-}}\" ] || return 0\n\
+         {PROMPT_NAME_LOADED_SENTINEL}=1\n\
          __puddle_name={name}\n\
          __puddle_prompt() {{\n\
          \tcase $PS1 in\n\

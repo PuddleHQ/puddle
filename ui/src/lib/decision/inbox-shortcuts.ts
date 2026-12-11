@@ -14,6 +14,7 @@ export type InboxShortcutId =
   | "next"
   | "previous"
   | "more"
+  | "details"
   | "everywhere";
 
 export interface InboxShortcut {
@@ -67,6 +68,12 @@ export const INBOX_SHORTCUTS: readonly InboxShortcut[] = [
     id: "more",
     keys: ["Enter"],
     does: "More choices for the request that has focus (J, K or a click focuses one)",
+    singleKey: false,
+  },
+  {
+    id: "details",
+    keys: ["\u2192"],
+    does: "Open the details of the request that has focus; \u2190 closes them",
     singleKey: false,
   },
   {

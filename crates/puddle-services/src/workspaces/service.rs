@@ -5,7 +5,10 @@ use std::fmt;
 
 use futures_util::future::BoxFuture;
 use puddle_store::{AllUsers, UserId};
-use puddle_types::{EntryId, SessionUser, ToolName, ToolVersion, ToolsFileHash, WorkspaceId};
+use puddle_types::{
+    EntryId, ImageDownload, ImageDownloadState, SessionUser, ToolName, ToolVersion, ToolsFileHash,
+    WorkspaceId,
+};
 
 use crate::checkouts::{AddRepository, Checkouts};
 use crate::owned::OwnedWorkspace;
@@ -123,6 +126,27 @@ pub trait WorkspaceService: Send + Sync {
     /// a download.
     fn default_image_description(&self) -> Option<String> {
         None
+    }
+
+    /// Where the download of the default image stands, when a person started one ahead of the
+    /// first create. Never starts one.
+    fn image_download(&self) -> ImageDownload {
+        ImageDownload::plain(ImageDownloadState::Idle)
+    }
+
+    /// Starts downloading the default image on a task the service owns, and returns at once with
+    /// where it stands. Doing it while one runs, or after the image is local, changes nothing. A
+    /// failed or cancelled earlier download continues where it stopped. Only a person's click
+    /// reaches this: nothing in the service starts it.
+    fn start_image_download(&self) -> ImageDownload {
+        self.image_download()
+    }
+
+    /// Stops a running image download (what was fetched stays, so a new start continues from
+    /// it). Without a running download it changes nothing. A create that joined the download
+    /// then pulls the image itself.
+    fn cancel_image_download(&self) -> ImageDownload {
+        self.image_download()
     }
 
     /// Every workspace's id and display name, from memory with no other work: routing a request

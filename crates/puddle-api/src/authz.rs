@@ -440,6 +440,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         ) => (A::ChangeInstall, T::Install),
         ("GET", "/api/workspaces" | "/api/workspaces/lookup") => (A::ListWorkspaces, T::Own),
         ("GET", "/api/workspaces/default-image")
+        | ("GET" | "POST" | "DELETE", "/api/image-download")
         | ("POST", "/api/workspaces" | "/api/repository-hosts") => (A::CreateWorkspace, T::Own),
         (
             "GET",
@@ -514,7 +515,9 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         | ("DELETE", "/api/workspaces/{id}/identities/{identity}") => (A::ChangeWorkspaceGit, WS),
         ("GET", "/api/pending" | "/api/inbox" | "/api/ssh-agent-asks") => (A::ReadRequests, T::Own),
         ("POST", "/api/workspaces/{id}/ssh-agent-asks/{ask}/answer") => (A::DecideRequests, WS),
-        ("GET", "/api/pending/{id}") => (A::ReadRequests, T::Pending),
+        ("GET", "/api/pending/{id}" | "/api/pending/{id}/requests") => {
+            (A::ReadRequests, T::Pending)
+        }
         ("POST", "/api/pending/{id}/approve" | "/api/pending/{id}/deny") => {
             (A::DecideRequests, T::Pending)
         }

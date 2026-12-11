@@ -693,6 +693,16 @@ test.describe("keyboard only", () => {
         [],
       );
     },
+    details: async (_s, { page, hosts }) => {
+      await page.keyboard.press("j");
+      await page.keyboard.press("ArrowRight");
+      const panel = page.getByRole("region", {
+        name: `Details of the request for ${hosts[1]}`,
+      });
+      await expect(panel).toBeVisible();
+      await page.keyboard.press("ArrowLeft");
+      await expect(panel).toHaveCount(0);
+    },
     everywhere: async (s, { page, request, backend, hosts }) => {
       expect(s.keys).toEqual(["Ctrl", "click"]);
       for (const [effect, host] of [
@@ -894,6 +904,47 @@ test.describe("keyboard only", () => {
       .toEqual({ type: "global" });
   });
 
+  test("a row opens its details with the Right arrow and with the chevron while live rows arrive, and no row moves", async ({
+    page,
+    backend,
+  }) => {
+    await ask(backend, "shop", "detail-a.example.com");
+    await ask(backend, "shop", "detail-b.example.com");
+    await openInbox(page, backend);
+    await reach(page, "detail-a.example.com");
+    const ids = async () =>
+      page
+        .locator("li.req")
+        .evaluateAll((rows) =>
+          rows.map((r) => (r as HTMLElement).dataset["requestId"]),
+        );
+    const before = await ids();
+    await page.keyboard.press("ArrowRight");
+    const panel = (host: string) =>
+      page.getByRole("region", { name: `Details of the request for ${host}` });
+    await expect(panel("detail-a.example.com")).toContainText(
+      "Headers, query strings and bodies are never recorded",
+    );
+    // A request that arrives meanwhile does not push the open row's neighbours around.
+    await ask(backend, "shop", "detail-live.example.com");
+    await showArrived(page, rowFor(page, "detail-live.example.com"));
+    await expect(panel("detail-a.example.com")).toBeVisible();
+    await expect
+      .poll(async () => (await ids()).filter((id) => before.includes(id!)))
+      .toEqual(before);
+    await page.keyboard.press("ArrowLeft");
+    await expect(panel("detail-a.example.com")).toHaveCount(0);
+    // The mouse: the chevron at the row start.
+    await rowFor(page, "detail-b.example.com")
+      .getByRole("button", { name: /^Show the details of/ })
+      .click();
+    await expect(panel("detail-b.example.com")).toBeVisible();
+    await rowFor(page, "detail-b.example.com")
+      .getByRole("button", { name: /^Hide the details of/ })
+      .click();
+    await expect(panel("detail-b.example.com")).toHaveCount(0);
+  });
+
   test("shortcuts do nothing while a field has focus or a dialog is open", async ({
     page,
     request,
@@ -1010,7 +1061,8 @@ test.describe("accessibility", () => {
     await openInbox(page, backend);
     const row = rowFor(page, "registry.example.org");
     await expect(row).toBeVisible();
-    await expect(row.getByRole("button")).toHaveCount(5);
+    // The expand chevron, Allow and its durations, Deny and its durations, More options.
+    await expect(row.getByRole("button")).toHaveCount(6);
     const buttons = [
       ...(await row.getByRole("button").all()),
       page.getByRole("button", { name: "Keyboard shortcuts" }),

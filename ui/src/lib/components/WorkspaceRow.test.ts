@@ -372,4 +372,16 @@ describe("WorkspaceRow", () => {
     expect(screen.getByRole("article")).toHaveTextContent("Starting");
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
+
+  it("marks the row with the workspace's colour, and not a row without one", () => {
+    mount({}, workspace("demo", { accent: "teal" }));
+    const row = screen.getByRole("article");
+    expect(row).toHaveClass("ws-accented");
+    expect(row.getAttribute("style")).toBe(
+      "--ws-accent: var(--ws-colour-teal);",
+    );
+    cleanup();
+    mount({}, workspace("demo"));
+    expect(screen.getByRole("article")).not.toHaveClass("ws-accented");
+  });
 });

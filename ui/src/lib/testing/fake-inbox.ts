@@ -38,6 +38,11 @@ export class FakeInbox {
   /** What the service says about its per-workspace list limit. */
   openLimit = 1000;
   allowedToday = 0;
+  /** Status of `/api/pending/{id}/requests` when it is not a success. */
+  requestsStatus: number | null = null;
+  /** What `/api/pending/{id}/requests` answers, by request id; none listed reads as no records. */
+  requestLists: Record<number, components["schemas"]["PendingRequestList"]> =
+    {};
   /** Status for the next decision (`approve`/`deny`), then back to success. */
   nextDecisionStatus: number | null = null;
   /** While set, a decision call waits for it before it is answered. */
@@ -68,7 +73,7 @@ export class FakeInbox {
         };
   }
 
-  GET = async (path: string) => {
+  GET = async (path: string, init?: unknown) => {
     this.calls.push(`GET ${path}`);
     if (this.down) throw new TypeError("down");
     if (path === "/api/inbox") {
@@ -84,6 +89,11 @@ export class FakeInbox {
         allowed_today: this.allowedToday,
         since: 0,
       });
+    }
+    if (path === "/api/pending/{id}/requests") {
+      const id = (init as { params: { path: { id: number } } }).params.path.id;
+      if (this.requestsStatus !== null) return this.reply(this.requestsStatus);
+      return this.reply(200, this.requestLists[id] ?? { groups: [], more: 0 });
     }
     throw new Error(`unexpected GET ${path}`);
   };

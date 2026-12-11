@@ -126,9 +126,25 @@ fn tapped(performed: &ActionPerformed) -> Option<Opens> {
     })
 }
 
-/// A click on a notification: opens the page it pointed at.
+/// The downloaded file a click on a notification asks to show in its folder, if it was one.
+fn revealed(performed: &ActionPerformed) -> Option<PathBuf> {
+    if performed.action_id() != "tap" {
+        return None;
+    }
+    performed
+        .notification()
+        .and_then(|n| n.extra().get(notify::REVEAL_EXTRA))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+}
+
+/// A click on a notification: shows a downloaded file in its folder, or opens the page it pointed at.
 fn on_tap<R: Runtime>(app: &AppHandle<R>, base: &Url, performed: &ActionPerformed) {
-    if let Some(opens) = tapped(performed) {
+    if let Some(file) = revealed(performed) {
+        if let Err(err) = tauri_plugin_opener::reveal_item_in_dir(&file) {
+            tracing::warn!(%err, "could not show a downloaded file in its folder");
+        }
+    } else if let Some(opens) = tapped(performed) {
         open_notice(app, base, opens);
     }
 }

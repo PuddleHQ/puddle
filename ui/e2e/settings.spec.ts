@@ -663,6 +663,28 @@ test("with the confirmation switched off, a decision for every workspace goes th
   ).toMatchObject({ scope: { type: "global" } });
 });
 
+test.describe("in a short window", () => {
+  test.use({ viewport: { width: 1280, height: 420 } });
+  test("the inbox shortcuts list scrolls, and its Settings link can be clicked", async ({
+    page,
+    backend,
+  }) => {
+    await backend.signIn(page);
+    await page.goto("/inbox");
+    await expect(page.locator("li.req").first()).toBeVisible();
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(list).toBeVisible();
+    // The list ends inside the window: the page cannot scroll a popover, so a taller list hid its link in WebKit.
+    const box = (await list.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+    await list
+      .getByRole("link", { name: "Turn the single keys off in Settings" })
+      .click();
+    await expect(page).toHaveURL(/\/settings\/notifications#set-inbox-keys$/);
+  });
+});
+
 test("the inbox keys are on by default; switched off from the shortcuts list they do nothing until switched on again", async ({
   page,
   backend,

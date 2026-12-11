@@ -68,3 +68,6 @@ impl ImageDownload {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

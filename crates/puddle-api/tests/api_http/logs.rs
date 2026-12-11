@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `POST /api/logs/bundle` over real HTTP: the download's headers.
+//! `POST /api/logs/bundle` over real HTTP: the download's headers, and the notice after a crash.
 
-use crate::common::start;
+use puddle_api::ApiConfig;
+use serde_json::json;
+
+use crate::common::{start, start_with};
 
 #[tokio::test]
 async fn a_log_bundle_is_one_named_download_that_is_never_cached() {
@@ -17,5 +20,64 @@ async fn a_log_bundle_is_one_named_download_that_is_never_cached() {
     assert_eq!(reply.header("cache-control"), Some("no-store"));
     let get = api.get("/api/logs/bundle").await;
     assert_ne!(get.status, 200, "a GET must not start a bundle");
+    api.running.shutdown().await;
+}
+
+fn with_data(data: &std::path::Path) -> ApiConfig {
+    let mut config = ApiConfig::default();
+    config.data_folder = Some(data.to_path_buf());
+    config
+}
+
+#[tokio::test]
+async fn the_crash_notice_shows_once_and_a_dismiss_silences_it() {
+    let data = tempfile::tempdir().unwrap();
+    let api = start_with(with_data(data.path())).await;
+    assert_eq!(
+        api.get("/api/crash-notice").await.json(),
+        json!({ "notice": null })
+    );
+
+    let folder = data.path().join("crashes");
+    std::fs::create_dir_all(&folder).unwrap();
+    // A process id that is not the test's own: the launch after a crash.
+    let pid = std::process::id() + 1;
+    std::fs::write(
+        folder.join(format!("crash-{:017}-{pid}.txt", 1_700_000_000_123_u64)),
+        "boom",
+    )
+    .unwrap();
+    let shown = api.get("/api/crash-notice").await;
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    let expected =
+        json!({ "notice": { "kind": "crash", "at_ms": 1_700_000_000_123_u64, "detail": null } });
+    assert_eq!(shown.json(), expected);
+    assert_eq!(
+        api.get("/api/crash-notice").await.json(),
+        expected,
+        "reading does not dismiss"
+    );
+
+    let dismissed = api
+        .send(
+            "POST",
+            "/api/crash-notice/dismiss",
+            Some(&json!({ "at_ms": 1_700_000_000_123_u64 })),
+        )
+        .await;
+    assert_eq!(dismissed.status, 204, "{}", dismissed.body);
+    assert_eq!(
+        api.get("/api/crash-notice").await.json(),
+        json!({ "notice": null })
+    );
+
+    std::fs::write(
+        data.path().join("startup-error.txt"),
+        "reason:   no disk space\nmore\n",
+    )
+    .unwrap();
+    let again = api.get("/api/crash-notice").await.json();
+    assert_eq!(again["notice"]["kind"], "startup_error");
+    assert_eq!(again["notice"]["detail"], "no disk space");
     api.running.shutdown().await;
 }

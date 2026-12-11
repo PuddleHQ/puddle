@@ -2,7 +2,8 @@
 //! The log bundle: what a user attaches to "upload a debug log".
 //!
 //! One `.tar.gz` with the versions and platform, the settings with their secrets cut out and the
-//! recent log files. Every text passes through [`crate::redact`] on its way in, whatever wrote it.
+//! recent log files and any crash files and start-up error. Every text passes through
+//! [`crate::redact`] on its way in, whatever wrote it.
 
 use std::fs;
 use std::io::{self, Write};
@@ -12,6 +13,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::Value;
 
+use crate::crashes::{CRASH_FOLDER, STARTUP_ERROR_FILE};
 use crate::file::FILE_NAME;
 use crate::redact::{redact, redact_json};
 
@@ -28,6 +30,9 @@ pub struct Bundle<'a> {
     pub settings: Option<Value>,
     /// The folder the log files are in.
     pub log_folder: &'a Path,
+    /// The data folder, where the crash files and the start-up error are; `None` when the caller
+    /// does not know it.
+    pub data_folder: Option<&'a Path>,
     /// The user's home folder, replaced by `~` in every text.
     pub home: Option<&'a str>,
     /// When the bundle was made, in seconds since 1970.
@@ -104,6 +109,28 @@ pub fn write_bundle(bundle: &Bundle<'_>, out: impl Write) -> Result<(), BundleEr
     if found == 0 {
         info.push_str("no log files: logging to a file starts when Puddle does\n");
     }
+    let mut crash_texts = Vec::new();
+    for path in bundle
+        .data_folder
+        .map(crate::crash_files)
+        .unwrap_or_default()
+    {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let entry = if name == STARTUP_ERROR_FILE {
+            name.to_owned()
+        } else {
+            format!("{CRASH_FOLDER}/{name}")
+        };
+        match fs::read(&path) {
+            Ok(bytes) => crash_texts.push((entry, String::from_utf8_lossy(&bytes).into_owned())),
+            // Gone since the listing (a prune, a dismissed start-up error): nothing to attach.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    info.push_str(&format!("crash files {}\n", crash_texts.len()));
     add(
         &mut archive,
         "info.txt",
@@ -128,6 +155,9 @@ pub fn write_bundle(bundle: &Bundle<'_>, out: impl Write) -> Result<(), BundleEr
             &clean(&text, home),
             bundle.generated,
         )?;
+    }
+    for (name, text) in crash_texts {
+        add(&mut archive, &name, &clean(&text, home), bundle.generated)?;
     }
     archive.into_inner()?.finish()?;
     Ok(())

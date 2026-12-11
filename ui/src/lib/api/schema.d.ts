@@ -424,6 +424,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crash-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest crash or failed start in the data folder that the user has not dismissed, or `null`.
+         *     A crash file this run wrote itself is not announced: the notice is for the launch after one.
+         */
+        get: operations["get_crash_notice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crash-notice/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records that the user has seen the notice, so the same crash or failed start is not announced
+         *     again; one that happens after it is.
+         */
+        post: operations["dismiss_crash_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/credential-store/retry": {
         parameters: {
             query?: never;
@@ -3926,6 +3966,27 @@ export interface components {
             /** @description Microsoft's VS Code server and its licence terms. */
             vscode_server: components["schemas"]["Consent"];
         };
+        /** @description The newest crash or failed start the user has not been told about. */
+        CrashNotice: {
+            /**
+             * Format: int64
+             * @description When it happened, in milliseconds since 1970. `dismiss` takes this value back.
+             */
+            at_ms: number;
+            /** @description For a failed start, the first line of the reason, with secrets cut out. */
+            detail: string | null;
+            /** @description Whether Puddle crashed or did not start. */
+            kind: components["schemas"]["CrashNoticeKind"];
+        };
+        /**
+         * @description What went wrong on the launch the notice is about.
+         * @enum {string}
+         */
+        CrashNoticeKind: "crash" | "startup_error";
+        /** @description The answer of `GET /api/crash-notice`. */
+        CrashNoticeState: {
+            notice: components["schemas"]["CrashNotice"] | null;
+        };
         /** @description The name of the account to make. */
         CreateUserRequest: {
             /** @description The new user's name: 1 to 64 characters, unique ignoring case. */
@@ -4146,6 +4207,14 @@ export interface components {
          * @enum {string}
          */
         DiskSpaceLevel: "ok" | "low" | "critical";
+        /** @description What a dismiss says it has seen. */
+        DismissCrashNotice: {
+            /**
+             * Format: int64
+             * @description The `at_ms` of the notice the user dismissed: a crash that came after it stays announced.
+             */
+            at_ms: number;
+        };
         /** @description One line of the system check. */
         DoctorCheck: {
             /** @description Raw evidence: an OS error, the runtime's last output lines; `null` when there is none. */
@@ -9674,6 +9743,129 @@ export interface operations {
             };
             /** @description Puddle failed; see its log */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_crash_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the notice to show, or none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrashNoticeState"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description only the owner may read it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    dismiss_crash_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissCrashNotice"];
+            };
+        };
+        responses: {
+            /** @description recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description only the owner may dismiss it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the record could not be written */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

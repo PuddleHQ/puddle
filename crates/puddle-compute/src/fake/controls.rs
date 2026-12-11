@@ -2,7 +2,7 @@
 use super::{
     Arc, Call, CallHold, ComputeError, DiskSize, DiskUse, ExecHandler, FakeRuntime, Fault, Files,
     GuestPath, HOLD_CAP, HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse,
-    SandboxName, VolumeName, VolumeRecord, WaitOnce, WorkspaceStatus,
+    SandboxName, VolumeName, VolumeRecord, WorkspaceStatus,
 };
 
 impl FakeRuntime {
@@ -281,9 +281,34 @@ impl FakeRuntime {
         self.lock().no_live_root_grow = !live;
     }
 
+    /// Sets what [`crate::Sandbox::guest_boot`] answers for every handle from now on; `None` (the
+    /// default) is a runtime that does not tell.
+    pub fn set_guest_boot(&self, boot: Option<crate::GuestBoot>) {
+        self.lock().guest_boot = boot;
+    }
+
     /// Makes the next stop of `name` time out gracefully and end the VM by force, as msb does
     /// after 30 seconds: the stop returns `Ok` and [`crate::Sandbox::stopped_by_force`] says `true`.
     pub fn force_next_stop(&self, name: &SandboxName) {
         self.lock().force_stop.insert(name.to_string());
+    }
+}
+
+/// A future that is pending once, asking to be polled again at once, then ready.
+struct WaitOnce(bool);
+
+impl Future for WaitOnce {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
     }
 }

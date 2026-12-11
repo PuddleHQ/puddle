@@ -108,12 +108,12 @@ impl MsbRuntime {
         created: bool,
     ) -> Result<MsbSandbox, ComputeError> {
         match self.existing(name).await {
-            Ok(record) => Ok(MsbSandbox::new(
-                self.clone(),
-                name.clone(),
-                sdk,
-                self.boot_id(&record).await?,
-            )),
+            Ok(record) => {
+                let boot = self.boot_id(&record).await?;
+                Ok(MsbSandbox::new(self.clone(), name.clone(), sdk, boot)
+                    .with_guest_boot()
+                    .await)
+            }
             Err(e) => {
                 let stop = async {
                     if let Err(stop_error) = self.sdk(sdk.stop_with_timeout(STOP_TIMEOUT)).await {

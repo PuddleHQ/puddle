@@ -889,6 +889,73 @@ test.describe("connecting", () => {
     await expect(toast(page, "Opening web-shop in VS Code.")).toBeVisible();
   });
 
+  test("direct SSH on shows the ssh command with a copy button on the Overview and in Settings", async ({
+    page,
+    context,
+    backend,
+    browserName,
+  }) => {
+    // WebKit has no clipboard permissions to grant, so it checks the button and not the clipboard.
+    const clipboard = browserName === "chromium";
+    if (clipboard) {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    }
+    await openDetail(page, backend, "web-shop");
+    await expect(page.getByTestId("ssh-command")).toHaveCount(0);
+    await page.getByRole("button", { name: "Connect to web-shop" }).click();
+    const step = page.getByRole("dialog", { name: "Connect to web-shop" });
+    await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Allow direct SSH" })
+      .click();
+    await expect(step.getByRole("checkbox")).toBeChecked();
+    await step.getByRole("button", { name: "Close" }).click();
+
+    const command = page.getByTestId("ssh-command");
+    await expect(command).toContainText("ssh puddle-web-shop");
+    await expect(command).toContainText(
+      "Needs Puddle running on this computer.",
+    );
+    await command.getByRole("button", { name: "Copy ssh command" }).click();
+    await expect(
+      command.getByRole("button", { name: "Copy ssh command" }),
+    ).toHaveText("Copied");
+    if (clipboard) {
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe("ssh puddle-web-shop");
+    }
+
+    await page
+      .getByRole("navigation", { name: "Workspace sections" })
+      .getByRole("link", { name: "Settings" })
+      .click();
+    const inSettings = page.getByTestId("ssh-command");
+    await expect(inSettings).toContainText("ssh puddle-web-shop");
+    await page
+      .getByLabel("Allow direct SSH", { exact: true })
+      .selectOption("off");
+    await expect(page.getByTestId("ssh-command")).toHaveCount(0);
+  });
+
+  test("on a stopped workspace the ssh command says it opens when the workspace starts", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page
+      .getByLabel("Allow direct SSH", { exact: true })
+      .selectOption("on");
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Allow direct SSH" })
+      .click();
+    const command = page.getByTestId("ssh-command");
+    await expect(command).toContainText("ssh puddle-docs-site");
+    await expect(command).toContainText("Opens when the workspace starts.");
+  });
+
   test("turning it off needs no question and drops the trusted mark", async ({
     page,
     request,

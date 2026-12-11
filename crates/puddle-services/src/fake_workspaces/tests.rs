@@ -296,7 +296,8 @@ async fn a_service_with_nothing_to_read_leaves_the_figures_as_they_are() {
     );
     record.disk_used_mib = Some(100);
     fake.seed(record, Unsaved::default());
-    fake.refresh_disk_use().await;
+    fake.refresh_disk_use(&OwnedWorkspace::for_test(UserId::OWNER, &id("w")))
+        .await;
     let got = fake
         .get(&OwnedWorkspace::for_test(UserId::OWNER, &id("w")))
         .await

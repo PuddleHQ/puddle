@@ -292,6 +292,8 @@ struct State {
     terminals: bool,
     /// [`FakeRuntime::set_live_root_grow`] turned off: a running sandbox grows at its next boot.
     no_live_root_grow: bool,
+    /// [`FakeRuntime::set_guest_boot`]: what every handle's `guest_boot` answers.
+    guest_boot: Option<crate::GuestBoot>,
     /// [`FakeRuntime::script_pull`]: what every pull reports to its caller before it answers.
     pull_script: Vec<PullProgress>,
     /// [`FakeRuntime::wait_in_every_call`]: each call waits once before it answers.

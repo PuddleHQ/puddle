@@ -62,3 +62,13 @@ fn image_env_last_value_wins() {
     assert_eq!(c.env_var("PATH"), Some("/b"));
     assert_eq!(c.env_var("NOPE"), None);
 }
+
+#[test]
+fn guest_boot_reads_the_three_times_and_ignores_an_agent_that_sent_none() {
+    use std::time::Duration;
+    let boot = GuestBoot::from_nanos(210_000_000, 35_000_000, 480_000_000).unwrap();
+    assert_eq!(boot.kernel, Duration::from_millis(210));
+    assert_eq!(boot.init, Duration::from_millis(35));
+    assert_eq!(boot.ready, Duration::from_millis(480));
+    assert_eq!(GuestBoot::from_nanos(0, 0, 0), None);
+}

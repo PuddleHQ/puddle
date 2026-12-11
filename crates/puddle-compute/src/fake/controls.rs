@@ -261,6 +261,12 @@ impl FakeRuntime {
         self.lock().no_live_root_grow = !live;
     }
 
+    /// Sets what [`crate::Sandbox::guest_boot`] answers for every handle from now on; `None` (the
+    /// default) is a runtime that does not tell.
+    pub fn set_guest_boot(&self, boot: Option<crate::GuestBoot>) {
+        self.lock().guest_boot = boot;
+    }
+
     /// Makes the next stop of `name` time out gracefully and end the VM by force, as msb does
     /// after 30 seconds: the stop returns `Ok` and [`crate::Sandbox::stopped_by_force`] says `true`.
     pub fn force_next_stop(&self, name: &SandboxName) {

@@ -23,7 +23,7 @@ public static class PuddleWin {
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   // Every visible top-level window of the processes (or of a MsiDialog class) with its child controls:
-  // each row is "top handle|top class|top title|child handle|child class|child text|child enabled".
+  // each row is "top handle|top class|top title|child handle|child class|child text|child enabled|child visible".
   // Windows Installer draws plain Win32 controls, so this reads them when UI Automation shows none.
   public static string[] DialogControls(uint[] pids) {
     var rows = new List<string>();
@@ -36,7 +36,7 @@ public static class PuddleWin {
       EnumChildWindows(h, (c, l2) => {
         var cc = new StringBuilder(256); GetClassName(c, cc, 256);
         var ct = new StringBuilder(1024); GetWindowText(c, ct, 1024);
-        rows.Add(h.ToInt64() + "|" + cls + "|" + title + "|" + c.ToInt64() + "|" + cc + "|" + ct.ToString().Replace("\r", " ").Replace("\n", " ") + "|" + IsWindowEnabled(c));
+        rows.Add(h.ToInt64() + "|" + cls + "|" + title + "|" + c.ToInt64() + "|" + cc + "|" + ct.ToString().Replace("\r", " ").Replace("\n", " ") + "|" + IsWindowEnabled(c) + "|" + IsWindowVisible(c));
         return true;
       }, IntPtr.Zero);
       return true;
@@ -100,7 +100,9 @@ function Get-InstallerDialogs {
 function Get-InstallerDialogsWin32 {
     $ids = [uint32[]]@(Get-Process -Name msiexec -ErrorAction SilentlyContinue | ForEach-Object Id)
     $rows = foreach ($r in [PuddleWin]::DialogControls($ids)) {
-        $f = $r -split '\|', 7
+        $f = $r -split '\|', 8
+        # A page holds every variant of its text (Installing, Updating, Removing...) and shows one: read only what is shown.
+        if ($f[7] -ne 'True') { continue }
         [pscustomobject]@{ Top = $f[0]; Title = $f[2]; Handle = [int64]$f[3]; Class = $f[4]; Text = $f[5]; Enabled = ($f[6] -eq 'True') }
     }
     foreach ($g in @($rows) | Group-Object Top) {

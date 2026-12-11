@@ -5,6 +5,7 @@
 #[cfg(any(test, feature = "testing"))]
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(any(test, feature = "testing"))]
 use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
 use serde::Serialize;

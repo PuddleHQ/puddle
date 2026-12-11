@@ -886,6 +886,7 @@ impl State {
                     repeat: 1,
                     ago_ms: 0,
                     program: None,
+                    request_line: None,
                 },
                 now,
             )?;
@@ -903,6 +904,7 @@ impl State {
                     repeat: 1,
                     ago_ms: 0,
                     program: None,
+                    request_line: None,
                 },
                 now,
             )?;
@@ -1394,6 +1396,13 @@ impl State {
             .transpose()?;
         let request = EgressRequest::new(workspace(&seed.workspace)?, host(&seed.host)?, seed.port)
             .with_program(program);
+        if seed
+            .request_line
+            .as_ref()
+            .is_some_and(|line| line.rule.is_some())
+        {
+            return Err("a request step's request_line takes no rule".to_owned());
+        }
         self.own(&request.workspace)?;
         self.at(now, seed.ago_ms, || {
             for _ in 0..seed.repeat {
@@ -1401,8 +1410,12 @@ impl State {
                     .store
                     .decide(&request, SuffixAllows::Count)
                     .map_err(|err| err.to_string())?;
+                let mut event = ConnectionEvent::decided(&request, &decision);
+                if let Some(line) = &seed.request_line {
+                    event.http = Some(HttpRequestLine::new(line.method.as_str(), &line.path));
+                }
                 self.store
-                    .record_connection(&ConnectionEvent::decided(&request, &decision))
+                    .record_connection(&event)
                     .map_err(|err| err.to_string())?;
             }
             Ok(())

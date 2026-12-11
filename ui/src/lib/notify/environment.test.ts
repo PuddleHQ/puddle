@@ -7,6 +7,7 @@ import { NoticeWatcher } from "./watcher.ts";
 
 let center: NoticeCenter;
 let notices: EnvironmentNotices;
+let portNotice = true;
 
 const envFailed = {
   type: "workspace_env_failed",
@@ -23,7 +24,8 @@ const portFailed = {
 
 beforeEach(() => {
   center = new NoticeCenter();
-  notices = new EnvironmentNotices(new InAppNotifier(center));
+  portNotice = true;
+  notices = new EnvironmentNotices(new InAppNotifier(center), () => portNotice);
 });
 
 describe("a change that did not reach a running workspace", () => {
@@ -103,6 +105,19 @@ describe("a port that began to listen", () => {
       title: "Port 3000 of web started listening.",
       link: { label: "Forward it" },
     });
+  });
+
+  it("raises nothing, but still handles the event, with the switch off", () => {
+    portNotice = false;
+    expect(notices.handle(listening)).toBe(true);
+    expect(notices.handle({ ...listening, host_port: null })).toBe(true);
+    expect(center.items).toEqual([]);
+  });
+
+  it("does not silence the failure notices with the switch off", () => {
+    portNotice = false;
+    expect(notices.handle(portFailed)).toBe(true);
+    expect(center.items).toHaveLength(1);
   });
 
   it("ignores an event with a missing field", () => {

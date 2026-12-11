@@ -81,7 +81,10 @@ export class NoticeWatcher {
     this.#logins = new LoginNotices(this.#notifier, this.#api);
     this.#foreign = new ForeignCredentialNotices(this.#notifier);
     this.#unknownTokens = new UnknownTokenNotices(this.#notifier);
-    this.#environment = new EnvironmentNotices(this.#notifier);
+    this.#environment = new EnvironmentNotices(
+      this.#notifier,
+      () => globalSettings.view?.ui.notify_port_listening ?? true,
+    );
     this.#learned = new LearnedNotices(this.#notifier, this.#api);
     this.#problems = new ProblemNotices(this.#notifier, this.#api);
     this.#interceptionChoice = new InterceptionChoiceNotice(

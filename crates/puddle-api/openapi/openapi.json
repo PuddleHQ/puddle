@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.38.0"
+    "version": "0.40.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -25633,6 +25633,7 @@
           "start_at_login",
           "notify_low_disk_space",
           "notify_workspace_ready",
+          "notify_port_listening",
           "disk_warn_free_gb",
           "disk_fail_free_gb",
           "ssh_agent_pipe",
@@ -25817,6 +25818,13 @@
               "null"
             ],
             "description": "Notify when a workspace is killed for running out of memory (default on)."
+          },
+          "notify_port_listening": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Raise a notice when a port starts listening in a workspace (default on). It never hides the\nport from the workspace's Ports tab."
           },
           "notify_unexpected_stop": {
             "type": [

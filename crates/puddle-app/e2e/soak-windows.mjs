@@ -263,6 +263,32 @@ try {
   check("both workspaces run", true, ids.join(", "));
   startSampler();
   if (process.env.WINSOAK_REPRO_ROUNDS) {
+    const { connect } = await import("node:net");
+    const port = Number(new URL(conn.url).port);
+    const ts = () => new Date().toISOString();
+    // raw idle connections: which of them does the reset reach, and when
+    for (let i = 0; i < 3; i++) {
+      const s = connect(port, "127.0.0.1");
+      s.on("connect", () => note(`probe ${i} connected ${ts()} local ${s.localPort}`));
+      s.on("error", (e) => note(`probe ${i} error ${e.code} ${ts()}`));
+      s.on("end", () => note(`probe ${i} end (FIN) ${ts()}`));
+      s.on("close", () => note(`probe ${i} closed ${ts()}`));
+      s.on("data", (d) => note(`probe ${i} data ${String(d).slice(0, 60)} ${ts()}`));
+    }
+    // a watcher: process starts and exits of the webview and the app, and the API port's connections
+    const watcher = spawn("powershell", ["-NoProfile", "-Command", `
+      $prev = @{}; $prevc = ''
+      while ($true) {
+        $now = @{}; Get-Process msedgewebview2, puddle-app, powershell, conhost, cmd, msb -ErrorAction SilentlyContinue | ForEach-Object { $now[$_.Id] = "$($_.ProcessName) $($_.Id)" }
+        foreach ($k in $now.Keys) { if (-not $prev.ContainsKey($k)) { "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) start $($now[$k])" } }
+        foreach ($k in $prev.Keys) { if (-not $now.ContainsKey($k)) { "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) exit $($prev[$k])" } }
+        $prev = $now
+        $c = (Get-NetTCPConnection -LocalPort ${port} -State Established -ErrorAction SilentlyContinue | Measure-Object).Count
+        if ("$c" -ne $prevc) { "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) api-port established $c"; $prevc = "$c" }
+        Start-Sleep -Milliseconds 200
+      }`], { stdio: ["ignore", "inherit", "inherit"] });
+    process.on("exit", () => { try { watcher.kill(); } catch {} });
+    await sleep(1500);
     await editorRounds(NAMES[0], ids[0], Number(process.env.WINSOAK_REPRO_ROUNDS));
     throw new Error("repro: the editor rounds ended");
   }

@@ -207,6 +207,10 @@ impl Default for Options {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of the fakes every API test is wired with"
+)]
 async fn start_inner(options: Options) -> Api {
     let Options {
         config,

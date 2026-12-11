@@ -32,3 +32,11 @@ pub use ports::{
     AUTO_FORWARD_CAP, AUTO_FORWARD_FLOOR, AutoForward, AutoForwardPolicy, EndedSessions, NoLink,
     PortRow, Ports, PortsError, PortsView,
 };
+
+/// Proof-only (T-3367 guard check, never merged): the busier of two port counts.
+pub fn busier_port_count(a: usize, b: usize) -> usize {
+    if a >= b {
+        return a;
+    }
+    b
+}

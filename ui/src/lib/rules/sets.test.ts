@@ -88,26 +88,22 @@ describe("how entries and hosts read", () => {
 
   it("groups System managed hosts by reason and workspace (R-40)", () => {
     const hosts = [
-      systemHost("open-vsx.org"),
-      systemHost("marketplace.visualstudio.com", {
-        reason: "direct_ssh",
-        reason_text: "Direct SSH is on.",
-        workspace: "ssh" as never,
-      }),
-      systemHost("openvsx.eclipsecontent.org"),
+      systemHost("mise.jdx.dev"),
+      systemHost("mise-versions.jdx.dev", { workspace: "ssh" as never }),
+      systemHost("mise-versions.jdx.dev"),
     ];
     const groups = byReason(hosts);
     expect(groups.map((g) => [g.reason, g.workspace, g.hosts.length])).toEqual([
-      ["code_server", null, 2],
-      ["direct_ssh", "ssh", 1],
+      ["mise", null, 2],
+      ["mise", "ssh", 1],
     ]);
     expect(systemScope(groups[0] ?? { workspace: null })).toBe(
       "Every workspace",
     );
     expect(systemScope({ workspace: "ssh" as never })).toBe("ssh");
     expect(systemFor(hosts, "web").map((h) => h.pattern)).toEqual([
-      "open-vsx.org",
-      "openvsx.eclipsecontent.org",
+      "mise.jdx.dev",
+      "mise-versions.jdx.dev",
     ]);
     expect(systemFor(hosts, "ssh")).toHaveLength(3);
   });

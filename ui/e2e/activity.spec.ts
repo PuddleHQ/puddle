@@ -181,16 +181,16 @@ test.describe("the list", () => {
       .toBeCloseTo(280, 0);
   });
 
-  test("a fresh install's log holds only what Puddle allowed by itself, and a filter with no match says so", async ({
+  test("a fresh install's log is empty, since Puddle allows no editor host by itself, and a filter with no match says so", async ({
     page,
     backend,
   }) => {
     await backend.control.reset("empty");
     await visit(page, backend, "?range=all");
-    // System managed, derived from the default editor server when the API started.
-    await total(page, 1);
-    await expect(region(page)).toContainText("System managed changed");
-    await expect(region(page)).toContainText("now for code-server");
+    // No System managed record at start: the default editor server allows no host.
+    await expect(
+      page.getByRole("heading", { name: "Nothing recorded yet" }),
+    ).toBeVisible();
     await page.goto("/activity?q=zzz");
     await expect(
       page.getByRole("heading", { name: "No records match" }),

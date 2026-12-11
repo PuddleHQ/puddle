@@ -162,6 +162,12 @@ pub struct PendingRequest {
     /// suffix covers names anyone can register (`*.amazonaws.com`) or the host is an IP literal:
     /// approving with it is refused (422), so a client offers only the exact choice.
     pub suffix_offer_accepted: bool,
+    /// What the request is for, when the host is one an editor or SSH client is known to use
+    /// (`VS Code server download` for `update.code.visualstudio.com`). Puddle allows none of these
+    /// hosts by itself (rules spec R-41), so the first use of an editor waits here. `null` for
+    /// any other host.
+    #[schema(required = true)]
+    pub purpose: Option<String>,
 }
 
 impl PendingRequest {
@@ -187,6 +193,7 @@ impl PendingRequest {
             exact_only,
         } = row;
         let suffix_offer_accepted = store::suffix_offer_accepted(&host);
+        let purpose = store::host_purpose(&host).map(str::to_owned);
         Ok(Self {
             id: id.get(),
             workspace,
@@ -205,6 +212,7 @@ impl PendingRequest {
             company_signal: None,
             exact_only,
             suffix_offer_accepted,
+            purpose,
         })
     }
 }

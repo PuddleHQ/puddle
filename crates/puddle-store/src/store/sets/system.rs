@@ -18,7 +18,7 @@ use crate::users::UserId;
 /// One host Puddle allows because of the user's setup (R-40, R-41).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemHost {
-    /// The pattern as written in the catalogue (`*.gallery.vsassets.io`).
+    /// The pattern as written in the catalogue (`mise.jdx.dev`).
     pub pattern: &'static str,
     /// What the host is for.
     pub note: &'static str,
@@ -56,6 +56,30 @@ pub(super) fn system_hosts(reasons: Vec<(Option<WorkspaceId>, SystemReason)>) ->
         .collect()
 }
 
+/// The stored reasons this version doesn't know, by scope: what an earlier version derived (its
+/// editor reasons) and this one never does.
+fn load_retired_reasons(
+    conn: &rusqlite::Connection,
+) -> Result<BTreeMap<Option<WorkspaceId>, BTreeSet<String>>, StoreError> {
+    let mut stmt = conn.prepare("SELECT workspace_id, reason FROM system_reasons")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut out: BTreeMap<Option<WorkspaceId>, BTreeSet<String>> = BTreeMap::new();
+    for row in rows {
+        let (workspace, reason) = row?;
+        if SystemReason::parse(&reason).is_some() {
+            continue;
+        }
+        let Ok(workspace) = workspace.as_deref().map(WorkspaceId::new).transpose() else {
+            // A row with a name no workspace can have is deleted with the rest, unrecorded.
+            continue;
+        };
+        out.entry(workspace).or_default().insert(reason);
+    }
+    Ok(out)
+}
+
 impl Store {
     /// The System managed hosts of every workspace and why each is allowed (R-40), in catalogue
     /// order per reason. For the install's own jobs; what a user is shown comes from
@@ -90,6 +114,10 @@ impl Store {
     /// decide (by `system`). Returns the rows it closed; a plan equal to the stored one changes
     /// and records nothing.
     ///
+    /// A stored reason this version doesn't know (the editor reasons of earlier versions, which
+    /// allowed editor and SSH-client hosts) decides nothing already; it is deleted here and named
+    /// in the scope's `removed`, so the first start after the update says the allow is gone.
+    ///
     /// # Errors
     /// A database error; nothing changes then.
     pub fn set_system_managed(&self, plan: &SystemPlan) -> Result<Vec<PendingId>, StoreError> {
@@ -115,7 +143,8 @@ impl Store {
             for (workspace, reason) in load_reasons(tx)? {
                 current.entry(workspace).or_default().insert(reason);
             }
-            if current == wanted && load_hidden(tx)? == hidden_wanted {
+            let retired = load_retired_reasons(tx)?;
+            if current == wanted && load_hidden(tx)? == hidden_wanted && retired.is_empty() {
                 return Ok(Vec::new());
             }
             tx.execute("DELETE FROM hidden_builtin_sets", [])?;
@@ -134,13 +163,18 @@ impl Store {
                     )?;
                 }
             }
-            let scopes: BTreeSet<&Option<WorkspaceId>> =
-                current.keys().chain(wanted.keys()).collect();
+            let scopes: BTreeSet<&Option<WorkspaceId>> = current
+                .keys()
+                .chain(wanted.keys())
+                .chain(retired.keys())
+                .collect();
             let empty = BTreeSet::new();
+            let none = BTreeSet::new();
             for scope in scopes {
                 let before = current.get(scope).unwrap_or(&empty);
                 let after = wanted.get(scope).unwrap_or(&empty);
-                if before == after {
+                let gone = retired.get(scope).unwrap_or(&none);
+                if before == after && gone.is_empty() {
                     continue;
                 }
                 let record = AuditRecord::SystemManagedChanged {
@@ -153,6 +187,7 @@ impl Store {
                     removed: before
                         .difference(after)
                         .map(|r| r.as_str().to_owned())
+                        .chain(gone.iter().cloned())
                         .collect(),
                 };
                 append(tx, &record)?;

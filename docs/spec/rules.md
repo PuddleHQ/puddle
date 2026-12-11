@@ -44,8 +44,9 @@ a binding never allows a host, and a toggle never allows a destination (R-14).
   with no matching rule becomes pending (§3). Every built-in group, one that allows and one that
   blocks alike, ships switched off (R-36); no built-in rule decides anything until the user
   switches it on. The one thing Puddle allows by itself is the short System managed list, derived
-  from the user's own setup choices and shown with a reason for every host (R-40, R-41).
-  *Note added 2026-10-08, reworded 2026-11-14.*
+  from the user's own setup choices and shown with a reason for every host (R-40, R-41). No
+  editor or SSH-client host is on it (R-41).
+  *Note added 2026-10-08, reworded 2026-11-14 and 2026-12-11.*
 - **R-2 Exact rules** match the identical normalised host or IP literal, on any port. Port rules are
   later. The port is still recorded on pending rows and in the audit. So an allow of a host also
   lets TCP port 22, or any other port, of that host through. The only rule that stops SSH to it is
@@ -524,7 +525,7 @@ clients use the stand-in at once.
 
 A **rule set** is a named bundle of entries switched on or off as one. *Built-in* sets ship with
 Puddle; the user makes *their own*. **System managed** is a separate, read-only list: the hosts
-Puddle allows because of choices the user made (which browser editor server, direct SSH), each
+Puddle allows because of choices the user made (today only the managed tools layer, mise), each
 with its reason. The user's own global and workspace rules (§1) are called *own rules* below. These
 rules are tested in `puddle-store` (`rule_sets_spec`, the engine's property tests), the proxy and
 the API. *Added 2026-10-08.*
@@ -568,20 +569,22 @@ the API. *Added 2026-10-08.*
 
   | Setting | Hosts | Applies to |
   |---|---|---|
-  | The browser editor runs Microsoft's VS Code server (consent granted for the terms Puddle shows) | `update.code.visualstudio.com`, `vscode.download.prss.microsoft.com`, `marketplace.visualstudio.com`, `*.gallery.vsassets.io`, `*.gallerycdn.vsassets.io` | every workspace |
-  | The browser editor runs the bundled code-server (the default) | `open-vsx.org`, `openvsx.eclipsecontent.org` | every workspace |
-  | Direct SSH is on for a workspace, for desktop VS Code | the five Microsoft hosts | that workspace |
-  | Direct SSH is on for a workspace, for Cursor | `cursor.blob.core.windows.net` (server download), `marketplace.cursorapi.com`, `marketplace.cursor-cdn.com` (extensions) | that workspace |
-  | Direct SSH is on for a workspace, for JetBrains Gateway | `download.jetbrains.com`, `download-cdn.jetbrains.com`, `download-cf.jetbrains.com`, `cache-redirector.jetbrains.com`, `data.services.jetbrains.com` (IDE backend), `plugins.jetbrains.com`, `downloads.marketplace.jetbrains.com` (plugins) | that workspace |
-  | Direct SSH is on for a workspace, for Zed | `github.com`, `release-assets.githubusercontent.com` (remote server download) | that workspace |
   | The managed tools layer (mise) is on for a workspace: the global switch and the workspace's own | `mise.jdx.dev` (the pinned mise download), `mise-versions.jdx.dev` (version lists) | that workspace |
 
-  Open VSX is in force from the first start, on a fresh install with no settings stored: the
-  default editor is code-server, so every workspace, including one whose browser editor was never
-  opened, can install an extension from the editor's extension view with no rule added and no
-  request raised. The registry's API (`open-vsx.org`) and its file host (`openvsx.eclipsecontent.org`,
-  where a download is redirected) are both listed, because an install needs both. A user who
-  does not want it adds an own deny (R-60).
+  **No editor or SSH-client host is allowed by Puddle itself.** The browser editor's server
+  choice (code-server or Microsoft's VS Code server) and direct SSH (desktop VS Code, Cursor,
+  JetBrains Gateway, Zed and any other SSH client) allow no host: an editor's server download,
+  its extensions and its marketplace wait in the Inbox like any other request, and the user
+  approves each host once (for one workspace or every workspace). The Inbox names what such a
+  request is for (`purpose` on a pending request, API-side: `update.code.visualstudio.com` is a
+  "VS Code server download"), from a list of the known editor hosts that allows nothing. A
+  built-in group of editor hosts the user switches on is a candidate for later (roadmap rule
+  sets); none ships. *Changed 2026-12-11 (user decision): until then the browser editor's
+  choice allowed Open VSX or Microsoft's download and Marketplace hosts for every workspace, and
+  direct SSH allowed each desktop editor's hosts for its workspace.* An install updated from such
+  a version still holds those reasons in its store: they decide nothing, and the first plan after
+  the update deletes them with one `system_managed_changed` record per scope that names them in
+  `removed`. The user's own rules, including those made by approving an editor host, stay.
 
   Telemetry, experiment and certificate-status hosts are not in it. They are ordinary traffic (R-1).
   Instead the browser editor does not ask for them. Its first-open settings turn telemetry and
@@ -590,17 +593,9 @@ the API. *Added 2026-10-08.*
   first open (a workspace whose settings file already exists keeps its own). When the reasons
   change, one `system_managed_changed` record per scope says which reasons were added and removed,
   and open requests the new hosts decide are closed by `system` (R-37).
-  Direct SSH is the workspace's effective `direct_ssh` setting (its own value, else the global
-  default). The mise hosts follow the managed tools layer the same way: on unless the global
-  switch or the workspace's own switch is off. The hosts of the tools mise installs (`nodejs.org`,
-  `github.com`, ...) are not in the list: the repository and the user choose them.
-  Direct SSH has no per-editor choice: switching it on gives the workspace every desktop editor's
-  list above, each shown on the Rules screen with its own reason, and an own deny of any host
-  overrides it (R-60). The AI, sign-in, licence and telemetry hosts of these editors are not in
-  the lists.
-  Zed's list holds `github.com` as a whole, because Zed's release download starts there and Puddle
-  cannot tell that fetch from another one. With direct SSH on, the workspace can reach any GitHub
-  repository, a wider allow than the other lists.
+  The mise hosts follow the managed tools layer: on unless the global switch or the workspace's
+  own switch is off. The hosts of the tools mise installs (`nodejs.org`, `github.com`, ...) are
+  not in the list: the repository and the user choose them.
 - **R-42 A set's allow reaches a local destination only like a wildcard.** After resolving a name
   a set allowed, an address in a local category counts as reached by a wildcard rule (R-14): with
   "wildcards reach local addresses" off, it needs an own exact allow of the name or the address,
@@ -670,7 +665,7 @@ rule's own precedence does.
   are ranked as R-6: (1) pattern specificity, (2) a `workspace` rule over a `global` one (an entry
   of a group counts as `global`), (3) `deny` over `allow`. Examples: an own exact allow at 5 loses
   to an own `*.example.com` deny at 7; an own allow of any pattern at 1 beats a built-in block at
-  0; an own deny of `*.visualstudio.com` beats System managed's `update.code.visualstudio.com`
+  0; an own deny of `*.jdx.dev` beats System managed's `mise.jdx.dev`
   (5 over 0); an own deny of `.example.com` and an own exact allow of `a.example.com` at the same
   precedence: the allow wins by specificity (R-6), and R-63 warns; the same two with the deny at 7:
   the deny wins. A group's own switches and a request's workspace never change a rule's precedence.

@@ -468,9 +468,7 @@ fn deleting_a_workspace_that_only_had_a_system_reason_reports_rules_changed() {
     let plan = puddle_store::SystemPlan {
         workspaces: [(
             sb("a"),
-            [puddle_store::SystemReason::DirectSsh]
-                .into_iter()
-                .collect(),
+            [puddle_store::SystemReason::Mise].into_iter().collect(),
         )]
         .into_iter()
         .collect(),

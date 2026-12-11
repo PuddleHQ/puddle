@@ -1403,10 +1403,17 @@ async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_
 
 /// The workbench's terminal draws into the page (no text to read) unless its renderer is the DOM
 /// one; the machine settings of the server say so, and the editor reads them when a window loads.
+/// The key is added to the file the agent wrote before the server started, which keeps its own.
 const READABLE_TERMINAL: &str = r#"
 data=$(ps -eo args= | grep -o -e '--user-data-dir [^ ]*' | head -n 1 | cut -d' ' -f2)
 mkdir -p "$data/Machine"
-echo '{"terminal.integrated.gpuAcceleration":"off"}' >"$data/Machine/settings.json"
+/puddle/code-server/lib/node -e '
+const fs = require("fs");
+const file = process.argv[1];
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+settings["terminal.integrated.gpuAcceleration"] = "off";
+fs.writeFileSync(file, JSON.stringify(settings));
+' "$data/Machine/settings.json"
 chown -R "$(stat -c %U "$data")" "$data/Machine"
 "#;
 

@@ -34,7 +34,7 @@
 // logs), CDP_PORT (default 9340; the editor windows take every second port after it, one per workspace). Plain Node 24, no packages.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, readdirSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -366,13 +366,19 @@ async function downloadFromTheWindow(handle) {
     true,
   ).catch((e) => `(not read: ${e.message})`);
   check("the guest file was read by the editor page for the download", fetched === "ok", String(fetched));
-  const click = () => handle.evaluate(`(() => { const a = document.createElement('a'); a.href = window.__probe; a.download = '${name}'; document.body.append(a); a.click(); a.remove(); return true; })()`, true);
+  // A real mouse click on the anchor, as a person's click on Download: the webview limits a second automatic download without a fresh input event.
+  const click = async () => {
+    await handle.evaluate(`(() => { const a = document.createElement('a'); a.id = '__probe_link'; a.href = window.__probe; a.download = '${name}'; a.textContent = 'probe'; a.style.cssText = 'position:fixed;left:20px;top:20px;width:80px;height:30px;z-index:99999;background:#fff'; document.body.append(a); return true; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await handle.send("Input.dispatchMouseEvent", { type, x: 40, y: 35, button: "left", clickCount: 1 });
+    await sleep(500);
+    await handle.evaluate(`document.getElementById('__probe_link')?.remove(); true`);
+  };
   await click();
   const first = await until("the first download in the Downloads folder", () => existsSync(files[0]) && readFileSync(files[0]).length === 300000, 60_000, 500).catch(() => false);
   check("the download is in the Downloads folder with the guest's bytes", first !== false && createHash("sha256").update(readFileSync(files[0])).digest("hex") === want, `${files[0]}, guest sha ${want}`);
   await click();
   const second = await until("the second download beside the first", () => existsSync(files[1]) && readFileSync(files[1]).length === 300000, 60_000, 500).catch(() => false);
-  check("a second download of the same name is saved as name (1).ext and the first is kept", second !== false && createHash("sha256").update(readFileSync(files[0])).digest("hex") === want, files[1]);
+  check("a second download of the same name is saved as name (1).ext and the first is kept", second !== false && createHash("sha256").update(readFileSync(files[0])).digest("hex") === want, `${files[1]}; the folder holds ${JSON.stringify(readdirSync(downloads).filter((n) => /puddle-download-probe/.test(n)))}`);
   for (const f of files) rmSync(f, { force: true });
 }
 
@@ -776,7 +782,6 @@ try {
   const rootsAgain = reopened.rows.filter((r) => r.level === "1").map((r) => r.name);
   check("the reopened window shows the same top rows", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
   await downloadFromTheWindow(again);
-  await transferProbes(again);
   again.close();
 
 
@@ -818,6 +823,8 @@ try {
     check(`${w.name}: the window's terminal ran in its own guest (hostname ${own})`, said === `${own} ${w.name}`, JSON.stringify(said));
   }
   check("the three guests have three different hostnames", new Set(hostnames).size === 3, JSON.stringify(hostnames));
+  // The transfer probes leave the first window's editor and terminal in odd states, so they run after its own checks.
+  await transferProbes(all[0].window);
 
   // Closing all three windows: no editor WebView2 process of these workspaces, no extension host in any guest.
   for (const w of all) w.window.close();

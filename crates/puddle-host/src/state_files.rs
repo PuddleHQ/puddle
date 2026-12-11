@@ -364,6 +364,10 @@ pub(crate) struct Stored {
     pub(crate) disk_size_mib: u64,
     /// The size in MiB the user grew the root disk to; `None` when it was never grown.
     pub(crate) root_disk_grown_mib: Option<u32>,
+    /// The last figure the guest gave for what its root disk holds, in MiB, and the epoch ms it
+    /// gave it, saved when the workspace stops so a stopped workspace still shows it after a host
+    /// restart.
+    pub(crate) root_disk_reading: (Option<u64>, Option<u64>),
     /// Set from the moment a create starts until it finishes. A record still marked after a
     /// restart is an interrupted create: its volume is an orphan for reconcile to remove.
     pub(crate) creating: bool,
@@ -405,6 +409,12 @@ struct EntryV3 {
     /// Missing in an entry of a workspace whose root disk was never grown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     root_disk_grown_mib: Option<u32>,
+    /// Missing in an entry written before the last guest figure was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root_disk_used_mib: Option<u64>,
+    /// Missing with `root_disk_used_mib`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root_disk_read_at: Option<u64>,
     #[serde(default)]
     creating: bool,
     /// Missing in an entry written before a delete was saved as it began.
@@ -477,6 +487,8 @@ impl From<EntryV2> for EntryV3 {
             created_at: v2.created_at,
             disk_size_mib: v2.disk_size_mib,
             root_disk_grown_mib: None,
+            root_disk_used_mib: None,
+            root_disk_read_at: None,
             creating: v2.creating,
             deleting: false,
         }
@@ -565,6 +577,7 @@ impl EntryV3 {
             created_at: self.created_at,
             disk_size_mib: self.disk_size_mib,
             root_disk_grown_mib: self.root_disk_grown_mib,
+            root_disk_reading: (self.root_disk_used_mib, self.root_disk_read_at),
             creating: self.creating,
             deleting: self.deleting,
         })
@@ -601,6 +614,8 @@ impl EntryV3 {
             created_at: s.created_at,
             disk_size_mib: s.disk_size_mib,
             root_disk_grown_mib: s.root_disk_grown_mib,
+            root_disk_used_mib: s.root_disk_reading.0,
+            root_disk_read_at: s.root_disk_reading.1,
             creating: s.creating,
             deleting: s.deleting,
         }

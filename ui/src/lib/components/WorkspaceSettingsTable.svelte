@@ -42,6 +42,7 @@
     diskLabel,
     diskWarned,
     rootDiskLabel,
+    rootDiskReading,
   } from "#lib/workspaces/model.ts";
   import {
     ALLOW_OPTIONS,
@@ -628,9 +629,9 @@
               <tr>
                 <th scope="row">Root disk</th>
                 <td colspan="2" class:full={diskWarned(workspace, "root")}>
-                  {rootDiskLabel(workspace)}{diskWarned(workspace, "root")
-                    ? " (nearly full)"
-                    : ""}
+                  {rootDiskLabel(workspace)}{rootDiskReading(
+                    workspace,
+                  )}{diskWarned(workspace, "root") ? " (nearly full)" : ""}
                 </td>
               </tr>
             {/if}

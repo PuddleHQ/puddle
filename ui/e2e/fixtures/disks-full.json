@@ -7,7 +7,8 @@
       "status": "stopped",
       "disk_used_mib": 1024,
       "root_disk_size_mib": 10240,
-      "root_disk_used_mib": 9900
+      "root_disk_used_mib": 9900,
+      "root_disk_read_ago_ms": 10800000
     },
     {
       "name": "full-volume",

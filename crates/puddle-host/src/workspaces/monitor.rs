@@ -32,22 +32,31 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             Ok(sandboxes) => {
                 self.notice_dead_vms(&sandboxes).await;
                 let guest = self.guest_root_disk_use(&sandboxes).await;
+                let now = self.inner.clock.now_ms();
                 for slot in self.state().slots.values_mut() {
                     let root = sandboxes
                         .iter()
                         .find(|s| s.name == slot.record.id.sandbox_name().as_str())
                         .and_then(|s| s.root_disk);
                     slot.record.root_disk_size_mib = root.map(|r| u64::from(r.size.as_mib()));
-                    slot.record.root_disk_used_mib = root_disk_used(
-                        slot.record.root_disk_size_mib,
-                        guest.get(&slot.record.id).copied(),
-                        slot.record.root_disk_used_mib,
-                    );
+                    let reading = guest.get(&slot.record.id).copied();
+                    note_root_disk_reading(&mut slot.record, reading, now);
                 }
             }
             Err(e) => tracing::debug!(error = %e, "the root disks' use of the disk is unknown"),
         }
         self.warn_about_full_disks();
+    }
+
+    /// Reads the disks' use just before the workspace stops, while the guest still answers, and
+    /// saves it with the book, so a stopped workspace keeps showing the last root disk reading
+    /// across a host restart. A failed save is logged and never stops the stop.
+    pub(super) async fn save_root_disk_at_stop(&self, id: &WorkspaceId) {
+        self.refresh_disk_use().await;
+        let state = self.state();
+        if let Err(e) = self.persist(&state) {
+            tracing::warn!(workspace = %id, error = %e, "the last root disk figure was not saved");
+        }
     }
 
     /// What each running sandbox's guest says its root disk holds, in MiB (what `df /` reads in
@@ -220,6 +229,18 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
 /// disagrees with the guest's `df`.
 fn root_disk_used(size: Option<u64>, guest: Option<u64>, last: Option<u64>) -> Option<u64> {
     Some(guest.or(last)?.min(size?))
+}
+
+/// Records a root disk reading on `record`: the figure (see [`root_disk_used`]) and, when the
+/// guest gave it just now, the time. No figure leaves no time.
+fn note_root_disk_reading(record: &mut WorkspaceRecord, guest: Option<u64>, now: u64) {
+    record.root_disk_used_mib =
+        root_disk_used(record.root_disk_size_mib, guest, record.root_disk_used_mib);
+    record.root_disk_read_at = match (record.root_disk_used_mib, guest) {
+        (None, _) => None,
+        (Some(_), Some(_)) => Some(now),
+        (Some(_), None) => record.root_disk_read_at,
+    };
 }
 
 #[cfg(test)]

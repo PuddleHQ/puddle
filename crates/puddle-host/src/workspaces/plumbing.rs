@@ -96,6 +96,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             record.created_at = stored.created_at;
             record.disk_size_mib = stored.disk_size_mib;
             record.root_disk_grown_mib = stored.root_disk_grown_mib;
+            (record.root_disk_used_mib, record.root_disk_read_at) = stored.root_disk_reading;
             record.status = match status.get(&id) {
                 Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
                 Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
@@ -227,6 +228,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 created_at: slot.record.created_at,
                 disk_size_mib: slot.record.disk_size_mib,
                 root_disk_grown_mib: slot.record.root_disk_grown_mib,
+                root_disk_reading: (
+                    slot.record.root_disk_used_mib,
+                    slot.record.root_disk_read_at,
+                ),
                 creating: slot.creating,
                 deleting: slot.deleting,
             })

@@ -17,6 +17,7 @@ import {
   diskWarned,
   rootDiskGrowProblem,
   rootDiskLabel,
+  rootDiskReading,
   rootDiskText,
   suggestedRootDiskGib,
   formatMib,
@@ -529,6 +530,26 @@ describe("memory", () => {
         workspace("w", { root_disk_size_mib: null, root_disk_used_mib: null }),
       ),
     ).toBeNull();
+  });
+
+  it("says a stopped workspace's root disk figure is the last reading and when it was read", () => {
+    const now = Date.UTC(2026, 11, 11, 12, 0, 0);
+    const stopped = (over: Record<string, unknown>) =>
+      workspace("w", {
+        status: "stopped",
+        root_disk_size_mib: 4096,
+        root_disk_used_mib: 241,
+        root_disk_read_at: now - 3 * 3_600_000,
+        ...over,
+      });
+    expect(rootDiskReading(stopped({}), now)).toBe(
+      ", last reading 3 hours ago",
+    );
+    expect(rootDiskReading(stopped({ root_disk_read_at: null }), now)).toBe("");
+    expect(rootDiskReading(stopped({ root_disk_used_mib: null }), now)).toBe(
+      "",
+    );
+    expect(rootDiskReading(stopped({ status: "running" }), now)).toBe("");
   });
 
   it("rounds the percent down, caps it at full and needs both figures", () => {

@@ -7,6 +7,7 @@
     diskLabel,
     formatMib,
     isDown,
+    rootDiskReading,
     rootDiskText,
   } from "#lib/workspaces/model.ts";
   import { cpuBar, figureBar, percent, vcpus } from "#lib/workspaces/usage.ts";
@@ -33,7 +34,10 @@
   const rootSize = $derived(
     workspace.root_disk_size_mib ?? usage?.root_disk?.total_mib ?? null,
   );
-  const rootText = $derived(rootDiskText(rootUsed, rootSize));
+  const rootText = $derived.by(() => {
+    const text = rootDiskText(rootUsed, rootSize);
+    return text === null ? null : text + rootDiskReading(workspace);
+  });
   const rootPercent = $derived(
     rootUsed === null || rootSize === null ? null : percent(rootUsed, rootSize),
   );

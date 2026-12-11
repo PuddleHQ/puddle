@@ -115,11 +115,13 @@ async fn the_root_disk_figures_and_warnings_follow_the_threshold_and_a_reset_emp
     record.status = WorkspaceStatus::Running;
     record.root_disk_size_mib = Some(4096);
     record.root_disk_used_mib = Some(4000);
+    record.root_disk_read_at = Some(1_700_000_000_000);
     api.own(record.id.as_str());
     api.workspaces.seed(record, Unsaved::default());
     let ws = api.get("/api/workspaces/web").await.json();
     assert_eq!(ws["root_disk_size_mib"], 4096);
     assert_eq!(ws["root_disk_used_mib"], 4000);
+    assert_eq!(ws["root_disk_read_at"], 1_700_000_000_000_u64);
     assert_eq!(ws["disk_warnings"], json!(["root"]));
 
     // The threshold is the global setting; the list and the single answer both follow it.

@@ -1146,6 +1146,9 @@ impl State {
         record.disk_used_mib = seed.disk_used_mib;
         record.root_disk_size_mib = seed.root_disk_size_mib;
         record.root_disk_used_mib = seed.root_disk_used_mib;
+        record.root_disk_read_at = seed
+            .root_disk_read_ago_ms
+            .map(|ago| now.saturating_sub(ago));
         let list = |items: &[String]| Listing {
             items: items.to_vec(),
             more: 0,

@@ -311,6 +311,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
 
     pub(super) async fn stop_work(&self, record: WorkspaceRecord) -> Result<(), OpError> {
         let name = &record.id;
+        let began = Instant::now();
         tracing::debug!(workspace = %name, "workspace stop: ending terminals and windows, then trim and stop");
         // The terminals end first, with the stop as their reason, while the guest can still answer.
         self.inner.terminals.end(name, EndReason::Stopped);
@@ -350,7 +351,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             }
         }
         self.progress(name, WorkspaceStep::Stopping, None);
+        let requested = began.elapsed();
         gated.stop().await?;
+        let shut_down = began.elapsed();
         if gated.ungated().stopped_by_force() {
             self.inner.problems.raise(
                 Problem::new(
@@ -367,7 +370,17 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         }
         self.quiesce(name, false).await;
         self.inner.reports.end(name);
-        tracing::debug!(workspace = %name, "workspace stop: done");
+        // Where a stop went: what runs before the stop is asked for (terminals, windows, the
+        // trim), the sandbox's own shutdown, and what the host lets go of after it.
+        let (request_ms, shutdown_ms) = (
+            millis(requested),
+            millis(shut_down.saturating_sub(requested)),
+        );
+        let (release_ms, total_ms) = (
+            millis(began.elapsed().saturating_sub(shut_down)),
+            millis(began.elapsed()),
+        );
+        tracing::info!(workspace = %name, request_ms, shutdown_ms, release_ms, total_ms, "workspace stop timings");
         Ok(())
     }
 
@@ -599,7 +612,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
 }
 
 /// `d` in whole milliseconds, for a log line.
-fn millis(d: Duration) -> u64 {
+pub(super) fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 

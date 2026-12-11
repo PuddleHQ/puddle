@@ -244,6 +244,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(workspaces::lookup_workspace))
         .routes(routes!(workspaces::default_image))
+        .merge(workspaces::image_download_routes())
         .routes(routes!(
             workspaces::get_workspace,
             workspaces::rename_workspace

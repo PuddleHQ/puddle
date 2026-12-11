@@ -844,6 +844,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the download of the default image stands, when a person started one ahead of the
+         *     first create (`idle` until then). A client refetches nothing: `image_download_changed` carries
+         *     the same body.
+         */
+        get: operations["get_image_download"];
+        put?: never;
+        /**
+         * Starts downloading the default image now, so the first create does not wait for it, and
+         *     answers at once. A create while it runs joins it. Doing it while one runs or after the image
+         *     is local changes nothing; after a failure or a cancel it continues where it stopped. Nothing
+         *     else starts this download.
+         */
+        post: operations["start_image_download"];
+        /**
+         * Stops a running download. What was fetched stays, so a new start continues from it; a create
+         *     that had joined it pulls the image itself. With no download running it changes nothing.
+         */
+        delete: operations["cancel_image_download"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -4421,6 +4452,11 @@ export interface components {
             /** @enum {string} */
             type: "repo_lists_changed";
         } | {
+            /** @description Where the download stands now; the same as `GET /api/image-download`. */
+            download: components["schemas"]["ImageDownload"];
+            /** @enum {string} */
+            type: "image_download_changed";
+        } | {
             /** @enum {string} */
             type: "ssh_agent_asks_changed";
             /** @description The workspace. */
@@ -4967,6 +5003,31 @@ export interface components {
             /** @description The workspaces it is on. */
             workspaces: components["schemas"]["WorkspaceId"][];
         };
+        /** @description The image download as `GET /api/image-download` and the `image_download_changed` event give it. */
+        ImageDownload: {
+            /**
+             * Format: int64
+             * @description Bytes done so far while `state` is `downloading` or `unpacking`; `null` otherwise.
+             */
+            bytes_done: number | null;
+            /**
+             * Format: int64
+             * @description Bytes in all, when known (it is not before the registry has answered); `null` otherwise.
+             */
+            bytes_total: number | null;
+            /**
+             * @description Why it failed, when `state` is `failed`; `null` otherwise. It can quote tool output:
+             *     escape it when rendering.
+             */
+            reason: string | null;
+            /** @description Where it stands. */
+            state: components["schemas"]["ImageDownloadState"];
+        };
+        /**
+         * @description Where the image download stands.
+         * @enum {string}
+         */
+        ImageDownloadState: "idle" | "downloading" | "unpacking" | "ready" | "failed";
         /** @description The inbox: open requests grouped by registrable domain, most recent group first. */
         Inbox: {
             /**
@@ -11216,6 +11277,174 @@ export interface operations {
             };
             /** @description no such identity */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    start_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the stop */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

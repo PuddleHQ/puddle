@@ -125,16 +125,29 @@ test.describe("the what's new banner", () => {
       document.documentElement.style.fontSize = "200%";
     });
     await staysEmpty(page, () => wraps(page, ".whats-new"));
+    // The page under the banner (/workspaces) is wider than 390 px at this size on its own, so what is checked is the banner:
+    // its box stays inside the viewport and holds all its content.
     await staysEqual(
       page,
       () =>
-        page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        ),
-      0,
-      "the page scrolls sideways",
+        page.evaluate(() => {
+          const el = document.querySelector(".whats-new");
+          if (!el) return "the banner is gone";
+          const box = el.getBoundingClientRect();
+          const out = [...el.querySelectorAll("*")].filter(
+            (child) =>
+              child.getBoundingClientRect().right >
+              document.documentElement.clientWidth + 0.5,
+          ).length;
+          return {
+            spills: el.scrollWidth - el.clientWidth,
+            right: Math.round(box.right),
+            width: document.documentElement.clientWidth,
+            out,
+          };
+        }),
+      { spills: 0, right: 390, width: 390, out: 0 },
+      "the banner sticks out sideways",
     );
   });
 });

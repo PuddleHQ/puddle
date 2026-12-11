@@ -6,7 +6,7 @@ use std::sync::Arc;
 use puddle_agent_proto::host::GuestStream;
 use puddle_types::{
     BlockReason, ConnectionDecision, ConnectionEvent, ConnectionOutcome, ConnectionReason,
-    EgressRequest, PassThroughCode,
+    EgressRequest, HttpRequestLine, PassThroughCode,
 };
 use tokio::net::TcpStream;
 
@@ -34,7 +34,7 @@ async fn tell(
     head: &Head,
     mut reader: GuestReader,
     refusal: &Refusal,
-) {
+) -> Option<HttpRequestLine> {
     match seen.refusal_ca(request, GuestHints::of(request, head), refusal) {
         Some(ca) => {
             terminate::refused::serve(
@@ -44,9 +44,12 @@ async fn tell(
                 Opened::from(reader),
                 refusal,
             )
-            .await;
+            .await
         }
-        None => refuse(reader.get_mut(), refusal).await,
+        None => {
+            refuse(reader.get_mut(), refusal).await;
+            None
+        }
     }
 }
 
@@ -87,7 +90,7 @@ pub(super) async fn relay(
         Ok(admitted) => admitted,
         Err(refusal) => {
             event.outcome = refusal.outcome;
-            tell(proxy, &seen, request, head, reader, &refusal).await;
+            event.http = tell(proxy, &seen, request, head, reader, &refusal).await;
             return event;
         }
     };

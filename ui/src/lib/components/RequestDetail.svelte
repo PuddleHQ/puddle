@@ -136,8 +136,9 @@
     {#if list.more > 0}<p class="muted">and {list.more} more</p>{/if}
     {#if list.groups.some((g) => g.method === null)}
       <p class="muted">
-        Puddle sees the address only until you approve; the request itself is
-        encrypted.
+        For a connection with no path, Puddle saw the address only: the request
+        was encrypted and Puddle could not read it (the tool did not trust
+        Puddle's certificate, used HTTP/2 only, or went to another port).
       </p>
     {/if}
   {/if}

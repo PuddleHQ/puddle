@@ -61,6 +61,18 @@ async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
         let list = api.get("/api/workspaces").await.json();
         assert_eq!(list["workspaces"][0]["disk_used_mib"], mib, "list {list}");
     }
+    // The root disk's figure follows the same read on both paths.
+    let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    let one = api.get("/api/workspaces/acme").await.json();
+    assert_eq!(one["root_disk_used_mib"], 241, "one {one}");
+    let list = api.get("/api/workspaces").await.json();
+    assert_eq!(list["workspaces"][0]["root_disk_used_mib"], 241, "{list}");
     // A workspace that does not exist is answered without asking the runtime.
     rig.runtime
         .inject(Op::ListVolumes, Fault::once(disk_error("list volumes")));

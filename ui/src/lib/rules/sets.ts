@@ -61,6 +61,34 @@ export function setsOnFor(
   return sets.filter((s) => s.kind === "user" && isOn(s, workspace));
 }
 
+/** Whether `pattern` (`example.com` or `*.example.com`) covers `host`. */
+function covers(pattern: string, host: string): boolean {
+  return pattern.startsWith("*.")
+    ? host.endsWith(pattern.slice(1))
+    : pattern === host;
+}
+
+/**
+ * The built-in set that is off for `workspace` and would allow `host`, to suggest next to a
+ * waiting request; `null` when none does. The first set in the API's order wins.
+ */
+export function suggestedSet(
+  sets: readonly RuleSet[],
+  host: string,
+  workspace: string,
+): RuleSet | null {
+  return (
+    sets.find(
+      (set) =>
+        set.kind === "built_in" &&
+        !isOn(set, workspace) &&
+        set.entries.some(
+          (e) => e.enabled && e.effect === "allow" && covers(e.pattern, host),
+        ),
+    ) ?? null
+  );
+}
+
 /** "Every workspace" or the one workspace a System managed host is allowed for. */
 export function systemScope(host: Pick<SystemHost, "workspace">): string {
   return host.workspace === null ? "Every workspace" : host.workspace;

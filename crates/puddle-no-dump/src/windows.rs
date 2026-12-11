@@ -102,8 +102,15 @@ fn is_listed(wide_name: &[u16]) -> bool {
     let mut handle: HKEY = std::ptr::null_mut();
     // SAFETY: `key` is NUL-terminated UTF-16 that outlives the call, and `handle` is a valid
     // out-pointer; the handle is closed below once it was opened.
-    let opened =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ, &raw mut handle) };
+    let opened = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            0,
+            KEY_READ,
+            &raw mut handle,
+        )
+    };
     if opened != ERROR_SUCCESS {
         // Only a missing key proves the name is not listed; any other refusal proves nothing.
         return opened != ERROR_FILE_NOT_FOUND;

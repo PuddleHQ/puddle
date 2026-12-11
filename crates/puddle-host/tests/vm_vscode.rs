@@ -130,6 +130,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         }
     }
 
+    /// The guest server's own logs: the pty host's and the terminal logs say which terminals a new
+    /// window reconnected to, and the window's logs on this side do not.
+    const GUEST_SERVER_LOGS: &str = "for f in $(find /home/agent/.vscode-server/data/logs -name 'ptyhost.log' -o -name 'terminal.log' -o -name 'remoteagent.log' 2>/dev/null | sort); do echo \"== $f\"; tail -n 60 $f; done";
+
     /// Copies the window logs into `vsc-logs-<name>` when dropped during a panic, so a phase that fails
     /// leaves the logs of the window it ran in (the terminal service's log says which terminals a
     /// window reconnected to).
@@ -808,10 +812,18 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             "the terminal's process {pid} is not running before the reload"
         );
         copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-before-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-before-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         reload_or_report(&mut window, &s.out, &s.vsc_logs(), "u8b")
             .await
             .expect("the window comes back");
         copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-after-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-after-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         assert!(
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload with remote.SSH.useLocalServer on: the setting no longer reaches the window, or Remote-SSH's local server stopped keeping the guest's server"

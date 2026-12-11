@@ -275,8 +275,8 @@ try {
   sampleFileHasWindowsReadings();
   collectEvents(startedIso);
 } catch (err) {
-  // Node's fetch says only "fetch failed"; the cause says why (ECONNREFUSED: nothing listens, ECONNRESET: the
-  // app dropped the call), and the process list says whether the app was still there to answer.
+  // An error with a cause chain (a fetch's "fetch failed") says why only in its causes; the process list says
+  // whether the app was still there to answer.
   const causes = [];
   for (let c = err?.cause; c && causes.length < 4; c = c.cause) causes.push([c.code, c.message].filter(Boolean).join(" "));
   let alive = "unknown";

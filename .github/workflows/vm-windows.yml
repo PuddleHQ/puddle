@@ -319,7 +319,7 @@ jobs:
             --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \
             --archive-file "$(cygpath -m "$RUNNER_TEMP")/bundle/vm-tests.tar.zst" \
             --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx" --workspace-remap . \
-            -E "test(vm_perf_keepalive_timer_resolution_probe_prints_figures)" > "$log" 2>&1 &
+            -E "test(vm_perf_keepalive_msb_timer_probe_prints_figures)" > "$log" 2>&1 &
           nextest=$!
           tail -n +1 -f --pid="$nextest" "$log" || true
           wait "$nextest"

@@ -625,12 +625,12 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
         "notify_disk_full",
         "notify_unexpected_stop",
         "notify_port_listening",
+        "inbox_shortcuts",
         "confirm_global_rules",
     ] {
         assert_eq!(view["ui"][key], false, "{key}");
     }
     assert_eq!(view["ui"]["disk_warning_percent"], 90);
-    assert_eq!(view["ui"]["inbox_shortcuts"], false);
     assert_eq!(view["ui"]["start_at_login"], true);
     assert_eq!(view["ui"]["notify_low_disk_space"], false);
     assert_eq!(view["ui"]["notify_workspace_ready"], false);

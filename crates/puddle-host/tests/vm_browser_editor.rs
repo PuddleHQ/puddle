@@ -2410,19 +2410,98 @@ fn install_state(name: &str) -> String {
 /// only when the volume holds more than `.puddle`.
 const CHECKOUTS: &str = "cd /workspace && git init -q api && git init -q web && echo loose >notes.txt && chown -R agent:agent .";
 
+/// Open VSX's two hosts: the registry the editor searches, and the host its file downloads redirect
+/// to. Puddle allows neither by itself (rules spec R-41).
+const OPEN_VSX: [&str; 2] = ["open-vsx.org", "openvsx.eclipsecontent.org"];
+
+/// The workspace's waiting requests, as the Inbox lists them.
+async fn waiting_requests(api: &Api, workspace: &str) -> Vec<Value> {
+    let page = api
+        .get(&format!("/api/pending?workspace={workspace}"))
+        .await
+        .json();
+    page["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "requested")
+        .cloned()
+        .collect()
+}
+
+/// Approves `requests` the way the Inbox's Allow does, after checking that each is for an Open VSX
+/// host and that the Inbox says so. Returns the approved hosts.
+async fn approve_open_vsx(api: &Api, requests: Vec<Value>) -> Vec<String> {
+    let mut approved = Vec::new();
+    for row in requests {
+        let host = row["host"].as_str().unwrap().to_owned();
+        assert!(
+            OPEN_VSX.contains(&host.as_str()),
+            "the Extensions view waits for a host beyond Open VSX: {row}"
+        );
+        assert!(
+            row["purpose"]
+                .as_str()
+                .is_some_and(|p| p.contains("Open VSX")),
+            "the Inbox does not say what {host} is for: {row}"
+        );
+        let reply = api
+            .post(&format!("/api/pending/{}/approve", row["id"]), "{}")
+            .await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        approved.push(host);
+    }
+    approved
+}
+
+/// Clicks the Extensions view's search box and types `text` over what it held.
+async fn search_extensions(shell: &ShellStandIn, workspace: &str, text: &str) {
+    shell.press(workspace, "Escape").await;
+    shell.press(workspace, "Control+Shift+x").await;
+    // The search box takes keys only after a click on it; the key chord alone leaves them elsewhere.
+    shell
+        .click(workspace, ".extensions-viewlet .monaco-editor")
+        .await;
+    shell.press(workspace, "Control+a").await;
+    shell.type_text(workspace, text).await;
+}
+
+/// Where an install stands: the extension is in the editor's folder, or a host waits in the Inbox.
+enum Install {
+    Done(String),
+    Waiting(Vec<Value>),
+}
+
+/// The modal dialog's `label` button when it shows, clicked; true once clicked, or once 5 s passed
+/// since the last install click with no dialog (a publisher the user trusted is not asked again).
+fn trust_dialog_if_asked(label: &str) -> String {
+    let label = serde_json::to_string(label).unwrap();
+    format!(
+        "(() => {{ const b = [...document.querySelectorAll('.monaco-dialog-box .monaco-button')].find(b => b.textContent.trim() === {label}); if (b) {{ b.click(); return true; }} return Date.now() - (window.__installClickedAt || 0) > 5000; }})()"
+    )
+}
+
 /// K tier, code-server. Installing an extension from the Extensions view, which is the path a user
-/// takes (the CLI test in `vm_editor_extensions` skips it): the editor asks "Do you trust the
-/// publisher?" before it downloads anything, and a click on "Trust Publisher & Install" installs
-/// the extension. rust-analyzer is the second one: Open VSX's newest build needs a newer VS Code
-/// than the pinned code-server, and the editor must still pick one it can run.
+/// takes (the CLI test in `vm_editor_extensions` skips it), on a fresh install where Puddle allows
+/// no editor host by itself (rules spec R-41): the first search waits for Open VSX in the Inbox,
+/// which names what the request is for; after the user's Allow the search shows the extension. The
+/// editor asks "Do you trust the publisher?" before it downloads anything; the first download
+/// waits for Open VSX's file host in the Inbox, and after that Allow a second click on "Install"
+/// installs the extension. rust-analyzer is the second one: no approval is asked again, and Open
+/// VSX's newest build needs a newer VS Code than the pinned code-server, so the editor must still
+/// pick one it can run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting_the_publisher() {
     let editor = Box::pin(Editor::start("exu", None)).await;
     editor.guest(CHECKOUTS).await;
-    let (shell, name) = (&editor.shell, &editor.name);
+    let (shell, name, api) = (&editor.shell, &editor.name, &editor.api);
+    let rules = api.get("/api/rules").await.json();
+    assert_eq!(rules["rules"], json!([]), "a fresh install has no rule");
     editor.attach().await;
     editor.explorer("window").await;
     let page = shell.page(name).await;
+    let mut approved: Vec<String> = Vec::new();
 
     for (id, row, folder) in [
         (
@@ -2436,15 +2515,25 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
             "rust-lang.rust-analyzer-",
         ),
     ] {
-        shell.press(name, "Escape").await;
-        shell.press(name, "Control+Shift+x").await;
-        // The search box takes keys only after a click on it; the key chord alone leaves them elsewhere.
-        shell
-            .click(name, ".extensions-viewlet .monaco-editor")
+        search_extensions(shell, name, id).await;
+        if approved.is_empty() {
+            // First use: the search is refused, and Open VSX waits in the Inbox with its purpose.
+            let waiting = puddle_test_kit::eventually_async(
+                "the first search's request in the Inbox",
+                Duration::from_secs(60),
+                || async {
+                    let open = waiting_requests(api, name).await;
+                    if open.is_empty() {
+                        Err("nothing waits after the first search")
+                    } else {
+                        Ok(open)
+                    }
+                },
+            )
             .await;
-        // Replaces the first round's search.
-        shell.press(name, "Control+a").await;
-        shell.type_text(name, id).await;
+            approved.extend(approve_open_vsx(api, waiting).await);
+            search_extensions(shell, name, id).await;
+        }
         shell
             .rows_with(page, ".extensions-list .monaco-list-row", row)
             .await;
@@ -2466,23 +2555,63 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
                 .await;
             panic!("no trust dialog for {id} within {PAGE_BUDGET:?}: {e}; the page shows {seen}");
         }
-        let folders = puddle_test_kit::eventually_async(
-            &format!("{id} is in the editor's extensions folder"),
-            // Per extension, under the 100 s a wait may take: a longer ask panics at once in
-            // `check_bound`, before the download is even tried.
-            Duration::from_secs(90),
-            || async {
-                let out = editor.guest(EXTENSION_FOLDERS).await;
-                if out.lines().any(|l| l.to_lowercase().starts_with(folder)) {
-                    Ok(out)
-                } else {
-                    Err(out)
+        // A download refused for a host that waits in the Inbox: the user allows it and clicks
+        // "Install" again. Each Open VSX host is asked for once, so two rounds at most.
+        let mut folders = String::new();
+        for _ in 0..=OPEN_VSX.len() {
+            let now = puddle_test_kit::eventually_async(
+                &format!("{id} is in the editor's extensions folder, or a host waits"),
+                // Per extension, under the 100 s a wait may take: a longer ask panics at once in
+                // `check_bound`, before the download is even tried.
+                Duration::from_secs(90),
+                || async {
+                    let out = editor.guest(EXTENSION_FOLDERS).await;
+                    if out.lines().any(|l| l.to_lowercase().starts_with(folder)) {
+                        return Ok(Install::Done(out));
+                    }
+                    let open = waiting_requests(api, name).await;
+                    if open.is_empty() {
+                        Err(out)
+                    } else {
+                        Ok(Install::Waiting(open))
+                    }
+                },
+            )
+            .await;
+            match now {
+                Install::Done(out) => {
+                    folders = out;
+                    break;
                 }
-            },
-        )
-        .await;
+                Install::Waiting(open) => {
+                    approved.extend(approve_open_vsx(api, open).await);
+                    shell
+                        .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
+                        .await;
+                    shell
+                        .wait(
+                            name,
+                            &trust_dialog_if_asked("Trust Publisher & Install"),
+                            "true",
+                            PAGE_BUDGET,
+                        )
+                        .await;
+                }
+            }
+        }
+        assert!(
+            !folders.is_empty(),
+            "{id} is not installed after approving {approved:?}; the page shows {}",
+            shell
+                .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
+                .await
+        );
         eprintln!("{id}: {folders}");
     }
+    // One approval per Open VSX host, none asked again for the second extension, nothing waits.
+    approved.sort();
+    assert_eq!(approved, OPEN_VSX, "one approval per Open VSX host");
+    assert_eq!(waiting_requests(api, name).await, Vec::<Value>::new());
     editor.finish().await;
 }
 

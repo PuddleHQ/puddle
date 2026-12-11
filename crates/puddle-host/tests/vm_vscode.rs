@@ -67,7 +67,7 @@ mod story {
         Attached, BROWSER_MODULES_VAR, Node, VsCodeLaunch, VsCodeRelease, VsCodeWindow,
         local_terminal_probe,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use crate::support::{Api, Events, ended, named_id_options};
     use crate::vm_support::{VmHost, guest, start_vm_host_config};
@@ -76,9 +76,17 @@ mod story {
     /// and nothing else.
     const CANARY: &str = "gho_PuddleCanaryNotARealToken0000000000";
 
-    /// How long VS Code gets to attach, and to attach again after a reload: the first start downloads
-    /// nothing in the guest (the host uploads its server) but unpacks and starts it.
+    /// How long VS Code gets to attach, and to attach again after a reload: the first start
+    /// downloads the server in the guest (Remote-SSH uploads only its command line tool, which
+    /// fetches the server), unpacks and starts it.
     const UP: Duration = Duration::from_secs(240);
+
+    /// The hosts Remote-SSH downloads its server from in the guest: the update service, which
+    /// redirects to the download host.
+    const SERVER_DOWNLOAD: [&str; 2] = [
+        "update.code.visualstudio.com",
+        "vscode.download.prss.microsoft.com",
+    ];
 
     /// How long a guest-side effect gets to show (the most `eventually` allows).
     const SHOWS: Duration = Duration::from_secs(100);
@@ -549,6 +557,21 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             )
             .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
+        // Remote-SSH downloads its server in the guest, and Puddle allows neither download host by
+        // itself (rules spec R-41): this workspace gets the two rules a user's Allow of each Inbox
+        // request makes, before the attach. A refused download leaves the window showing the
+        // folder with no server behind it; the Inbox walk and its purpose text for these two
+        // hosts are the Microsoft editor e2e's.
+        for host in SERVER_DOWNLOAD {
+            let rule = api
+                .post(
+                    "/api/rules",
+                    &json!({"scope": {"type": "workspace", "workspace": name}, "pattern": host, "effect": "allow"})
+                        .to_string(),
+                )
+                .await;
+            assert_eq!(rule.status, 201, "{}", rule.body);
+        }
         let attach = api
             .post(
                 &format!("/api/workspaces/{name}/attach"),
@@ -612,6 +635,22 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .unwrap();
         assert!(up.remote.contains("SSH:"), "{up:?}");
+        // The two rules were all the attach needed: nothing waits in the Inbox.
+        let pending = s
+            .api
+            .get(&format!("/api/pending?workspace={}", s.name))
+            .await
+            .json();
+        let waiting: Vec<&Value> = pending["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["state"] == "requested")
+            .collect();
+        assert!(
+            waiting.is_empty(),
+            "the attach waits for more than {SERVER_DOWNLOAD:?}: {waiting:?}"
+        );
         for folder in ["api", "web"] {
             assert!(
                 up.folders.iter().any(|f| f == folder),

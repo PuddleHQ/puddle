@@ -166,7 +166,7 @@
   {#if suggestion && blockedBy === null}
     <p class="suggest">
       The rule set <a href="/rules"><b>{suggestion.name}</b></a> is off and allows
-      this host. Switching it on allows the whole toolchain at once.
+      this host. Switching it on allows every host in that set at once.
     </p>
   {/if}
   {#if expanded && loadRequests}
@@ -292,11 +292,11 @@
   }
   @media (max-width: 760px) {
     .req {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     /* The host gets the whole line: beside the button it had no room for its longest label at a large text size. */
     .has-expand {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .has-expand > .expand {
       grid-column: 1;

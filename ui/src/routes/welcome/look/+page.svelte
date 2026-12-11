@@ -161,6 +161,7 @@
   }
   .choice {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-3);
     cursor: pointer;

@@ -6,6 +6,7 @@
 import { expect, test } from "./fixture";
 import {
   contentShown,
+  overflow,
   routesFor,
   scenarioFor,
   staysEmpty,
@@ -52,6 +53,37 @@ for (const size of SIZES) {
     }
   });
 }
+
+// The page itself never scrolls sideways at phone width and the largest text size. A table that
+// scrolls inside its own region on purpose does not count: `overflow` reads the page's scroll width
+// and names only elements outside such a region.
+test.describe("at 390 px wide at the largest text size", () => {
+  test.use({ viewport: { width: 390, height: 900 } });
+
+  for (const route of ROUTES) {
+    test(`${route} has no horizontal scroll`, async ({ page, backend }) => {
+      await backend.control.reset(scenarioFor(route));
+      await backend.installClock(page);
+      await backend.signIn(page);
+      await page.goto(route);
+      await expect(page.locator("h1").first()).toBeVisible();
+      await contentShown(page, route);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      await expect
+        .poll(async () => (await overflow(page)).by)
+        .toBeLessThanOrEqual(0)
+        .catch(async (error) => {
+          const { by, culprits } = await overflow(page);
+          throw new Error(
+            `overflow by ${by} px; sticking out: ${culprits.join(", ")}`,
+            { cause: error },
+          );
+        });
+    });
+  }
+});
 
 test.describe("the main sidebar", () => {
   test.use({ viewport: { width: 1280, height: 600 } });

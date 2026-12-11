@@ -11,12 +11,11 @@
   import RequestRow from "#lib/components/RequestRow.svelte";
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
-  import { decidedSentence } from "#lib/decision/decided.ts";
+  import { decidedSentence, expiryPhrase } from "#lib/decision/decided.ts";
   import { joinProviderGroups } from "#lib/decision/group-action.ts";
   import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
   import { narrowest, type Effect } from "#lib/decision/model.ts";
   import { settled } from "#lib/decision/settled.ts";
-  import { relativeTime } from "#lib/format/relative-time.ts";
   import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
   import {
     countByWorkspace,
@@ -457,9 +456,7 @@
             for {d.workspace === null
               ? "every workspace"
               : `workspace ${workspaces.labelOf(d.workspace)}`},
-            {d.expiresAt === null
-              ? "permanently"
-              : `until ${relativeTime(d.expiresAt, now)}`}
+            {expiryPhrase(d.expiresAt)}
             {#if d.alsoClosed > 0}<span class="muted">
                 · also closed {d.alsoClosed} other
               </span>{/if}
@@ -533,6 +530,7 @@
   }
   .group-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
     margin-inline-start: auto;
   }

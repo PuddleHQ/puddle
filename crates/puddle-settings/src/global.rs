@@ -342,6 +342,11 @@ pub struct UiPrefs {
     /// takes effect at once; `PUDDLE_LOG` wins over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_level: Option<LogLevelChoice>,
+    /// The version of Puddle this window last showed its "what's new" banner for (or was first
+    /// opened on); unset on a fresh install. The window keeps it so the banner shows once per
+    /// upgrade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_version: Option<String>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }

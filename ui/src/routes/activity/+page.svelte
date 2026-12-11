@@ -357,6 +357,7 @@
   .head {
     display: flex;
     justify-content: space-between;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-4);
     margin-bottom: var(--space-4);
@@ -372,6 +373,7 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
   }

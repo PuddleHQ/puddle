@@ -66,9 +66,10 @@
   <p class="summary" data-testid="detail-summary">
     Workspace <b class="mono">
       {workspaces.labelOf(request.workspace)}
-    </b>{#if request.program}
-      (program <span class="mono">{request.program}</span>, as the guest named
-      it){/if}
+    </b>{#if request.program}, program
+      <span class="mono" title="The program that asked, as the guest named it">
+        {request.program}
+      </span>,{/if}
     asked for <span class="mono">{destination}</span>
     {request.attempts}
     {request.attempts === 1 ? "time" : "times"}, first

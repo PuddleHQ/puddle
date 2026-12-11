@@ -544,11 +544,11 @@ where
             }
         }
         let Some(frame_sender) = self.streams.get_mut(&stream_id) else {
-            // TODO: stream already closed ?
             debug!(
                 "substream({}) should exist but not, may drop by self",
                 stream_id
             );
+            self.refuse_abandoned(&frame);
             return Ok(None);
         };
         match frame_sender.poll_ready(cx) {
@@ -561,6 +561,7 @@ where
                 Err(err) => {
                     debug!("substream({}) try_send but failed: {}", stream_id, err);
                     self.remove_stream(stream_id);
+                    self.refuse_abandoned(&err.into_inner());
                     Ok(None)
                 }
             },
@@ -571,8 +572,35 @@ where
             Poll::Ready(Err(err)) => {
                 debug!("substream({}) poll_ready but failed: {}", stream_id, err);
                 self.remove_stream(stream_id);
+                self.refuse_abandoned(&frame);
                 Ok(None)
             }
+        }
+    }
+
+    /// puddle: answers data for a stream this side no longer has with a reset, as TCP answers data
+    /// for a closed socket. A handle dropped after its own close (a FIN, `LocalClosing`) sends
+    /// nothing, so without this the peer would go on sending into a stream nobody reads and never
+    /// learn that its connection is gone. Only a frame that carries data is answered: a window
+    /// update or a bare close of a stream that both sides ended is no sign of a peer still talking,
+    /// a reset is never answered with a reset, and an opening frame was answered where it was refused.
+    fn refuse_abandoned(&mut self, frame: &Frame) {
+        let flags = frame.flags();
+        if frame.ty() == Type::Data
+            && frame.length() > 0
+            && !flags.contains(Flag::Rst)
+            && !flags.contains(Flag::Syn)
+        {
+            debug!(
+                "substream({}) got data after it was dropped, reset, session.ty={:?}",
+                frame.stream_id(),
+                self.ty
+            );
+            self.write_pending_frames.push_back(Frame::new_window_update(
+                Flags::from(Flag::Rst),
+                frame.stream_id(),
+                0,
+            ));
         }
     }
 

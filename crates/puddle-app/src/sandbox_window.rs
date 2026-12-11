@@ -29,6 +29,7 @@
 //! shell's smoke test does (`e2e/smoke.mjs`).
 
 pub mod signin;
+pub mod size;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -52,6 +53,7 @@ use crate::navigation::{Navigation, OriginPolicy};
 #[cfg(windows)]
 use crate::webview_environment;
 use crate::window::{OpenExternal, Refused, navigation_handler};
+use size::EditorSize;
 
 pub use signin::SessionCookie;
 
@@ -91,6 +93,28 @@ fn belongs_to(label: &str, workspace: &WorkspaceId) -> bool {
         || label
             .strip_prefix(&own)
             .is_some_and(|rest| rest.starts_with(':'))
+}
+
+/// The size of the first monitor's work area in logical pixels, when the system names one.
+///
+/// The mock runtime the unit tests build windows on has no monitors and panics when asked.
+#[cfg(test)]
+fn work_area<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
+    None
+}
+
+/// The size of the first monitor's work area in logical pixels, when the system names one.
+#[cfg(not(test))]
+fn work_area<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+    let monitor = app.primary_monitor().ok().flatten()?;
+    let scale = monitor.scale_factor();
+    let size = monitor.work_area().size;
+    (scale > 0.0).then(|| {
+        (
+            f64::from(size.width) / scale,
+            f64::from(size.height) / scale,
+        )
+    })
 }
 
 /// The folder of the webview's data (cookies, storage, the editor's unsaved work) for `workspace`
@@ -304,6 +328,9 @@ struct Inner {
     /// The cookie the last sign-in gave a workspace, with the password it was for: the editor's
     /// login limits how often one can sign in, and a window reopened a moment later must not hit it.
     sessions: Mutex<HashMap<WorkspaceId, (zeroize::Zeroizing<String>, SessionCookie)>>,
+    /// The size every editor window opens at, read from its file on first use, and whether it
+    /// changed since it was written.
+    editor_size: Mutex<Option<(EditorSize, bool)>>,
 }
 
 impl SandboxWindows {
@@ -318,6 +345,7 @@ impl SandboxWindows {
                 popups: AtomicUsize::new(0),
                 quitting: AtomicBool::new(false),
                 sessions: Mutex::new(HashMap::new()),
+                editor_size: Mutex::new(None),
             }),
         }
     }
@@ -561,12 +589,20 @@ impl SandboxWindows {
         let policy = OriginPolicy::new(&target.origin, None);
         let hooks = &self.inner.hooks;
         let settings = target.settings;
+        let size_file = size::file_for(&target.data_folder);
+        // A window on a forwarded port is the guest's own app, not the editor: it keeps no size.
+        let opening = if is_forward(target) {
+            EditorSize::default()
+        } else {
+            self.size_to_open(&size_file, work_area(app))
+        };
         let mut builder = WebviewWindowBuilder::new(app, label, start)
             .title(window_title(&target.display_name))
             // The app's Quit menu would be inherited otherwise, and Ctrl+Q in the editor would end
             // every workspace (APPW-5). An empty menu has no entry to fire.
             .menu(tauri::menu::Menu::new(app)?)
-            .inner_size(1400.0, 900.0)
+            .inner_size(opening.width, opening.height)
+            .maximized(opening.maximized)
             .zoom_hotkeys_enabled(settings.zoom_hotkeys)
             .devtools(false)
             // Tauri's own drop handler would take a file dragged in from the host's file manager
@@ -634,6 +670,7 @@ impl SandboxWindows {
             window.on_window_event(self.on_forward_event(target.workspace.clone()));
         } else {
             window.on_window_event(self.on_event(target.workspace.clone()));
+            window.on_window_event(self.size_event(app.clone(), label.to_owned(), size_file));
         }
         #[cfg(windows)]
         crate::accelerators::turn_off(&window);
@@ -650,6 +687,83 @@ impl SandboxWindows {
             if matches!(event, WindowEvent::Destroyed) {
                 this.closed(&workspace);
             }
+        }
+    }
+
+    /// The size an editor window opens at: the last one kept, fitted to the monitor.
+    pub(crate) fn size_to_open(&self, file: &Path, work_area: Option<(f64, f64)>) -> EditorSize {
+        let mut kept = self
+            .inner
+            .editor_size
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        kept.get_or_insert_with(|| (size::load(file), false))
+            .0
+            .fitted(work_area)
+    }
+
+    /// Notes what a resize of an editor window says about the size to keep.
+    pub(crate) fn note_resize(
+        &self,
+        file: &Path,
+        physical: (u32, u32),
+        scale: f64,
+        maximized: bool,
+        minimized: bool,
+    ) {
+        let mut kept = self
+            .inner
+            .editor_size
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (before, dirty) = *kept.get_or_insert_with(|| (size::load(file), false));
+        let after = before.after_resize(physical, scale, maximized, minimized);
+        *kept = Some((after, dirty || after != before));
+    }
+
+    /// Writes the size to keep when it changed since it was last written.
+    pub(crate) fn keep_size(&self, file: &Path) {
+        let mut kept = self
+            .inner
+            .editor_size
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((current, dirty @ true)) = kept.as_mut() {
+            match size::save(file, current) {
+                Ok(()) => *dirty = false,
+                Err(err) => tracing::warn!(%err, "the editor window size could not be kept"),
+            }
+        }
+    }
+
+    /// What an editor window does with its events for the size: a resize is noted, its end writes it.
+    fn size_event<R: Runtime>(
+        &self,
+        app: AppHandle<R>,
+        label: String,
+        file: PathBuf,
+    ) -> impl Fn(&WindowEvent) + Send + 'static {
+        let this = self.clone();
+        move |event| match event {
+            WindowEvent::Resized(physical) => {
+                if let Some(window) = app.get_webview_window(&label)
+                    && let (Ok(scale), Ok(maximized), Ok(minimized)) = (
+                        window.scale_factor(),
+                        window.is_maximized(),
+                        window.is_minimized(),
+                    )
+                {
+                    this.note_resize(
+                        &file,
+                        (physical.width, physical.height),
+                        scale,
+                        maximized,
+                        minimized,
+                    );
+                }
+            }
+            WindowEvent::Destroyed => this.keep_size(&file),
+            _ => {}
         }
     }
 

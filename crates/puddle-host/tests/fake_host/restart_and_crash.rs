@@ -645,3 +645,95 @@ async fn puddle_killed_during_a_stop_leaves_the_workspace_stopped_or_crashed_and
         again.shutdown().await;
     }
 }
+
+/// The `key=value` fields after `workspace=<id>` of each log line whose message is `message`, in
+/// the order the line prints them. The line is what `ci/msi-install-test/timing.ps1` reads.
+fn timing_lines(logs: &Mutex<Vec<u8>>, id: &str, message: &str) -> Vec<Vec<String>> {
+    let text = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
+    let marker = format!("{message} workspace={id} ");
+    text.lines()
+        .filter_map(|line| {
+            let fields = line.split(&marker).nth(1)?;
+            Some(fields.trim_end().split(' ').map(str::to_owned).collect())
+        })
+        .collect()
+}
+
+fn names_of(fields: &[String]) -> Vec<&str> {
+    fields
+        .iter()
+        .map(|f| f.split('=').next().unwrap())
+        .collect()
+}
+
+fn ms(fields: &[String], key: &str) -> u64 {
+    let found = fields
+        .iter()
+        .find_map(|f| f.strip_prefix(&format!("{key}=")));
+    assert!(found.is_some(), "no {key} in {fields:?}");
+    found.unwrap().parse().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_create_a_stop_and_a_start_each_log_their_timings_once() {
+    let logs = support::capture_logs();
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    let (start, stop) = ("workspace start timings", "workspace stop timings");
+
+    create(&api, &mut events, "timed-lines").await;
+    let starts = timing_lines(&logs, "timed-lines", start);
+    assert_eq!(
+        starts.len(),
+        1,
+        "the create logs one start line: {starts:?}"
+    );
+    assert_eq!(
+        names_of(&starts[0]),
+        [
+            "restarted_in_place",
+            "look_ms",
+            "boot_ms",
+            "settle_ms",
+            "total_ms"
+        ]
+    );
+    assert_eq!(starts[0][0], "restarted_in_place=false");
+    let sum = ms(&starts[0], "look_ms") + ms(&starts[0], "boot_ms") + ms(&starts[0], "settle_ms");
+    assert!(ms(&starts[0], "total_ms") >= sum, "{:?}", starts[0]);
+    assert_eq!(timing_lines(&logs, "timed-lines", stop).len(), 0);
+
+    stop_and_wait(&api, &mut events, "timed-lines").await;
+    let stops = timing_lines(&logs, "timed-lines", stop);
+    assert_eq!(stops.len(), 1, "the stop logs one stop line: {stops:?}");
+    assert_eq!(
+        names_of(&stops[0]),
+        ["request_ms", "shutdown_ms", "release_ms", "total_ms"]
+    );
+    let sum =
+        ms(&stops[0], "request_ms") + ms(&stops[0], "shutdown_ms") + ms(&stops[0], "release_ms");
+    assert!(ms(&stops[0], "total_ms") >= sum, "{:?}", stops[0]);
+    assert_eq!(timing_lines(&logs, "timed-lines", start).len(), 1);
+
+    api.post("/api/workspaces/timed-lines/start", "").await;
+    let end = events
+        .until(ended("timed-lines"), Duration::from_secs(20))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+    let starts = timing_lines(&logs, "timed-lines", start);
+    assert_eq!(starts.len(), 2, "the start adds one line: {starts:?}");
+    assert_eq!(
+        names_of(&starts[1]),
+        [
+            "restarted_in_place",
+            "look_ms",
+            "boot_ms",
+            "settle_ms",
+            "total_ms"
+        ]
+    );
+    assert_eq!(starts[1][0], "restarted_in_place=true");
+    assert_eq!(timing_lines(&logs, "timed-lines", stop).len(), 1);
+}

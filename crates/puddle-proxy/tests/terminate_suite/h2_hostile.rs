@@ -129,10 +129,12 @@ async fn a_continuation_flood_ends_the_connection_and_nothing_is_sent_upstream()
     tls.write_all(&frame(1, 0x1, 1, &get_block(b"/")))
         .await
         .unwrap();
-    // 4 MiB of CONTINUATION frames with no END_HEADERS: far more than any header list the proxy
-    // accepts. The write may fail once the proxy has hung up; that is the point.
+    // 96 KiB of CONTINUATION frames with no END_HEADERS: more than the 64 KiB header list the proxy
+    // accepts. The flood stays this small because the proxy's stream is gone once it has sent
+    // GOAWAY, and every frame written after that is answered with a reset that can cut the
+    // GOAWAY off before the guest reads it.
     let junk = vec![0x41_u8; 16 * 1024];
-    for _ in 0..256 {
+    for _ in 0..6 {
         let written = tokio::time::timeout(
             Duration::from_secs(5),
             tls.write_all(&frame(9, 0, 1, &junk)),

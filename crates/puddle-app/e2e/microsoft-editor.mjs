@@ -493,24 +493,27 @@ async function transferProbes(handle) {
     const set = clipboardPs(`Set-Clipboard -Path '${realPaste}'`);
     if (set.status !== 0) throw new Error(`host clipboard not set: ${set.stderr}`);
     await handle.send("Page.bringToFront");
+    // The window's own rectangle (from Win32) plus the row's place in the page: screenX is not trusted, it was not where the click went.
     const spot = await handle.evaluate(`(() => {
       const r = document.querySelector('.explorer-folders-view .monaco-list-row')?.getBoundingClientRect();
       if (!r) return null;
-      return { x: Math.round(window.screenX + r.left + r.width / 2), y: Math.round(window.screenY + r.top + r.height / 2), dpr: window.devicePixelRatio };
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio, iw: window.innerWidth, ih: window.innerHeight, sx: window.screenX, sy: window.screenY };
     })()`);
     if (!spot) throw new Error("no explorer row to click");
-    // Where the click lands is read in the page: a click that misses the explorer (a wrong pixel scale) proves nothing about the paste.
+    const listing = realInput("windows", String(app.pid));
+    const win = listing.split("\n").map((l) => l.match(/^(\d+) "(msedit - [^"]*)" \[(-?\d+),(-?\d+) (\d+)x(\d+)\]/)).find(Boolean);
+    if (!win) { record(realProbe, null, `not run: no msedit window in ${JSON.stringify(listing.slice(0, 400))}; page ${JSON.stringify(spot)}`); throw new GiveUp("no window"); }
+    const [left, top, width, height] = win.slice(3).map(Number);
+    const side = Math.max(0, (width - spot.iw * spot.dpr) / 2);
+    const clientTop = top + height - spot.ih * spot.dpr - side;
+    const px = Math.round(left + side + spot.x * spot.dpr);
+    const py = Math.round(clientTop + spot.y * spot.dpr);
     await handle.evaluate(`window.__realClick = null; addEventListener('mousedown', (e) => { window.__realClick = { inExplorer: !!e.target.closest?.('.explorer-folders-view'), at: [e.clientX, e.clientY] }; }, { capture: true, once: true }); true`, true);
-    const tries = [];
-    let landed = false;
-    for (const scale of [spot.dpr, 1]) {
-      realInput("click", String(Math.round(spot.x * scale)), String(Math.round(spot.y * scale)));
-      await sleep(1000);
-      const hit = await handle.evaluate("window.__realClick");
-      tries.push({ scale, hit });
-      if (hit?.inExplorer) { landed = true; break; }
-      await handle.evaluate(`window.__realClick = null; addEventListener('mousedown', (e) => { window.__realClick = { inExplorer: !!e.target.closest?.('.explorer-folders-view'), at: [e.clientX, e.clientY] }; }, { capture: true, once: true }); true`, true);
-    }
+    realInput("click", String(px), String(py));
+    await sleep(1000);
+    const hit = await handle.evaluate("window.__realClick");
+    const landed = Boolean(hit?.inExplorer);
+    const tries = [{ window: win.slice(3).map(Number), page: spot, screen: [px, py], hit }];
     const focus = await handle.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className?.toString().slice(0, 80), clicks: ${JSON.stringify(tries)} })`);
     if (!landed) { record(realProbe, null, `not run: the real click never landed in the explorer ${JSON.stringify(focus)}`); throw new GiveUp("click missed"); }
     realInput("keys", "ctrl+v");

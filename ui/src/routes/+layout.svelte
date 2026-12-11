@@ -15,6 +15,7 @@
   import SignInGate from "#lib/components/SignInGate.svelte";
   import { documentTitle, frameFor } from "#lib/nav.ts";
   import { api } from "#lib/api/client.ts";
+  import { guardFileDrops } from "#lib/desktop/file-drop-guard.ts";
   import { inDesktopApp } from "#lib/desktop/folder-picker.ts";
   import { NoticeWatcher } from "#lib/notify/watcher.ts";
   import { TabNotifier } from "#lib/notify/tab-notifier.ts";
@@ -35,6 +36,9 @@
   import { isWelcome } from "#lib/welcome/steps.ts";
 
   let { children } = $props();
+
+  // What the last refused file drop said; the toast host is per page, so the shell shows it itself.
+  let dropNotice = $state("");
 
   const watcher = new NoticeWatcher({ source: live });
   // Where a new request is announced: the service picks one client from what each reports, so a
@@ -78,9 +82,15 @@
     palette.init();
     void session.start();
     const stopMark = keepClientId(tabId);
+    // A file dropped outside a drop zone would open in this window: say where files go instead.
+    const stopGuard = guardFileDrops(
+      window,
+      (message) => (dropNotice = message),
+    );
     return () => {
       session.stop();
       stopMark();
+      stopGuard();
     };
   });
 
@@ -177,6 +187,14 @@
         <p class="banner" role="status">
           Live updates paused: {live.streamError}. Puddle keeps trying and
           refreshes every few seconds meanwhile.
+        </p>
+      {/if}
+      {#if dropNotice}
+        <p class="banner" role="status" data-testid="file-drop-notice">
+          {dropNotice}
+          <button type="button" onclick={() => (dropNotice = "")}>
+            Dismiss
+          </button>
         </p>
       {/if}
       {#if !welcome}<WhatsNewBanner />{/if}

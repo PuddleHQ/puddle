@@ -23,8 +23,8 @@ use puddle_agent_proto::host::{
 use puddle_ipc::IpcRoot;
 use puddle_netpolicy::{EndpointKind, OwnAddresses, PuddleEndpoints};
 use puddle_ports::{
-    AUTO_FORWARD_CAP, AUTO_FORWARD_FLOOR, AutoForward, NoLink, Pin, Pins, PinsError, PortOwner,
-    PortRow, Ports, PortsError, ProgramLookup,
+    AUTO_FORWARD_CAP, AUTO_FORWARD_CEILING, AUTO_FORWARD_FLOOR, AutoForward, NoLink, Pin, Pins,
+    PinsError, PortOwner, PortRow, Ports, PortsError, ProgramLookup,
 };
 use puddle_test_kit::accepts;
 use puddle_types::{CollectingSink, Event, WorkspaceId};

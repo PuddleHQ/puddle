@@ -165,6 +165,11 @@ impl EndedSessions {
 /// opens on the computer, and a port below this is one a user's own tools or the system expect.
 pub const AUTO_FORWARD_FLOOR: u16 = 1024;
 
+/// The first port of the guest kernel's ephemeral range (Linux: 32768 to 60999). A listener there
+/// took whatever port the kernel gave it (`bind` to port 0), as test servers do: no person picked
+/// the number, so it is listed but neither forwarded on its own nor announced.
+pub const AUTO_FORWARD_CEILING: u16 = 32768;
+
 /// How many automatic forwards one workspace has open at once.
 pub const AUTO_FORWARD_CAP: usize = 32;
 
@@ -231,6 +236,9 @@ pub struct Ports {
     max_connections: usize,
     /// What a new listener gets ([`Self::with_auto_forward`]); `None` is nothing at all.
     auto_forward: Option<Arc<dyn AutoForwardPolicy>>,
+    /// How long a new port must keep listening before it is forwarded or announced
+    /// ([`Self::with_settle`]).
+    settle: Duration,
 }
 
 impl std::fmt::Debug for Ports {
@@ -273,7 +281,17 @@ impl Ports {
             }),
             max_connections: MAX_CONNECTIONS,
             auto_forward: None,
+            settle: Duration::ZERO,
         }
+    }
+
+    /// The same ports, forwarding or announcing a new port only once it has listened for
+    /// `settle`: a test suite's servers that come and go within it raise nothing. Call it before
+    /// the ports are cloned.
+    #[must_use]
+    pub const fn with_settle(mut self, settle: Duration) -> Self {
+        self.settle = settle;
+        self
     }
 
     /// The same ports with a forward carrying at most `limit` connections at once.
@@ -780,7 +798,16 @@ impl GuestWatcher for Ports {
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 let ports = self.clone();
                 let workspace = workspace.clone();
-                runtime.spawn(async move { ports.auto_forward(&workspace, &fresh, &gone).await });
+                runtime.spawn(async move {
+                    if !gone.is_empty() {
+                        ports.auto_forward(&workspace, &[], &gone).await;
+                    }
+                    if !fresh.is_empty() {
+                        // `auto_forward` asks again whether each port still listens.
+                        tokio::time::sleep(ports.settle).await;
+                        ports.auto_forward(&workspace, &fresh, &[]).await;
+                    }
+                });
             }
         }
     }
@@ -797,7 +824,8 @@ impl Ports {
 
     /// Forwards the ports that began to listen, each to its own number on this computer, and closes
     /// the automatic forwards of the ports that stopped. What a new port gets is the workspace's
-    /// [`AutoForward`]: a port below [`AUTO_FORWARD_FLOOR`] is only listed, and so is one that a
+    /// [`AutoForward`]: a port below [`AUTO_FORWARD_FLOOR`] or from [`AUTO_FORWARD_CEILING`] up is only
+    /// listed, a port that stopped within [`Self::with_settle`] gets nothing, and so is one that a
     /// guest has to ask for (the user's `Offer`, or more than [`AUTO_FORWARD_CAP`] automatic
     /// forwards at once; those two are announced). A port of this computer that is taken is left
     /// alone without a word: the user did not ask for this forward, and the Ports tab still
@@ -824,7 +852,9 @@ impl Ports {
         }
         let pinned = self.inner.pins.pinned(workspace).unwrap_or_default();
         for &port in fresh {
-            if mode == AutoForward::Never || port < AUTO_FORWARD_FLOOR {
+            if mode == AutoForward::Never
+                || !(AUTO_FORWARD_FLOOR..AUTO_FORWARD_CEILING).contains(&port)
+            {
                 continue;
             }
             let (wanted, room) = {

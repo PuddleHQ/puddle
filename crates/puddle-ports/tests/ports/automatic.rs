@@ -253,3 +253,56 @@ async fn a_new_port_whose_number_is_taken_on_this_computer_is_left_alone_without
     assert!(!row.forwarded);
     assert_eq!(listening_notices(&rig.events()), [(next, Some(next))]);
 }
+
+#[tokio::test]
+async fn a_port_the_kernel_picked_is_listed_and_neither_forwarded_nor_announced() {
+    let rig = rig_with("ephemeral", opens_on_its_own).await;
+    rig.started().await;
+    let before = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before]);
+    rig.row(before, |r| r.listening).await;
+    rig.events();
+    // What a test server bound to port 0 gets: the first number of the guest's ephemeral range.
+    let picked = AUTO_FORWARD_CEILING;
+    let port = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before, picked, port]);
+    rig.row(port, |r| r.forwarded).await;
+    let row = rig.row(picked, |r| r.listening).await;
+    assert!(!row.forwarded);
+    assert_eq!(listening_notices(&rig.events()), [(port, Some(port))]);
+}
+
+#[tokio::test]
+async fn a_port_that_stops_before_it_settles_is_neither_forwarded_nor_announced() {
+    let settle = Duration::from_millis(1500);
+    let rig = rig_with("settle", |p| opens_on_its_own(p).with_settle(settle)).await;
+    rig.started().await;
+    let before = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before]);
+    rig.row(before, |r| r.listening).await;
+    rig.events();
+    // A server that a test starts and stops again within the settle time.
+    let brief = puddle_test_kit::quiet_port();
+    rig.guest_listens(&[before, brief]);
+    rig.row(brief, |r| r.listening).await;
+    rig.guest_listens(&[before]);
+    puddle_test_kit::eventually("the brief port is gone", Duration::from_secs(5), || {
+        let view = rig.ports.view(&rig.workspace).map_err(|e| e.to_string())?;
+        if view.ports.iter().any(|r| r.guest_port == brief) {
+            Err("still listed".to_owned())
+        } else {
+            Ok(())
+        }
+    })
+    .await;
+    // A server that keeps listening is forwarded once it has, and only then.
+    let kept = puddle_test_kit::quiet_port();
+    let reported = std::time::Instant::now();
+    rig.guest_listens(&[before, kept]);
+    rig.row(kept, |r| r.listening).await;
+    assert!(!accepts(local(kept)));
+    rig.row(kept, |r| r.forwarded).await;
+    assert!(reported.elapsed() >= settle);
+    assert!(!accepts(local(brief)));
+    assert_eq!(listening_notices(&rig.events()), [(kept, Some(kept))]);
+}

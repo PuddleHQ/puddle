@@ -29,6 +29,6 @@ pub use forward::MAX_CONNECTIONS;
 pub use owner::{PortOwner, ProgramLookup, SystemPrograms};
 pub use pins::{MemoryPins, Pin, Pins, PinsError};
 pub use ports::{
-    AUTO_FORWARD_CAP, AUTO_FORWARD_FLOOR, AutoForward, AutoForwardPolicy, EndedSessions, NoLink,
-    PortRow, Ports, PortsError, PortsView,
+    AUTO_FORWARD_CAP, AUTO_FORWARD_CEILING, AUTO_FORWARD_FLOOR, AutoForward, AutoForwardPolicy,
+    EndedSessions, NoLink, PortRow, Ports, PortsError, PortsView,
 };

@@ -604,7 +604,7 @@ fn a_leaf_file_that_cannot_be_deleted_is_reported_by_withdraw() {
     // The certificate is already listed, so only the file's deletion is left, in a folder that
     // may be read but not changed.
     let listed = pem::encode(&pem::Pem::new("CERTIFICATE", der));
-    fs::write(folder.join(RETIRED_FILE), listed).unwrap();
+    puddle_fs::private::write_atomic(&folder.join(RETIRED_FILE), listed.as_bytes()).unwrap();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
     let refused = fs::File::create(folder.join("probe")).is_err();
 

@@ -70,3 +70,12 @@ fn an_entry_that_is_no_workspace_id_is_dropped_and_the_others_kept() {
     .unwrap();
     assert_eq!(file.take(), BTreeSet::from([id("acme")]));
 }
+
+#[test]
+fn a_list_that_cannot_be_read_takes_nothing_and_leaves_what_is_there() {
+    let (dir, file) = file();
+    let path = dir.path().join("running-at-quit.json");
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(file.take(), BTreeSet::new());
+    assert!(path.is_dir());
+}

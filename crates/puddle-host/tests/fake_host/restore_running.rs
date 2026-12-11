@@ -214,12 +214,13 @@ async fn a_workspace_deleted_since_is_skipped_without_a_line_and_the_others_stil
     drop(host);
     std::fs::write(
         rig.config().paths.running_at_quit(),
-        r#"{"version":1,"running":["acme","gone"]}"#,
+        r#"{"version":1,"running":["absent","acme"]}"#,
     )
     .unwrap();
 
     let again = start_asking(&rig, &Arc::new(FakeDoctor::new())).await;
     let api = api(&again);
+    // "absent" sorts before "acme", so acme running means the missing one was already passed.
     eventually_async("acme runs", Duration::from_secs(20), || async {
         (status_of(&api.get("/api/workspaces/acme").await) == "running").then_some(())
     })

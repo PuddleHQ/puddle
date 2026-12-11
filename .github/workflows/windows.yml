@@ -609,6 +609,15 @@ jobs:
         run: |
           $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
           node crates/puddle-app/e2e/sandbox-window.mjs
+      # Every editor window opens at the size and maximized state the last one had, fitted to the screen:
+      # four runs of the shell over one data folder (resize and close, reopen, maximize, a size too large).
+      - name: editor window size test (WebView2)
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
+          node crates/puddle-app/e2e/editor-window-size.mjs
       # A script's clipboard read in a workspace window follows the workspace setting: deny rejects
       # with no prompt, allow resolves, "Ask" waits for the person, and Ctrl+V pastes under deny.
       - name: workspace window clipboard permission test (WebView2)

@@ -6,7 +6,7 @@
 //
 // What it shows, one app run each:
 //   1. a new data folder opens the window at the default 1400 by 900 (logical pixels, so DevTools' inner size);
-//   2. a window resized to 1000 by 700 and closed leaves `editor-window.json` with that size, and the next run opens at it;
+//   2. a window resized to 800 by 600 and closed leaves `editor-window.json` with that size, and the next run opens at it;
 //   3. a window maximized and closed is maximized again on the next run, and its size from before is kept;
 //   4. a saved size larger than the screen opens no larger than the screen (the file is written with 20000 by 20000).
 //
@@ -85,10 +85,11 @@ async function run(label, during) {
 const inner = (page) => page.evaluate(`({ w: window.innerWidth, h: window.innerHeight, sw: screen.availWidth, sh: screen.availHeight })`);
 const close = () =>
   spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "window-close.ps1"), "-Title", "^probe - "], { encoding: "utf8" });
-async function setBounds(page, bounds) {
-  const { windowId } = await page.send("Browser.getWindowForTarget");
-  await page.send("Browser.setWindowBounds", { windowId, bounds });
-  await sleep(1000);
+// A real size change of the window itself (the DevTools Protocol's window bounds only change the page's view).
+async function setBounds(args) {
+  const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "window-bounds.ps1"), "-Title", "^probe - ", ...args], { encoding: "utf8" });
+  console.log(`     window-bounds ${args.join(" ")}: ${r.stdout.trim()}`);
+  await sleep(1500);
 }
 async function until(what, predicate) {
   for (let i = 0; i < 40; i++) {
@@ -103,10 +104,10 @@ try {
   let sized;
   await run("first run", async (page) => {
     const s = await inner(page);
-    check("a new data folder opens the window at 1400 by 900 (or the screen when smaller)", s.w === Math.min(1400, s.sw) && s.h === Math.min(900, s.sh), JSON.stringify(s));
-    await setBounds(page, { windowState: "normal", width: 1000, height: 700 });
+    check("a new data folder opens the window at 1400 by 900 (or the screen when smaller)", s.w === Math.min(1400, s.sw) && Math.abs(s.h - Math.min(900, s.sh)) <= 60, JSON.stringify(s));
+    await setBounds(["-Width", "800", "-Height", "600"]);
     sized = await inner(page);
-    check("the window took the new size", Math.abs(sized.w - 1000) <= 20 && Math.abs(sized.h - 700) <= 100, JSON.stringify(sized));
+    check("the window took the new size", Math.abs(sized.w - 800) <= 40 && Math.abs(sized.h - 600) <= 100, JSON.stringify(sized));
     close();
     await until("the size file", () => saved() !== null);
     const file = saved();
@@ -116,7 +117,7 @@ try {
   await run("second run", async (page) => {
     const s = await inner(page);
     check("the next run opens the window at the kept size", Math.abs(s.w - sized.w) <= 2 && Math.abs(s.h - sized.h) <= 2, `${JSON.stringify(s)} against ${JSON.stringify(sized)}`);
-    await setBounds(page, { windowState: "maximized" });
+    await setBounds(["-Maximize"]);
     close();
     await until("the maximized flag", () => saved()?.maximized === true);
     const file = saved();

@@ -10,7 +10,7 @@ use puddle_services::{
     terminals::TerminalSize,
 };
 use puddle_services::{
-    workspaces::AttachMode, workspaces::Attached, workspaces::DEFAULT_IMAGE,
+    wire::WorkspaceUsage, workspaces::AttachMode, workspaces::Attached, workspaces::DEFAULT_IMAGE,
     workspaces::DeleteCheck, workspaces::DisplayName, workspaces::GitSetup, workspaces::KeptLogins,
     workspaces::LocalCheckoutError, workspaces::LocalSource, workspaces::NewWorkspace,
     workspaces::Operation, workspaces::ShellInitCheck, workspaces::StartFolder,
@@ -401,6 +401,29 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
                 this.grow_root_disk_work(work, current, size, room).await
             });
             Ok(record)
+        })
+    }
+
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
+        Box::pin(async move {
+            let id = workspace.id();
+            let status = self.status_of(id).ok_or_else(|| not_found(id))?;
+            if status != WorkspaceStatus::Running {
+                return Ok(WorkspaceUsage::stopped(u32::from(self.cpus(id).get())));
+            }
+            // A runtime that has no sample yet (the first second of a boot, a sandbox that went
+            // down since the status was read) leaves every figure out: the page says so.
+            let sample = self.inner.runtime.usage(&id.sandbox_name()).await;
+            if let Err(e) = &sample {
+                tracing::debug!(workspace = %id, error = %e, "no usage sample");
+            }
+            Ok(super::usage::wire(
+                u32::from(self.cpus(id).get()),
+                sample.ok(),
+            ))
         })
     }
 

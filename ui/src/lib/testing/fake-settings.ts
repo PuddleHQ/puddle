@@ -329,6 +329,7 @@ export class FakeSettings {
       case "/api/health":
         return this.reply(200, {
           version: this.version,
+          commit: "0123456ab",
           api_version: "0.3.0",
           ui_build_id: null,
         });

@@ -70,6 +70,8 @@ import { brokenReport, healthyReport } from "#lib/testing/fake-first-run.ts";
 import { report } from "#lib/testing/fake-network.ts";
 import { doctor } from "#lib/stores/doctor.svelte.ts";
 import { firstRun } from "#lib/stores/first-run.svelte.ts";
+import { workspaceActions } from "#lib/stores/workspace-actions.svelte.ts";
+import { imageDownload } from "#lib/stores/image-download.svelte.ts";
 import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaces as workspaceStore } from "#lib/stores/workspaces.svelte.ts";
@@ -135,7 +137,10 @@ beforeEach(() => {
   palette.choice = "pond";
   palette.custom = { ...NO_CUSTOM };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("the flow's frame", () => {
   it("lists the steps in order and marks the current one and the ones done", () => {
@@ -626,18 +631,68 @@ describe("done step", () => {
     expect(screen.getByRole("button", { name: "Open Puddle" })).toBeEnabled();
   });
 
-  it("offers no workspace form and no tutorial", () => {
+  it("offers a scratch workspace as the main next step, then a create from a repository, and no tutorial", () => {
     render(Done);
-    expect(screen.queryByRole("button", { name: /Create/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Start a scratch workspace" }),
+    ).toHaveClass("primary");
+    expect(
+      screen.getByRole("button", { name: "Create from a repository" }),
+    ).not.toHaveClass("primary");
     expect(screen.queryByText(/tutorial/i)).toBeNull();
   });
 
-  it("opening Puddle ends the flow without creating a workspace", async () => {
+  it("Start a scratch workspace ends the flow without the list, then makes the scratch workspace", async () => {
+    const scratch = vi
+      .spyOn(workspaceActions, "createScratch")
+      .mockResolvedValue(undefined);
     render(Done);
-    await fireEvent.click(screen.getByRole("button", { name: "Open Puddle" }));
-    await waitFor(() => expect(nav.goto).toHaveBeenCalledWith("/workspaces"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a scratch workspace" }),
+    );
+    await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
+    expect(h.firstRun.state.completed).toBe(true);
+    expect(nav.goto).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Start a scratch workspace" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("Create from a repository ends the flow and opens the create form", async () => {
+    render(Done);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Create from a repository" }),
+    );
+    await waitFor(() =>
+      expect(nav.goto).toHaveBeenCalledWith("/workspaces/new"),
+    );
     expect(h.firstRun.state.completed).toBe(true);
     expect(h.workspaces.calls).toEqual([]);
+  });
+
+  it("while the image downloads the scratch create still goes ahead and the progress line stays", async () => {
+    const scratch = vi
+      .spyOn(workspaceActions, "createScratch")
+      .mockResolvedValue(undefined);
+    imageDownload.download = {
+      state: "downloading",
+      bytes_done: 100,
+      bytes_total: 400,
+      reason: null,
+    };
+    render(Done);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Downloading the image",
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a scratch workspace" }),
+    );
+    await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Downloading the image",
+    );
   });
 
   it("opens the list even when it could not keep that the flow is done, and says so", async () => {

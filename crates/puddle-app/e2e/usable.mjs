@@ -23,6 +23,8 @@
 //      while the window is hidden;
 //   9. a new request makes no notification while the window is in front, and exactly one, naming the
 //      workspace and the host, while it is minimized;
+//      (a create of 20 s or more: no "ready" notification with the window in front or with Settings >
+//      Notifications' 'workspace ready' off, exactly one, "<name> is ready", while it is minimized);
 //  10. Activity's "Export" saves a .jsonl file in Downloads, one valid JSON record a line;
 //  11. the close button still hides the window when the page failed to load (broken-page.mjs refuses
 //      every request and reloads, so the window shows the browser's error page);
@@ -785,6 +787,72 @@ async function requestNotifications(id) {
   mainWindow("front");
 }
 
+/**
+ * A create that takes 20 s or more tells that the workspace is ready, once, only while the window is not in front and
+ * 'workspace ready' is on in Settings > Notifications. Three creates from the lab forge, each with the window and the
+ * switch set one way and each removed again (the tray phase wants one workspace): the first two must make no
+ * notification, the third exactly one titled "<name> is ready". The note on each create says how long it took; the
+ * third is the control that shows the creates were slow enough. Clicking the toast is not tried: the Action Center
+ * history lists a toast but offers no way to activate it.
+ */
+async function readyNotifications() {
+  const make = async (name) => {
+    const began = Date.now();
+    const made = await api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
+    const id = made.json?.id;
+    if (!id) throw new Error(`the create of ${name} answered ${made.status} ${made.body.slice(0, 200)}`);
+    let started = false;
+    await until(`${name} to run`, async () => {
+      const w = (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+      if (!w) throw new GiveUp("the workspace vanished");
+      if (["crashed", "volume_missing"].includes(w.status)) throw new GiveUp(`the workspace is ${w.status}`);
+      if (w.status === "running" && !w.busy) return w;
+      if (!started && !w.busy && ["created", "stopped"].includes(w.status)) {
+        started = true;
+        await api("POST", `/api/workspaces/${id}/start`);
+      }
+      return false;
+    }, 900_000, 2000);
+    note(`${name} took ${Math.round((Date.now() - began) / 1000)} s from the create to running`);
+    // Longer than the notifier's own delay before it shows a notice.
+    await sleep(10_000);
+    return id;
+  };
+  const drop = async (id) => {
+    await api("POST", `/api/workspaces/${id}/stop`);
+    await until("the extra workspace to be stopped", async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((w) => w.id === id)?.status === "stopped", 180_000, 2000).catch(() => {});
+    const seen = await api("GET", `/api/workspaces/${id}/delete-check`);
+    await api("DELETE", `/api/workspaces/${id}`, { confirm: true, fingerprint: seen.json?.fingerprint });
+    await until("the extra workspace to be gone", async () => !(await api("GET", "/api/workspaces")).json?.workspaces?.some((w) => w.id === id), 180_000, 2000).catch(() => {});
+  };
+  const round = async (name, { front, on }) => {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: on } });
+    mainWindow(front ? "front" : "minimize");
+    clearToasts();
+    const before = toasts();
+    const id = await make(name);
+    const told = newSince(before, toasts()).filter((t) => t.title.startsWith(`${name} `));
+    const state = mainWindow();
+    await drop(id);
+    return { told, state };
+  };
+  try {
+    const off = await round("ready-switch-off", { front: false, on: false });
+    check("with 'workspace ready' off, a create while the window is minimized makes no notification", off.state.minimized && off.told.length === 0, `minimized ${off.state.minimized}; new: ${describeToasts(off.told)}`);
+    const front = await round("ready-in-front", { front: true, on: true });
+    check("a create while the window is in front makes no 'ready' notification", front.state.foreground && front.told.length === 0, `in front ${front.state.foreground}; new: ${describeToasts(front.told)}`);
+    const away = await round("ready-minimized", { front: false, on: true });
+    check(
+      "a create while the window is minimized makes exactly one notification, naming the workspace as ready",
+      away.state.minimized && away.told.length === 1 && away.told[0].title === "ready-minimized is ready",
+      `minimized ${away.state.minimized}; new: ${describeToasts(away.told)}`,
+    );
+  } finally {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: true } });
+    mainWindow("front");
+  }
+}
+
 /** Activity's "Export" saves the records as a .jsonl file in Downloads. */
 async function exportActivity() {
   const downloads = join(homedir(), "Downloads");
@@ -1065,6 +1133,7 @@ try {
     await phase("the Terminal tab", () => terminalTab(listed?.start_folder ?? REPO_FOLDER));
     await phase("the close button", () => closeToTray(id));
     await phase("the request notifications", () => requestNotifications(id));
+    await phase("the ready notifications", readyNotifications);
     await phase("the Activity export", exportActivity);
     await phase("the close button on a broken page", closeOnABrokenPage);
     await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));

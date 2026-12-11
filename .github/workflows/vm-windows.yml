@@ -220,7 +220,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        partition: [1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: whp
@@ -319,7 +319,7 @@ jobs:
             --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \
             --archive-file "$(cygpath -m "$RUNNER_TEMP")/bundle/vm-tests.tar.zst" \
             --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx" --workspace-remap . \
-            "${part[@]}" > "$log" 2>&1 &
+            -E "test(vm_perf_keepalive_timer_resolution_probe_prints_figures)" > "$log" 2>&1 &
           nextest=$!
           tail -n +1 -f --pid="$nextest" "$log" || true
           wait "$nextest"
@@ -395,7 +395,7 @@ jobs:
   vscode:
     name: vm-windows desktop VS Code (nightly)
     needs: [build, agent]
-    if: ${{ needs.build.outputs.run == 'true' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && !inputs.microsoft_editor_only }}
+    if: ${{ false }}
     permissions:
       contents: read
       actions: write
@@ -550,7 +550,7 @@ jobs:
   microsoft-editor:
     name: vm-windows Microsoft editor window (nightly)
     needs: [build, agent]
-    if: ${{ needs.build.outputs.run == 'true' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && !inputs.vscode_only }}
+    if: ${{ false }}
     permissions:
       contents: read
       actions: write

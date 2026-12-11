@@ -325,3 +325,153 @@ async fn vm_perf_keepalive_timer_resolution_probe_prints_figures() {
         let _ = one_ms;
     }
 }
+
+/// Windows only: lists the processes below this one (the msb runtime and the VMM) and, on request, runs
+/// `timeBeginPeriod`/`timeEndPeriod` inside each of them through a remote thread, so their timer request can be
+/// changed without a fork build. `NtQueryTimerResolution` has no per-process form, so the effect is read from the
+/// kept-alive cost, not from a query.
+#[cfg(windows)]
+const CHILD_TIMER_PS1: &str = r#"
+param([string]$Action, [uint32]$Ms, [int]$Root)
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Inj {
+ [DllImport("kernel32")] public static extern IntPtr OpenProcess(uint a, bool i, int pid);
+ [DllImport("kernel32")] public static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, UIntPtr s, uint t, uint pr);
+ [DllImport("kernel32")] public static extern bool WriteProcessMemory(IntPtr p, IntPtr a, byte[] b, UIntPtr s, out UIntPtr w);
+ [DllImport("kernel32")] public static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr sa, UIntPtr ss, IntPtr start, IntPtr param, uint fl, out uint id);
+ [DllImport("kernel32")] public static extern uint WaitForSingleObject(IntPtr h, uint ms);
+ [DllImport("kernel32")] public static extern bool GetExitCodeThread(IntPtr h, out uint code);
+ [DllImport("kernel32")] public static extern IntPtr GetModuleHandle(string n);
+ [DllImport("kernel32")] public static extern IntPtr LoadLibrary(string n);
+ [DllImport("kernel32")] public static extern IntPtr GetProcAddress(IntPtr m, string n);
+ [DllImport("kernel32")] public static extern bool CloseHandle(IntPtr h);
+ static uint Remote(IntPtr h, IntPtr start, IntPtr param) {
+  uint id; IntPtr t = CreateRemoteThread(h, IntPtr.Zero, UIntPtr.Zero, start, param, 0, out id);
+  if (t == IntPtr.Zero) return 0xFFFFFFF0;
+  WaitForSingleObject(t, 10000); uint code; GetExitCodeThread(t, out code); CloseHandle(t); return code;
+ }
+ public static string Call(int pid, string fn, uint ms) {
+  IntPtr h = OpenProcess(0x1F0FFF, false, pid);
+  if (h == IntPtr.Zero) return "open-failed";
+  IntPtr k32 = GetModuleHandle("kernel32.dll");
+  byte[] name = Encoding.ASCII.GetBytes("winmm.dll\0");
+  IntPtr mem = VirtualAllocEx(h, IntPtr.Zero, (UIntPtr)(uint)name.Length, 0x3000, 4);
+  UIntPtr w; WriteProcessMemory(h, mem, name, (UIntPtr)(uint)name.Length, out w);
+  uint lib = Remote(h, GetProcAddress(k32, "LoadLibraryA"), mem);
+  LoadLibrary("winmm.dll");
+  IntPtr f = GetProcAddress(GetModuleHandle("winmm.dll"), fn);
+  uint rc = Remote(h, f, (IntPtr)ms);
+  CloseHandle(h);
+  return "loadlib=" + lib + " " + fn + "(" + ms + ")=" + rc;
+ }
+}
+"@
+$all = Get-CimInstance Win32_Process
+$kids = New-Object System.Collections.Generic.HashSet[int]
+$queue = New-Object System.Collections.Generic.Queue[int]
+$queue.Enqueue($Root)
+while ($queue.Count -gt 0) {
+  $p = $queue.Dequeue()
+  foreach ($c in ($all | Where-Object { $_.ParentProcessId -eq $p })) {
+    if ($kids.Add([int]$c.ProcessId)) { $queue.Enqueue([int]$c.ProcessId) }
+  }
+}
+foreach ($p in $all) {
+  if ($p.Name -match '^(msb|microsandbox|libkrun)' -and $p.ProcessId -ne $PID) { [void]$kids.Add([int]$p.ProcessId) }
+}
+foreach ($id in $kids) {
+  $p = $all | Where-Object { $_.ProcessId -eq $id }
+  if ($p.Name -match '^(powershell|pwsh|conhost|cmd)\.exe$') { continue }
+  $cmd = "$($p.CommandLine)"; if ($cmd.Length -gt 120) { $cmd = $cmd.Substring(0, 120) }
+  $res = ""
+  if ($Action -eq "begin") { $res = [Inj]::Call($id, "timeBeginPeriod", $Ms) }
+  if ($Action -eq "end") { $res = [Inj]::Call($id, "timeEndPeriod", $Ms) }
+  Write-Output "child pid=$id ppid=$($p.ParentProcessId) name=$($p.Name) cmd=[$cmd] $res"
+}
+"#;
+
+#[cfg(windows)]
+fn children_timer(action: &str, ms: u32) {
+    let script = std::env::temp_dir().join("child-timer.ps1");
+    std::fs::write(&script, CHILD_TIMER_PS1).expect("write the script");
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .args(["-Action", action, "-Ms", &ms.to_string(), "-Root"])
+        .arg(std::process::id().to_string())
+        .output()
+        .expect("run powershell");
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        eprintln!("timer probe: action={action} {line}");
+    }
+    eprintln!(
+        "timer probe: action={action} powershell status={} stderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A measurement, no bar: the kept-alive cost when the 1 ms timer request is held in this (host) process, in the
+/// processes below it (msb and the VMM), in both, and in neither. Prints `timer probe:` lines, the process tree and
+/// the result of each injected call. Windows only (it is a no-op measurement elsewhere).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_perf_keepalive_msb_timer_probe_prints_figures() {
+    let rig = rig("perfmsbtimer", 1).await;
+    let url = format!("http://{BULK_HOST}/keepalive/16");
+    #[cfg(windows)]
+    children_timer("list", 0);
+    for (phase, host_1ms, child_1ms) in [
+        ("neither-1", false, false),
+        ("host-only", true, false),
+        ("host-and-children", true, true),
+        ("children-only", false, true),
+        ("neither-2", false, false),
+    ] {
+        #[cfg(windows)]
+        {
+            if host_1ms {
+                timer::begin(1);
+            }
+            if child_1ms {
+                children_timer("begin", 1);
+            }
+        }
+        #[cfg(windows)]
+        let (_, _, current) = timer::resolution_ms();
+        #[cfg(not(windows))]
+        let current = f64::NAN;
+        let output = guest_within(
+            &rig.runtime,
+            &rig.sandbox,
+            &keepalive::script(
+                &url,
+                KEEPALIVE_REQUESTS,
+                Route::EnvProxyTunnel,
+                MAX_TRANSFER_SECS,
+            ),
+            GUEST_DEADLINE,
+        )
+        .await;
+        let report = keepalive::Report::new(
+            KEEPALIVE_REQUESTS,
+            keepalive::parse_requests(&output).expect("curl's lines parse"),
+        );
+        eprintln!(
+            "timer probe: phase={phase} system_timer_ms={current:.3} keepalive: {}",
+            report.summary()
+        );
+        assert_eq!(report.problems(), Vec::<String>::new());
+        #[cfg(windows)]
+        {
+            if child_1ms {
+                children_timer("end", 1);
+            }
+            if host_1ms {
+                timer::end(1);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (host_1ms, child_1ms);
+    }
+}

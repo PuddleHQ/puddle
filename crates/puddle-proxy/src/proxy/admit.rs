@@ -555,7 +555,7 @@ fn block_at(
 
 /// The reason a block names: the first toggle or unreadable-settings reason if any (turning the
 /// toggle on or fixing the settings would help), else the first.
-fn shown_reason(reasons: &[BlockReason]) -> BlockReason {
+pub(super) fn shown_reason(reasons: &[BlockReason]) -> BlockReason {
     reasons
         .iter()
         .find(|r| {

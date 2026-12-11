@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[cfg(any(test, feature = "testing"))]
 use std::sync::{Mutex, PoisonError};
 
+use futures_util::future::BoxFuture;
 use puddle_types::{BlockReason, Host, WorkspaceId};
 
 /// Asks the proxy's own guard; the answer changes nothing and records nothing.
@@ -16,6 +17,18 @@ pub trait BlockCheck: Send + Sync {
     /// address whose toggle is off, or one of Puddle's own endpoints. `None` when the proxy
     /// goes on to ask the rules.
     fn blocked(&self, workspace: &WorkspaceId, host: &Host, port: u16) -> Option<BlockReason>;
+
+    /// Why the proxy would refuse the name `host` after the rules allowed it, because it
+    /// resolves only to addresses the guard blocks. Resolves the name, so the caller asks
+    /// only for a name the rules allow. `None` when a lookup fails or is slow, and by default.
+    fn blocked_when_resolved<'a>(
+        &'a self,
+        _workspace: &'a WorkspaceId,
+        _host: &'a Host,
+        _port: u16,
+    ) -> BoxFuture<'a, Option<BlockReason>> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 /// The check when no proxy is wired in: nothing is blocked.
@@ -33,6 +46,7 @@ impl BlockCheck for NoBlockCheck {
 #[derive(Debug, Default)]
 pub struct FakeBlockCheck {
     blocked: Mutex<BTreeMap<String, BlockReason>>,
+    resolved: Mutex<BTreeMap<String, BlockReason>>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -41,6 +55,16 @@ impl FakeBlockCheck {
     #[must_use]
     pub fn with(self, host: &str, reason: BlockReason) -> Self {
         self.blocked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(host.to_owned(), reason);
+        self
+    }
+
+    /// A check that refuses `host` for `reason` only once it is resolved.
+    #[must_use]
+    pub fn resolving_to(self, host: &str, reason: BlockReason) -> Self {
+        self.resolved
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(host.to_owned(), reason);
@@ -56,6 +80,21 @@ impl BlockCheck for FakeBlockCheck {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&host.to_string())
             .copied()
+    }
+
+    fn blocked_when_resolved<'a>(
+        &'a self,
+        _: &'a WorkspaceId,
+        host: &'a Host,
+        _: u16,
+    ) -> BoxFuture<'a, Option<BlockReason>> {
+        let found = self
+            .resolved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&host.to_string())
+            .copied();
+        Box::pin(std::future::ready(found))
     }
 }
 

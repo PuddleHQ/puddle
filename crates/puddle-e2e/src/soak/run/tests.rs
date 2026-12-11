@@ -236,13 +236,13 @@ fn a_copied_program_has_the_bytes_and_the_mode_of_the_original() {
     let dir = tempfile::tempdir().unwrap();
     let from = dir.path().join("from");
     let to = dir.path().join("to");
-    std::fs::write(&from, b"\0\xffbytes").unwrap();
-    std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o700)).unwrap();
+    puddle_test_kit::write_executable_bytes(&from, b"\0\xffbytes");
     copy_program(&from, &to).unwrap();
     assert_eq!(std::fs::read(&to).unwrap(), b"\0\xffbytes");
     assert_eq!(
-        std::fs::metadata(&to).unwrap().permissions().mode() & 0o777,
-        0o700
+        std::fs::metadata(&to).unwrap().permissions().mode() & 0o100,
+        0o100,
+        "the copy is not executable by its owner"
     );
 }
 

@@ -141,7 +141,7 @@ fn r72_only_rules_of_the_same_scope_are_covered() {
     ];
     assert_eq!(covers(&by, &rules), vec![(2, Cover::Redundant)]);
     let everywhere = global(6, "*.example.com", Effect::Allow);
-    let mut with = rules.clone();
+    let mut with = rules;
     with.push(everywhere.clone());
     assert_eq!(covers(&everywhere, &with), vec![(4, Cover::Redundant)]);
     let in_set = rule(7, set, "*.example.com", Effect::Allow);
@@ -236,7 +236,10 @@ fn r72_removing_the_redundant_rules_changes_no_answer() {
         .filter(|c| c.cover == Cover::Redundant)
         .map(|c| c.rule.id)
         .collect();
-    assert!(!redundant.is_empty());
+    assert_eq!(
+        redundant.iter().map(|id| id.get()).collect::<Vec<_>>(),
+        vec![4, 5, 7, 9, 10]
+    );
     let kept: Vec<Rule> = rules
         .iter()
         .filter(|r| !redundant.contains(&r.id))
@@ -265,7 +268,7 @@ fn r72_removing_the_redundant_rules_changes_no_answer() {
             let effect = |index: &RuleIndex| {
                 index
                     .decide(&workspace, &host, 1_000, SuffixAllows::Count)
-                    .map(|hit| hit.effect())
+                    .map(crate::engine::Hit::effect)
             };
             assert_eq!(effect(&before), effect(&after), "{workspace} {name}");
         }

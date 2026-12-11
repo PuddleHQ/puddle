@@ -2410,7 +2410,7 @@ fn r72_an_absorb_naming_a_rule_that_is_not_redundant_removes_nothing() {
     assert_eq!(store.rules(puddle_store::UserId::OWNER).len(), 4);
     assert_eq!(audit(&store).len(), before);
     let (_, removed) = store.absorb_rules(wide, &[], Actor::Ui).unwrap();
-    assert!(removed.is_empty());
+    assert_eq!(removed, vec![]);
     assert_eq!(
         audit(&store).len(),
         before,

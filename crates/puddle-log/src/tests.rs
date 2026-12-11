@@ -358,7 +358,7 @@ fn the_setting_changes_the_level_of_a_running_log_unless_the_environment_pinned_
     assert_eq!(current_level(), "off");
 }
 
-fn crash_file(data: &Path, millis: u64, pid: u32) -> std::path::PathBuf {
+fn crash_file(data: &Path, millis: u64, pid: u32) -> PathBuf {
     let folder = data.join(CRASH_FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join(format!("crash-{millis:017}-{pid}.txt"));

@@ -225,6 +225,33 @@ for (const entry of SETTINGS) {
   });
 }
 
+test("searching finds Default memory and lands the keyboard on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page
+    .getByRole("searchbox", { name: "Search settings" })
+    .fill("default memory");
+  await page
+    .getByRole("region", { name: "Search results" })
+    .getByRole("link", { name: /Default memory/ })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/workspaces#set-memory$/);
+  const memory = page.getByLabel("Default memory", { exact: true });
+  await expect(memory).toBeFocused();
+  await expect(memory).toBeInViewport();
+});
+
+test("a link to a setting from outside Settings lands focused on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page.goto("/settings/notifications#set-sound");
+  await expect(page.getByRole("switch", { name: "Sound" })).toBeFocused();
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`axe finds nothing on the screen or in the popup in ${scheme}`, async ({
     page,

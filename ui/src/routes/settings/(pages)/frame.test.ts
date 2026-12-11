@@ -203,6 +203,22 @@ describe("the search", () => {
 });
 
 describe("every setting is reachable by search", () => {
+  it("has every row of a page in the search", async () => {
+    await open(Object.values(BY_PAGE));
+    await screen.findByLabelText("Which hosts to decrypt");
+    const indexed = new Set(SETTINGS.map((s) => s.id));
+    // A row inside a card the search already names (the days of the Activity log) is found by it.
+    const inIndexed = (el: Element) =>
+      Array.from(document.querySelectorAll("[id]")).some(
+        (other) => indexed.has(other.id) && other !== el && other.contains(el),
+      );
+    const unlisted = Array.from(document.querySelectorAll(".content .row"))
+      .filter((row) => !inIndexed(row))
+      .map((row) => row.id || row.querySelector("label")?.getAttribute("for"))
+      .filter((id): id is string => !!id && !indexed.has(id));
+    expect(unlisted).toEqual([]);
+  });
+
   it("has each searchable setting on its page, under the id the search links to", async () => {
     const pages = Object.values(BY_PAGE);
     await open(pages);
@@ -214,6 +230,27 @@ describe("every setting is reachable by search", () => {
       (s) => !conditional.has(s.id) && document.getElementById(s.id) === null,
     ).map((s) => `${s.page}#${s.id}`);
     expect(missing).toEqual([]);
+  });
+});
+
+describe("landing on a setting", () => {
+  it("focuses the control a link names, and does not pull focus back after a save", async () => {
+    location.path = "/settings/notifications#set-sound";
+    await open([Notifications]);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById("set-sound")),
+    );
+    const other = document.getElementById("set-badge") as HTMLElement;
+    other.focus();
+    globalSettings.view = structuredClone(globalSettings.view);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("leaves focus alone for a hash that is no setting", async () => {
+    location.path = "/settings/notifications#elsewhere";
+    await open([Notifications]);
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

@@ -333,3 +333,31 @@ async fn a_body_that_is_not_json_too_large_or_malformed_gets_its_own_status() {
     assert_eq!(err.status(), StatusCode::BAD_REQUEST);
     assert_eq!(err.code(), ErrorCode::BadRequest);
 }
+
+#[test]
+fn upload_refusals_map_to_the_status_a_client_can_act_on() {
+    for (err, status) in [
+        (
+            UploadServiceError::Unavailable("x".into()),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            UploadServiceError::Failed("x".into()),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            UploadServiceError::NotRunning("x".into()),
+            StatusCode::CONFLICT,
+        ),
+        (
+            UploadServiceError::Invalid("x".into()),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            UploadServiceError::TooLarge("x".into()),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        assert_eq!(ApiError::from(err).status(), status);
+    }
+}

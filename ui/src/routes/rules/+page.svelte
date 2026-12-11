@@ -2,6 +2,7 @@
 <script lang="ts">
   import { patternLabel } from "#lib/rules/pattern.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
+  import RuleCheckCard from "#lib/components/RuleCheckCard.svelte";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { settleFocus } from "#lib/focus.ts";
@@ -369,6 +370,8 @@
 {#if store.status === "ready" && store.loadError}
   <LoadNotice what="the rules" message={store.loadError} stale />
 {/if}
+
+<RuleCheckCard />
 
 {#if store.status === "loading"}
   <p class="muted">Loading rules&hellip;</p>

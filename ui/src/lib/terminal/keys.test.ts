@@ -21,6 +21,37 @@ describe("keyAction", () => {
     expect(keyAction(key("F6"))).toBe("leave");
   });
 
+  it("takes Ctrl+Shift+F for find, and leaves plain Ctrl+F to the shell", () => {
+    expect(keyAction(key("F", { ctrlKey: true, shiftKey: true }))).toBe("find");
+    expect(keyAction(key("f", { ctrlKey: true }))).toBe("shell-cancel");
+    expect(
+      keyAction(key("f", { ctrlKey: true, shiftKey: true, altKey: true })),
+    ).toBe("shell-cancel");
+  });
+
+  it("takes Ctrl+=, Ctrl++, Ctrl+- and Ctrl+0 for the text size", () => {
+    expect(keyAction(key("=", { ctrlKey: true }))).toBe("size-up");
+    expect(keyAction(key("+", { ctrlKey: true, shiftKey: true }))).toBe(
+      "size-up",
+    );
+    expect(keyAction(key("-", { ctrlKey: true }))).toBe("size-down");
+    expect(keyAction(key("0", { ctrlKey: true }))).toBe("size-reset");
+    expect(keyAction(key("-", { ctrlKey: true, shiftKey: true }))).toBe(
+      "shell-cancel",
+    );
+    expect(keyAction(key("0", { ctrlKey: true, shiftKey: true }))).toBe(
+      "shell-cancel",
+    );
+    expect(keyAction(key("-", { ctrlKey: true, altKey: true }))).toBe(
+      "shell-cancel",
+    );
+    expect(keyAction(key("=", { ctrlKey: true, metaKey: true }))).toBe(
+      "shell-cancel",
+    );
+    expect(keyAction(key("-"))).toBe("shell");
+    expect(keyAction(key("0"))).toBe("shell");
+  });
+
   it("copies on Ctrl+C only while text is selected, and pastes on Ctrl+V", () => {
     expect(keyAction(key("c", { ctrlKey: true }), true)).toBe("copy-clear");
     expect(keyAction(key("c", { ctrlKey: true }), false)).toBe("shell-cancel");

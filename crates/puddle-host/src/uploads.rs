@@ -79,3 +79,6 @@ impl UploadService for HostUploads {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

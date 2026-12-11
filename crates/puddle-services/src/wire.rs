@@ -40,6 +40,7 @@ mod repositories;
 mod repository_hosts;
 mod request_rules;
 mod restore;
+mod rule_check;
 mod rule_sets;
 mod rules;
 mod settings_view;
@@ -121,6 +122,7 @@ pub use restore::{
     RestorePart, RestorePartName, RestorePreview, RestoreResult, RestoreResultView, RestoreSecret,
     RestoreWorkspace, SafetyCopy, SafetyCopyList,
 };
+pub use rule_check::{RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
 pub use rule_sets::{
     NewRuleSetRequest, RuleSetEntry, RuleSetEntryPage, RuleSetEntrySwitchRequest, RuleSetKind,
     RuleSetList, RuleSetOverride, RuleSetSwitchRequest, RuleSetSwitched, RuleSetUpdateRequest,

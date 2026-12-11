@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
+pub mod block_check;
 pub mod checkouts;
 #[cfg(any(test, feature = "testing"))]
 pub mod contract;
@@ -31,6 +32,9 @@ pub mod workspaces;
 pub use backup::{BackupArchive, BackupService, BackupServiceError, NoBackup, archive_file_name};
 #[cfg(any(test, feature = "testing"))]
 pub use backup::{FAKE_BACKUP_BYTES, FakeBackup};
+#[cfg(any(test, feature = "testing"))]
+pub use block_check::FakeBlockCheck;
+pub use block_check::{BlockCheck, NoBlockCheck};
 pub use checkouts::{
     AddRepository, Checkout, Checkouts, Found, FoundList, Manage, RemoteNote, check_addition,
     check_seen, checkouts_view, why_no_remote,

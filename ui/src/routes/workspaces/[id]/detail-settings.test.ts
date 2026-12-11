@@ -97,6 +97,71 @@ describe("the settings tab", () => {
     expect(screen.getAllByRole("table")).toHaveLength(1);
   });
 
+  it("keeps the image and the disk behind a Details disclosure that starts closed and says what is inside", async () => {
+    await open();
+    const details = document.getElementById("details") as HTMLDetailsElement;
+    expect(details.tagName).toBe("DETAILS");
+    expect(details.open).toBe(false);
+    const summary = details.querySelector("summary") as HTMLElement;
+    expect(summary).toHaveTextContent(
+      "Details Image, disk size and disk space.",
+    );
+    for (const term of ["Image", "Disk", "Disk space"]) {
+      expect(
+        within(details).getByText(term, { selector: "dt" }),
+      ).not.toBeVisible();
+    }
+    expect(
+      within(details).getByRole("button", { name: "Reclaim space" }),
+    ).toBeInTheDocument();
+    expect(
+      within(details).getByRole("button", { name: "Reset root disk…" }),
+    ).toBeInTheDocument();
+    // Start folder, Run as and Delete stay in the table, outside the disclosure.
+    expect(
+      details.contains(screen.getByRole("textbox", { name: "Start folder" })),
+    ).toBe(false);
+    expect(
+      details.contains(
+        screen.getByRole("button", { name: "Delete workspace…" }),
+      ),
+    ).toBe(false);
+    // Opening it with the keyboard is the native toggle on the summary.
+    await fireEvent.click(summary);
+    expect(details.open).toBe(true);
+    for (const term of ["Image", "Disk", "Disk space"]) {
+      expect(within(details).getByText(term, { selector: "dt" })).toBeVisible();
+    }
+    expect(
+      within(details).getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+  });
+
+  it("opens Details for a link to #details", async () => {
+    url.pathname = "/workspaces/w-demo/settings#details";
+    await open();
+    const details = document.getElementById("details") as HTMLDetailsElement;
+    await vi.waitFor(() => expect(details.open).toBe(true));
+  });
+
+  it("says in the Details summary that a disk is nearly full, and marks it inside", async () => {
+    api.list = [
+      workspace("demo", {
+        id: "w-demo",
+        status: "stopped",
+        root_disk_size_mib: 4096,
+        root_disk_used_mib: 3900,
+        disk_warnings: ["root", "volume"],
+      }),
+    ];
+    await open();
+    const details = document.getElementById("details") as HTMLDetailsElement;
+    expect(details.querySelector("summary")).toHaveTextContent(
+      "Details Image, disk size and disk space (a disk is nearly full).",
+    );
+    expect(within(details).getAllByText(/\(nearly full\)/)).toHaveLength(2);
+  });
+
   it("keeps the local destination switches and the decryption block on the Network page", async () => {
     await openSettingsPart("network", "This computer (loopback)");
     for (const label of [

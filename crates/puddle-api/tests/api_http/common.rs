@@ -13,11 +13,11 @@ use puddle_api::{
 use puddle_netpolicy::CompanySignals;
 use puddle_secrets::MemoryStore;
 use puddle_services::{
-    backup::BackupService, credentials::CredentialService, credentials::FakeCredentials,
-    dev_cert::DevCertService, doctor::DoctorService, fake_workspaces::FakeLauncher,
-    fake_workspaces::FakeWorkspaces, learned::FakeLearned, network_health::NetworkHealthService,
-    ports::FakePorts, proxy_sign_in::FakeProxySignIns, repos::FakeRepos, restore::RestoreService,
-    terminals::FakeTerminals, uploads::FakeUploads,
+    backup::BackupService, block_check::BlockCheck, credentials::CredentialService,
+    credentials::FakeCredentials, dev_cert::DevCertService, doctor::DoctorService,
+    fake_workspaces::FakeLauncher, fake_workspaces::FakeWorkspaces, learned::FakeLearned,
+    network_health::NetworkHealthService, ports::FakePorts, proxy_sign_in::FakeProxySignIns,
+    repos::FakeRepos, restore::RestoreService, terminals::FakeTerminals, uploads::FakeUploads,
 };
 use puddle_store::{Limits, ManualClock, Store};
 use puddle_types::{EgressRequest, Host, SuffixAllows, WorkspaceId};
@@ -165,6 +165,15 @@ pub(crate) async fn start_with_company_signals(signals: Arc<dyn CompanySignals>)
     .await
 }
 
+/// An API whose proxy refuses what `blocks` says before it asks the rules.
+pub(crate) async fn start_with_block_check(blocks: Arc<dyn BlockCheck>) -> Api {
+    start_inner(Options {
+        block_check: Some(blocks),
+        ..Options::default()
+    })
+    .await
+}
+
 /// What a test's API is wired with; the default is the usual server with every fake wired.
 struct Options {
     config: ApiConfig,
@@ -177,6 +186,7 @@ struct Options {
     with_repos: bool,
     dev_cert: Option<Arc<dyn DevCertService>>,
     company_signals: Option<Arc<dyn CompanySignals>>,
+    block_check: Option<Arc<dyn BlockCheck>>,
 }
 
 impl Default for Options {
@@ -192,10 +202,15 @@ impl Default for Options {
             with_repos: true,
             dev_cert: None,
             company_signals: None,
+            block_check: None,
         }
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of the fakes every API test is wired with"
+)]
 async fn start_inner(options: Options) -> Api {
     let Options {
         config,
@@ -208,6 +223,7 @@ async fn start_inner(options: Options) -> Api {
         with_repos,
         dev_cert,
         company_signals,
+        block_check,
     } = options;
     let clock = Arc::new(ManualClock::new(START_MS));
     let events = Arc::new(EventHub::default());
@@ -271,6 +287,9 @@ async fn start_inner(options: Options) -> Api {
     let services = company_signals
         .into_iter()
         .fold(services, Services::with_company_signals);
+    let services = block_check
+        .into_iter()
+        .fold(services, Services::with_block_check);
     let server = ApiServer::bind(config, token.clone(), services)
         .await
         .unwrap();

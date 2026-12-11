@@ -168,10 +168,9 @@ async fn vm_host_creates_a_workspace_with_progress_and_stops_cleanly() {
 }
 
 /// A new workspace boots with a 16 GiB root disk: the guest's `df` on `/` says about 16 GiB, the
-/// host reports the 16 384 MiB capacity, and the image file is sparse, so what it takes on the host
-/// (Linux holes, NTFS sparse flag on Windows) is a small part of that and not the apparent size.
+/// host reports the 16 384 MiB capacity and the guest's own use is a small part of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
+async fn vm_host_boots_a_new_workspace_with_a_16_gib_root_disk() {
     let VmHost {
         host,
         runtime,
@@ -229,24 +228,6 @@ async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
     assert!(
         used < 16_384 / 4,
         "a mostly empty 16 GiB root disk holds {used} MiB"
-    );
-    // The image on the host is sparse: what the file takes is another, larger figure.
-    let image = runtime
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|s| s.name == name)
-        .and_then(|s| s.root_disk)
-        .expect("the runtime lists the root disk");
-    eprintln!(
-        "root disk image takes {} MiB on the host",
-        image.used.as_mib()
-    );
-    assert!(
-        image.used.as_mib() < 16_384 / 4,
-        "a mostly empty 16 GiB root disk takes {} MiB: the file is not sparse",
-        image.used.as_mib()
     );
     assert_eq!(workspace["disk_warnings"], json!([]), "{workspace}");
 

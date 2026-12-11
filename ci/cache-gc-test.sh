@@ -15,6 +15,7 @@ bad() { echo "cache-gc-test: FAIL: $*" >&2; fail=1; }
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 old=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
 older=$(date -u -d '4 days ago' +%Y-%m-%dT%H:%M:%SZ)
+twohours=$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)
 # id ref key created last-used
 cat >"$tmp/caches.tsv" <<EOF
 1	refs/heads/gh-readonly-queue/develop/pr-7-abc	node-cache-Linux-x64-npm-1	$now	$now
@@ -90,7 +91,7 @@ grep -q '^  cargo-xwin-0.23.1-x86_64  refs/heads/develop  1  ' "$tmp/out" || bad
 [ "$(grep -c '^  ' "$tmp/out")" = 19 ] || bad "the inventory should list all 19 entries: $(cat "$tmp/out")"
 
 # Families outside the wanted set, hash-keyed groups and copies of the trunk's keys (BUDGET_MB high, so only the rules act):
-h64a=$(printf 'a%.0s' $(seq 64)); h64b=$(printf 'b%.0s' $(seq 64)); s40a=$(printf 'a%.0s' $(seq 40)); s40b=$(printf 'b%.0s' $(seq 40))
+h64a=$(printf 'a%.0s' $(seq 64)); h64b=$(printf 'b%.0s' $(seq 64)); h64c=$(printf 'c%.0s' $(seq 64)); s40a=$(printf 'a%.0s' $(seq 40)); s40b=$(printf 'b%.0s' $(seq 40))
 cat >"$tmp/fam.tsv" <<EOF
 41	refs/heads/develop	v0-rust-stress-Linux-x64-0123abcd-4567ef01	$now	$now
 42	refs/heads/develop	v0-rust-macos-doctor-Darwin-arm64-0123abcd-4567ef01	$now	$now
@@ -109,6 +110,9 @@ cat >"$tmp/fam.tsv" <<EOF
 55	refs/heads/fix/npm-keys	node-cache-Windows-x64-npm-$h64a	$now	$now
 56	refs/heads/main	node-cache-Windows-x64-npm-$h64a	$now	$now
 57	refs/heads/release/v9	node-cache-Windows-x64-npm-$h64a	$now	$now
+58	refs/pull/10/merge	node-cache-Linux-x64-npm-$h64b	$twohours	$now
+59	refs/heads/develop	node-cache-Windows-x64-npm-$h64c	$older	$now
+61	refs/heads/release/v9	node-cache-Linux-x64-npm-$h64b	$twohours	$now
 EOF
 : >"$tmp/deleted"
 PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/fam.tsv" FAKE_DELETED="$tmp/deleted" BUDGET_MB=100000 \
@@ -117,9 +121,11 @@ got=$(sort -n "$tmp/deleted" | tr '\n' ' ')
 # 41, 42: rust-cache families outside the wanted set (43, gates, stays). 44, 47: older apt-debs and codeql-trap entries of
 # a group on develop (45, 46, 48 stay; 49 is main's own copy and stays, as do main's gateway entry 50 and the release/* copy 57).
 # 52, 55: pull request and task branch copies of a key the trunk holds; 54 is the pull request's own key and stays.
-[ "$got" = "41 42 44 47 52 55 " ] || bad "families: deleted '$got', want '41 42 44 47 52 55 '"
+# 58: a pull request's own npm entry older than an hour goes (54 is fresh and stays; release/* 61 is left to the two-day rule).
+# 59: the older Windows npm entry on develop is its own group, so the newer Linux one (53) does not supersede it.
+[ "$got" = "41 42 44 47 52 55 58 " ] || bad "families: deleted '$got', want '41 42 44 47 52 55 58 '"
 
-# The budget: over BUDGET_MB the cheapest-to-rebuild trunk entries go first (mutants, windows, gates, linux); small
+# The budget: over BUDGET_MB the cheapest-to-rebuild trunk entries go first (mutants, gates, linux, windows); small
 # ones (node, playwright) never. The sixth column of the fake list is the size in bytes.
 cat >"$tmp/big.tsv" <<EOF
 21	refs/heads/develop	v0-rust-linux-0123abcd-4567ef01	$now	$now	2000000000
@@ -135,7 +141,8 @@ budget_run() { # budget -> the deleted ids, sorted
     sort -n "$tmp/deleted" | tr '\n' ' '
 }
 got=$(budget_run 9000); [ "$got" = "23 " ] || bad "budget 9000: deleted '$got', want '23 '"
-got=$(budget_run 4000); [ "$got" = "22 23 24 " ] || bad "budget 4000: deleted '$got', want '22 23 24 '"
+got=$(budget_run 6000); [ "$got" = "22 23 " ] || bad "budget 6000: deleted '$got', want '22 23 ' (windows survives)"
+got=$(budget_run 4000); [ "$got" = "21 22 23 " ] || bad "budget 4000: deleted '$got', want '21 22 23 '"
 got=$(budget_run 20000); [ -z "$got" ] || bad "budget 20000: deleted '$got', want nothing"
 
 # The default budget leaves room for one more save of the largest entry: an inventory shaped like the real one

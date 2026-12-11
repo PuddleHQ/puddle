@@ -209,3 +209,23 @@ fn the_options_print_their_name_and_none_of_their_contents() {
         "HostOptions { .. }"
     );
 }
+
+#[test]
+fn the_rule_check_asks_the_guard_of_the_sandbox_proxy() {
+    use puddle_proxy::{Proxy, testing::StaticPolicy};
+    use puddle_services::BlockCheck;
+    use puddle_types::{BlockReason, Host, NullSink};
+
+    let access = LocalAccess::NONE.with_toggle(LocalCategory::Private, true);
+    let guard = puddle_netpolicy::NetPolicy::new(Arc::new(access));
+    let proxy = Proxy::new(Arc::new(StaticPolicy::new()), Arc::new(NullSink))
+        .with_address_check(Arc::new(guard));
+    let blocks = egress::ProxyBlocks(Arc::new(proxy));
+    let ask = |host: &str| blocks.blocked(&name(), &Host::parse_normalised(host).unwrap(), 443);
+    assert_eq!(
+        ask("127.0.0.1"),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(ask("10.0.0.1"), None);
+    assert_eq!(ask("example.com"), None);
+}

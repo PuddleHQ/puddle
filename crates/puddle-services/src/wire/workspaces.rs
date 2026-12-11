@@ -170,6 +170,11 @@ pub struct Workspace {
     /// can be reset (`POST /api/workspaces/{id}/reset-root-disk`).
     #[schema(required = true)]
     pub root_disk_used_mib: Option<u64>,
+    /// Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace
+    /// was made. A stopped workspace shows the figure as the last reading from then.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub root_disk_read_at: Option<u64>,
     /// Which disks are at or over the warning threshold (`ui.disk_warning_percent` in the global
     /// settings): `root`, `volume`, both or neither.
     #[schema(required = true)]
@@ -228,6 +233,7 @@ impl Workspace {
             disk_used_mib,
             root_disk_size_mib,
             root_disk_used_mib,
+            root_disk_read_at,
             ..
         } = record;
         #[expect(deprecated, reason = "the field stays on the wire, always false")]
@@ -247,6 +253,7 @@ impl Workspace {
             disk_used_mib,
             root_disk_size_mib,
             root_disk_used_mib,
+            root_disk_read_at,
             disk_warnings: Vec::new(),
             direct_ssh,
             settings_error: None,

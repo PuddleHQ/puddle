@@ -239,11 +239,11 @@ impl FakeRuntime {
         }
     }
 
-    /// Sets how full the root disk of sandbox `name` "is" from now on; the runtime reports it in
+    /// Sets the capacity of the root disk of sandbox `name` from now on; the runtime reports it in
     /// [`crate::SandboxInfo::root_disk`]. A sandbox that does not exist is left alone.
-    pub fn set_root_disk_use(&self, name: &SandboxName, size: DiskSize, used: DiskSize) {
+    pub fn set_root_disk_use(&self, name: &SandboxName, size: DiskSize) {
         if let Some(record) = self.lock().sandboxes.get_mut(name.as_str()) {
-            record.root_disk = Some(RootDiskUse { size, used });
+            record.root_disk = Some(RootDiskUse { size });
         }
     }
 

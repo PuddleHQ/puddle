@@ -4,7 +4,12 @@
 
 use serde_json::{Value, json};
 
-use crate::common::{Api, start};
+use std::sync::Arc;
+
+use puddle_services::FakeBlockCheck;
+use puddle_types::{BlockReason, LocalCategory};
+
+use crate::common::{Api, start, start_with_block_check};
 
 async fn check(api: &Api, target: &str, workspace: &str) -> Value {
     api.own(workspace);
@@ -37,7 +42,7 @@ async fn a_host_no_rule_covers_asks_and_names_nothing_and_the_check_records_noth
     let answer = check(&api, "https://example.com/x", "box").await;
     assert_eq!(
         answer,
-        json!({"host": "example.com", "port": null, "verdict": "asks", "decided_by": null})
+        json!({"host": "example.com", "port": null, "verdict": "asks", "decided_by": null, "blocked_by": null})
     );
     let pending = api.get("/api/pending").await.json();
     assert_eq!(pending["requests"], json!([]), "asking opens no row");
@@ -55,7 +60,8 @@ async fn an_allow_rule_is_named_by_its_id_and_pattern() {
             "host": "example.com",
             "port": 8443,
             "verdict": "allowed",
-            "decided_by": {"rule_id": id, "pattern": "example.com", "pattern_kind": "exact", "set": null}
+            "decided_by": {"rule_id": id, "pattern": "example.com", "pattern_kind": "exact", "set": null},
+            "blocked_by": null
         })
     );
     api.running.shutdown().await;
@@ -137,7 +143,8 @@ async fn a_deny_entry_of_a_set_made_by_the_user_names_the_set_and_the_rule() {
             "host": "a.tracker.example",
             "port": 443,
             "verdict": "denied",
-            "decided_by": {"rule_id": rule, "pattern": "*.tracker.example", "pattern_kind": "suffix", "set": "Blocked sites"}
+            "decided_by": {"rule_id": rule, "pattern": "*.tracker.example", "pattern_kind": "suffix", "set": "Blocked sites"},
+            "blocked_by": null
         })
     );
     api.running.shutdown().await;
@@ -170,5 +177,37 @@ async fn a_bad_address_is_422_and_an_unknown_workspace_is_404() {
         )
         .await;
     assert_eq!(extra.status, 422, "{}", extra.body);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_address_the_proxy_refuses_before_the_rules_says_why_next_to_the_rules_answer() {
+    let blocks = FakeBlockCheck::default()
+        .with(
+            "localhost",
+            BlockReason::LocalToggle(LocalCategory::Loopback),
+        )
+        .with("127.0.0.1", BlockReason::PuddleEndpoint);
+    let api = start_with_block_check(Arc::new(blocks)).await;
+    add_rule(&api, json!({"type": "global"}), "localhost", "allow").await;
+    let toggle = check(&api, "http://localhost:3000", "box").await;
+    assert_eq!(toggle["verdict"], "allowed", "the rules still answer");
+    assert_eq!(toggle["blocked_by"]["reason"], "toggle:loopback");
+    let message = toggle["blocked_by"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("localhost") && message.contains("toggle is off"),
+        "{message}"
+    );
+    let endpoint = check(&api, "127.0.0.1:4433", "box").await;
+    assert_eq!(endpoint["verdict"], "asks");
+    assert_eq!(endpoint["blocked_by"]["reason"], "puddle_endpoint");
+    assert!(
+        endpoint["blocked_by"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Puddle's own endpoints")
+    );
+    let open = check(&api, "example.com", "box").await;
+    assert_eq!(open["blocked_by"], Value::Null);
     api.running.shutdown().await;
 }

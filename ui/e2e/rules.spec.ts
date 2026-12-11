@@ -148,6 +148,12 @@ test.describe("would this be allowed", () => {
     await expect(card.getByRole("status")).toHaveText(
       "Asks: no rule covers nothing-covers-this.example, so a request to nothing-covers-this.example would wait in the Inbox.",
     );
+    await card.getByLabel("Address").fill("http://localhost:3000");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Blocked: localhost is",
+    );
+    await expect(card.getByRole("status")).toContainText("toggle is off");
     await card.getByLabel("Address").fill("https://");
     await check.click();
     await expect(card.getByRole("status")).toContainText(

@@ -21,6 +21,7 @@ use tokio::sync::broadcast::error::RecvError;
 use url::Url;
 
 use crate::desktop::{self, Opens};
+use crate::notify::{self, Notice};
 use crate::tray::Tray;
 
 /// The most workspaces the menu lists; a longer list is for the window.
@@ -249,14 +250,74 @@ pub fn chosen<R: Runtime>(app: &AppHandle<R>, choices: &Choices, act: Act, works
         return;
     }
     let control = choices.control.clone();
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        match control.act(act, workspace.clone()).await {
-            Ok(()) => tracing::info!(%workspace, act = act.word(), "the tray did it"),
-            Err(reason) => {
-                tracing::warn!(%workspace, act = act.word(), %reason, "the tray could not do it");
-            }
+        if let Some(notice) = perform(control.as_ref(), act, workspace).await {
+            notify::show(&app, &notice, false);
         }
     });
+}
+
+/// Does `act` through `control` and logs how it went. When it failed, the notice that says so: the
+/// tray has no window, so a log line alone would leave the click looking like it did nothing.
+pub async fn perform(control: &dyn Control, act: Act, workspace: WorkspaceId) -> Option<Notice> {
+    match control.act(act, workspace.clone()).await {
+        Ok(()) => {
+            tracing::info!(%workspace, act = act.word(), "the tray did it");
+            None
+        }
+        Err(reason) => {
+            tracing::warn!(%workspace, act = act.word(), %reason, "the tray could not do it");
+            let name = control
+                .list()
+                .await
+                .into_iter()
+                .find(|listed| listed.id == workspace)
+                .map_or_else(|| workspace.to_string(), |listed| listed.name);
+            Some(failure_notice(act, &name, &reason, &workspace))
+        }
+    }
+}
+
+/// The notice for an entry that did nothing: the workspace's name and the reason in plain words. A
+/// click opens the workspace's page.
+#[must_use]
+pub fn failure_notice(act: Act, name: &str, reason: &ActError, workspace: &WorkspaceId) -> Notice {
+    let name = notify::clean(name);
+    let title = match act {
+        Act::OpenEditor => format!("Could not open the editor for {name}"),
+        Act::OpenPage => format!("Could not open {name}"),
+        Act::Start => format!("Could not start {name}"),
+        Act::Stop => format!("Could not stop {name}"),
+    };
+    let body = match reason {
+        ActError::Closing => "Puddle is closing.".to_owned(),
+        ActError::NoSuchWorkspace => "This workspace no longer exists.".to_owned(),
+        ActError::NotTheService => "Open its page from the Puddle window.".to_owned(),
+        ActError::Service(WorkspaceError::Internal(_)) => {
+            "Something went wrong inside Puddle. The log has the details.".to_owned()
+        }
+        ActError::Service(other) => sentence(&notify::clean(&other.to_string())),
+    };
+    Notice {
+        title,
+        body,
+        request: None,
+        workspace: Some(workspace.to_string()),
+    }
+}
+
+/// `text` as a sentence: first letter capital, a full stop at the end.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut out: String = first.to_uppercase().chain(chars).collect();
+    if !out.ends_with(['.', '…']) {
+        out.push('.');
+    }
+    out
 }
 
 /// Whether `event` can change the list or a workspace's state.
@@ -283,8 +344,13 @@ pub async fn refresh(control: &dyn Control, shown: &mut Vec<Group>, show: impl F
 
 /// Keeps `tray`'s workspaces as the list is: read now, at each event that can change it, and every
 /// few seconds. Ends when the event hub is gone.
-pub fn follow<R: Runtime>(
-    tray: Arc<Tray<R>>,
+pub fn follow<R: Runtime>(tray: Arc<Tray<R>>, control: Arc<dyn Control>, stream: Receiver<Event>) {
+    follow_with(move |now| tray.set_workspaces(now), control, stream);
+}
+
+/// [`follow`] with any way to show the list.
+fn follow_with(
+    show: impl Fn(&[Group]) + Send + Sync + 'static,
     control: Arc<dyn Control>,
     mut stream: Receiver<Event>,
 ) {
@@ -292,7 +358,7 @@ pub fn follow<R: Runtime>(
         let mut shown = Vec::new();
         let mut poll = tokio::time::interval(REREAD);
         loop {
-            refresh(control.as_ref(), &mut shown, |now| tray.set_workspaces(now)).await;
+            refresh(control.as_ref(), &mut shown, &show).await;
             loop {
                 tokio::select! {
                     received = stream.recv() => match received {

@@ -137,6 +137,16 @@ fn a_running_tree_is_read_with_its_child_and_reported() {
     let evidence = stall_evidence(&shell);
     let cpu = tree_cpu(pid);
     let summary = tree_summary(&shell);
+    // Windows does not end a killed process's children, and the ping that outlives its shell holds
+    // the runner's handles for 30 s (nextest reports the test as leaky): end the whole tree.
+    #[cfg(windows)]
+    drop(
+        Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status(),
+    );
     drop(shell.kill());
     drop(shell.wait());
     assert_eq!(found.first().map(|p| p.pid), Some(pid));

@@ -6571,8 +6571,16 @@ export interface components {
              */
             source_pending_id: number | null;
         };
+        /** @description Why the proxy refuses the address before it asks the rules, so no rule can let it through. */
+        RuleBlock: {
+            /** @description What the block means and what would change it, in words for the page. */
+            message: string;
+            /** @description The audit reason code of the block (`toggle:private`, `puddle_endpoint`, ...). */
+            reason: string;
+        };
         /** @description The answer: nothing was requested and nothing was recorded. */
         RuleCheck: {
+            blocked_by: components["schemas"]["RuleBlock"] | null;
             decided_by: components["schemas"]["RuleDecider"] | null;
             /** @description The host the target names, lower case. */
             host: string;
@@ -7526,6 +7534,7 @@ export interface components {
             /** @description Start Puddle when the user signs in to the computer (default off). */
             start_at_login: boolean | null;
             theme: components["schemas"]["ThemeChoice"] | null;
+            workspace_sort: components["schemas"]["WorkspaceSortChoice"] | null;
         };
         /** @description What taking back a decision did. */
         UndoOutcome: {
@@ -7693,6 +7702,12 @@ export interface components {
             name: string;
             /** @description The repositories Puddle manages for it, in the order they were added (0 to 100). */
             repositories: components["schemas"]["WorkspaceRepository"][];
+            /**
+             * Format: int64
+             * @description Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace
+             *     was made. A stopped workspace shows the figure as the last reading from then.
+             */
+            root_disk_read_at: number | null;
             /**
              * Format: int64
              * @description The root disk's size in MiB: the most the home directory, tool caches and installed
@@ -7890,6 +7905,11 @@ export interface components {
             /** @description The workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         };
+        /**
+         * @description The order of the workspace list.
+         * @enum {string}
+         */
+        WorkspaceSortChoice: "name" | "status" | "created";
         /**
          * @description A workspace's state: its sandbox's state as the runtime reports it (msb's states, one for one).
          * @enum {string}

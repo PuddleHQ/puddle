@@ -19,6 +19,7 @@ use crate::events::EventHub;
 use crate::settings::SettingsRepo;
 use crate::signin::SignIn;
 use puddle_services::backup::BackupService;
+use puddle_services::block_check::BlockCheck;
 use puddle_services::credential_store::CredentialStoreService;
 use puddle_services::credentials::CredentialService;
 use puddle_services::dev_cert::DevCertService;
@@ -151,6 +152,8 @@ pub(crate) struct AppState {
     /// Puts a file into a running workspace.
     pub(crate) uploads: Arc<dyn UploadService>,
     pub(crate) learned: Arc<dyn LearnedService>,
+    /// What the workspace proxy refuses before the rules, for the rule check.
+    pub(crate) block_check: Arc<dyn BlockCheck>,
     pub(crate) terminal_service: Arc<dyn TerminalService>,
     /// The tickets handed out and the terminals open.
     pub(crate) terminals: Arc<Registry>,

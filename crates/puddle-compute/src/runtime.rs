@@ -66,14 +66,12 @@ pub struct SandboxInfo {
     pub volume_mounts: Vec<GuestPath>,
 }
 
-/// The root disk of a sandbox (home directory, tool caches, installed packages): its capacity and
-/// the part of its image that holds data on the host.
+/// The root disk of a sandbox (home directory, tool caches, installed packages): its capacity.
+/// How full it is comes from the guest ([`Runtime::usage`]), not from the image on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RootDiskUse {
     /// The most the root disk can hold.
     pub size: DiskSize,
-    /// What the image takes on the host now, never more than `size`.
-    pub used: DiskSize,
 }
 
 /// A figure of how much of something is in use.

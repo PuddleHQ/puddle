@@ -5,6 +5,7 @@
 // Pure TypeScript, no DOM.
 import type { components } from "#lib/api/schema.d.ts";
 import { bytesLabel } from "#lib/audit/model.ts";
+import { relativeTime } from "#lib/format/relative-time.ts";
 
 export type Workspace = components["schemas"]["Workspace"];
 export type Status = components["schemas"]["WorkspaceStatus"];
@@ -466,6 +467,24 @@ export function rootDiskText(
  */
 export const rootDiskLabel = (w: Workspace): string | null =>
   rootDiskText(w.root_disk_used_mib, w.root_disk_size_mib);
+
+/**
+ * `, last reading 3 hours ago` for a root disk figure of a workspace that is not running: the
+ * guest cannot be asked, so the figure is the last one it gave, and the words say so and when.
+ * Empty while it runs, and with no figure or no time for it.
+ */
+export function rootDiskReading(
+  w: Workspace,
+  now: number = Date.now(),
+): string {
+  if (
+    w.status === "running" ||
+    w.root_disk_used_mib === null ||
+    w.root_disk_read_at === null
+  )
+    return "";
+  return `, last reading ${relativeTime(w.root_disk_read_at, now)}`;
+}
 
 /** Whether the host flagged this disk as at or over the warning threshold. */
 export const diskWarned = (w: Workspace, kind: DiskKind): boolean =>

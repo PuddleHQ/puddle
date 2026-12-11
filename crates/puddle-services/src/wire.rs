@@ -122,7 +122,7 @@ pub use restore::{
     RestorePart, RestorePartName, RestorePreview, RestoreResult, RestoreResultView, RestoreSecret,
     RestoreWorkspace, SafetyCopy, SafetyCopyList,
 };
-pub use rule_check::{RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
+pub use rule_check::{RuleBlock, RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
 pub use rule_sets::{
     NewRuleSetRequest, RuleSetEntry, RuleSetEntryPage, RuleSetEntrySwitchRequest, RuleSetKind,
     RuleSetList, RuleSetOverride, RuleSetSwitchRequest, RuleSetSwitched, RuleSetUpdateRequest,
@@ -141,7 +141,8 @@ pub use settings_view::{
     GlobalSettingsView, GlobalTools, Limits, LocalToggles, LogLevelChoice, PaletteChoice,
     ResolvedAccent, ResolvedBool, ResolvedClipboardRead, ResolvedNumber, ResolvedOptionalNumber,
     ResolvedText, ResolvedTextList, ServerChoice, SettingSource, SettingsLayer, ThemeChoice,
-    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceTools,
+    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceSortChoice,
+    WorkspaceTools,
 };
 pub use shell_init::{ShellInitRequest, ShellInitSaved, ShellInitView};
 pub use ssh_agent::{

@@ -103,6 +103,21 @@ describe("ResourcesCard", () => {
     expect(screen.queryByLabelText("Root disk use")).toBeNull();
   });
 
+  it("words a stopped workspace's root disk figure as the last reading, and a running one as live", async () => {
+    const reading = { root_disk_read_at: Date.now() - 2 * 86_400_000 };
+    await show("stopped", base, reading);
+    expect(text("root-text")).toBe(
+      "4 GiB of 8 GiB used, last reading 2 days ago",
+    );
+    cleanup();
+    await show(
+      "running",
+      { ...base, root_disk: { used_mib: 241, total_mib: 8192 } },
+      reading,
+    );
+    expect(text("root-text")).toBe("241 MiB of 8 GiB used");
+  });
+
   it("says the figures the settings page and the list say, from one record", async () => {
     const record = {
       root_disk_size_mib: 16_384,

@@ -43,7 +43,7 @@ async fn fresh_settings_are_all_defaults_with_every_field_present() {
         json!({"theme": null, "density": null, "palette": null, "custom_accent": null, "custom_background": null,
                "custom_surface": null, "custom_text": null, "notifications": null, "sound": null, "close_behaviour": null,
                "minimize_to_tray": null, "app_icon": null, "notify_only_unfocused": null, "badge": null, "notify_oom": null, "notify_disk_full": null, "disk_warning_percent": null, "notify_unexpected_stop": null,
-               "confirm_global_rules": null, "inbox_shortcuts": null, "start_at_login": null, "notify_low_disk_space": null, "notify_workspace_ready": null, "disk_warn_free_gb": null, "disk_fail_free_gb": null, "ssh_agent_pipe": null, "log_level": null, "last_seen_version": null})
+               "confirm_global_rules": null, "inbox_shortcuts": null, "start_at_login": null, "notify_low_disk_space": null, "notify_workspace_ready": null, "disk_warn_free_gb": null, "disk_fail_free_gb": null, "ssh_agent_pipe": null, "log_level": null, "last_seen_version": null, "workspace_sort": null})
     );
     assert_eq!(view["tools"], json!({"mise": null}));
     assert_eq!(view["unknown_fields"], json!([]));
@@ -548,6 +548,27 @@ async fn the_free_space_lines_are_in_range_and_never_cross() {
         "a refused change stores nothing"
     );
     api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_workspace_list_order_is_stored_and_a_made_up_one_is_refused() {
+    let api = start().await;
+    for order in ["name", "status", "created"] {
+        let body = json!({"ui": {"workspace_sort": order}});
+        let reply = api.send("PUT", "/api/settings", Some(&body)).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.json()["ui"]["workspace_sort"], order);
+        let stored = api.settings.load_global().unwrap().unwrap();
+        assert_eq!(stored["ui"]["workspace_sort"], order);
+    }
+    let body = json!({"ui": {"workspace_sort": null}});
+    let reply = api.send("PUT", "/api/settings", Some(&body)).await;
+    assert_eq!(reply.json()["ui"]["workspace_sort"], json!(null));
+    let bad = json!({"ui": {"workspace_sort": "newest"}});
+    assert_eq!(
+        api.send("PUT", "/api/settings", Some(&bad)).await.status,
+        422
+    );
 }
 
 #[tokio::test]

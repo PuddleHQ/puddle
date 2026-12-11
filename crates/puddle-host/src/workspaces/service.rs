@@ -156,6 +156,17 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
             .collect()
     }
 
+    fn refresh_disk_use<'a>(&'a self, workspace: &'a OwnedWorkspace) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self
+                .get_record(workspace.id())
+                .is_ok_and(|r| r.busy.is_none())
+            {
+                Self::refresh_disk_use(self).await;
+            }
+        })
+    }
+
     fn get<'a>(
         &'a self,
         workspace: &'a OwnedWorkspace,

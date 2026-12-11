@@ -508,33 +508,33 @@ fn start_lag_probe(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander() {
-    four_busy_and_a_bystander().await;
+    four_busy_and_a_bystander("soakmulti").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander_2() {
-    four_busy_and_a_bystander().await;
+    four_busy_and_a_bystander("soakmulti2").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander_3() {
-    four_busy_and_a_bystander().await;
+    four_busy_and_a_bystander("soakmulti3").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander_4() {
-    four_busy_and_a_bystander().await;
+    four_busy_and_a_bystander("soakmulti4").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander_5() {
-    four_busy_and_a_bystander().await;
+    four_busy_and_a_bystander("soakmulti5").await;
 }
 
-async fn four_busy_and_a_bystander() {
+async fn four_busy_and_a_bystander(tag: &str) {
     let busy = secs_from("PUDDLE_VM_SOAK_MULTI_SECS", Duration::from_mins(5), 30);
     let net = web_internet(&[MIRROR], mirror(), named_id_options()).await;
-    let vm = start_vm_host_platform("soakmulti", net.options.clone(), &net.platform, |_| {}).await;
+    let vm = start_vm_host_platform(tag, net.options.clone(), &net.platform, |_| {}).await;
     let api = Api::new(vm.host.url(), vm.host.token());
     let mut workers = Vec::new();
     for n in 1..=4 {

@@ -439,7 +439,8 @@ impl Store {
 
     /// The connection request-path lookups read through: the read-only one for a file store,
     /// the only one for an in-memory store.
-    pub(crate) fn lookup_read(&self) -> MutexGuard<'_, Connection> {
+    #[track_caller]
+    pub(crate) fn lookup_read(&self) -> Held<'_, Connection> {
         lock(self.lookup_reader.as_ref().unwrap_or(&self.conn))
     }
 }

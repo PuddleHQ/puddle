@@ -80,10 +80,12 @@ where
     let mut reader = BufReader::new(tls);
     // The head is read before the answer, so that the answer is not lost to a reset of unread
     // data. Only its method and path are kept.
-    let line = match tokio::time::timeout(config.head_timeout, http::read_head(&mut reader)).await {
-        Ok(Ok(Ok(head))) => Some(HttpRequestLine::new(head.method, &head.uri)),
-        _ => None,
-    };
+    let line = tokio::time::timeout(config.head_timeout, http::read_head(&mut reader))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(Result::ok)
+        .map(|head| HttpRequestLine::new(head.method, &head.uri));
     refuse(reader.get_mut(), refusal).await;
     line
 }

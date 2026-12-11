@@ -192,7 +192,7 @@
       {#if dropNotice}
         <p class="banner" role="status" data-testid="file-drop-notice">
           {dropNotice}
-          <button type="button" onclick={() => (dropNotice = "")}>
+          <button type="button" class="btn" onclick={() => (dropNotice = "")}>
             Dismiss
           </button>
         </p>

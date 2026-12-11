@@ -97,10 +97,10 @@ function connect(url) {
     const ws = new WebSocket(url);
     let next = 1;
     const pending = new Map();
-    const listeners = {};
+    const listeners = new Map();
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.method) listeners[m.method]?.(m.params);
+      if (m.method) listeners.get(m.method)?.(m.params);
       const p = pending.get(m.id);
       if (p) {
         pending.delete(m.id);
@@ -108,6 +108,12 @@ function connect(url) {
       }
     };
     ws.onerror = () => reject(new Error("DevTools websocket failed"));
+    const send = (method, params = {}) => {
+      const id = next++;
+      const done = new Promise((res, rej) => pending.set(id, { resolve: res, reject: rej }));
+      ws.send(JSON.stringify({ id, method, params }));
+      return done;
+    };
     ws.onopen = () =>
       resolve({
         evaluate: async (expression) => {
@@ -118,13 +124,18 @@ function connect(url) {
           if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
           return r.result.value;
         },
-        send: (method, params = {}) => {
+        send,
+        on: (method, listener) => listeners.set(method, listener),
+        // Runs a function declared in this file inside the page, its arguments passed as values (never spliced into code).
+        call: async (fn, ...args) => {
           const id = next++;
+          const global = await send("Runtime.evaluate", { expression: "globalThis" });
           const done = new Promise((res, rej) => pending.set(id, { resolve: res, reject: rej }));
-          ws.send(JSON.stringify({ id, method, params }));
-          return done;
+          ws.send(JSON.stringify({ id, method: "Runtime.callFunctionOn", params: { objectId: global.result.objectId, functionDeclaration: fn.toString(), arguments: args.map((value) => ({ value })), returnByValue: true, awaitPromise: true } }));
+          const r = await done;
+          if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+          return r.result.value;
         },
-        on: (method, listener) => (listeners[method] = listener),
         close: () => ws.close(),
       });
   });
@@ -135,26 +146,34 @@ function connect(url) {
 // user (a mouse press and moves with the drag intercepted, then the drag events on the target), and the new order is read from
 // the API. A file dropped outside a drop zone must leave the page where it is and say where files go.
 async function checkMainWindowDragAndDrop() {
-  const run = (body) => page.evaluate(`(async () => { ${body} })()`);
   const api = (method, path, body) =>
-    run(`const r = await fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)}, headers: { Authorization: "Bearer " + window.__PUDDLE__.token, "Content-Type": "application/json" },
-      body: ${body === undefined ? "undefined" : JSON.stringify(JSON.stringify(body))} });
-      return { status: r.status, body: await r.json() };`);
+    page.call(
+      async (m, p, b) => {
+        const r = await fetch(p, { method: m, headers: { Authorization: "Bearer " + window.__PUDDLE__.token, "Content-Type": "application/json" }, body: b });
+        return { status: r.status, body: await r.json() };
+      },
+      method,
+      path,
+      body === undefined ? undefined : JSON.stringify(body),
+    );
   const order = async () => (await api("GET", "/api/identities")).body.identities.map((i) => i.label);
   for (const label of ["Drag A", "Drag B"]) {
     const made = await api("POST", "/api/identities", { label, author: { name: label, email: "drag@example.com" }, credentials: [] });
     check(`the API takes the identity ${label}`, made.status === 200 || made.status === 201, JSON.stringify(made));
   }
   const before = await order();
-  await run(`location.assign("/identities"); return true;`);
+  await page.call(() => location.assign("/identities"));
   let rows = 0;
   for (let i = 0; i < 100 && rows < 2; i++) {
     await sleep(300);
-    rows = await run(`return document.querySelectorAll("tr[data-identity-id]").length;`).catch(() => 0);
+    rows = await page.call(() => document.querySelectorAll("tr[data-identity-id]").length).catch(() => 0);
   }
   const centre = (label) =>
-    run(`const row = [...document.querySelectorAll("tr[data-identity-id]")].find((r) => r.querySelector("th a")?.textContent.trim() === ${JSON.stringify(label)});
-      const b = row.querySelector("th").getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) };`);
+    page.call((l) => {
+      const row = [...document.querySelectorAll("tr[data-identity-id]")].find((r) => r.querySelector("th a")?.textContent.trim() === l);
+      const b = row.querySelector("th").getBoundingClientRect();
+      return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) };
+    }, label);
   const from = await centre("Drag A");
   const to = await centre("Drag B");
   let intercepted;
@@ -184,16 +203,16 @@ async function checkMainWindowDragAndDrop() {
   const dir = mkdtempSync(join(tmpdir(), "puddle-drop-"));
   const file = join(dir, "dropped.txt");
   writeFileSync(file, "dropped\n");
-  const href = await run(`return location.href;`);
+  const href = await page.call(() => location.href);
   for (const type of ["dragEnter", "dragOver", "drop"]) {
     await page.send("Input.dispatchDragEvent", { type, x: 300, y: 300, data: { items: [], files: [file], dragOperationsMask: 1 } });
   }
   let notice = "";
   for (let i = 0; i < 50 && !notice; i++) {
-    notice = await run(`return document.querySelector('[data-testid="file-drop-notice"]')?.textContent.replace(/\\s+/g, " ").trim() ?? "";`);
+    notice = await page.call(() => document.querySelector('[data-testid="file-drop-notice"]')?.textContent.replace(/\s+/g, " ").trim() ?? "");
     if (!notice) await sleep(100);
   }
-  const hrefAfter = await run(`return location.href;`);
+  const hrefAfter = await page.call(() => location.href);
   rmSync(dir, { recursive: true, force: true });
   check("a file dropped outside a drop zone leaves the page where it is", hrefAfter === href, `${href} -> ${hrefAfter}`);
   check(

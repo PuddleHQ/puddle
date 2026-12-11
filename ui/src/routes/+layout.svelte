@@ -10,6 +10,7 @@
   import { page } from "$app/state";
   import Notices from "#lib/components/Notices.svelte";
   import WhatsNewBanner from "#lib/components/WhatsNewBanner.svelte";
+  import CrashNoticeBanner from "#lib/components/CrashNoticeBanner.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import WaitingStrip from "#lib/components/WaitingStrip.svelte";
   import SignInGate from "#lib/components/SignInGate.svelte";
@@ -27,6 +28,7 @@
   import { session } from "#lib/session/session.svelte.ts";
   import { BuildGuard } from "#lib/stores/build-guard.ts";
   import { whatsNew } from "#lib/stores/whats-new.svelte.ts";
+  import { crashNotice } from "#lib/stores/crash-notice.svelte.ts";
   import { admin } from "#lib/stores/admin.svelte.ts";
   import { live } from "#lib/stores/live.svelte.ts";
   import { networkHealth } from "#lib/stores/network-health.svelte.ts";
@@ -107,6 +109,7 @@
       if (desktop) void globalSettings.load(true);
       tabNotifications.refresh();
       void whatsNew.check();
+      void crashNotice.check();
       const stops = [
         live.start(),
         networkHealth.start(),
@@ -197,6 +200,7 @@
           </button>
         </p>
       {/if}
+      {#if !welcome}<CrashNoticeBanner />{/if}
       {#if !welcome}<WhatsNewBanner />{/if}
       {#if !welcome}<WaitingStrip />{/if}
       <Notices />

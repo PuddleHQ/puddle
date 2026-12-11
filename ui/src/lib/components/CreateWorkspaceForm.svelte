@@ -990,7 +990,11 @@
         </dd>
         <dt>Image</dt>
         <dd>
-          {image.trim() || defaultImage.image || "Default development image"}
+          {#if image.trim() || defaultImage.image}
+            <code>{image.trim() || defaultImage.image}</code>
+          {:else}
+            Default development image
+          {/if}
         </dd>
         <dt>Memory</dt>
         <dd>

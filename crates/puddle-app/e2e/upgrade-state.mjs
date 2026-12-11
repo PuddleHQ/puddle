@@ -366,7 +366,11 @@ try {
   else if (mode === "plant") await plant(args[0]);
   else throw new Error("usage: upgrade-state.mjs before <dir> <workspace> | plant <breakage> | after <dir> <workspace>");
 } catch (err) {
-  check(`${mode} ran to its end`, false, err.message);
+  // Node's fetch says only "fetch failed"; the cause says why (ECONNREFUSED: nothing listens, ECONNRESET or
+  // "other side closed": the program dropped the connection, a timeout: it never answered).
+  const causes = [];
+  for (let c = err.cause; c && causes.length < 4; c = c.cause) causes.push([c.code, c.message].filter(Boolean).join(" "));
+  check(`${mode} ran to its end`, false, [err.message, ...causes].join(": "));
 }
 if (failures.length > 0) {
   console.log(`\n${failures.length} check(s) failed:\n  - ${failures.join("\n  - ")}`);

@@ -67,7 +67,7 @@ jobs:
           fi
       - name: UI (format, lint, types, unit and component tests with coverage, build)
         run: scripts/check.sh ui
-      # 0.2 min. On 2026-12-10 a new npm package merged without its notice because only the push to develop ran this (T-3328).
+      # 0.2 min. On 2026-12-10 a new npm package merged without its notice because only the push to develop ran this.
       - name: UI licences (npm packages in the bundle)
         run: scripts/check.sh ui-licences
       # The end-to-end specs this change can break by itself, on Chromium (ui/scripts/e2e-select.ts says why it picked each): the specs it

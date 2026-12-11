@@ -2,7 +2,7 @@
 // The end-to-end specs the light CI's UI unit tier runs for a change (.github/workflows/ci-unit-ui.yml).
 // The full set runs only on the push to develop, so a change must run here every spec it can break by
 // itself: the specs it edits, the specs that assert copy it removes, and the wrapping specs when it
-// changes markup or styles. On 2026-12-10 four changes merged red without these (T-3328): shortened
+// changes markup or styles. On 2026-12-10 four changes merged red without these: shortened
 // Settings copy left two specs asserting the old text, and two create form changes broke the wrapping check.
 //
 // Reads `git diff --relative -U0 <base> HEAD -- src e2e` (run in ui/) from `--diff <file>`, prints the specs

@@ -11,7 +11,7 @@ const file = (path: string, lines: string[], to = `b/${path}`) =>
 
 const keptLogins = `test("none kept", async ({ page }) => {
   await expect(section(page)).toContainText(
-    "Puddle keeps no logins for this workspace.",
+    "No logins are kept for this workspace.",
   );
 });`;
 
@@ -58,7 +58,7 @@ describe("selectSpecs", () => {
   it("picks the specs that assert copy the change removed (#2234: Settings texts cut short)", () => {
     const diff =
       file("src/lib/components/KeptLoginsList.svelte", [
-        "-      Puddle keeps no logins for this workspace. A login made inside it appears",
+        "-      No logins are kept for this workspace. A login made inside it appears",
         "-      here.",
         "+      None.",
       ]) +
@@ -72,7 +72,7 @@ describe("selectSpecs", () => {
       {
         spec: "e2e/kept-logins.spec.ts",
         reason:
-          'it asserts copy the change removes: "puddle keeps no logins for this workspace."',
+          'it asserts copy the change removes: "no logins are kept for this workspace."',
       },
       {
         spec: "e2e/workspaces-settings.spec.ts",
@@ -88,8 +88,8 @@ describe("selectSpecs", () => {
 
   it("finds copy that markup and line breaks split", () => {
     const diff = file("src/lib/Kept.svelte", [
-      "-  <p>Puddle keeps <strong>no",
-      "-  logins</strong> for this workspace.</p>",
+      "-  <p>No logins are <strong>kept",
+      "-  for</strong> this workspace.</p>",
     ]);
     expect(selectSpecs(diff, specs, "").map((p) => p.spec)).toEqual([
       "e2e/kept-logins.spec.ts",
@@ -99,20 +99,16 @@ describe("selectSpecs", () => {
 
   it("skips copy the app still has, moved or elsewhere", () => {
     const diff = file("src/lib/Kept.ts", [
-      '-  "Puddle keeps no logins for this workspace."',
+      '-  "No logins are kept for this workspace."',
     ]);
     expect(
-      selectSpecs(
-        diff,
-        specs,
-        "x = 'Puddle keeps no logins for this workspace.'",
-      ),
+      selectSpecs(diff, specs, "x = 'No logins are kept for this workspace.'"),
     ).toEqual([]);
   });
 
   it("skips copy removed from a unit test, not from the app", () => {
     const diff = file("src/lib/Kept.test.ts", [
-      '-  "Puddle keeps no logins for this workspace."',
+      '-  "No logins are kept for this workspace."',
     ]);
     expect(selectSpecs(diff, specs, "")).toEqual([]);
   });
@@ -142,7 +138,7 @@ describe("selectSpecs", () => {
     const diff =
       file("e2e/other.spec.ts", ['+  expect("new")']) +
       file("src/lib/Kept.svelte", [
-        "-  Puddle keeps no logins for this workspace.",
+        "-  No logins are kept for this workspace.",
       ]);
     expect(selectSpecs(diff, specs, "", true).map((p) => p.spec)).toEqual([
       "e2e/other.spec.ts",
@@ -151,7 +147,7 @@ describe("selectSpecs", () => {
 
   it("does not read a removed line that starts with dashes as a file header", () => {
     const diff = file("src/app.css", [
-      "--- Puddle keeps no logins for this workspace.",
+      "--- No logins are kept for this workspace.",
     ]);
     expect(selectSpecs(diff, specs, "").map((p) => p.spec)).toContain(
       "e2e/kept-logins.spec.ts",
@@ -173,12 +169,12 @@ describe("run", () => {
     writeFileSync(join(root, "e2e/kept-logins.spec.ts"), keptLogins);
     writeFileSync(
       join(root, "e2e/support.ts"),
-      '"Puddle keeps no logins for this workspace."',
+      '"No logins are kept for this workspace."',
     );
     writeFileSync(join(root, "src/lib/Kept.svelte"), "<p>None.</p>");
     writeFileSync(
       join(root, "src/lib/Kept.test.ts"),
-      '"Puddle keeps no logins for this workspace."',
+      '"No logins are kept for this workspace."',
     );
     const out: string[] = [];
     const err: string[] = [];
@@ -189,14 +185,14 @@ describe("run", () => {
       (m: string) => void err.push(m),
     );
     const diff = file("src/lib/Kept.svelte", [
-      "-<p>Puddle keeps no logins for this workspace.</p>",
+      "-<p>No logins are kept for this workspace.</p>",
       "+<p>None.</p>",
     ]);
     writeFileSync(join(root, "change.diff"), diff);
     expect(run(["--root", root, "--diff", join(root, "change.diff")])).toBe(0);
     expect(out).toEqual(["e2e/kept-logins.spec.ts"]);
     expect(err).toEqual([
-      'e2e-select: e2e/kept-logins.spec.ts: it asserts copy the change removes: "puddle keeps no logins for this workspace."',
+      'e2e-select: e2e/kept-logins.spec.ts: it asserts copy the change removes: "no logins are kept for this workspace."',
     ]);
   });
 

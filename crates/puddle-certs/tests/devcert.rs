@@ -605,10 +605,12 @@ fn a_leaf_file_that_cannot_be_deleted_is_reported_by_withdraw() {
     // may be read but not changed.
     let listed = pem::encode(&pem::Pem::new("CERTIFICATE", der));
     puddle_fs::private::write_atomic(&folder.join(RETIRED_FILE), listed.as_bytes()).unwrap();
+    // flake-ok: the mode of a folder; no executable is written here, so no fork can hold one open.
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
     let refused = fs::File::create(folder.join("probe")).is_err();
 
     let reported = m.withdraw();
+    // flake-ok: the folder's mode again (see above).
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
     if refused {
         assert!(reported.unwrap().contains(LEAF_FILE));

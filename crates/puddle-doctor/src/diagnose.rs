@@ -1313,8 +1313,8 @@ Windows) and run puddle doctor again.",
         (
             Finding::BootAccessDenied,
             "The test boot failed: msb was denied access to a file or folder. Check the temp folder",
-            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then run puddle \
-doctor again. The line below names the file or folder.",
+            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then check again. \
+The line below names the file or folder.",
         )
     } else {
         return None;

@@ -1394,7 +1394,7 @@ fn boot_denied_a_folder_says_so_in_the_headline_off_windows() {
     assert_eq!(
         c.fix.as_deref(),
         Some(
-            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then run puddle doctor again. The line below names the file or folder."
+            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then check again. The line below names the file or folder."
         )
     );
     assert_eq!(

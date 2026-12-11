@@ -12,6 +12,10 @@
 //!
 //! Linux only: the pinned code-server release is a Linux build (`PUDDLE_CODE_SERVER_DIR`).
 #![cfg(target_os = "linux")]
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions fail the test by panicking"
+)]
 
 use puddle_host_test_support::support;
 use puddle_host_test_support::vm_support;
@@ -181,6 +185,7 @@ async fn try_install(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_editor_installs_an_extension_from_open_vsx_after_one_approval_per_host() {
     let release = vm_support::code_server_release();
     let VmHost {

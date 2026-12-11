@@ -844,14 +844,12 @@ fn rule_set_records_serialise_as_stored() {
                 "workspace_id": null, "enabled": false, "actor": "ui"})
         );
     }
-    // A reason a later Puddle added is left out rather than failing the page.
-    let newer = serde_json::json!({"type": "system_managed_changed", "ts": 1,
-            "workspace_id": null, "added": ["zed"], "removed": []});
-    let record: store::AuditRecord = serde_json::from_value(newer).unwrap();
-    assert_eq!(
-        serde_json::to_value(AuditRecord::from(record)).unwrap()["added"],
-        serde_json::json!([])
-    );
+    // A reason this Puddle doesn't know (a later one's, or an editor reason of an earlier one,
+    // which this one removes) is served by name, so the record still says what changed.
+    let other = serde_json::json!({"type": "system_managed_changed", "ts": 1,
+            "workspace_id": null, "added": ["zed"], "removed": ["code_server"]});
+    let record: store::AuditRecord = serde_json::from_value(other.clone()).unwrap();
+    assert_eq!(serde_json::to_value(AuditRecord::from(record)).unwrap(), other);
 }
 
 /// The wire carries the refused address and the code of an IP-rule deny as stored.

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use puddle_types::{Decision, EgressRequest, Host, SuffixAllows, WorkspaceId};
 
+#[cfg(feature = "mise")]
 use puddle_api::SettingsRepo as _;
 
 use crate::common::{Api, start};

@@ -54,7 +54,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                         disks.root_disk.map(|r| u64::from(r.size.as_mib()));
                 }
                 Err(e) => {
-                    tracing::debug!(workspace = %id, error = %e, "the disks' use of the disk is unknown")
+                    tracing::debug!(workspace = %id, error = %e, "the disks' use of the disk is unknown");
                 }
             }
             note_root_disk_reading(&mut slot.record, reading, now);

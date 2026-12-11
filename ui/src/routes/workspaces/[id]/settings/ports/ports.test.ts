@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const url = vi.hoisted(() => ({ id: "w-web" }));
 vi.mock("$app/state", () => ({
   page: {
+    url: new URL("http://127.0.0.1/workspaces/w-demo/settings/ports"),
     get params() {
       return { id: url.id };
     },

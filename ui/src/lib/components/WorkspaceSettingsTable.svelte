@@ -32,6 +32,8 @@
     type EditorField,
     type EditorSettings,
   } from "#lib/settings/editor.ts";
+  import { focusSetting } from "#lib/settings/focus.ts";
+  import { isWorkspaceSetting } from "#lib/workspaces/settings-search.ts";
   import { KeptLogins } from "#lib/stores/kept-logins.svelte.ts";
   import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
@@ -78,6 +80,16 @@
     if (part === "general" && page.url.hash === "#details") detailsOpen = true;
   });
   const fid = $props.id();
+
+  // A link to a setting (a search result) lands on its control once the rows are there.
+  // `ready` is its own value so a save, which replaces the settings, does not pull focus back.
+  const ready = $derived(
+    workspace !== undefined && settings.effective !== null,
+  );
+  $effect(() => {
+    const target = page.url.hash.replace(/^#/, "");
+    if (ready && isWorkspaceSetting(part, target)) return focusSetting(target);
+  });
 
   // Reload only for another workspace, not on every status change of this one.
   const wid = $derived(workspace?.id);
@@ -476,7 +488,7 @@
               </th>
             </tr>
             {#each group.rows as row (row.key)}
-              <tr data-setting={row.key}>
+              <tr id="ws-{row.key}" data-setting={row.key}>
                 <th scope="row">
                   <span id="{fid}-{row.key}">{row.label}</span>
                   {#if row.hint}
@@ -612,7 +624,7 @@
             <tr class="group">
               <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
             </tr>
-            <tr>
+            <tr id="ws-colour">
               <th scope="row">Colour</th>
               <td colspan="2">
                 <AccentPicker
@@ -644,14 +656,14 @@
                     </span>
                   </summary>
                   <dl>
-                    <div>
+                    <div id="ws-image" tabindex="-1">
                       <dt>Image</dt>
                       <dd class="mono image" title={workspace.image}>
                         {workspace.image.split("@")[0]}
                       </dd>
                     </div>
                     {#if rootDiskLabel(workspace) !== null}
-                      <div>
+                      <div id="ws-root-disk" tabindex="-1">
                         <dt>Root disk</dt>
                         <dd class:full={rootFull}>
                           {rootDiskLabel(workspace)}{rootDiskReading(
@@ -660,7 +672,7 @@
                         </dd>
                       </div>
                     {/if}
-                    <div>
+                    <div id="ws-disk" tabindex="-1">
                       <dt>Disk</dt>
                       <dd class:full={volumeFull}>
                         {diskLabel(workspace)}{volumeFull
@@ -668,7 +680,7 @@
                           : ""}
                       </dd>
                     </div>
-                    <div>
+                    <div id="ws-disk-space" tabindex="-1">
                       <dt>Disk space</dt>
                       <dd><RootDiskControls {workspace} /></dd>
                     </div>
@@ -681,7 +693,7 @@
             <tr class="group">
               <th scope="colgroup" colspan="3" id="danger">Danger</th>
             </tr>
-            <tr>
+            <tr id="ws-delete">
               <th scope="row">
                 Delete workspace
                 <span class="hint">

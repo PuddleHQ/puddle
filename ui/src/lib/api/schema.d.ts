@@ -2637,6 +2637,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The accent colour that marks a workspace.
+         * @enum {string}
+         */
+        AccentColour: "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
         /** @description Who a credential's account is, to prefill an identity. */
         AccountProfile: {
             /** @description The account name on the host; `null` when it could not be read. */
@@ -4156,6 +4161,8 @@ export interface components {
         };
         /** @description The values a workspace gets: its override, else the global value, else Puddle's default. */
         EffectiveSettings: {
+            /** @description The accent colour that marks the workspace. */
+            accent: components["schemas"]["ResolvedAccent"];
             /** @description Whether logins made inside the workspace are captured. */
             capture_logins: components["schemas"]["ResolvedBool"];
             /** @description Clipboard reads. */
@@ -6057,6 +6064,12 @@ export interface components {
             /** @description In id order. */
             rules: components["schemas"]["RequestRule"][];
         };
+        /** @description The effective accent colour and where it came from. */
+        ResolvedAccent: {
+            /** @description Where it came from. */
+            source: components["schemas"]["SettingSource"];
+            value: components["schemas"]["AccentColour"] | null;
+        };
         /** @description An effective on/off value and where it came from. */
         ResolvedBool: {
             /** @description Where it came from. */
@@ -6652,6 +6665,7 @@ export interface components {
          *     global value, then Puddle's default) applies.
          */
         SettingsLayer: {
+            accent: components["schemas"]["AccentColour"] | null;
             /**
              * @description Whether a login made inside the workspace (Claude Code, `gh`, Copilot CLI) is captured:
              *     Puddle keeps the real token on the host and the workspace holds a stand-in that works
@@ -7351,6 +7365,7 @@ export interface components {
          *     user put there), and the sandbox that runs it.
          */
         Workspace: {
+            accent: components["schemas"]["AccentColour"] | null;
             /**
              * @description What the workspace's state admits now, from the same rules the calls are checked by:
              *     offer these and grey out the rest. Empty while an operation runs.

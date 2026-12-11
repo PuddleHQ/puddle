@@ -203,6 +203,7 @@ describe("connecting", () => {
   it("keeps the other overrides of the workspace when it turns direct SSH on", async () => {
     api.overrides["w-up"] = {
       capture_logins: null,
+      accent: null,
       warn_foreign_credentials: null,
       editor: {
         colour_theme: null,

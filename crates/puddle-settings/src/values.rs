@@ -174,6 +174,30 @@ pub enum ClipboardRead {
     Deny,
 }
 
+/// The accent colour a workspace can be marked with, so its row, page, terminal tabs and requests
+/// are told apart at a glance. A fixed palette: the client maps each name to a shade that keeps its
+/// contrast in every colour set and theme. Unset means no accent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColour {
+    /// Red.
+    Red,
+    /// Orange.
+    Orange,
+    /// Yellow.
+    Yellow,
+    /// Green.
+    Green,
+    /// Teal.
+    Teal,
+    /// Blue.
+    Blue,
+    /// Purple.
+    Purple,
+    /// Pink.
+    Pink,
+}
+
 /// Which VS Code server browser VS Code runs. Microsoft's needs the user's consent
 /// ([`crate::ConsentKind::VsCodeServer`]); the bundled code-server needs none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

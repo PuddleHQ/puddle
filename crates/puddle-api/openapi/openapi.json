@@ -14238,6 +14238,20 @@
   },
   "components": {
     "schemas": {
+      "AccentColour": {
+        "type": "string",
+        "description": "The accent colour that marks a workspace.",
+        "enum": [
+          "red",
+          "orange",
+          "yellow",
+          "green",
+          "teal",
+          "blue",
+          "purple",
+          "pink"
+        ]
+      },
       "AccountProfile": {
         "type": "object",
         "description": "Who a credential's account is, to prefill an identity.",
@@ -17627,9 +17641,14 @@
           "direct_ssh",
           "capture_logins",
           "warn_foreign_credentials",
+          "accent",
           "editor"
         ],
         "properties": {
+          "accent": {
+            "$ref": "#/components/schemas/ResolvedAccent",
+            "description": "The accent colour that marks the workspace."
+          },
           "capture_logins": {
             "$ref": "#/components/schemas/ResolvedBool",
             "description": "Whether logins made inside the workspace are captured."
@@ -22085,6 +22104,31 @@
           }
         }
       },
+      "ResolvedAccent": {
+        "type": "object",
+        "description": "The effective accent colour and where it came from.",
+        "required": [
+          "value",
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SettingSource",
+            "description": "Where it came from."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The colour, `null` for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ResolvedBool": {
         "type": "object",
         "description": "An effective on/off value and where it came from.",
@@ -23411,9 +23455,21 @@
           "direct_ssh",
           "capture_logins",
           "warn_foreign_credentials",
+          "accent",
           "editor"
         ],
         "properties": {
+          "accent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The accent colour that marks the workspace in Puddle's window. `null` is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capture_logins": {
             "type": [
               "boolean",
@@ -25097,10 +25153,22 @@
           "direct_ssh",
           "settings_error",
           "first_connect_notice_due",
+          "accent",
           "identities",
           "allowed_hosts"
         ],
         "properties": {
+          "accent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The workspace's accent colour (its effective `accent` setting); `null` is none. Settings\nthat could not be read show none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "actions": {
             "type": "array",
             "items": {

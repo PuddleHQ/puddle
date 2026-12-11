@@ -141,11 +141,7 @@ test.describe("the list of repositories", () => {
     await page.keyboard.press("Space");
     await expect(addrOf(page, 3)).toBeFocused();
     await page.keyboard.type(CLI);
-    // Tab: the picker's summary, then the directory.
-    await page.keyboard.press("Tab");
-    await expect(
-      rowOf(page, 3).getByText("Choose from your repositories"),
-    ).toBeFocused();
+    // Tab: the list of repositories sits above the address, so the directory is next.
     await page.keyboard.press("Tab");
     await expect(rowOf(page, 3).getByLabel("Directory")).toBeFocused();
     await page.keyboard.type("cli-tool");
@@ -214,7 +210,7 @@ test.describe("the list of repositories", () => {
     await addButton(page).click();
     await fillAddr(page, 2, WEB);
     await expect(lineOf(page, 1)).toContainText(API);
-    await expect(lineOf(page, 1)).toContainText("Default branch");
+    await expect(lineOf(page, 1)).toContainText("push");
     await expect(lineOf(page, 2)).toContainText(WEB);
     await expect(dialog.getByLabel("Git repository (HTTPS)")).toHaveCount(1);
 
@@ -326,9 +322,7 @@ test.describe("the list of repositories", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     await dialog.getByRole("button", { name: "Remove repository 1" }).click();
-    await expect(dialog).toContainText(
-      "No repository: this makes an ordinary workspace",
-    );
+    await expect(dialog).toContainText("No repository: an empty disk");
     await expect(addButton(page)).toBeFocused();
     await expect(addButton(page)).toHaveText("Add a repository");
     await dialog.getByLabel("Name").fill("scratch");
@@ -647,7 +641,7 @@ for (const scheme of ["light", "dark"] as const) {
       await fillAddr(page, 1, API);
       await addButton(page).click();
       await fillAddr(page, 2, "https://gitlab.com/o/api.git");
-      await rowOf(page, 2).getByText("Choose from your repositories").click();
+      await rowOf(page, 2).getByLabel("Directory").click();
       await expect(rowOf(page, 2).getByLabel("Directory")).toHaveAttribute(
         "aria-invalid",
         "true",
@@ -697,7 +691,7 @@ test.describe("a checkout on this computer", () => {
       const folder = rowOf(page, 1).getByLabel("Folder of the checkout");
       await expect(folder).toBeVisible();
       await expect(rowOf(page, 1)).toContainText(
-        "Uncommitted changes, untracked files such as .env, and hooks stay on this computer.",
+        "uncommitted changes and hooks stay.",
       );
       await expectNoAxeViolations(page, "the create form with a folder");
 

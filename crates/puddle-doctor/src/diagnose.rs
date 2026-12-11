@@ -1276,6 +1276,9 @@ it was released with in the same folder.",
                 ))
                 .detail(stderr_tail.clone());
             }
+            if let Some(known) = known_boot_cause(os, stderr_tail) {
+                return known;
+            }
             Check::new(
                 id,
                 Status::Fail,
@@ -1287,6 +1290,51 @@ it was released with in the same folder.",
         }
     }
 }
+
+/// A failed boot whose msb error names its own cause: the headline says what failed and what to
+/// do, and msb's own lines stay below it as the detail.
+fn known_boot_cause(os: Os, stderr_tail: &str) -> Option<Check> {
+    let (finding, headline, fix) = if stderr_tail.contains(SOCKET_PATH_TOO_LONG) {
+        (
+            Finding::BootPathTooLong,
+            "The test boot failed: the folder path is too long. Shorten the temp folder",
+            "msb keeps a Unix socket under the folder it boots in, and a socket path must stay under 108 \
+bytes. Set the temp folder (TMPDIR on Linux and macOS, TEMP on Windows) to a shorter path, for example \
+/tmp, and run puddle doctor again.",
+        )
+    } else if stderr_tail.contains(NO_SPACE) {
+        (
+            Finding::BootDiskFull,
+            "The test boot failed: the drive is full. Free some space",
+            "Free some space on the drive that holds your temp folder (TMPDIR on Linux and macOS, TEMP on \
+Windows) and run puddle doctor again.",
+        )
+    } else if os != Os::Windows && stderr_tail.contains(ACCESS_DENIED) {
+        (
+            Finding::BootAccessDenied,
+            "The test boot failed: msb was denied access to a file or folder. Check the temp folder",
+            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then check again. \
+The line below names the file or folder.",
+        )
+    } else {
+        return None;
+    };
+    Some(
+        Check::new(CheckId::TestBoot, Status::Fail, headline)
+            .finding(finding)
+            .fix(fix)
+            .detail(stderr_tail.to_owned()),
+    )
+}
+
+/// msb's error when a Unix socket path under its home would pass the platform's limit.
+const SOCKET_PATH_TOO_LONG: &str = "socket path is too long";
+
+/// The OS error for a full drive, as Rust prints it.
+const NO_SPACE: &str = "No space left on device";
+
+/// The OS error for a refused file or folder, as Rust prints it.
+const ACCESS_DENIED: &str = "Permission denied (os error 13)";
 
 /// msb's error when the firmware library it pairs with isn't beside it.
 const RUNTIME_INCOMPLETE: &str = "runtime installation is incomplete";

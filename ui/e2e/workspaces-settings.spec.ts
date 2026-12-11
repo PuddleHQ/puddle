@@ -743,6 +743,8 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
       .getByRole("navigation", { name: "Workspace sections" })
       .getByRole("link", { name: "Settings" })
       .click();
+    // The disk lines sit behind the closed Details disclosure; WebKit counts closed content as hidden.
+    await page.locator("summary", { hasText: "Details" }).click();
     await expect(page.getByText("9.7 GiB of 24 GiB used")).toBeVisible();
     await expectNoAxeViolations(page, "after the grow");
   });

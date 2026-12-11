@@ -35,7 +35,7 @@ test("an inbox request on the company network says so and why, and opens that wo
     .getByRole("link", { name: "Open the company network switch" })
     .click();
   await expect(page).toHaveURL(
-    /\/workspaces\/[^/]+\/settings#local-destinations$/,
+    /\/workspaces\/[^/]+\/network#local-destinations$/,
   );
   await expect(page.getByLabel("Company network")).toBeVisible();
   await staysEmpty(page, csp);

@@ -68,9 +68,9 @@ pub use self::exec::{ExecContext, ExecHandler, FsError};
 use self::exec::{Files, builtin};
 pub use self::sandbox::FakeSandbox;
 use crate::{
-    Capabilities, ComputeError, DiskSize, ExecOutput, ExecRequest, ImageConfig, MountKind,
+    Capabilities, ComputeError, DiskSize, ExecOutput, ExecRequest, ImageConfig, InUse, MountKind,
     PullProgress, PullReport, RootDiskGrowth, RootDiskUse, Runtime, Sandbox, SandboxInfo,
-    SandboxSpec, SshStream, VolumeInfo, VolumeSpec,
+    SandboxSpec, SandboxUsage, SshStream, VolumeInfo, VolumeSpec,
 };
 
 /// The identification line the fake SSH server sends.
@@ -99,6 +99,8 @@ pub enum Op {
     SetEnv,
     /// [`Runtime::grow_root_disk`].
     GrowRootDisk,
+    /// [`Runtime::usage`].
+    Usage,
     /// [`Runtime::list`].
     List,
     /// [`Runtime::remove`].
@@ -224,6 +226,9 @@ struct SandboxRecord {
     /// A size [`Runtime::grow_root_disk`] left for the next boot (the runtime could not grow
     /// live), applied by [`SandboxRecord::boot`].
     pending_root: Option<DiskSize>,
+    /// What a test set [`Runtime::usage`] to answer; `None` answers a quiet guest that uses a
+    /// quarter of its memory.
+    usage: Option<SandboxUsage>,
     /// The variables the guest booted with: a [`Runtime::set_env`] on a running sandbox only
     /// shows at the next boot, as on a real guest.
     booted_env: GuestEnv,
@@ -563,6 +568,7 @@ impl Runtime for FakeRuntime {
             files: Files::new(),
             root_disk: None,
             pending_root: None,
+            usage: None,
             booted_env: GuestEnv::new(),
         };
         record.boot(boot);
@@ -723,6 +729,36 @@ impl Runtime for FakeRuntime {
         } else {
             RootDiskGrowth::NextStart
         })
+    }
+
+    async fn usage(&self, name: &SandboxName) -> Result<SandboxUsage, ComputeError> {
+        self.turn(Op::Usage).await;
+        let mut state = self.lock();
+        state.enter(Op::Usage, Some(name.as_str()), None)?;
+        let record = state
+            .sandboxes
+            .get(name.as_str())
+            .ok_or_else(|| ComputeError::NotFound {
+                sandbox: name.to_string(),
+            })?;
+        if record.status != WorkspaceStatus::Running {
+            return Err(ComputeError::InvalidState {
+                sandbox: name.to_string(),
+                op: "read the usage of",
+                status: record.status,
+            });
+        }
+        Ok(record.usage.unwrap_or_else(|| {
+            let total = u64::from(record.spec.memory.get()) * 1024 * 1024;
+            SandboxUsage {
+                cpu_percent: 0.0,
+                memory: Some(InUse {
+                    used_bytes: total / 4,
+                    total_bytes: total,
+                }),
+                root_disk: None,
+            }
+        }))
     }
 
     async fn list(&self) -> Result<Vec<SandboxInfo>, ComputeError> {

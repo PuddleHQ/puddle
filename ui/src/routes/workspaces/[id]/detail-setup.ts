@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What every workspace detail test file does around its tests: reset the fakes and stores, load
 // them, find a host by its text, open a tab. Import it after the file's vi.mock calls.
+import WorkspaceSettingsTable, {
+  type Part,
+} from "#lib/components/WorkspaceSettingsTable.svelte";
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach } from "vitest";
 import { editorProblems } from "#lib/stores/editor-problems.svelte.ts";
@@ -113,4 +116,11 @@ export async function openSettingsTab() {
   await load();
   render(Settings);
   return screen.findByLabelText("Memory") as Promise<HTMLSelectElement>;
+}
+
+/** One of the Settings tab's pages (not the General table), once its table has loaded. */
+export async function openSettingsPart(part: Part, firstLabel: string) {
+  await load();
+  render(WorkspaceSettingsTable, { part });
+  return screen.findByLabelText(firstLabel) as Promise<HTMLSelectElement>;
 }

@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.34.0"
+    "version": "0.35.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -14672,6 +14672,88 @@
           }
         }
       }
+    },
+    "/api/workspaces/{id}/usage": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "How busy the running workspace is: CPU, memory and root disk as its guest reports them,\nsampled about once a second. A stopped workspace answers `running: false` and no figures; a\nfigure the guest has not reported yet is `null`.",
+        "operationId": "workspace_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "workspace id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the workspace's usage now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20018,6 +20100,7 @@
         "description": "The API's identity, for a client to check it reached Puddle.",
         "required": [
           "version",
+          "commit",
           "api_version",
           "ui_build_id"
         ],
@@ -20025,6 +20108,10 @@
           "api_version": {
             "type": "string",
             "description": "The API contract's version (`API_VERSION` in `puddle-api`)."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit this build was made from (9 characters), or `dev` for a build that was not stamped."
           },
           "ui_build_id": {
             "type": [
@@ -25650,6 +25737,29 @@
           }
         }
       },
+      "UsageFigure": {
+        "type": "object",
+        "description": "How much of something is in use, in MiB.",
+        "required": [
+          "used_mib",
+          "total_mib"
+        ],
+        "properties": {
+          "total_mib": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What there is.",
+            "minimum": 0
+          },
+          "used_mib": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In use now.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "UserRole": {
         "type": "string",
         "description": "What an account is.",
@@ -26356,6 +26466,60 @@
               "null"
             ],
             "description": "Let mise run the repository's own code in this workspace, that is trust its `mise.toml`\n(default on)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkspaceUsage": {
+        "type": "object",
+        "description": "What the workspace's guest reports of its own CPU, memory and root disk, sampled about once a\nsecond. A figure the guest has not reported is `null`: the page says \"not available\" rather\nthan showing zero.",
+        "required": [
+          "running",
+          "cpus",
+          "cpu_percent",
+          "memory",
+          "root_disk"
+        ],
+        "properties": {
+          "cpu_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "The guest's CPU use over the last sample: 100 is one vCPU fully busy, so the most it\nreads is 100 times the workspace's vCPU count. `null` when not available."
+          },
+          "cpus": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The vCPUs the workspace has (its setting; a running one keeps what it booted with until\nit restarts), also when it is stopped.",
+            "minimum": 0
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UsageFigure",
+                "description": "Guest memory in use, of the memory the workspace has. `null` until the guest reports it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_disk": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UsageFigure",
+                "description": "The root disk as the guest sees it (what `df` says), which falls when files are deleted,\nunlike the space the disk image takes on this computer. `null` when not available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "type": "boolean",
+            "description": "The workspace runs and so has figures. A stopped one answers `false` and `null` for the\nrest: its configured sizes are on the workspace itself."
           }
         },
         "additionalProperties": false

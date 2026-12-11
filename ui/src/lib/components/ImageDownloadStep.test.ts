@@ -32,7 +32,7 @@ describe("the image download step", () => {
   it("offers one button and starts nothing on its own", async () => {
     const { api } = mount({});
     expect(
-      screen.getByRole("button", { name: "Download the workspace image now" }),
+      screen.getByRole("button", { name: "Download the image" }),
     ).toBeInTheDocument();
     expect(api.POST).not.toHaveBeenCalled();
   });
@@ -40,7 +40,7 @@ describe("the image download step", () => {
   it("starts the download on the click and then offers Cancel with the bar", async () => {
     const { api } = mount({});
     await fireEvent.click(
-      screen.getByRole("button", { name: "Download the workspace image now" }),
+      screen.getByRole("button", { name: "Download the image" }),
     );
     expect(api.POST).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole("status")).toHaveTextContent(
@@ -79,7 +79,7 @@ describe("the image download step", () => {
       "registry unreachable",
     );
     expect(
-      screen.getByRole("button", { name: "Download the workspace image now" }),
+      screen.getByRole("button", { name: "Download the image" }),
     ).toBeInTheDocument();
   });
 
@@ -87,7 +87,7 @@ describe("the image download step", () => {
     const { api } = mount({});
     api.POST.mockRejectedValueOnce(new Error("down"));
     await fireEvent.click(
-      screen.getByRole("button", { name: "Download the workspace image now" }),
+      screen.getByRole("button", { name: "Download the image" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "did not answer",

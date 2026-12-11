@@ -45,7 +45,7 @@
   PuddleHQ/puddle on GitHub.
 </p>
 
-<div class="actions">
+<div class="actions start">
   <button
     type="button"
     class="btn primary"
@@ -53,7 +53,7 @@
     title="A workspace with an empty disk and no repository, ready at once"
     onclick={() => void scratch()}
   >
-    Start a scratch workspace
+    Scratch workspace
   </button>
   <button
     type="button"
@@ -61,7 +61,7 @@
     disabled={leaving}
     onclick={() => void finish("/workspaces/new")}
   >
-    Create from a repository
+    From a repository
   </button>
 </div>
 
@@ -97,6 +97,13 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  /* Two start buttons stack at full width where they would not fit side by side. */
+  @media (max-width: 760px) {
+    .start {
+      flex-direction: column;
+      align-items: stretch;
+    }
   }
   .grow {
     flex: 1;

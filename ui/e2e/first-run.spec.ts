@@ -274,9 +274,7 @@ test("the Done step downloads the workspace image only when asked and shows it r
     ).state;
   // Nothing was fetched by showing the step.
   await expect.poll(imageState).toBe("idle");
-  await page
-    .getByRole("button", { name: "Download the workspace image now" })
-    .click();
+  await page.getByRole("button", { name: "Download the image" }).click();
   // The fixture's download is instant; the bytes and Cancel are covered by the unit tests.
   await expect(page.getByRole("status")).toContainText(
     "The workspace image is downloaded",
@@ -291,7 +289,7 @@ test("the Done step starts a scratch workspace and ends on its page, running", a
 }) => {
   await freshInstall(page, backend);
   await page.goto("/welcome/done");
-  await page.getByRole("button", { name: "Start a scratch workspace" }).click();
+  await page.getByRole("button", { name: "Scratch workspace" }).click();
   await expect(page).toHaveURL(/\/workspaces\/(?!new)[^/]+$/);
   await expect(heading(page, "scratch-1")).toBeVisible();
   await expect
@@ -322,7 +320,7 @@ test("the Done step opens the create form for a repository", async ({
 }) => {
   await freshInstall(page, backend);
   await page.goto("/welcome/done");
-  await page.getByRole("button", { name: "Create from a repository" }).click();
+  await page.getByRole("button", { name: "From a repository" }).click();
   await expect(page).toHaveURL(/\/workspaces\/new$/);
   await expect
     .poll(async () => (await firstRun(request, backend)).completed)
@@ -537,7 +535,7 @@ test("Settings runs the system check again on its own page and leads back", asyn
 }) => {
   await backend.signIn(page);
   await page.goto("/settings/this-computer");
-  await page.getByRole("link", { name: "Run the system check again" }).click();
+  await page.getByRole("link", { name: "Run check again" }).click();
   await expect(page).toHaveURL(/\/welcome\/check\?from=settings$/);
   await expect(page.getByText("No problems found.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Setup steps" })).toHaveCount(0);

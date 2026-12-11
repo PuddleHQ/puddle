@@ -9,6 +9,8 @@
 #   desktop.ps1 clipboard-set <text>                 puts text on the clipboard
 #   desktop.ps1 clipboard-get                        the clipboard's text, as a JSON string
 #   desktop.ps1 processes <name>...                  the running processes of those names: [{name, id}]
+#   desktop.ps1 suspend <name>...                    freezes the running processes of those names (their sockets stay open, nothing answers)
+#   desktop.ps1 resume <name>...                     lets them run again
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
 #   desktop.ps1 tray-entry <title> <entry> <n> <i> <j>  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise)
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
@@ -32,6 +34,8 @@ public static class Shell {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, int e);
@@ -143,6 +147,14 @@ switch ($Action) {
   'processes' {
     $items = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name = $_.Name; id = $_.Id } })
     ConvertTo-Json -InputObject @($items) -Compress
+  }
+  'suspend' {
+    $names = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [void][Shell]::NtSuspendProcess($_.Handle); $_.Id })
+    "suspended $($names -join ',')"
+  }
+  'resume' {
+    $names = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [void][Shell]::NtResumeProcess($_.Handle); $_.Id })
+    "resumed $($names -join ',')"
   }
   'tray-quit' {
     # The tray icon's menu: a disabled count line, the workspaces, Open Puddle, Quit Puddle.

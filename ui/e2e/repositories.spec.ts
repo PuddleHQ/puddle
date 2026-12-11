@@ -15,7 +15,7 @@ async function open(page: Page, backend: Backend, name = "dev", tab = "/git") {
 }
 
 const section = (page: Page): Locator =>
-  page.getByRole("region", { name: "Repositories" });
+  page.getByRole("region", { name: "Repositories", exact: true });
 const rowOf = (page: Page, directory: string): Locator =>
   section(page)
     .getByRole("listitem")
@@ -154,7 +154,11 @@ test.describe("the checkouts on the disk", () => {
       rowOf(page, "scratch").getByRole("button", { name: /Manage/ }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { level: 2, name: "Repositories" }),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Repositories",
+        exact: true,
+      }),
     ).toBeFocused();
   });
 

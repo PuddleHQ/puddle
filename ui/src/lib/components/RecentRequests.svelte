@@ -115,7 +115,7 @@
     gap: var(--space-3);
   }
   .what {
-    flex: 1;
+    flex: 1 1 18rem;
     min-width: 0;
     overflow-wrap: anywhere;
   }

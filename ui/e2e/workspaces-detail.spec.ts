@@ -365,7 +365,7 @@ test.describe("the detail page", () => {
     await expect(
       page.getByRole("heading", { name: /Waiting for you/ }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
     await expect(page.getByText("State", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Delete workspace" }),
@@ -642,7 +642,7 @@ test.describe("renaming", () => {
     // Still running, still the same address, and the id is on the overview.
     await expect(page).toHaveURL(/\/workspaces\/web-shop$/);
     await expect(page.getByText("Running").first()).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
     const found = (await workspaceList(request, backend)).find(
       (w) => w.id === "web-shop",
     );
@@ -743,7 +743,7 @@ test.describe("renaming", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Shop API \u00fc" }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
     await expect(page.getByText("shop-api", { exact: true })).toBeVisible();
     // Renaming changes the name and nothing else, and the address survives.
     await rename(page).click();

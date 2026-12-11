@@ -12,6 +12,39 @@ function Get-StartTimingLine {
     } catch { $null }
 }
 
+# Every line of the app's log that contains $Text, oldest first (none when the log cannot be read).
+function Get-AppLogLines([string]$Text) {
+    try {
+        $fs = [System.IO.File]::Open((Join-Path $DataDir 'logs\puddle.log'), 'Open', 'Read', 'ReadWrite,Delete')
+        try { $log = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+        @($log -split "`r?`n" | Where-Object { $_ -like "*$Text*" })
+    } catch { @() }
+}
+
+# The editor's folder that the running program unpacks from the install's runtime\code-server\code-server.tar.zst
+# (crates/puddle-host/src/boot.rs): complete when its marker holds the install's code-server.json. Prints
+# TIMING label=<Label> with the wall ms of the wait, the elapsed_ms of the newest unpack in the app log and how many
+# unpacks the log holds (an update whose archive did not change adds none). A failed unpack fails at once with the
+# log's reason.
+function Wait-EditorUnpacked([string]$Label, [int]$TimeoutSec = 180) {
+    $folder = Join-Path $DataDir 'guest-share\puddle\code-server'
+    $marker = Join-Path $folder '.puddle-installed'
+    $manifest = [IO.File]::ReadAllText((Join-Path $InstallDir 'runtime\code-server\code-server.json'))
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    Wait-Until "the program unpacked the editor into $folder" $TimeoutSec {
+        $failed = @(Get-AppLogLines 'code-server could not be installed for the guests')
+        if ($failed.Count -gt 0) { Fail "the program could not unpack the editor: $($failed[-1])" }
+        (Test-Path -LiteralPath $marker) -and ([IO.File]::ReadAllText($marker) -eq $manifest)
+    } -PollMs 250 | Out-Null
+    $wallMs = $clock.ElapsedMilliseconds
+    Expect (Test-Path -LiteralPath (Join-Path $folder 'bin\code-server') -PathType Leaf) "$folder has no bin\code-server"
+    Expect (-not (Test-Path -LiteralPath "$folder.partial")) "$folder.partial is left after the unpack"
+    $done = @(Get-AppLogLines 'code-server installed for the guests')
+    $unpackMs = if ($done.Count -gt 0 -and $done[-1] -match 'elapsed_ms=(\d+)') { $Matches[1] } else { 'none' }
+    $files = @(Get-ChildItem -LiteralPath $folder -Recurse -Force -File).Count
+    Write-Host ("TIMING label={0} wall_ms={1} last_unpack_ms={2} unpacks_in_log={3} files={4}" -f $Label, $wallMs, $unpackMs, $done.Count, $files)
+}
+
 # The fields of one 'workspace start timings' line (look_ms, boot_ms, settle_ms, total_ms, restarted_in_place) that it has.
 function Read-StartTimings([string]$Line) {
     $t = @{}

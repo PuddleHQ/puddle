@@ -75,7 +75,7 @@ pub use scenario::{
 };
 
 /// The built-in scenarios (`ui/e2e/fixtures/*.json`), by name.
-const BUILT_IN: [(&str, &str); 22] = [
+const BUILT_IN: [(&str, &str); 23] = [
     (
         "default",
         include_str!("../../../../ui/e2e/fixtures/default.json"),
@@ -163,6 +163,10 @@ const BUILT_IN: [(&str, &str); 22] = [
     (
         "two-running",
         include_str!("../../../../ui/e2e/fixtures/two-running.json"),
+    ),
+    (
+        "twelve-workspaces",
+        include_str!("../../../../ui/e2e/fixtures/twelve-workspaces.json"),
     ),
 ];
 

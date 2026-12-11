@@ -100,6 +100,14 @@ echo "== agent"; tail -n 30 /run/puddle/agent.log
 true
 "#;
 
+/// The guest's side of a search that does not answer: the extension hosts and any ripgrep with
+/// their state and the editor server's connections; [`SERVER_STATE`] follows it.
+const SEARCH_SERVER_STATE: &str = r#"
+echo "== search processes"; ps -eo pid,etimes,stat,args | grep -e '[e]xtensionHost' -e '[r]g ' | cut -c1-600
+echo "== editor connections"; ss -tnp 2>/dev/null | grep -e ':41337' | head -n 40
+echo "== machine settings"; cat /workspace/.puddle/code-server/user-data/Machine/settings.json
+"#;
+
 /// Waits in `sandbox`'s newest page until its explorer lists rows and reads `result`. When it does
 /// not, the failure carries what the window and the guest show and which `step` of the story
 /// waited (the backtrace names only this function), so a timeout names its cause.
@@ -379,14 +387,57 @@ impl ShellStandIn {
 
     /// Waits until some row of `selector` in `page` holds `needle` and returns every row's text.
     async fn rows_with(&self, page: PageId, selector: &str, needle: &str) -> Vec<String> {
-        let selector = serde_json::to_string(selector).unwrap();
-        let needle = serde_json::to_string(needle).unwrap();
+        self.try_rows_with(page, selector, needle, "true")
+            .await
+            .unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// [`ShellStandIn::rows_with`] that also waits for `also` (a script), and gives back, instead
+    /// of a bare timeout, what the page showed then: the rows it had, the side bar's text and the
+    /// window's state.
+    async fn try_rows_with(
+        &self,
+        page: PageId,
+        selector: &str,
+        needle: &str,
+        also: &str,
+    ) -> Result<Vec<String>, String> {
+        let quoted = serde_json::to_string(selector).unwrap();
+        let wanted = serde_json::to_string(needle).unwrap();
         let rows = format!(
-            "[...document.querySelectorAll({selector})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
+            "[...document.querySelectorAll({quoted})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
         );
-        let ready = format!("{rows}.some(r => r.includes({needle}))");
-        let found = self.wait_in(page, &ready, &rows, WORKBENCH_BUDGET).await;
-        serde_json::from_value(found).unwrap()
+        let ready = format!("{rows}.some(r => r.includes({wanted})) && ({also})");
+        let request = PageRequest::new("", &ready)
+            .result(&rows)
+            .budget(WORKBENCH_BUDGET);
+        let outcome = self.browser.lock().await.wait(page, &request).await;
+        match outcome {
+            Ok(outcome) => {
+                self.page_errors.lock().unwrap().extend(outcome.page_errors);
+                Ok(serde_json::from_value(outcome.result).unwrap())
+            }
+            Err(e) => {
+                let shown = format!(
+                    "({{ rows: {rows}, sidebar: (document.querySelector('.part.sidebar')?.innerText || '').slice(0, 1500), window: {WINDOW_STATE} }})"
+                );
+                let state = PageRequest::new("", "true")
+                    .result(&shown)
+                    .budget(PAGE_BUDGET);
+                let shown = match self.browser.lock().await.wait(page, &state).await {
+                    Ok(outcome) => outcome.result.to_string(),
+                    Err(e) => format!("(not read: {e})"),
+                };
+                let with = if also == "true" {
+                    String::new()
+                } else {
+                    format!(" with `{also}`")
+                };
+                Err(format!(
+                    "no row of `{selector}` holds `{needle}`{with} within {WORKBENCH_BUDGET:?}: {e}; the page shows {shown}"
+                ))
+            }
+        }
     }
 
     /// Closes `workspace`'s pages, as the user closes its windows.
@@ -1352,10 +1403,17 @@ async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_
 
 /// The workbench's terminal draws into the page (no text to read) unless its renderer is the DOM
 /// one; the machine settings of the server say so, and the editor reads them when a window loads.
+/// The key is added to the file the agent wrote before the server started, which keeps its own.
 const READABLE_TERMINAL: &str = r#"
 data=$(ps -eo args= | grep -o -e '--user-data-dir [^ ]*' | head -n 1 | cut -d' ' -f2)
 mkdir -p "$data/Machine"
-echo '{"terminal.integrated.gpuAcceleration":"off"}' >"$data/Machine/settings.json"
+/puddle/code-server/lib/node -e '
+const fs = require("fs");
+const file = process.argv[1];
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+settings["terminal.integrated.gpuAcceleration"] = "off";
+fs.writeFileSync(file, JSON.stringify(settings));
+' "$data/Machine/settings.json"
 chown -R "$(stat -c %U "$data")" "$data/Machine"
 "#;
 
@@ -1626,6 +1684,41 @@ impl Editor {
             .await
     }
 
+    /// The search view's rows in `page` once one holds `needle` and the finished search sums up as
+    /// `summary` ("3 results in 2 files": rows and the summary come in as the search finds them, so
+    /// neither says anything about the rows still to come while the view's progress bar runs).
+    /// The search runs in the guest's extension host, so a search that never answers fails with
+    /// the guest's side as well.
+    async fn search_rows(&self, page: PageId, needle: &str, summary: &str) -> Vec<String> {
+        let summary = serde_json::to_string(summary).unwrap();
+        // The view's progress bar is active until the search is done (then it turns off, with a
+        // `done` class for only 200 ms); only then is the summary final.
+        let summed_up = format!(
+            "(document.querySelector('.search-view')?.innerText || '').includes({summary}) \
+             && !document.querySelector('.search-view')?.closest('.pane')?.querySelector('.monaco-progress-container.active')"
+        );
+        match self
+            .shell
+            .try_rows_with(page, ".search-view .monaco-list-row", needle, &summed_up)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(why) => {
+                // Logged before the guest is asked: a guest that does not answer fails the test
+                // in `guest_within`, and the window's state must not be lost with it.
+                tracing::error!(workspace = %self.sandbox, %why, "the search did not answer");
+                let server = guest_within(
+                    &self.vm.runtime,
+                    &self.sandbox,
+                    &format!("{SEARCH_SERVER_STATE}{SERVER_STATE}"),
+                    PAGE_BUDGET,
+                )
+                .await;
+                panic!("{why}; the guest:\n{server}");
+            }
+        }
+    }
+
     /// The extension hosts' process ids in the guest, as a sorted line.
     async fn extension_hosts(&self) -> Vec<u32> {
         let out = self
@@ -1655,7 +1748,8 @@ impl Editor {
     }
 }
 
-/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user.
+/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user,
+/// and one in Puddle's own folder that matches the search as the editor server's caches there do.
 const WORK_FILES: &str = r#"
 set -e
 cd "$1"
@@ -1663,6 +1757,7 @@ git init -q api && git init -q web && echo loose >notes.txt
 mkdir -p api/lib/router .vscode
 printf 'function route(path) { return path; }\nfunction other() { return 1; }\nmodule.exports = { route, other };\n' >api/lib/router/index.js
 printf 'function web() { return 2; }\n' >web/other.js
+printf 'function cached() { return 0; }\n' >.puddle/cached-manifest.js
 printf 'const a = 1;\nconst b = a + 1;\nconsole.log("hit", b);\nsetTimeout(() => {}, 100000);\n' >api/app.js
 printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/api/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >.vscode/launch.json
 chown -R agent:agent .
@@ -1760,7 +1855,7 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
     )
     .await;
 
-    // A search across the checkouts lists the files of both.
+    // A search across the checkouts lists the files of both, and none of Puddle's own folder.
     shell.press(name, "Control+Shift+f").await;
     shell
         .wait(
@@ -1772,8 +1867,9 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         .await;
     shell.type_text(name, "function").await;
     shell.press(name, "Enter").await;
-    let found = shell
-        .rows_with(page, ".search-view .monaco-list-row", "function web")
+    // Two matches in api's router and one in web; the one in Puddle's own folder is not counted.
+    let found = editor
+        .search_rows(page, "function web", "3 results in 2 files")
         .await;
     assert!(
         found
@@ -1785,6 +1881,10 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         found
             .iter()
             .any(|row| row.starts_with("other.js") && row.contains("web")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|row| row.contains("cached-manifest")),
         "{found:?}"
     );
 

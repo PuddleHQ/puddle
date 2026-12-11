@@ -49,6 +49,12 @@ Each command prints the workflow run that built the file. An error means do not 
 
 Puddle does not check for updates yet. Install a new version the same way.
 
+## First use
+
+A workspace reaches only the hosts you approve. When a tool in a workspace fails with a bare
+`403` (a download run with `curl -f`, or rustup's installer, shows only `error: 403`), a host
+waits for approval: look in the Inbox, allow it, and run the command again.
+
 ## Building from source
 
 Puddle builds with the Rust version pinned in `rust-toolchain.toml`. rustup installs it on first

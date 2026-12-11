@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.40.0"
+    "version": "0.39.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -16489,16 +16489,16 @@
               "added": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/SystemReason"
                 },
-                "description": "Reasons that now apply, by their System managed reason name (`mise`)."
+                "description": "Reasons that now apply."
               },
               "removed": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/SystemReason"
                 },
-                "description": "Reasons that no longer apply: a System managed reason name, or an editor reason of an\nearlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,\n`direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for."
+                "description": "Reasons that no longer apply."
               },
               "ts": {
                 "type": "integer",
@@ -21585,8 +21585,7 @@
           "blocked_by",
           "company_signal",
           "exact_only",
-          "suffix_offer_accepted",
-          "purpose"
+          "suffix_offer_accepted"
         ],
         "properties": {
           "attempts": {
@@ -21674,13 +21673,6 @@
               "null"
             ],
             "description": "The program in the guest that asked first, as the guest agent named it (`pip`, `node`,\n`curl`). A display hint a guest can fake, never used by a rule; escape it when\nrendering. `null` when the agent named none, and for a request from before Puddle\nrecorded it."
-          },
-          "purpose": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "What the request is for, when the host is one an editor or SSH client is known to use\n(`VS Code server download` for `update.code.visualstudio.com`). Puddle allows none of these\nhosts by itself (rules spec R-41), so the first use of an editor waits here. `null` for\nany other host."
           },
           "rule_id": {
             "type": [
@@ -23593,7 +23585,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RuleBlock",
-                "description": "Set when the proxy refuses the address before it asks the rules (a local address whose\ntoggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`\nsays. `null` when the rules decide. A name that only resolves to a local address is not\nseen here."
+                "description": "Set when the proxy refuses the address whatever `verdict` says: before it asks the rules\n(a local address whose toggle is off, one of Puddle's own endpoints), or, for a name the\nrules allow, because the name resolves from this computer only to addresses it blocks\n(looked up now, within 2 seconds; a failed or slow lookup leaves it `null`). `null` when\nthe rules decide."
               },
               {
                 "type": "null"
@@ -25128,8 +25120,14 @@
       },
       "SystemReason": {
         "type": "string",
-        "description": "Why Puddle allows a System managed host: a choice you made. No editor or SSH client is one:\ntheir hosts wait for approval like any other.",
+        "description": "Why Puddle allows a System managed host: a choice you made.",
         "enum": [
+          "microsoft_server",
+          "code_server",
+          "direct_ssh",
+          "direct_ssh_cursor",
+          "direct_ssh_jetbrains",
+          "direct_ssh_zed",
           "mise"
         ]
       },

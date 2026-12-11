@@ -10,13 +10,14 @@
 #
 # Weekly (Sundays, the copy on main) and by hand (`gh workflow run soak-windows.yml`): the day is 5 hours
 # (a playbook hour is 25 minutes). Nightly, develop-nightly.yml dispatches it on develop with hour_secs=60:
-# the 12 minute day, no plant, on the newest green msi run's MSI, so a Windows regression shows within a
+# the 12 minute day, no plant, on the MSI the 02:17 release dry run kept (max_msi_age_hours=12), so a Windows regression shows within a
 # day, not within a week (the third-editor-window death sat unseen six days). The `plant` input runs one
 # breakage by hand (`-f plant=keep-the-editor-open`): that job passes only when its guard check fails.
 # A pull request that touches the soak runs a 12 minute day three times to prove the path
 # and the checks: once as it is, and twice with a planted breakage (WINSOAK_PLANT) that must fail exactly
 # the check that guards against it; the first also plants a crash event for the collector. The MSI is the
-# one an earlier msi run kept (input msi_run_id, else the newest green msi run on develop that kept its MSI). Not a required
+# one an earlier run kept (input msi_run_id, else ci/soak-msi-run.sh: the newest puddle-msi artifact of a develop run,
+# msi.yml or release.yml). Not a required
 # check. A red scheduled run opens "Nightly red: soak-windows" through nightly-signal.yml. Never retried.
 name: soak-windows
 
@@ -26,7 +27,11 @@ on:
   workflow_dispatch:
     inputs:
       msi_run_id:
-        description: "The msi run whose MSI to install (default: the newest green msi run on develop that kept its MSI)"
+        description: "The msi run whose MSI to install (default: ci/soak-msi-run.sh picks the newest puddle-msi on develop, from an msi or release run)"
+        required: false
+        default: ""
+      max_msi_age_hours:
+        description: "Only an MSI built from develop's current head or less than this many hours ago (the nightly passes 12); empty takes the newest"
         required: false
         default: ""
       hour_secs:
@@ -80,24 +85,25 @@ jobs:
         with:
           title: soak windows
           fail-events: pull_request schedule workflow_dispatch
-      - name: the MSI (the one given, else the newest green msi run on develop that kept its MSI)
+      - name: the MSI (the one given, else the newest develop MSI that ci/soak-msi-run.sh accepts)
         id: msi
         if: steps.whp.outputs.ok == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GIVEN: ${{ inputs.msi_run_id }}
+          MAX_AGE: ${{ inputs.max_msi_age_hours }}
         run: |
-          # A green run is not enough: a scheduled run on an unchanged develop is green and keeps no MSI
-          # (PR 2168 failed with "Artifact not found for name: puddle-msi" on the 2026-12-05 schedule run).
+          # The MSI is the puddle-msi artifact of a run on develop: kept by msi.yml runs and by release.yml
+          # runs (the nightly release dry run). A green run is not enough, a scheduled run on an unchanged
+          # develop is green and keeps no MSI (PR 2168 failed with "Artifact not found for name: puddle-msi"),
+          # so the lookup reads the artifacts, not the runs.
           id=$GIVEN
           if [ -z "$id" ]; then
-            for cand in $(gh run list -R "$GITHUB_REPOSITORY" --workflow msi.yml --branch develop --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
-              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$cand/artifacts" --jq '[.artifacts[] | select(.name == "puddle-msi" and (.expired | not))] | length')
-              if [ "$n" -gt 0 ]; then id=$cand; break; fi
-            done
+            id=$(ci/soak-msi-run.sh ${MAX_AGE:+--max-age-hours "$MAX_AGE"}) || { echo "::error::no MSI for the soak; see the line above, or pass msi_run_id"; exit 1; }
+          else
+            echo "the MSI of the given run $id"
           fi
-          [ -n "$id" ] || { echo "::error::no green msi run on develop that kept its MSI; pass msi_run_id"; exit 1; }
           echo "run=$id" >> "$GITHUB_OUTPUT"
       - name: download the MSI
         if: steps.whp.outputs.ok == 'true'

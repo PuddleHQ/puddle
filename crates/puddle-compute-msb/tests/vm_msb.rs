@@ -767,12 +767,10 @@ async fn vm_usage_root_disk_is_the_guests_df() {
             })
             .await;
             let host = rt
-                .list()
+                .disk_use(n, &VolumeName::new("none").unwrap())
                 .await
                 .unwrap()
-                .into_iter()
-                .find(|i| i.name == n.as_str())
-                .and_then(|i| i.root_disk);
+                .root_disk;
             eprintln!(
                 "USAGE-DF {step}: df used={used}; usage used={} total={}; host image size={:?}",
                 usage.used_bytes,

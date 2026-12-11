@@ -673,15 +673,14 @@ impl Runtime for MsbRuntime {
     fn list(&self) -> impl Future<Output = Result<Vec<SandboxInfo>, ComputeError>> + Send {
         Box::pin(async move {
             let records = self.records().await?;
-            let dirs = records.iter().map(|h| self.sandbox_dir(h.name())).collect();
-            let root_disks = root_disks_of(dirs).await?;
             let mut out: Vec<SandboxInfo> = records
                 .iter()
-                .zip(root_disks)
-                .map(|(h, root_disk)| SandboxInfo {
+                .map(|h| SandboxInfo {
                     name: h.name().to_owned(),
                     status: status(h.status_snapshot()),
-                    root_disk,
+                    // No disk file is opened here: a busy guest's image can take seconds to
+                    // open, and a list of every sandbox waited on all of them. See `disk_use`.
+                    root_disk: None,
                     routes: h.config().map_or_else(
                         |_| Vec::new(),
                         |c| {
@@ -937,17 +936,6 @@ fn dir_names(
 
 mod catalog;
 mod live;
-
-/// The root disk of each sandbox folder in `dirs`, in order, read on the blocking pool: opening
-/// the image of a sandbox whose guest is flushing it can take seconds (seen on Windows), which
-/// must not hold an async worker.
-async fn root_disks_of(
-    dirs: Vec<PathBuf>,
-) -> Result<Vec<Option<puddle_compute::RootDiskUse>>, ComputeError> {
-    tokio::task::spawn_blocking(move || dirs.iter().map(|d| root_disk::usage(d)).collect())
-        .await
-        .map_err(|e| runtime("read the root disks of", &e))
-}
 
 #[cfg(test)]
 mod tests;

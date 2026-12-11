@@ -9,9 +9,11 @@ import {
   type IClipboardProvider,
 } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IDisposable } from "@xterm/xterm";
 import type { PortEntry } from "#lib/workspaces/ports.ts";
+import { terminalFontSize } from "./font-size.svelte.ts";
 import { keyAction, type KeyAction } from "./keys.ts";
 import { hoverText, judgeLink } from "./links.ts";
 import { readLook } from "./theme.ts";
@@ -38,6 +40,20 @@ export interface Screen {
   onHover: (text: string | null) => void;
   /** F6: focus goes out of the terminal. */
   onLeave: () => void;
+  /** Ctrl+Shift+F: the page opens its find bar. */
+  onFind: () => void;
+  /** Looks for `query` in the scrollback (any case) and selects the match; `incremental` keeps the current match while the query grows. `false` when there is none. */
+  find(
+    query: string,
+    direction: "next" | "previous",
+    incremental?: boolean,
+  ): boolean;
+  /** Drops the match highlights; the selection stays. */
+  clearFind(): void;
+  /** The match count changed: `index` of the current match (-1 when none), `count` of all. */
+  onFindResults: (index: number, count: number) => void;
+  /** Sets the text size in pixels and refits. */
+  setFontSize(px: number): void;
   /** Puts the emulator in `host` (once; later calls move it) and fits it. */
   mount(host: HTMLElement): void;
   /** Takes the emulator out of the page, keeping its contents. */
@@ -73,14 +89,25 @@ export interface LinkContext {
   open(url: string): void;
 }
 
+/** Match highlights; the add-on wants #RRGGBB, and the emulator keeps the text readable on them. */
+const MATCH_COLOURS = {
+  matchBackground: "#7a6a00",
+  matchOverviewRuler: "#7a6a00",
+  activeMatchBackground: "#b35c00",
+  activeMatchColorOverviewRuler: "#b35c00",
+};
+
 const SEPARATOR = `\r\n\u001b[2m${"-".repeat(32)}\u001b[0m\r\n`;
 
 export class XtermScreen implements Screen {
   readonly term: Terminal;
   onHover: (text: string | null) => void = () => {};
   onLeave: () => void = () => {};
+  onFind: () => void = () => {};
+  onFindResults: (index: number, count: number) => void = () => {};
   onClipboardWrite: (event: ClipboardWrite) => void = () => {};
   readonly #fit = new FitAddon();
+  readonly #search = new SearchAddon();
   readonly #listeners: IDisposable[] = [];
 
   constructor(links: LinkContext) {
@@ -95,11 +122,18 @@ export class XtermScreen implements Screen {
     this.term = new Terminal({
       scrollback: 10_000,
       minimumContrastRatio: 4.5,
-      fontSize: 14,
+      fontSize: terminalFontSize.size,
+      allowProposedApi: true, // the find add-on's match highlights
       cursorBlink: false,
       linkHandler: { activate, hover, leave, allowNonHttpProtocols: false },
     });
     this.term.loadAddon(this.#fit);
+    this.term.loadAddon(this.#search);
+    this.#listeners.push(
+      this.#search.onDidChangeResults(({ resultIndex, resultCount }) =>
+        this.onFindResults(resultIndex, resultCount),
+      ),
+    );
     this.term.loadAddon(new ClipboardAddon(undefined, this.#osc52()));
     this.term.loadAddon(new WebLinksAddon(activate, { hover, leave }));
     this.term.attachCustomKeyEventHandler((event) => this.#onKey(event));
@@ -153,6 +187,22 @@ export class XtermScreen implements Screen {
       case "paste":
         // The webview's own paste event from this key press feeds the emulator; no clipboard permission.
         return false;
+      case "find":
+        event.preventDefault();
+        this.onFind();
+        return false;
+      case "size-up":
+        event.preventDefault();
+        terminalFontSize.step(1);
+        return false;
+      case "size-down":
+        event.preventDefault();
+        terminalFontSize.step(-1);
+        return false;
+      case "size-reset":
+        event.preventDefault();
+        terminalFontSize.reset();
+        return false;
       case "leave":
         event.preventDefault();
         this.onLeave();
@@ -185,6 +235,27 @@ export class XtermScreen implements Screen {
     const { theme, fontFamily } = readLook(host);
     this.term.options.theme = theme;
     this.term.options.fontFamily = fontFamily;
+  }
+
+  setFontSize(px: number): void {
+    if (this.term.options.fontSize === px) return;
+    this.term.options.fontSize = px;
+    this.fit();
+  }
+
+  find(
+    query: string,
+    direction: "next" | "previous",
+    incremental = false,
+  ): boolean {
+    const options = { incremental, decorations: MATCH_COLOURS };
+    return direction === "next"
+      ? this.#search.findNext(query, options)
+      : this.#search.findPrevious(query, options);
+  }
+
+  clearFind(): void {
+    this.#search.clearDecorations();
   }
 
   setScreenReaderMode(on: boolean): void {

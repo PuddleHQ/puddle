@@ -9,6 +9,7 @@
   import Toast from "#lib/components/Toast.svelte";
   import UnknownFields from "#lib/components/UnknownFields.svelte";
   import { provideSaver } from "#lib/settings/context.ts";
+  import { focusSetting } from "#lib/settings/focus.ts";
   import {
     GROUPS,
     PAGES,
@@ -38,6 +39,16 @@
   $effect(() => {
     const target = movedTarget(page.url.pathname, page.url.hash);
     if (target !== null) void goto(target, { replaceState: true });
+  });
+
+  // A link to a setting (a search result, an old anchor) lands on its control, not just near it.
+  // Waits for the settings to load, since the page renders after.
+  // `loaded` is its own value so a save, which replaces the view, does not pull focus back.
+  const loaded = $derived(store.view !== null);
+  $effect(() => {
+    const id = page.url.hash.replace(/^#/, "");
+    void page.url.pathname;
+    if (id.startsWith("set-") && loaded) return focusSetting(id);
   });
 </script>
 

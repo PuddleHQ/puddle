@@ -296,6 +296,54 @@ switch ($Case) {
         if ($code -ne 0) { Msi-As pabr '/i' $new 'update-as-standard-basic-ui' @() '/qb' 240 | Out-Null }
         Get-ChildItem 'C:\Program Files\Puddle' -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { Write-Host "   left in Program Files: $($_.Name)" }
     }
+    'guard' {
+        # The extended ci/msi-standard-user.ps1 on the real packages: must pass.
+        & "$PSScriptRoot\msi-standard-user.ps1" -BaselineMsi $old -UpgradeMsi $new -LogDir "$Out\guard"
+        Note 'guard on v0.2.1 -> develop: passed'
+    }
+    'guard-negative' {
+        # v0.2.1 made dual-purpose (ALLUSERS=2): an elevated install then goes per machine. The guard must fail.
+        $dual = Join-Path $work 'dual.msi'
+        Copy-Item $old $dual
+        $installer = New-Object -ComObject WindowsInstaller.Installer
+        $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @([string]$dual, [int]1))
+        $v = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("INSERT INTO Property (Property, Value) VALUES ('ALLUSERS', '2')"))
+        $v.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $v, $null) | Out-Null
+        $v.GetType().InvokeMember('Close', 'InvokeMethod', $null, $v, $null) | Out-Null
+        $db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null) | Out-Null
+        foreach ($o in $db, $installer) { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) | Out-Null }
+        $db = $null; $installer = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+        $failed = $false
+        try { & "$PSScriptRoot\msi-standard-user.ps1" -BaselineMsi $dual -UpgradeMsi $new -LogDir "$Out\guard-negative" }
+        catch { $failed = $true; Note "guard on a dual-purpose (ALLUSERS=2) baseline failed as it must: $_" }
+        if (-not $failed) { throw 'the guard passed a dual-purpose baseline' }
+    }
+    'per-machine-update-ui' {
+        # Old version registered per machine (ALLUSERS=1, elevated) in the person's folder; update with a UI as a
+        # standard user (basic UI: a credential prompt cannot be answered here, so a hang = a prompt), then an
+        # elevated rerun of the same update ("with admin privileges it worked").
+        New-User pabr -Admin
+        Msi-Elevated pabr '/i' $old 'install-old-allusers1-elevated' 'ALLUSERS=1' | Out-Null
+        Remove-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr removed from Administrators'
+        Msi-As pabr '/i' $new 'update-as-standard-basic-ui' @() '/qb' 240 | Out-Null
+        Show-Context 'after the basic-UI update'
+        Add-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr back in Administrators (Admin By Request)'
+        Msi-Elevated pabr '/i' $new 'update-elevated-rerun' | Out-Null
+        Show-Context 'after the elevated rerun'
+    }
+    'programfiles-update-ui' {
+        New-User pabr -Admin
+        Msi-Elevated pabr '/i' $old 'install-old-programfiles-elevated' 'INSTALLDIR="C:\Program Files\Puddle"' | Out-Null
+        Remove-LocalGroupMember -Group Administrators -Member pabr
+        Note 'pabr removed from Administrators'
+        Msi-As pabr '/i' $new 'update-as-standard-basic-ui' @() '/qb' 240 | Out-Null
+        Show-Context 'after the basic-UI update'
+        Add-LocalGroupMember -Group Administrators -Member pabr
+        Msi-Elevated pabr '/i' $new 'update-elevated-rerun' | Out-Null
+        Show-Context 'after the elevated rerun'
+    }
     'policy-disablerollback' {
         New-User pstd
         Msi-As pstd '/i' $old 'install-old' | Out-Null

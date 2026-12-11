@@ -109,7 +109,7 @@ impl Root {
             let root = self.clone();
             let next_path = path.to_path_buf();
             tasks.spawn(acceptor(
-                Idle(server),
+                Idle(Some(server)),
                 move || root.create(&next_path, false),
                 path.to_path_buf(),
                 tx.clone(),
@@ -145,7 +145,10 @@ fn bind_error(path: &Path, source: io::Error) -> IpcError {
     }
 }
 
-type Accepted = io::Result<NamedPipeServer>;
+type Accepted = NamedPipeServer;
+
+/// How long an acceptor waits before it retries a failed create of an instance.
+const CREATE_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A pipe instance waiting for a client. Dropping a pipe server whose connect is pending only
 /// cancels the connect: mio keeps the handle open, and the instance listening, until the I/O
@@ -153,44 +156,108 @@ type Accepted = io::Result<NamedPipeServer>;
 /// once. Remove this workaround, and the disconnect, once the locked mio (1.2.4 when this was
 /// written) is a release whose notes list the fix for that issue; `cargo update -p mio` shows the
 /// newest one.
-struct Idle(NamedPipeServer);
+struct Idle(Option<NamedPipeServer>);
+
+impl Idle {
+    /// Waits for a client; `None` when the instance is already handed out (never, in `acceptor`).
+    async fn connect(&mut self) -> Option<io::Result<()>> {
+        match self.0.as_mut() {
+            Some(server) => Some(server.connect().await),
+            None => None,
+        }
+    }
+
+    /// The instance a client connected to, which no longer needs the disconnect on drop.
+    fn into_connected(mut self) -> Option<NamedPipeServer> {
+        self.0.take()
+    }
+}
 
 impl Drop for Idle {
     fn drop(&mut self) {
-        if let Err(err) = self.0.disconnect() {
+        if let Some(Err(err)) = self.0.as_ref().map(NamedPipeServer::disconnect) {
             tracing::debug!(%err, "pipe instance disconnect failed on close");
         }
     }
 }
 
 /// Waits for a client on `server`, hands it over, and arms the next instance; forever, until the
-/// listener goes away.
+/// listener goes away. A client that connected is handed over even when the next instance can't
+/// be created; the create is then retried, so the slot is never lost.
 async fn acceptor(
-    mut server: Idle,
+    first: Idle,
     create: impl Fn() -> io::Result<NamedPipeServer>,
     path: PathBuf,
     tx: mpsc::Sender<Accepted>,
 ) {
+    let mut server = first;
     loop {
-        let connected = server.0.connect().await;
-        // Create the next instance while the current one still holds the name.
-        let next = match create() {
-            Ok(next) => next,
-            Err(err) => {
-                // Nothing to do with a send error: the listener is gone.
-                let _ = tx.send(Err(err)).await;
-                return;
-            }
+        let Some(connected) = server.connect().await else {
+            return;
         };
-        let current = std::mem::replace(&mut server.0, next);
-        match connected {
-            Ok(()) => {
-                if tx.send(Ok(current)).await.is_err() {
-                    return;
+        // Create the next instance while the current one still holds the name.
+        let next = create();
+        let current = match next {
+            Ok(next) => {
+                let current = std::mem::replace(&mut server, Idle(Some(next)));
+                match connected {
+                    Ok(()) => match current.into_connected() {
+                        Some(current) => current,
+                        None => return,
+                    },
+                    // The client left before we saw it (e.g. ERROR_NO_DATA): drop that instance.
+                    Err(err) => {
+                        tracing::debug!(endpoint = %path.display(), %err, "pipe client vanished");
+                        continue;
+                    }
                 }
             }
-            // The client left before we saw it (e.g. ERROR_NO_DATA): drop that instance.
-            Err(err) => tracing::debug!(endpoint = %path.display(), %err, "pipe client vanished"),
+            Err(err) => {
+                tracing::warn!(endpoint = %path.display(), %err, "pipe instance create failed; retrying");
+                match connected {
+                    Ok(()) => {
+                        let Some(current) = server.into_connected() else {
+                            return;
+                        };
+                        if tx.send(current).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(err) => {
+                        tracing::debug!(endpoint = %path.display(), %err, "pipe client vanished");
+                    }
+                }
+                match recreate(&create, &path, &tx).await {
+                    Some(next) => {
+                        server = next;
+                        continue;
+                    }
+                    None => return,
+                }
+            }
+        };
+        if tx.send(current).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Retries `create` until it works; `None` once the listener is gone.
+async fn recreate(
+    create: &impl Fn() -> io::Result<NamedPipeServer>,
+    path: &Path,
+    tx: &mpsc::Sender<Accepted>,
+) -> Option<Idle> {
+    loop {
+        tokio::select! {
+            () = tx.closed() => return None,
+            () = tokio::time::sleep(CREATE_RETRY) => {}
+        }
+        match create() {
+            Ok(next) => return Some(Idle(Some(next))),
+            Err(err) => {
+                tracing::warn!(endpoint = %path.display(), %err, "pipe instance create failed; retrying");
+            }
         }
     }
 }
@@ -213,12 +280,7 @@ impl Listener {
 
     pub(crate) async fn accept(&mut self, endpoint: &Path) -> Result<Stream, IpcError> {
         match self.rx.recv().await {
-            Some(Ok(server)) => Ok(Stream::Server(server)),
-            Some(Err(source)) => Err(IpcError::Io {
-                op: "create an instance of",
-                endpoint: endpoint.to_path_buf(),
-                source,
-            }),
+            Some(server) => Ok(Stream::Server(server)),
             None => Err(IpcError::Closed {
                 endpoint: endpoint.to_path_buf(),
             }),

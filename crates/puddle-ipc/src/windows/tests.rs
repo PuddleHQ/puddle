@@ -96,13 +96,13 @@ async fn a_failed_create_of_the_next_instance_still_hands_over_the_connected_cli
             }
         }
     };
-    let task = tokio::spawn(acceptor(Idle(first), create, path.clone(), tx));
+    let task = tokio::spawn(acceptor(Idle(Some(first)), create, path.clone(), tx));
 
     let mut client = connect(&path).await.unwrap();
     let handed = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
         .await
         .expect("the acceptor handed over something");
-    let Some(Ok(mut server)) = handed else {
+    let Some(mut server) = handed else {
         panic!("the connected client was dropped: {handed:?}");
     };
     client.write_all(b"ping").await.unwrap();
@@ -115,7 +115,7 @@ async fn a_failed_create_of_the_next_instance_still_hands_over_the_connected_cli
     let handed = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
         .await
         .expect("the acceptor still serves its slot");
-    assert!(matches!(handed, Some(Ok(_))), "{handed:?}");
+    assert!(handed.is_some(), "{handed:?}");
     assert!(!task.is_finished(), "the acceptor is still running");
     task.abort();
 }

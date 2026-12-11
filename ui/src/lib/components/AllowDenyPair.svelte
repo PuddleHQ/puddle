@@ -80,6 +80,7 @@
 <style>
   .pair {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
   .split {

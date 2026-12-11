@@ -449,13 +449,23 @@ export function diskLabel(w: Workspace): string {
 
 export type DiskKind = components["schemas"]["DiskKind"];
 
-/** The root disk's use in words, or `null` when the host cannot say (no sandbox yet). */
-export function rootDiskLabel(w: Workspace): string | null {
-  if (w.root_disk_size_mib === null) return null;
-  return w.root_disk_used_mib === null
-    ? `${formatMib(w.root_disk_size_mib)} root disk`
-    : `${formatMib(w.root_disk_used_mib)} of ${formatMib(w.root_disk_size_mib)} used`;
+/** `241 MiB of 16 GiB used`, or just the size when what is used isn't known; `null` without a size. */
+export function rootDiskText(
+  used: number | null,
+  size: number | null,
+): string | null {
+  if (size === null) return null;
+  return used === null
+    ? `${formatMib(size)} root disk`
+    : `${formatMib(Math.min(used, size))} of ${formatMib(size)} used`;
 }
+
+/**
+ * The root disk's use in words, or `null` when the host cannot say (no sandbox yet). The figure
+ * is what the guest's own `df /` reads, on every screen.
+ */
+export const rootDiskLabel = (w: Workspace): string | null =>
+  rootDiskText(w.root_disk_used_mib, w.root_disk_size_mib);
 
 /** Whether the host flagged this disk as at or over the warning threshold. */
 export const diskWarned = (w: Workspace, kind: DiskKind): boolean =>

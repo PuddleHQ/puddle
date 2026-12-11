@@ -458,255 +458,262 @@
       {/if}
     </div>
 
-    <table aria-label="Settings of {workspace.name}">
-      <thead>
-        <tr>
-          <th scope="col">Setting</th>
-          <th scope="col">Value</th>
-          <th scope="col">From</th>
-        </tr>
-      </thead>
-      {#each groupsOf(settings.effective) as group (group.title)}
-        <tbody>
-          <tr class="group">
-            <th scope="colgroup" colspan="3" id={group.anchor}>
-              {group.title}
-            </th>
+    <div class="scroll">
+      <table aria-label="Settings of {workspace.name}">
+        <thead>
+          <tr>
+            <th scope="col">Setting</th>
+            <th scope="col">Value</th>
+            <th scope="col">From</th>
           </tr>
-          {#each group.rows as row (row.key)}
-            <tr data-setting={row.key}>
-              <th scope="row">
-                <span id="{fid}-{row.key}">{row.label}</span>
-                {#if row.hint}
-                  <span class="hint" id="{fid}-{row.key}-hint">{row.hint}</span>
-                {/if}
+        </thead>
+        {#each groupsOf(settings.effective) as group (group.title)}
+          <tbody>
+            <tr class="group">
+              <th scope="colgroup" colspan="3" id={group.anchor}>
+                {group.title}
               </th>
-              <td>
-                <select
-                  class="pick"
-                  aria-labelledby="{fid}-{row.key}"
-                  aria-describedby={row.hint
-                    ? `${fid}-${row.key}-hint`
-                    : undefined}
-                  value={row.value}
-                  onchange={(e) => void choose(row, e.currentTarget)}
-                >
-                  {#each row.options as option (option.value)}
-                    <option value={option.value}>{option.label}</option>
-                  {/each}
-                </select>
-              </td>
-              <td class="from">
-                {#if row.source !== "default"}<span class="meta wrap">
-                    {sourceLabel(row.source)}
-                  </span>{/if}
-                {#if row.source === "workspace"}
-                  <button
-                    type="button"
-                    class="reset"
-                    aria-label="{row.resetLabel ??
-                      'Use the global setting'} again for {row.label}"
-                    onclick={() => void row.reset()}
+            </tr>
+            {#each group.rows as row (row.key)}
+              <tr data-setting={row.key}>
+                <th scope="row">
+                  <span id="{fid}-{row.key}">{row.label}</span>
+                  {#if row.hint}
+                    <span class="hint" id="{fid}-{row.key}-hint">
+                      {row.hint}
+                    </span>
+                  {/if}
+                </th>
+                <td>
+                  <select
+                    class="pick"
+                    aria-labelledby="{fid}-{row.key}"
+                    aria-describedby={row.hint
+                      ? `${fid}-${row.key}-hint`
+                      : undefined}
+                    value={row.value}
+                    onchange={(e) => void choose(row, e.currentTarget)}
                   >
-                    {row.resetLabel ?? "Use global"}
-                  </button>
-                {/if}
+                    {#each row.options as option (option.value)}
+                      <option value={option.value}>{option.label}</option>
+                    {/each}
+                  </select>
+                </td>
+                <td class="from">
+                  {#if row.source !== "default"}<span class="meta wrap">
+                      {sourceLabel(row.source)}
+                    </span>{/if}
+                  {#if row.source === "workspace"}
+                    <button
+                      type="button"
+                      class="reset"
+                      aria-label="{row.resetLabel ??
+                        'Use the global setting'} again for {row.label}"
+                      onclick={() => void row.reset()}
+                    >
+                      {row.resetLabel ?? "Use global"}
+                    </button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        {/each}
+        {#if part === "editor"}
+          <tbody>
+            <EditorOverrideRow
+              id="editor-theme"
+              label="Editor colour theme"
+              hint="Empty follows the system colour scheme."
+              value={settings.effective.editor.colour_theme.value ?? ""}
+              source={settings.effective.editor.colour_theme.source}
+              parse={parseTheme}
+              onsave={(v) =>
+                v === null
+                  ? resetEditor("colour_theme", "Editor colour theme")
+                  : saveEditor("colour_theme", v, "Editor colour theme")}
+              onreset={() => resetEditor("colour_theme", "Editor colour theme")}
+            />
+            <EditorOverrideRow
+              id="editor-font-size"
+              label="Font size (pixels)"
+              hint="From 8 to 40."
+              value={fontSizeText(settings.effective.editor.font_size.value)}
+              source={settings.effective.editor.font_size.source}
+              parse={parseFontSize}
+              onsave={(v) =>
+                v === null
+                  ? resetEditor("font_size", "Font size")
+                  : saveEditor("font_size", v, "Font size")}
+              onreset={() => resetEditor("font_size", "Font size")}
+            />
+            <EditorOverrideRow
+              id="editor-extensions"
+              label="Extensions to install"
+              hint="One publisher.name per line. Replaces the global list."
+              value={extensionsText(settings.effective.editor.extensions.value)}
+              source={settings.effective.editor.extensions.source}
+              parse={parseExtensions}
+              multiline
+              onsave={(v) => saveEditor("extensions", v, "Extensions")}
+              onreset={() => resetEditor("extensions", "Extensions")}
+            />
+            <EditorOverrideRow
+              id="editor-keybindings"
+              label="Key bindings"
+              hint="A JSON array. Replaces the global bindings."
+              value={settings.effective.editor.keybindings.value ?? ""}
+              source={settings.effective.editor.keybindings.source}
+              parse={parseKeybindings}
+              multiline
+              onsave={(v) => saveEditor("keybindings", v, "Key bindings")}
+              onreset={() => resetEditor("keybindings", "Key bindings")}
+            />
+            <EditorOverrideRow
+              id="editor-custom-settings"
+              label="Custom editor settings"
+              hint="A JSON object, no comments. Replaces the global settings."
+              value={settings.effective.editor.settings.value ?? ""}
+              source={settings.effective.editor.settings.source}
+              parse={parseCustomSettings}
+              multiline
+              onsave={(v) =>
+                saveEditor("settings", v, "Custom editor settings")}
+              onreset={() => resetEditor("settings", "Custom editor settings")}
+            />
+          </tbody>
+        {/if}
+        {#if part === "credentials"}
+          <tbody>
+            <tr>
+              <td colspan="3">
+                <KeptLoginsList
+                  store={kept}
+                  workspaceId={workspace.id}
+                  workspaceLabel={workspace.name}
+                  reload={() => void kept.load(workspace.id)}
+                />
               </td>
             </tr>
-          {/each}
-        </tbody>
-      {/each}
-      {#if part === "editor"}
-        <tbody>
-          <EditorOverrideRow
-            id="editor-theme"
-            label="Editor colour theme"
-            hint="Empty follows the system colour scheme."
-            value={settings.effective.editor.colour_theme.value ?? ""}
-            source={settings.effective.editor.colour_theme.source}
-            parse={parseTheme}
-            onsave={(v) =>
-              v === null
-                ? resetEditor("colour_theme", "Editor colour theme")
-                : saveEditor("colour_theme", v, "Editor colour theme")}
-            onreset={() => resetEditor("colour_theme", "Editor colour theme")}
-          />
-          <EditorOverrideRow
-            id="editor-font-size"
-            label="Font size (pixels)"
-            hint="From 8 to 40."
-            value={fontSizeText(settings.effective.editor.font_size.value)}
-            source={settings.effective.editor.font_size.source}
-            parse={parseFontSize}
-            onsave={(v) =>
-              v === null
-                ? resetEditor("font_size", "Font size")
-                : saveEditor("font_size", v, "Font size")}
-            onreset={() => resetEditor("font_size", "Font size")}
-          />
-          <EditorOverrideRow
-            id="editor-extensions"
-            label="Extensions to install"
-            hint="One publisher.name per line. Replaces the global list."
-            value={extensionsText(settings.effective.editor.extensions.value)}
-            source={settings.effective.editor.extensions.source}
-            parse={parseExtensions}
-            multiline
-            onsave={(v) => saveEditor("extensions", v, "Extensions")}
-            onreset={() => resetEditor("extensions", "Extensions")}
-          />
-          <EditorOverrideRow
-            id="editor-keybindings"
-            label="Key bindings"
-            hint="A JSON array. Replaces the global bindings."
-            value={settings.effective.editor.keybindings.value ?? ""}
-            source={settings.effective.editor.keybindings.source}
-            parse={parseKeybindings}
-            multiline
-            onsave={(v) => saveEditor("keybindings", v, "Key bindings")}
-            onreset={() => resetEditor("keybindings", "Key bindings")}
-          />
-          <EditorOverrideRow
-            id="editor-custom-settings"
-            label="Custom editor settings"
-            hint="A JSON object, no comments. Replaces the global settings."
-            value={settings.effective.editor.settings.value ?? ""}
-            source={settings.effective.editor.settings.source}
-            parse={parseCustomSettings}
-            multiline
-            onsave={(v) => saveEditor("settings", v, "Custom editor settings")}
-            onreset={() => resetEditor("settings", "Custom editor settings")}
-          />
-        </tbody>
-      {/if}
-      {#if part === "credentials"}
-        <tbody>
-          <tr>
-            <td colspan="3">
-              <KeptLoginsList
-                store={kept}
-                workspaceId={workspace.id}
-                workspaceLabel={workspace.name}
-                reload={() => void kept.load(workspace.id)}
-              />
-            </td>
-          </tr>
-        </tbody>
-      {/if}
-      {#if part === "network"}
-        <tbody>
-          <tr>
-            <td colspan="3"><InterceptionSetting id={workspace.id} /></td>
-          </tr>
-        </tbody>
-      {/if}
-      {#if part === "general"}
-        {@const rootFull = diskWarned(workspace, "root")}
-        {@const volumeFull = diskWarned(workspace, "volume")}
-        <tbody>
-          <tr class="group">
-            <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
-          </tr>
-          <tr>
-            <th scope="row">Colour</th>
-            <td colspan="2">
-              <AccentPicker
-                label="Workspace colour"
-                value={settings.effective.accent.value}
-                onchange={saveAccent}
-              />
-              <p class="hint">
-                Marks this workspace in the list, on its page, in its terminals
-                and on its requests. Applies at once.
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td colspan="3"><StartFolderSetting {workspace} /></td>
-          </tr>
-          <tr>
-            <td colspan="3"><SessionUserSetting {workspace} /></td>
-          </tr>
-          <tr>
-            <td colspan="3">
-              <details id="details" class="details" bind:open={detailsOpen}>
-                <summary>
-                  <span class="label">Details</span>
-                  <span class="hint">
-                    Image, disk size and disk space{rootFull || volumeFull
-                      ? " (a disk is nearly full)"
-                      : ""}.
-                  </span>
-                </summary>
-                <dl>
-                  <div>
-                    <dt>Image</dt>
-                    <dd class="mono image" title={workspace.image}>
-                      {workspace.image.split("@")[0]}
-                    </dd>
-                  </div>
-                  {#if rootDiskLabel(workspace) !== null}
+          </tbody>
+        {/if}
+        {#if part === "network"}
+          <tbody>
+            <tr>
+              <td colspan="3"><InterceptionSetting id={workspace.id} /></td>
+            </tr>
+          </tbody>
+        {/if}
+        {#if part === "general"}
+          {@const rootFull = diskWarned(workspace, "root")}
+          {@const volumeFull = diskWarned(workspace, "volume")}
+          <tbody>
+            <tr class="group">
+              <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
+            </tr>
+            <tr>
+              <th scope="row">Colour</th>
+              <td colspan="2">
+                <AccentPicker
+                  label="Workspace colour"
+                  value={settings.effective.accent.value}
+                  onchange={saveAccent}
+                />
+                <p class="hint">
+                  Marks this workspace in the list, on its page, in its
+                  terminals and on its requests. Applies at once.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td colspan="3"><StartFolderSetting {workspace} /></td>
+            </tr>
+            <tr>
+              <td colspan="3"><SessionUserSetting {workspace} /></td>
+            </tr>
+            <tr>
+              <td colspan="3">
+                <details id="details" class="details" bind:open={detailsOpen}>
+                  <summary>
+                    <span class="label">Details</span>
+                    <span class="hint">
+                      Image, disk size and disk space{rootFull || volumeFull
+                        ? " (a disk is nearly full)"
+                        : ""}.
+                    </span>
+                  </summary>
+                  <dl>
                     <div>
-                      <dt>Root disk</dt>
-                      <dd class:full={rootFull}>
-                        {rootDiskLabel(workspace)}{rootFull
+                      <dt>Image</dt>
+                      <dd class="mono image" title={workspace.image}>
+                        {workspace.image.split("@")[0]}
+                      </dd>
+                    </div>
+                    {#if rootDiskLabel(workspace) !== null}
+                      <div>
+                        <dt>Root disk</dt>
+                        <dd class:full={rootFull}>
+                          {rootDiskLabel(workspace)}{rootFull
+                            ? " (nearly full)"
+                            : ""}
+                        </dd>
+                      </div>
+                    {/if}
+                    <div>
+                      <dt>Disk</dt>
+                      <dd class:full={volumeFull}>
+                        {diskLabel(workspace)}{volumeFull
                           ? " (nearly full)"
                           : ""}
                       </dd>
                     </div>
+                    <div>
+                      <dt>Disk space</dt>
+                      <dd><RootDiskControls {workspace} /></dd>
+                    </div>
+                  </dl>
+                </details>
+              </td>
+            </tr>
+          </tbody>
+          <tbody class="danger">
+            <tr class="group">
+              <th scope="colgroup" colspan="3" id="danger">Danger</th>
+            </tr>
+            <tr>
+              <th scope="row">
+                Delete workspace
+                <span class="hint">
+                  {#if workspace.status === "volume_missing"}
+                    The disk is already gone; this removes the workspace from
+                    Puddle.
+                  {:else}
+                    Removes the workspace and its disk.
                   {/if}
-                  <div>
-                    <dt>Disk</dt>
-                    <dd class:full={volumeFull}>
-                      {diskLabel(workspace)}{volumeFull ? " (nearly full)" : ""}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Disk space</dt>
-                    <dd><RootDiskControls {workspace} /></dd>
-                  </div>
-                </dl>
-              </details>
-            </td>
-          </tr>
-        </tbody>
-        <tbody class="danger">
-          <tr class="group">
-            <th scope="colgroup" colspan="3" id="danger">Danger</th>
-          </tr>
-          <tr>
-            <th scope="row">
-              Delete workspace
-              <span class="hint">
-                {#if workspace.status === "volume_missing"}
-                  The disk is already gone; this removes the workspace from
-                  Puddle.
-                {:else}
-                  Removes the workspace and its disk.
+                </span>
+              </th>
+              <td colspan="2">
+                <button
+                  type="button"
+                  class="btn deny"
+                  disabled={!allows(workspace, "delete") &&
+                    workspace.status !== "running"}
+                  onclick={() => void actions.askDelete(workspace)}
+                >
+                  <Trash2 aria-hidden="true" size={16} />{actions.checking ===
+                  workspace.id
+                    ? "Checking…"
+                    : "Delete workspace…"}
+                </button>
+                {#if !allows(workspace, "delete") && workspace.status !== "running" && workspace.busy === null}
+                  <p class="why">Stop the workspace before deleting it.</p>
                 {/if}
-              </span>
-            </th>
-            <td colspan="2">
-              <button
-                type="button"
-                class="btn deny"
-                disabled={!allows(workspace, "delete") &&
-                  workspace.status !== "running"}
-                onclick={() => void actions.askDelete(workspace)}
-              >
-                <Trash2 aria-hidden="true" size={16} />{actions.checking ===
-                workspace.id
-                  ? "Checking…"
-                  : "Delete workspace…"}
-              </button>
-              {#if !allows(workspace, "delete") && workspace.status !== "running" && workspace.busy === null}
-                <p class="why">Stop the workspace before deleting it.</p>
-              {/if}
-            </td>
-          </tr>
-        </tbody>
-      {/if}
-    </table>
+              </td>
+            </tr>
+          </tbody>
+        {/if}
+      </table>
+    </div>
   {/if}
 {/if}
 
@@ -727,6 +734,10 @@
   }
   .error {
     color: var(--color-danger);
+  }
+  /* A table too wide for the window scrolls inside its own box, never the page. */
+  .scroll {
+    overflow-x: auto;
   }
   table {
     width: 100%;

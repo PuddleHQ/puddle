@@ -68,15 +68,23 @@ wcase "weekday gate, another day" 3 0
 [ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" --weekday 9 mutants.yml >/dev/null 2>&1; echo $?)" = 2 ] || bad "a weekday outside 1-7 must exit 2"
 [ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" --weekday 7 >/dev/null 2>&1; echo $?)" = 2 ] || bad "--weekday without a workflow must exit 2"
 [ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" >/dev/null 2>&1; echo $?)" = 2 ] || bad "no argument must exit 2"
+# --field reaches `gh workflow run` as -f, and a field without = is a usage error
+echo '[]' >"$tmp/runs"
+: >"$tmp/log"
+env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_LOG="$tmp/log" FAKE_RUNS="$tmp/runs" "$script" --field release_tag=v1.2.3 release.yml >/dev/null 2>&1
+grep -qx 'workflow run release.yml -R o/r --ref develop -f release_tag=v1.2.3' "$tmp/log" || bad "--field did not become -f release_tag=v1.2.3"
+[ "$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r "$script" --field release_tag release.yml >/dev/null 2>&1; echo $?)" = 2 ] || bad "--field without = must exit 2"
 
 # The workflow: a cron, develop's script, and the workflow named in nightly-signal's list.
 wf="$here/../.github/workflows/develop-nightly.yml"
 [ -f "$wf" ] || bad "no develop-nightly.yml"
 grep -q '^  schedule:' "$wf" || bad "develop-nightly.yml has no schedule"
 grep -q 'ref: develop' "$wf" || bad "develop-nightly.yml must check out develop (its cron runs the copy on main)"
-for w in vm-linux vm-windows windows webkit msi; do
+for w in vm-linux vm-windows windows webkit; do
     grep -Eq "ci/dispatch-on-develop.sh .*\\b$w\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch $w.yml"
 done
+grep -Eq 'ci/dispatch-on-develop.sh --field release_tag=.* release\.yml' "$wf" || bad "develop-nightly.yml does not dispatch the release dry run (release.yml with release_tag)"
+grep -q 'ci/next-release-tag.sh' "$wf" || bad "develop-nightly.yml does not compute the dry run's tag with ci/next-release-tag.sh"
 grep -Eq "ci/dispatch-on-develop.sh --weekday [1-7] mutants\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch mutants.yml weekly"
 grep -q 'actions: write' "$wf" || bad "develop-nightly.yml needs actions: write"
 

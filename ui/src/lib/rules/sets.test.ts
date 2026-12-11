@@ -9,6 +9,7 @@ import {
   overridesLabel,
   setNameError,
   setsOnFor,
+  suggestedSet,
   systemFor,
   systemScope,
   userSetNumber,
@@ -119,5 +120,64 @@ describe("a set's name", () => {
       "A name is at most 64 characters.",
     );
     expect(setNameError(" Work ")).toBe(null);
+  });
+});
+
+describe("a suggested set for a waiting host", () => {
+  const entry = (pattern: string, over = {}) => ({
+    ...builtIn("x").entries[0]!,
+    pattern,
+    pattern_kind: pattern.startsWith("*.")
+      ? ("suffix" as const)
+      : ("exact" as const),
+    ...over,
+  });
+  const rust = builtIn("rust", { entries: [entry("static.rust-lang.org")] });
+  const ubuntu = builtIn("ubuntu", {
+    entries: [entry("*.archive.ubuntu.com")],
+  });
+
+  it("names an off built-in set that holds the host, exact or under a suffix", () => {
+    expect(suggestedSet([rust], "static.rust-lang.org", "web")).toBe(rust);
+    expect(suggestedSet([ubuntu], "de.archive.ubuntu.com", "web")).toBe(ubuntu);
+    expect(suggestedSet([rust], "other.example", "web")).toBe(null);
+  });
+
+  it("stays quiet for a set that is on, one of your own, a deny entry or a switched-off entry", () => {
+    expect(
+      suggestedSet([{ ...rust, global: true }], "static.rust-lang.org", "web"),
+    ).toBe(null);
+    const off = {
+      ...rust,
+      global: true,
+      overrides: [{ workspace: "web" as never, enabled: false }],
+    };
+    expect(suggestedSet([off], "static.rust-lang.org", "web")).toBe(off);
+    expect(suggestedSet([off], "static.rust-lang.org", "api")).toBe(null);
+    expect(
+      suggestedSet([{ ...rust, kind: "user" }], "static.rust-lang.org", "web"),
+    ).toBe(null);
+    expect(
+      suggestedSet(
+        [
+          builtIn("d", {
+            entries: [entry("static.rust-lang.org", { effect: "deny" })],
+          }),
+        ],
+        "static.rust-lang.org",
+        "web",
+      ),
+    ).toBe(null);
+    expect(
+      suggestedSet(
+        [
+          builtIn("d", {
+            entries: [entry("static.rust-lang.org", { enabled: false })],
+          }),
+        ],
+        "static.rust-lang.org",
+        "web",
+      ),
+    ).toBe(null);
   });
 });

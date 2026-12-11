@@ -191,8 +191,14 @@ pub(super) fn resolve(query: &PacQuery) -> Result<Vec<Hop>, PacError> {
         Err(PacError::Failed(ref message))
             if message.contains(&format!("({ERROR_WINHTTP_LOGIN_FAILURE})")) =>
         {
-            // A PAC behind authentication: retry once as the signed-in user.
-            resolve_once(query, true)
+            // A PAC behind authentication: retry once as the signed-in user, but only at an
+            // address from the settings (never at a host WPAD found).
+            match query.logon_retry() {
+                Some(retry) => resolve_once(&retry, true),
+                None => Err(PacError::Failed(format!(
+                    "the PAC script found by WPAD asked for a login (WinHTTP error ({ERROR_WINHTTP_LOGIN_FAILURE})); Puddle does not sign in to it unasked"
+                ))),
+            }
         }
         other => other,
     }

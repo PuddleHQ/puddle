@@ -27,6 +27,58 @@ async fn a_refused_host_is_told_to_a_tool_inside_the_tunnel() {
     assert_eq!(response.header("x-puddle-decision"), Some("pending"));
     let events = rig.events(1).await;
     assert_eq!(events[0].decision, ConnectionDecision::Pending);
+    assert_eq!(
+        request_line(&events[0]),
+        Some(("GET", "/index/config.json"))
+    );
+}
+
+fn request_line(event: &puddle_types::ConnectionEvent) -> Option<(&str, &str)> {
+    event.http.as_ref().map(|http| (http.method(), http.path()))
+}
+
+#[tokio::test]
+async fn the_method_and_path_of_the_refused_request_are_recorded_without_its_query() {
+    let pki = Pki::new();
+    let rig = RigBuilder::new(&pki).build();
+    let mut guest = rig.guest();
+    let mut client = guest.tls("stranger.test:443", None).await.unwrap();
+    client
+        .send(
+            b"POST /v1/messages?api_key=hunter2#frag HTTP/1.1\r\nHost: stranger.test\r\n\
+              Authorization: Bearer hunter2\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+    assert_eq!(client.response("POST").await.status, 403);
+    let events = rig.events(1).await;
+    assert_eq!(request_line(&events[0]), Some(("POST", "/v1/messages")));
+    let recorded = format!("{:?}", events[0].http);
+    assert!(!recorded.contains("hunter2"), "{recorded}");
+}
+
+#[tokio::test]
+async fn a_request_that_never_comes_leaves_the_record_without_a_path() {
+    let pki = Pki::new();
+    let rig = RigBuilder::new(&pki).build();
+    let mut guest = rig.guest();
+    let client = guest.tls("stranger.test:443", None).await.unwrap();
+    client.close().await;
+    let events = rig.events(1).await;
+    assert_eq!(events[0].decision, ConnectionDecision::Pending);
+    assert_eq!(request_line(&events[0]), None);
+}
+
+#[tokio::test]
+async fn a_refusal_that_is_not_told_inside_the_tunnel_records_no_path() {
+    let pki = Pki::new();
+    let rig = RigBuilder::new(&pki).build();
+    let mut guest = rig.guest().in_container();
+    let (status, tunnel) = guest.connect_to("stranger.test:443").await;
+    assert_eq!(status, 403);
+    drop(tunnel);
+    drop(guest);
+    let events = rig.events_exactly(1).await;
+    assert_eq!(request_line(&events[0]), None);
 }
 
 #[tokio::test]
@@ -51,6 +103,11 @@ async fn a_refusal_is_not_told_to_a_client_with_another_name_or_only_h2() {
             "the connection is closed without an alert or a certificate: {err:?}"
         );
     }
+    let events = rig.events(2).await;
+    assert!(
+        events.iter().all(|event| event.http.is_none()),
+        "no request was read, so none is recorded"
+    );
 }
 
 #[tokio::test]

@@ -8,11 +8,11 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityRequirement
 use utoipa::openapi::{ContentBuilder, OpenApi, Ref, RefOr, Response, ResponseBuilder};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::routes::{AppState, api_router, slow_router, upload_router};
+use crate::routes::{AppState, api_router, file_upload_router, slow_router, upload_router};
 
 /// The contract's version. Bump the minor version for additive changes and the major version
 /// for anything a generated client would break on.
-pub const API_VERSION: &str = "0.33.0";
+pub const API_VERSION: &str = "0.34.0";
 
 /// The security scheme's name in the spec.
 const BEARER: &str = "bearer";
@@ -64,6 +64,7 @@ const BEARER: &str = "bearer";
         (name = "network", description = "How Puddle reaches the internet: proxy, sign-in, company roots"),
         (name = "identities", description = "Git identities (author and credentials) and each workspace's identities, repository table and push and pull switches"),
         (name = "workspaces", description = "Workspaces: their own disk with the repositories Puddle manages for them, and the sandbox that runs them"),
+        (name = "uploads", description = "Files the user puts into a running workspace: streamed in, never overwriting"),
         (name = "ports", description = "A workspace's ports: what listens in it, forwards to this computer's loopback, pinned forwards"),
         (name = "environment", description = "Environment variables and secrets, global and per workspace; a secret's value is write-only"),
         (name = "interception", description = "Decrypting every host: a workspace's switch and the names that are never decrypted"),
@@ -84,6 +85,7 @@ pub fn openapi() -> OpenApi {
         .merge(api_router())
         .merge(slow_router())
         .merge(upload_router())
+        .merge(file_upload_router())
         .into_openapi();
     API_VERSION.clone_into(&mut doc.info.version);
     doc.components

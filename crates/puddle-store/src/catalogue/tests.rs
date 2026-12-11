@@ -280,3 +280,89 @@ fn the_package_registries_set_holds_the_hosts_of_the_big_ecosystems() {
     assert_eq!(set.effect, Effect::Allow);
     assert!(!set.default_on);
 }
+
+/// A host two built-in sets both allow is on purpose: a per-use set must work on its own, so it
+/// repeats the registry or the download host its tool reaches. Each such host is listed here with
+/// the sets that share it; a new overlap fails until it is listed.
+const SHARED_HOSTS: &[(&str, &[&str])] = &[
+    ("github.com", &["github", "mise-tools", "python-toolchains"]),
+    (
+        "release-assets.githubusercontent.com",
+        &["github", "mise-tools", "python-toolchains"],
+    ),
+    (
+        "registry.npmjs.org",
+        &["package-registries", "browser-testing", "node-toolchains"],
+    ),
+    (
+        "registry.yarnpkg.com",
+        &["package-registries", "node-toolchains"],
+    ),
+    ("nodejs.org", &["mise-tools", "node-toolchains"]),
+    ("pypi.org", &["package-registries", "python-toolchains"]),
+    (
+        "files.pythonhosted.org",
+        &["package-registries", "python-toolchains"],
+    ),
+    ("crates.io", &["package-registries", "rust-toolchain"]),
+    ("index.crates.io", &["package-registries", "rust-toolchain"]),
+    (
+        "static.crates.io",
+        &["package-registries", "rust-toolchain"],
+    ),
+    ("api.nuget.org", &["package-registries", "dotnet-sdk"]),
+];
+
+#[test]
+fn a_host_in_two_built_in_sets_is_listed_as_shared() {
+    let mut owners = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for set in BUILT_IN_SETS {
+        for entry in set.entries {
+            owners.entry(entry.pattern).or_default().push(set.slug);
+        }
+    }
+    owners.retain(|_, sets| sets.len() > 1);
+    let listed: std::collections::BTreeMap<&str, Vec<&str>> = SHARED_HOSTS
+        .iter()
+        .map(|(host, sets)| (*host, sets.to_vec()))
+        .collect();
+    assert_eq!(owners, listed);
+}
+
+#[test]
+fn the_per_use_sets_ship_off_allow_only_and_say_why_for_every_host() {
+    let per_use = [
+        "rust-toolchain",
+        "browser-testing",
+        "containers",
+        "dotnet-sdk",
+        "node-toolchains",
+        "python-toolchains",
+    ];
+    for slug in per_use {
+        let set = built_in(slug).unwrap_or_else(|| panic!("{slug} missing"));
+        assert!(!set.default_on, "{slug}");
+        assert_eq!(set.effect, Effect::Allow, "{slug}");
+        for entry in set.entries {
+            assert!(
+                entry.note.len() > 3,
+                "{slug}: {} has no reason",
+                entry.pattern
+            );
+        }
+    }
+    let hosts = |slug: &str| -> Vec<&str> {
+        built_in(slug)
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.pattern)
+            .collect()
+    };
+    // A first cargo build, `npx playwright install` and `docker pull` each need these.
+    assert!(hosts("rust-toolchain").contains(&"static.rust-lang.org"));
+    assert!(hosts("rust-toolchain").contains(&"static.crates.io"));
+    assert!(hosts("browser-testing").contains(&"cdn.playwright.dev"));
+    assert!(hosts("containers").contains(&"registry-1.docker.io"));
+    assert!(hosts("containers").contains(&"ghcr.io"));
+}

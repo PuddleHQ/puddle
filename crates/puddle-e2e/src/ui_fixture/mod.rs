@@ -372,6 +372,7 @@ impl Fixture {
             .with_ports(state.ports.clone())
             .with_learned(state.learned.clone())
             .with_terminals(Arc::new(FakeTerminals::new()))
+            .with_uploads(Arc::new(puddle_services::uploads::FakeUploads::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());
             let mut config = ApiConfig::with_port(self.port.load(Ordering::SeqCst));
             if let Some(log) = &self.access_log {

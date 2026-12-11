@@ -132,7 +132,9 @@ describe("the Inbox row detail", () => {
     expect(
       await within(detail).findByText(/HTTPS connection to/),
     ).toBeVisible();
-    expect(detail).toHaveTextContent("the request itself is encrypted");
+    expect(detail).toHaveTextContent(
+      "Puddle saw the address only: the request was encrypted and Puddle could not read it",
+    );
   });
 
   it("shows the raw record only behind its toggle", async () => {

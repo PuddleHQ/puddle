@@ -88,6 +88,29 @@ describe("a rule that covers other rules", () => {
     expect(hosts()).toContain("a.example.com");
   });
 
+  it("stays open on Escape while the removal is in flight", async () => {
+    api.covers.set(api.nextId, [{ rule: api.rules[0]!, cover: "redundant" }]);
+    await add("*.example.com");
+    const dialog = await screen.findByRole("alertdialog");
+    let release: () => void = () => {};
+    api.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    await waitFor(() =>
+      expect(api.calls).toContain("POST /api/rules/{id}/absorb"),
+    );
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    release();
+    api.hold = null;
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+  });
+
   it("asks nothing when every covered rule only stays", async () => {
     api.covers.set(api.nextId, [{ rule: api.rules[1]!, cover: "stays" }]);
     await add("*.example.com");

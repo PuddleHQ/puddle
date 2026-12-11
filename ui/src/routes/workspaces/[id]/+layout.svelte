@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { goto } from "$app/navigation";
@@ -13,7 +14,7 @@
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import { accentStyle } from "#lib/theme/workspace-colours.ts";
-  import { canRename, isDown } from "#lib/workspaces/model.ts";
+  import { canRename, isDown, likeHref } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
   import {
     PASTE_TABS,
@@ -77,6 +78,9 @@
     >
       <Pencil aria-hidden="true" size={16} />Rename
     </button>
+    <a class="btn like" href={likeHref(workspace.id)}>
+      <Copy aria-hidden="true" size={16} />New workspace like this
+    </a>
     <StatusChip status={workspace.status} busy={workspace.busy} />
     {#if workspace.direct_ssh}<TrustedBadge />{/if}
     <div class="acts">

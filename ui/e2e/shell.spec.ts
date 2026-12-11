@@ -27,10 +27,16 @@ test.describe("the app shell, served by the real API", () => {
   test("About shows the version and commit the server reports", async ({
     page,
   }) => {
-    const health = (await (await page.request.get("/api/health")).json()) as {
-      version: string;
-      commit: string;
-    };
+    await openRoute(page, "/workspaces", { content: false });
+    // The page's own token, as the app presents it: the health route is not open.
+    const health = await page.evaluate(async () => {
+      const token = (window as unknown as { __PUDDLE__: { token: string } })
+        .__PUDDLE__.token;
+      const res = await fetch("/api/health", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return (await res.json()) as { version: string; commit: string };
+    });
     const shown = health.commit === "dev" ? "dev" : health.version;
     await expect(page.getByTestId("sidebar-version")).toHaveText(
       `Puddle ${shown}`,

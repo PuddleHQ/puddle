@@ -140,7 +140,6 @@
     margin: var(--space-2) 0 0;
     font-size: var(--text-sm);
     color: var(--color-text-muted);
-    opacity: 0.8;
   }
   a.version-link {
     padding: 0;

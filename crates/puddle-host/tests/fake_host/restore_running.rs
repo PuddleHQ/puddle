@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The setting that starts again the workspaces that were running when Puddle last quit.
 
-use puddle_services::doctor::FakeDoctor;
+use puddle_services::doctor::{DoctorError, DoctorService, FakeDoctor};
 use puddle_services::wire::{DoctorReport, DoctorStatus};
 use puddle_test_kit::eventually_async;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::*;
 
@@ -318,5 +319,70 @@ async fn a_start_that_fails_gets_a_line_and_the_next_workspace_still_starts() {
     keys.sort();
     assert_eq!(keys, ["restore-refused:acme", "start-refused:acme"]);
     assert_ne!(status_of(&api.get("/api/workspaces/acme").await), "running");
+    again.shutdown().await;
+}
+
+/// A healthy system check whose second answer waits until `release` is set.
+struct HeldOnSecondCall {
+    calls: AtomicUsize,
+    release: Arc<AtomicBool>,
+}
+
+impl DoctorService for HeldOnSecondCall {
+    fn run(
+        &self,
+        boot: bool,
+    ) -> futures_util::future::BoxFuture<'_, Result<DoctorReport, DoctorError>> {
+        let held = self.calls.fetch_add(1, Ordering::SeqCst) == 1;
+        Box::pin(async move {
+            while held && !self.release.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            FakeDoctor::new().run(boot).await
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_the_service_refuses_gets_a_line_and_the_next_workspace_still_starts() {
+    let rig = Rig::named_ids();
+    restoring(&rig, true);
+    let host = two_of_three_running(&rig).await;
+    host.shutdown().await;
+    drop(host);
+
+    // The restore waits on the check before blue; blue is started by hand meanwhile.
+    let release = Arc::new(AtomicBool::new(false));
+    let doctor = Arc::new(HeldOnSecondCall {
+        calls: AtomicUsize::new(0),
+        release: release.clone(),
+    });
+    let again = rig
+        .start_on(rig.config(), move |options| {
+            options.restore_doctor = Some(doctor);
+        })
+        .await;
+    let api = api(&again);
+    let mut events = api.events().await;
+    let reply = api.post("/api/workspaces/blue/start", "").await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    events.until(ended("blue"), Duration::from_secs(20)).await;
+    release.store(true, Ordering::SeqCst);
+    eventually_async("a line for blue", Duration::from_secs(20), || async {
+        (!problems_of(&api).await.is_empty()).then_some(())
+    })
+    .await;
+    assert_eq!(
+        problems_of(&api).await,
+        [(
+            "restore-refused:blue".to_owned(),
+            Some("blue".to_owned()),
+            "blue was not started again".to_owned(),
+            "It was running when Puddle quit and the setting to start those again is on, \
+             but blue is already running. Start it by hand when that is fixed."
+                .to_owned(),
+        )]
+    );
+    assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "running");
     again.shutdown().await;
 }

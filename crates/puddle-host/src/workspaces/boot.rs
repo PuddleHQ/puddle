@@ -176,6 +176,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             dev_cert: inner.kit.dev_cert().await,
             start_folder: terminals,
             root,
+            editor_folder: None,
             editor_defaults: self.editor_defaults_file(name),
             session_user,
             ssh_agent: began.ssh_agent,
@@ -412,6 +413,25 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         );
     }
 
+    /// Whether `path` is a directory in the guest; `Err` when the guest could not be asked.
+    async fn is_guest_dir(
+        gated: &GatedSandbox<R::Sandbox>,
+        path: &GuestPath,
+    ) -> Result<bool, impl std::fmt::Display> {
+        let request = ExecRequest::new(
+            "sh",
+            ["-c", "[ -d \"$1\" ]", "puddle-start-folder", path.as_str()].map(str::to_owned),
+        )
+        .as_user("root")
+        .with_timeout(Duration::from_secs(10))
+        .with_max_output(ExecRequest::PROBE_MAX_OUTPUT);
+        gated
+            .ungated()
+            .exec(request)
+            .await
+            .map(|output| output.status.success())
+    }
+
     /// Looks in the guest for the start folder. A missing one never fails anything:
     /// terminals and the editor open the volume root, and a problem on the workspace names the
     /// folder and the ways out until it exists or the setting changes. `None` for the volume
@@ -429,15 +449,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             return None;
         };
         let path = crate::editor_file::start_path(root, start);
-        let request = ExecRequest::new(
-            "sh",
-            ["-c", "[ -d \"$1\" ]", "puddle-start-folder", path.as_str()].map(str::to_owned),
-        )
-        .as_user("root")
-        .with_timeout(Duration::from_secs(10))
-        .with_max_output(ExecRequest::PROBE_MAX_OUTPUT);
-        let exists = match gated.ungated().exec(request).await {
-            Ok(output) => output.status.success(),
+        let exists = match Self::is_guest_dir(gated, &path).await {
+            Ok(exists) => exists,
             Err(e) => {
                 tracing::warn!(workspace = %name, error = %e, "the start folder was not looked for");
                 self.inner.problems.raise(
@@ -612,5 +625,26 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         };
         self.check_start_folder(name, &gated, &guest.root, record.start_folder.as_ref())
             .await;
+        // With no start folder the editor opens the one repository, as the terminals do, while
+        // its folder is there (the root while it is not, with no problem raised).
+        let editor_folder = match crate::editor_file::terminal_folder(record) {
+            Some(folder) if record.start_folder.is_none() => {
+                let path = crate::editor_file::start_path(&guest.root, Some(&folder));
+                Self::is_guest_dir(&gated, &path)
+                    .await
+                    .is_ok_and(|exists| exists)
+                    .then_some(folder)
+            }
+            _ => None,
+        };
+        if let Some(state) = inner
+            .live
+            .lock()
+            .await
+            .get_mut(name)
+            .and_then(|e| e.guest.as_mut())
+        {
+            state.editor_folder = editor_folder;
+        }
     }
 }

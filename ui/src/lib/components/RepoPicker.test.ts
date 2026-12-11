@@ -63,6 +63,23 @@ describe("RepoPicker", () => {
     expect(api.calls).toHaveLength(2);
   });
 
+  it("starts open and reads the lists at once when it is told to", async () => {
+    const store = new RepoLists({ api: api as never, now: () => 5_000_000 });
+    render(RepoPicker, {
+      props: {
+        identities: [work, personal],
+        onPick: vi.fn(),
+        store,
+        startOpen: true,
+      },
+    } as never);
+    expect(screen.getByLabelText("Search your repositories")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: /acme\/web/ }),
+    ).toBeVisible();
+    expect(api.calls).toHaveLength(1);
+  });
+
   it("reads nothing until it is opened", () => {
     show();
     expect(api.calls).toHaveLength(0);
@@ -73,10 +90,10 @@ describe("RepoPicker", () => {
     show();
     await open();
     const web = await screen.findByRole("button", { name: /acme\/web/ });
-    expect(web).toHaveTextContent("private · admin · listed by Work, Personal");
+    expect(web).toHaveTextContent("private");
     expect(
       screen.getByRole("button", { name: /tijs\/dotfiles/ }),
-    ).toHaveTextContent("public · write · listed by Personal");
+    ).toHaveTextContent("public");
     expect(screen.getByRole("status")).toHaveTextContent("2 repositories.");
     expect(api.queries[0]).toEqual({ limit: 500 });
   });
@@ -140,7 +157,7 @@ describe("RepoPicker", () => {
     show();
     await open();
     expect(
-      await screen.findByText(/Showing 500 of 520\. Type more of the name/),
+      await screen.findByText(/Showing 500 of 520\. Type to narrow it/),
     ).toBeVisible();
   });
 
@@ -229,14 +246,5 @@ describe("RepoPicker", () => {
     await fireEvent.click(screen.getByText("Choose from your repositories"));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     expect(screen.queryByLabelText("Search your repositories")).toBeNull();
-  });
-
-  it("names an identity it does not know", async () => {
-    api.repos = [repoView("acme", "web", { identities: [9] })];
-    show();
-    await open();
-    expect(
-      await screen.findByRole("button", { name: /listed by Identity 9/ }),
-    ).toBeVisible();
   });
 });

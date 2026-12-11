@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Identity } from "#lib/identities/model.ts";
   import type { RepoView } from "#lib/repos/model.ts";
   import { resolveRepoAddress } from "#lib/workspaces/model.ts";
@@ -40,6 +41,8 @@
     onPick: (repo: RepoView, listedBy: number | null) => void;
   } = $props();
 
+  // Whether the row had no address when it opened: decided once, so typing does not move the list.
+  const startsEmpty = untrack(() => value.trim() === "");
   const resolved = $derived(resolveRepoAddress(value));
   const willClone = $derived(
     "url" in resolved && resolved.url !== value.trim()
@@ -53,35 +56,44 @@
   );
 </script>
 
-<div class="field">
-  <label for={id}>{label}</label>
-  <input
-    {id}
-    type="text"
-    inputmode="url"
-    autocomplete="off"
-    autocapitalize="off"
-    spellcheck="false"
-    placeholder="https://github.com/you/project.git"
-    bind:value
-    {oninput}
-    {onblur}
-    aria-invalid={error ? "true" : undefined}
-    aria-describedby={error ? `${id}-error` : `${id}-hint`}
-  />
-  {#if error}
-    <p class="error" id="{id}-error" role="alert">{error}</p>
-  {:else}
-    <p class="hint" id="{id}-hint" aria-live="polite">
-      {#each hintParts as part, i (i)}{#if part.code}<code>
-            {part.text}
-          </code>{:else}{part.text}{/if}{/each}
-    </p>
-  {/if}
-</div>
+{#snippet addressField()}
+  <div class="field">
+    <label for={id}>{label}</label>
+    <input
+      {id}
+      type="text"
+      inputmode="url"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      placeholder="https://github.com/you/project.git"
+      bind:value
+      {oninput}
+      {onblur}
+      aria-invalid={error ? "true" : undefined}
+      aria-describedby={error ? `${id}-error` : `${id}-hint`}
+    />
+    {#if error}
+      <p class="error" id="{id}-error" role="alert">{error}</p>
+    {:else}
+      <p class="hint" id="{id}-hint" aria-live="polite">
+        {#each hintParts as part, i (i)}{#if part.code}<code>
+              {part.text}
+            </code>{:else}{part.text}{/if}{/each}
+      </p>
+    {/if}
+  </div>
+{/snippet}
 
-{#if picker}
-  <RepoPicker {identities} {onPick} />
+<!-- The list comes first when the row has no address yet: choosing is the way in, typing the other. -->
+{#if picker && startsEmpty}
+  <RepoPicker {identities} {onPick} startOpen />
+  {@render addressField()}
+{:else}
+  {@render addressField()}
+  {#if picker}
+    <RepoPicker {identities} {onPick} />
+  {/if}
 {/if}
 
 <style>

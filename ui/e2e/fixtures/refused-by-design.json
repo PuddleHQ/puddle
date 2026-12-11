@@ -1,0 +1,62 @@
+{
+  "name": "refused-by-design",
+  "workspaces": [
+    {
+      "name": "web-shop",
+      "repositories": [{ "url": "https://github.com/acme/web-shop.git" }],
+      "status": "running",
+      "ago_ms": 1209600000,
+      "disk_used_mib": 6144
+    },
+    {
+      "name": "docs-site",
+      "repositories": [{ "url": "https://github.com/acme/docs-site.git" }],
+      "status": "running",
+      "ago_ms": 1209600000,
+      "disk_used_mib": 2048
+    }
+  ],
+  "connections": [
+    {
+      "workspace": "web-shop",
+      "host": "192.0.2.9",
+      "port": 9999,
+      "decision": "blocked",
+      "reason": "udp_unsupported",
+      "ago_ms": 600000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "192.0.2.9",
+      "port": 9999,
+      "decision": "blocked",
+      "reason": "udp_unsupported",
+      "ago_ms": 120000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "2001:db8::9",
+      "port": 443,
+      "decision": "blocked",
+      "reason": "ipv6_unsupported",
+      "ago_ms": 300000
+    },
+    {
+      "workspace": "web-shop",
+      "host": "192.0.2.77",
+      "port": 123,
+      "decision": "blocked",
+      "reason": "udp_unsupported",
+      "ago_ms": 7200000
+    },
+    {
+      "workspace": "docs-site",
+      "host": "192.0.2.50",
+      "port": 51820,
+      "decision": "blocked",
+      "reason": "udp_unsupported",
+      "ago_ms": 60000
+    }
+  ],
+  "scripts": {}
+}

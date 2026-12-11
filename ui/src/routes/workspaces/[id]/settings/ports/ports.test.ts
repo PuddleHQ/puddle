@@ -125,7 +125,7 @@ describe("the table", () => {
     expect(
       within(await rowOf(5432)).getByLabelText(/Keep the forward of 5432/),
     ).not.toBeChecked();
-    expect(screen.getByText(/never on your network/)).toBeTruthy();
+    expect(screen.getByText(/127\.0\.0\.1 only/)).toBeTruthy();
   });
 
   it("says a stopped workspace's kept forward is not open, with its problem, and offers no forward", async () => {

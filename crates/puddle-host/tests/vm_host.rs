@@ -691,7 +691,22 @@ async fn vm_host_notices_a_vm_that_was_killed_and_a_start_recovers_it() {
     )
     .await;
 
-    api.post(&format!("/api/workspaces/{name}/start"), "").await;
+    // The status reads crashed as soon as the host sees the dead VM; the release of what the VM
+    // held runs after it, and a start meanwhile is refused with a 409 that says to try again.
+    // A busy host takes seconds over that release, so the start is sent until it is accepted.
+    puddle_test_kit::eventually_async(
+        "the start of the crashed workspace is accepted",
+        Duration::from_secs(90),
+        || async {
+            let reply = api.post(&format!("/api/workspaces/{name}/start"), "").await;
+            match reply.status {
+                202 => Ok(()),
+                409 if reply.body.contains("still cleaning up") => Err(reply.body),
+                status => panic!("the start was refused: {status} {}", reply.body),
+            }
+        },
+    )
+    .await;
     let end = events
         .until(ended(name_static), Duration::from_secs(300))
         .await;

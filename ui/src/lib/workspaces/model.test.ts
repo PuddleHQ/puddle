@@ -37,6 +37,7 @@ import {
   statusTone,
   stepLabel,
   stepPosition,
+  scratchName,
   suggestName,
   type Status,
   type Step,
@@ -200,6 +201,18 @@ describe("suggested names", () => {
   it("takes the old reserved and label-only names as plain text", () => {
     for (const ok of ["tauri", "m--x", "Web", "a b", "a_b", "-a", "a-"])
       expect(nameProblem(ok, null, []), ok).toBeNull();
+  });
+});
+
+describe("scratch names", () => {
+  it("is scratch-1 with nothing taken", () => {
+    expect(scratchName([])).toBe("scratch-1");
+  });
+
+  it("takes the smallest free number, skipping a taken one in any case", () => {
+    const all = [{ name: "scratch-1" }, { name: "Scratch-2" }, { name: "x" }];
+    expect(scratchName(all)).toBe("scratch-3");
+    expect(scratchName([{ name: "scratch-2" }])).toBe("scratch-1");
   });
 });
 

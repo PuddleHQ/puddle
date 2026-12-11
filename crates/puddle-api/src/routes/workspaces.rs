@@ -56,6 +56,8 @@ pub(super) async fn owned(
 /// closed, as the host's own check does.
 struct DirectSsh {
     on: bool,
+    /// The workspace's effective accent colour.
+    accent: Option<puddle_services::wire::AccentColour>,
     /// Set when the settings could not be read: direct SSH then counts as off (the safe side).
     unreadable: Option<String>,
     /// The disk warning threshold of the global settings; Puddle's default when they cannot be read.
@@ -66,6 +68,7 @@ impl DirectSsh {
     fn unreadable(reason: &str) -> Self {
         Self {
             on: false,
+            accent: None,
             unreadable: Some(format!(
                 "the settings cannot be read ({reason}); direct SSH counts as off and local destinations stay blocked until they can"
             )),
@@ -91,13 +94,15 @@ async fn direct_ssh_of(state: &AppState, records: &[WorkspaceRecord]) -> Vec<Dir
             .iter()
             .map(
                 |name| match crate::routes::settings::load_workspace(repo, name) {
-                    Ok(own) => DirectSsh {
-                        on: resolve(&global.settings, Some(&own.settings))
-                            .direct_ssh
-                            .value,
-                        unreadable: None,
-                        disk_warning,
-                    },
+                    Ok(own) => {
+                        let effective = resolve(&global.settings, Some(&own.settings));
+                        DirectSsh {
+                            on: effective.direct_ssh.value,
+                            accent: effective.accent.value.map(Into::into),
+                            unreadable: None,
+                            disk_warning,
+                        }
+                    }
                     Err(e) => DirectSsh::unreadable(e.reason()),
                 },
             )
@@ -119,6 +124,7 @@ async fn direct_ssh_of_one(state: &AppState, record: &WorkspaceRecord) -> Direct
     let mut all = direct_ssh_of(state, std::slice::from_ref(record)).await;
     all.pop().unwrap_or(DirectSsh {
         on: false,
+        accent: None,
         unreadable: None,
         disk_warning: DiskWarningPercent::DEFAULT,
     })
@@ -159,6 +165,7 @@ pub(super) async fn view(
 fn present(record: WorkspaceRecord, d: DirectSsh) -> Workspace {
     let warnings = record.disk_warnings(d.disk_warning);
     Workspace::new(record, d.on)
+        .with_accent(d.accent)
         .with_settings_error(d.unreadable)
         .with_disk_warnings(warnings)
 }

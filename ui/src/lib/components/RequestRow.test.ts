@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { request } from "#lib/testing/fake-inbox.ts";
+import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+import { workspace } from "#lib/testing/fake-workspaces.ts";
 import RequestRow from "./RequestRow.svelte";
 import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
 import { builtIn } from "#lib/testing/fake-rule-sets.ts";
@@ -221,5 +223,21 @@ describe("RequestRow", () => {
     mount({ blockedBy: null }, request(2, { host: "192.168.1.10" }));
     expect(screen.getByRole("button", { name: /^Allow/ })).toBeInTheDocument();
     expect(screen.queryByText(/switched off/)).toBeNull();
+  });
+
+  it("carries the colour of the workspace that asked", () => {
+    const list = workspaces.list;
+    workspaces.list = [workspace("demo", { id: "demo", accent: "orange" })];
+    try {
+      mount({}, request(1, { workspace: "demo" }));
+      const li = screen.getByRole("listitem");
+      expect(li).toHaveClass("ws-accented");
+      expect(li.getAttribute("style")).toContain("--ws-colour-orange");
+      cleanup();
+      mount({}, request(2, { workspace: "unlisted" }));
+      expect(screen.getByRole("listitem")).not.toHaveClass("ws-accented");
+    } finally {
+      workspaces.list = list;
+    }
   });
 });

@@ -5,7 +5,7 @@ use puddle_types::{CpuCount, LocalCategory, MemoryMib};
 use serde::Serialize;
 
 use crate::{
-    ClipboardRead, EffectiveEditor, GlobalSettings, LocalToggles, ReconnectionGrace,
+    AccentColour, ClipboardRead, EffectiveEditor, GlobalSettings, LocalToggles, ReconnectionGrace,
     WorkspaceSettings,
 };
 
@@ -53,6 +53,8 @@ pub struct Effective {
     pub capture_logins: Resolved<bool>,
     /// Whether a credential in a request that Puddle did not add raises a warning.
     pub warn_foreign_credentials: Resolved<bool>,
+    /// The accent colour that marks the workspace in the window; `None` is no accent.
+    pub accent: Resolved<Option<AccentColour>>,
     /// The editor's colour theme, font size, preinstalled extensions and key bindings.
     pub editor: EffectiveEditor,
 }
@@ -119,6 +121,7 @@ impl Effective {
         direct_ssh: default(false),
         capture_logins: default(true),
         warn_foreign_credentials: default(true),
+        accent: default(None),
         editor: EffectiveEditor::DEFAULTS,
     };
 }
@@ -211,6 +214,7 @@ pub fn resolve(global: &GlobalSettings, workspace: Option<&WorkspaceSettings>) -
         direct_ssh,
         capture_logins,
         warn_foreign_credentials,
+        accent,
         editor,
         extra: _,
     } = s;
@@ -269,6 +273,7 @@ pub fn resolve(global: &GlobalSettings, workspace: Option<&WorkspaceSettings>) -
             g.warn_foreign_credentials,
             d.warn_foreign_credentials,
         ),
+        accent: pick(accent.map(Some), g.accent.map(Some), d.accent),
         editor: EffectiveEditor::resolve(&g.editor, editor),
     }
 }

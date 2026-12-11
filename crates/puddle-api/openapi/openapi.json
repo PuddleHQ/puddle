@@ -25637,7 +25637,8 @@
           "disk_fail_free_gb",
           "ssh_agent_pipe",
           "log_level",
-          "last_seen_version"
+          "last_seen_version",
+          "workspace_sort"
         ],
         "properties": {
           "app_icon": {
@@ -25869,6 +25870,17 @@
               {
                 "$ref": "#/components/schemas/ThemeChoice",
                 "description": "Light, dark or follow the system (default `system`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceSortChoice",
+                "description": "The order of the workspace list: `name` (default), `status` (running first) or `created`\n(newest first); `null` is the default."
               },
               {
                 "type": "null"
@@ -26616,6 +26628,15 @@
             "description": "The workspace."
           }
         }
+      },
+      "WorkspaceSortChoice": {
+        "type": "string",
+        "description": "The order of the workspace list.",
+        "enum": [
+          "name",
+          "status",
+          "created"
+        ]
       },
       "WorkspaceStatus": {
         "type": "string",

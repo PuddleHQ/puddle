@@ -141,7 +141,8 @@ pub use settings_view::{
     GlobalSettingsView, GlobalTools, Limits, LocalToggles, LogLevelChoice, PaletteChoice,
     ResolvedAccent, ResolvedBool, ResolvedClipboardRead, ResolvedNumber, ResolvedOptionalNumber,
     ResolvedText, ResolvedTextList, ServerChoice, SettingSource, SettingsLayer, ThemeChoice,
-    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceTools,
+    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceSortChoice,
+    WorkspaceTools,
 };
 pub use shell_init::{ShellInitRequest, ShellInitSaved, ShellInitView};
 pub use ssh_agent::{

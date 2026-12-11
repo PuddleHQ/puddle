@@ -204,6 +204,14 @@ impl Runtime for SlowPull {
         self.0.grow_root_disk(name, size)
     }
 
+    fn usage(
+        &self,
+        name: &SandboxName,
+    ) -> impl Future<Output = Result<puddle_compute::SandboxUsage, puddle_compute::ComputeError>> + Send
+    {
+        self.0.usage(name)
+    }
+
     fn set_memory(
         &self,
         name: &SandboxName,

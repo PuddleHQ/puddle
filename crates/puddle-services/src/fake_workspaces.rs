@@ -21,7 +21,9 @@ use tokio::sync::watch;
 
 use crate::checkouts::{AddRepository, Checkouts, FoundList, check_addition, checkouts_view};
 use crate::owned::OwnedWorkspace;
-use crate::wire::{RegistryTool, ToolRegistry, ToolVersions, ToolsFile, ToolsListing};
+use crate::wire::{
+    RegistryTool, ToolRegistry, ToolVersions, ToolsFile, ToolsListing, WorkspaceUsage,
+};
 use crate::workspaces::phase::{Action, Move, Next, Outcome, admit, begin};
 use crate::workspaces::{
     AttachMode, Attached, BrowserTarget, DEFAULT_DISK_MIB, DEFAULT_IMAGE, DEFAULT_ROOT_DISK_MIB,
@@ -140,6 +142,8 @@ struct State {
     login_store_refuses: bool,
     /// The logins each workspace keeps, by workspace id; none when unset.
     kept_logins: BTreeMap<String, KeptLogins>,
+    /// What [`WorkspaceService::usage`] answers for a running workspace, as a test sets it.
+    usages: BTreeMap<String, WorkspaceUsage>,
     /// What each running workspace's guest holds: the checkouts a listing would find.
     guest: BTreeMap<WorkspaceId, FoundList>,
     /// The last listing made of each workspace, with its time (epoch ms).
@@ -217,6 +221,7 @@ impl FakeWorkspaces {
                     forgotten_logins: Vec::new(),
                     login_store_refuses: false,
                     kept_logins: BTreeMap::new(),
+                    usages: BTreeMap::new(),
                     guest: BTreeMap::new(),
                     local_looks: 0,
                     last_listing: BTreeMap::new(),
@@ -296,6 +301,11 @@ impl FakeWorkspaces {
         lock(&self.inner.state)
             .kept_logins
             .insert(id.to_string(), kept);
+    }
+
+    /// Sets what the usage of workspace `id` reads while it runs.
+    pub fn set_usage(&self, id: &WorkspaceId, usage: WorkspaceUsage) {
+        lock(&self.inner.state).usages.insert(id.to_string(), usage);
     }
 
     /// Adds a workspace disk the list does not name. `remote` is the address a read of its
@@ -1136,6 +1146,31 @@ impl WorkspaceService for FakeWorkspaces {
                 vec![(WorkspaceStep::GrowingRootDisk, None, None)],
             );
             Ok(record)
+        })
+    }
+
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
+        Box::pin(async move {
+            let state = lock(&self.inner.state);
+            let id = workspace.id();
+            let entry = state.entries.get(id).ok_or_else(|| not_found(id))?;
+            if entry.record.status != WorkspaceStatus::Running {
+                return Ok(WorkspaceUsage::stopped(2));
+            }
+            Ok(state
+                .usages
+                .get(id.as_str())
+                .copied()
+                .unwrap_or(WorkspaceUsage {
+                    running: true,
+                    cpus: 2,
+                    cpu_percent: Some(0.0),
+                    memory: None,
+                    root_disk: None,
+                }))
         })
     }
 

@@ -1020,7 +1020,7 @@
     align-items: start;
   }
   /* The form keeps at least 40rem (room for the repository table) next to the 18rem summary and
-     the gap, so from a 60rem screen the summary sits beside it: a 1280 px laptop window leaves the
+     the gap, so from a 60rem screen the summary sits beside it: a 1280 px window leaves the
      screen 61rem wide (the sidebar and padding take 19rem). Narrower, the summary goes under the
      form. The container is the screen, so the dialog stacks too. */
   @container (min-width: 60rem) {

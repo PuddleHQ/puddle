@@ -6,7 +6,7 @@ import { expect, test } from "./fixture";
 import { expectNoAxeViolations, overflow } from "./support";
 
 // The summary sits beside the form from a 60rem screen, which is a 1264 px window (the sidebar and
-// padding take 304 px): every common laptop width (1280, 1366, 1440, 1536) and wider. A 1024 px
+// padding take 304 px): every common window width (1280, 1366, 1440, 1536) and wider. A 1024 px
 // window stacks it under the form.
 for (const width of [1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
   test.describe(`at ${width} px wide`, () => {

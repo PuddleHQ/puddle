@@ -155,7 +155,7 @@ async function before(dir, workspace) {
   const health = (await must("health", "GET", "/api/health")).json;
   note(`older build: version ${health.version}, api ${health.api_version}, ui build ${health.ui_build_id}`);
 
-  // What a v0.2.x install answers (T-3406 assumes completed true for one that went through the flow): no person
+  // What a v0.2.x install answers (the What's new fix assumes completed true for one that went through the flow): no person
   // went through it here, so this is the answer of a fresh install, logged next to the answer after the flow's end.
   const firstRunAsInstalled = await api("GET", "/api/first-run").then((r) => ({ status: r.status, body: r.json ?? r.body.slice(0, 100) }));
   const storedVersion = (await must("settings read", "GET", "/api/settings")).json.ui?.last_seen_version ?? null;

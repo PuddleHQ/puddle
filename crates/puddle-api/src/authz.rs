@@ -522,7 +522,9 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         ("POST", "/api/pending/{id}/approve" | "/api/pending/{id}/deny") => {
             (A::DecideRequests, T::Pending)
         }
-        ("GET", "/api/rules" | "/api/request-rules") => (A::ReadRules, T::Own),
+        ("GET", "/api/rules" | "/api/request-rules") | ("POST", "/api/rules/check") => {
+            (A::ReadRules, T::Own)
+        }
         ("POST", "/api/rules" | "/api/request-rules") => (A::ChangeRules, T::Own),
         ("POST", "/api/rules/{id}/undo") => (A::DecideRequests, T::Rule),
         ("DELETE" | "PUT", "/api/rules/{id}")

@@ -676,8 +676,12 @@ test.describe("in a short window", () => {
     const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(list).toBeVisible();
     // The list ends inside the window: the page cannot scroll a popover, so a taller list hid its link in WebKit.
-    const box = (await list.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(420);
+    await expect
+      .poll(async () => {
+        const box = await list.boundingBox();
+        return box !== null && box.y > 0 && box.y + box.height <= 420;
+      })
+      .toBe(true);
     await list
       .getByRole("link", { name: "Turn the single keys off in Settings" })
       .click();

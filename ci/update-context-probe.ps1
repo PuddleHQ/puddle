@@ -140,7 +140,8 @@ switch ($Case) {
         $a = Get-Content "$work\before.reg" -Encoding Unicode | Where-Object { $_ -like '`[*' }
         foreach ($f in 'after-install', 'after-update') {
             $b = Get-Content "$work\$f.reg" -Encoding Unicode | Where-Object { $_ -like '`[*' }
-            $added = Compare-Object $a $b | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject
+            $seen = [System.Collections.Generic.HashSet[string]]::new([string[]]$a)
+            $added = @($b | Where-Object { -not $seen.Contains($_) })
             $added | Set-Content "$Out\hklm-keys-added-$f.txt"
             Note "HKLM\SOFTWARE keys added by $f : $(@($added).Count) (list in hklm-keys-added-$f.txt)"
             $added | Where-Object { $_ -notmatch 'Installer\\UserData|Installer\\Folders|Installer\\Managed|\\Microsoft\\Windows\\CurrentVersion\\Installer\\' } | Select-Object -First 40 | ForEach-Object { Write-Host "   other: $_" }

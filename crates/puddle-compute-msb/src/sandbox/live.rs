@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use microsandbox::sandbox::SandboxRecord;
 use microsandbox::{MicrosandboxError, Sandbox as SdkSandbox, SshServer};
-use puddle_compute::{ComputeError, ExecOutput, ExecRequest, Sandbox, SshStream};
+use puddle_compute::{ComputeError, ExecOutput, ExecRequest, GuestBoot, Sandbox, SshStream};
 use puddle_types::{SandboxName, WorkspaceStatus};
 use tokio::sync::OnceCell;
 
@@ -26,6 +26,9 @@ pub struct MsbSandbox {
     name: SandboxName,
     sdk: SdkSandbox,
     boot: Option<BootId>,
+    /// What the agent's ready message said about this boot; `None` for a handle that did not boot
+    /// the VM or a message without timings.
+    guest_boot: Option<GuestBoot>,
     /// Set when a stop ended the VM by force.
     forced: AtomicBool,
     /// The SSH server every connection of this boot is served with, set up by the first one:
@@ -48,6 +51,26 @@ impl std::fmt::Debug for MsbSandbox {
 }
 
 impl MsbSandbox {
+    /// Reads the guest's boot timings from the ready message the SDK's agent connection kept
+    /// from this boot's handshake. Best effort: a connection or message the SDK cannot give
+    /// leaves them unknown, and a boot never fails for it.
+    pub(crate) async fn with_guest_boot(mut self) -> Self {
+        self.guest_boot = match self.sdk.client().await.map(|client| client.ready()) {
+            Ok(Ok(ready)) => {
+                GuestBoot::from_nanos(ready.boot_time_ns, ready.init_time_ns, ready.ready_time_ns)
+            }
+            Ok(Err(e)) => {
+                tracing::debug!(sandbox = %self.name, error = %e, "the guest's boot timings could not be read");
+                None
+            }
+            Err(e) => {
+                tracing::debug!(sandbox = %self.name, error = %e, "no agent connection to read the guest's boot timings from");
+                None
+            }
+        };
+        self
+    }
+
     pub(crate) fn new(
         runtime: MsbRuntime,
         name: SandboxName,
@@ -59,6 +82,7 @@ impl MsbSandbox {
             name,
             sdk,
             boot,
+            guest_boot: None,
             forced: AtomicBool::new(false),
             ssh: OnceCell::new(),
         }
@@ -103,6 +127,10 @@ impl Sandbox for MsbSandbox {
 
     fn owns_lifecycle(&self) -> bool {
         self.sdk.owns_lifecycle()
+    }
+
+    fn guest_boot(&self) -> Option<GuestBoot> {
+        self.guest_boot
     }
 
     fn status(&self) -> impl Future<Output = Result<WorkspaceStatus, ComputeError>> + Send {

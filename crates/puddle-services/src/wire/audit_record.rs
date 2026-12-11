@@ -329,9 +329,9 @@ pub enum AuditRecord {
         /// The workspace; `null` for every workspace.
         #[schema(required = true)]
         workspace_id: Option<String>,
-        /// Reasons that now apply ([`super::SystemReason`] names).
+        /// Reasons that now apply, by their System managed reason name (`mise`).
         added: Vec<String>,
-        /// Reasons that no longer apply: [`super::SystemReason`] names, or an editor reason of an
+        /// Reasons that no longer apply: a System managed reason name, or an editor reason of an
         /// earlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,
         /// `direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for.
         removed: Vec<String>,

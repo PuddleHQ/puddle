@@ -94,3 +94,15 @@ fn a_development_server_replaces_the_start_page() {
     let window = open_main(&app, &api, "t", Some(&dev), None, open, refused).unwrap();
     assert_eq!(window.url().unwrap(), dev);
 }
+
+#[test]
+fn the_main_window_builder_leaves_drags_to_the_page() {
+    // The mock runtime keeps no webview attributes a test could read back, so this reads the
+    // builder chain itself: with Tauri's drop handler on, Windows never gives the page its HTML5
+    // drag and drop events, and the Identities reorder does nothing.
+    let source = include_str!("../window.rs");
+    let from = source.find("pub fn open_main<").expect("open_main exists");
+    let body = &source[from..];
+    let chain = &body[..body.find("#[cfg(windows)]").expect("the chain ends")];
+    assert_eq!(chain.matches(".disable_drag_drop_handler()").count(), 1);
+}

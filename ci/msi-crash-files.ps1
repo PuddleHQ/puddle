@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# What a Windows msi job keeps when puddle-app or msb dies: -Arm before the test, -Collect after it.
+# What a Windows msi or soak job keeps when puddle-app or msb dies: -Arm before the test, -Collect after it.
 #   -Arm <dumps>      Windows Error Reporting writes a minidump (3 kept) of a faulting puddle-app.exe or
 #                     msb.exe into <dumps>. A native fault has no panic, so no crash file. Needs admin.
 #   -Collect <logs>   Copies the app's crash files (crates/puddle-app/src/crash.rs, from a panic) into <logs>,
 #                     and writes the Application events that name Puddle or msb (Application Error 1000,
 #                     Windows Error Reporting 1001, Application Hang 1002) to <logs>/windows-faults.txt,
-#                     the first 5 to the job log.
+#                     the first 5 to the job log. A minidump in <logs>/dumps gets its faulting stack printed
+#                     by cdb (when the runner has the Windows debuggers), with Microsoft's public symbols.
 param(
   [string]$Arm,
   [string]$Collect
@@ -34,4 +35,16 @@ if ($Collect) {
     Set-Content -LiteralPath (Join-Path $Collect 'windows-faults.txt')
   Write-Host "$($faults.Count) Windows fault record(s) name Puddle or msb"
   $faults | Select-Object -First 5 | ForEach-Object { Write-Host "$($_.TimeCreated.ToUniversalTime().ToString('o')) id $($_.Id): $(($_.Message -split "`n" | Select-Object -First 12) -join ' | ')" }
+  $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+  $dumps = @(Get-ChildItem (Join-Path $Collect 'dumps') -Filter *.dmp -ErrorAction SilentlyContinue)
+  Write-Host "$($dumps.Count) minidump(s)"
+  if ($dumps.Count -gt 0 -and -not (Test-Path $cdb)) { Write-Host "no cdb at ${cdb}; read the dumps elsewhere" }
+  foreach ($dump in ($dumps | Select-Object -First 2)) {
+    if (-not (Test-Path $cdb)) { break }
+    Write-Host "the faulting stack of $($dump.Name):"
+    $env:_NT_SYMBOL_PATH = "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
+    & $cdb -z $dump.FullName -c '.lines -d; .exr -1; .ecxr; kn 40; lm o; q' 2>&1 | Select-Object -Last 120 | ForEach-Object { Write-Host $_ }
+  }
+  # cdb's own exit code says nothing about the run; the step must not end with it.
+  $global:LASTEXITCODE = 0
 }

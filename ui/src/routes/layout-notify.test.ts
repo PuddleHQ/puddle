@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the page shell does about being told of a new request: it reports its presence, and a
 // tab the service picked shows a Web Notification; the desktop window never does.
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const url = vi.hoisted(() => ({ pathname: "/workspaces" }));
@@ -172,5 +172,22 @@ describe("the page shell and notifications", () => {
     expect(bodies()[0]).toMatchObject({ kind: "desktop", notify: true });
     live.listener?.event?.(notify([clientId()]));
     expect(shown).toEqual([]);
+  });
+
+  it("says where files go when one is dropped on the page, until it is dismissed", async () => {
+    render(Layout, { children: (() => {}) as never });
+    await vi.waitFor(() => expect(api.POST).toHaveBeenCalled());
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: { types: ["Files"] },
+    });
+    document.body.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    const notice = await screen.findByTestId("file-drop-notice");
+    expect(notice.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Puddle does not take dropped files here. Drop them in the editor's explorer, or use Paste on the workspace page. Dismiss",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("file-drop-notice")).toBeNull();
   });
 });

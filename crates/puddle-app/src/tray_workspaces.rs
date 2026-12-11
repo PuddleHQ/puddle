@@ -172,7 +172,7 @@ pub fn parse_entry_id(id: &str) -> Option<(Act, WorkspaceId)> {
 #[derive(Debug, thiserror::Error)]
 pub enum ActError {
     /// The host is shutting down.
-    #[error("Puddle is closing")]
+    #[error("the app is closing")]
     Closing,
     /// The workspace is gone, or is not the user's.
     #[error("no such workspace")]

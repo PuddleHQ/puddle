@@ -173,13 +173,20 @@ async fn make_folders(folder: &Path, owner: Owner) -> io::Result<()> {
 }
 
 /// A user and group id.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy)]
 struct Owner {
     uid: u32,
     gid: u32,
 }
 
+/// Windows has no user and group ids.
+#[cfg(not(unix))]
+#[derive(Debug, Clone, Copy)]
+struct Owner;
+
 /// The owner of the nearest part of `folder` that exists (the agent's own user when none does).
+#[cfg(unix)]
 async fn folder_owner(folder: &Path) -> Owner {
     use std::os::unix::fs::MetadataExt as _;
     for ancestor in folder.ancestors() {
@@ -193,9 +200,29 @@ async fn folder_owner(folder: &Path) -> Owner {
     Owner { uid: 0, gid: 0 }
 }
 
+/// Windows has no user and group ids; the agent only runs in the Linux guest.
+#[cfg(not(unix))]
+#[expect(
+    clippy::unused_async,
+    reason = "the same signature as the unix version"
+)]
+async fn folder_owner(_: &Path) -> Owner {
+    Owner
+}
+
 /// Gives `path` (not what a link at `path` points to) to `owner`.
+#[cfg(unix)]
 fn give(path: &Path, owner: Owner) -> io::Result<()> {
     std::os::unix::fs::lchown(path, Some(owner.uid), Some(owner.gid))
+}
+
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the unix version"
+)]
+fn give(_: &Path, _: Owner) -> io::Result<()> {
+    Ok(())
 }
 
 fn random_hex() -> Result<String, StoreError> {

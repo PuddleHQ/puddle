@@ -542,7 +542,7 @@ async fn four_busy_and_a_bystander(tag: &str) {
             create_workspace_from(
                 &vm,
                 &api,
-                &format!("work{n}"),
+                &format!("{tag}w{n}"),
                 &[MIRROR],
                 json!({"memory_mib": 1024}),
             )
@@ -550,7 +550,7 @@ async fn four_busy_and_a_bystander(tag: &str) {
         );
     }
     let bystander =
-        create_workspace_from(&vm, &api, "bystander", &[], json!({"memory_mib": 1024})).await;
+        create_workspace_from(&vm, &api, &format!("{tag}b"), &[], json!({"memory_mib": 1024})).await;
     eprintln!("five workspaces up; host before the load: {}", host_load());
 
     let end = std::time::SystemTime::now()

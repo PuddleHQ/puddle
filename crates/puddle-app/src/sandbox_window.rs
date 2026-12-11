@@ -95,26 +95,26 @@ fn belongs_to(label: &str, workspace: &WorkspaceId) -> bool {
             .is_some_and(|rest| rest.starts_with(':'))
 }
 
-/// The size of the first monitor's work area in logical pixels, when the system names one.
-///
-/// The mock runtime the unit tests build windows on has no monitors and panics when asked.
-#[cfg(test)]
-fn work_area<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
-    None
-}
-
-/// The size of the first monitor's work area in logical pixels, when the system names one.
-#[cfg(not(test))]
-fn work_area<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
-    let monitor = app.primary_monitor().ok().flatten()?;
+/// Shrinks `window` to the work area of the monitor it is on when the size it opened at is larger
+/// (a size kept on a bigger screen). The system names no monitor to a window not shown yet, so this
+/// follows the build; the mock runtime the unit tests build windows on names none.
+fn fit_to_monitor<R: Runtime>(window: &WebviewWindow<R>, wanted: EditorSize) {
+    let Some(monitor) = window.current_monitor().ok().flatten() else {
+        return;
+    };
     let scale = monitor.scale_factor();
-    let size = monitor.work_area().size;
-    (scale > 0.0).then(|| {
-        (
-            f64::from(size.width) / scale,
-            f64::from(size.height) / scale,
-        )
-    })
+    let area = monitor.work_area().size;
+    if scale <= 0.0 {
+        return;
+    }
+    let fitted = wanted.fitted(Some((
+        f64::from(area.width) / scale,
+        f64::from(area.height) / scale,
+    )));
+    if fitted != wanted {
+        // A window that is going away can't be resized; nothing to do about that.
+        let _ = window.set_size(tauri::LogicalSize::new(fitted.width, fitted.height));
+    }
 }
 
 /// The folder of the webview's data (cookies, storage, the editor's unsaved work) for `workspace`
@@ -594,7 +594,7 @@ impl SandboxWindows {
         let opening = if is_forward(target) {
             EditorSize::default()
         } else {
-            self.size_to_open(&size_file, work_area(app))
+            self.size_to_open(&size_file, None)
         };
         let mut builder = WebviewWindowBuilder::new(app, label, start)
             .title(window_title(&target.display_name))
@@ -671,6 +671,9 @@ impl SandboxWindows {
         } else {
             window.on_window_event(self.on_event(target.workspace.clone()));
             window.on_window_event(self.size_event(app.clone(), label.to_owned(), size_file));
+        }
+        if !forward {
+            fit_to_monitor(&window, opening);
         }
         #[cfg(windows)]
         crate::accelerators::turn_off(&window);

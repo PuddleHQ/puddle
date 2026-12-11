@@ -13,7 +13,7 @@
 // Environment: PUDDLE_APP_EXE (a debug build with all features: the in-memory fixture backend), CDP_PORT (default 9336).
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,7 +66,7 @@ async function run(label, during) {
     let target;
     for (let i = 0; i < 150 && !target; i++) {
       if (exited) throw new Error("puddle-app exited early");
-      const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json().catch(() => []);
+      const list = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((r) => r.json(), () => []);
       target = list.find((t) => t.type === "page" && t.url.startsWith(probePage));
       if (!target) await sleep(400);
     }
@@ -128,6 +128,7 @@ try {
     check("a window maximized when it closed opens maximized", s.w >= s.sw - 20 && s.h >= s.sh - 120, JSON.stringify(s));
   });
 
+  mkdirSync(dirname(sizeFile), { recursive: true });
   writeFileSync(sizeFile, JSON.stringify({ width: 20000, height: 20000, maximized: false }));
   await run("oversized run", async (page) => {
     const s = await inner(page);

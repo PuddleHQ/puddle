@@ -40,10 +40,10 @@ mod reconcile;
 mod serve;
 mod steps;
 
-use background::{AbortOnDrop, Background, finish_retired_sweep, spawn_watchers, stop_on_err};
+use background::{Background, finish_retired_sweep, spawn_watchers, stop_on_err};
 use phases::{
     Shared, State, build_outbound, build_services, machine_doctor, open_credentials, open_runtime,
-    open_state, reconcile_phase, serve_background, workspace_parts,
+    open_state, reconcile_phase, restore_at_start, serve_background, workspace_parts,
 };
 use reconcile::adopt_holders;
 use serve::{ServedHandle, serve_api};
@@ -158,6 +158,10 @@ impl<R: Runtime + Clone> Host<R> {
         Box::pin(Self::start_boxed(prepared, factory, options)).await
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the start is one ordered list of phases, each already a function of its own"
+    )]
     async fn start_boxed<F>(
         prepared: Prepared,
         factory: &F,
@@ -243,21 +247,19 @@ impl<R: Runtime + Clone> Host<R> {
         steps.push(Step::WorkspacesReady);
 
         let doctor = machine_doctor(&shared);
-        let restore_doctor = options
-            .restore_doctor
-            .clone()
-            .unwrap_or_else(|| doctor.clone());
-        let services = build_services(&shared, &service, &credentials, &outbound, dev_cert, doctor);
+        let services = build_services(
+            &shared,
+            &service,
+            &credentials,
+            &outbound,
+            dev_cert,
+            &doctor,
+        );
         let served = serve_api(&config, services, &mut steps).await;
         let served = stop_on_err(served, (&mut watchers, &mut credentials.vault_sweep)).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
         // The backend serves: start again what the last clean quit stopped, when the user asked.
-        let running_at_quit = RunningAtQuit::new(config.paths.running_at_quit());
-        let restore = AbortOnDrop(tokio::spawn(crate::restore_running::run(
-            service.clone(),
-            restore_doctor,
-            restorable(&running_at_quit, settings.as_ref()),
-        )));
+        let (running_at_quit, restore) = restore_at_start(&shared, &service, doctor);
         let background = Background::new(serving, watchers, credentials.vault_sweep, restore);
 
         Ok(Self {
@@ -531,21 +533,6 @@ impl<R: Runtime + Clone> Host<R> {
             })
             .await
             .clone()
-    }
-}
-
-/// What the start takes from the last quit's list (which deletes the file whatever the setting
-/// says): the workspaces to start again, none unless the user turned the setting on. Settings that
-/// cannot be read count as off, with the reason in the log.
-fn restorable(file: &RunningAtQuit, settings: &dyn SettingsRepo) -> BTreeSet<WorkspaceId> {
-    let running = file.take();
-    match crate::settings_read::global(settings) {
-        Ok(global) if global.ui.restore_running() => running,
-        Ok(_) => BTreeSet::new(),
-        Err(reason) => {
-            tracing::warn!(%reason, "no workspace is started again: the settings cannot be read");
-            BTreeSet::new()
-        }
     }
 }
 

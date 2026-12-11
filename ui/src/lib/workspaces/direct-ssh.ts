@@ -44,3 +44,6 @@ export const TRUST_WORDS_GLOBAL: TrustWords = {
 export const TRUSTED_LABEL = "Trusted";
 export const TRUSTED_TITLE =
   "Direct SSH is on: desktop VS Code and other SSH tools can connect, and code in this workspace can reach this computer through them.";
+
+/** The entry Puddle writes into its ssh config for a workspace: the user, key and bridge are in it. */
+export const sshCommand = (id: string): string => `ssh puddle-${id}`;

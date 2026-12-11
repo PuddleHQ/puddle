@@ -189,7 +189,11 @@ describe("CreateWorkspaceForm", () => {
     const first = dialog.querySelector("input");
     expect(first).toBe(screen.getByTestId("source-address"));
     expect(first).toBeChecked();
+    // The list of your repositories comes first, the typed address after it.
     expect(dialog.querySelectorAll("input")[2]).toBe(
+      field("Search your repositories"),
+    );
+    expect(dialog.querySelectorAll("input")[3]).toBe(
       field("Git repository (HTTPS)"),
     );
   });
@@ -208,9 +212,7 @@ describe("CreateWorkspaceForm", () => {
     await fireEvent.click(screen.getByTestId("source-folder"));
     expect(screen.queryByLabelText("Git repository (HTTPS)")).toBeNull();
     expect(
-      screen.getByText(
-        /Uncommitted changes, untracked files such as .env, and hooks/,
-      ),
+      screen.getByText(/uncommitted changes and hooks stay/),
     ).toBeInTheDocument();
     await type("Folder of the checkout", "/home/you/Shop/");
     expect(field("Name").value).toBe("Shop");
@@ -1024,7 +1026,7 @@ describe("opened empty (a scratch workspace)", () => {
       },
     } as never);
     expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
-    expect(screen.getByText(/No repository: this makes/)).toBeVisible();
+    expect(screen.getByText(/No repository: an empty disk/)).toBeVisible();
     expect(field("Name")).toHaveValue("scratch-2");
   });
 

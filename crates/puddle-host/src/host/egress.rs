@@ -356,4 +356,13 @@ impl puddle_services::BlockCheck for ProxyBlocks {
     ) -> Option<puddle_types::BlockReason> {
         self.0.blocked_before_rules(workspace, host, port)
     }
+
+    fn blocked_when_resolved<'a>(
+        &'a self,
+        workspace: &'a WorkspaceId,
+        host: &'a puddle_types::Host,
+        port: u16,
+    ) -> futures_util::future::BoxFuture<'a, Option<puddle_types::BlockReason>> {
+        Box::pin(self.0.blocked_after_resolving(workspace, host, port))
+    }
 }

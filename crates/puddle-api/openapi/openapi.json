@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.40.0"
+    "version": "0.41.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -23792,7 +23792,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RuleBlock",
-                "description": "Set when the proxy refuses the address before it asks the rules (a local address whose\ntoggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`\nsays. `null` when the rules decide. A name that only resolves to a local address is not\nseen here."
+                "description": "Set when the proxy refuses the address whatever `verdict` says: before it asks the rules\n(a local address whose toggle is off, one of Puddle's own endpoints), or, for a name the\nrules allow, because the name resolves from this computer only to addresses it blocks\n(looked up now, within 2 seconds; a failed or slow lookup leaves it `null`). `null` when\nthe rules decide."
               },
               {
                 "type": "null"

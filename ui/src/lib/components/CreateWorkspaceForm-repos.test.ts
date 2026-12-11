@@ -277,7 +277,6 @@ describe("CreateWorkspaceForm identities and repositories", () => {
   it("takes the repository and identity of a pick from the list, and moves focus to the name", async () => {
     open();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/web/ }),
     );
@@ -299,7 +298,6 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     h.repos = repos;
     open();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/old/ }),
     );
@@ -362,7 +360,6 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     h.repos = repos;
     open();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/docs/ }),
     );
@@ -476,7 +473,7 @@ describe("CreateWorkspaceForm with several repositories", () => {
     await screen.findByRole("region");
     expect(screen.getAllByTestId("repo-row")).toHaveLength(1);
     expect(screen.getByTestId("repo-row")).toHaveTextContent("No address yet");
-    expect(screen.getByTestId("repo-row")).toHaveTextContent("Default branch");
+    expect(screen.getByTestId("repo-row")).toHaveTextContent("push");
     expect(url(1)).toHaveFocus();
   });
 
@@ -489,7 +486,7 @@ describe("CreateWorkspaceForm with several repositories", () => {
     const lines = screen.getAllByTestId("repo-row");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toHaveTextContent("https://github.com/acme/api.git");
-    expect(lines[0]).toHaveTextContent("Default branch");
+    expect(lines[0]).toHaveTextContent("push");
     expect(lines[0]).toHaveTextContent("api");
     expect(lines[1]).toHaveTextContent("https://github.com/acme/web.git");
     // The second row's fields are open; the first row's are not.
@@ -569,9 +566,7 @@ describe("CreateWorkspaceForm with several repositories", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Remove repository 1" }),
     );
-    expect(
-      screen.getByText(/No repository: this makes an ordinary/),
-    ).toBeVisible();
+    expect(screen.getByText(/No repository: an empty disk/)).toBeVisible();
     expect(add()).toHaveTextContent("Add a repository");
     await type("Name", "scratch");
     await fireEvent.click(submit());
@@ -655,9 +650,6 @@ describe("CreateWorkspaceForm with several repositories", () => {
     await screen.findByRole("region");
     await fireEvent.click(add());
     await vi.waitFor(() => expect(url(2)).toHaveFocus());
-    await fireEvent.click(
-      within(row(2)).getByText("Choose from your repositories"),
-    );
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/web/ }),
     );

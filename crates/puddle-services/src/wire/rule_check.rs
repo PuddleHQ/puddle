@@ -67,10 +67,11 @@ pub struct RuleCheck {
     /// What decided; `null` for `asks`.
     #[schema(required = true)]
     pub decided_by: Option<RuleDecider>,
-    /// Set when the proxy refuses the address before it asks the rules (a local address whose
-    /// toggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`
-    /// says. `null` when the rules decide. A name that only resolves to a local address is not
-    /// seen here.
+    /// Set when the proxy refuses the address whatever `verdict` says: before it asks the rules
+    /// (a local address whose toggle is off, one of Puddle's own endpoints), or, for a name the
+    /// rules allow, because the name resolves from this computer only to addresses it blocks
+    /// (looked up now, within 2 seconds; a failed or slow lookup leaves it `null`). `null` when
+    /// the rules decide.
     #[schema(required = true)]
     pub blocked_by: Option<RuleBlock>,
 }

@@ -774,10 +774,9 @@ async fn vm_usage_root_disk_is_the_guests_df() {
                 .find(|i| i.name == n.as_str())
                 .and_then(|i| i.root_disk);
             eprintln!(
-                "USAGE-DF {step}: df used={used}; usage used={} total={}; host image used={:?} size={:?}",
+                "USAGE-DF {step}: df used={used}; usage used={} total={}; host image size={:?}",
                 usage.used_bytes,
                 usage.total_bytes,
-                host.map(|h| h.used.as_mib()),
                 host.map(|h| h.size.as_mib())
             );
             used

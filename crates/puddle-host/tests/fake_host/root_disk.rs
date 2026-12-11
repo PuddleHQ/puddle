@@ -85,15 +85,14 @@ async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
     host.shutdown().await;
 }
 
-/// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`. The image's
-/// allocation on the host is set to a different, larger figure, which the host must not show.
+/// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`.
 fn set_guest_root_use(
     runtime: &FakeRuntime,
     sandbox: &SandboxName,
     size: puddle_compute::DiskSize,
     used: puddle_compute::DiskSize,
 ) {
-    runtime.set_root_disk_use(sandbox, size, puddle_compute::DiskSize::mib(size.as_mib()));
+    runtime.set_root_disk_use(sandbox, size);
     runtime.set_usage(
         sandbox,
         puddle_compute::SandboxUsage {
@@ -197,11 +196,8 @@ async fn the_root_disk_figure_is_what_the_guest_says_and_survives_a_stop() {
     let one = || async { api.get("/api/workspaces").await.json()["workspaces"][0].clone() };
 
     // The image takes 4096 MiB on the host and the guest has not reported: no figure of use.
-    rig.runtime.set_root_disk_use(
-        &sandbox,
-        puddle_compute::DiskSize::mib(4096),
-        puddle_compute::DiskSize::mib(4096),
-    );
+    rig.runtime
+        .set_root_disk_use(&sandbox, puddle_compute::DiskSize::mib(4096));
     let w = one().await;
     assert_eq!(w["root_disk_size_mib"], 4096, "{w}");
     assert!(w["root_disk_used_mib"].is_null(), "{w}");

@@ -667,12 +667,11 @@ fn names_of(fields: &[String]) -> Vec<&str> {
 }
 
 fn ms(fields: &[String], key: &str) -> u64 {
-    fields
+    let found = fields
         .iter()
-        .find_map(|f| f.strip_prefix(&format!("{key}=")))
-        .unwrap_or_else(|| panic!("no {key} in {fields:?}"))
-        .parse()
-        .unwrap()
+        .find_map(|f| f.strip_prefix(&format!("{key}=")));
+    assert!(found.is_some(), "no {key} in {fields:?}");
+    found.unwrap().parse().unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

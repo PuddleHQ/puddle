@@ -162,7 +162,7 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
                 .get_record(workspace.id())
                 .is_ok_and(|r| r.busy.is_none())
             {
-                HostWorkspaces::refresh_disk_use(self).await;
+                Self::refresh_disk_use(self).await;
             }
         })
     }

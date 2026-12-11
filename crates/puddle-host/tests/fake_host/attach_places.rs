@@ -48,7 +48,7 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_volume_root_on_the_wor
 /// The one repository's folder is opened only while it is there: a missing one opens the volume
 /// root and raises no problem, and the next attach finds it.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_editor_opens_the_volume_root_while_the_one_repositorys_folder_is_missing() {
+async fn the_editor_opens_the_volume_root_while_the_one_repository_folder_is_missing() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);

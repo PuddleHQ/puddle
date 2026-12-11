@@ -589,6 +589,38 @@ impl From<DensityChoice> for settings::DensityChoice {
     }
 }
 
+/// The order of the workspace list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSortChoice {
+    /// By name.
+    Name,
+    /// Running workspaces first, then by name.
+    Status,
+    /// Newest created first.
+    Created,
+}
+
+impl From<settings::WorkspaceSortChoice> for WorkspaceSortChoice {
+    fn from(c: settings::WorkspaceSortChoice) -> Self {
+        match c {
+            settings::WorkspaceSortChoice::Name => Self::Name,
+            settings::WorkspaceSortChoice::Status => Self::Status,
+            settings::WorkspaceSortChoice::Created => Self::Created,
+        }
+    }
+}
+
+impl From<WorkspaceSortChoice> for settings::WorkspaceSortChoice {
+    fn from(c: WorkspaceSortChoice) -> Self {
+        match c {
+            WorkspaceSortChoice::Name => Self::Name,
+            WorkspaceSortChoice::Status => Self::Status,
+            WorkspaceSortChoice::Created => Self::Created,
+        }
+    }
+}
+
 /// Which colour palette the window uses over the light or dark base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -788,6 +820,11 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true, max_length = 64)]
     pub last_seen_version: Option<String>,
+    /// The order of the workspace list: `name` (default), `status` (running first) or `created`
+    /// (newest first); `null` is the default.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub workspace_sort: Option<WorkspaceSortChoice>,
 }
 
 impl From<&settings::UiPrefs> for UiPrefs {
@@ -823,6 +860,7 @@ impl From<&settings::UiPrefs> for UiPrefs {
             ssh_agent_pipe: u.ssh_agent_pipe.clone(),
             log_level: u.log_level.map(Into::into),
             last_seen_version: u.last_seen_version.clone(),
+            workspace_sort: u.workspace_sort.map(Into::into),
         }
     }
 }
@@ -920,6 +958,7 @@ impl UiPrefs {
             ssh_agent_pipe,
             log_level,
             last_seen_version,
+            workspace_sort,
         } = self;
         prefs.theme = theme.map(Into::into);
         prefs.density = density.map(Into::into);
@@ -952,6 +991,7 @@ impl UiPrefs {
         prefs.ssh_agent_pipe = agent_pipe_text(ssh_agent_pipe)?;
         prefs.log_level = log_level.map(Into::into);
         prefs.last_seen_version = version_text(last_seen_version)?;
+        prefs.workspace_sort = workspace_sort.map(Into::into);
         // The failure line above the warning line would make the warning unreachable.
         settings::DiskSpaceLimits::new(
             prefs

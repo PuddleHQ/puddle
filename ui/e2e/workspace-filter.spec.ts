@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The workspace list with a dozen workspaces against the fixture backend: the filter box narrows by
-// name or repository (the slash key focuses it), the sort menu orders the rows and is remembered,
+// name or repository (the slash key focuses it), the sort menu orders the rows and is kept in the settings,
 // and an empty result says what was filtered and offers Clear.
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixture";
 import { expectNoAxeViolations } from "./support";
+
+async function savedSort(
+  request: APIRequestContext,
+  backend: { token: string },
+) {
+  const res = await request.get("/api/settings", {
+    headers: { Authorization: `Bearer ${backend.token}` },
+  });
+  const body = (await res.json()) as { ui: { workspace_sort: string | null } };
+  return body.ui.workspace_sort;
+}
 
 const names = async (page: Page) =>
   (await page.locator("ul[aria-label='Workspaces'] h2").allTextContents()).map(
@@ -48,8 +59,10 @@ test.describe("filtering and sorting the workspace list", () => {
     );
   });
 
-  test("sorts running first and newest first, and keeps the order over a reload", async ({
+  test("sorts running first and newest first, and keeps the order in the settings over a reload", async ({
     page,
+    backend,
+    request,
   }) => {
     const sort = page.getByRole("combobox", { name: "Sort" });
     await expect.poll(async () => (await names(page))[0]).toBe("alder");
@@ -64,9 +77,25 @@ test.describe("filtering and sorting the workspace list", () => {
       .poll(async () => (await names(page)).slice(0, 3))
       .toEqual(["alder", "fir", "kauri"]);
 
+    await expect.poll(() => savedSort(request, backend)).toBe("created");
     await page.reload();
     await expect(sort).toHaveValue("created");
     await expect.poll(async () => (await names(page))[0]).toBe("alder");
     await expectNoAxeViolations(page, "list sorted by created");
+  });
+
+  test("carries an order an older build kept in the browser into the settings", async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("puddle.workspaces.sort", "created"),
+    );
+    await page.goto("/workspaces");
+    await expect(page.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      "created",
+    );
+    await expect.poll(() => savedSort(request, backend)).toBe("created");
   });
 });

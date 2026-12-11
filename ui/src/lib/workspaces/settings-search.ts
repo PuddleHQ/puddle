@@ -9,17 +9,23 @@ import { LOCAL_LABELS } from "#lib/decision/local-labels.ts";
 import { DIRECT_SSH_LABEL } from "#lib/workspaces/direct-ssh.ts";
 import { tabHref } from "#lib/workspaces/tabs.ts";
 
+/** The pages of the Settings tab that are not the table: a result opens the page, with no hash. */
+export type PageSlug = "environment" | "shell-init" | "ssh-agent";
+
 export interface WorkspaceSettingEntry {
-  /** The element id of the setting on its page; the search links to `<page>#<id>`. */
+  /** The element id of the setting on its page; the search links to `<page>#<id>`. A page entry's id is `page-<slug>` and has no element. */
   id: string;
-  part: Part;
+  part: Part | PageSlug;
   label: string;
   /** More words that should find it. */
   words: string;
 }
 
 /** The page of the workspace each part of the table is on, as the tab and page names. */
-export const PART_WHERE: Readonly<Record<Part, string>> = {
+export const PART_WHERE: Readonly<Record<Part | PageSlug, string>> = {
+  environment: "Environment",
+  "shell-init": "Shell init",
+  "ssh-agent": "SSH agent",
   general: "General",
   credentials: "Credentials",
   editor: "Editor",
@@ -27,7 +33,10 @@ export const PART_WHERE: Readonly<Record<Part, string>> = {
   ports: "Ports",
 };
 
-const PART_SLUG: Readonly<Record<Part, string>> = {
+const PART_SLUG: Readonly<Record<Part | PageSlug, string>> = {
+  environment: "environment",
+  "shell-init": "shell-init",
+  "ssh-agent": "ssh-agent",
   general: "settings",
   credentials: "credentials",
   editor: "editor",
@@ -36,7 +45,7 @@ const PART_SLUG: Readonly<Record<Part, string>> = {
 };
 
 const entry = (
-  part: Part,
+  part: Part | PageSlug,
   id: string,
   label: string,
   words = "",
@@ -153,6 +162,25 @@ export const WORKSPACE_SETTINGS: readonly WorkspaceSettingEntry[] = [
     "Forward new ports to this computer on their own",
     "port forwarding automatic",
   ),
+
+  entry(
+    "environment",
+    "page-environment",
+    "Environment",
+    "variables env vars secrets api keys dotenv",
+  ),
+  entry(
+    "shell-init",
+    "page-shell-init",
+    "Shell init",
+    "init script startup script bashrc profile login shell",
+  ),
+  entry(
+    "ssh-agent",
+    "page-ssh-agent",
+    "SSH agent",
+    "ssh keys agent forwarding git host key",
+  ),
 ];
 
 /** The settings whose name or words contain every word typed, in list order. */
@@ -171,7 +199,10 @@ export function searchWorkspaceSettings(
 export const workspaceSettingHref = (
   workspaceId: string,
   s: WorkspaceSettingEntry,
-): string => `${tabHref(workspaceId, PART_SLUG[s.part])}#${s.id}`;
+): string => {
+  const page = tabHref(workspaceId, PART_SLUG[s.part]);
+  return s.id.startsWith("page-") ? page : `${page}#${s.id}`;
+};
 
 /** Whether an id is a workspace setting of this part, so a hash that names one lands on it. */
 export const isWorkspaceSetting = (part: Part, id: string): boolean =>

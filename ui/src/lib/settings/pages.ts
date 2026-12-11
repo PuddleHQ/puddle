@@ -152,6 +152,12 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "notifications",
+    "set-workspace-ready",
+    "A workspace is ready after a slow start",
+    "create start finished failed",
+  ),
+  entry(
+    "notifications",
     "set-confirm-global",
     "Confirm before a rule affects every workspace",
     "inbox global rule ask",
@@ -415,6 +421,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     "set-audit",
     "Activity log",
     "retention days audit history delete",
+  ),
+  entry(
+    "this-computer",
+    "set-log-level",
+    "Log detail",
+    "diagnostic debug trace verbose",
   ),
   entry(
     "this-computer",

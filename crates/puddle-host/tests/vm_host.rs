@@ -3970,10 +3970,12 @@ async fn server_credentials(runtime: &MsbRuntime, sandbox: &WorkspaceId) -> Stri
 
 /// K tier. The bundled code-server runs in the guest, started by the agent from the read-only
 /// mount: it listens on loopback with a password only its owner can read, signs a client in, and
-/// keeps its data on the workspace volume, so a rebuilt sandbox finds it again.
+/// keeps its data on the workspace volume, so a rebuilt sandbox finds it again. The release is one
+/// archive, as the installer carries it: the host's first start unpacks it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_runs_the_editor_server_and_its_data_survives_a_rebuilt_sandbox() {
-    let release = vm_support::code_server_release();
+    let packed = tempfile::tempdir().unwrap();
+    let release = vm_support::code_server_archived_release(packed.path());
     let VmHost {
         host,
         runtime,

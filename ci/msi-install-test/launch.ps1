@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Launch speed of the installed program: what the machine is, and the LAUNCH lines (cold and warm starts).
 # Dot-sourced by ci/msi-install-test.ps1; measures only, never fails the test.
 

@@ -217,3 +217,108 @@ async fn vm_perf_keepalive_request_costs_within_three_times_linux() {
         ),
     }
 }
+
+/// The process's timer resolution and a request to change it (Windows only; the 15.6 ms tick is the suspect behind
+/// the kept-alive cost). Raw `extern` declarations: `windows-sys` is no dependency of this crate's tests.
+#[cfg(windows)]
+mod timer {
+    #![expect(unsafe_code, reason = "FFI to ntdll and winmm in a measurement probe")]
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQueryTimerResolution(min: *mut u32, max: *mut u32, current: *mut u32) -> i32;
+    }
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(ms: u32) -> u32;
+        fn timeEndPeriod(ms: u32) -> u32;
+    }
+
+    /// `(coarsest, finest, current)` in milliseconds; the kernel reports 100 ns units.
+    pub fn resolution_ms() -> (f64, f64, f64) {
+        let (mut min, mut max, mut current) = (0u32, 0u32, 0u32);
+        // SAFETY: three valid out-pointers to locals.
+        let status = unsafe { NtQueryTimerResolution(&mut min, &mut max, &mut current) };
+        assert_eq!(status, 0, "NtQueryTimerResolution");
+        let ms = |t: u32| f64::from(t) / 10_000.0;
+        (ms(min), ms(max), ms(current))
+    }
+
+    pub fn begin(ms: u32) {
+        // SAFETY: plain integer argument; 0 is TIMERR_NOERROR.
+        assert_eq!(unsafe { timeBeginPeriod(ms) }, 0, "timeBeginPeriod");
+    }
+
+    pub fn end(ms: u32) {
+        // SAFETY: pairs the `begin` of the same value.
+        assert_eq!(unsafe { timeEndPeriod(ms) }, 0, "timeEndPeriod");
+    }
+}
+
+/// Mean of `n` one-millisecond sleeps, in milliseconds: what a short wait costs in this process right now.
+async fn sleep_1ms_mean(n: u32) -> (f64, f64) {
+    let started = Instant::now();
+    for _ in 0..n {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let tokio_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(n);
+    let started = Instant::now();
+    for _ in 0..n {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    (tokio_ms, started.elapsed().as_secs_f64() * 1000.0 / f64::from(n))
+}
+
+/// A measurement, no bar: the kept-alive cost with the host process at its default timer resolution and with
+/// `timeBeginPeriod(1)` held, alternating (default, 1 ms, default, 1 ms) in one VM, each phase with the
+/// process's own timer resolution and what a 1 ms sleep costs in the test process. Prints `timer probe:` lines.
+/// Off Windows the resolution reads NaN and the phases are the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_perf_keepalive_timer_resolution_probe_prints_figures() {
+    let rig = rig("perftimer", 1).await;
+    let url = format!("http://{BULK_HOST}/keepalive/16");
+    for (phase, one_ms) in [
+        ("default-1", false),
+        ("1ms-1", true),
+        ("default-2", false),
+        ("1ms-2", true),
+    ] {
+        #[cfg(windows)]
+        if one_ms {
+            timer::begin(1);
+        }
+        #[cfg(windows)]
+        let (coarsest, finest, current) = timer::resolution_ms();
+        #[cfg(not(windows))]
+        let (coarsest, finest, current) = (f64::NAN, f64::NAN, f64::NAN);
+        let (tokio_ms, thread_ms) = sleep_1ms_mean(200).await;
+        let output = guest_within(
+            &rig.runtime,
+            &rig.sandbox,
+            &keepalive::script(
+                &url,
+                KEEPALIVE_REQUESTS,
+                Route::EnvProxyTunnel,
+                MAX_TRANSFER_SECS,
+            ),
+            GUEST_DEADLINE,
+        )
+        .await;
+        let report = keepalive::Report::new(
+            KEEPALIVE_REQUESTS,
+            keepalive::parse_requests(&output).expect("curl's lines parse"),
+        );
+        eprintln!(
+            "timer probe: phase={phase} process_timer_ms(coarsest/finest/current)={coarsest:.3}/{finest:.3}/{current:.3} \
+             sleep1ms_tokio_ms={tokio_ms:.3} sleep1ms_thread_ms={thread_ms:.3} keepalive: {}",
+            report.summary()
+        );
+        assert_eq!(report.problems(), Vec::<String>::new());
+        #[cfg(windows)]
+        if one_ms {
+            timer::end(1);
+        }
+        #[cfg(not(windows))]
+        let _ = one_ms;
+    }
+}

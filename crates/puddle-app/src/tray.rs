@@ -270,6 +270,7 @@ impl<R: Runtime> Tray<R> {
             return;
         }
         let made = self.workspace_items(groups);
+        tracing::info!(count = groups.len(), "the tray menu lists workspaces");
         for old in listed.1.drain(..) {
             // An item that is gone already has nothing to remove.
             let _ = self.menu.remove(&old);

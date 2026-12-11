@@ -74,15 +74,15 @@ try {
   // The menu is filled from the list a moment after the icon is made.
   await sleep(2000);
 
-  const editor = desktop("tray-entry", "demo - running", "Open editor");
-  check("the tray menu offers Open editor for the running workspace", editor.status === 0 && editor.out.endsWith("entry chosen"), editor.out);
+  const editor = desktop("tray-entry", "demo - running", "Open editor", "2", "0", "0");
+  check("the tray menu offers Open editor for the running workspace", editor.status === 0 && editor.out.includes("entry chosen"), editor.out);
   const asked = await until("the shell to be asked to open the editor", async () =>
     appLog.split("\n").some((line) => line.includes("fixture tray: chosen") && line.includes("workspace=demo") && line.includes("Open editor")),
   10_000).catch(() => false);
   check("choosing Open editor reaches the workspace action for demo", asked);
 
-  const stopped = desktop("tray-entry", "scratch - stopped", "Open page");
-  check("the tray menu offers Open page for the stopped workspace", stopped.status === 0 && stopped.out.endsWith("entry chosen"), stopped.out);
+  const stopped = desktop("tray-entry", "scratch - stopped", "Open page", "2", "1", "0");
+  check("the tray menu offers Open page for the stopped workspace", stopped.status === 0 && stopped.out.includes("entry chosen"), stopped.out);
   const there = await until("the main window to show the workspace", async () => (await page.evaluate("location.pathname")) === "/workspaces/scratch", 15_000).catch(
     () => false,
   );

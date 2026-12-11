@@ -10,7 +10,7 @@
 #   desktop.ps1 clipboard-get                        the clipboard's text, as a JSON string
 #   desktop.ps1 processes <name>...                  the running processes of those names: [{name, id}]
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
-#   desktop.ps1 tray-entry <title> <entry>           an entry of a workspace's submenu in the tray menu: prints "entry chosen" (exit 1 otherwise)
+#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j>  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise)
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -161,23 +161,38 @@ switch ($Action) {
     'quit chosen'
   }
   'tray-entry' {
-    # A workspace's submenu in the tray menu, then one of its entries: desktop.ps1 tray-entry <title> <entry>.
-    # The submenu opens when invoked (or expanded) and its popup is another #32768 window; the entry is invoked by name.
+    # A workspace's submenu in the tray menu, then one of its entries:
+    #   desktop.ps1 tray-entry <title> <entry> <workspaces> <index> <entry index>
+    # The submenu title and the entry are looked up by name through UI Automation. When Automation lists no such
+    # item (it listed none of the popup's entries on CI 2026-11-25) the keyboard does it: the menu's last entry is
+    # Quit Puddle, Up from nothing selected lands on it, then Open Puddle, then the workspaces upwards from the last
+    # (separators are skipped); Right opens the submenu on its first entry, Down moves on, Enter chooses.
     $menu = Open-TrayMenu
     if (-not $menu) { 'tray menu did not open'; exit 1 }
     $sub = $menu.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[0])))
-    if (-not $sub) { 'no such workspace in the tray menu'; exit 1 }
-    try { $sub.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
-    catch { $sub.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
     $entry = $null
-    $entryName = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[1])
-    for ($i = 0; $i -lt 40 -and -not $entry; $i++) {
-      $entry = $root.FindFirst('Descendants', $entryName)
-      if (-not $entry) { Start-Sleep -Milliseconds 250 }
+    if ($sub) {
+      try { $sub.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+      catch { $sub.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+      $entryName = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[1])
+      for ($i = 0; $i -lt 40 -and -not $entry; $i++) {
+        $entry = $root.FindFirst('Descendants', $entryName)
+        if (-not $entry) { Start-Sleep -Milliseconds 250 }
+      }
+      if (-not $entry) { 'no such entry in the submenu'; exit 1 }
+      $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+      'entry chosen'
+    } else {
+      $seen = @($menu.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | '
+      [Console]::Error.WriteLine("Automation lists in the popup: [$seen]; choosing with the keyboard")
+      $ups = 3 + ([int]$Rest[2] - 1 - [int]$Rest[3])
+      for ($i = 0; $i -lt $ups; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{UP}'); Start-Sleep -Milliseconds 200 }
+      [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}')
+      Start-Sleep -Milliseconds 500
+      for ($i = 0; $i -lt [int]$Rest[4]; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 200 }
+      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+      'entry chosen (keyboard)'
     }
-    if (-not $entry) { 'no such entry in the submenu'; exit 1 }
-    $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    'entry chosen'
   }
   default { throw "unknown action $Action" }
 }

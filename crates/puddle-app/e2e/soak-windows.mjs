@@ -196,10 +196,13 @@ async function editorRounds(name, id, rounds) {
   let opened = 0;
   let closed = 0;
   for (let round = 1; round <= rounds; round++) {
+    note(`round ${round}: attach asked ${new Date().toISOString()}`);
     const reply = await api("POST", `/api/workspaces/${id}/attach`, { mode: "browser" });
+    note(`round ${round}: attach answered ${reply.status} ${new Date().toISOString()}`);
     if (reply.status !== 200 || reply.json?.opened !== true) throw new Error(`attach ${round}: ${reply.status} ${reply.body.slice(0, 200)}`);
     const shown = await until(`the editor window of round ${round}`, () => editorWindow(name).found, 180_000, 2000).catch(() => false);
     if (shown) opened += 1;
+    note(`round ${round}: shown ${shown} ${new Date().toISOString()}`);
     closeEditorWindow(name);
     const keepOpen = plant === "keep-the-editor-open" && round === 3;
     if (keepOpen) note(`planted: round ${round} leaves its window open`);

@@ -74,3 +74,73 @@ test.describe("at 390 px wide", () => {
       .toBeLessThanOrEqual(0);
   });
 });
+
+test.describe("the repository way in", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("the list of your repositories is shown at once, above the typed address", async ({
+    page,
+    backend,
+  }) => {
+    await backend.control.reset("repo-lists");
+    await backend.installClock(page);
+    await backend.signIn(page);
+    await page.goto("/workspaces/new");
+    const form = page
+      .getByRole("region", { name: "New workspace" })
+      .locator("form");
+    // No click on "Choose from your repositories": the search and the list are already there.
+    const search = form.getByLabel("Search your repositories");
+    await expect(search).toBeVisible();
+    await expect(
+      form.getByRole("button", { name: /northwind\/ledger/ }),
+    ).toBeVisible();
+    const address = form.getByLabel("Git repository (HTTPS)");
+    await expect
+      .poll(
+        async () =>
+          (await search.boundingBox())!.y < (await address.boundingBox())!.y,
+      )
+      .toBe(true);
+    // A repository takes one line: its name and its visibility, nothing else.
+    const one = form.getByRole("button", { name: /northwind\/ledger/ });
+    await expect
+      .poll(async () => (await one.boundingBox())!.height)
+      .toBeLessThan(48);
+    await expect(one).not.toContainText("listed by");
+  });
+
+  test("the repository table takes the form's width and no cell wraps, a long address is cut with its full text as the title", async ({
+    page,
+    backend,
+  }) => {
+    await backend.control.reset("repo-lists");
+    await backend.signIn(page);
+    const long = `https://github.com/acme/${"a-very-long-repository-name-".repeat(6)}app.git`;
+    await page.goto(`/workspaces/new?url=${encodeURIComponent(long)}`);
+    const form = page
+      .getByRole("region", { name: "New workspace" })
+      .locator("form");
+    const table = form.getByRole("table", { name: "Repositories" });
+    await expect(table).toBeVisible();
+    const sizes = await table.evaluate((el) => {
+      const form = el.closest("form")!.getBoundingClientRect();
+      const row = el.querySelector("tbody tr")!;
+      return {
+        tableWidth: el.getBoundingClientRect().width,
+        formWidth: form.width,
+        cells: [...row.children].map((td) => ({
+          height: td.getBoundingClientRect().height,
+          line: parseFloat(getComputedStyle(td).lineHeight),
+          title: td.getAttribute("title"),
+        })),
+      };
+    });
+    expect(sizes.tableWidth).toBeGreaterThan(sizes.formWidth - 2);
+    for (const cell of sizes.cells.slice(0, 3)) {
+      expect(cell.height).toBeLessThan(cell.line * 2.5);
+    }
+    expect(sizes.cells[0]!.title).toBe(long);
+    await expect(table.getByText("Default branch")).toHaveCount(0);
+  });
+});

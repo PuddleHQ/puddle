@@ -3,63 +3,28 @@
 //! Derived from the settings here and handed to the store, at start and after every settings
 //! or consent change, so the allows follow the choices that justify them.
 
-use puddle_settings::{GlobalSettings, MiseMode, ServerChoice, WorkspaceSettings, mise_mode};
+use puddle_settings::{GlobalSettings, MiseMode, WorkspaceSettings, mise_mode};
 use puddle_store::{MISE_TOOLS_SLUG, SystemPlan, SystemReason};
 use puddle_types::{Problem, WorkspaceId};
-
-use puddle_settings::resolve;
 
 use crate::routes::AppState;
 use crate::routes::settings::{load_global, load_workspace};
 use puddle_services::error::blocking;
 
-/// What direct SSH gives a workspace: each desktop editor's server download and extension hosts.
-const DIRECT_SSH_REASONS: [SystemReason; 4] = [
-    SystemReason::DirectSsh,
-    SystemReason::DirectSshCursor,
-    SystemReason::DirectSshJetBrains,
-    SystemReason::DirectSshZed,
-];
-
 /// The System managed reasons for a setup.
 ///
-/// - The browser editor's server is a global choice: Microsoft's server (only with a consent
-///   that covers today's terms) gives Microsoft's download and Marketplace hosts to every workspace; the
-///   bundled code-server gives Open VSX.
-/// - `direct_ssh`: the workspaces with direct SSH on, which get the hosts of the desktop editors
-///   for themselves (VS Code installs Microsoft's server and extensions there; Cursor, `JetBrains` Gateway and Zed, their own).
 /// - `mise`: the workspaces with mise on (the global switch and their own), which get the two
 ///   hosts of the pinned download and the version lists.
-///
 /// - the "mise tools" set is hidden while the global tools switch is off.
 ///
-/// Nothing else is derived: a workspace used with another tool gets no host for VS Code's sake.
+/// No editor or SSH client is derived (R-41): the browser editor's server choice and direct SSH
+/// allow no host; the editor's downloads and extensions wait in the Inbox like any other request.
 #[must_use]
-pub(crate) fn plan(
-    global: &GlobalSettings,
-    direct_ssh: &[WorkspaceId],
-    mise: &[WorkspaceId],
-) -> SystemPlan {
+pub(crate) fn plan(global: &GlobalSettings, mise: &[WorkspaceId]) -> SystemPlan {
     let mut plan = SystemPlan::default();
-    match global.editor_server() {
-        ServerChoice::Microsoft => {
-            plan.everywhere.insert(SystemReason::MicrosoftServer);
-        }
-        // Includes Microsoft's server chosen without a consent that covers today's terms: the
-        // editor runs code-server then, so it gets Open VSX and Microsoft's hosts stay closed.
-        ServerChoice::CodeServer => {
-            plan.everywhere.insert(SystemReason::CodeServer);
-        }
-    }
     // The managed tools layer's hosts are a built-in set only while the layer is on.
     if !global.tools.mise() {
         plan.hidden_sets.insert(MISE_TOOLS_SLUG);
-    }
-    for workspace in direct_ssh {
-        plan.workspaces
-            .entry(workspace.clone())
-            .or_default()
-            .extend(DIRECT_SSH_REASONS);
     }
     for workspace in mise {
         plan.workspaces
@@ -76,7 +41,7 @@ pub(crate) fn plan(
 ///
 /// A failure leaves the store's reasons as they were and raises the problem [`PROBLEM_KEY`], which
 /// the next successful refresh ends. A workspace list that can't be read counts as no workspace
-/// with direct SSH on (an allow is only ever dropped then) and raises the same problem.
+/// with mise on (an allow is only ever dropped then) and raises the same problem.
 pub(crate) async fn refresh(state: &AppState) {
     let (names, list_error): (Vec<WorkspaceId>, Option<String>) =
         match crate::routes::every_user_workspaces(
@@ -94,24 +59,17 @@ pub(crate) async fn refresh(state: &AppState) {
         let repo = settings.as_ref();
         let global = load_global(repo)?;
         crate::routes::settings::apply_log_level(&global.settings);
-        let mut direct = Vec::new();
         let mut mise = Vec::new();
         for name in names {
             // A workspace whose settings cannot be read gets neither: an allow is only ever dropped.
             let Ok(own) = load_workspace(repo, &name) else {
                 continue;
             };
-            if resolve(&global.settings, Some(&own.settings))
-                .direct_ssh
-                .value
-            {
-                direct.push(name.clone());
-            }
             if mise_on(&global.settings, &own.settings) {
                 mise.push(name);
             }
         }
-        Ok(store.set_system_managed(&plan(&global.settings, &direct, &mise))?)
+        Ok(store.set_system_managed(&plan(&global.settings, &mise))?)
     })
     .await;
     match (result, list_error) {
@@ -124,10 +82,11 @@ pub(crate) async fn refresh(state: &AppState) {
         }
         (Ok(_), Some(reason)) => state.problems.raise(Problem::new(
             PROBLEM_KEY,
-            "Puddle could not read the workspace list, so it allows no hosts for direct SSH",
+            "Puddle could not read the workspace list, so it allows no hosts for mise",
             format!(
-                "{reason}. Hosts that desktop VS Code needs in workspaces with direct SSH are \
-                 blocked until the list can be read; change a setting or restart Puddle to try again."
+                "{reason}. The mise download and version lists wait for approval in workspaces \
+                 with mise on until the list can be read; change a setting or restart Puddle to \
+                 try again."
             ),
         )),
         (Err(err), _) => state.problems.raise(Problem::new(
@@ -135,8 +94,7 @@ pub(crate) async fn refresh(state: &AppState) {
             "Puddle could not update which hosts it allows for your setup",
             format!(
                 "{}. The hosts it allowed before stay as they were, so a change you just made to \
-                 the editor server or direct SSH may not apply yet; change the setting again to \
-                 try again.",
+                 mise may not apply yet; change the setting again to try again.",
                 err.reason()
             ),
         )),

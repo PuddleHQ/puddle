@@ -431,7 +431,9 @@ describe("the workspace list filter and sort", () => {
     api.list = [];
     await mount();
     await screen.findByRole("region", { name: "New workspace" });
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(
+      screen.queryByRole("searchbox", { name: "Filter workspaces" }),
+    ).toBeNull();
     const event = new KeyboardEvent("keydown", {
       key: "/",
       cancelable: true,

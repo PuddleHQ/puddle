@@ -8,23 +8,11 @@ use utoipa::ToSchema;
 
 use super::{Effect, PatternKind};
 
-/// Why Puddle allows a System managed host: a choice you made.
+/// Why Puddle allows a System managed host: a choice you made. No editor or SSH client is one:
+/// their hosts wait for approval like any other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SystemReason {
-    /// You chose Microsoft's VS Code server for the browser editor.
-    MicrosoftServer,
-    /// The browser editor runs the bundled code-server.
-    CodeServer,
-    /// Direct SSH is on for the workspace.
-    DirectSsh,
-    /// Direct SSH is on for the workspace, for Cursor.
-    DirectSshCursor,
-    /// Direct SSH is on for the workspace, for `JetBrains` Gateway.
-    #[serde(rename = "direct_ssh_jetbrains")]
-    DirectSshJetBrains,
-    /// Direct SSH is on for the workspace, for Zed.
-    DirectSshZed,
     /// Puddle manages tools with mise in the workspace.
     Mise,
 }
@@ -34,24 +22,9 @@ impl SystemReason {
     #[must_use]
     pub fn from_store(reason: store::SystemReason) -> Option<Self> {
         Some(match reason {
-            store::SystemReason::MicrosoftServer => Self::MicrosoftServer,
-            store::SystemReason::CodeServer => Self::CodeServer,
-            store::SystemReason::DirectSsh => Self::DirectSsh,
-            store::SystemReason::DirectSshCursor => Self::DirectSshCursor,
-            store::SystemReason::DirectSshJetBrains => Self::DirectSshJetBrains,
-            store::SystemReason::DirectSshZed => Self::DirectSshZed,
             store::SystemReason::Mise => Self::Mise,
             _ => return None,
         })
-    }
-
-    /// The reasons named in an audit record; a name this version doesn't know is left out.
-    pub fn parse_all(names: &[String]) -> Vec<Self> {
-        names
-            .iter()
-            .filter_map(|name| store::SystemReason::parse(name))
-            .filter_map(Self::from_store)
-            .collect()
     }
 }
 

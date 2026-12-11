@@ -26,24 +26,47 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// reached the threshold. A runtime that cannot say leaves the earlier value; the card shows
     /// the size alone until it can.
     pub(crate) async fn refresh_disk_use(&self) {
-        self.refresh_disk_use_of(None).await;
+        self.refresh_disk_use_of_all().await;
     }
 
-    /// [`Self::refresh_disk_use`] for one workspace: only its record is updated and only its guest
-    /// is asked, so a read of one workspace never waits on another workspace's guest, which may be
-    /// too busy to answer for seconds.
+    /// [`Self::refresh_disk_use`] for one workspace: only its record is updated, only its own
+    /// disks are read on the host and only its guest is asked. A read of one workspace never waits
+    /// on another workspace: its guest may be too busy to answer for seconds, and its disk image
+    /// may take seconds to open while that guest flushes it.
     pub(super) async fn refresh_disk_use_of_one(&self, id: &WorkspaceId) {
-        self.refresh_disk_use_of(Some(id)).await;
+        // Also while it stops: the read at a stop is the last one its guest can answer.
+        let up = self.status_of(id).is_some_and(|s| !s.is_down());
+        let (sandbox, volume) = (id.sandbox_name(), id.volume_name());
+        let (disks, reading) =
+            tokio::join!(self.inner.runtime.disk_use(&sandbox, &volume), async {
+                if up {
+                    self.guest_root_disk_reading(id).await
+                } else {
+                    None
+                }
+            });
+        let now = self.inner.clock.now_ms();
+        if let Some(slot) = self.state().slots.get_mut(id) {
+            match disks {
+                Ok(disks) => {
+                    slot.record.disk_used_mib = disks.volume_used.map(|u| u64::from(u.as_mib()));
+                    slot.record.root_disk_size_mib =
+                        disks.root_disk.map(|r| u64::from(r.size.as_mib()));
+                }
+                Err(e) => {
+                    tracing::debug!(workspace = %id, error = %e, "the disks' use of the disk is unknown");
+                }
+            }
+            note_root_disk_reading(&mut slot.record, reading, now);
+        }
+        self.warn_about_full_disks();
     }
 
-    async fn refresh_disk_use_of(&self, only: Option<&WorkspaceId>) {
-        let wanted = |id: &WorkspaceId| only.is_none_or(|o| o == id);
+    async fn refresh_disk_use_of_all(&self) {
         match self.inner.runtime.list_volumes().await {
             Ok(volumes) => {
                 for slot in self.state().slots.values_mut() {
-                    if wanted(&slot.record.id) {
-                        slot.record.disk_used_mib = disk_used(&volumes, &slot.record.id);
-                    }
+                    slot.record.disk_used_mib = disk_used(&volumes, &slot.record.id);
                 }
             }
             Err(e) => tracing::debug!(error = %e, "the volumes' use of the disk is unknown"),
@@ -51,12 +74,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         match self.inner.runtime.list().await {
             Ok(sandboxes) => {
                 self.notice_dead_vms(&sandboxes).await;
-                let guest = self.guest_root_disk_use(&sandboxes, only).await;
+                let guest = self.guest_root_disk_use(&sandboxes).await;
                 let now = self.inner.clock.now_ms();
                 for slot in self.state().slots.values_mut() {
-                    if !wanted(&slot.record.id) {
-                        continue;
-                    }
                     let root = sandboxes
                         .iter()
                         .find(|s| s.name == slot.record.id.sandbox_name().as_str())
@@ -87,36 +107,39 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     async fn guest_root_disk_use(
         &self,
         sandboxes: &[puddle_compute::SandboxInfo],
-        only: Option<&WorkspaceId>,
     ) -> HashMap<WorkspaceId, u64> {
         let running: Vec<WorkspaceId> = self
             .state()
             .slots
             .values()
             .filter(|slot| {
-                only.is_none_or(|o| *o == slot.record.id)
-                    && sandboxes.iter().any(|s| {
-                        s.name == slot.record.id.sandbox_name().as_str()
-                            && s.status == WorkspaceStatus::Running
-                    })
+                sandboxes.iter().any(|s| {
+                    s.name == slot.record.id.sandbox_name().as_str()
+                        && s.status == WorkspaceStatus::Running
+                })
             })
             .map(|slot| slot.record.id.clone())
             .collect();
-        let reads = running.iter().map(|id| async move {
-            let sandbox = id.sandbox_name();
-            let read = self.inner.runtime.usage(&sandbox);
-            let Ok(sample) = tokio::time::timeout(GUEST_USAGE_READ_LIMIT, read).await else {
-                tracing::debug!(workspace = %id, "the guest was too slow to say its root disk use");
-                return None;
-            };
-            let sample = sample.ok()?;
-            Some((id.clone(), sample.root_disk?.used_bytes / (1024 * 1024)))
-        });
+        let reads = running
+            .iter()
+            .map(|id| async move { Some((id.clone(), self.guest_root_disk_reading(id).await?)) });
         futures_util::future::join_all(reads)
             .await
             .into_iter()
             .flatten()
             .collect()
+    }
+
+    /// What `id`'s guest says its root disk holds, in MiB, or `None` when it has no sample or
+    /// does not answer within [`GUEST_USAGE_READ_LIMIT`].
+    async fn guest_root_disk_reading(&self, id: &WorkspaceId) -> Option<u64> {
+        let sandbox = id.sandbox_name();
+        let read = self.inner.runtime.usage(&sandbox);
+        let Ok(sample) = tokio::time::timeout(GUEST_USAGE_READ_LIMIT, read).await else {
+            tracing::debug!(workspace = %id, "the guest was too slow to say its root disk use");
+            return None;
+        };
+        Some(sample.ok()?.root_disk?.used_bytes / (1024 * 1024))
     }
 
     /// Tells the user, per running workspace, that the drive holding Puddle's data is full, and

@@ -59,6 +59,7 @@ const noUi = (): S["UiPrefs"] => ({
   notify_unexpected_stop: null,
   notify_low_disk_space: null,
   notify_workspace_ready: null,
+  notify_port_listening: null,
   disk_warn_free_gb: null,
   disk_fail_free_gb: null,
   ssh_agent_pipe: null,

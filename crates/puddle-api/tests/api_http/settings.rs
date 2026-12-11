@@ -43,7 +43,7 @@ async fn fresh_settings_are_all_defaults_with_every_field_present() {
         json!({"theme": null, "density": null, "palette": null, "custom_accent": null, "custom_background": null,
                "custom_surface": null, "custom_text": null, "notifications": null, "sound": null, "close_behaviour": null,
                "minimize_to_tray": null, "app_icon": null, "notify_only_unfocused": null, "badge": null, "notify_oom": null, "notify_disk_full": null, "disk_warning_percent": null, "notify_unexpected_stop": null,
-               "confirm_global_rules": null, "inbox_shortcuts": null, "start_at_login": null, "notify_low_disk_space": null, "notify_workspace_ready": null, "disk_warn_free_gb": null, "disk_fail_free_gb": null, "ssh_agent_pipe": null, "log_level": null, "last_seen_version": null, "workspace_sort": null})
+               "confirm_global_rules": null, "inbox_shortcuts": null, "start_at_login": null, "notify_low_disk_space": null, "notify_workspace_ready": null, "notify_port_listening": null, "disk_warn_free_gb": null, "disk_fail_free_gb": null, "ssh_agent_pipe": null, "log_level": null, "last_seen_version": null, "workspace_sort": null})
     );
     assert_eq!(view["tools"], json!({"mise": null}));
     assert_eq!(view["unknown_fields"], json!([]));
@@ -572,6 +572,10 @@ async fn the_workspace_list_order_is_stored_and_a_made_up_one_is_refused() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one request that stores every preference, then one exact read-back per field"
+)]
 async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     let api = start().await;
     let ms = json!({"vscode_server": {"server": "microsoft"}});
@@ -606,7 +610,7 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
         "vscode_server": {"server": "microsoft", "telemetry": false},
         "ui": {"theme": "dark", "density": "compact", "palette": "custom", "custom_accent": "#0A6A85", "custom_text": "#102030", "notifications": false, "sound": true, "close_behaviour": "quit",
                 "minimize_to_tray": true, "app_icon": "duck_front", "notify_only_unfocused": false, "badge": false, "notify_oom": false, "notify_disk_full": false, "disk_warning_percent": 90, "notify_unexpected_stop": false,
-                "confirm_global_rules": false, "inbox_shortcuts": false, "start_at_login": true, "notify_low_disk_space": false, "notify_workspace_ready": false, "disk_warn_free_gb": 50, "disk_fail_free_gb": 10, "ssh_agent_pipe": " /run/agent.sock ", "log_level": "debug", "last_seen_version": " 0.2.1 "}
+                "confirm_global_rules": false, "inbox_shortcuts": false, "start_at_login": true, "notify_low_disk_space": false, "notify_workspace_ready": false, "notify_port_listening": false, "disk_warn_free_gb": 50, "disk_fail_free_gb": 10, "ssh_agent_pipe": " /run/agent.sock ", "log_level": "debug", "last_seen_version": " 0.2.1 "}
     });
     let reply = api.send("PUT", "/api/settings", Some(&body)).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
@@ -624,12 +628,13 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
         "notify_oom",
         "notify_disk_full",
         "notify_unexpected_stop",
+        "notify_port_listening",
+        "inbox_shortcuts",
         "confirm_global_rules",
     ] {
         assert_eq!(view["ui"][key], false, "{key}");
     }
     assert_eq!(view["ui"]["disk_warning_percent"], 90);
-    assert_eq!(view["ui"]["inbox_shortcuts"], false);
     assert_eq!(view["ui"]["start_at_login"], true);
     assert_eq!(view["ui"]["notify_low_disk_space"], false);
     assert_eq!(view["ui"]["notify_workspace_ready"], false);

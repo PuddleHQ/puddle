@@ -10,7 +10,8 @@ export const DIRECT_SSH_DEFAULT_LABEL = `${DIRECT_SSH_LABEL} by default`;
 
 /** What the switch opens up, in the words of someone who has not met SSH. */
 export const DIRECT_SSH_HINT =
-  "Lets desktop VS Code, JetBrains and any other SSH client on this computer connect to the workspace.";
+  "Lets desktop VS Code, JetBrains and any other SSH client on this computer connect to the workspace. " +
+  "Puddle allows none of their hosts by itself: the first connection asks you to approve the editor's server download in the Inbox.";
 
 /** The trust text: said once, when the switch is turned on. */
 export const TRUST_DETAIL =
@@ -44,3 +45,6 @@ export const TRUST_WORDS_GLOBAL: TrustWords = {
 export const TRUSTED_LABEL = "Trusted";
 export const TRUSTED_TITLE =
   "Direct SSH is on: desktop VS Code and other SSH tools can connect, and code in this workspace can reach this computer through them.";
+
+/** The entry Puddle writes into its ssh config for a workspace: the user, key and bridge are in it. */
+export const sshCommand = (id: string): string => `ssh puddle-${id}`;

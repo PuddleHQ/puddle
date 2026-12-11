@@ -13,6 +13,7 @@
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import KeptLoginsList from "#lib/components/KeptLoginsList.svelte";
   import SessionUserSetting from "#lib/components/SessionUserSetting.svelte";
+  import SshCommand from "#lib/components/SshCommand.svelte";
   import StartFolderSetting from "#lib/components/StartFolderSetting.svelte";
   import UnknownFields from "#lib/components/UnknownFields.svelte";
   import { page } from "$app/state";
@@ -530,6 +531,11 @@
                 </td>
               </tr>
             {/each}
+            {#if group.title === "Access" && workspace.direct_ssh}
+              <tr>
+                <td colspan="3"><SshCommand {workspace} /></td>
+              </tr>
+            {/if}
           </tbody>
         {/each}
         {#if part === "editor"}

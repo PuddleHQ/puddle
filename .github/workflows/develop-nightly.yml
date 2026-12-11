@@ -15,8 +15,10 @@
 # 650 a day at most, once per develop head. `mutants` (2,237 runner-minutes, 303 wall: more than all five
 # together, and 3 of its last 6 nightlies were cancelled) is dispatched on Sundays only, by the day gate of
 # ci/dispatch-on-develop.sh; it is not a required check. `soak-windows` (the installed app through a compressed
-# day on a hosted Windows runner) is dispatched at 05:17, after the 02:17 msi run has kept its MSI, with
-# hour_secs=60 (the 12 minute day, no plant) on the newest green develop MSI: 21 runner-minutes a night (run 48781917505: 21 wall, one Windows job), once
+# day on a hosted Windows runner) is dispatched at 05:17 on the MSI that the 02:17 release dry run kept (release.yml
+# calls msi.yml and keeps its `puddle-msi` as its own artifact; no msi.yml run starts at 02:17), with hour_secs=60
+# (the 12 minute day, no plant) and max_msi_age_hours=12 (ci/soak-msi-run.sh: an MSI of develop's head or under
+# 12 hours old, else the run fails red; no build of its own, so one MSI a night): 21 runner-minutes a night (run 48781917505: 21 wall, one Windows job), once
 # per develop head; its weekly 5 hour day (Sundays, 300 minutes plus setup) stays. A red one opens "Nightly red:
 # soak-windows (develop)" through the sweep in nightly-signal.yml. Not dispatched: `ci` (its schedule runs only the
 # advisories jobs, already red or green on main). This file must be on main for the cron to start.
@@ -63,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ci/dispatch-on-develop.sh --weekday 7 mutants.yml
   soak:
-    name: the short Windows soak on develop's newest green MSI
+    name: the short Windows soak on the release dry run's MSI
     if: ${{ github.event.schedule == '17 5 * * *' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -73,7 +75,7 @@ jobs:
           ref: develop
           sparse-checkout: ci
           persist-credentials: false
-      - name: dispatch soak-windows with the 12 minute day
+      - name: dispatch soak-windows with the 12 minute day and the night's MSI
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ci/dispatch-on-develop.sh --field hour_secs=60 soak-windows.yml
+        run: ci/dispatch-on-develop.sh --field hour_secs=60 --field max_msi_age_hours=12 soak-windows.yml

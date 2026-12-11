@@ -57,6 +57,25 @@ describe("RequestRow", () => {
     expect(screen.getByRole("listitem")).not.toHaveTextContent("rule set");
   });
 
+  it("names what an editor's request is for after the host, and nothing for another host", () => {
+    mount(
+      {},
+      request(1, {
+        host: "update.code.visualstudio.com",
+        purpose: "VS Code server download",
+      }),
+    );
+    expect(document.querySelector(".dest")).toHaveTextContent(
+      "update.code.visualstudio.com",
+    );
+    expect(document.querySelector(".purpose")).toHaveTextContent(
+      /^VS Code server download$/,
+    );
+    cleanup();
+    mount();
+    expect(document.querySelector(".purpose")).toBeNull();
+  });
+
   it("shows host:port, the workspace by name, tries and the last time, without a 'Workspace' label", () => {
     mount(
       {},

@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.38.0"
+    "version": "0.40.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -16489,16 +16489,16 @@
               "added": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/SystemReason"
+                  "type": "string"
                 },
-                "description": "Reasons that now apply."
+                "description": "Reasons that now apply, by their System managed reason name (`mise`)."
               },
               "removed": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/SystemReason"
+                  "type": "string"
                 },
-                "description": "Reasons that no longer apply."
+                "description": "Reasons that no longer apply: a System managed reason name, or an editor reason of an\nearlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,\n`direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for."
               },
               "ts": {
                 "type": "integer",
@@ -21585,7 +21585,8 @@
           "blocked_by",
           "company_signal",
           "exact_only",
-          "suffix_offer_accepted"
+          "suffix_offer_accepted",
+          "purpose"
         ],
         "properties": {
           "attempts": {
@@ -21673,6 +21674,13 @@
               "null"
             ],
             "description": "The program in the guest that asked first, as the guest agent named it (`pip`, `node`,\n`curl`). A display hint a guest can fake, never used by a rule; escape it when\nrendering. `null` when the agent named none, and for a request from before Puddle\nrecorded it."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the request is for, when the host is one an editor or SSH client is known to use\n(`VS Code server download` for `update.code.visualstudio.com`). Puddle allows none of these\nhosts by itself (rules spec R-41), so the first use of an editor waits here. `null` for\nany other host."
           },
           "rule_id": {
             "type": [
@@ -23585,7 +23593,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RuleBlock",
-                "description": "Set when the proxy refuses the address before it asks the rules (a local address whose\ntoggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`\nsays. `null` when the rules decide. A name that only resolves to a local address is not\nseen here."
+                "description": "Set when the proxy refuses the address whatever `verdict` says: before it asks the rules\n(a local address whose toggle is off, one of Puddle's own endpoints), or, for a name the\nrules allow, because the name resolves from this computer only to addresses it blocks\n(looked up now, within 2 seconds; a failed or slow lookup leaves it `null`). `null` when\nthe rules decide."
               },
               {
                 "type": "null"
@@ -25120,14 +25128,8 @@
       },
       "SystemReason": {
         "type": "string",
-        "description": "Why Puddle allows a System managed host: a choice you made.",
+        "description": "Why Puddle allows a System managed host: a choice you made. No editor or SSH client is one:\ntheir hosts wait for approval like any other.",
         "enum": [
-          "microsoft_server",
-          "code_server",
-          "direct_ssh",
-          "direct_ssh_cursor",
-          "direct_ssh_jetbrains",
-          "direct_ssh_zed",
           "mise"
         ]
       },
@@ -25633,6 +25635,7 @@
           "start_at_login",
           "notify_low_disk_space",
           "notify_workspace_ready",
+          "notify_port_listening",
           "disk_warn_free_gb",
           "disk_fail_free_gb",
           "ssh_agent_pipe",
@@ -25817,6 +25820,13 @@
               "null"
             ],
             "description": "Notify when a workspace is killed for running out of memory (default on)."
+          },
+          "notify_port_listening": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Raise a notice when a port starts listening in a workspace (default on). It never hides the\nport from the workspace's Ports tab."
           },
           "notify_unexpected_stop": {
             "type": [

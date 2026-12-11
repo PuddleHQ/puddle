@@ -14,7 +14,7 @@
 //
 //      The editor window's own file transfer, one result line each (`TRANSFER <probe>: works|does not|not run: <why>`, none of them
 //      fails the run, they are measurements): a file, a folder and a 500 MiB file dropped on the explorer (CDP Input.dispatchDragEvent,
-//      sha256 compared in the guest), Ctrl+V of a host file in the explorer, text copied in the editor and in the terminal read back
+//      sha256 compared in the guest), Ctrl+V of a host file in the explorer (a DevTools key event, then real SendInput keys), text copied in the editor and in the terminal read back
 //      from the host clipboard, and a drag-out attempt (the payload the page offers when a drag starts on a file row).
 //
 //      A file of the guest is downloaded from the reopened window: it lands in the Downloads folder with the guest's bytes, and a second
@@ -396,6 +396,12 @@ const sha256File = (path) =>
     const h = createHash("sha256");
     createReadStream(path).on("data", (c) => h.update(c)).on("error", reject).on("end", () => resolve(h.digest("hex")));
   });
+/** One action of the SendInput helper (`click <x> <y>`, `keys ctrl+v`): real input, as a person's hands give it. */
+const realInput = (action, ...args) => {
+  const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "terminal-keys.ps1"), action, ...args], { encoding: "utf8", timeout: 60_000 });
+  if (run.status !== 0) throw new Error(`input ${action} ${args.join(" ")} failed (${run.status}): ${run.stderr || run.error}`);
+  return run.stdout.trim();
+};
 const clipboardPs = (script) => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { encoding: "utf8" });
 const dragEvent = (handle, type, x, y, files) => handle.send("Input.dispatchDragEvent", { type, x, y, data: { items: [], files, dragOperationsMask: 1 } });
 
@@ -476,6 +482,33 @@ async function transferProbes(handle) {
     record("Ctrl+V of a host file in the explorer", Boolean(got), got ? "guest sha256 equal" : "no file appeared in the guest within 30 s");
   } catch (e) {
     record("Ctrl+V of a host file in the explorer", false, `error: ${e.message.slice(0, 300)}`);
+  }
+
+  // The same paste with real input: a real click on the explorer, then Ctrl+V through Win32 SendInput, so the keys take the path a
+  // person's do (the window's accelerators and WebView2's own paste handling, which a DevTools key event skips).
+  const realProbe = "Ctrl+V of a host file in the explorer (real keys)";
+  try {
+    const realPaste = join(hostDir, "paste-real-probe-file.txt");
+    writeFileSync(realPaste, "pasted with real keys\n".repeat(20));
+    const set = clipboardPs(`Set-Clipboard -Path '${realPaste}'`);
+    if (set.status !== 0) throw new Error(`host clipboard not set: ${set.stderr}`);
+    await handle.send("Page.bringToFront");
+    const spot = await handle.evaluate(`(() => {
+      const r = document.querySelector('.explorer-folders-view .monaco-list-row')?.getBoundingClientRect();
+      if (!r) return null;
+      return { x: Math.round(window.screenX + r.left + r.width / 2), y: Math.round(window.screenY + r.top + r.height / 2), dpr: window.devicePixelRatio };
+    })()`);
+    if (!spot) throw new Error("no explorer row to click");
+    realInput("click", String(Math.round(spot.x * spot.dpr)), String(Math.round(spot.y * spot.dpr)));
+    await sleep(1000);
+    const focus = await handle.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className?.toString().slice(0, 80) })`);
+    realInput("keys", "ctrl+v");
+    const want = await sha256File(realPaste);
+    const got = await until("the really pasted host file in the guest", async () => (await guestSha("/workspace/paste-real-probe-file.txt")) === want || false, 30_000, 2000).catch(() => false);
+    record(realProbe, Boolean(got), got ? "guest sha256 equal" : `no file appeared in the guest within 30 s (page focus ${JSON.stringify(focus)})`);
+    if (!got) await picture(handle, "paste-real-keys-after");
+  } catch (e) {
+    record(realProbe, false, `error: ${e.message.slice(0, 300)}`);
   }
 
   // Text copied in the editor and in the terminal, read back from the host clipboard.

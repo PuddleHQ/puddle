@@ -11,7 +11,7 @@ use crate::migrate::{self, Migration};
 use crate::{
     AppIconChoice, CloseBehaviour, ConsentKind, Consents, DensityChoice, DiskSpaceLimits,
     DiskWarningPercent, FirstRun, FreeGb, HexColour, Loaded, LogLevelChoice, PaletteChoice,
-    ServerChoice, SettingsError, TermsVersion, ThemeChoice, WorkspaceLayer,
+    ServerChoice, SettingsError, TermsVersion, ThemeChoice, WorkspaceLayer, WorkspaceSortChoice,
 };
 
 /// The version of the terms the enable popup for Microsoft's server shows: the licence's address.
@@ -347,6 +347,10 @@ pub struct UiPrefs {
     /// upgrade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
+    /// The order of the workspace list; default by name. The list's sort menu edits it, so every
+    /// browser and the desktop app show the same order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_sort: Option<WorkspaceSortChoice>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }
@@ -407,6 +411,12 @@ impl UiPrefs {
     #[must_use]
     pub fn density(&self) -> DensityChoice {
         self.density.unwrap_or_default()
+    }
+
+    /// The workspace list order in use.
+    #[must_use]
+    pub fn workspace_sort(&self) -> WorkspaceSortChoice {
+        self.workspace_sort.unwrap_or_default()
     }
 
     /// The palette in use.

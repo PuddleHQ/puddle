@@ -277,6 +277,27 @@ fn density_choices_convert_both_ways() {
 }
 
 #[test]
+fn workspace_sort_choices_convert_both_ways() {
+    for (wire, stored) in [
+        (
+            WorkspaceSortChoice::Name,
+            settings::WorkspaceSortChoice::Name,
+        ),
+        (
+            WorkspaceSortChoice::Status,
+            settings::WorkspaceSortChoice::Status,
+        ),
+        (
+            WorkspaceSortChoice::Created,
+            settings::WorkspaceSortChoice::Created,
+        ),
+    ] {
+        assert_eq!(settings::WorkspaceSortChoice::from(wire), stored);
+        assert_eq!(WorkspaceSortChoice::from(stored), wire);
+    }
+}
+
+#[test]
 fn global_request_sets_vscode_options() {
     let mut g = settings::GlobalSettings::default();
     GlobalSettingsRequest {
@@ -318,6 +339,7 @@ fn global_request_sets_vscode_options() {
             ssh_agent_pipe: Some(r"  \\.\pipe\pageant.alice  ".to_owned()),
             log_level: Some(LogLevelChoice::Debug),
             last_seen_version: Some(" 0.2.1 ".to_owned()),
+            workspace_sort: Some(WorkspaceSortChoice::Created),
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
@@ -356,6 +378,10 @@ fn global_request_sets_vscode_options() {
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));
     assert_eq!(g.ui.log_level(), settings::LogLevelChoice::Debug);
     assert_eq!(g.ui.last_seen_version.as_deref(), Some("0.2.1"));
+    assert_eq!(
+        g.ui.workspace_sort(),
+        settings::WorkspaceSortChoice::Created
+    );
     assert!(g.vscode_server.telemetry());
     assert!(!g.vscode_server.auto_update());
     assert!(!g.tools.mise());

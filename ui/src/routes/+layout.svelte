@@ -9,6 +9,7 @@
   import { version } from "$app/env";
   import { page } from "$app/state";
   import Notices from "#lib/components/Notices.svelte";
+  import WhatsNewBanner from "#lib/components/WhatsNewBanner.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import WaitingStrip from "#lib/components/WaitingStrip.svelte";
   import SignInGate from "#lib/components/SignInGate.svelte";
@@ -24,6 +25,7 @@
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { session } from "#lib/session/session.svelte.ts";
   import { BuildGuard } from "#lib/stores/build-guard.ts";
+  import { whatsNew } from "#lib/stores/whats-new.svelte.ts";
   import { admin } from "#lib/stores/admin.svelte.ts";
   import { live } from "#lib/stores/live.svelte.ts";
   import { networkHealth } from "#lib/stores/network-health.svelte.ts";
@@ -94,6 +96,7 @@
       void palette.sync();
       if (desktop) void globalSettings.load(true);
       tabNotifications.refresh();
+      void whatsNew.check();
       const stops = [
         live.start(),
         networkHealth.start(),
@@ -176,6 +179,7 @@
           refreshes every few seconds meanwhile.
         </p>
       {/if}
+      {#if !welcome}<WhatsNewBanner />{/if}
       {#if !welcome}<WaitingStrip />{/if}
       <Notices />
       <main

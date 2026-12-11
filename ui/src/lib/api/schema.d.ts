@@ -7425,6 +7425,12 @@ export interface components {
             disk_warning_percent: number | null;
             /** @description The inbox's single-key shortcuts A, D, J and K (default on). */
             inbox_shortcuts: boolean | null;
+            /**
+             * @description The version of Puddle whose "what's new" banner this window last showed (or was first
+             *     opened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64
+             *     characters, no control characters.
+             */
+            last_seen_version: string | null;
             log_level: components["schemas"]["LogLevelChoice"] | null;
             /** @description Minimizing hides the window to the tray instead of the taskbar (default off). */
             minimize_to_tray: boolean | null;

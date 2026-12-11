@@ -259,6 +259,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::start_workspace))
         .routes(routes!(workspaces::stop_workspace))
         .routes(routes!(workspaces::reclaim_workspace))
+        .routes(routes!(workspaces::workspace_usage))
         .routes(routes!(workspaces::reset_root_disk))
         .routes(routes!(workspaces::grow_root_disk))
         .routes(routes!(workspaces::attach_workspace))

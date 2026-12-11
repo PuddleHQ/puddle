@@ -23,15 +23,23 @@ function list() {
 }
 
 describe("the list beside the settings pages", () => {
-  it("names the five pages and marks the table as current on the Settings address", () => {
+  it("names the seven pages and marks the table as current on the Settings address", () => {
     url.pathname = "/workspaces/w-demo/settings";
     render(Layout, { children: (() => {}) as never });
     expect(
       list()
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Settings", "Environment", "Shell init", "SSH agent", "Ports"]);
-    expect(list().getByRole("link", { name: "Settings" })).toHaveAttribute(
+    ).toEqual([
+      "General",
+      "Credentials",
+      "Editor",
+      "Environment",
+      "Shell init",
+      "SSH agent",
+      "Ports",
+    ]);
+    expect(list().getByRole("link", { name: "General" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -48,7 +56,7 @@ describe("the list beside the settings pages", () => {
       "aria-current",
       "page",
     );
-    expect(list().getByRole("link", { name: "Settings" })).not.toHaveAttribute(
+    expect(list().getByRole("link", { name: "General" })).not.toHaveAttribute(
       "aria-current",
     );
   });

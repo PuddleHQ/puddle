@@ -169,7 +169,8 @@ fn a_folder_refusal_names_what_is_wrong() {
 #[test]
 fn a_file_of_exactly_the_limit_is_accepted_and_one_byte_more_refused() {
     let at = UploadRequest::new("/w", "a", MAX_FILE_BYTES);
-    assert_eq!(at.checked(), Ok(at.clone()));
+    let checked = at.checked();
+    assert_eq!(checked, Ok(at));
     let over = UploadRequest::new("/w", "a", MAX_FILE_BYTES + 1);
     assert_eq!(
         over.checked().unwrap_err().0,

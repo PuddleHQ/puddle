@@ -65,6 +65,10 @@ pub struct SettingsLayer {
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub warn_foreign_credentials: Option<bool>,
+    /// The accent colour that marks the workspace in Puddle's window. `null` is none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub accent: Option<AccentColour>,
     /// The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
     /// all-`null` means nothing is set at this level.
     #[schema(required = true)]
@@ -186,6 +190,7 @@ impl From<&settings::WorkspaceLayer> for SettingsLayer {
             direct_ssh: layer.direct_ssh,
             capture_logins: layer.capture_logins,
             warn_foreign_credentials: layer.warn_foreign_credentials,
+            accent: layer.accent.map(Into::into),
             editor: (&layer.editor).into(),
         }
     }
@@ -209,6 +214,7 @@ impl SettingsLayer {
             direct_ssh,
             capture_logins,
             warn_foreign_credentials,
+            accent,
             editor,
         } = self;
         layer.memory = memory.map(MemoryMib::new).transpose().map_err(invalid)?;
@@ -227,6 +233,7 @@ impl SettingsLayer {
         layer.direct_ssh = direct_ssh;
         layer.capture_logins = capture_logins;
         layer.warn_foreign_credentials = warn_foreign_credentials;
+        layer.accent = accent.map(Into::into);
         editor.apply_to(&mut layer.editor)?;
         Ok(())
     }
@@ -322,6 +329,58 @@ impl From<ClipboardRead> for settings::ClipboardRead {
             ClipboardRead::Ask => Self::Ask,
             ClipboardRead::Allow => Self::Allow,
             ClipboardRead::Deny => Self::Deny,
+        }
+    }
+}
+
+/// The accent colour that marks a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColour {
+    /// Red.
+    Red,
+    /// Orange.
+    Orange,
+    /// Yellow.
+    Yellow,
+    /// Green.
+    Green,
+    /// Teal.
+    Teal,
+    /// Blue.
+    Blue,
+    /// Purple.
+    Purple,
+    /// Pink.
+    Pink,
+}
+
+impl From<settings::AccentColour> for AccentColour {
+    fn from(c: settings::AccentColour) -> Self {
+        match c {
+            settings::AccentColour::Red => Self::Red,
+            settings::AccentColour::Orange => Self::Orange,
+            settings::AccentColour::Yellow => Self::Yellow,
+            settings::AccentColour::Green => Self::Green,
+            settings::AccentColour::Teal => Self::Teal,
+            settings::AccentColour::Blue => Self::Blue,
+            settings::AccentColour::Purple => Self::Purple,
+            settings::AccentColour::Pink => Self::Pink,
+        }
+    }
+}
+
+impl From<AccentColour> for settings::AccentColour {
+    fn from(c: AccentColour) -> Self {
+        match c {
+            AccentColour::Red => Self::Red,
+            AccentColour::Orange => Self::Orange,
+            AccentColour::Yellow => Self::Yellow,
+            AccentColour::Green => Self::Green,
+            AccentColour::Teal => Self::Teal,
+            AccentColour::Blue => Self::Blue,
+            AccentColour::Purple => Self::Purple,
+            AccentColour::Pink => Self::Pink,
         }
     }
 }
@@ -698,6 +757,10 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub notify_low_disk_space: Option<bool>,
+    /// Notify when a create or start that took over 20 s finishes, ready or failed (default on).
+    #[serde(default)]
+    #[schema(required = true)]
+    pub notify_workspace_ready: Option<bool>,
     /// The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
     /// app says so; 1 to 10000, default 20.
     #[serde(default)]
@@ -748,6 +811,7 @@ impl From<&settings::UiPrefs> for UiPrefs {
             inbox_shortcuts: u.inbox_shortcuts,
             start_at_login: u.start_at_login,
             notify_low_disk_space: u.notify_low_disk_space,
+            notify_workspace_ready: u.notify_workspace_ready,
             disk_warn_free_gb: u.disk_warn_free_gb.map(Into::into),
             disk_fail_free_gb: u.disk_fail_free_gb.map(Into::into),
             ssh_agent_pipe: u.ssh_agent_pipe.clone(),
@@ -820,6 +884,7 @@ impl UiPrefs {
             inbox_shortcuts,
             start_at_login,
             notify_low_disk_space,
+            notify_workspace_ready,
             disk_warn_free_gb,
             disk_fail_free_gb,
             ssh_agent_pipe,
@@ -850,6 +915,7 @@ impl UiPrefs {
         prefs.inbox_shortcuts = inbox_shortcuts;
         prefs.start_at_login = start_at_login;
         prefs.notify_low_disk_space = notify_low_disk_space;
+        prefs.notify_workspace_ready = notify_workspace_ready;
         prefs.disk_warn_free_gb = free_gb(disk_warn_free_gb)?;
         prefs.disk_fail_free_gb = free_gb(disk_fail_free_gb)?;
         prefs.ssh_agent_pipe = agent_pipe_text(ssh_agent_pipe)?;
@@ -904,6 +970,16 @@ pub struct ResolvedBool {
 pub struct ResolvedNumber {
     /// The value.
     pub value: u32,
+    /// Where it came from.
+    pub source: SettingSource,
+}
+
+/// The effective accent colour and where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ResolvedAccent {
+    /// The colour, `null` for none.
+    #[schema(required = true)]
+    pub value: Option<AccentColour>,
     /// Where it came from.
     pub source: SettingSource,
 }
@@ -964,6 +1040,8 @@ pub struct EffectiveSettings {
     pub capture_logins: ResolvedBool,
     /// Whether a credential Puddle did not add raises a warning.
     pub warn_foreign_credentials: ResolvedBool,
+    /// The accent colour that marks the workspace.
+    pub accent: ResolvedAccent,
     /// What the editor starts with.
     pub editor: EffectiveEditor,
 }
@@ -1059,6 +1137,7 @@ impl From<settings::Effective> for EffectiveSettings {
             direct_ssh,
             capture_logins,
             warn_foreign_credentials,
+            accent,
             editor,
         } = e;
         let settings::EffectiveToggles {
@@ -1099,6 +1178,10 @@ impl From<settings::Effective> for EffectiveSettings {
             direct_ssh: rb(direct_ssh),
             capture_logins: rb(capture_logins),
             warn_foreign_credentials: rb(warn_foreign_credentials),
+            accent: ResolvedAccent {
+                value: accent.value.map(Into::into),
+                source: accent.source.into(),
+            },
             editor: editor.into(),
         }
     }

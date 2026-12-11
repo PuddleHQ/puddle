@@ -35,6 +35,53 @@ async fn health_names_the_versions() {
 }
 
 #[tokio::test]
+async fn the_requests_behind_a_pending_row_are_grouped_and_leave_out_query_strings() {
+    use puddle_types::{
+        ConnectionDecision, ConnectionEvent, ConnectionLog, ConnectionReason, HttpRequestLine,
+        PendingId,
+    };
+    let api = start().await;
+    let id = api.request("box", "api.example.com");
+    let record = |http: Option<HttpRequestLine>| {
+        let mut event = ConnectionEvent::new(
+            &EgressRequest::new(
+                WorkspaceId::new("box").unwrap(),
+                Host::parse_normalised("api.example.com").unwrap(),
+                443,
+            ),
+            ConnectionDecision::Pending,
+            ConnectionReason::NoRule,
+        );
+        event.pending_id = Some(PendingId::from_stored(id));
+        event.http = http;
+        api.store.record(&event);
+    };
+    record(Some(HttpRequestLine::new("GET", "/v1/models?token=secret")));
+    record(Some(HttpRequestLine::new("GET", "/v1/models")));
+    record(None);
+
+    let reply = api.get(&format!("/api/pending/{id}/requests")).await;
+    assert_eq!(reply.status, 200);
+    let body = reply.json();
+    assert_eq!(body["more"], 0);
+    let groups = body["groups"].as_array().unwrap();
+    let seen: Vec<(Value, Value, Value)> = groups
+        .iter()
+        .map(|g| (g["method"].clone(), g["path"].clone(), g["count"].clone()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Value::Null, Value::Null, json!(1)),
+            (json!("GET"), json!("/v1/models"), json!(2)),
+        ]
+    );
+    assert!(!reply.body.contains("secret"), "{}", reply.body);
+    assert_eq!(api.get("/api/pending/999/requests").await.status, 404);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_pending_request_is_listed_approved_and_then_allowed() {
     let api = start().await;
     api.own("box");

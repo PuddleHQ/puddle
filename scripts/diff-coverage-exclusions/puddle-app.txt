@@ -65,7 +65,9 @@ crates/puddle-app/src/notify.rs | .notification()\n.builder() | the same notific
 crates/puddle-app/src/notify.rs | .title(&notice.title) | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id); | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id);\n} | closing lines of `show`'s refused-notice branch above
-crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id);\n}\nif sound { | the same notification service call
+crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id);\n}\nif let Some(workspace) = &notice.workspace { | the same notification service call
+crates/puddle-app/src/notify.rs | builder = builder.extra(WORKSPACE_EXTRA, workspace.as_str()); | the same notification service call
+crates/puddle-app/src/notify.rs | builder = builder.extra(WORKSPACE_EXTRA, workspace.as_str());\n}\nif sound { | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.sound(SOUND); | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.sound(SOUND);\n} | closing lines of `show`'s refused-notice branch above
 crates/puddle-app/src/notify.rs | if let Err(err) = builder.show() { | the same notification service call

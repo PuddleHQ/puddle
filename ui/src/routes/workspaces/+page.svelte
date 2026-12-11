@@ -3,6 +3,7 @@
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { onMount } from "svelte";
   import Plus from "@lucide/svelte/icons/plus";
+  import ImageDownloadStep from "#lib/components/ImageDownloadStep.svelte";
   import OrphanVolumesNotice from "#lib/components/OrphanVolumesNotice.svelte";
   import CreateWorkspaceForm from "#lib/components/CreateWorkspaceForm.svelte";
   import WorkspaceRow from "#lib/components/WorkspaceRow.svelte";
@@ -25,6 +26,16 @@
     };
   });
 
+  let creatingScratch = $state(false);
+  async function scratch() {
+    creatingScratch = true;
+    try {
+      await actions.createScratch();
+    } finally {
+      creatingScratch = false;
+    }
+  }
+
   const waitingBy = $derived.by(() => {
     const counts: Record<string, number> = {};
     for (const row of pending.rows)
@@ -46,14 +57,27 @@
       </p>
     {/if}
   </div>
-  {#if workspaces.list.length > 0}
-    <button
-      type="button"
-      class="btn primary"
-      onclick={() => actions.openCreate()}
-    >
-      <Plus aria-hidden="true" size={16} />New workspace
-    </button>
+  {#if workspaces.status === "ready"}
+    <div class="buttons">
+      {#if workspaces.list.length > 0}
+        <button
+          type="button"
+          class="btn primary"
+          onclick={() => actions.openCreate()}
+        >
+          <Plus aria-hidden="true" size={16} />New workspace
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="btn"
+        disabled={creatingScratch}
+        title="A workspace with an empty disk and no repository, ready at once"
+        onclick={scratch}
+      >
+        Scratch
+      </button>
+    </div>
   {/if}
 </div>
 
@@ -69,6 +93,7 @@
   <LoadNotice what="the workspaces" message={workspaces.loadError} />
 {:else if workspaces.list.length === 0}
   <!-- The first workspace gets the whole form, like every later one, under the page's h1. -->
+  <ImageDownloadStep />
   <CreateWorkspaceForm embedded />
 {:else}
   <div class="columns" aria-hidden="true">
@@ -106,6 +131,10 @@
     justify-content: space-between;
     gap: var(--space-4);
     margin-bottom: var(--space-4);
+  }
+  .buttons {
+    display: flex;
+    gap: var(--space-2);
   }
   .sub,
   .muted {

@@ -28,6 +28,7 @@ const noLayer = (): S["SettingsLayer"] => ({
   direct_ssh: null,
   capture_logins: null,
   warn_foreign_credentials: null,
+  accent: null,
   editor: {
     colour_theme: null,
     font_size: null,
@@ -57,6 +58,7 @@ const noUi = (): S["UiPrefs"] => ({
   disk_warning_percent: null,
   notify_unexpected_stop: null,
   notify_low_disk_space: null,
+  notify_workspace_ready: null,
   disk_warn_free_gb: null,
   disk_fail_free_gb: null,
   ssh_agent_pipe: null,
@@ -249,6 +251,7 @@ export class FakeSettings {
         direct_ssh: this.pick(l.direct_ssh),
         capture_logins: this.pick(l.capture_logins, true),
         warn_foreign_credentials: this.pick(l.warn_foreign_credentials, true),
+        accent: { value: null, source: "default" },
         clipboard_read: {
           value: l.clipboard_read ?? "ask",
           source: l.clipboard_read === null ? "default" : "global",

@@ -22,14 +22,23 @@ export interface DurationOption {
   phrase: string;
 }
 
-/** Permanent (the default), 1 hour, 8 hours, 1 day, 7 days. */
+/** Permanent (the default), 30 minutes, 1 hour, 8 hours, 1 day, 7 days. */
 export const DURATIONS: readonly DurationOption[] = [
   { secs: null, label: "Permanently", phrase: "permanently" },
+  { secs: 1800, label: "30 minutes", phrase: "for 30 minutes" },
   { secs: 3600, label: "1 hour", phrase: "for 1 hour" },
   { secs: 28_800, label: "8 hours", phrase: "for 8 hours" },
   { secs: 86_400, label: "1 day", phrase: "for 1 day" },
   { secs: 604_800, label: "7 days", phrase: "for 7 days" },
 ];
+
+/** The menus behind Allow and Deny: 30 minutes, 1 hour, 1 day, forever (the plain click is forever too). */
+export const QUICK_DURATIONS: readonly DurationOption[] = [
+  1800,
+  3600,
+  86_400,
+  null,
+].map((secs) => DURATIONS.find((d) => d.secs === secs)!);
 
 /** A rule set you made, as a place to put the rule instead of a workspace (rules spec R-38). */
 export interface RuleSetChoice {
@@ -77,6 +86,14 @@ export function narrowest(effect: Effect): Choice {
     match: "exact",
     durationSecs: null,
   };
+}
+
+/** The narrowest choice for how long: what a duration menu item decides. */
+export function narrowestFor(
+  effect: Effect,
+  durationSecs: DurationSecs,
+): Choice {
+  return { ...narrowest(effect), durationSecs };
 }
 
 /** Ctrl+click's choice: every workspace, the exact host, permanent. Still needs the confirmation. */

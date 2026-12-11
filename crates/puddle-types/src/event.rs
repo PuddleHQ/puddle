@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CheckoutDir, WorkspaceId};
+use crate::{CheckoutDir, ImageDownload, WorkspaceId};
 
 /// A workspace's state: its sandbox's state as the runtime reports it (msb's states, one for one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -199,6 +199,12 @@ pub enum Event {
     /// the list could not be read, or a Git host started or stopped limiting requests. Carries no
     /// data: refetch `GET /api/repos`.
     RepoListsChanged {},
+    /// The image download a person started ahead of the first create moved on: more bytes, a new
+    /// phase, done, failed or cancelled. Global. Counts at most once per whole percent.
+    ImageDownloadChanged {
+        /// Where the download stands now; the same as `GET /api/image-download`.
+        download: ImageDownload,
+    },
     /// The first-use questions of a workspace's filtered SSH agent changed: one opened, was
     /// answered, or went when the agent was turned off for its host. Refetch
     /// `GET /api/ssh-agent-asks`.
@@ -766,6 +772,7 @@ impl Event {
             | Self::RequestRulesChanged {}
             | Self::IdentitiesChanged {}
             | Self::RepoListsChanged {}
+            | Self::ImageDownloadChanged { .. }
             | Self::GlobalEnvChanged {}
             | Self::CredentialSignInNeeded { .. }
             | Self::AuditAppended { .. }

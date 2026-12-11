@@ -44,7 +44,7 @@ async fn hostile_every_declared_route_naming_a_resource_answers_as_for_an_unknow
         assert_eq!(theirs.0, want, "{m} {path}: {}", theirs.1);
         checked += 1;
     }
-    assert_eq!(checked, 64, "routes that name a resource");
+    assert_eq!(checked, 65, "routes that name a resource");
     shut_down(pair).await;
 }
 
@@ -389,6 +389,7 @@ fn security_overrides(change: &Value) -> Value {
         "clipboard_read": null,
         "direct_ssh": null,
         "capture_logins": null,
+        "accent": null,
         "warn_foreign_credentials": null,
         "local_toggles": {
             "loopback": null, "private": null, "link_local": null,
@@ -494,7 +495,7 @@ async fn hostile_lists_hold_only_their_callers_things() {
         })
         .map(|(_, path)| path)
         .collect();
-    assert_eq!(lists.len(), 16, "{lists:?}");
+    assert_eq!(lists.len(), 17, "{lists:?}");
     for path in &lists {
         let (status, body) = send(ann, token, "GET", path, None).await;
         // The devices list answers 503 here: this server has no sign-in.

@@ -128,16 +128,17 @@ pub use rule_sets::{
 pub use rules::checked_precedence;
 pub use rules::{
     Actor, DecisionOutcome, DecisionRequest, Effect, Inbox, InboxGroup, NewRuleRequest,
-    PatternKind, PendingList, PendingRequest, PendingState, Rule, RuleEnabledRequest,
-    RuleExpiryRequest, RuleList, RuleScope, ScopeChoice, UndoOutcome, UpdateRuleRequest,
+    PatternKind, PendingList, PendingRequest, PendingRequestGroup, PendingRequestList,
+    PendingState, Rule, RuleEnabledRequest, RuleExpiryRequest, RuleList, RuleScope, ScopeChoice,
+    UndoOutcome, UpdateRuleRequest,
 };
 pub use settings_view::{
-    ClipboardRead, CloseBehaviour, DensityChoice, EditorSettings, EffectiveEditor, EffectiveLimits,
-    EffectiveSettings, EffectiveToggles, GlobalSettingsRequest, GlobalSettingsView, GlobalTools,
-    Limits, LocalToggles, LogLevelChoice, PaletteChoice, ResolvedBool, ResolvedClipboardRead,
-    ResolvedNumber, ResolvedOptionalNumber, ResolvedText, ResolvedTextList, ServerChoice,
-    SettingSource, SettingsLayer, ThemeChoice, UiPrefs, VsCodeServer, WorkspaceSettingsRequest,
-    WorkspaceSettingsView, WorkspaceTools,
+    AccentColour, ClipboardRead, CloseBehaviour, DensityChoice, EditorSettings, EffectiveEditor,
+    EffectiveLimits, EffectiveSettings, EffectiveToggles, GlobalSettingsRequest,
+    GlobalSettingsView, GlobalTools, Limits, LocalToggles, LogLevelChoice, PaletteChoice,
+    ResolvedAccent, ResolvedBool, ResolvedClipboardRead, ResolvedNumber, ResolvedOptionalNumber,
+    ResolvedText, ResolvedTextList, ServerChoice, SettingSource, SettingsLayer, ThemeChoice,
+    UiPrefs, VsCodeServer, WorkspaceSettingsRequest, WorkspaceSettingsView, WorkspaceTools,
 };
 pub use shell_init::{ShellInitRequest, ShellInitSaved, ShellInitView};
 pub use ssh_agent::{

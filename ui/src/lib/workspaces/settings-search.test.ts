@@ -6,6 +6,7 @@ import {
   searchWorkspaceSettings,
   workspaceSettingHref,
 } from "./settings-search.ts";
+import { SETTINGS_SECTIONS } from "./tabs.ts";
 
 const ids = (q: string) => searchWorkspaceSettings(q).map((s) => s.id);
 
@@ -44,6 +45,33 @@ describe("the workspace settings search", () => {
     );
     expect(href("ws-ports-auto-forward")).toBe(
       "/workspaces/web-shop/settings/ports#ws-ports-auto-forward",
+    );
+  });
+
+  it("finds the Environment, Shell init and SSH agent pages by a phrase and opens the page", () => {
+    const open = (q: string, id: string) => {
+      const hit = searchWorkspaceSettings(q).find((s) => s.id === id);
+      return hit && workspaceSettingHref("web-shop", hit);
+    };
+    expect(open("env vars", "page-environment")).toBe(
+      "/workspaces/web-shop/settings/environment",
+    );
+    expect(open("init script", "page-shell-init")).toBe(
+      "/workspaces/web-shop/settings/shell-init",
+    );
+    expect(open("ssh agent", "page-ssh-agent")).toBe(
+      "/workspaces/web-shop/settings/ssh-agent",
+    );
+  });
+
+  it("has one entry for each page of the tab that is not the table", () => {
+    const pages = SETTINGS_SECTIONS.filter(
+      (s) => !["", "credentials", "editor", "ports"].includes(s.slug),
+    );
+    expect(pages.map((s) => `page-${s.slug}`).sort()).toEqual(
+      WORKSPACE_SETTINGS.filter((s) => s.id.startsWith("page-"))
+        .map((s) => s.id)
+        .sort(),
     );
   });
 

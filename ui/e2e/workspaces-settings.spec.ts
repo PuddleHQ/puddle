@@ -502,6 +502,24 @@ test.describe("searching a workspace's settings", () => {
     ).toBeFocused();
   });
 
+  test("a page of the tab with no rows is found by a typed phrase", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "ssh agent");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^SSH agent/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/settings\/ssh-agent$/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "SSH agent", level: 2 }),
+    ).toBeVisible();
+  });
+
   test("a result inside Details opens the disclosure first", async ({
     page,
     backend,

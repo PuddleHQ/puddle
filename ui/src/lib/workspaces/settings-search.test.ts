@@ -33,17 +33,17 @@ describe("the workspace settings search", () => {
   it("links a result to its page of the workspace and the setting on it", () => {
     const href = (id: string) => {
       const hit = WORKSPACE_SETTINGS.find((s) => s.id === id);
-      return hit && workspaceSettingHref("w-1", hit);
+      return hit && workspaceSettingHref("web-shop", hit);
     };
-    expect(href("ws-memory")).toBe("/workspaces/w-1/settings#ws-memory");
+    expect(href("ws-memory")).toBe("/workspaces/web-shop/settings#ws-memory");
     expect(href("ws-capture")).toBe(
-      "/workspaces/w-1/settings/credentials#ws-capture",
+      "/workspaces/web-shop/settings/credentials#ws-capture",
     );
     expect(href("ws-local-loopback")).toBe(
-      "/workspaces/w-1/network#ws-local-loopback",
+      "/workspaces/web-shop/network#ws-local-loopback",
     );
     expect(href("ws-ports-auto-forward")).toBe(
-      "/workspaces/w-1/settings/ports#ws-ports-auto-forward",
+      "/workspaces/web-shop/settings/ports#ws-ports-auto-forward",
     );
   });
 

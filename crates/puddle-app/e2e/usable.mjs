@@ -30,9 +30,11 @@
 //      every request and reloads, so the window shows the browser's error page);
 //  12. the tray's workspace submenu on the running workspace: Stop stops it, Start runs it again and Open editor
 //      opens one more editor window (chosen with a real right click on the tray icon);
-//  13. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
+//  13. a tray entry that fails (Stop chosen from a menu that was opened before the workspace began stopping)
+//      shows exactly one Windows notification, "Could not stop <name>", that says the workspace is busy;
+//  14. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
 //      within 90 s, and a new start lists the workspace as stopped.
-// Steps 7 to 13 run in the direct run only (below): the shell does not change behind a proxy.
+// Steps 7 to 14 run in the direct run only (below): the shell does not change behind a proxy.
 //
 // Windows notifications are read from the Action Center's history for the app's AppUserModelID (the
 // Start menu shortcut's, the `identifier` in tauri.conf.json), and the window's buttons are pressed with
@@ -976,6 +978,56 @@ async function trayWorkspaceEntries(id) {
   screenshot("tray-editor");
 }
 
+/**
+ * A tray entry that fails shows a notification. The tray menu is opened on the running workspace's Stop (the
+ * menu is held open: desktop.ps1 tray-entry with a hold prefix), the workspace is stopped through the API while it
+ * stays open, and then the held entry is chosen: the menu still says "running", the service refuses with "busy
+ * (stopping)", and the tray must say so in one notification. The workspace runs again at the end, as the next
+ * phase wants it.
+ */
+async function trayEntryThatFails(id) {
+  const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  await idle(id);
+  await sleep(5000);
+  clearToasts();
+  const before = toasts();
+  const hold = join(tmpdir(), `puddle-tray-hold-${Date.now()}`);
+  const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", desktopScript, "tray-entry", `${WORKSPACE} - running`, "Stop", "1", "0", "2", hold], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stdout.on("data", (d) => (said += d));
+  child.stderr.on("data", (d) => (said += d));
+  const ended = new Promise((resolve) => child.on("close", resolve));
+  const open = await until("the tray menu to be open on the workspace's Stop", () => existsSync(`${hold}.open`), 90_000, 500).catch(() => false);
+  if (!open) {
+    child.kill();
+    check("the tray menu opens on the running workspace's Stop", false, said.slice(0, 400));
+    return;
+  }
+  const stop = await api("POST", `/api/workspaces/${id}/stop`);
+  check("the workspace is stopped through the API while the tray menu is open", [200, 202].includes(stop.status), `${stop.status} ${stop.body.slice(0, 200)}`);
+  writeFileSync(`${hold}.go`, "go");
+  await ended;
+  check("the held Stop entry is chosen", said.includes("entry chosen"), said.slice(0, 400));
+
+  const failed = await until("a notification for the refused Stop", () => newSince(before, toasts()).filter((t) => t.title.startsWith("Could not")).length > 0, 60_000, 1500).catch(() => false);
+  await sleep(5000);
+  const told = newSince(before, toasts()).filter((t) => t.title.startsWith("Could not"));
+  check("a tray entry that fails makes exactly one notification", failed && told.length === 1, `${told.length}: ${describeToasts(newSince(before, toasts()))}`);
+  check("it names the workspace and the action", told[0]?.title === `Could not stop ${WORKSPACE}`, told[0]?.title);
+  check("it says the workspace is busy", /is busy \(stopping\)/.test(told[0]?.body ?? ""), told[0]?.body);
+
+  await until("the workspace to be stopped", async () => {
+    const w = await status();
+    return w?.status === "stopped" && !w.busy ? w : false;
+  }, 180_000, 2000).catch(() => {});
+  await api("POST", `/api/workspaces/${id}/start`);
+  const running = await until("the workspace to run again", async () => {
+    const w = await status();
+    return w?.status === "running" && !w.busy ? w : false;
+  }, 300_000, 2000).catch(async () => await status());
+  check("the workspace runs again after the refused Stop", running?.status === "running", `status ${running?.status}, busy ${running?.busy}`);
+}
+
 // ---- the run ---------------------------------------------------------------------------------------
 
 try {
@@ -1147,6 +1199,7 @@ try {
     await phase("the Activity export", exportActivity);
     await phase("the close button on a broken page", closeOnABrokenPage);
     await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));
+    await phase("the tray entry that fails", () => trayEntryThatFails(id));
     await phase("the tray's Quit", () => quitFromTheTray(id));
   }
 

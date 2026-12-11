@@ -12,7 +12,7 @@
 #   desktop.ps1 suspend <name>...                    freezes the running processes of those names (their sockets stay open, nothing answers)
 #   desktop.ps1 resume <name>...                     lets them run again
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
-#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j>  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise)
+#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j> [hold]  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise); with [hold] (a path prefix) the menu stays open until the file <hold>.go exists, and <hold>.open says it is open
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -56,6 +56,14 @@ public static class Shell {
   }
 }
 '@
+
+# With a hold prefix: says the tray menu is open (<hold>.open) and waits up to 90 s for <hold>.go, so the caller can
+# change the workspace under the open menu; the menu then shows a state that is no longer true.
+function Hold-Menu([string]$hold) {
+  if (-not $hold) { return }
+  Set-Content -Path "$hold.open" -Value 'open'
+  for ($i = 0; $i -lt 360 -and -not (Test-Path "$hold.go"); $i++) { Start-Sleep -Milliseconds 250 }
+}
 
 function Window-State([IntPtr]$h) {
   return [ordered]@{

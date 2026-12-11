@@ -25,3 +25,24 @@ fn the_fake_blocks_only_the_hosts_it_was_given() {
     );
     assert_eq!(ask(&fake, "example.com"), None);
 }
+
+async fn ask_resolved(check: &dyn BlockCheck, host: &str) -> Option<BlockReason> {
+    let host = Host::parse_normalised(host).unwrap();
+    let workspace = WorkspaceId::new("box").unwrap();
+    check.blocked_when_resolved(&workspace, &host, 443).await
+}
+
+#[tokio::test]
+async fn the_fake_blocks_a_name_only_once_resolved() {
+    let fake = FakeBlockCheck::default().resolving_to(
+        "internal.example",
+        BlockReason::LocalToggle(LocalCategory::Loopback),
+    );
+    assert_eq!(
+        ask_resolved(&fake, "internal.example").await,
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(ask(&fake, "internal.example"), None);
+    assert_eq!(ask_resolved(&fake, "example.com").await, None);
+    assert_eq!(ask_resolved(&NoBlockCheck, "internal.example").await, None);
+}

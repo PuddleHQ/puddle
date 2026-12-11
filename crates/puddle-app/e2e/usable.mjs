@@ -75,6 +75,7 @@ import { onChildEnd } from "./child-end.mjs";
 import { GiveUp, until } from "./poll.mjs";
 import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal-render.mjs";
 import { breakThePage } from "./broken-page.mjs";
+import { apiCall } from "./api-call.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -255,21 +256,8 @@ async function connectToApp() {
 }
 
 /** The app's REST API, as its screens call it. */
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
+function api(method, path, body) {
+  return apiCall(conn.url, conn.token, method, path, body);
 }
 
 // Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.

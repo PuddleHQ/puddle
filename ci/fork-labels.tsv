@@ -14,7 +14,6 @@ microsandbox	permanent	regen	build: use the puddle forks of libkrun, russh and i
 microsandbox	permanent	pick	ci(puddle):*	the fork's own release, gate and repro workflows; upstream has no use for them
 microsandbox	candidate	pick	fix(ssh): report refused forwards as connect failed	generic SSH server bug
 microsandbox	candidate	pick	fix(ssh): report SFTP exit status so scp exits 0	generic SSH server bug
-microsandbox	candidate	pick	fix(ssh): preserve failed command outcomes	merged upstream as superradcompany/microsandbox#2011 on 2026-11-07; drops out with the first release that has it
 microsandbox	candidate	pick	fix(vsock): write queued guest bytes before closing a named-pipe route	generic Windows route bug
 microsandbox	candidate	pick	fix(agentd): send the bulk finish before a TCP read failure	generic guest agent bug
 microsandbox	candidate	pick	feat(image): add a proxy option to the registry client	a per-client proxy is useful to any embedder; Puddle needs it so the pull proxy's token stays out of the environment
@@ -48,7 +47,6 @@ microsandbox	candidate	pick	fix(image): read and write tar archives with the mai
 microsandbox	candidate	pick	fix(agentd): set USER and LOGNAME for exec next to HOME	generic guest bug (printenv USER is empty in a non-login exec and over SSH)
 microsandbox	candidate	pick	fix(sdk): probe msb without a console window on Windows	generic SDK bug (a launcher without a console flashes a window per probe)
 microsandbox	candidate	pick	feat(sdk): a buffered exec can cap the output it keeps	generic SDK option (a chatty guest command grows the host buffer without bound)
-microsandbox	candidate	pick	fix(agentd): never refuse a bulk purge, so a client disconnect cannot stop the VM	generic guest bug (a client that disconnects during a bulk purge stops the VM)
 microsandbox	candidate	pick	fix(sdk): create a new catalog in one transaction	generic catalog bug (a first start stopped part-way left a half-migrated catalog that every later open failed on with "duplicate column name"); upstream's first open has the same call
 microsandbox	candidate	pick	build(deps): age 0.11 -> 0.13, drops curve25519-dalek 4.1.3 (RUSTSEC-2026-0620)	dependency bump for a security advisory (upstream main still pins age 0.11); drops out once upstream moves to age 0.13
 microsandbox	candidate	pick	db: keep catalog connections for the life of the pool	generic catalog bug (sqlx's server defaults recycle a SQLite connection every 30 min, and the host process grows with each new worker thread)
@@ -60,9 +58,9 @@ microsandbox	candidate	pick	fix(sdk): never treat this process as the runtime it
 microsandbox	candidate	pick	fix(runtime): unlock transition and lineage guards before closing them	generic race fix, same cause as the storage lease unlock
 microsandbox	candidate	pick	test(sdk): wait for the pause-state answer in unit tests	generic test fix (a 250 ms bound expired on a loaded host)
 microsandbox	candidate	pick	test(sdk): accept child markers behind a serial libtest test name	generic test fix (signal tests failed or hung on one CPU)
+microsandbox	candidate	pick	fix(filesystem): report hidden xattrs as absent so ELFs on a mount execute	upstream took the same fix as #2125 (6a2d1958, on upstream main): drop this commit when the fork rebases past it
 microsandbox	permanent	regen	build(deps): libkrun msb_krun-*	the fork's libkrun pin; the fork's release job regenerates it
 microsandbox	permanent	regen	build: version the puddle fork as*	the fork's version commit, regenerated per release
-libkrun	candidate	pick	fix(vsock): return custom stream credit within the guest's window	generic vsock bug; upstream main has since changed the same function
 libkrun	candidate	pick	fix(vsock): forward a guest shutdown only after its buffered bytes	generic vsock bug
 libkrun	candidate	pick	fix(mem): release unplugged memory on Windows instead of writing zeros	generic Windows memory fix
 libkrun	candidate	pick	fix(windows): skip the guest's IO-APIC timer check on WHP	generic Windows boot fix
@@ -84,13 +82,17 @@ libkrun	candidate	pick	fix(fs): the FUSE worker leaves a queue whose next head t
 libkrun	candidate	pick	fix(rng): cap one request at 64 KiB and fill through a fixed buffer	hostile-guest hardening
 libkrun	permanent	pick	fix(console): cap the console log file and the control message queue	a cap chosen for Puddle's threat model
 libkrun	permanent	pick	fix(vsock): 2 MiB of buffer per connection instead of 8	a cap chosen for Puddle's threat model
-libkrun	candidate	pick	fix(vsock): gather a TX packet whose data spans several descriptors	generic vsock bug
 libkrun	candidate	pick	fix(vsock): forward the declared payload length in the TSI send paths	generic vsock bug
 libkrun	candidate	pick	fix(vsock): keep the tail of a short TSI stream send and resume when writable	generic vsock bug
 libkrun	candidate	pick	fix(block): refresh the Windows raw handle's cached length after a live grow	generic Windows bug (a live grow is not seen by the cached length)
 libkrun	candidate	pick	fix(fs): end the worker on a stop a queue handler consumed	generic virtio-fs bug (a guest poweroff hung about once in a thousand boots); upstream krun has the same code
 libkrun	permanent	pick	ci:*	the fork's own workflows; upstream has no use for them
-russh	candidate	pick	fix: drop queued data when the peer closes a channel	generic server bug (a peer that closes a channel wedges the session)
+libkrun	candidate	pick	feat(metrics): observe coherent guest memory with receipt epochs	coherent guest memory observation: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	fix(metrics): drain queued reports before requesting fresh stats	fix on the coherent memory observation stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(api): expose coherent memory device identity and sizing	memory device snapshot for the coherent memory stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(metrics): fence external publication against lifecycle invalidation	publication fence for the coherent memory stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	fix(vmm): report confirmed guest kernel panics at exit	guest panic exit status, same unmerged branch: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(blk): read available capacity from the paused device	paused block capacity read, same unmerged branch: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
 russh	candidate	pick	fix: release a channel and call channel_close when the peer closes one the server closed first	generic server bug (the answering close of a server-closed channel leaked the channel and skipped channel_close)
 imago	candidate	pick	fix(file): sync file-backed storage with fdatasync	generic latency fix, measured; target is the imago maintainer
 imago	permanent	pick	chore(deps): release imago with shared memory crate update	version and dependency bookkeeping for the fork's release
@@ -98,4 +100,3 @@ libkrunfw	permanent	pick	feat(kernel): enable nested KVM on Windows x86 guests	W
 libkrunfw	candidate	pick	build(kernel): update Linux to 6.12.112	a kernel bump; upstream tracks kernel releases itself
 libkrunfw	candidate	pick	fix(config): drop /dev/mem from the guest kernels	hardening upstream could take
 libkrunfw	permanent	pick	ci(puddle):*	the fork's own build and release workflow
-microsandbox	permanent	regen	build(deps): pin the russh fork at v0.65.2-puddle.1	the fork's russh pin, regenerated with the patch section

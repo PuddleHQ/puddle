@@ -47,6 +47,10 @@ test.beforeEach(async ({ backend }) => {
 // itself creates: it computes the expiry from its own clock, which then has to match the API's.)
 const SEEDED_EXPIRY_HEAD_ROOM = 60_000;
 
+// The toast list; the "Would this be allowed?" answer is a status too, so a bare role matches both.
+const toasts = (page: Page): Locator =>
+  page.getByRole("region", { name: "Notifications" }).getByRole("status");
+
 const rowFor = (page: Page, pattern: string, workspace?: string): Locator =>
   page
     .locator("tbody tr", {
@@ -259,7 +263,7 @@ test.describe("adding", () => {
     await expect(row).toContainText("Deny");
     await expect(row).toContainText("docs-site");
     await expect(row).toContainText("in 1 hour");
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Added: deny tracker.example.org for workspace docs-site.",
     );
     const rule = (await rules(request, backend)).find(
@@ -527,7 +531,7 @@ test.describe("editing a rule in place", () => {
     await dialog.getByLabel("Host").fill("waiting.example.org");
     await dialog.getByRole("button", { name: "Save rule" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Saved: deny waiting.example.org for workspace web-shop.",
     );
     await expect(rowFor(page, "waiting.example.org")).toBeVisible();
@@ -655,7 +659,7 @@ test.describe("deleting", () => {
     await confirm.getByRole("button", { name: "Delete rule" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Deleted: deny telemetry.example.net",
     );
     // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
@@ -841,7 +845,7 @@ test.describe("accessibility", () => {
       await page
         .getByRole("button", { name: "Delete rule", exact: true })
         .click();
-      await expect(page.getByRole("status")).toContainText("Deleted");
+      await expect(toasts(page)).toContainText("Deleted");
       await expectNoAxeViolations(page, "toast");
       await staysEmpty(page, csp);
     });

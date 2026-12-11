@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Reading an address typed into the Rules page's check.
 
-use super::parse_target;
+use std::sync::Arc;
+
+use puddle_store::{Limits, ManualClock, Store, UserId};
+use puddle_types::{BlockReason, Decision, PendingOutcome};
+
+use super::{decider, parse_target};
 
 fn read(target: &str) -> (String, Option<u16>) {
     let (host, port) = parse_target(target).unwrap_or_else(|e| panic!("{target}: {e:?}"));
@@ -57,4 +62,15 @@ fn an_address_with_no_readable_host_or_port_is_refused() {
         let refused = parse_target(target).expect_err(target);
         assert_eq!(refused.status().as_u16(), 422, "{target}");
     }
+}
+
+#[test]
+fn a_decision_no_rule_made_has_no_deciding_rule_to_name() {
+    let store = Store::open_in_memory(Arc::new(ManualClock::new(1)), Limits::default()).unwrap();
+    let waiting = Decision::Pending(PendingOutcome::Unlisted);
+    assert!(decider(&store, UserId::OWNER, waiting).is_none());
+    let blocked = Decision::Blocked {
+        reason: BlockReason::SshUnsupported,
+    };
+    assert!(decider(&store, UserId::OWNER, blocked).is_none());
 }

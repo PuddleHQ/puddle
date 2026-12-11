@@ -349,7 +349,10 @@ async fn cleanup_removes_the_stale_dirs_volumes_and_host_files_a_case_left_and_n
         .await
         .unwrap();
 
-    assert_eq!(rt.stale_dirs().await.unwrap(), [theirs.clone()]);
+    assert_eq!(
+        rt.stale_dirs().await.unwrap(),
+        std::slice::from_ref(&theirs)
+    );
     let volumes: Vec<String> = rt
         .list_volumes()
         .await
@@ -357,7 +360,7 @@ async fn cleanup_removes_the_stale_dirs_volumes_and_host_files_a_case_left_and_n
         .into_iter()
         .map(|v| v.name)
         .collect();
-    assert_eq!(volumes, [theirs]);
+    assert_eq!(volumes, std::slice::from_ref(&theirs));
     assert!(!my_file.exists());
     assert!(!env.host_dir.join(format!("{}-0-tree", env.prefix)).exists());
     assert!(their_file.exists());

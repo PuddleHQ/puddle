@@ -197,8 +197,8 @@ pub fn apply_change(text: &str, change: &Change) -> Result<String> {
     }
 }
 
-fn apply_patch(dir: &Path, patch: &Patch) -> Result<()> {
-    for change in &patch.changes {
+fn apply_patch(dir: &Path, list: &Patch) -> Result<()> {
+    for change in &list.changes {
         let path = dir.join(&change.file);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| XtaskError::io(format!("reading {}", path.display()), e))?;
@@ -497,7 +497,7 @@ fn copy_notices(bundle: &Path, to: &Path) -> Result<()> {
 fn build(
     source: &dyn CodeServerSource,
     pin: &Pin,
-    patch: &Patch,
+    list: &Patch,
     staging: &Path,
 ) -> Result<Manifest> {
     let downloads = staging.join(".download");
@@ -530,21 +530,21 @@ fn build(
             found,
         });
     }
-    apply_patch(staging, patch)?;
+    apply_patch(staging, list)?;
     let manifest = Manifest {
         version: pin.version.clone(),
         asset: pin.asset.clone(),
         sha256: pin.sha256.clone(),
         files: unpacked.files,
         skipped_links: unpacked.skipped_links,
-        patch: patch.sha256.clone(),
+        patch: list.sha256.clone(),
     };
     let write = |name: &str, content: String| {
         let path = staging.join(name);
         std::fs::write(&path, content)
             .map_err(|e| XtaskError::io(format!("writing {}", path.display()), e))
     };
-    write("PUDDLE-NOTICE.txt", notice(pin, patch))?;
+    write("PUDDLE-NOTICE.txt", notice(pin, list))?;
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| XtaskError::parse("code-server.json", e))?;
     write("code-server.json", format!("{json}\n"))?;

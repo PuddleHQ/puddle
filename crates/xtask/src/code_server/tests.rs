@@ -258,7 +258,7 @@ fn a_path_that_leaves_the_folder_is_refused() {
 fn the_patch_list_in_the_repository_parses() {
     let text = std::fs::read_to_string(crate::workspace_root().join(PATCH_FILE)).unwrap();
     let patch = parse_patch(&text).unwrap();
-    assert!(!patch.changes.is_empty());
+    assert_ne!(patch.changes.len(), 0);
     assert_eq!(
         patch.sha256,
         puddle_types::hex_lower(&Sha256::digest(text.as_bytes()))

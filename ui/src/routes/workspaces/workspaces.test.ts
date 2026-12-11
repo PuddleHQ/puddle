@@ -292,6 +292,112 @@ describe("the workspace list", () => {
   });
 });
 
+describe("the workspace list filter and sort", () => {
+  const rows = () =>
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent?.trim());
+
+  beforeEach(() => {
+    localStorage.clear();
+    api.list = [
+      workspace("delta", { status: "stopped", created_at: 30 }),
+      workspace("alpha", { status: "running", created_at: 10 }),
+      workspace("charlie", { status: "running", created_at: 40 }),
+      workspace("bravo", { status: "crashed", created_at: 20 }),
+    ];
+  });
+
+  it("lists by name at first", async () => {
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    expect(rows()).toEqual(["alpha", "bravo", "charlie", "delta"]);
+  });
+
+  it("filters by name and by repository, and Clear brings the rows back", async () => {
+    await mount();
+    const box = await screen.findByRole("searchbox", {
+      name: "Filter workspaces",
+    });
+    await fireEvent.input(box, { target: { value: "acme/br" } });
+    expect(rows()).toEqual(["bravo"]);
+    await fireEvent.input(box, { target: { value: "zzz" } });
+    expect(screen.queryAllByRole("article")).toHaveLength(0);
+    expect(screen.getByText(/No workspace matches/)).toHaveTextContent(
+      "No workspace matches \u201czzz\u201d.",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(rows()).toEqual(["alpha", "bravo", "charlie", "delta"]);
+    expect(box).toHaveValue("");
+  });
+
+  it("sorts running first and newest first, and remembers the choice", async () => {
+    await mount();
+    const menu = await screen.findByRole("combobox", { name: "Sort" });
+    await fireEvent.change(menu, { target: { value: "status" } });
+    expect(rows()).toEqual(["alpha", "charlie", "bravo", "delta"]);
+    expect(localStorage.getItem("puddle.workspaces.sort")).toBe("status");
+    await fireEvent.change(menu, { target: { value: "created" } });
+    expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
+  });
+
+  it("starts on the remembered order", async () => {
+    localStorage.setItem("puddle.workspaces.sort", "created");
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      "created",
+    );
+  });
+
+  it("focuses the filter on the slash key, but not while typing, with a dialog open or with a modifier", async () => {
+    await mount();
+    const box = await screen.findByRole("searchbox", {
+      name: "Filter workspaces",
+    });
+    const press = (target: Element | Window, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "/",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+    expect(press(document.body, { ctrlKey: true }).defaultPrevented).toBe(
+      false,
+    );
+    expect(press(document.body, { key: "a" }).defaultPrevented).toBe(false);
+    expect(box).not.toHaveFocus();
+    const select = screen.getByRole("combobox", { name: "Sort" });
+    expect(press(select).defaultPrevented).toBe(false);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    expect(press(document.body).defaultPrevented).toBe(false);
+    dialog.remove();
+    expect(box).not.toHaveFocus();
+    expect(press(document.body).defaultPrevented).toBe(true);
+    expect(box).toHaveFocus();
+  });
+
+  it("offers no filter on the empty list", async () => {
+    api.list = [];
+    await mount();
+    await screen.findByRole("region", { name: "New workspace" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    const event = new KeyboardEvent("keydown", {
+      key: "/",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
 describe("the workspaces layout", () => {
   it("listens for the waiting requests of the section, shows the dialogs and toasts, and stops on leaving", async () => {
     api.list = [workspace("a", { status: "running" })];

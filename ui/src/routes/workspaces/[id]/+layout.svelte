@@ -12,6 +12,7 @@
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import { canRename, isDown } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
   import {
@@ -58,7 +59,11 @@
 <svelte:window {onpaste} />
 
 {#if workspace}
-  <div class="head">
+  <div
+    class="head"
+    class:ws-accented={workspace.accent}
+    style={accentStyle(workspace.accent)}
+  >
     <div class="title">
       <p class="crumb"><a href="/workspaces">Workspaces</a> /</p>
       <h1>{workspace.name}</h1>
@@ -134,6 +139,9 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     margin-bottom: var(--space-3);
+  }
+  .head.ws-accented {
+    padding-inline-start: var(--space-4);
   }
   .title {
     min-width: 0;

@@ -4195,6 +4195,185 @@
         }
       }
     },
+    "/api/image-download": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Where the download of the default image stands, when a person started one ahead of the\nfirst create (`idle` until then). A client refetches nothing: `image_download_changed` carries\nthe same body.",
+        "operationId": "get_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Starts downloading the default image now, so the first create does not wait for it, and\nanswers at once. A create while it runs joins it. Doing it while one runs or after the image\nis local changes nothing; after a failure or a cancel it continues where it stopped. Nothing\nelse starts this download.",
+        "operationId": "start_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state after the start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Stops a running download. What was fetched stays, so a new start continues from it; a create\nthat had joined it pulls the image itself. With no download running it changes nothing.",
+        "operationId": "cancel_image_download",
+        "responses": {
+          "200": {
+            "description": "the download's state after the stop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDownload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox": {
       "get": {
         "tags": [
@@ -5376,6 +5555,89 @@
           },
           "422": {
             "description": "invalid suffix or expiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pending/{id}/requests": {
+      "get": {
+        "tags": [
+          "pending"
+        ],
+        "summary": "The requests recorded behind one pending request, grouped by method and path (newest first,\nat most 50 groups). Only plain HTTP records a path; no header, query string or body is ever\nrecorded.",
+        "operationId": "pending_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "pending request id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the recorded requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingRequestList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
             "content": {
               "application/json": {
                 "schema": {
@@ -14414,6 +14676,20 @@
   },
   "components": {
     "schemas": {
+      "AccentColour": {
+        "type": "string",
+        "description": "The accent colour that marks a workspace.",
+        "enum": [
+          "red",
+          "orange",
+          "yellow",
+          "green",
+          "teal",
+          "blue",
+          "purple",
+          "pink"
+        ]
+      },
       "AccountProfile": {
         "type": "object",
         "description": "Who a credential's account is, to prefill an identity.",
@@ -17803,9 +18079,14 @@
           "direct_ssh",
           "capture_logins",
           "warn_foreign_credentials",
+          "accent",
           "editor"
         ],
         "properties": {
+          "accent": {
+            "$ref": "#/components/schemas/ResolvedAccent",
+            "description": "The accent colour that marks the workspace."
+          },
           "capture_logins": {
             "$ref": "#/components/schemas/ResolvedBool",
             "description": "Whether logins made inside the workspace are captured."
@@ -18470,6 +18751,26 @@
                 "type": "string",
                 "enum": [
                   "repo_lists_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The image download a person started ahead of the first create moved on: more bytes, a new\nphase, done, failed or cancelled. Global. Counts at most once per whole percent.",
+            "required": [
+              "download",
+              "type"
+            ],
+            "properties": {
+              "download": {
+                "$ref": "#/components/schemas/ImageDownload",
+                "description": "Where the download stands now; the same as `GET /api/image-download`."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image_download_changed"
                 ]
               }
             }
@@ -19972,6 +20273,58 @@
           }
         }
       },
+      "ImageDownload": {
+        "type": "object",
+        "description": "The image download as `GET /api/image-download` and the `image_download_changed` event give it.",
+        "required": [
+          "state",
+          "bytes_done",
+          "bytes_total",
+          "reason"
+        ],
+        "properties": {
+          "bytes_done": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes done so far while `state` is `downloading` or `unpacking`; `null` otherwise.",
+            "minimum": 0
+          },
+          "bytes_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes in all, when known (it is not before the registry has answered); `null` otherwise.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, when `state` is `failed`; `null` otherwise. It can quote tool output:\nescape it when rendering."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImageDownloadState",
+            "description": "Where it stands."
+          }
+        }
+      },
+      "ImageDownloadState": {
+        "type": "string",
+        "description": "Where the image download stands.",
+        "enum": [
+          "idle",
+          "downloading",
+          "unpacking",
+          "ready",
+          "failed"
+        ]
+      },
       "Inbox": {
         "type": "object",
         "description": "The inbox: open requests grouped by registrable domain, most recent group first.",
@@ -21172,6 +21525,72 @@
           }
         }
       },
+      "PendingRequestGroup": {
+        "type": "object",
+        "description": "Recorded requests of one pending request that share a method and path (R-24, R-26).",
+        "required": [
+          "method",
+          "path",
+          "path_truncated",
+          "count",
+          "last_ts"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many recorded requests this group stands for.",
+            "minimum": 0
+          },
+          "last_ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch ms of the latest one.",
+            "minimum": 0
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The HTTP method, where Puddle read a request line (plain HTTP). `null` for a connection\nwhose request Puddle did not read, such as HTTPS before an approval. Untrusted (it comes\nfrom the guest): escape it when rendering."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path, cut to 1 KiB, without query string. `null` where `method` is. Untrusted: escape\nit when rendering, and treat a long segment as possibly secret."
+          },
+          "path_truncated": {
+            "type": "boolean",
+            "description": "Whether `path` was cut to fit."
+          }
+        }
+      },
+      "PendingRequestList": {
+        "type": "object",
+        "description": "The requests behind a pending request, as far as they were recorded: no header, query string or\nbody is ever recorded. A request the per-second record limit dropped, or the sweep merged, is\nnot in it, so the counts can be lower than the request's `attempts`.",
+        "required": [
+          "groups",
+          "more"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingRequestGroup"
+            },
+            "description": "At most 50 groups, newest first."
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many more groups there were.",
+            "minimum": 0
+          }
+        }
+      },
       "PendingState": {
         "type": "string",
         "description": "Where a pending request is in its life (R-12).",
@@ -22258,6 +22677,31 @@
               "$ref": "#/components/schemas/RequestRule"
             },
             "description": "In id order."
+          }
+        }
+      },
+      "ResolvedAccent": {
+        "type": "object",
+        "description": "The effective accent colour and where it came from.",
+        "required": [
+          "value",
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SettingSource",
+            "description": "Where it came from."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The colour, `null` for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -23587,9 +24031,21 @@
           "direct_ssh",
           "capture_logins",
           "warn_foreign_credentials",
+          "accent",
           "editor"
         ],
         "properties": {
+          "accent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The accent colour that marks the workspace in Puddle's window. `null` is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capture_logins": {
             "type": [
               "boolean",
@@ -24862,6 +25318,7 @@
           "inbox_shortcuts",
           "start_at_login",
           "notify_low_disk_space",
+          "notify_workspace_ready",
           "disk_warn_free_gb",
           "disk_fail_free_gb",
           "ssh_agent_pipe",
@@ -25043,6 +25500,13 @@
               "null"
             ],
             "description": "Notify when a workspace stops or crashes without being asked to (default on)."
+          },
+          "notify_workspace_ready": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Notify when a create or start that took over 20 s finishes, ready or failed (default on)."
           },
           "palette": {
             "oneOf": [
@@ -25278,10 +25742,22 @@
           "direct_ssh",
           "settings_error",
           "first_connect_notice_due",
+          "accent",
           "identities",
           "allowed_hosts"
         ],
         "properties": {
+          "accent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccentColour",
+                "description": "The workspace's accent colour (its effective `accent` setting); `null` is none. Settings\nthat could not be read show none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "actions": {
             "type": "array",
             "items": {

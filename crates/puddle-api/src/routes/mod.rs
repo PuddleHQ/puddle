@@ -222,6 +222,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(pending::list_pending))
         .routes(routes!(pending::inbox))
         .routes(routes!(pending::get_pending))
+        .routes(routes!(pending::pending_requests))
         .routes(routes!(pending::approve))
         .routes(routes!(pending::deny))
         .merge(rules_router())
@@ -248,6 +249,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(workspaces::lookup_workspace))
         .routes(routes!(workspaces::default_image))
+        .merge(workspaces::image_download_routes())
         .routes(routes!(
             workspaces::get_workspace,
             workspaces::rename_workspace

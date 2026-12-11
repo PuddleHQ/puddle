@@ -109,6 +109,7 @@ fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
             "direct_ssh",
             "capture_logins",
             "warn_foreign_credentials",
+            "accent",
         ] {
             layer.entry(key).or_insert(Value::Null);
         }

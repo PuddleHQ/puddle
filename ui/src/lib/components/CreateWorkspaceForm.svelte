@@ -1,5 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import AccentPicker from "./AccentPicker.svelte";
+  import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
+  import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import RepoSpecEditor from "./RepoSpecEditor.svelte";
@@ -50,6 +53,7 @@
     formatMib,
     isIncompleteAddress,
     resolveRepoAddress,
+    scratchName,
     suggestName,
     type Workspace,
   } from "#lib/workspaces/model.ts";
@@ -75,9 +79,11 @@
     onCreated,
     onCancel,
     embedded = false,
+    empty = false,
     settings = globalSettingsStore,
     hostCheck = undefined,
     defaultImage = defaultImageStore,
+    applyAccent = saveAccent,
   }: {
     store?: Pick<WorkspaceStore, "create"> &
       Partial<Pick<WorkspaceStore, "list">>;
@@ -99,19 +105,25 @@
     onCancel?: () => void;
     /** Shown under another screen's h1 (the empty Workspaces page): the title is an h2, so the page keeps one h1. */
     embedded?: boolean;
+    /** Opens with no repository row, for a workspace with an empty disk; the name suggested is `scratch-N`. */
+    empty?: boolean;
     /** The global settings, which say how many CPUs a workspace may have and gets by default. */
     settings?: Pick<GlobalSettings, "view" | "load">;
     /** For tests: the host check. */
     hostCheck?: HostCheck;
     /** What the default image is, read each time the form opens (the host may only know it after the first download). */
     defaultImage?: Pick<DefaultImage, "image" | "description" | "load">;
+    /** Saves the chosen colour on the new workspace; the answer says whether it was kept. */
+    applyAccent?: (id: string, accent: AccentColour) => Promise<boolean>;
   } = $props();
+  let accent = $state<AccentColour | null>(null);
   let hostBlocked = $state(false);
 
   type FormField = Exclude<Field, "repo_url">;
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
-  const kept = untrack(() => prefill) ? null : savedDraft();
+  const kept =
+    untrack(() => prefill) || untrack(() => empty) ? null : savedDraft();
   // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
   const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
     !!draft &&
@@ -146,7 +158,9 @@
     kept
       ? // What stopped a push is looked up again from the repository lists (see `blockRestored`).
         kept.rows.map((row) => ({ ...row, pushBlock: null }))
-      : [firstRow()],
+      : untrack(() => empty)
+        ? []
+        : [firstRow()],
   );
   let name = $state(kept?.name ?? "");
   let nameTouched = $state(kept?.nameTouched ?? false);
@@ -319,6 +333,10 @@
   $effect(() => {
     if (nameTouched) return;
     const first = rows[0];
+    if (!first) {
+      name = scratchName(store.list ?? []);
+      return;
+    }
     // From a folder with no address typed, the folder's name stands in for the address's.
     const folder =
       first?.source === "folder" && first.url.trim() === ""
@@ -522,6 +540,13 @@
     if (id) focus(id);
   }
 
+  /** Writes the colour into a workspace's own settings. */
+  async function saveAccent(id: string, colour: AccentColour) {
+    const own = new WorkspaceSettings();
+    await own.load(id);
+    return (await own.change({ accent: colour })).ok;
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (working) return;
@@ -564,6 +589,11 @@
       warnAboutIdentities(result.value);
       const allowed = allowedNotice(result.value.allowed_hosts);
       if (allowed) toasts.push(allowed, { ms: 10_000 });
+      if (accent !== null && !(await applyAccent(result.value.id, accent)))
+        toasts.push(
+          "The workspace was made, but its colour was not saved. Choose it again in the workspace's settings.",
+          { ms: 10_000 },
+        );
       onCreated?.(result.value);
       return;
     }
@@ -633,302 +663,395 @@
       This repository replaced the draft you had not sent.
     </p>
   {/if}
-  <form onsubmit={submit} novalidate>
-    {#if rows.length === 0}
-      <p class="hint" id="new-ws-none">
-        No repository: this makes an ordinary workspace with an empty disk.
-      </p>
-    {/if}
+  <div class="layout">
+    <form onsubmit={submit} novalidate>
+      {#if rows.length === 0}
+        <p class="hint" id="new-ws-none">
+          No repository: this makes an ordinary workspace with an empty disk.
+        </p>
+      {/if}
 
-    {#if rows.length > 0}
-      <table class="repos" aria-label="Repositories">
-        <thead>
-          <tr>
-            <th scope="col">Repository</th>
-            <th scope="col">Branch</th>
-            <th scope="col">Directory</th>
-            <th scope="col">What will happen</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each rows as row, at (row.key)}
-            {@const shownProblem =
-              problem(row, "url") ??
-              problem(row, "localPath") ??
-              problem(row, "directory")}
-            <tr data-testid="repo-row" class:open={editing === row.key}>
-              <td class="address">{summaryAddress(row)}</td>
-              <td>Default branch</td>
-              <td><code>{directoryFor(row)}</code></td>
-              <td class:bad={!!shownProblem}>
-                {shownProblem ?? willHappen(row)}
-              </td>
-              <td class="row-actions">
-                <button
-                  type="button"
-                  class="btn"
-                  id={rowId(row, "edit")}
-                  aria-label="Edit repository {at + 1}"
-                  aria-expanded={editing === row.key}
-                  disabled={working}
-                  onclick={() => toggleEdit(row)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  aria-label="Remove repository {at + 1}"
-                  disabled={working}
-                  onclick={() => removeRow(at)}
-                >
-                  Remove
-                </button>
-              </td>
+      {#if rows.length > 0}
+        <table class="repos" aria-label="Repositories">
+          <thead>
+            <tr>
+              <th scope="col">Repository</th>
+              <th scope="col">Branch</th>
+              <th scope="col">Directory</th>
+              <th scope="col">What will happen</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
-            {#if editing === row.key}
-              <tr class="editor">
-                <td colspan="5">
-                  <fieldset class="repo" disabled={working}>
-                    <legend>Repository {at + 1}</legend>
-                    <RepoSpecEditor
-                      row={rows[at]!}
-                      idBase="new-ws-r{row.key}"
-                      errors={problemsOf(row)}
-                      identities={identities.identities}
-                      offered={offeredFor(row)}
-                      selected={selectedFor(row)}
-                      preview={previews[row.key]}
-                      mayUseFolders={session.mayUseServerFolders}
-                      {desktop}
-                      {choosing}
-                      onedit={() => {
-                        rowErrors = { ...rowErrors, [row.key]: {} };
-                      }}
-                      onleave={() => (left = { ...left, [row.key]: true })}
-                      onfolder={() => chooseFolder(row)}
-                      onpick={(repo, by) => picked(row, repo, by)}
-                    />
-                    <div>
-                      <button
-                        type="button"
-                        class="btn"
-                        onclick={() => closeEdit(row)}
-                      >
-                        Done
-                      </button>
-                    </div>
-                  </fieldset>
+          </thead>
+          <tbody>
+            {#each rows as row, at (row.key)}
+              {@const shownProblem =
+                problem(row, "url") ??
+                problem(row, "localPath") ??
+                problem(row, "directory")}
+              <tr data-testid="repo-row" class:open={editing === row.key}>
+                <td class="address" data-label="Repository">
+                  {summaryAddress(row)}
+                </td>
+                <td data-label="Branch">Default branch</td>
+                <td data-label="Directory"><code>{directoryFor(row)}</code></td>
+                <td class:bad={!!shownProblem} data-label="What will happen">
+                  {shownProblem ?? willHappen(row)}
+                </td>
+                <td class="row-actions">
+                  <button
+                    type="button"
+                    class="btn"
+                    id={rowId(row, "edit")}
+                    aria-label="Edit repository {at + 1}"
+                    aria-expanded={editing === row.key}
+                    disabled={working}
+                    onclick={() => toggleEdit(row)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    aria-label="Remove repository {at + 1}"
+                    disabled={working}
+                    onclick={() => removeRow(at)}
+                  >
+                    Remove
+                  </button>
                 </td>
               </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-    {/if}
-
-    <div>
-      <button
-        type="button"
-        class="btn"
-        id="new-ws-add"
-        disabled={working || rows.length >= MAX_REPOSITORIES}
-        onclick={addRow}
-      >
-        {rows.length === 0 ? "Add a repository" : "Add another repository"}
-      </button>
-    </div>
-
-    <div class="field">
-      <label for="new-ws-name">Name</label>
-      <input
-        id="new-ws-name"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        bind:value={name}
-        onfocus={selectSuggestedName}
-        onmouseup={keepSuggestedNameSelected}
-        oninput={() => {
-          nameTouched = true;
-        }}
-        aria-invalid={errors.name ? "true" : undefined}
-        aria-describedby={errors.name
-          ? "new-ws-name-error"
-          : "new-ws-name-hint"}
-      />
-      {#if errors.name}
-        <p class="error" id="new-ws-name-error" role="alert">{errors.name}</p>
-      {:else}
-        <p class="hint" id="new-ws-name-hint">
-          What Puddle shows for this workspace; you can change it later.
-        </p>
+              {#if editing === row.key}
+                <tr class="editor">
+                  <td colspan="5">
+                    <fieldset class="repo" disabled={working}>
+                      <legend>Repository {at + 1}</legend>
+                      <RepoSpecEditor
+                        row={rows[at]!}
+                        idBase="new-ws-r{row.key}"
+                        errors={problemsOf(row)}
+                        identities={identities.identities}
+                        offered={offeredFor(row)}
+                        selected={selectedFor(row)}
+                        preview={previews[row.key]}
+                        mayUseFolders={session.mayUseServerFolders}
+                        {desktop}
+                        {choosing}
+                        onedit={() => {
+                          rowErrors = { ...rowErrors, [row.key]: {} };
+                        }}
+                        onleave={() => (left = { ...left, [row.key]: true })}
+                        onfolder={() => chooseFolder(row)}
+                        onpick={(repo, by) => picked(row, repo, by)}
+                      />
+                      <div>
+                        <button
+                          type="button"
+                          class="btn"
+                          onclick={() => closeEdit(row)}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </fieldset>
+                  </td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
       {/if}
-    </div>
 
-    <fieldset class="resources">
-      <legend>Resources</legend>
-      <p class="hint">
-        The defaults suit most work; change them here or later in the
-        workspace's settings.
-      </p>
-      <div class="field">
-        <label for="new-ws-start_folder">Start folder</label>
-        <input
-          id="new-ws-start_folder"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="/workspace"
-          bind:value={startFolder}
-          oninput={() => {
-            const { start_folder: _gone, ...rest } = errors;
-            errors = rest;
-          }}
-          aria-invalid={errors.start_folder || startFolderProblem(startFolder)
-            ? "true"
-            : undefined}
-          aria-describedby="new-ws-start_folder-hint"
-        />
-        <p
-          class={errors.start_folder || startFolderProblem(startFolder)
-            ? "error"
-            : "hint"}
-          id="new-ws-start_folder-hint"
-          role={errors.start_folder ? "alert" : undefined}
-        >
-          {errors.start_folder ??
-            startFolderProblem(startFolder) ??
-            "A folder under the workspace root, such as api/src. New terminals start there and the editor opens it."}
-        </p>
-      </div>
-      <div class="field">
-        <label for="new-ws-image">Image</label>
-        <input
-          id="new-ws-image"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder={defaultImage.image ?? "Default development image"}
-          bind:value={image}
-          aria-invalid={errors.image ? "true" : undefined}
-          aria-describedby={errors.image
-            ? "new-ws-image-error"
-            : image.trim() === "" && defaultImage.description
-              ? "new-ws-image-hint"
-              : undefined}
-        />
-        {#if errors.image}
-          <p class="error" id="new-ws-image-error" role="alert">
-            {errors.image}
-          </p>
-        {:else if image.trim() === "" && defaultImage.description}
-          <p class="hint" id="new-ws-image-hint">
-            Default: {defaultImage.description}
-          </p>
-        {/if}
-      </div>
-      <div class="field">
-        <label for="new-ws-memory_mib">Memory (GiB)</label>
-        <input
-          id="new-ws-memory_mib"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder={defaultMemory}
-          bind:value={memoryGib}
-          aria-invalid={errors.memory_mib ? "true" : undefined}
-          aria-describedby="new-ws-memory_mib-hint"
-        />
-        <p
-          class={errors.memory_mib ? "error" : "hint"}
-          id="new-ws-memory_mib-hint"
-          role={errors.memory_mib ? "alert" : undefined}
-        >
-          {errors.memory_mib ??
-            "You can change it later; it applies at the next start."}
-        </p>
-      </div>
-      {#if limits}
-        <div class="field">
-          <label for="new-ws-cpus">CPUs</label>
-          <div class="slider">
-            <input
-              class="input-fill"
-              id="new-ws-cpus"
-              type="range"
-              min="1"
-              max={limits.max_cpus}
-              step="1"
-              value={cpusShown}
-              aria-valuetext={cpuLabel(cpusShown)}
-              aria-invalid={errors.cpus ? "true" : undefined}
-              aria-describedby="new-ws-cpus-hint"
-              oninput={(e) => {
-                cpusChosen = Number(e.currentTarget.value);
-                const { cpus: _gone, ...rest } = errors;
-                errors = rest;
-              }}
-            />
-            <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
-          </div>
-          <p
-            class={errors.cpus ? "error" : "hint"}
-            id="new-ws-cpus-hint"
-            role={errors.cpus ? "alert" : undefined}
-          >
-            {errors.cpus ??
-              `This computer has ${limits.host_cpus}. The count is the workspace's own and applies from its first start; you can change it later. JetBrains Gateway needs at least 4.`}
-          </p>
-        </div>
-      {/if}
-    </fieldset>
-
-    {#if errors.form}
-      <p class="error" role="alert">{errors.form}</p>
-    {/if}
-
-    <p class="visually-hidden" role="status">
-      {working ? "Creating the workspace." : ""}
-    </p>
-
-    <div class="actions">
-      {#if onCancel}
+      <div>
         <button
           type="button"
           class="btn"
-          disabled={working}
-          onclick={() => {
-            discard();
-            onCancel();
-          }}
+          id="new-ws-add"
+          disabled={working || rows.length >= MAX_REPOSITORIES}
+          onclick={addRow}
         >
-          Cancel
+          {rows.length === 0 ? "Add a repository" : "Add another repository"}
         </button>
-      {/if}
-      <button
-        type="submit"
-        class="btn primary"
-        disabled={working || hostBlocked}
-      >
-        {working ? "Creating…" : "Create workspace"}
-      </button>
-    </div>
+      </div>
 
-    <!-- Below the buttons: the answer arrives after the typing stops, and a note above them
+      <div class="field">
+        <label for="new-ws-name">Name</label>
+        <input
+          id="new-ws-name"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value={name}
+          onfocus={selectSuggestedName}
+          onmouseup={keepSuggestedNameSelected}
+          oninput={() => {
+            nameTouched = true;
+          }}
+          aria-invalid={errors.name ? "true" : undefined}
+          aria-describedby={errors.name
+            ? "new-ws-name-error"
+            : "new-ws-name-hint"}
+        />
+        {#if errors.name}
+          <p class="error" id="new-ws-name-error" role="alert">{errors.name}</p>
+        {:else}
+          <p class="hint" id="new-ws-name-hint">
+            What Puddle shows for this workspace; you can change it later.
+          </p>
+        {/if}
+      </div>
+
+      <fieldset class="resources">
+        <legend>Resources</legend>
+        <p class="hint">
+          The defaults suit most work; change them here or later in the
+          workspace's settings.
+        </p>
+        <div class="field">
+          <label for="new-ws-start_folder">Start folder</label>
+          <input
+            id="new-ws-start_folder"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/workspace"
+            bind:value={startFolder}
+            oninput={() => {
+              const { start_folder: _gone, ...rest } = errors;
+              errors = rest;
+            }}
+            aria-invalid={errors.start_folder || startFolderProblem(startFolder)
+              ? "true"
+              : undefined}
+            aria-describedby="new-ws-start_folder-hint"
+          />
+          <p
+            class={errors.start_folder || startFolderProblem(startFolder)
+              ? "error"
+              : "hint"}
+            id="new-ws-start_folder-hint"
+            role={errors.start_folder ? "alert" : undefined}
+          >
+            {errors.start_folder ??
+              startFolderProblem(startFolder) ??
+              "A folder under the workspace root, such as api/src. New terminals start there and the editor opens it."}
+          </p>
+        </div>
+        <div class="field">
+          <label for="new-ws-image">Image</label>
+          <input
+            id="new-ws-image"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder={defaultImage.image ?? "Default development image"}
+            bind:value={image}
+            aria-invalid={errors.image ? "true" : undefined}
+            aria-describedby={errors.image
+              ? "new-ws-image-error"
+              : image.trim() === "" && defaultImage.description
+                ? "new-ws-image-hint"
+                : undefined}
+          />
+          {#if errors.image}
+            <p class="error" id="new-ws-image-error" role="alert">
+              {errors.image}
+            </p>
+          {:else if image.trim() === "" && defaultImage.description}
+            <p class="hint" id="new-ws-image-hint">
+              Default: {defaultImage.description}
+            </p>
+          {/if}
+        </div>
+        <div class="field">
+          <label for="new-ws-memory_mib">Memory (GiB)</label>
+          <input
+            id="new-ws-memory_mib"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder={defaultMemory}
+            bind:value={memoryGib}
+            aria-invalid={errors.memory_mib ? "true" : undefined}
+            aria-describedby="new-ws-memory_mib-hint"
+          />
+          <p
+            class={errors.memory_mib ? "error" : "hint"}
+            id="new-ws-memory_mib-hint"
+            role={errors.memory_mib ? "alert" : undefined}
+          >
+            {errors.memory_mib ??
+              "You can change it later; it applies at the next start."}
+          </p>
+        </div>
+        {#if limits}
+          <div class="field">
+            <label for="new-ws-cpus">CPUs</label>
+            <div class="slider">
+              <input
+                class="input-fill"
+                id="new-ws-cpus"
+                type="range"
+                min="1"
+                max={limits.max_cpus}
+                step="1"
+                value={cpusShown}
+                aria-valuetext={cpuLabel(cpusShown)}
+                aria-invalid={errors.cpus ? "true" : undefined}
+                aria-describedby="new-ws-cpus-hint"
+                oninput={(e) => {
+                  cpusChosen = Number(e.currentTarget.value);
+                  const { cpus: _gone, ...rest } = errors;
+                  errors = rest;
+                }}
+              />
+              <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
+            </div>
+            <p
+              class={errors.cpus ? "error" : "hint"}
+              id="new-ws-cpus-hint"
+              role={errors.cpus ? "alert" : undefined}
+            >
+              {errors.cpus ??
+                `This computer has ${limits.host_cpus}. The count is the workspace's own and applies from its first start; you can change it later. JetBrains Gateway needs at least 4.`}
+            </p>
+          </div>
+        {/if}
+        <div class="field">
+          <span>Colour</span>
+          <AccentPicker
+            label="Workspace colour"
+            value={accent}
+            onchange={(c) => (accent = c)}
+          />
+          <p class="hint">
+            Marks the workspace in the list, on its page, in its terminals and
+            on its requests. You can change it later.
+          </p>
+        </div>
+      </fieldset>
+
+      {#if errors.form}
+        <p class="error" role="alert">{errors.form}</p>
+      {/if}
+
+      <p class="visually-hidden" role="status">
+        {working ? "Creating the workspace." : ""}
+      </p>
+
+      <div class="actions">
+        {#if onCancel}
+          <button
+            type="button"
+            class="btn"
+            disabled={working}
+            onclick={() => {
+              discard();
+              onCancel();
+            }}
+          >
+            Cancel
+          </button>
+        {/if}
+        <button
+          type="submit"
+          class="btn primary"
+          disabled={working || hostBlocked}
+        >
+          {working ? "Creating…" : "Create workspace"}
+        </button>
+      </div>
+
+      <!-- Below the buttons: the answer arrives after the typing stops, and a note above them
          would push the button away from a press already under way. -->
-    <RepositoryHostsNotice
-      urls={rows.map(addressOf)}
-      {...hostCheck ? { check: hostCheck } : {}}
-      onBlocked={(b) => (hostBlocked = b)}
-    />
-  </form>
+      <RepositoryHostsNotice
+        urls={rows.map(addressOf)}
+        {...hostCheck ? { check: hostCheck } : {}}
+        onBlocked={(b) => (hostBlocked = b)}
+      />
+    </form>
+
+    <!-- After the form in the markup, so the tab order is the visual order; it holds nothing to focus. -->
+    <aside class="summary" aria-labelledby="new-ws-summary-title">
+      <h2 id="new-ws-summary-title">What will be created</h2>
+      <dl>
+        <dt>Name</dt>
+        <dd>{name.trim() === "" ? "Not named yet" : name.trim()}</dd>
+        <dt>Repositories</dt>
+        <dd>
+          {#if rows.length === 0}
+            None: an empty disk
+          {:else}
+            <ul>
+              {#each rows as row (row.key)}
+                <li>{summaryAddress(row)}</li>
+              {/each}
+            </ul>
+          {/if}
+        </dd>
+        <dt>Image</dt>
+        <dd>
+          {image.trim() || defaultImage.image || "Default development image"}
+        </dd>
+        <dt>Memory</dt>
+        <dd>
+          {memoryGib.trim() === "" ? defaultMemory : `${memoryGib.trim()} GiB`}
+        </dd>
+        {#if limits}
+          <dt>CPUs</dt>
+          <dd>{cpusShown}</dd>
+        {/if}
+      </dl>
+    </aside>
+  </div>
 </section>
 
 <style>
   .screen {
-    max-width: 44rem;
+    container-type: inline-size;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  /* The form keeps at least 56rem next to the 20rem summary and the gap; narrower, the summary
+     goes under it. The container is the screen, so the dialog stacks too. */
+  @container (min-width: 78rem) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+    .summary {
+      position: sticky;
+      top: var(--space-4);
+    }
+  }
+  .summary {
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .summary h2 {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+  .summary dl {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+  }
+  .summary dt {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+  .summary dd {
+    margin: 0 0 var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .summary ul {
+    margin: 0;
+    padding-left: var(--space-4);
   }
   .embedded {
     font-size: var(--text-lg);
@@ -940,6 +1063,7 @@
   }
   .screen :global(form) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
   .screen :global(fieldset) {
@@ -1012,6 +1136,7 @@
   }
   .repos th,
   .repos td {
+    overflow-wrap: anywhere;
     padding: var(--space-2);
     border-bottom: 1px solid var(--color-border-subtle);
     vertical-align: top;
@@ -1022,11 +1147,37 @@
   .repos .bad {
     color: var(--color-danger);
   }
-  .row-actions {
-    white-space: nowrap;
+  .row-actions .btn {
+    white-space: normal;
   }
   .row-actions .btn + .btn {
     margin-left: var(--space-1);
+  }
+  /* Too narrow for five columns: each row becomes a block of labelled lines. */
+  @container (max-width: 40rem) {
+    .repos,
+    .repos tbody,
+    .repos tr,
+    .repos td {
+      display: block;
+    }
+    .repos thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .repos td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--color-text-muted);
+    }
+    .repos td {
+      border-bottom: 0;
+    }
+    .repos tr {
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
   }
   .repos .editor td {
     padding: 0;

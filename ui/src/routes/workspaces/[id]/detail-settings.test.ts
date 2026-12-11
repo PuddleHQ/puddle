@@ -52,7 +52,7 @@ describe("the settings tab", () => {
     expect(memory.value).toBe("8192");
     expect(within(memory).queryByText(/Use the global/)).toBeNull();
     expect(
-      screen.getByText(/A change applies at the next restart/),
+      screen.getAllByText(/Applies at the next start/)[0],
     ).toBeInTheDocument();
     expect(screen.getAllByText("Global setting").length).toBeGreaterThan(0);
     // The default is the visible resting value of the control: it carries no pill of its own.
@@ -126,7 +126,7 @@ describe("the settings tab", () => {
     expect(cpus.value).toBe("4");
     expect(within(cpus).queryByText(/Use the global/)).toBeNull();
     expect(
-      screen.getByText(/A running workspace keeps the count it started with/),
+      screen.getAllByText(/Applies at the next start/)[1],
     ).toBeInTheDocument();
     await fireEvent.change(cpus, { target: { value: "2" } });
     await screen.findByText("CPUs saved.");

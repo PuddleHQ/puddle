@@ -40,6 +40,7 @@ vi.mock("#lib/stores/request-rules.svelte.ts", async (original) =>
 vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 
 import { notices } from "#lib/notify/notices.svelte.ts";
+import LayoutHost from "./LayoutHost.svelte";
 import Settings from "./settings/+page.svelte";
 import { installReset, load, openSettingsTab } from "./detail-setup.ts";
 
@@ -107,13 +108,12 @@ describe("the settings tab, logins and certificates", () => {
       name: "Which hosts to decrypt",
     })) as HTMLSelectElement;
     expect(select.value).toBe("known_only");
+    expect(screen.getByText(/limits the proxy/)).toBeInTheDocument();
     expect(within(select).queryByText(/Use the global/)).toBeNull();
     await fireEvent.change(select, { target: { value: "all" } });
     await screen.findByText("Interception mode saved.");
     expect(api.interception["w-demo"]?.mode).toBe("all");
-    expect(
-      screen.getByText(/fails on first contact with a host until Puddle/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/limits the proxy/)).toBeNull();
     const names = screen.getByRole("textbox", {
       name: "Never decrypt in this workspace",
     });
@@ -427,11 +427,9 @@ describe("the settings tab, logins and certificates", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   });
 
-  it("says so when no login is kept, when the list can't be read, and when the credential store did not answer", async () => {
+  it("says None when no login is kept, when the list can't be read, and when the credential store did not answer", async () => {
     await open();
-    expect(
-      await screen.findByText(/keeps no logins for this workspace/),
-    ).toBeInTheDocument();
+    expect(await screen.findAllByText("None.")).not.toHaveLength(0);
     cleanup();
     api.kept["w-demo"] = { logins: [], store_readable: false };
     await open();
@@ -450,9 +448,7 @@ describe("the settings tab, logins and certificates", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Boom.")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(
-      await screen.findByText(/keeps no logins for this workspace/),
-    ).toBeInTheDocument();
+    expect(await screen.findAllByText("None.")).not.toHaveLength(0);
   });
 
   it("reads the kept logins again when the credential store did not answer and the user retries", async () => {
@@ -461,9 +457,7 @@ describe("the settings tab, logins and certificates", () => {
     await screen.findByText(/couldn't read this computer's credential store/);
     api.kept["w-demo"] = { logins: [], store_readable: true };
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(
-      await screen.findByText(/keeps no logins for this workspace/),
-    ).toBeInTheDocument();
+    expect(await screen.findAllByText("None.")).not.toHaveLength(0);
   });
 
   it("saves a local toggle and the clipboard, keeping the others as they were", async () => {
@@ -546,5 +540,26 @@ describe("the settings tab, logins and certificates", () => {
     await load();
     const { container } = render(Settings);
     expect(container.textContent?.trim()).toBe("");
+  });
+
+  it("sets the workspace colour from the Advanced part, shows it on the page header and clears it", async () => {
+    await load();
+    render(LayoutHost, { Page: Settings });
+    await screen.findByLabelText("Memory");
+    await fireEvent.click(screen.getByRole("radio", { name: "Green" }));
+    await screen.findByText("Colour saved.");
+    expect(api.overrides["w-demo"]?.accent).toBe("green");
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".head.ws-accented")?.getAttribute("style"),
+      ).toContain("--ws-colour-green"),
+    );
+    await fireEvent.click(screen.getByRole("radio", { name: "None" }));
+    await vi.waitFor(() =>
+      expect(api.overrides["w-demo"]?.accent ?? null).toBeNull(),
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector(".head.ws-accented")).toBeNull(),
+    );
   });
 });

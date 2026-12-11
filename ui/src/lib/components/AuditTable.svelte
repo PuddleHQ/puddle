@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import HostName from "./HostName.svelte";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -166,7 +167,14 @@
           aria-rowindex={range.start + i + 2}
           onclick={() => toggle(entry.id)}
         >
-          <td class="time">
+          <td
+            class="time"
+            class:ws-accented={row.workspace !== null &&
+              workspaces.byId(row.workspace)?.accent}
+            style={row.workspace === null
+              ? undefined
+              : accentStyle(workspaces.byId(row.workspace)?.accent)}
+          >
             <button
               type="button"
               class="toggle"

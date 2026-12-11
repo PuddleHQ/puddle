@@ -237,14 +237,48 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
   });
 
-  test("a running workspace can't be deleted", async ({ page, backend }) => {
+  test("a running workspace is stopped and deleted in one flow", async ({
+    page,
+    backend,
+  }) => {
     await openDetail(page, backend, "web-shop", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(
+      "Deleting stops it first, and everything running in it ends.",
+    );
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(toast(page, "Deleting web-shop.")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("a stop that fails stays in the delete dialog and the workspace stays", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await backend.control.step({
+      do: "fail_workspace",
+      operation: "stop",
+      reason: "the guest did not answer",
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "the guest did not answer",
+    );
     await expect(
-      page.getByRole("button", { name: "Delete workspace…" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText("Stop the workspace before deleting it."),
-    ).toBeVisible();
+      dialog.getByRole("button", { name: "Stop and delete workspace" }),
+    ).toBeEnabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Running").first()).toBeVisible();
   });
 
   test("a delete that fails says why and the workspace stays", async ({

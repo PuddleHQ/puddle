@@ -514,9 +514,8 @@ test.describe("searching a workspace's settings", () => {
       .getByRole("link", { name: /^Disk space/ })
       .click();
     await expect(page.locator("details#details")).toHaveAttribute("open", "");
-    await expect(
-      page.getByRole("button", { name: "Reclaim space" }),
-    ).toBeFocused();
+    // A disabled button takes no focus: the line around it does.
+    await expect(page.locator("#ws-disk-space:focus-within")).toBeVisible();
   });
 
   test("says when nothing matches", async ({ page, backend }) => {

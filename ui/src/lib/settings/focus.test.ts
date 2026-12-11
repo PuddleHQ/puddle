@@ -23,6 +23,13 @@ describe("the control of a setting", () => {
     expect(controlOf("missing")).toBeNull();
   });
 
+  it("skips a disabled control, which cannot take focus, for the row around it", () => {
+    document.body.innerHTML =
+      '<div id="a" tabindex="-1"><button disabled>Reclaim</button></div><select id="b" disabled></select>';
+    expect(controlOf("a")?.id).toBe("a");
+    expect(controlOf("b")).toBeNull();
+  });
+
   it("is a row with a tabindex of its own when it holds no field", () => {
     document.body.innerHTML =
       '<dd id="a" tabindex="-1">figure</dd><section id="b"><h3 tabindex="-1">Head</h3></section>';
@@ -32,9 +39,11 @@ describe("the control of a setting", () => {
 });
 
 describe("focusing a setting", () => {
-  it("focuses and scrolls to the control at once when it is there", () => {
+  it("focuses and scrolls to the control on the next frame when it is there", () => {
     document.body.innerHTML = '<input id="set-x" />';
     focusSetting("set-x");
+    expect(document.activeElement).toBe(document.body);
+    vi.advanceTimersByTime(20);
     expect(document.activeElement?.id).toBe("set-x");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
       block: "center",
@@ -45,6 +54,7 @@ describe("focusing a setting", () => {
     document.body.innerHTML =
       '<details id="d"><summary>More</summary><input id="set-in" /></details>';
     focusSetting("set-in");
+    vi.advanceTimersByTime(20);
     expect((document.getElementById("d") as HTMLDetailsElement).open).toBe(
       true,
     );

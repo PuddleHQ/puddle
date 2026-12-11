@@ -147,3 +147,59 @@ jobs:
       - name: diff coverage (the changed crates' tests with coverage; every added line must run)
         if: ${{ steps.crates.outputs.run == 'true' }}
         run: scripts/check.sh diff-coverage-fast
+
+  # The Windows guard of the light mode: the tests of the crates whose .rs files the pull request changes, on a Windows runner
+  # (`cargo nextest run -p <crates>`: only those crates and what they depend on are built, not the workspace archive that windows.yml
+  # builds in about 25 minutes). Windows nextest otherwise runs on develop dispatches only (windows.yml is skipped in the light mode), so a
+  # test that assumes a Unix path, a Linux-only crate's test or an error kind that differs on Windows (ConnectionAborted for a reset)
+  # reached develop unseen (2026-12-11: three upload tests, one yamux test). It restores the `windows` entry that windows.yml's build
+  # job saves on develop and saves none; a cold entry only makes this job slower. A PR that changes no crate ends the job after the
+  # first step. The merge queue skips it: the pull request ran it.
+  unit-windows:
+    name: unit (Windows tests of the changed crates)
+    if: ${{ github.event_name != 'merge_group' }}
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the crate list needs the base commit
+      - name: crates this change touches (none ends the job)
+        id: crates
+        shell: bash
+        run: |
+          base=$(scripts/diff-base.sh)
+          [ -n "$base" ] || { echo "::error::no base commit to measure the diff from"; exit 1; }
+          crates=$(scripts/diff-coverage-crates.sh "$base")
+          echo "crates: ${crates:-none}"
+          if [ -n "$crates" ] && [ "$crates" != '*' ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "packages=$(echo "$crates" | sed 's/^/-p /' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Toolchain (from rust-toolchain.toml)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        with:
+          shared-key: windows
+          save-if: false
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        with:
+          tool: cargo-nextest@0.9.146
+      - name: tests of the changed crates (Windows, ci profile)
+        if: ${{ steps.crates.outputs.run == 'true' }}
+        shell: bash
+        env:
+          PACKAGES: ${{ steps.crates.outputs.packages }}
+        run: |
+          # The tests' scratch directories go to the runner's D: drive, as in windows.yml (C: is several times slower).
+          TEMP="$(cygpath -w "$RUNNER_TEMP")"
+          TMP="$TEMP"
+          export TEMP TMP
+          # shellcheck disable=SC2086 # $PACKAGES is a list of -p options
+          cargo nextest run $PACKAGES --all-features --locked --profile ci --no-tests=warn

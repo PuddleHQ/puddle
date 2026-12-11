@@ -266,7 +266,10 @@ async fn sleep_1ms_mean(n: u32) -> (f64, f64) {
     for _ in 0..n {
         std::thread::sleep(Duration::from_millis(1));
     }
-    (tokio_ms, started.elapsed().as_secs_f64() * 1000.0 / f64::from(n))
+    (
+        tokio_ms,
+        started.elapsed().as_secs_f64() * 1000.0 / f64::from(n),
+    )
 }
 
 /// A measurement, no bar: the kept-alive cost with the host process at its default timer resolution and with

@@ -70,11 +70,12 @@ function Test-WorkspaceLifecycle($Conn) {
     $begin = { Invoke-PuddleApi $Conn 'Post' "/api/workspaces/$Id/start" | Out-Null }
     $end = { Invoke-PuddleApi $Conn 'Post' "/api/workspaces/$Id/stop" | Out-Null }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $wsId = Measure-WorkspaceStep 'create' $Conn '' { New-Workspace $Conn $name } $idle $CreateBudgetSec
+    # The create also starts the workspace (it is running when the call is over), so its start timings line is read too.
+    $wsId = Measure-WorkspaceStep 'create' $Conn '' { New-Workspace $Conn $name } $idle $CreateBudgetSec -Start
     if ((Get-WorkspaceNow $Conn $wsId).status -ne 'running') {
         Measure-WorkspaceStep 'start-first' $Conn $wsId $begin $running $CreateBudgetSec -Start | Out-Null
     } else {
-        Write-Host 'TIMING label=start-first skipped: the create left the workspace running'
+        Write-Host 'TIMING label=start-first n=- skipped: the create left the workspace running (its timings are on the create line)'
     }
     $started = Get-WorkspaceNow $Conn $wsId
     Write-Host "workspace $name ($wsId) running $([math]::Round($clock.Elapsed.TotalSeconds)) s after the create (image: $($started.image))"

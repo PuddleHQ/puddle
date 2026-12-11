@@ -45,6 +45,16 @@ pub(super) enum CreateSaveError {
     List(#[from] HostError),
 }
 
+/// The state a listed workspace starts in: what reconcile found for its sandbox when that was a
+/// crash or a missing volume, else stopped.
+fn restored_status(found: Option<&WorkspaceStatus>) -> WorkspaceStatus {
+    match found {
+        Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
+        Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
+        _ => WorkspaceStatus::Stopped,
+    }
+}
+
 impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// The service over `parts`, with the workspaces the book held and the state each sandbox
     /// was left in by reconcile (no sandbox: stopped).
@@ -97,11 +107,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             record.disk_size_mib = stored.disk_size_mib;
             record.root_disk_grown_mib = stored.root_disk_grown_mib;
             (record.root_disk_used_mib, record.root_disk_read_at) = stored.root_disk_reading;
-            record.status = match status.get(&id) {
-                Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
-                Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
-                _ => WorkspaceStatus::Stopped,
-            };
+            record.status = restored_status(status.get(&id));
             slots.insert(id, Slot::new(record, false));
         }
         // An id retired again above was not cleaned since.

@@ -74,3 +74,48 @@ async fn a_stable_pipe_is_the_same_after_the_process_that_served_it_is_gone() {
     assert_eq!(second.endpoint_named("acme").unwrap().path(), path);
     let _again = second.listen_named("acme").unwrap();
 }
+
+/// Drives `acceptor` over a real pipe whose next-instance create fails once.
+#[tokio::test]
+async fn a_failed_create_of_the_next_instance_still_hands_over_the_connected_client() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let root = Root::new().unwrap();
+    let path = root.endpoint_path().unwrap();
+    let first = root.create(&path, true).unwrap();
+    let (tx, mut rx) = mpsc::channel(4);
+    let creates = Arc::new(AtomicUsize::new(0));
+    let create = {
+        let (root, path, creates) = (root.clone(), path.clone(), creates.clone());
+        move || {
+            if creates.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err(io::Error::from_raw_os_error(5))
+            } else {
+                root.create(&path, false)
+            }
+        }
+    };
+    let task = tokio::spawn(acceptor(Idle(first), create, path.clone(), tx));
+
+    let mut client = connect(&path).await.unwrap();
+    let handed = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+        .await
+        .expect("the acceptor handed over something");
+    let Some(Ok(mut server)) = handed else {
+        panic!("the connected client was dropped: {handed:?}");
+    };
+    client.write_all(b"ping").await.unwrap();
+    let mut got = [0_u8; 4];
+    server.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"ping");
+
+    // The slot survives: a second client is accepted once the create is retried.
+    let _second = connect(&path).await.unwrap();
+    let handed = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+        .await
+        .expect("the acceptor still serves its slot");
+    assert!(matches!(handed, Some(Ok(_))), "{handed:?}");
+    assert!(!task.is_finished(), "the acceptor is still running");
+    task.abort();
+}

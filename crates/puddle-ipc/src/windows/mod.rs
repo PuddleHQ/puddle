@@ -106,9 +106,11 @@ impl Root {
         let (tx, rx) = mpsc::channel(PIPE_ACCEPTORS);
         let mut tasks = JoinSet::new();
         for server in idle {
+            let root = self.clone();
+            let next_path = path.to_path_buf();
             tasks.spawn(acceptor(
                 Idle(server),
-                self.clone(),
+                move || root.create(&next_path, false),
                 path.to_path_buf(),
                 tx.clone(),
             ));
@@ -163,11 +165,16 @@ impl Drop for Idle {
 
 /// Waits for a client on `server`, hands it over, and arms the next instance; forever, until the
 /// listener goes away.
-async fn acceptor(mut server: Idle, root: Root, path: PathBuf, tx: mpsc::Sender<Accepted>) {
+async fn acceptor(
+    mut server: Idle,
+    create: impl Fn() -> io::Result<NamedPipeServer>,
+    path: PathBuf,
+    tx: mpsc::Sender<Accepted>,
+) {
     loop {
         let connected = server.0.connect().await;
         // Create the next instance while the current one still holds the name.
-        let next = match root.create(&path, false) {
+        let next = match create() {
             Ok(next) => next,
             Err(err) => {
                 // Nothing to do with a send error: the listener is gone.

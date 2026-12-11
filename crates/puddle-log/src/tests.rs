@@ -427,6 +427,49 @@ fn the_bundle_carries_the_crash_files_and_the_start_up_error_with_the_home_folde
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_crash_file_that_is_gone_since_the_listing_is_skipped_and_an_unreadable_one_ends_the_bundle() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = log_folder(data.path());
+    crash_file(data.path(), 1000, 7);
+    // Listed by name, gone when read: a link to a file that is not there.
+    let crashes = data.path().join(CRASH_FOLDER);
+    std::os::unix::fs::symlink(
+        crashes.join("nowhere"),
+        crashes.join("crash-00000000000002000-8.txt"),
+    )
+    .unwrap();
+    let files = bundle_files(&Bundle {
+        data_folder: Some(data.path()),
+        ..bundle_of(&folder)
+    });
+    assert_eq!(
+        files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["crashes/crash-00000000000001000-7.txt", "info.txt"]
+    );
+    assert!(
+        files["info.txt"].ends_with("crash files 1\n"),
+        "{}",
+        files["info.txt"]
+    );
+
+    // A crash entry that is a folder cannot be read: no "gone", the bundle fails.
+    std::fs::create_dir(crashes.join("crash-00000000000003000-9.txt")).unwrap();
+    let err = write_bundle(
+        &Bundle {
+            data_folder: Some(data.path()),
+            ..bundle_of(&folder)
+        },
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "writing the log bundle failed: Is a directory (os error 21)"
+    );
+}
+
 #[test]
 fn a_bundle_with_no_crash_files_says_so() {
     let data = tempfile::tempdir().unwrap();

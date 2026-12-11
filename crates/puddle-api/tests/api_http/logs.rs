@@ -81,3 +81,25 @@ async fn the_crash_notice_shows_once_and_a_dismiss_silences_it() {
     assert_eq!(again["notice"]["detail"], "no disk space");
     api.running.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dismiss_that_cannot_write_its_record_says_unavailable() {
+    let data = tempfile::tempdir().unwrap();
+    // The crash folder's name is taken by a file, so the record has nowhere to go.
+    std::fs::write(data.path().join("crashes"), "in the way").unwrap();
+    let api = start_with(with_data(data.path())).await;
+    let reply = api
+        .send(
+            "POST",
+            "/api/crash-notice/dismiss",
+            Some(&json!({ "at_ms": 1_700_000_000_123_u64 })),
+        )
+        .await;
+    assert_eq!(reply.status, 503, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "error": "unavailable", "message": "File exists (os error 17)" })
+    );
+    api.running.shutdown().await;
+}

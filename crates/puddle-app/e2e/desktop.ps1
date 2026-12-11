@@ -200,6 +200,7 @@ switch ($Action) {
         if (-not $entry) { Start-Sleep -Milliseconds 250 }
       }
       if (-not $entry) { 'no such entry in the submenu'; exit 1 }
+      Hold-Menu $Rest[5]
       $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
       'entry chosen'
     } else {
@@ -210,6 +211,7 @@ switch ($Action) {
       [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}')
       Start-Sleep -Milliseconds 500
       for ($i = 0; $i -lt [int]$Rest[4]; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 200 }
+      Hold-Menu $Rest[5]
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
       'entry chosen (keyboard)'
     }

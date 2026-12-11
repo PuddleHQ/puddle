@@ -344,8 +344,13 @@ pub async fn refresh(control: &dyn Control, shown: &mut Vec<Group>, show: impl F
 
 /// Keeps `tray`'s workspaces as the list is: read now, at each event that can change it, and every
 /// few seconds. Ends when the event hub is gone.
-pub fn follow<R: Runtime>(
-    tray: Arc<Tray<R>>,
+pub fn follow<R: Runtime>(tray: Arc<Tray<R>>, control: Arc<dyn Control>, stream: Receiver<Event>) {
+    follow_with(move |now| tray.set_workspaces(now), control, stream);
+}
+
+/// [`follow`] with any way to show the list.
+fn follow_with(
+    show: impl Fn(&[Group]) + Send + Sync + 'static,
     control: Arc<dyn Control>,
     mut stream: Receiver<Event>,
 ) {
@@ -353,7 +358,7 @@ pub fn follow<R: Runtime>(
         let mut shown = Vec::new();
         let mut poll = tokio::time::interval(REREAD);
         loop {
-            refresh(control.as_ref(), &mut shown, |now| tray.set_workspaces(now)).await;
+            refresh(control.as_ref(), &mut shown, &show).await;
             loop {
                 tokio::select! {
                     received = stream.recv() => match received {

@@ -284,6 +284,62 @@ async fn the_menu_is_shown_again_only_when_the_list_changed() {
     assert_eq!(*control.reads.lock().unwrap(), 4);
 }
 
+#[tokio::test]
+async fn a_service_that_refuses_the_list_gives_an_empty_menu() {
+    assert_eq!(
+        list_of(&puddle_services::workspaces::NoWorkspaces, UserId::OWNER).await,
+        []
+    );
+}
+
+#[test]
+fn the_menu_follows_the_list_at_each_event_that_can_change_it_until_the_hub_is_gone() {
+    let control = Arc::new(Scripted {
+        list: Mutex::new(vec![listed("a", State::Running)]),
+        reads: Mutex::new(0),
+    });
+    let shown = Arc::new(Mutex::new(Vec::<Vec<Group>>::new()));
+    let (events, stream) = tokio::sync::broadcast::channel(8);
+    let seen = shown.clone();
+    follow_with(
+        move |now| seen.lock().unwrap().push(now.to_vec()),
+        control.clone(),
+        stream,
+    );
+    let shown_so_far = || shown.lock().unwrap().len();
+    puddle_test_kit::eventually_blocking(
+        "the first list is shown",
+        Duration::from_secs(20),
+        || shown_so_far() == 1,
+    );
+
+    // An event that cannot change the list is no reason to read it.
+    *control.list.lock().unwrap() = vec![listed("b", State::Stopped)];
+    events
+        .send(Event::OomKill {
+            workspace: id("a"),
+            pid: 7,
+            process: "node".to_owned(),
+        })
+        .unwrap();
+    events
+        .send(Event::StatusChanged {
+            workspace: id("b"),
+            status: WorkspaceStatus::Stopped,
+        })
+        .unwrap();
+    puddle_test_kit::eventually_blocking(
+        "the changed list is shown after a status change",
+        Duration::from_secs(20),
+        || shown_so_far() == 2,
+    );
+    assert_eq!(
+        shown.lock().unwrap()[1],
+        groups(vec![listed("b", State::Stopped)])
+    );
+    drop(events);
+}
+
 fn notice_for(act: Act, name: &str, reason: &ActError) -> Notice {
     failure_notice(act, name, reason, &id("demo"))
 }

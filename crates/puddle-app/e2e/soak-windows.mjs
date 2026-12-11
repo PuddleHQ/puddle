@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { GiveUp, until } from "./poll.mjs";
+import { apiCall } from "./api-call.mjs";
 import { onChildEnd } from "./child-end.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -196,8 +197,14 @@ async function editorRounds(name, id, rounds) {
   let opened = 0;
   let closed = 0;
   for (let round = 1; round <= rounds; round++) {
-    note(`round ${round}: attach asked ${new Date().toISOString()}`);
-    const reply = await api("POST", `/api/workspaces/${id}/attach`, { mode: "browser" });
+    const variant = process.env.WINSOAK_REPRO_VARIANT || "";
+    if (round > 1 && variant.endsWith(" a")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12_000);
+    if (round > 1 && variant.endsWith(" b")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12_000);
+    if (round > 1 && variant.endsWith(" c")) await sleep(12_000);
+    note(`round ${round}: attach asked (${variant}) ${new Date().toISOString()}`);
+    const reply = variant.endsWith(" b")
+      ? await apiCall(conn.url, conn.token, "POST", `/api/workspaces/${id}/attach`, { mode: "browser" })
+      : await api("POST", `/api/workspaces/${id}/attach`, { mode: "browser" });
     note(`round ${round}: attach answered ${reply.status} ${new Date().toISOString()}`);
     if (reply.status !== 200 || reply.json?.opened !== true) throw new Error(`attach ${round}: ${reply.status} ${reply.body.slice(0, 200)}`);
     const shown = await until(`the editor window of round ${round}`, () => editorWindow(name).found, 180_000, 2000).catch(() => false);

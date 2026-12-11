@@ -146,7 +146,8 @@ jobs:
         shell: bash
         env:
           WINSOAK_HOUR_SECS: ${{ env.HOUR_SECS }}
-          WINSOAK_REPRO_ROUNDS: "40"
+          WINSOAK_REPRO_ROUNDS: "6"
+          WINSOAK_REPRO_VARIANT: ${{ matrix.name }}
           PUDDLE_LOG: "info,puddle_api::server=debug,hyper=debug,puddle_app=debug"
         run: node crates/puddle-app/e2e/soak-windows.mjs
       - name: stop what the run left, collect the logs

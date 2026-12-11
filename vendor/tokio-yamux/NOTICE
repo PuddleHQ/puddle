@@ -40,6 +40,10 @@ Changed by Puddle, five changes:
    half-open for good. Frames without data, frames with the reset flag and opening frames are not
    answered.
 
+6. `src/session.rs`. Each turn of the session takes the events the streams have ready (up to 64, `drain_events`)
+   before it reads a frame from the peer, so the reset of change 5 cannot overtake the last frames of the
+   stream it answers (an answer and its close written just before the handle was dropped).
+
 The diff is `diff -u` of `src/stream.rs` and `src/session.rs` against the 0.3.20 release (the commits
 that vendored the crate show the first change, the unchanged copy, then the fix).
 `Cargo.toml` is the upstream repository's manifest with dev-dependencies, benches and examples

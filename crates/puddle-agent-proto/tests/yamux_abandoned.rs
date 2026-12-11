@@ -145,6 +145,60 @@ async fn a_reset_for_that_stream_is_not_answered_with_a_reset() {
     driver.abort();
 }
 
+/// A stream that answers and is dropped while the peer still sends: the answer and the close reach
+/// the peer before any reset. The reset for the data that comes after the drop used to overtake the
+/// answer when the session read the peer's frame before it took the stream's own, so a refusal sent
+/// to a guest that was still writing its request was lost to a reset.
+#[tokio::test]
+async fn an_answer_sent_before_the_drop_reaches_the_peer_before_the_reset() {
+    for round in 0..40 {
+        let (peer, ours) = duplex(1 << 20);
+        let mut session = Session::new_server(ours, server_config());
+        let driver = tokio::spawn(async move {
+            while let Some(Ok(mut stream)) = session.next().await {
+                tokio::spawn(async move {
+                    stream.write_all(b"refused").await.unwrap();
+                    stream.shutdown().await.unwrap();
+                    drop(stream);
+                });
+            }
+        });
+        let (mut rx, mut tx) = tokio::io::split(peer);
+        tx.write_all(&header(WINDOW_UPDATE, SYN, 1, 0))
+            .await
+            .unwrap();
+        let sender = tokio::spawn(async move {
+            for _ in 0..64 {
+                if tx.write_all(&header(DATA, 0, 1, 1024)).await.is_err()
+                    || tx.write_all(&[0u8; 1024]).await.is_err()
+                {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        });
+        let mut answered = false;
+        loop {
+            let (kind, flags, stream) = next_header(&mut rx).await;
+            if kind == DATA && stream == 1 {
+                let mut body = [0u8; 7];
+                rx.read_exact(&mut body).await.unwrap();
+                answered = true;
+            }
+            if flags & RST != 0 && stream == 1 {
+                assert!(answered, "round {round}: the reset came before the answer");
+                break;
+            }
+            if flags & FIN != 0 && stream == 1 {
+                assert!(answered, "round {round}: the close came before the answer");
+                break;
+            }
+        }
+        sender.abort();
+        driver.abort();
+    }
+}
+
 /// The whole path of an editor socket: the host's stream, the guest's relay and the server's TCP
 /// connection. The host half-closes its stream (the window went away) and drops it after a while
 /// without reading the server's answer, as the front does when its linger runs out. A server that

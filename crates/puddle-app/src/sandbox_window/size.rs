@@ -98,7 +98,7 @@ impl EditorSize {
         maximized: bool,
         minimized: bool,
     ) -> Self {
-        if minimized || physical.0 == 0 || physical.1 == 0 || !(scale > 0.0) {
+        if minimized || physical.0 == 0 || physical.1 == 0 || scale.is_nan() || scale <= 0.0 {
             return self;
         }
         if maximized {

@@ -316,7 +316,7 @@
         rows: [
           yesNo(
             "capture",
-            "Keep logins made in this workspace",
+            "Keep logins made here",
             effective.capture_logins,
             SWITCH_OPTIONS,
             async (value) => {

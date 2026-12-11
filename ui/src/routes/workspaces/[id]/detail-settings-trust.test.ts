@@ -57,7 +57,7 @@ describe("the settings tab, logins and certificates", () => {
   it("keeps logins by default, turns capture off or back to the global setting, and says the next start applies it", async () => {
     await open();
     const select = screen.getByLabelText(
-      "Keep logins made in this workspace",
+      "Keep logins made here",
     ) as HTMLSelectElement;
     expect(select.value).toBe("on");
     expect(
@@ -75,7 +75,7 @@ describe("the settings tab, logins and certificates", () => {
     ).toBeInTheDocument();
     await fireEvent.click(
       screen.getByRole("button", {
-        name: "Use the global setting again for Keep logins made in this workspace",
+        name: "Use the global setting again for Keep logins made here",
       }),
     );
     await vi.waitFor(() =>
@@ -323,7 +323,7 @@ describe("the settings tab, logins and certificates", () => {
     api.list = [workspace("demo", { status: "stopped" })];
     await open();
     const select = screen.getByLabelText(
-      "Keep logins made in this workspace",
+      "Keep logins made here",
     ) as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: "on" } });
     await screen.findByText("Login capture saved.");

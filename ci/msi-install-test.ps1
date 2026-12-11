@@ -624,31 +624,11 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
     $ran.Output
 }
 
-# A workspace from the stock image, made, run in, stopped and deleted through the installed
-# program's API, the way the app's own buttons do. Puddle picks the id; the create's answer
-# carries it, and every later call and the runtime's sandbox go by it.
-function Test-WorkspaceLifecycle($Conn) {
-    $name = 'msi-test'
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $wsId = New-Workspace $Conn $name
-    $running = Wait-WorkspaceRunning $Conn $wsId $name $CreateBudgetSec
-    Write-Host "workspace $name ($wsId) running $([math]::Round($clock.Elapsed.TotalSeconds)) s after the create (image: $($running.image))"
-    Expect ($clock.Elapsed.TotalSeconds -le $CreateBudgetSec) "the create took over $CreateBudgetSec s"
-
-    $token = [guid]::NewGuid().ToString()
-    $out = Invoke-InWorkspace $wsId "echo $token; . /etc/os-release; echo `$ID" 'the command'
-    Expect ($out -match [regex]::Escape($token)) "the command in $wsId did not run: $out"
-    Expect ($out -match '(?m)^debian\s*$') "the workspace is not the stock debian image: $out"
-    Write-Host "ran a command inside $wsId"
-
-    Stop-Workspace $Conn $wsId $name
-    Remove-Workspace $Conn $wsId $name
-}
-
 # The phases live in ci/msi-install-test/: dot-sourced here, at script scope, so they share the
 # parameters and variables above and every function they define is visible to the code below.
 . "$PSScriptRoot/msi-install-test/leftovers.ps1"
 . "$PSScriptRoot/msi-install-test/launch.ps1"
+. "$PSScriptRoot/msi-install-test/timing.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
@@ -757,6 +737,9 @@ if ($SelfTest) {
     Check 'a dialog with no text is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @()))) -join ';') -match 'shows no text')
     Check 'the installer own script-generation line is not a raw placeholder' (@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('Generating script operations for action: [1]')))).Count -eq 0)
     Check 'a raw placeholder in a dialog is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('File: [1],  Directory: [9]')))) -join ';') -match 'raw placeholder')
+    $timed = Read-StartTimings '2026-12-11T10:00:00.1Z  INFO puddle_host: workspace start timings workspace=ab12cd34 restarted_in_place=true look_ms=12 boot_ms=3400 settle_ms=800 total_ms=4212'
+    Check 'a start timings line gives its four times and the restart flag' (($timed.look_ms + $timed.boot_ms + $timed.settle_ms + $timed.total_ms + $timed.restarted_in_place) -eq '123400800' + '4212true')
+    Check 'a line without the times gives no field and no error' ((Read-StartTimings 'INFO other line').Count -eq 0)
     Check 'a run that never says Puddle is named' ((@(Find-DialogProblems @((Dlg 'Setup' @('a')), (Dlg 'Setup' @('b')), (Dlg 'Setup' @('c')), (Dlg 'Setup' @('d')))) -join ';') -match 'names Puddle')
     Check 'the refusal is found in a message box' (Test-RefusalShown @((Dlg 'Puddle' @("$RefusalText"))))
     Check 'a wrapped refusal is found' (Test-RefusalShown @((Dlg 'Puddle' @($RefusalText.Replace(', then', ",`r`nthen")))))

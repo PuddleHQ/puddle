@@ -2,12 +2,14 @@
 //! The tray icon and what the window's close and minimize buttons do.
 //!
 //! [`close_action`] and [`minimize_action`] are the matrix of the two Settings choices, as pure
-//! functions. [`Tray`] is the icon, its menu (the number waiting, Open, Quit) and its badge.
+//! functions. [`Tray`] is the icon, its menu (the number waiting, the workspaces, Open, Quit) and
+//! its badge.
 
 use puddle_settings::{CloseBehaviour, UiPrefs};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use tauri::Manager;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use tauri::{AppHandle, Runtime};
@@ -15,6 +17,7 @@ use tauri::{AppHandle, Runtime};
 use puddle_appicon::Icon;
 
 use crate::badge;
+use crate::tray_workspaces::{self, Choices, Group};
 
 /// The menu entry that opens the window.
 pub const MENU_OPEN: &str = "open";
@@ -141,8 +144,13 @@ impl Look {
 
 /// The tray icon.
 pub struct Tray<R: Runtime> {
+    app: AppHandle<R>,
     icon: TrayIcon<R>,
+    menu: Menu<R>,
     waiting: MenuItem<R>,
+    /// What the menu holds between the count line and Open: the workspaces' submenus and the
+    /// separator after them, with the groups they were made from.
+    listed: Mutex<(Vec<Group>, Vec<MenuItemKind<R>>)>,
     look: Mutex<Look>,
 }
 
@@ -197,7 +205,13 @@ impl<R: Runtime> Tray<R> {
             .on_menu_event(|app, event| match event.id().as_ref() {
                 MENU_OPEN => crate::shell::focus_main(app),
                 MENU_QUIT => app.exit(0),
-                _ => {}
+                other => {
+                    if let Some((act, workspace)) = tray_workspaces::parse_entry_id(other)
+                        && let Some(choices) = app.try_state::<Choices>()
+                    {
+                        tray_workspaces::chosen(app, &choices, act, workspace);
+                    }
+                }
             })
             .on_tray_icon_event(|tray, event| {
                 if let TrayIconEvent::Click {
@@ -211,8 +225,11 @@ impl<R: Runtime> Tray<R> {
             })
             .build(app)?;
         let tray = Self {
+            app: app.clone(),
             icon,
+            menu,
             waiting: line,
+            listed: Mutex::new((Vec::new(), Vec::new())),
             look: Mutex::new(Look {
                 plain,
                 marked,
@@ -244,6 +261,62 @@ impl<R: Runtime> Tray<R> {
             .set_tooltip(Some(badge::tooltip(waiting, badge_on)));
         // the tray icon is cosmetic; a failed update keeps the previous image
         let _ = self.icon.set_icon(Some(image));
+    }
+
+    /// Shows `groups` as the workspaces in the menu, in place of those it showed.
+    pub fn set_workspaces(&self, groups: &[Group]) {
+        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        if listed.0 == groups {
+            return;
+        }
+        let made = self.workspace_items(groups);
+        for old in listed.1.drain(..) {
+            // An item that is gone already has nothing to remove.
+            let _ = self.menu.remove(&old);
+        }
+        match made {
+            Ok(items) => {
+                // After the count line and its separator, before Open.
+                for (at, item) in items.iter().enumerate() {
+                    let _ = self.menu.insert(item, 2 + at);
+                }
+                *listed = (groups.to_vec(), items);
+            }
+            Err(err) => {
+                tracing::warn!(%err, "the tray menu could not list the workspaces");
+                *listed = (Vec::new(), Vec::new());
+            }
+        }
+    }
+
+    /// The submenus for `groups`, and the separator after them (none for no groups).
+    fn workspace_items(&self, groups: &[Group]) -> tauri::Result<Vec<MenuItemKind<R>>> {
+        let mut items = Vec::new();
+        for group in groups {
+            let entries = group
+                .acts
+                .iter()
+                .map(|act| {
+                    MenuItem::with_id(
+                        &self.app,
+                        tray_workspaces::entry_id(*act, &group.id),
+                        act.label(),
+                        true,
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let mut refs: Vec<&dyn IsMenuItem<R>> = Vec::new();
+            for entry in &entries {
+                refs.push(entry);
+            }
+            let submenu = Submenu::with_items(&self.app, &group.title, true, &refs)?;
+            items.push(submenu.kind());
+        }
+        if !groups.is_empty() {
+            items.push(PredefinedMenuItem::separator(&self.app)?.kind());
+        }
+        Ok(items)
     }
 
     /// Changes the app icon the tray shows (the user chose another), keeping the count and the dot.

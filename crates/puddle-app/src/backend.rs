@@ -26,6 +26,7 @@ use tokio::sync::Mutex;
 use url::Url;
 
 use crate::shell::Options;
+use crate::tray_workspaces::{Act, Control, Listed, list_of, run};
 
 /// Why the backend didn't start.
 #[derive(Debug, thiserror::Error)]
@@ -181,6 +182,9 @@ pub struct Backend {
     extension_hosts: EndExtensionHosts,
     label: WorkspaceLabel,
     open_terminals: OpenTerminals,
+    /// What the tray menu lists workspaces from and acts through; none for a backend with no
+    /// workspaces.
+    tray_workspaces: Option<Arc<dyn Control>>,
     /// Notified when the user confirms a restore (never, for a backend that cannot restore).
     restore_requested: Arc<tokio::sync::Notify>,
     stop: Mutex<Option<Stop>>,
@@ -215,6 +219,7 @@ impl Backend {
             }),
             label: Arc::new(|_| Box::pin(async { None })),
             open_terminals: Arc::new(|| 0),
+            tray_workspaces: None,
             restore_requested: Arc::new(tokio::sync::Notify::new()),
             stop: Mutex::new(Some(stop)),
         })
@@ -246,6 +251,19 @@ impl Backend {
     pub(crate) fn with_open_terminals(mut self, count: OpenTerminals) -> Self {
         self.open_terminals = count;
         self
+    }
+
+    /// The same backend with `control` as what the tray menu lists and acts on workspaces through.
+    #[must_use]
+    pub(crate) fn with_tray_workspaces(mut self, control: Arc<dyn Control>) -> Self {
+        self.tray_workspaces = Some(control);
+        self
+    }
+
+    /// What the tray menu lists and acts on workspaces through, when the backend has workspaces.
+    #[must_use]
+    pub fn tray_workspaces(&self) -> Option<Arc<dyn Control>> {
+        self.tray_workspaces.clone()
     }
 
     /// The same backend told of a confirmed restore through `signal`.
@@ -317,6 +335,9 @@ impl Backend {
                 .upgrade()
                 .map_or(0, |host| host.workspaces().open_terminals())
         });
+        let tray: Arc<dyn Control> = Arc::new(HostTray {
+            host: Arc::downgrade(&host),
+        });
         Self::new(
             info,
             events,
@@ -327,6 +348,7 @@ impl Backend {
         )
         .map(|backend| {
             backend
+                .with_tray_workspaces(tray)
                 .with_extension_hosts(ends)
                 .with_label(label)
                 .with_open_terminals(open_terminals)
@@ -405,6 +427,39 @@ impl Backend {
     pub async fn shutdown(&self) -> Option<HostShutdown> {
         let stop = self.stop.lock().await.take()?;
         Some(stop().await)
+    }
+}
+
+/// The tray menu's way to the host's workspaces: weak, like the window's hooks, so the menu never
+/// keeps the host (and its data folder's lock) alive after the shutdown.
+struct HostTray<R: puddle_compute::Runtime + Clone + 'static> {
+    host: std::sync::Weak<Host<R>>,
+}
+
+impl<R: puddle_compute::Runtime + Clone + 'static> Control for HostTray<R> {
+    fn list(&self) -> BoxFuture<'_, Vec<Listed>> {
+        Box::pin(async move {
+            match self.host.upgrade() {
+                Some(host) => list_of(host.workspaces(), puddle_store::UserId::OWNER).await,
+                None => Vec::new(),
+            }
+        })
+    }
+
+    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let host = self.host.upgrade().ok_or("Puddle is closing")?;
+            let store = host.store().clone();
+            let handle = tokio::task::spawn_blocking(move || {
+                let owner = store.workspace_owner(&workspace).ok()??;
+                OwnedWorkspace::resolve(&*store, owner, &workspace).ok()
+            })
+            .await
+            .ok()
+            .flatten()
+            .ok_or("no such workspace")?;
+            run(host.workspaces(), &handle, act).await
+        })
     }
 }
 

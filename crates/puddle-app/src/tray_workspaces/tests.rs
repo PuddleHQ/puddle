@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use puddle_services::workspaces::{DisplayName, Operation, WorkspaceRecord};
+use puddle_services::{FakeWorkspaces, Unsaved};
+use puddle_store::{SystemClock, UserId};
+use puddle_types::NullSink;
+
+use super::*;
+
+fn id(name: &str) -> WorkspaceId {
+    WorkspaceId::new(name).unwrap()
+}
+
+fn listed(name: &str, state: State) -> Listed {
+    Listed {
+        id: id(&name.to_lowercase()),
+        name: name.to_owned(),
+        state,
+    }
+}
+
+fn record(name: &str, status: WorkspaceStatus, busy: Option<Operation>) -> WorkspaceRecord {
+    let mut record = WorkspaceRecord::new(
+        id(name),
+        UserId::OWNER,
+        DisplayName::parse(name).unwrap(),
+        Vec::new(),
+    );
+    record.status = status;
+    record.busy = busy;
+    record
+}
+
+fn titles(list: Vec<Listed>) -> Vec<String> {
+    groups(list).into_iter().map(|g| g.title).collect()
+}
+
+#[test]
+fn running_workspaces_come_first_then_each_group_by_name() {
+    let called = |name: &str, state| Listed {
+        id: id(&name.to_lowercase()),
+        ..listed(name, state)
+    };
+    let order = titles(vec![
+        called("zed", State::Stopped),
+        called("Beta", State::Running),
+        called("alpha", State::Stopped),
+        called("omega", State::Running),
+        called("busy", State::Busy),
+    ]);
+    assert_eq!(
+        order,
+        [
+            "Beta - running",
+            "omega - running",
+            "alpha - stopped",
+            "busy - busy",
+            "zed - stopped",
+        ]
+    );
+}
+
+#[test]
+fn the_menu_lists_eight_workspaces_and_no_more() {
+    assert_eq!(MAX_LISTED, 8);
+    let many = (0..12)
+        .map(|n| listed(&format!("w{n:02}"), State::Stopped))
+        .collect::<Vec<_>>();
+    let shown = groups(many);
+    assert_eq!(shown.len(), 8);
+    assert_eq!(shown[7].title, "w07 - stopped", "the first eight by name");
+    let exactly = (0..8)
+        .map(|n| listed(&format!("w{n}"), State::Stopped))
+        .collect::<Vec<_>>();
+    assert_eq!(groups(exactly).len(), 8);
+    assert_eq!(groups(Vec::new()).len(), 0);
+}
+
+#[test]
+fn a_running_workspace_past_the_cap_still_beats_stopped_ones() {
+    let mut many = (0..9)
+        .map(|n| listed(&format!("a{n}"), State::Stopped))
+        .collect::<Vec<_>>();
+    many.push(listed("zzz", State::Running));
+    let shown = groups(many);
+    assert_eq!(shown[0].title, "zzz - running");
+    assert_eq!(shown.len(), 8);
+}
+
+#[test]
+fn each_state_offers_its_own_entries() {
+    let by = |state| groups(vec![listed("w", state)]).remove(0).acts;
+    assert_eq!(
+        by(State::Running),
+        [Act::OpenEditor, Act::OpenPage, Act::Stop]
+    );
+    assert_eq!(by(State::Stopped), [Act::OpenPage, Act::Start]);
+    assert_eq!(by(State::Busy), [Act::OpenPage]);
+}
+
+#[test]
+fn the_entries_say_what_they_do_in_plain_words() {
+    let words = [Act::OpenEditor, Act::OpenPage, Act::Start, Act::Stop].map(Act::label);
+    assert_eq!(words, ["Open editor", "Open page", "Start", "Stop"]);
+}
+
+#[test]
+fn a_menu_id_names_the_act_and_the_workspace_and_nothing_else_parses() {
+    for act in [Act::OpenEditor, Act::OpenPage, Act::Start, Act::Stop] {
+        let menu_id = entry_id(act, &id("my-ws"));
+        assert_eq!(
+            parse_entry_id(&menu_id),
+            Some((act, id("my-ws"))),
+            "{menu_id}"
+        );
+    }
+    assert_eq!(entry_id(Act::Stop, &id("w1")), "ws:stop:w1");
+    assert_eq!(entry_id(Act::OpenEditor, &id("w1")), "ws:editor:w1");
+    for other in [
+        "open",
+        "quit",
+        "waiting",
+        "ws:dance:w1",
+        "ws:stop:",
+        "xx:stop:w1",
+        "ws:stop",
+    ] {
+        assert_eq!(parse_entry_id(other), None, "{other}");
+    }
+}
+
+#[test]
+fn a_record_is_running_stopped_or_busy() {
+    use WorkspaceStatus::{Crashed, Created, Draining, Running, Starting, Stopped};
+    let state = |status, busy| Listed::of(&record("w", status, busy)).state;
+    assert_eq!(state(Running, None), State::Running);
+    assert_eq!(state(Stopped, None), State::Stopped);
+    assert_eq!(state(Created, None), State::Stopped);
+    assert_eq!(state(Crashed, None), State::Stopped);
+    assert_eq!(state(Starting, None), State::Busy);
+    assert_eq!(state(Draining, None), State::Busy);
+    assert_eq!(state(Running, Some(Operation::Reclaiming)), State::Busy);
+    assert_eq!(state(Stopped, Some(Operation::Starting)), State::Busy);
+    let named = Listed::of(&record("w", Running, None));
+    assert_eq!((named.id, named.name.as_str()), (id("w"), "w"));
+}
+
+#[test]
+fn only_a_status_change_or_the_end_of_an_operation_changes_the_list() {
+    let step = |step| Event::WorkspaceProgress {
+        workspace: id("w"),
+        step,
+        detail: None,
+        repository: None,
+        bytes_done: None,
+        bytes_total: None,
+    };
+    assert!(changes_list(&Event::StatusChanged {
+        workspace: id("w"),
+        status: WorkspaceStatus::Running,
+    }));
+    assert!(changes_list(&step(WorkspaceStep::Done)));
+    assert!(changes_list(&step(WorkspaceStep::Failed)));
+    assert!(!changes_list(&step(WorkspaceStep::Cloning)));
+    assert!(!changes_list(&Event::RulesChanged {}));
+}
+
+fn service() -> (FakeWorkspaces, Arc<puddle_services::FakeLauncher>) {
+    let launcher = Arc::new(puddle_services::FakeLauncher::new());
+    let fake = FakeWorkspaces::with_options(
+        Arc::new(NullSink),
+        Arc::new(SystemClock),
+        launcher.clone(),
+        Duration::ZERO,
+    );
+    (fake, launcher)
+}
+
+#[tokio::test]
+async fn the_list_is_the_service_s_records_as_the_menu_sees_them() {
+    let (fake, _) = service();
+    fake.seed(
+        record("up", WorkspaceStatus::Running, None),
+        Unsaved::default(),
+    );
+    fake.seed(
+        record("down", WorkspaceStatus::Stopped, None),
+        Unsaved::default(),
+    );
+    let list = list_of(&fake, UserId::OWNER).await;
+    assert_eq!(
+        list,
+        [listed("down", State::Stopped), listed("up", State::Running)]
+    );
+}
+
+#[tokio::test]
+async fn the_entries_make_the_calls_the_buttons_make() {
+    let (fake, launcher) = service();
+    fake.seed(
+        record("up", WorkspaceStatus::Running, None),
+        Unsaved::default(),
+    );
+    fake.seed(
+        record("down", WorkspaceStatus::Stopped, None),
+        Unsaved::default(),
+    );
+    let handle = |name| OwnedWorkspace::for_test(UserId::OWNER, &id(name));
+
+    run(&fake, &handle("up"), Act::OpenEditor).await.unwrap();
+    assert_eq!(launcher.browsers_opened(), [id("up")]);
+    assert!(
+        launcher.opened().is_empty(),
+        "the browser editor, not VS Code"
+    );
+
+    run(&fake, &handle("down"), Act::Start).await.unwrap();
+    fake.idle().await;
+    assert_eq!(
+        list_of(&fake, UserId::OWNER).await,
+        [listed("down", State::Running), listed("up", State::Running)]
+    );
+
+    run(&fake, &handle("up"), Act::Stop).await.unwrap();
+    fake.idle().await;
+    assert_eq!(
+        list_of(&fake, UserId::OWNER).await,
+        [listed("down", State::Running), listed("up", State::Stopped)]
+    );
+
+    let page = run(&fake, &handle("up"), Act::OpenPage).await;
+    assert!(page.is_err(), "a page is the window's");
+    let again = run(&fake, &handle("up"), Act::Stop).await;
+    assert!(again.is_err(), "a stopped workspace does not stop again");
+}
+
+/// A list that changes and counts how often it was read.
+struct Scripted {
+    list: Mutex<Vec<Listed>>,
+    reads: Mutex<usize>,
+}
+
+impl Control for Scripted {
+    fn list(&self) -> BoxFuture<'_, Vec<Listed>> {
+        *self.reads.lock().unwrap() += 1;
+        Box::pin(async { self.list.lock().unwrap().clone() })
+    }
+
+    fn act(&self, _: Act, _: WorkspaceId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn the_menu_is_shown_again_only_when_the_list_changed() {
+    let control = Scripted {
+        list: Mutex::new(vec![listed("a", State::Stopped)]),
+        reads: Mutex::new(0),
+    };
+    let mut shown = Vec::new();
+    let mut seen: Vec<Vec<Group>> = Vec::new();
+    refresh(&control, &mut shown, |now| seen.push(now.to_vec())).await;
+    refresh(&control, &mut shown, |now| seen.push(now.to_vec())).await;
+    assert_eq!(seen.len(), 1, "the same list is not shown twice");
+    assert_eq!(seen[0][0].title, "a - stopped");
+    control
+        .list
+        .lock()
+        .unwrap()
+        .push(listed("b", State::Running));
+    refresh(&control, &mut shown, |now| seen.push(now.to_vec())).await;
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1][0].title, "b - running");
+    control.list.lock().unwrap().clear();
+    refresh(&control, &mut shown, |now| seen.push(now.to_vec())).await;
+    assert_eq!(seen.len(), 3);
+    assert!(
+        seen[2].is_empty(),
+        "the last workspace going empties the menu"
+    );
+    assert_eq!(*control.reads.lock().unwrap(), 4);
+}

@@ -10,6 +10,7 @@
 #   desktop.ps1 clipboard-get                        the clipboard's text, as a JSON string
 #   desktop.ps1 processes <name>...                  the running processes of those names: [{name, id}]
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
+#   desktop.ps1 tray-entry <title> <entry>           an entry of a workspace's submenu in the tray menu: prints "entry chosen" (exit 1 otherwise)
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -61,6 +62,41 @@ function Window-State([IntPtr]$h) {
   }
 }
 
+# The tray icon's popup menu, opened with a real right click (Automation may list a native menu only once it is
+# open) and waited on for up to 10 s; $null when it did not open. Sets $A and $root for the caller.
+function Open-TrayMenu {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+  [void][Shell]::SetProcessDPIAware()
+  $script:A = [System.Windows.Automation.AutomationElement]
+  $script:root = $A::RootElement
+  $buttons = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+  function Find-Icon {
+    foreach ($e in $root.FindAll('Descendants', $buttons)) {
+      if ($e.Current.Name -match '^Puddle' -and $e.Current.ClassName -eq 'SystemTray.NormalButton') { return $e }
+    }
+    return $null
+  }
+  $icon = Find-Icon
+  if (-not $icon) {
+    $tb = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, 'Shell_TrayWnd')))
+    $more = $tb.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Show Hidden Icons'))) | Select-Object -First 1
+    if ($more) { $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Seconds 2 }
+    $icon = Find-Icon
+  }
+  if (-not $icon) { 'no tray icon'; exit 1 }
+  $r = $icon.Current.BoundingRectangle
+  [void][Shell]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+  Start-Sleep -Milliseconds 400
+  [Shell]::mouse_event(8, 0, 0, 0, 0); [Shell]::mouse_event(16, 0, 0, 0, 0)
+  $popup = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32768')
+  $menu = $null
+  for ($i = 0; $i -lt 40 -and -not $menu; $i++) {
+    $menu = $root.FindFirst('Children', $popup)
+    if (-not $menu) { Start-Sleep -Milliseconds 250 }
+  }
+  return $menu
+}
+
 switch ($Action) {
   'toasts' {
     $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -98,6 +134,52 @@ switch ($Action) {
         }
       }
       default { throw "unknown window operation $($Rest[2])" }
+    }
+    Start-Sleep -Milliseconds 500
+    ConvertTo-Json -InputObject (Window-State $h) -Compress
+  }
+  'clipboard-set' { Set-Clipboard -Value $Rest[0]; 'set' }
+  'clipboard-get' { ConvertTo-Json -InputObject ([string](Get-Clipboard -Raw)) -Compress }
+  'processes' {
+    $items = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name = $_.Name; id = $_.Id } })
+    ConvertTo-Json -InputObject @($items) -Compress
+  }
+  'tray-quit' {
+    # The tray icon's menu: a disabled count line, the workspaces, Open Puddle, Quit Puddle.
+    $menu = Open-TrayMenu
+    if (-not $menu) { 'tray menu did not open'; exit 1 }
+    $item = $menu.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Quit Puddle')))
+    if ($item) {
+      $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } else {
+      # CI 2026-11-25: the popup was found and its entries were not. Quit Puddle is the menu's last entry,
+      # and Up from nothing selected lands on it.
+      [System.Windows.Forms.SendKeys]::SendWait('{UP}')
+      Start-Sleep -Milliseconds 300
+      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    }
+    'quit chosen'
+  }
+  'tray-entry' {
+    # A workspace's submenu in the tray menu, then one of its entries: desktop.ps1 tray-entry <title> <entry>.
+    # The submenu opens when invoked (or expanded) and its popup is another #32768 window; the entry is invoked by name.
+    $menu = Open-TrayMenu
+    if (-not $menu) { 'tray menu did not open'; exit 1 }
+    $sub = $menu.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[0])))
+    if (-not $sub) { 'no such workspace in the tray menu'; exit 1 }
+    try { $sub.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+    catch { $sub.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    $entry = $null
+    $entryName = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[1])
+    for ($i = 0; $i -lt 40 -and -not $entry; $i++) {
+      $entry = $root.FindFirst('Descendants', $entryName)
+      if (-not $entry) { Start-Sleep -Milliseconds 250 }
+    }
+    if (-not $entry) { 'no such entry in the submenu'; exit 1 }
+    $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    'entry chosen'
+  }
+  default { throw "unknown window operation $($Rest[2])" }
     }
     Start-Sleep -Milliseconds 500
     ConvertTo-Json -InputObject (Window-State $h) -Compress

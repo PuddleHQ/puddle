@@ -13,6 +13,7 @@ use puddle_store::{Limits, Store, SystemClock, UserId};
 use puddle_types::{EgressRequest, Host, Problems, SuffixAllows, WorkspaceId};
 
 use crate::backend::{Backend, BackendError};
+use crate::tray_workspaces::{Act, Control, Listed, State};
 
 /// The variable that sets how many terminals the fixture says are open, so the quit question can
 /// be driven without a workspace.
@@ -71,7 +72,51 @@ pub(crate) async fn start(port: u16) -> Result<Backend, BackendError> {
             })
         }),
     )
-    .map(|backend| backend.with_open_terminals(Arc::new(move || open_terminals)))
+    .map(|backend| {
+        let backend = backend.with_open_terminals(Arc::new(move || open_terminals));
+        match std::env::var(FIXTURE_TRAY_VAR) {
+            Ok(_) => backend.with_tray_workspaces(Arc::new(TrayDemo)),
+            Err(_) => backend,
+        }
+    })
+}
+
+/// The variable that gives the fixture's tray menu two workspaces to list, so the menu can be
+/// driven without running any.
+pub(crate) const FIXTURE_TRAY_VAR: &str = "PUDDLE_APP_FIXTURE_TRAY";
+
+/// Two made-up workspaces for the tray menu, one running and one stopped. What is chosen is
+/// logged, not done: the fixture runs no workspaces.
+struct TrayDemo;
+
+impl Control for TrayDemo {
+    fn list(&self) -> futures_util::future::BoxFuture<'_, Vec<Listed>> {
+        let demo = |name: &str, state| {
+            WorkspaceId::new(name).map(|id| Listed {
+                name: name.to_owned(),
+                id,
+                state,
+            })
+        };
+        Box::pin(async move {
+            [
+                demo("demo", State::Running),
+                demo("scratch", State::Stopped),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+    }
+
+    fn act(
+        &self,
+        act: Act,
+        workspace: WorkspaceId,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), String>> {
+        tracing::info!(%workspace, act = act.label(), "fixture tray: chosen");
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]

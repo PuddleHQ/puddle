@@ -34,8 +34,8 @@
     recorded. Only the host counts: rules ignore the port and the path. Local
     addresses and Puddle's own endpoints are refused before any rule, and the
     answer says so; add the port to check Puddle's endpoints. When a rule allows
-    a name, Puddle looks it up from this computer and says if it resolves only to
-    local addresses. Another network or a later DNS change can answer
+    a name, Puddle looks it up from this computer and says if it resolves only
+    to local addresses. Another network or a later DNS change can answer
     differently.
   </p>
   <form onsubmit={check}>

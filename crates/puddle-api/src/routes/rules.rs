@@ -174,7 +174,14 @@ pub(crate) async fn check_rule(
     let user = principal.user;
     let (check_blocks, check_id, check_host) = (blocks.clone(), id.clone(), host.clone());
     let mut check = blocking(move || {
-        Ok(check_rules(&store, user, check_blocks.as_ref(), &check_id, &check_host, port))
+        Ok(check_rules(
+            &store,
+            user,
+            check_blocks.as_ref(),
+            &check_id,
+            &check_host,
+            port,
+        ))
     })
     .await?;
     // The proxy resolves a name only after the rules allowed it, so the check looks one up only

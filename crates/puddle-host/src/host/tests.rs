@@ -232,8 +232,8 @@ fn the_rule_check_asks_the_guard_of_the_sandbox_proxy() {
 
 #[tokio::test]
 async fn the_rule_check_resolves_a_name_through_the_sandbox_proxy_guard() {
-    use puddle_proxy::testing::{StaticPolicy, StaticResolver};
     use puddle_proxy::Proxy;
+    use puddle_proxy::testing::{StaticPolicy, StaticResolver};
     use puddle_services::BlockCheck;
     use puddle_types::{BlockReason, Host, NullSink};
 

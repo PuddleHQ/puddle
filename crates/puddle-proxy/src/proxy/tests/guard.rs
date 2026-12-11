@@ -465,10 +465,7 @@ impl Resolver for SlowResolver {
         _: &'a puddle_types::DomainName,
         _: u16,
     ) -> crate::destination::BoxFuture<'a, io::Result<Vec<SocketAddr>>> {
-        Box::pin(async {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            Ok(vec![])
-        })
+        Box::pin(std::future::pending())
     }
 }
 
@@ -522,7 +519,11 @@ async fn a_slow_lookup_gives_up_within_the_check_bound_and_blocks_nothing() {
         .blocked_after_resolving(&workspace(), &host("slow.example"), 443)
         .await;
     assert_eq!(answer, None);
-    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 /// R-27: an exact deny of an address wins over every rule for the name.

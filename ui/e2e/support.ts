@@ -329,9 +329,10 @@ export async function wraps(page: Page, within = "body"): Promise<string[]> {
           );
       }
     }
+    // The list of settings pages holds sentence-like labels that wrap at the largest text size.
     // A column header, as `base.css` keeps it on one line; a row header holds a label and its hint.
     const single =
-      "button,[role=button],.btn,thead th,th[scope=col],nav a,[role=columnheader]";
+      "button,[role=button],.btn,thead th,th[scope=col],nav:not([aria-label='Settings pages']) a,[role=columnheader]";
     for (const el of scope.querySelectorAll(single)) {
       if (!visible(el)) continue;
       // Only the label's own text counts: an icon sits at its own height, and screen-reader-only
@@ -383,9 +384,24 @@ export async function overflow(
     const root = document.documentElement;
     const width = root.clientWidth;
     const culprits: string[] = [];
+    // Whatever sits inside a region that scrolls sideways on purpose (a wide table's wrapper) does
+    // not widen the page, so it is not named.
+    const scrollsInside = (el: Element): boolean => {
+      for (
+        let up = el.parentElement;
+        up && up !== document.body;
+        up = up.parentElement
+      ) {
+        const x = getComputedStyle(up).overflowX;
+        if (x === "auto" || x === "scroll" || x === "hidden" || x === "clip") {
+          return true;
+        }
+      }
+      return false;
+    };
     for (const el of document.body.querySelectorAll("*")) {
       const right = el.getBoundingClientRect().right;
-      if (right > width + 0.5 && culprits.length < 8) {
+      if (right > width + 0.5 && culprits.length < 8 && !scrollsInside(el)) {
         const id = el.id ? `#${el.id}` : "";
         const cls =
           typeof el.className === "string" && el.className

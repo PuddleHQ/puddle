@@ -9,8 +9,8 @@
 # release needs each change checked again. The SHA-256 of this file is recorded in code-server.json,
 # so a folder built with other changes is not taken for this one.
 #
-# 1. A closed editor window's connection keeps the messages the window never confirmed (T-3334,
-#    upstream-issues/code-server-closed-window-connection-leak in the workspace). PersistentProtocol.dispose()
+# 1. A closed editor window's connection keeps the messages the window never confirmed.
+#    PersistentProtocol.dispose()
 #    in the server stops the timers but leaves _outgoingUnackMsg full, and the disposed protocol stays
 #    reachable (a file watcher's cancelled Delayer keeps an error whose stack holds it): about 5 MB per
 #    closed window. The change empties that queue at dispose; a disposed protocol never replays it.

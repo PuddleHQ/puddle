@@ -59,7 +59,7 @@ mod spec;
 pub use error::{ComputeError, StartRefusal};
 pub use exec::{ExecOutput, ExecRequest, ExitStatus, OutputCut};
 pub use runtime::{
-    Capabilities, GuestBoot, ImageConfig, InUse, PullPhase, PullProgress, PullReport,
+    Capabilities, DiskUse, GuestBoot, ImageConfig, InUse, PullPhase, PullProgress, PullReport,
     RootDiskGrowth, RootDiskUse, Runtime, Sandbox, SandboxInfo, SandboxUsage, SshStream,
     VolumeInfo, VolumeSpec,
 };

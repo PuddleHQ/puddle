@@ -209,6 +209,8 @@ struct Echo {
     quota: u64,
     release: Semaphore,
     hold: bool,
+    /// After closing the stream, never return: the session's task stays alive.
+    linger: AtomicBool,
 }
 
 impl Echo {
@@ -221,6 +223,7 @@ impl Echo {
             quota,
             release: Semaphore::new(0),
             hold,
+            linger: AtomicBool::new(false),
         })
     }
 }
@@ -259,6 +262,10 @@ impl SshTarget for Echo {
             echoed += got as u64;
         }
         self.live.fetch_sub(1, Ordering::SeqCst);
+        if self.linger.load(Ordering::SeqCst) {
+            drop(stream);
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
 }
@@ -327,19 +334,38 @@ async fn a_client_past_the_session_cap_is_refused_and_a_freed_place_is_reused() 
     echo.release.add_permits(MAX_SESSIONS);
     left.stdin.write_all(b"ping").await.unwrap();
     timeout(WAIT, left.bridge).await.unwrap().unwrap().unwrap();
-    // The place is freed when the left client's task ends, a moment after its bridge did.
-    let mut served_again = false;
-    for _ in 0..100 {
-        let mut again = bridge_to(path);
-        if timeout(Duration::from_millis(300), read_line(&mut again.stdout))
+    // The place is free once the client sees its close, not a moment later: the first
+    // connect is served, never refused for the place the last session still held.
+    let mut again = bridge_to(path);
+    assert!(
+        read_line(&mut again.stdout)
             .await
-            .is_ok()
-        {
-            served_again = true;
-            break;
-        }
+            .starts_with("SSH-2.0-test-")
+    );
+    endpoint.close().await;
+}
+
+/// The place goes with the closed stream, not with the end of the serve call after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_place_is_free_the_moment_the_client_sees_its_close() {
+    let echo = Echo::new(4, false);
+    echo.linger.store(true, Ordering::SeqCst);
+    let root = IpcRoot::new().unwrap();
+    let endpoint = SshEndpoint::start(root.listen().unwrap(), echo.clone()).unwrap();
+    let path = endpoint.endpoint().path();
+    for _ in 0..MAX_SESSIONS {
+        let mut c = bridge_to(path);
+        read_line(&mut c.stdout).await;
+        c.stdin.write_all(b"ping").await.unwrap();
+        timeout(WAIT, c.bridge).await.unwrap().unwrap().unwrap();
     }
-    assert!(served_again, "the freed place was never reused");
+    // 128 sessions have closed their streams and none has returned: every task is alive.
+    let mut again = bridge_to(path);
+    assert!(
+        read_line(&mut again.stdout)
+            .await
+            .starts_with("SSH-2.0-test-")
+    );
     endpoint.close().await;
 }
 

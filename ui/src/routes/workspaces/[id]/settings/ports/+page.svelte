@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { page } from "$app/state";
+  import WorkspaceSettingsTable from "#lib/components/WorkspaceSettingsTable.svelte";
   import { session } from "#lib/session/session.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import { WorkspacePortsStore } from "#lib/stores/workspace-ports.svelte.ts";
@@ -109,6 +110,8 @@
     }
   }
 </script>
+
+<WorkspaceSettingsTable part="ports" />
 
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">

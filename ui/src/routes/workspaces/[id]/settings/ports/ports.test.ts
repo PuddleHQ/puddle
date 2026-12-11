@@ -42,6 +42,9 @@ import Page from "./+page.svelte";
 
 const { api, source, workspace } = h;
 
+// The page also holds the settings table above the ports; its own notices are not these.
+const ports = () => screen.findByRole("region", { name: "Ports" });
+
 beforeEach(() => {
   url.id = "w-web";
   workspaces.list = [
@@ -222,7 +225,7 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByRole("button", { name: "Forward 3000" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "70000 is not a port: use a number from 1 to 65535.",
     );
     expect(api.calls.some((c) => c.startsWith("PUT"))).toBe(false);
@@ -235,9 +238,11 @@ describe("forwarding", () => {
       within(row).getByRole("button", { name: "Forward 3000" }),
     );
     await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "Port 80 is in use by nginx.",
-      ),
+      expect(
+        within(screen.getByRole("region", { name: "Ports" })).getByRole(
+          "alert",
+        ),
+      ).toHaveTextContent("Port 80 is in use by nginx."),
     );
   });
 
@@ -267,7 +272,9 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByLabelText(/Keep the forward of 5432/),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("X.");
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
+      "X.",
+    );
   });
 
   it("stops a forward, and says when that fails", async () => {
@@ -277,7 +284,7 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByRole("button", { name: "Stop forwarding 5432" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "Puddle couldn't stop the forward.",
     );
     await fireEvent.click(
@@ -319,7 +326,7 @@ describe("forwarding another port", () => {
     const field = await form();
     await fireEvent.input(field, { target: { value: "abc" } });
     await fireEvent.submit(field.closest("form")!);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "Give the workspace's port as a number from 1 to 65535.",
     );
     expect(field).toHaveAttribute("aria-invalid", "true");

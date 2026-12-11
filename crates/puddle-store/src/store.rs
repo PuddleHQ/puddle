@@ -345,6 +345,12 @@ pub struct Store {
     /// has read anything keeps the file open, so if the writer closed first the read-only reader
     /// would close last and leave `puddle.db-wal` behind.
     audit_reader: Option<Mutex<Connection>>,
+    /// A read-only connection for the short lookups an API request makes before it can answer
+    /// (whose a workspace is), so they never queue behind a write: on a disk that other programs
+    /// keep busy, each commit of a connection record held `conn` for hundreds of milliseconds and
+    /// a lookup waited for a row of them. Dropped before `conn`, as the audit reader is. `None`
+    /// for an in-memory store.
+    lookup_reader: Option<Mutex<Connection>>,
     /// A third connection that only checkpoints the write-ahead log, so the copy of the log into
     /// the file (which waits for the disk) never holds the writer's lock: a decision, an API
     /// request or an audit write waited out a 1.4 s checkpoint behind `conn` on a busy disk. It
@@ -390,6 +396,12 @@ impl Store {
     /// the only one for an in-memory store.
     pub(crate) fn audit_read(&self) -> MutexGuard<'_, Connection> {
         lock(self.audit_reader.as_ref().unwrap_or(&self.conn))
+    }
+
+    /// The connection request-path lookups read through: the read-only one for a file store,
+    /// the only one for an in-memory store.
+    pub(crate) fn lookup_read(&self) -> MutexGuard<'_, Connection> {
+        lock(self.lookup_reader.as_ref().unwrap_or(&self.conn))
     }
 }
 
@@ -439,6 +451,9 @@ impl Store {
         let reader = Connection::open_with_flags(path, READ_ONLY)?;
         reader.busy_timeout(Duration::from_secs(5))?;
         store.audit_reader = Some(Mutex::new(reader));
+        let lookups = Connection::open_with_flags(path, READ_ONLY)?;
+        lookups.busy_timeout(Duration::from_secs(5))?;
+        store.lookup_reader = Some(Mutex::new(lookups));
         let checkpointer = Connection::open(path)?;
         checkpointer.busy_timeout(Duration::ZERO)?;
         store.checkpointer = Some(Mutex::new(checkpointer));
@@ -466,6 +481,7 @@ impl Store {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             audit_reader: None,
+            lookup_reader: None,
             checkpointer: None,
             secrets_taken: AtomicBool::new(false),
             all_users_taken: AtomicBool::new(false),

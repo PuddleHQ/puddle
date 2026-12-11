@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
+use std::time::Duration;
 
 use puddle_compute::Runtime;
 use puddle_services::workspaces::WorkspaceRecord;
@@ -14,16 +15,35 @@ use super::{HostWorkspaces, SESSION_END_GAP, SESSION_END_READS, disk_used};
 /// Key prefix of the notice that the host drive is full, one per workspace.
 const HOST_DISK_FULL: &str = "host-disk-full:";
 
+/// How long one guest gets to answer its metrics read. A busy guest can answer after seconds and
+/// a hung one never does; the read is dropped then and the record keeps its last figure and time,
+/// so one guest never delays the list or the timer for the rest.
+const GUEST_USAGE_READ_LIMIT: Duration = Duration::from_secs(2);
+
 impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// Reads what every workspace's volume and root disk take on the host into the records, so
     /// the list and the single-workspace answer both carry it, then warns about disks that
     /// reached the threshold. A runtime that cannot say leaves the earlier value; the card shows
     /// the size alone until it can.
     pub(crate) async fn refresh_disk_use(&self) {
+        self.refresh_disk_use_of(None).await;
+    }
+
+    /// [`Self::refresh_disk_use`] for one workspace: only its record is updated and only its guest
+    /// is asked, so a read of one workspace never waits on another workspace's guest, which may be
+    /// too busy to answer for seconds.
+    pub(super) async fn refresh_disk_use_of_one(&self, id: &WorkspaceId) {
+        self.refresh_disk_use_of(Some(id)).await;
+    }
+
+    async fn refresh_disk_use_of(&self, only: Option<&WorkspaceId>) {
+        let wanted = |id: &WorkspaceId| only.is_none_or(|o| o == id);
         match self.inner.runtime.list_volumes().await {
             Ok(volumes) => {
                 for slot in self.state().slots.values_mut() {
-                    slot.record.disk_used_mib = disk_used(&volumes, &slot.record.id);
+                    if wanted(&slot.record.id) {
+                        slot.record.disk_used_mib = disk_used(&volumes, &slot.record.id);
+                    }
                 }
             }
             Err(e) => tracing::debug!(error = %e, "the volumes' use of the disk is unknown"),
@@ -31,9 +51,12 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         match self.inner.runtime.list().await {
             Ok(sandboxes) => {
                 self.notice_dead_vms(&sandboxes).await;
-                let guest = self.guest_root_disk_use(&sandboxes).await;
+                let guest = self.guest_root_disk_use(&sandboxes, only).await;
                 let now = self.inner.clock.now_ms();
                 for slot in self.state().slots.values_mut() {
+                    if !wanted(&slot.record.id) {
+                        continue;
+                    }
                     let root = sandboxes
                         .iter()
                         .find(|s| s.name == slot.record.id.sandbox_name().as_str())
@@ -52,7 +75,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// saves it with the book, so a stopped workspace keeps showing the last root disk reading
     /// across a host restart. A failed save is logged and never stops the stop.
     pub(super) async fn save_root_disk_at_stop(&self, id: &WorkspaceId) {
-        self.refresh_disk_use().await;
+        self.refresh_disk_use_of_one(id).await;
         let state = self.state();
         if let Err(e) = self.persist(&state) {
             tracing::warn!(workspace = %id, error = %e, "the last root disk figure was not saved");
@@ -64,21 +87,29 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     async fn guest_root_disk_use(
         &self,
         sandboxes: &[puddle_compute::SandboxInfo],
+        only: Option<&WorkspaceId>,
     ) -> HashMap<WorkspaceId, u64> {
         let running: Vec<WorkspaceId> = self
             .state()
             .slots
             .values()
             .filter(|slot| {
-                sandboxes.iter().any(|s| {
-                    s.name == slot.record.id.sandbox_name().as_str()
-                        && s.status == WorkspaceStatus::Running
-                })
+                only.is_none_or(|o| *o == slot.record.id)
+                    && sandboxes.iter().any(|s| {
+                        s.name == slot.record.id.sandbox_name().as_str()
+                            && s.status == WorkspaceStatus::Running
+                    })
             })
             .map(|slot| slot.record.id.clone())
             .collect();
         let reads = running.iter().map(|id| async move {
-            let sample = self.inner.runtime.usage(&id.sandbox_name()).await.ok()?;
+            let sandbox = id.sandbox_name();
+            let read = self.inner.runtime.usage(&sandbox);
+            let Ok(sample) = tokio::time::timeout(GUEST_USAGE_READ_LIMIT, read).await else {
+                tracing::debug!(workspace = %id, "the guest was too slow to say its root disk use");
+                return None;
+            };
+            let sample = sample.ok()?;
             Some((id.clone(), sample.root_disk?.used_bytes / (1024 * 1024)))
         });
         futures_util::future::join_all(reads)

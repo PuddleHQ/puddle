@@ -202,6 +202,31 @@ async fn a_refusal_after_a_failed_write_is_the_agents_reason_and_nothing_else_is
     );
 }
 
+#[test]
+fn a_failed_open_reads_as_the_upload_error_of_the_same_kind() {
+    use std::time::Duration;
+
+    use crate::forward::OpenError;
+
+    let got = UploadError::from(OpenError::Disconnected);
+    assert!(matches!(got, UploadError::Disconnected), "{got:?}");
+    let got = UploadError::from(OpenError::Timeout(Duration::from_secs(3)));
+    assert!(
+        matches!(got, UploadError::Timeout(after) if after == Duration::from_secs(3)),
+        "{got:?}"
+    );
+    let got = UploadError::from(OpenError::Refused("no such folder".into()));
+    assert!(
+        matches!(got, UploadError::Refused(ref why) if why == "no such folder"),
+        "{got:?}"
+    );
+    let got = UploadError::from(OpenError::Io("reset".into()));
+    assert!(
+        matches!(got, UploadError::Io(ref why) if why == "reset"),
+        "{got:?}"
+    );
+}
+
 proptest! {
     #[test]
     fn a_checked_folder_is_absolute_and_has_no_dot_part(folder in "\\PC{0,40}") {

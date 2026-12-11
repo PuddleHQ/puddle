@@ -8,6 +8,8 @@ type Opts = {
   last?: string | null;
   view?: boolean;
   viewAfterLoad?: boolean;
+  /** The first-run flow's answer: through, not through, or Puddle can't say (null) or throws. */
+  setUp?: boolean | null | "throws";
 };
 
 function setup({
@@ -16,7 +18,12 @@ function setup({
   last = null,
   view = true,
   viewAfterLoad = view,
+  setUp = true,
 }: Opts) {
+  const get = vi.fn(async () => {
+    if (setUp === "throws") throw new Error("offline");
+    return { data: setUp === null ? undefined : { completed: setUp } };
+  });
   const aboutLoad = vi.fn(async () => {});
   const about = { load: aboutLoad, version, shown };
   const settings = {
@@ -30,19 +37,37 @@ function setup({
   const store = new WhatsNew(
     about as unknown as ConstructorParameters<typeof WhatsNew>[0],
     settings as unknown as ConstructorParameters<typeof WhatsNew>[1],
+    { GET: get } as unknown as ConstructorParameters<typeof WhatsNew>[2],
   );
-  return { store, settings, aboutLoad };
+  return { store, settings, aboutLoad, get };
 }
 
 const saved = (s: ReturnType<typeof setup>) =>
   s.settings.save.mock.calls.map((c) => (c as unknown[])[0]);
 
 describe("WhatsNew", () => {
-  it("shows nothing on a fresh install and remembers the version", async () => {
-    const s = setup({ last: null });
+  it("shows nothing on a fresh install (first run not through) and remembers the version", async () => {
+    const s = setup({ last: null, setUp: false });
     await s.store.check();
+    expect(s.get).toHaveBeenCalledWith("/api/first-run");
     expect(s.store.announced).toBeNull();
     expect(saved(s)).toEqual([{ ui: { last_seen_version: "0.3.0" } }]);
+  });
+
+  it("announces the first upgrade from a build that stored no version, and remembers it", async () => {
+    const s = setup({ last: null, setUp: true });
+    await s.store.check();
+    expect(s.store.announced).toBe("0.3.0");
+    expect(saved(s)).toEqual([{ ui: { last_seen_version: "0.3.0" } }]);
+  });
+
+  it("does nothing, and asks again next launch, when it can't tell a fresh install from an upgrade", async () => {
+    for (const setUp of [null, "throws"] as const) {
+      const s = setup({ last: null, setUp });
+      await s.store.check();
+      expect(s.store.announced).toBeNull();
+      expect(saved(s)).toEqual([]);
+    }
   });
 
   it("shows nothing for the same version and saves nothing", async () => {

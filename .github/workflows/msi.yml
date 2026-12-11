@@ -37,7 +37,8 @@
 # Then the shell around the window, with the workspace running (desktop.ps1): the Terminal tab runs a command
 # typed with real keys, the close button hides to the tray with one Windows notification while the guest runs
 # on, a new request notifies only while the window is not in front, Activity's export lands in Downloads, the
-# first run's "Copy report" reaches the Windows clipboard, and the tray's Quit ends every Puddle process.
+# first run's "Copy report" reaches the Windows clipboard, the tray's workspace submenu stops, starts and opens an editor for the
+# running workspace, and the tray's Quit ends every Puddle process.
 # The same job runs a second time behind the lab's company network (matrix `network: company`, the "also on the
 # corporate lab network" half of the bar): the machine's only way out is the lab company proxy from `puddle-lab`
 # (crates/puddle-e2e/src/lab/standing.rs), set up as a company sets up a Windows computer: a PAC file as the user's

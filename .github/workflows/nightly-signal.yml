@@ -87,4 +87,4 @@ jobs:
       - name: hand the runs that ended in the last 45 minutes to the issue script
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ci/nightly-sweep.sh 45 vm-linux vm-windows windows webkit msi release mutants
+        run: ci/nightly-sweep.sh 45 vm-linux vm-windows windows webkit msi release mutants soak-windows

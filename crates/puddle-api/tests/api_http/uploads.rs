@@ -125,3 +125,37 @@ async fn a_body_far_above_the_usual_limit_goes_through() {
     assert_eq!(api.uploads.files()[0].2.len(), body.len());
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_upload_that_stops_arriving_is_a_408_and_stores_nothing() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let api = start().await;
+    workspace(&api, "shop").await;
+    let head = format!(
+        "POST /api/workspaces/shop/uploads/slow.bin HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\nContent-Length: 10\r\n\r\nabc",
+        api.host(),
+        api.token
+    );
+    let mut stream = tokio::net::TcpStream::connect(api.addr).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    // The handler has read the three bytes and waits for the rest.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::pause();
+    // Past the minute an upload may go silent for.
+    tokio::time::advance(std::time::Duration::from_secs(61)).await;
+    tokio::time::resume();
+    let mut bytes = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        stream.read_to_end(&mut bytes),
+    )
+    .await
+    .expect("a reply")
+    .unwrap();
+    let reply = crate::common::parse(&bytes);
+    assert_eq!(reply.status, 408, "{}", reply.body);
+    assert_eq!(reply.error(), "unavailable");
+    assert_eq!(api.uploads.files().len(), 0);
+    api.running.shutdown().await;
+}

@@ -14,13 +14,18 @@
 # 170 runner-minutes (38 wall), vm-windows 185 (52), windows 170 (45), msi 100 (80), webkit 19 (19), so about
 # 650 a day at most, once per develop head. `mutants` (2,237 runner-minutes, 303 wall: more than all five
 # together, and 3 of its last 6 nightlies were cancelled) is dispatched on Sundays only, by the day gate of
-# ci/dispatch-on-develop.sh; it is not a required check. Not dispatched: `ci` (its schedule runs only the
+# ci/dispatch-on-develop.sh; it is not a required check. `soak-windows` (the installed app through a compressed
+# day on a hosted Windows runner) is dispatched at 05:17, after the 02:17 msi run has kept its MSI, with
+# hour_secs=60 (the 12 minute day, no plant) on the newest green develop MSI: 21 runner-minutes a night (run 48781917505: 21 wall, one Windows job), once
+# per develop head; its weekly 5 hour day (Sundays, 300 minutes plus setup) stays. A red one opens "Nightly red:
+# soak-windows (develop)" through the sweep in nightly-signal.yml. Not dispatched: `ci` (its schedule runs only the
 # advisories jobs, already red or green on main). This file must be on main for the cron to start.
 name: develop-nightly
 
 on:
   schedule:
     - cron: "17 2 * * *"
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +39,7 @@ concurrency:
 jobs:
   dispatch:
     name: nightlies on develop
+    if: ${{ github.event.schedule != '17 5 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -56,3 +62,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/dispatch-on-develop.sh --weekday 7 mutants.yml
+  soak:
+    name: the short Windows soak on develop's newest green MSI
+    if: ${{ github.event.schedule == '17 5 * * *' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: dispatch soak-windows with the 12 minute day
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/dispatch-on-develop.sh --field hour_secs=60 soak-windows.yml

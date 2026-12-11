@@ -85,6 +85,81 @@ async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
     host.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_one_workspace_asks_no_other_workspaces_guest() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "busy").await;
+    create(&api, &mut events, "bystander").await;
+    let asked = || {
+        rig.runtime
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == Op::Usage)
+            .filter_map(|c| c.target)
+            .collect::<Vec<_>>()
+    };
+    let before = asked().len();
+
+    let one = api.get("/api/workspaces/bystander").await;
+    assert_eq!(one.status, 200, "{}", one.body);
+
+    let bystander = WorkspaceId::new("bystander").unwrap().sandbox_name();
+    assert_eq!(
+        asked()[before..],
+        [bystander.to_string()],
+        "a bystander's read must ask only its own guest, never the busy one's"
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_that_does_not_answer_keeps_its_last_figure_and_does_not_delay_the_list() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "first").await;
+    create(&api, &mut events, "second").await;
+    let say = |used: u32| {
+        for name in ["first", "second"] {
+            set_guest_root_use(
+                &rig.runtime,
+                &WorkspaceId::new(name).unwrap().sandbox_name(),
+                puddle_compute::DiskSize::mib(4096),
+                puddle_compute::DiskSize::mib(used),
+            );
+        }
+    };
+    let figures = |list: &serde_json::Value| {
+        let mut figures: Vec<_> = list["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["root_disk_used_mib"].as_u64().unwrap())
+            .collect();
+        figures.sort_unstable();
+        figures
+    };
+    say(100);
+    assert_eq!(
+        figures(&api.get("/api/workspaces").await.json()),
+        [100, 100]
+    );
+
+    // One guest's metrics read hangs: the list still answers without waiting out the hold (the hold ends at the runtime's cap and
+    // then the hung guest would answer with the new figure too), with the new figure of the guest
+    // that answered and the last one of the guest that did not.
+    say(300);
+    let _hung = rig.runtime.hold_next_call(Op::Usage);
+    let list = api.get("/api/workspaces").await;
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(figures(&list.json()), [100, 300], "{}", list.body);
+    host.shutdown().await;
+}
+
 /// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`.
 fn set_guest_root_use(
     runtime: &FakeRuntime,

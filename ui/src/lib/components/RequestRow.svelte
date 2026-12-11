@@ -292,11 +292,11 @@
   }
   @media (max-width: 760px) {
     .req {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     /* The host gets the whole line: beside the button it had no room for its longest label at a large text size. */
     .has-expand {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .has-expand > .expand {
       grid-column: 1;

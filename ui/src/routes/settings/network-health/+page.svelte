@@ -410,6 +410,7 @@
 <style>
   .head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: start;
     gap: var(--space-4);
@@ -461,6 +462,11 @@
     grid-template-columns: minmax(10rem, max-content) minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
     margin: 0;
+  }
+  @media (max-width: 760px) {
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   dt {
     color: var(--color-text-muted);

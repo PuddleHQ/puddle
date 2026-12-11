@@ -85,11 +85,13 @@ test("a workspace with only a UDP destination shows no IPv6 link, and the list i
   await expect(page.getByRole("link", { name: /IPv6 refusals/ })).toHaveCount(
     0,
   );
-  const wide = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  // eslint-disable-next-line e2e/awaited-read -- a layout measure read once after the list is shown
-  expect(wide).toBe(false);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(0);
 });
 
 test("nothing shows when the last hour has no such record", async ({

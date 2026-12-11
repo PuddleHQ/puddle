@@ -490,7 +490,7 @@
         label="Add a repository"
         identities={identities.identities}
         error={repoProblem}
-        hint="The list holds for Git over HTTPS and over SSH to GitHub, GitLab, Bitbucket and Azure DevOps. An address like git@github.com:owner/repo.git is listed as the same repository as its HTTPS address; owner/repo means GitHub."
+        hint="The list holds for Git over HTTPS and over SSH to GitHub, GitLab, Bitbucket and Azure DevOps. An address like `git@github.com:owner/repo.git` is listed as the same repository as its HTTPS address; owner/repo means GitHub."
         oninput={() => {
           repoProblem = null;
           clearPushBlock();

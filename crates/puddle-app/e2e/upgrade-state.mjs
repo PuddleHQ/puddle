@@ -10,6 +10,11 @@
 //   node upgrade-state.mjs plant <breakage>            between the two, with the program quit: damages the database the way a
 //       broken migration would (drop-table, empty-env, empty-pending), so a run can show the check fails. route-throws damages nothing
 //       here: msi.yml builds the newer build's UI with the Activity screen throwing, for the screen check to catch.
+//   node upgrade-state.mjs banner <dir>               on the newer build's FIRST launch after the upgrade (the one that shows the
+//       banner: the first window records the version, so any earlier launch would use it up): the window says "Puddle updated to
+//       <health.version>." with a "See what's new" link to that release's notes, and GET /api/settings then holds the version in
+//       ui.last_seen_version. Needs PUDDLE_APP_PID.
+//   node upgrade-state.mjs banner-gone <dir>          on the launch after that: the window has loaded and shows no banner, and the stored version is unchanged.
 //   node upgrade-state.mjs after <dir> <workspace>    on the newer build, after the workspace started: every dump
 //       equal (ids, names, counts, values), the build strictly newer (health.version), api_version not older, the guest sees the variable, the secret's stand-in and the
 //       kept file in /workspace, approving the kept pending request lets the guest's retry through (200), the browser editor's server
@@ -162,7 +167,15 @@ async function before(dir, workspace) {
   const health = (await must("health", "GET", "/api/health")).json;
   note(`older build: version ${health.version}, api ${health.api_version}, ui build ${health.ui_build_id}`);
 
+  // What a v0.2.x install answers (T-3406 assumes completed true for one that went through the flow): no person
+  // went through it here, so this is the answer of a fresh install, logged next to the answer after the flow's end.
+  const firstRunAsInstalled = await api("GET", "/api/first-run").then((r) => ({ status: r.status, body: r.json ?? r.body.slice(0, 100) }));
+  const storedVersion = (await must("settings read", "GET", "/api/settings")).json.ui?.last_seen_version ?? null;
+  note(`older build: GET /api/first-run before the flow's end answers ${JSON.stringify(firstRunAsInstalled)}; ui.last_seen_version is ${JSON.stringify(storedVersion)}`);
+  check("the older build stores no version, or its own", storedVersion === null || storedVersion === health.version, `stored ${JSON.stringify(storedVersion)}, build ${health.version}`);
   await must("first run", "PUT", "/api/first-run", { completed: true });
+  const firstRunDone = (await must("first run read back", "GET", "/api/first-run")).json;
+  note(`older build: GET /api/first-run after the flow's end answers ${JSON.stringify(firstRunDone)}`);
   const allow = (await must("global allow rule", "POST", "/api/rules", { scope: { type: "global" }, pattern: GLOBAL_ALLOW, effect: "allow" })).json;
   const deny = (await must("workspace deny rule", "POST", "/api/rules", { scope: { type: "workspace", workspace }, pattern: WORKSPACE_DENY, effect: "deny" })).json;
   check("a global allow rule and a workspace deny rule exist", Boolean(allow?.id && deny?.id), `rules ${allow?.id} and ${deny?.id}`);
@@ -205,7 +218,7 @@ async function before(dir, workspace) {
 
   const dumps = await dumpEverything(dir, workspace);
   writeFileSync(join(dir, "dumps.json"), JSON.stringify(dumps));
-  writeFileSync(join(dir, "state.json"), JSON.stringify({ workspace, token, secretValue, pendingId: open.id, health }));
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ workspace, token, secretValue, pendingId: open.id, health, storedVersion }));
   check("every GET is dumped", Object.keys(dumps).length === DUMPED.length + 1, Object.keys(dumps).join(", "));
 }
 
@@ -250,6 +263,9 @@ async function after(dir, workspace, appPid) {
   const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
   const was = readDumps(dir);
   check("the program answers its API", (await api("GET", "/api/health")).status === 200);
+  const firstRun = (await api("GET", "/api/first-run")).json;
+  note(`newer build: GET /api/first-run answers ${JSON.stringify(firstRun)} (the flow was ended on the older build)`);
+  check("the first-run flow still counts as done after the upgrade", firstRun?.completed === true, JSON.stringify(firstRun));
 
   // S2.7c, S3.3c: every dump equal, before anything the newer build does with the workspace.
   const now = {};
@@ -358,13 +374,76 @@ async function screens(appPid, dir, workspaceName) {
   }
 }
 
+// ---- banner: the first window after the upgrade ----------------------------------------------------------
+
+const BANNER = /Puddle updated to (\S+?)\./;
+const MAIN_WINDOW = "(.+ - )?Puddle( \\(.+\\))?$"; // the main window (no workspace's editor window is open here)
+
+async function storedVersion() {
+  return (await must("settings", "GET", "/api/settings")).json.ui?.last_seen_version ?? null;
+}
+
+/** The main window's lines, once it has drawn a heading (the page has loaded). */
+async function loadedWindow(uia) {
+  await uia.waitFor("the main window's heading", { window: MAIN_WINDOW, localized: "heading" }, 90_000);
+  return uia.dump(MAIN_WINDOW);
+}
+
+async function banner(dir, appPid) {
+  if (!appPid) throw new Error("PUDDLE_APP_PID is not set");
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+  const version = (await must("health", "GET", "/api/health")).json.version;
+  const uia = await Uia.start(Number(appPid));
+  try {
+    await loadedWindow(uia);
+    const text = await uia
+      .waitFor("the update banner", { window: MAIN_WINDOW, nameRegex: "Puddle updated to" }, 30_000)
+      .then((e) => e.name)
+      .catch(async () => {
+        const lines = await uia.dump(MAIN_WINDOW);
+        note(`window lines: ${lines.slice(0, 60).join(" ¦ ")}`);
+        return undefined;
+      });
+    check(`the first window after the upgrade says "Puddle updated to ${version}."`, BANNER.exec(text ?? "")?.[1] === version, JSON.stringify(text));
+    const link = await uia.find({ window: MAIN_WINDOW, role: "link", nameRegex: "^See what's new" });
+    check("the banner has its release-notes link", link.length === 1, `${link.length} link(s)`);
+    if (link.length === 1) {
+      const target = await uia.valueOf({ window: MAIN_WINDOW, role: "link", nameRegex: "^See what's new" }).catch(() => undefined);
+      note(`the link's value is ${JSON.stringify(target)}`);
+      if (target) check("the link points at this version's release notes", target === `https://github.com/PuddleHQ/puddle/releases/tag/v${version}`, target);
+    }
+    const stored = await until("the new version in ui.last_seen_version", async () => ((await storedVersion()) === version ? version : false), 20_000, 1000).catch(() => undefined);
+    check("ui.last_seen_version now holds the new version", stored === version, `stored ${JSON.stringify(await storedVersion())}, build ${version}, was ${JSON.stringify(state.storedVersion)}`);
+  } finally {
+    uia.close();
+  }
+}
+
+async function bannerGone(dir, appPid) {
+  if (!appPid) throw new Error("PUDDLE_APP_PID is not set");
+  const version = (await must("health", "GET", "/api/health")).json.version;
+  const uia = await Uia.start(Number(appPid));
+  try {
+    await loadedWindow(uia);
+    await sleep(5000); // the check runs as the page loads; give it its time before reading the window
+    const lines = await uia.dump(MAIN_WINDOW);
+    const shown = lines.find((line) => BANNER.test(line));
+    check("the next launch shows no update banner", shown === undefined, shown ?? "");
+    check("ui.last_seen_version is still the new version", (await storedVersion()) === version, JSON.stringify(await storedVersion()));
+  } finally {
+    uia.close();
+  }
+}
+
 // ---- the run ----------------------------------------------------------------------------------------
 
 try {
   if (mode === "before") await before(args[0], args[1]);
   else if (mode === "after") await after(args[0], args[1], process.env.PUDDLE_APP_PID);
+  else if (mode === "banner") await banner(args[0], process.env.PUDDLE_APP_PID);
+  else if (mode === "banner-gone") await bannerGone(args[0], process.env.PUDDLE_APP_PID);
   else if (mode === "plant") await plant(args[0]);
-  else throw new Error("usage: upgrade-state.mjs before <dir> <workspace> | plant <breakage> | after <dir> <workspace>");
+  else throw new Error("usage: upgrade-state.mjs before <dir> <workspace> | plant <breakage> | banner <dir> | banner-gone <dir> | after <dir> <workspace>");
 } catch (err) {
   // Node's fetch says only "fetch failed"; the cause says why (ECONNREFUSED: nothing listens, ECONNRESET or
   // "other side closed": the program dropped the connection, a timeout: it never answered).

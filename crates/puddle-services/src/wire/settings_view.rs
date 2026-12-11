@@ -825,6 +825,11 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub workspace_sort: Option<WorkspaceSortChoice>,
+    /// Start the workspaces that were running when Puddle last quit cleanly, one after the
+    /// other, at the next start (default off). A start after a crash restores nothing.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub restore_running: Option<bool>,
 }
 
 impl From<&settings::UiPrefs> for UiPrefs {
@@ -861,6 +866,7 @@ impl From<&settings::UiPrefs> for UiPrefs {
             log_level: u.log_level.map(Into::into),
             last_seen_version: u.last_seen_version.clone(),
             workspace_sort: u.workspace_sort.map(Into::into),
+            restore_running: u.restore_running,
         }
     }
 }
@@ -959,6 +965,7 @@ impl UiPrefs {
             log_level,
             last_seen_version,
             workspace_sort,
+            restore_running,
         } = self;
         prefs.theme = theme.map(Into::into);
         prefs.density = density.map(Into::into);
@@ -992,6 +999,7 @@ impl UiPrefs {
         prefs.log_level = log_level.map(Into::into);
         prefs.last_seen_version = version_text(last_seen_version)?;
         prefs.workspace_sort = workspace_sort.map(Into::into);
+        prefs.restore_running = restore_running;
         // The failure line above the warning line would make the warning unreachable.
         settings::DiskSpaceLimits::new(
             prefs

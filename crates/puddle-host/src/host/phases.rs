@@ -497,6 +497,20 @@ pub(super) fn workspace_parts<R: Runtime + Clone>(
     }
 }
 
+/// The system check of this machine, which the API serves and the restore of the workspaces that
+/// were running at the last quit asks before each start (unless a test gave the restore its own).
+pub(super) fn machine_doctor(
+    shared: &Shared<'_>,
+) -> Arc<dyn puddle_services::doctor::DoctorService> {
+    system_doctor(
+        &shared.config.layout,
+        &shared.config.paths,
+        &shared.config.expected_runtime,
+        shared.settings.clone(),
+        shared.options.az_search_path.clone(),
+    )
+}
+
 /// The services the API serves, wired to the host's stores and workspaces.
 pub(super) fn build_services<R: Runtime + Clone>(
     shared: &Shared<'_>,
@@ -504,6 +518,7 @@ pub(super) fn build_services<R: Runtime + Clone>(
     credentials: &Credentials,
     outbound: &Outbound,
     dev_cert: Arc<dyn DevCertSource>,
+    doctor: Arc<dyn puddle_services::doctor::DoctorService>,
 ) -> Services {
     let Credentials {
         vault,
@@ -553,13 +568,7 @@ pub(super) fn build_services<R: Runtime + Clone>(
         config.paths.clone(),
         shared.restore_requested.clone(),
     )))
-    .with_doctor(system_doctor(
-        &config.layout,
-        &config.paths,
-        &config.expected_runtime,
-        settings.clone(),
-        options.az_search_path.clone(),
-    ))
+    .with_doctor(doctor)
     .with_dev_cert(dev_cert)
     .with_credential_store(store_retry.clone())
     .with_ports(Arc::new(HostPorts::new(outbound.ports.clone())))

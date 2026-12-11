@@ -27,6 +27,7 @@ use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
 
 use crate::quit_trims::QuitTrims;
+use crate::running_at_quit::RunningAtQuit;
 use crate::{HostError, HostWorkspaces, ProxyPasswords};
 
 mod background;
@@ -39,10 +40,10 @@ mod reconcile;
 mod serve;
 mod steps;
 
-use background::{Background, finish_retired_sweep, spawn_watchers, stop_on_err};
+use background::{AbortOnDrop, Background, finish_retired_sweep, spawn_watchers, stop_on_err};
 use phases::{
-    Shared, State, build_outbound, build_services, open_credentials, open_runtime, open_state,
-    reconcile_phase, serve_background, workspace_parts,
+    Shared, State, build_outbound, build_services, machine_doctor, open_credentials, open_runtime,
+    open_state, reconcile_phase, serve_background, workspace_parts,
 };
 use reconcile::adopt_holders;
 use serve::{ServedHandle, serve_api};
@@ -71,6 +72,8 @@ pub struct Host<R: Runtime + Clone> {
     events: Arc<EventHub>,
     problems: Arc<Problems>,
     quit_trims: QuitTrims,
+    /// The workspaces this quit stopped, for the next start to start again when asked to.
+    running_at_quit: RunningAtQuit,
     /// The untrimmed disks the last quit left, with why; the ones still untrimmed at this quit
     /// stay in the file.
     carried: BTreeMap<WorkspaceId, String>,
@@ -99,6 +102,9 @@ pub struct Host<R: Runtime + Clone> {
 #[derive(Default)]
 struct ShutdownProgress {
     operations_ended: Option<usize>,
+    /// Every workspace a call of the shutdown found running, so a call that follows one given up
+    /// on adds to the list instead of replacing it with what the first call left to stop.
+    running: BTreeSet<WorkspaceId>,
 }
 
 impl<R: Runtime + Clone> std::fmt::Debug for Host<R> {
@@ -236,11 +242,23 @@ impl<R: Runtime + Clone> Host<R> {
             spawn_watchers(&shared, &service, &credentials.injecting, &editor_windows);
         steps.push(Step::WorkspacesReady);
 
-        let services = build_services(&shared, &service, &credentials, &outbound, dev_cert);
+        let doctor = machine_doctor(&shared);
+        let restore_doctor = options
+            .restore_doctor
+            .clone()
+            .unwrap_or_else(|| doctor.clone());
+        let services = build_services(&shared, &service, &credentials, &outbound, dev_cert, doctor);
         let served = serve_api(&config, services, &mut steps).await;
         let served = stop_on_err(served, (&mut watchers, &mut credentials.vault_sweep)).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
-        let background = Background::new(serving, watchers, credentials.vault_sweep);
+        // The backend serves: start again what the last clean quit stopped, when the user asked.
+        let running_at_quit = RunningAtQuit::new(config.paths.running_at_quit());
+        let restore = AbortOnDrop(tokio::spawn(crate::restore_running::run(
+            service.clone(),
+            restore_doctor,
+            restorable(&running_at_quit, settings.as_ref()),
+        )));
+        let background = Background::new(serving, watchers, credentials.vault_sweep, restore);
 
         Ok(Self {
             info: served.info,
@@ -249,6 +267,7 @@ impl<R: Runtime + Clone> Host<R> {
             events,
             problems,
             quit_trims: reconciled.quit_trims,
+            running_at_quit,
             carried: reconciled.carried,
             proxy_passwords: credentials.proxy_passwords,
             proxy: outbound.egress.proxy.clone(),
@@ -425,6 +444,18 @@ impl<R: Runtime + Clone> Host<R> {
         self.quit_trims.save(&untrimmed);
     }
 
+    /// Writes the workspaces this quit stopped, for the next start.
+    fn save_running_at_quit(&self, report: &ShutdownReport) {
+        let mut progress = self.progress();
+        progress.running.extend(
+            report
+                .sandboxes
+                .iter()
+                .filter_map(|outcome| WorkspaceId::new(outcome.sandbox.as_str()).ok()),
+        );
+        self.running_at_quit.save(&progress.running);
+    }
+
     /// Stops the host: refuse new operations, let running ones finish (up to the grace period),
     /// trim and stop every sandbox, close the routes, stop the API, stop the background tasks.
     /// Calling it again after it ended returns the first result.
@@ -450,6 +481,7 @@ impl<R: Runtime + Clone> Host<R> {
                 let sandboxes = self.lifecycle.shutdown().await;
                 self.step(Step::WorkspacesStopped);
                 self.save_quit_trims(&sandboxes);
+                self.save_running_at_quit(&sandboxes);
                 self.workspaces.release_all().await;
                 self.step(Step::RoutesClosed);
                 let api = self.api.lock().await.take();
@@ -473,6 +505,7 @@ impl<R: Runtime + Clone> Host<R> {
                     )
                     .await;
                     for task in [
+                        &mut background.restore,
                         &mut background.network_events,
                         &mut background.sign_in_failures,
                         &mut background.git_changes,
@@ -498,6 +531,21 @@ impl<R: Runtime + Clone> Host<R> {
             })
             .await
             .clone()
+    }
+}
+
+/// What the start takes from the last quit's list (which deletes the file whatever the setting
+/// says): the workspaces to start again, none unless the user turned the setting on. Settings that
+/// cannot be read count as off, with the reason in the log.
+fn restorable(file: &RunningAtQuit, settings: &dyn SettingsRepo) -> BTreeSet<WorkspaceId> {
+    let running = file.take();
+    match crate::settings_read::global(settings) {
+        Ok(global) if global.ui.restore_running() => running,
+        Ok(_) => BTreeSet::new(),
+        Err(reason) => {
+            tracing::warn!(%reason, "no workspace is started again: the settings cannot be read");
+            BTreeSet::new()
+        }
     }
 }
 

@@ -431,6 +431,11 @@ describe("notification and inbox switches", () => {
     ["Keyboard shortcuts in the inbox", "inbox_shortcuts", true],
     ["Start Puddle when I sign in", "start_at_login", false],
     ["Minimizing hides Puddle in the tray", "minimize_to_tray", false],
+    [
+      "Start the workspaces that were running when Puddle quit",
+      "restore_running",
+      false,
+    ],
   ];
 
   it("shows each switch at Puddle's default and saves each change at once", async () => {

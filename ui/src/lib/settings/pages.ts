@@ -185,6 +185,12 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "workspaces",
+    "set-restore-running",
+    "Start the workspaces that were running when Puddle quit",
+    "restore resume autostart startup login boot restart again",
+  ),
+  entry(
+    "workspaces",
     "set-direct-ssh",
     "Direct SSH by default",
     "ssh port trust",

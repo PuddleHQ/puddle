@@ -351,6 +351,10 @@ pub struct UiPrefs {
     /// browser and the desktop app show the same order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_sort: Option<WorkspaceSortChoice>,
+    /// Start the workspaces that were running when Puddle last quit cleanly, one after the
+    /// other, when it starts again; default off. A start after a crash restores nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_running: Option<bool>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }
@@ -400,6 +404,8 @@ impl UiPrefs {
     pub const DEFAULT_NOTIFY_LOW_DISK_SPACE: bool = true;
     /// Puddle's default for [`UiPrefs::notify_workspace_ready`].
     pub const DEFAULT_NOTIFY_WORKSPACE_READY: bool = true;
+    /// Puddle's default for [`UiPrefs::restore_running`].
+    pub const DEFAULT_RESTORE_RUNNING: bool = false;
 
     /// The theme in use.
     #[must_use]
@@ -447,6 +453,13 @@ impl UiPrefs {
     #[must_use]
     pub fn close_behaviour(&self) -> CloseBehaviour {
         self.close_behaviour.unwrap_or_default()
+    }
+
+    /// Whether a start restores the workspaces that were running at the last clean quit.
+    #[must_use]
+    pub fn restore_running(&self) -> bool {
+        self.restore_running
+            .unwrap_or(Self::DEFAULT_RESTORE_RUNNING)
     }
 
     /// Whether minimizing hides the window to the tray.

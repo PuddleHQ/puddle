@@ -65,6 +65,7 @@ const noUi = (): S["UiPrefs"] => ({
   log_level: null,
   last_seen_version: null,
   workspace_sort: null,
+  restore_running: null,
   confirm_global_rules: null,
   inbox_shortcuts: null,
   start_at_login: null,

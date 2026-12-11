@@ -164,7 +164,15 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         }
     }
 
-    pub(super) fn status_of(&self, workspace: &WorkspaceId) -> Option<WorkspaceStatus> {
+    /// Whether an operation (a start, a stop, ...) is in progress on `workspace`.
+    pub(crate) fn is_busy(&self, workspace: &WorkspaceId) -> bool {
+        self.state()
+            .slots
+            .get(workspace)
+            .is_some_and(|s| s.record.busy.is_some())
+    }
+
+    pub(crate) fn status_of(&self, workspace: &WorkspaceId) -> Option<WorkspaceStatus> {
         self.state().slots.get(workspace).map(|s| s.record.status)
     }
 

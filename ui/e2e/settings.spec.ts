@@ -291,6 +291,27 @@ test("the global direct SSH default is off, asks the trust text, and is kept", a
   await expect(box).toBeChecked();
 });
 
+test("starting the workspaces that were running at quit is off, is stored when turned on, and survives a reload", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await openSettings(page, backend, "workspaces");
+  const box = page.getByRole("switch", {
+    name: "Start the workspaces that were running when Puddle quit",
+  });
+  await expect(box).not.toBeChecked();
+  expect((await stored(request, backend)).ui["restore_running"]).toBeNull();
+  await box.click();
+  await pressSave(page);
+  await expect(box).toBeChecked();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBe(true);
+  await page.reload();
+  await expect(box).toBeChecked();
+});
+
 test("the licences open on request and are scrollable by keyboard", async ({
   page,
   backend,

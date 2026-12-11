@@ -340,6 +340,7 @@ fn global_request_sets_vscode_options() {
             log_level: Some(LogLevelChoice::Debug),
             last_seen_version: Some(" 0.2.1 ".to_owned()),
             workspace_sort: Some(WorkspaceSortChoice::Created),
+            restore_running: Some(true),
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
@@ -361,6 +362,7 @@ fn global_request_sets_vscode_options() {
     assert!(g.ui.sound());
     assert_eq!(g.ui.close_behaviour(), settings::CloseBehaviour::Quit);
     assert!(g.ui.minimize_to_tray());
+    assert!(g.ui.restore_running());
     assert_eq!(g.ui.app_icon(), settings::AppIconChoice::DuckFront);
     assert!(!g.ui.notify_only_unfocused());
     assert!(!g.ui.badge());

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The agent runs only in the Linux guest, and its requests carry guest paths (a folder starts with
+// `/`): a Windows temp folder is not one, so these tests have nothing to say there.
+#![cfg(unix)]
 use puddle_agent_proto::forward::read_line_exact;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 

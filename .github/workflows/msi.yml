@@ -33,8 +33,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        defender: [off, on]
-        sample: [1, 2]
+        defender: [on]
+        sample: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: develop build A
@@ -60,24 +60,56 @@ jobs:
           gh release download v0.2.1 -R "$GITHUB_REPOSITORY" -p '*.msi' -D "$RUNNER_TEMP/msi-v021"
           ls -l "$RUNNER_TEMP"/msi-*
       - name: the probe's own program (unsigned, built here)
-        if: ${{ inputs.plant_footprint == '3' }}
         shell: bash
         run: cargo build --release --manifest-path ci/probe-tool/Cargo.toml --target-dir "$RUNNER_TEMP/probe-tool-target"
-      - name: the probe
+      - name: "probe 4a: a package without the code-server tree"
+        if: ${{ !cancelled() }}
         shell: pwsh
-        timeout-minutes: 280
+        timeout-minutes: 90
         run: |
           $one = { param($d) (Get-ChildItem (Join-Path $env:RUNNER_TEMP $d) -Filter *.msi | Select-Object -First 1).FullName }
           $tool = Join-Path $env:RUNNER_TEMP 'probe-tool-target\release\probe-tool.exe'
-          if (-not (Test-Path $tool)) { $tool = '' }
-          $dump = '${{ matrix.defender }}' -eq 'off' -and '${{ matrix.sample }}' -eq '1' -and '${{ inputs.plant_footprint }}' -eq '1'
           ./ci/probe-install-time.ps1 -V010 (& $one 'msi-v010') -V021 (& $one 'msi-v021') -DevA (& $one 'msi-a') -DevB (& $one 'msi-b') `
-            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Dump:$dump -Round ${{ inputs.plant_footprint }} -Tool $tool
-      - name: upload the logs
+            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Round 4a -Tool $tool
+      - name: upload the logs after 4a
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: probe-logs-r${{ inputs.plant_footprint }}-defender-${{ matrix.defender }}-${{ matrix.sample }}
+          name: probe-logs-r4a-defender-${{ matrix.defender }}-${{ matrix.sample }}
+          path: ${{ runner.temp }}/probe-logs
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: "probe 4b: first read of the installed files, then an upgrade"
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 90
+        run: |
+          $one = { param($d) (Get-ChildItem (Join-Path $env:RUNNER_TEMP $d) -Filter *.msi | Select-Object -First 1).FullName }
+          $tool = Join-Path $env:RUNNER_TEMP 'probe-tool-target\release\probe-tool.exe'
+          ./ci/probe-install-time.ps1 -V010 (& $one 'msi-v010') -V021 (& $one 'msi-v021') -DevA (& $one 'msi-a') -DevB (& $one 'msi-b') `
+            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Round 4b -Tool $tool -NoDefenderSetup
+      - name: upload the logs after 4b
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-logs-r4b-defender-${{ matrix.defender }}-${{ matrix.sample }}
+          path: ${{ runner.temp }}/probe-logs
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: "probe 4c: one archive against thousands of small files"
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 90
+        run: |
+          $one = { param($d) (Get-ChildItem (Join-Path $env:RUNNER_TEMP $d) -Filter *.msi | Select-Object -First 1).FullName }
+          $tool = Join-Path $env:RUNNER_TEMP 'probe-tool-target\release\probe-tool.exe'
+          ./ci/probe-install-time.ps1 -V010 (& $one 'msi-v010') -V021 (& $one 'msi-v021') -DevA (& $one 'msi-a') -DevB (& $one 'msi-b') `
+            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Round 4c -Tool $tool -NoDefenderSetup
+      - name: upload the logs after 4c
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-logs-r4c-defender-${{ matrix.defender }}-${{ matrix.sample }}
           path: ${{ runner.temp }}/probe-logs
           retention-days: 14
           if-no-files-found: ignore

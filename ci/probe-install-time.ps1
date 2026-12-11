@@ -10,13 +10,14 @@ param(
     [Parameter(Mandatory)][string]$LogDir,
     [Parameter(Mandatory)][ValidateSet('off', 'on')][string]$Defender,
     [switch]$Dump,
-    [int]$Round = 1,
+    [string]$Round = '1',
+    [switch]$NoDefenderSetup,
     [string]$Tool = ''
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Timings = Join-Path $LogDir 'timings.tsv'
-"label`twall_s`texit`tdefender_cpu_s`tfiles_after`tnote" | Set-Content -LiteralPath $Timings
+if (-not (Test-Path -LiteralPath $Timings)) { "label`twall_s`texit`tdefender_cpu_s`tfiles_after`tnote" | Set-Content -LiteralPath $Timings }
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\Puddle'
 
 function Note([string]$m) { Write-Host "PROBE: $m" }
@@ -215,11 +216,20 @@ function DefenderOn {
     foreach ($x in @($p.ExclusionPath)) { if ($x) { try { Remove-MpPreference -ExclusionPath $x; Note "removed exclusion path $x" } catch { Note "exclusion path ${x}: $($_.Exception.Message)" } } }
     foreach ($x in @($p.ExclusionProcess)) { if ($x) { try { Remove-MpPreference -ExclusionProcess $x; Note "removed exclusion process $x" } catch { Note "exclusion process ${x}: $($_.Exception.Message)" } } }
     foreach ($x in @($p.ExclusionExtension)) { if ($x) { try { Remove-MpPreference -ExclusionExtension $x; Note "removed exclusion extension $x" } catch { Note "exclusion extension ${x}: $($_.Exception.Message)" } } }
+    # The runner agent itself stays excluded (3 of 4 legs without this lost the runner): its processes and its own
+    # folders, never the install folder, the profile, the temp folder or the folder the MSIs lie in.
+    $agentDirs = @(Get-Process Runner.Listener, Runner.Worker -ErrorAction SilentlyContinue | ForEach-Object { try { Split-Path (Split-Path $_.Path) } catch { } } | Sort-Object -Unique)
+    foreach ($x in ($agentDirs + @('C:\actions-runner', 'C:\hostedtoolcache', (Join-Path $env:GITHUB_WORKSPACE '..\..\_actions')))) {
+        if ($x -and (Test-Path $x)) { try { $full = (Resolve-Path $x).Path; Add-MpPreference -ExclusionPath $full; Note "kept excluded: $full" } catch { Note "exclusion ${x}: $($_.Exception.Message)" } }
+    }
+    foreach ($x in 'Runner.Listener.exe', 'Runner.Worker.exe', 'Runner.PluginHost.exe', 'hosted-compute-agent.exe', 'provjobd.exe') {
+        try { Add-MpPreference -ExclusionProcess $x } catch { }
+    }
     $settings = [ordered]@{
         DisableRealtimeMonitoring = $false; DisableBehaviorMonitoring = $false; DisableIOAVProtection = $false
         DisableScriptScanning = $false; DisableArchiveScanning = $false; DisableBlockAtFirstSeen = $false
         DisableRemovableDriveScanning = $false; DisableScanningNetworkFiles = $false; DisableCatchupFullScan = $true
-        MAPSReporting = 2; SubmitSamplesConsent = 2; ScanAvgCPULoadFactor = 50
+        MAPSReporting = 0; SubmitSamplesConsent = 2; ScanAvgCPULoadFactor = 50
     }
     foreach ($s in $settings.Keys) {
         $one = @{ $s = $settings[$s] }
@@ -238,7 +248,9 @@ Note "runner: $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)
 Get-Volume | Where-Object DriveLetter | Format-Table DriveLetter, FileSystemType, Size, SizeRemaining | Out-String | Write-Host
 Note "LOCALAPPDATA=$env:LOCALAPPDATA TEMP=$env:TEMP LogDir=$LogDir"
 DefenderState 'as the runner comes'
-if ($Defender -eq 'on') {
+if ($NoDefenderSetup) {
+    Note 'Defender was set up by an earlier step of this job'
+} elseif ($Defender -eq 'on') {
     DefenderOn
     DefenderState 'after switching it on'
     $caught = EicarCaught 90
@@ -259,7 +271,7 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 $Bp = Join-Path $work 'devB-newcodes.msi'          # same files, new product: an upgrade as shipped (remove first)
 $Bl = Join-Path $work 'devB-newcodes-late.msi'     # same files, new product, old version removed last
 $BlReal = Join-Path $work 'devB-late.msi'          # develop B itself, old version removed last (for A to B)
-if ($Round -eq 1) {
+if ($Round -eq '1') {
     Variant $DevB $Bp -NewCodes
     Variant $DevB $Bl -NewCodes -Late
     Variant $DevB $BlReal -Late
@@ -326,7 +338,7 @@ function Round3 {
     Install '56-upgrade-v021-devB' $DevB
     Uninstall '57-uninstall-devB' $DevB
 }
-if ($Round -eq 1) { Round1 } elseif ($Round -eq 2) { Round2 } else { Round3 }
+function Archive {
 Install '20-install-devB' $DevB
 
 # ---- one archive against thousands of small files (the installed code-server tree) ----
@@ -374,6 +386,18 @@ foreach ($round in 1, 2) {
 Remove-Item -LiteralPath $arc -Recurse -Force -ErrorAction SilentlyContinue
 Uninstall '21-uninstall-devB' $DevB
 Note "files left after the last uninstall: $(FileCount)"
+}
+
+switch ($Round) {
+    '1' { Round1; Archive }
+    '2' { Round2; Archive }
+    '3' { Round3; Archive }
+    '4a' { $slim = Join-Path $work 'devB-slim.msi'; $slimNew = Join-Path $work 'devB-slim-newcodes.msi'; Slim $DevB $slim; Variant $slim $slimNew -NewCodes
+           Install '31-install-slim' $slim; Install '32-upgrade-slim-slim-early' $slimNew; Uninstall '33-uninstall-slim' $slimNew }
+    '4b' { Round3 }
+    '4c' { Archive }
+    default { throw "unknown round $Round" }
+}
 DefenderState 'at the end'
 Get-Content -LiteralPath $Timings | Write-Host
 exit 0

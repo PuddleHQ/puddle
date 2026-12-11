@@ -25,7 +25,7 @@ env:
 
 jobs:
   # The light CI mode's UI unit tier (scope `unit_ui`): the `ui` job's UI gate (format, lint, types, unit and component tests
-  # with coverage, build) without the licences step, then the end-to-end specs the change touches on Chromium. Off the mode it skips.
+  # with coverage, build) and licences step, then the end-to-end specs the change can break by itself on Chromium. Off the mode it skips.
   unit-ui:
     name: unit (UI format, lint, types, unit tests)
     permissions:
@@ -67,19 +67,27 @@ jobs:
           fi
       - name: UI (format, lint, types, unit and component tests with coverage, build)
         run: scripts/check.sh ui
-      # Only the end-to-end specs this change adds or edits, on Chromium: a red spec cannot merge unseen, and a change with no spec in
-      # its diff costs nothing. No Rust cache, as in the `ui` job: the fixture server builds cold. The full set (both browsers) still runs
-      # on every push to develop and by hand. A change to a helper or to the app that no spec file in the diff covers is not run here.
-      - name: UI end-to-end, the specs this change touches (Playwright, Chromium)
+      # 0.2 min. On 2026-12-10 a new npm package merged without its notice because only the push to develop ran this (T-3328).
+      - name: UI licences (npm packages in the bundle)
+        run: scripts/check.sh ui-licences
+      # The end-to-end specs this change can break by itself, on Chromium (ui/scripts/e2e-select.ts says why it picked each): the specs it
+      # edits, the specs that assert copy it removes, and the wrapping specs when it changes markup or styles. The merge queue run takes
+      # only the edited specs: the pull request run already ran the rest. A change with nothing picked costs nothing; the picks cost the
+      # cold fixture build (3.5 min) plus the specs. The full set (both browsers) still runs on every push to develop and by hand. Not
+      # caught here: a behaviour change that breaks a spec the diff neither edits nor removes copy from.
+      - name: UI end-to-end, the specs this change can break (Playwright, Chromium)
         env:
           PUDDLE_E2E_PROJECTS: chromium
+          EVENT: ${{ github.event_name }}
         run: |
-          specs=$(git diff --name-only --diff-filter=d "${DIFF_BASE:-origin/develop}" HEAD -- 'ui/e2e/*.spec.ts' | sed 's|^ui/||' | tr '\n' ' ')
+          git diff --relative=ui -U0 "${DIFF_BASE:-origin/develop}" HEAD -- ui/src ui/e2e > "$RUNNER_TEMP/ui.diff"
+          only=()
+          if [ "$EVENT" = merge_group ]; then only=(--touched-only); fi
+          specs=$(cd ui && node scripts/e2e-select.ts --diff "$RUNNER_TEMP/ui.diff" "${only[@]}")
           if [ -z "${specs// /}" ]; then
-            echo "no end-to-end spec in this diff; nothing to run"
+            echo "no end-to-end spec picked for this change; nothing to run"
             exit 0
           fi
-          echo "specs: $specs"
           PUDDLE_E2E_SPECS="$specs" scripts/check.sh ui-e2e
       - name: upload UI end-to-end results
         if: ${{ failure() }}

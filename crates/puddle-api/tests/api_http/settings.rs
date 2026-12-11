@@ -615,9 +615,13 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     assert_eq!(view["ui"]["disk_warn_free_gb"], 50);
     assert_eq!(view["ui"]["disk_fail_free_gb"], 10);
     assert_eq!(view["ui"]["ssh_agent_pipe"], "/run/agent.sock");
-    assert_eq!(view["ui"]["log_level"], "debug");
-    assert_eq!(view["ui"]["last_seen_version"], "0.2.1");
-    assert_eq!(view["ui"]["workspace_sort"], "status");
+    for (key, value) in [
+        ("log_level", "debug"),
+        ("last_seen_version", "0.2.1"),
+        ("workspace_sort", "status"),
+    ] {
+        assert_eq!(view["ui"][key], value, "{key}");
+    }
     assert_eq!(view["ui"]["app_icon"], "duck_front");
     let stored = api.settings.load_global().unwrap().unwrap();
     assert_eq!(stored["ui"]["theme"], "dark");

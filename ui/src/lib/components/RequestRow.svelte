@@ -123,8 +123,8 @@
         title="Asked for a service record (SRV) to find where to connect; no port is known yet"
       >
         name lookup (SRV)
-      </span>{/if}{#if request.purpose}<span class="purpose">: {request.purpose}</span
-      >{/if}
+      </span>{/if}
+    {#if request.purpose}<span class="purpose">{request.purpose}</span>{/if}
   </p>
   <p class="facts">
     <b class="mono">
@@ -273,7 +273,9 @@
   .dest {
     overflow-wrap: break-word;
   }
+  /* What a known editor host is for, on its own line under the host. */
   .purpose {
+    display: block;
     font-size: var(--text-sm);
     color: var(--color-text-muted);
   }

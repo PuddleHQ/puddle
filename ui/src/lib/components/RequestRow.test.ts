@@ -65,8 +65,11 @@ describe("RequestRow", () => {
         purpose: "VS Code server download",
       }),
     );
-    expect(screen.getByRole("listitem")).toHaveTextContent(
-      "update.code.visualstudio.com: VS Code server download",
+    expect(document.querySelector(".dest")).toHaveTextContent(
+      "update.code.visualstudio.com",
+    );
+    expect(document.querySelector(".purpose")).toHaveTextContent(
+      /^VS Code server download$/,
     );
     cleanup();
     mount();

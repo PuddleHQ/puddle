@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.40.0"
+    "version": "0.43.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -2034,6 +2034,141 @@
           },
           "500": {
             "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crash-notice": {
+      "get": {
+        "tags": [
+          "logs"
+        ],
+        "summary": "The newest crash or failed start in the data folder that the user has not dismissed, or `null`.\nA crash file this run wrote itself is not announced: the notice is for the launch after one.",
+        "operationId": "get_crash_notice",
+        "responses": {
+          "200": {
+            "description": "the notice to show, or none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrashNoticeState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "only the owner may read it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crash-notice/dismiss": {
+      "post": {
+        "tags": [
+          "logs"
+        ],
+        "summary": "Records that the user has seen the notice, so the same crash or failed start is not announced\nagain; one that happens after it is.",
+        "operationId": "dismiss_crash_notice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissCrashNotice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "recorded"
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "only the owner may dismiss it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the record could not be written",
             "content": {
               "application/json": {
                 "schema": {
@@ -17480,6 +17615,62 @@
           }
         }
       },
+      "CrashNotice": {
+        "type": "object",
+        "description": "The newest crash or failed start the user has not been told about.",
+        "required": [
+          "kind",
+          "at_ms",
+          "detail"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it happened, in milliseconds since 1970. `dismiss` takes this value back.",
+            "minimum": 0
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a failed start, the first line of the reason, with secrets cut out."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CrashNoticeKind",
+            "description": "Whether Puddle crashed or did not start."
+          }
+        }
+      },
+      "CrashNoticeKind": {
+        "type": "string",
+        "description": "What went wrong on the launch the notice is about.",
+        "enum": [
+          "crash",
+          "startup_error"
+        ]
+      },
+      "CrashNoticeState": {
+        "type": "object",
+        "description": "The answer of `GET /api/crash-notice`.",
+        "required": [
+          "notice"
+        ],
+        "properties": {
+          "notice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CrashNotice",
+                "description": "The notice to show, `null` when there is none (or the user dismissed it)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CreateUserRequest": {
         "type": "object",
         "description": "The name of the account to make.",
@@ -17980,6 +18171,22 @@
           "low",
           "critical"
         ]
+      },
+      "DismissCrashNotice": {
+        "type": "object",
+        "description": "What a dismiss says it has seen.",
+        "required": [
+          "at_ms"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `at_ms` of the notice the user dismissed: a crash that came after it stays announced.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "DoctorCheck": {
         "type": "object",
@@ -25641,7 +25848,8 @@
           "ssh_agent_pipe",
           "log_level",
           "last_seen_version",
-          "workspace_sort"
+          "workspace_sort",
+          "restore_running"
         ],
         "properties": {
           "app_icon": {
@@ -25852,6 +26060,13 @@
                 "type": "null"
               }
             ]
+          },
+          "restore_running": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Start the workspaces that were running when Puddle last quit cleanly, one after the\nother, at the next start (default off). A start after a crash restores nothing."
           },
           "sound": {
             "type": [

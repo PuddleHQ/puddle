@@ -217,6 +217,49 @@ async fn a_guest_that_does_not_answer_keeps_its_last_figure_and_does_not_delay_t
     host.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_that_does_not_open_keeps_its_last_figure_and_does_not_delay_the_list() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "first").await;
+    create(&api, &mut events, "second").await;
+    let say = |used: u32| {
+        for name in ["first", "second"] {
+            rig.runtime.set_volume_used(
+                &WorkspaceId::new(name).unwrap().volume_name(),
+                puddle_compute::DiskSize::mib(used),
+            );
+        }
+    };
+    let figures = |list: &serde_json::Value| {
+        let mut figures: Vec<_> = list["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["disk_used_mib"].as_u64().unwrap())
+            .collect();
+        figures.sort_unstable();
+        figures
+    };
+    say(100);
+    assert_eq!(
+        figures(&api.get("/api/workspaces").await.json()),
+        [100, 100]
+    );
+
+    // One workspace's disk read hangs (the hold ends at the runtime's cap, and the held read would
+    // then give the new figure too): the list answers with the new figure of the workspace whose
+    // disks were read and the last one of the other.
+    say(300);
+    let _hung = rig.runtime.hold_next_call(Op::DiskUse);
+    let list = api.get("/api/workspaces").await;
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(figures(&list.json()), [100, 300], "{}", list.body);
+    host.shutdown().await;
+}
+
 /// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`.
 fn set_guest_root_use(
     runtime: &FakeRuntime,

@@ -526,16 +526,6 @@ fn workspace_error(e: &puddle_workspace::WorkspaceError) -> WorkspaceError {
     }
 }
 
-/// The use of the volume of workspace `id` among `volumes`.
-fn disk_used(volumes: &[puddle_compute::VolumeInfo], id: &WorkspaceId) -> Option<u64> {
-    let name = id.volume_name();
-    volumes
-        .iter()
-        .find(|v| v.name == name.as_str())
-        .and_then(|v| v.used)
-        .map(|used| u64::from(used.as_mib()))
-}
-
 fn listing(l: &puddle_workspace::Listing) -> Listing {
     let mut out = Listing::default();
     out.items.clone_from(&l.items);

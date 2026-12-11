@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #[test]
+fn every_cover_of_a_rule_reaches_the_wire() {
+    for (from, to) in [
+        (store::Cover::Redundant, CoverOutcome::Redundant),
+        (store::Cover::Needed, CoverOutcome::Needed),
+        (store::Cover::Stays, CoverOutcome::Stays),
+        (store::Cover::Overridden, CoverOutcome::Overridden),
+    ] {
+        assert_eq!(CoverOutcome::from(from), to);
+    }
+}
+
+#[test]
 fn every_reason_a_rule_was_deleted_reaches_the_wire() {
     for (from, to) in [
         (store::RuleDeleteReason::User, RuleDeleteReason::User),

@@ -198,6 +198,26 @@ fn r72_a_rule_of_the_other_effect_ranking_between_makes_a_covered_rule_needed() 
 }
 
 #[test]
+fn r72_a_between_rank_rule_of_another_workspace_never_makes_a_covered_rule_needed() {
+    let by = rule(1, ws("a"), "*.example.com", Effect::Allow);
+    let rules = vec![
+        by.clone(),
+        rule(2, ws("a"), "x.b.example.com", Effect::Allow),
+        rule(3, ws("a"), "*.b.example.com", Effect::Deny),
+        rule(4, ws("a"), "y.c.example.com", Effect::Allow),
+        rule(5, ws("b"), "*.c.example.com", Effect::Deny),
+    ];
+    assert_eq!(
+        covers(&by, &rules),
+        vec![
+            (2, Cover::Needed),
+            (3, Cover::Stays),
+            (4, Cover::Redundant)
+        ]
+    );
+}
+
+#[test]
 fn r72_a_rule_that_is_off_or_expired_covers_nothing_and_is_not_covered() {
     let mut off = global(1, "*.example.com", Effect::Allow);
     off.enabled = false;

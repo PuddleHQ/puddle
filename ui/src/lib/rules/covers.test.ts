@@ -71,6 +71,14 @@ describe("covered rules", () => {
     );
   });
 
+  it("says an overridden allow now goes the deny way", () => {
+    expect(
+      stayLine(covered(rule(6, "f.example.com", "allow"), "overridden")),
+    ).toBe(
+      "f.example.com: was allowed; this rule ranks above it, so its hosts are now denied.",
+    );
+  });
+
   it("splits the ids into calls the server takes", () => {
     const ids = Array.from({ length: ABSORB_BATCH + 1 }, (_, i) => i);
     expect(batches(ids).map((b) => b.length)).toEqual([ABSORB_BATCH, 1]);

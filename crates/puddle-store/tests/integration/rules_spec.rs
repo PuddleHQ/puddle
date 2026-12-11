@@ -2350,7 +2350,9 @@ fn r72_a_wildcard_lists_the_rules_it_covers_and_absorbs_the_redundant_ones_in_on
     );
     let before = audit(&store).len();
 
-    let (rule, removed) = store.absorb_rules(wide, &[a, nested], Actor::Ui).unwrap();
+    let (rule, removed) = store
+        .absorb_rules(wide, &[a, nested, a], Actor::Ui)
+        .unwrap();
     assert_eq!(rule.id, wide);
     let ids: Vec<RuleId> = removed.iter().map(|r| r.id).collect();
     assert_eq!(ids, vec![a, nested]);

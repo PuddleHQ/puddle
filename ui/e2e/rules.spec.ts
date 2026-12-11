@@ -549,9 +549,15 @@ test.describe("a wildcard that covers other rules", () => {
     await expect(rowFor(page, "api.example.com")).toHaveCount(0);
     await expect(rowFor(page, "cdn.a.example.com")).toHaveCount(0);
     await expect(rowFor(page, "tracker.example.com")).toHaveCount(1);
+    const mine = new Set([
+      "api.example.com",
+      "cdn.a.example.com",
+      "tracker.example.com",
+      "*.example.com",
+    ]);
     const left = (await rules(request, backend))
       .map((r) => r.pattern)
-      .filter((p) => p.endsWith("example.com"))
+      .filter((p) => mine.has(p))
       .sort();
     expect(left).toEqual(["*.example.com", "tracker.example.com"]);
   });

@@ -382,4 +382,16 @@ describe("covered rules", () => {
     });
     expect(store.rules.map((r) => r.id)).toEqual([1, 2]);
   });
+
+  it("says the service isn't answering when the removal can't be sent", async () => {
+    api.rules = [rule(1), rule(2)];
+    const store = make();
+    await store.refresh();
+    api.down = true;
+    expect(await store.absorb(2, [1])).toEqual({
+      ok: false,
+      message: "Puddle's service isn't answering.",
+    });
+    expect(store.rules.map((r) => r.id)).toEqual([1, 2]);
+  });
 });

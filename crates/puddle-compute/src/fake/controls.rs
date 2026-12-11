@@ -1,11 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::{
-    Arc, Call, CallHold, DiskSize, ExecHandler, FakeRuntime, Fault, Files, GuestPath, HOLD_CAP,
-    HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse, SandboxName, VolumeName,
-    VolumeRecord, WaitOnce, WorkspaceStatus,
+    Arc, Call, CallHold, ComputeError, DiskSize, DiskUse, ExecHandler, FakeRuntime, Fault, Files,
+    GuestPath, HOLD_CAP, HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse,
+    SandboxName, VolumeName, VolumeRecord, WaitOnce, WorkspaceStatus,
 };
 
 impl FakeRuntime {
+    /// [`crate::Runtime::disk_use`]: the figures set for this sandbox and this volume.
+    pub(super) async fn read_disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> Result<DiskUse, ComputeError> {
+        self.turn(Op::DiskUse).await;
+        let mut state = self.lock();
+        state.enter(Op::DiskUse, Some(sandbox.as_str()), None)?;
+        let root_disk = state
+            .sandboxes
+            .get(sandbox.as_str())
+            .and_then(|r| r.root_disk);
+        let volume_used = state.volumes.get(volume.as_str()).and_then(|v| v.used);
+        Ok(DiskUse {
+            root_disk,
+            volume_used,
+        })
+    }
+
     /// Makes every [`crate::Runtime::pull_image_reporting`] report `steps`, in order, before it answers,
     /// as a pull that downloads would.
     pub fn script_pull(&self, steps: Vec<PullProgress>) {

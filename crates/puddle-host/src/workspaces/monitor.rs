@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
+use std::time::Duration;
 
 use puddle_compute::Runtime;
 use puddle_services::workspaces::WorkspaceRecord;
@@ -13,6 +14,11 @@ use super::{HostWorkspaces, SESSION_END_GAP, SESSION_END_READS, disk_used};
 
 /// Key prefix of the notice that the host drive is full, one per workspace.
 const HOST_DISK_FULL: &str = "host-disk-full:";
+
+/// How long one guest gets to answer its metrics read. A busy guest can answer after seconds and
+/// a hung one never does; the read is dropped then and the record keeps its last figure and time,
+/// so one guest never delays the list or the timer for the rest.
+const GUEST_USAGE_READ_LIMIT: Duration = Duration::from_secs(2);
 
 impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// Reads what every workspace's volume and root disk take on the host into the records, so
@@ -97,7 +103,13 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .map(|slot| slot.record.id.clone())
             .collect();
         let reads = running.iter().map(|id| async move {
-            let sample = self.inner.runtime.usage(&id.sandbox_name()).await.ok()?;
+            let sandbox = id.sandbox_name();
+            let read = self.inner.runtime.usage(&sandbox);
+            let Ok(sample) = tokio::time::timeout(GUEST_USAGE_READ_LIMIT, read).await else {
+                tracing::debug!(workspace = %id, "the guest was too slow to say its root disk use");
+                return None;
+            };
+            let sample = sample.ok()?;
             Some((id.clone(), sample.root_disk?.used_bytes / (1024 * 1024)))
         });
         futures_util::future::join_all(reads)

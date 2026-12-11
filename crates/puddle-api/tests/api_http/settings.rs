@@ -551,6 +551,27 @@ async fn the_free_space_lines_are_in_range_and_never_cross() {
 }
 
 #[tokio::test]
+async fn the_workspace_list_order_is_stored_and_a_made_up_one_is_refused() {
+    let api = start().await;
+    for order in ["name", "status", "created"] {
+        let body = json!({"ui": {"workspace_sort": order}});
+        let reply = api.send("PUT", "/api/settings", Some(&body)).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.json()["ui"]["workspace_sort"], order);
+        let stored = api.settings.load_global().unwrap().unwrap();
+        assert_eq!(stored["ui"]["workspace_sort"], order);
+    }
+    let body = json!({"ui": {"workspace_sort": null}});
+    let reply = api.send("PUT", "/api/settings", Some(&body)).await;
+    assert_eq!(reply.json()["ui"]["workspace_sort"], json!(null));
+    let bad = json!({"ui": {"workspace_sort": "newest"}});
+    assert_eq!(
+        api.send("PUT", "/api/settings", Some(&bad)).await.status,
+        422
+    );
+}
+
+#[tokio::test]
 async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     let api = start().await;
     let ms = json!({"vscode_server": {"server": "microsoft"}});
@@ -585,7 +606,7 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
         "vscode_server": {"server": "microsoft", "telemetry": false},
         "ui": {"theme": "dark", "density": "compact", "palette": "custom", "custom_accent": "#0A6A85", "custom_text": "#102030", "notifications": false, "sound": true, "close_behaviour": "quit",
                 "minimize_to_tray": true, "app_icon": "duck_front", "notify_only_unfocused": false, "badge": false, "notify_oom": false, "notify_disk_full": false, "disk_warning_percent": 90, "notify_unexpected_stop": false,
-                "confirm_global_rules": false, "inbox_shortcuts": false, "start_at_login": true, "notify_low_disk_space": false, "notify_workspace_ready": false, "disk_warn_free_gb": 50, "disk_fail_free_gb": 10, "ssh_agent_pipe": " /run/agent.sock ", "log_level": "debug", "last_seen_version": " 0.2.1 ", "workspace_sort": "status"}
+                "confirm_global_rules": false, "inbox_shortcuts": false, "start_at_login": true, "notify_low_disk_space": false, "notify_workspace_ready": false, "disk_warn_free_gb": 50, "disk_fail_free_gb": 10, "ssh_agent_pipe": " /run/agent.sock ", "log_level": "debug", "last_seen_version": " 0.2.1 "}
     });
     let reply = api.send("PUT", "/api/settings", Some(&body)).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
@@ -615,13 +636,8 @@ async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     assert_eq!(view["ui"]["disk_warn_free_gb"], 50);
     assert_eq!(view["ui"]["disk_fail_free_gb"], 10);
     assert_eq!(view["ui"]["ssh_agent_pipe"], "/run/agent.sock");
-    for (key, value) in [
-        ("log_level", "debug"),
-        ("last_seen_version", "0.2.1"),
-        ("workspace_sort", "status"),
-    ] {
-        assert_eq!(view["ui"][key], value, "{key}");
-    }
+    assert_eq!(view["ui"]["log_level"], "debug");
+    assert_eq!(view["ui"]["last_seen_version"], "0.2.1");
     assert_eq!(view["ui"]["app_icon"], "duck_front");
     let stored = api.settings.load_global().unwrap().unwrap();
     assert_eq!(stored["ui"]["theme"], "dark");

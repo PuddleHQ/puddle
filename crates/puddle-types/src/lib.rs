@@ -117,6 +117,13 @@ pub const VERSION: &str = match option_env!("PUDDLE_BUILD_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+/// The commit this build was made from, 9 characters: `PUDDLE_BUILD_COMMIT` when the build sets it
+/// (ci/build-msi.sh stamps it from `git rev-parse`), else `dev`.
+pub const COMMIT: &str = match option_env!("PUDDLE_BUILD_COMMIT") {
+    Some(stamped) => stamped,
+    None => "dev",
+};
+
 /// The line a Puddle binary prints for `--version`: the program name and Puddle's version.
 ///
 /// ```

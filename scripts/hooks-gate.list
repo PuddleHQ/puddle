@@ -19,6 +19,8 @@ ci/dependabot-notices-test.sh
 scripts/coverage-run-test.sh
 ci/nightly-issue-test.sh
 ci/nightly-sweep-test.sh
+ci/next-release-tag-test.sh
+ci/msi-reuse-test.sh
 ci/stress-test.sh
 ci/vm-partition-test.sh
 scripts/check-spdx-test.sh

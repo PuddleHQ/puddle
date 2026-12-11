@@ -33,10 +33,20 @@ pub use ports::{
     PortRow, Ports, PortsError, PortsView,
 };
 
-/// Proof-only (T-3367 guard check, never merged): the busier of two port counts.
+/// Proof only, never merged: the busier of two port counts.
+#[must_use]
 pub fn busier_port_count(a: usize, b: usize) -> usize {
     if a >= b {
         return a;
     }
     b
+}
+
+#[cfg(test)]
+mod proof_tests {
+    #[test]
+    fn the_busier_count_wins_either_way_round() {
+        assert_eq!(super::busier_port_count(3, 2), 3);
+        assert_eq!(super::busier_port_count(2, 3), 3);
+    }
 }

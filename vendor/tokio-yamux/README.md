@@ -48,7 +48,7 @@ sends no reset, and the session dropped in silence any data that came for a stre
 The host's editor front does exactly that when a window leaves: it half-closes the stream, gives the
 server a few seconds, then drops it. The guest's relay never learnt, so it kept its TCP connection
 to the editor server half-open for as long as the server lived, and the server kept one socket (and
-what hangs on it) per closed window (T-3321: the browser soak's guest memory grew by 10 to 14 % over
+what hangs on it) per closed window (the browser soak's guest memory grew by 10 to 14 % over
 ten windows). Data for a stream whose handle is gone is now answered with a reset, so the relay's next
 write fails and it resets the server's connection. Regression tests: `crates/puddle-agent-proto/tests/yamux_abandoned.rs`.
 

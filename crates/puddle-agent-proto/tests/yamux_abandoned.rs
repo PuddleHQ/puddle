@@ -4,7 +4,7 @@
 //! socket. Before, a handle dropped after its own close sent nothing, the session dropped the data
 //! that came after, and the guest's relay held its connection to the server half-open for good: a
 //! browser window that opened an editor socket as it closed left one open socket in the editor
-//! server per window (T-3321).
+//! server per window.
 #![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 
 use std::time::Duration;

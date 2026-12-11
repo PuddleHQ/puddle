@@ -823,7 +823,9 @@ fn reading_the_stores_twice_gives_the_same_selection() {
 
 // ---- the development certificate ---------------------------------------------------------------
 
-use puddle_certs::devcert::{DevCertManager, DevCertStatus, DevCertTrust, WindowsTrust};
+use puddle_certs::devcert::{
+    DevCertManager, DevCertStatus, DevCertTrust, UntrustOutcome, WindowsTrust,
+};
 
 mod trust_dialog;
 
@@ -896,6 +898,90 @@ fn trusting_the_leaf_in_the_dialog_adds_it_to_current_user_root() {
         !trust_dialog::current_user_root().contains(&der),
         "the test removed the leaf again"
     );
+}
+
+/// Removes `der` from `CurrentUser\Root` through the certificate API (which opens a confirmation
+/// of its own) while the answerer presses `answer`.
+fn untrust_answered(
+    der: &[u8],
+    answer: trust_dialog::Answer,
+) -> Result<
+    (
+        Result<UntrustOutcome, puddle_certs::devcert::TrustError>,
+        String,
+    ),
+    String,
+> {
+    let der = der.to_vec();
+    trust_dialog::answered(answer, 1, move || WindowsTrust.untrust(&der))
+}
+
+/// Removing a trusted leaf goes through the certificate API, which opens its own confirmation
+/// ("Security Warning"). Answering No keeps the leaf and reports it declined; Yes removes it.
+#[test]
+fn removing_a_trusted_leaf_follows_the_users_answer_to_the_confirmation() {
+    let Some(_stores) = enabled() else {
+        return;
+    };
+    let data = tempfile::tempdir().unwrap();
+    let manager = Arc::new(DevCertManager::new(data.path(), WindowsTrust));
+    let trusted = trust_dialog::ensure_answered(&manager, trust_dialog::Answer::Yes)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let der = trusted.report.material.cert_der().to_vec();
+    let _remove = trust_dialog::RootGuard::new(&trust_dialog::thumbprint(&der));
+    assert!(WindowsTrust.is_trusted(&der).unwrap());
+
+    let (declined, dialog) =
+        untrust_answered(&der, trust_dialog::Answer::No).unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("remove dialog (No):\n{dialog}");
+    assert_eq!(declined, Ok(UntrustOutcome::Declined));
+    assert!(WindowsTrust.is_trusted(&der).unwrap(), "No keeps the leaf");
+
+    let (removed, dialog) =
+        untrust_answered(&der, trust_dialog::Answer::Yes).unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("remove dialog (Yes):\n{dialog}");
+    assert_eq!(removed, Ok(UntrustOutcome::Removed));
+    assert!(!WindowsTrust.is_trusted(&der).unwrap(), "Yes removes it");
+    assert!(!trust_dialog::current_user_root().contains(&der));
+
+    // Nothing there any more: removing again is done, with no dialog to answer.
+    assert_eq!(WindowsTrust.untrust(&der), Ok(UntrustOutcome::Removed));
+}
+
+/// The manager's own path: a leaf Puddle replaces is taken out of the user's roots at the next
+/// `ensure`, the new one is added, and the user answers both confirmations.
+#[test]
+fn a_replaced_leaf_leaves_current_user_root_and_the_new_one_enters() {
+    let Some(_stores) = enabled() else {
+        return;
+    };
+    let data = tempfile::tempdir().unwrap();
+    let manager = Arc::new(DevCertManager::new(data.path(), WindowsTrust));
+    let first = trust_dialog::ensure_answered(&manager, trust_dialog::Answer::Yes)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let old = first.report.material.cert_der().to_vec();
+    let _remove_old = trust_dialog::RootGuard::new(&trust_dialog::thumbprint(&old));
+
+    // A start that may not ask replaces the leaf (a year on) and lists the old one.
+    let later = SystemTime::now() + Duration::from_hours(340 * 24);
+    manager.prepare(later).unwrap();
+    assert!(WindowsTrust.is_trusted(&old).unwrap(), "prepare never asks");
+
+    // `ensure` then adds the new leaf and removes the old one: two confirmations, both Yes.
+    let m = Arc::clone(&manager);
+    let (renewed, dialogs) =
+        trust_dialog::answered(trust_dialog::Answer::Yes, 2, move || m.ensure(later))
+            .unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("dialogs:\n{dialogs}");
+    let renewed = renewed.unwrap();
+    assert_eq!(renewed.status, DevCertStatus::Trusted);
+    assert_eq!(renewed.detail, None);
+    let new = renewed.material.cert_der().to_vec();
+    let _remove_new = trust_dialog::RootGuard::new(&trust_dialog::thumbprint(&new));
+    assert_ne!(new, old);
+    let roots = trust_dialog::current_user_root();
+    assert!(!roots.contains(&old), "the replaced leaf is still trusted");
+    assert!(roots.contains(&new));
 }
 
 /// A dialog that never opens is a named failure of the answerer, never a pass: the script is

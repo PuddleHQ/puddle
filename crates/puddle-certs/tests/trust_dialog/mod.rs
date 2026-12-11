@@ -28,7 +28,7 @@ pub(crate) const DIALOG_WAIT: Duration = Duration::from_secs(40);
 
 /// The whole add, dialog and answer together. Under nextest's 120 s per test, with room for the
 /// test's own work around it.
-const OVERALL: Duration = Duration::from_secs(80);
+const OVERALL: Duration = Duration::from_secs(100);
 
 const CU_ROOT: StoreSource =
     StoreSource::new(Location::CurrentUser, StoreName::Root, Physical::Default);
@@ -137,39 +137,43 @@ pub(crate) fn run_answerer_for(
     }
 }
 
-enum Event {
-    Answered(Result<String, String>),
-    Ensured(Result<DevCertReport, String>),
-}
-
-/// Runs `manager.ensure` (which adds the certificate to `CurrentUser\Root` and so opens the
-/// dialog) while the answerer presses `answer`. `Err` names what did not happen: no dialog, a
-/// missing button, or an add that never returned.
-pub(crate) fn ensure_answered(
-    manager: &Arc<DevCertManager<WindowsTrust>>,
+/// Runs `operation` (a call that opens the confirmation and waits for a click) while the answerer
+/// presses `answer`. Returns what the call returned and the dialog's text. `Err` names what did
+/// not happen: no dialog, a missing button, or a call that never returned.
+pub(crate) fn answered<T: Send + 'static>(
     answer: Answer,
-) -> Result<Answered, String> {
+    dialogs: usize,
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Result<(T, String), String> {
+    enum Event<T> {
+        Answered(Result<String, String>),
+        Done(T),
+    }
     let (tx, rx) = mpsc::channel();
     let pid = std::process::id();
     let answering = tx.clone();
     std::thread::spawn(move || {
-        let _ = answering.send(Event::Answered(run_answerer(
-            answer.word(),
-            pid,
-            DIALOG_WAIT.as_secs(),
-            None,
-        )));
+        // One run per dialog the call opens, one after the other (a pause lets the answered
+        // dialog close, so the next run reads the next one).
+        let mut texts = String::new();
+        for _ in 0..dialogs {
+            match run_answerer(answer.word(), pid, DIALOG_WAIT.as_secs(), None) {
+                Ok(text) => texts.push_str(&text),
+                Err(e) => {
+                    let _ = answering.send(Event::Answered(Err(e)));
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let _ = answering.send(Event::Answered(Ok(texts)));
     });
-    let manager = Arc::clone(manager);
     std::thread::spawn(move || {
-        let ensured = manager
-            .ensure(SystemTime::now())
-            .map_err(|e| format!("ensure failed: {e}"));
-        let _ = tx.send(Event::Ensured(ensured));
+        let _ = tx.send(Event::Done(operation()));
     });
     let start = Instant::now();
-    let (mut dialog, mut report) = (None, None);
-    while dialog.is_none() || report.is_none() {
+    let (mut dialog, mut done) = (None, None);
+    while dialog.is_none() || done.is_none() {
         let left = OVERALL.saturating_sub(start.elapsed());
         match rx.recv_timeout(left) {
             Ok(Event::Answered(Ok(text))) => dialog = Some(text),
@@ -179,20 +183,29 @@ pub(crate) fn ensure_answered(
                     answer.word()
                 ));
             }
-            Ok(Event::Ensured(r)) => report = Some(r?),
+            Ok(Event::Done(value)) => done = Some(value),
             Err(_) => {
                 return Err(format!(
-                    "no end after {OVERALL:?}: dialog answered: {}, add returned: {}",
+                    "no end after {OVERALL:?}: dialog answered: {}, call returned: {}",
                     dialog.is_some(),
-                    report.is_some()
+                    done.is_some()
                 ));
             }
         }
     }
-    Ok(Answered {
-        report: report.unwrap(),
-        dialog: dialog.unwrap(),
-    })
+    Ok((done.unwrap(), dialog.unwrap()))
+}
+
+/// Runs `manager.ensure` (which adds the certificate to `CurrentUser\Root` and so opens the
+/// dialog) while the answerer presses `answer`.
+pub(crate) fn ensure_answered(
+    manager: &Arc<DevCertManager<WindowsTrust>>,
+    answer: Answer,
+) -> Result<Answered, String> {
+    let manager = Arc::clone(manager);
+    let (ensured, dialog) = answered(answer, 1, move || manager.ensure(SystemTime::now()))?;
+    let report = ensured.map_err(|e| format!("ensure failed: {e}"))?;
+    Ok(Answered { report, dialog })
 }
 
 /// The SHA-1 thumbprint Windows shows for `der`, upper-case hex.

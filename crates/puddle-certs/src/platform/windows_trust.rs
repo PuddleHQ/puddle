@@ -21,7 +21,7 @@ use windows_sys::Win32::Security::Cryptography::{
     X509_ASN_ENCODING,
 };
 
-use crate::devcert::{DevCertTrust, TrustError, TrustOutcome};
+use crate::devcert::{DevCertTrust, TrustError, TrustOutcome, UntrustOutcome};
 
 /// [`DevCertTrust`] over the current user's Windows certificate stores.
 #[derive(Debug, Default, Clone, Copy)]
@@ -196,6 +196,10 @@ impl DevCertTrust for WindowsTrust {
         let roots = open("Root", true)?
             .ok_or_else(|| TrustError::Failed("the trusted roots store is unavailable".into()))?;
         roots.add(cert_der)
+    }
+
+    fn untrust(&self, _cert_der: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        Err(TrustError::Failed("removal is not implemented".into()))
     }
 }
 

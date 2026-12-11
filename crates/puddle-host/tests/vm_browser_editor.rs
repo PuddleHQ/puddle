@@ -2485,9 +2485,9 @@ fn trust_dialog_if_asked(label: &str) -> String {
 /// takes (the CLI test in `vm_editor_extensions` skips it), on a fresh install where Puddle allows
 /// no editor host by itself (rules spec R-41): the first search waits for Open VSX in the Inbox,
 /// which names what the request is for; after the user's Allow the search shows the extension. The
-/// editor asks "Do you trust the publisher?" before it downloads anything; the first download
-/// waits for Open VSX's file host in the Inbox, and after that Allow a second click on "Install"
-/// installs the extension. rust-analyzer is the second one: no approval is asked again, and Open
+/// first click on "Install" reads the extension's manifest from Open VSX's file host, which waits
+/// in the Inbox too; after that Allow a second click on "Install" asks "Do you trust the
+/// publisher?" before anything is downloaded, and "Trust Publisher & Install" installs it. rust-analyzer is the second one: no approval is asked again, and Open
 /// VSX's newest build needs a newer VS Code than the pinned code-server, so the editor must still
 /// pick one it can run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2537,23 +2537,33 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
         shell
             .rows_with(page, ".extensions-list .monaco-list-row", row)
             .await;
-        shell
-            .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
-            .await;
         // Nothing is downloaded until the dialog is answered. An install click the editor ignored
-        // is repeated; a dialog that never comes fails with what the page shows.
-        let answered = install_until_trust_dialog(row, "Trust Publisher & Install");
-        let outcome = shell
-            .browser
-            .lock()
-            .await
-            .wait(page, &PageRequest::new("", &answered).budget(PAGE_BUDGET))
-            .await;
-        if let Err(e) = outcome {
-            let seen = shell
-                .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
+        // is repeated. On first use the editor reads the extension's manifest from Open VSX's file
+        // host before it asks, and that read waits in the Inbox: the user allows it and clicks
+        // "Install" again. A dialog that never comes, with nothing waiting, fails with what the
+        // page shows.
+        for attempt in 0..=OPEN_VSX.len() {
+            shell
+                .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
                 .await;
-            panic!("no trust dialog for {id} within {PAGE_BUDGET:?}: {e}; the page shows {seen}");
+            let answered = install_until_trust_dialog(row, "Trust Publisher & Install");
+            let outcome = shell
+                .browser
+                .lock()
+                .await
+                .wait(page, &PageRequest::new("", &answered).budget(PAGE_BUDGET))
+                .await;
+            let Err(e) = outcome else { break };
+            let open = waiting_requests(api, name).await;
+            if open.is_empty() || attempt == OPEN_VSX.len() {
+                let seen = shell
+                    .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
+                    .await;
+                panic!(
+                    "no trust dialog for {id} within {PAGE_BUDGET:?} after approving {approved:?}: {e}; the page shows {seen}"
+                );
+            }
+            approved.extend(approve_open_vsx(api, open).await);
         }
         // A download refused for a host that waits in the Inbox: the user allows it and clicks
         // "Install" again. Each Open VSX host is asked for once, so two rounds at most.

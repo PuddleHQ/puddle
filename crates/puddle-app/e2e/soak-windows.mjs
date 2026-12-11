@@ -263,6 +263,23 @@ try {
   check("both workspaces run", true, ids.join(", "));
   startSampler();
   if (process.env.WINSOAK_REPRO_ROUNDS) {
+    const dc = await import("node:diagnostics_channel");
+    const ts = () => new Date().toISOString();
+    const sk = (s) => `local ${s?.localPort} destroyed ${s?.destroyed} readable ${s?.readable} writable ${s?.writable}`;
+    dc.subscribe("undici:client:connected", ({ socket }) => note(`undici connected ${sk(socket)} ${ts()}`));
+    dc.subscribe("undici:client:sendHeaders", ({ request, socket }) => note(`undici send ${request.method} ${request.path} on ${sk(socket)} ${ts()}`));
+    dc.subscribe("undici:request:error", ({ request, error }) => note(`undici error ${request.method} ${request.path}: ${error?.code} ${error?.message} ${ts()}`));
+    const port = Number(new URL(conn.url).port);
+    const watcher = spawn("powershell", ["-NoProfile", "-Command", `
+      $prev = ''
+      while ($true) {
+        $now = (Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Sort-Object RemotePort | ForEach-Object { "$($_.RemotePort):$($_.State)" }) -join ' '
+        $out = (Get-NetTCPConnection -RemotePort ${port} -ErrorAction SilentlyContinue | Sort-Object LocalPort | ForEach-Object { "$($_.LocalPort)>$($_.State)/$($_.OwningProcess)" }) -join ' '
+        $line = "srv[$now] cli[$out]"
+        if ($line -ne $prev) { "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) $line"; $prev = $line }
+        Start-Sleep -Milliseconds 100
+      }`], { stdio: ["ignore", "inherit", "inherit"] });
+    process.on("exit", () => { try { watcher.kill(); } catch {} });
     await editorRounds(NAMES[0], ids[0], Number(process.env.WINSOAK_REPRO_ROUNDS));
     throw new Error("repro: the editor rounds ended");
   }

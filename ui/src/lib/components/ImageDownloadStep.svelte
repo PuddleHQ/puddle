@@ -50,7 +50,7 @@
       </p>
     {/if}
     <button type="button" class="btn" onclick={() => void store.begin()}>
-      Download the workspace image now
+      Download the image
     </button>
     <p class="muted note">
       This fetches the image from its registry; nothing downloads until you

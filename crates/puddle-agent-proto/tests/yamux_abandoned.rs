@@ -254,9 +254,12 @@ async fn a_server_whose_client_half_closed_and_left_is_reset_when_it_writes_agai
     )
     .await;
     assert!(
+        // Windows reports a reset connection as aborted (WSAECONNABORTED).
         matches!(
             ended,
-            std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+            std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
         ),
         "{ended:?}"
     );

@@ -655,6 +655,15 @@ jobs:
         run: |
           $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
           node crates/puddle-app/e2e/presence.mjs
+      # The tray menu lists workspaces: a real right click on the tray icon, a workspace's submenu,
+      # Open editor reaches the shell's action and Open page shows the workspace in the main window.
+      - name: tray workspaces test (WebView2)
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
+          node crates/puddle-app/e2e/tray.mjs
       # The host needs the bundled runtime beside the program (the fork's msb.exe and libkrunfw.dll,
       # checksums pinned); no machine boots, so WHP is not needed.
       - name: desktop shell smoke test (WebView2, Puddle host)

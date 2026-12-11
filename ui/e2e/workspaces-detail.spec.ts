@@ -532,7 +532,9 @@ test.describe("the detail page", () => {
       await expect(page.getByLabel(label)).toBeVisible();
     }
     await page.goto("/workspaces/web-shop/network");
-    await expect(page.getByLabel("Which hosts to decrypt")).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Which hosts to decrypt" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("group", {
         name: "Hosts a tool refused Puddle's certificate for",

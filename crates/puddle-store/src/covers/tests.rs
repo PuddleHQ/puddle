@@ -209,11 +209,7 @@ fn r72_a_between_rank_rule_of_another_workspace_never_makes_a_covered_rule_neede
     ];
     assert_eq!(
         covers(&by, &rules),
-        vec![
-            (2, Cover::Needed),
-            (3, Cover::Stays),
-            (4, Cover::Redundant)
-        ]
+        vec![(2, Cover::Needed), (3, Cover::Stays), (4, Cover::Redundant)]
     );
 }
 

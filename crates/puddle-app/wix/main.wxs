@@ -17,10 +17,11 @@
     task): a missing WebView2 runtime stops the install with a message naming it.
   - No desktop shortcut, file associations, deep links or merge modules: the program has none.
   - The program asks for no PATH change.
-  - The installer's own pages (PuddleSetupDlg, PuddleCustomDlg, PuddleFinishDlg, PuddleFailedDlg) replace WixUI's
-    welcome, folder, finish and failure pages, and the stock ones are switched off through their overridable
-    Show rows: a first page with Install ("Default setup": per-user folder, no more questions) and Custom setup
-    (folder, launch box), then the progress page, then a finish page. The artwork is in wix/artwork (drawn by
+  - The installer's own pages (PuddleSetupDlg, PuddleCustomDlg, PuddleUpdateDlg, PuddleFinishDlg, PuddleFailedDlg)
+    replace WixUI's welcome, folder, finish and failure pages, and the stock ones are switched off through their
+    overridable Show rows: a first page with Install ("Default setup": per-user folder, no more questions) and Custom
+    setup (folder, launch box), then the progress page, then a finish page. Over an installed Puddle the first page
+    is PuddleUpdateDlg instead: one Update button, the installed folder kept, and "Updating" and "updated" pages. The artwork is in wix/artwork (drawn by
     ci/make-installer-artwork.py, named by tauri.conf.json), and the package turns on Windows Installer's own
     log (MsiLogging) so the finish and failure pages can name it and open it.
   - The install refuses while the shell or a workspace runtime runs (see PuddleRunning below; the interactive
@@ -148,7 +149,8 @@
             <Show Dialog="WelcomeDlg" Before="ProgressDlg">0</Show>
             <Show Dialog="ProgressDlg" Before="ExecuteAction">0</Show>
             <Show Dialog="PuddleProgressDlg" After="ProgressDlg">1</Show>
-            <Show Dialog="PuddleSetupDlg" Before="ProgressDlg">NOT Installed OR PATCH</Show>
+            <Show Dialog="PuddleSetupDlg" Before="ProgressDlg">(NOT Installed OR PATCH) AND NOT PUDDLE_UPDATE</Show>
+            <Show Dialog="PuddleUpdateDlg" Before="ProgressDlg">PUDDLE_UPDATE</Show>
             <Show Dialog="ExitDialog" OnExit="success">0</Show>
             <Show Dialog="PuddleFinishDlg" After="ExecuteAction">1</Show>
             <Show Dialog="FatalError" Sequence="1500">0</Show>
@@ -194,6 +196,17 @@
             <![CDATA[Installed OR INSTALLED_WEBVIEW2_VERSION]]>
         </Condition>
 
+        <!-- An update: FindRelatedProducts (MajorUpgrade) found an installed Puddle, whose product code it puts in
+             WIX_UPGRADE_DETECTED. The pages then show the update flow. Its version is read from that product's
+             entry in the Windows list of installed apps (AppSearch runs after FindRelatedProducts; an elevated
+             per-user install writes that entry under HKLM); with more than
+             one related product the search finds nothing and the page leaves the version out. -->
+        <SetProperty Id="PUDDLE_UPDATE" Value="1" After="FindRelatedProducts" Sequence="ui">WIX_UPGRADE_DETECTED AND NOT Installed</SetProperty>
+        <Property Id="PUDDLE_INSTALLED_VERSION">
+            <RegistrySearch Id="InstalledVersionUser" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\[WIX_UPGRADE_DETECTED]" Name="DisplayVersion" Type="raw" />
+            <RegistrySearch Id="InstalledVersionMachine" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\[WIX_UPGRADE_DETECTED]" Name="DisplayVersion" Type="raw" />
+        </Property>
+
         <!-- The folder of an earlier install, so an upgrade stays where the first install went. -->
         <Property Id="INSTALLDIR">
             <RegistrySearch Id="PrevInstallDir" Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="InstallDir" Type="raw" />
@@ -205,6 +218,8 @@
              by WixUI_InstallDir) already holds a CheckBox on that one, and the same collision follows. The last
              page's Finish button reads the property. -->
         <Property Id="PUDDLE_LAUNCH_ON_EXIT" Value="1"/>
+        <!-- The update's launch box, on the last page (a property of its own for the same CheckBox table reason). -->
+        <Property Id="PUDDLE_LAUNCH_AFTER_UPDATE" Value="1"/>
         <CustomAction Id="RemoveStartAtSignIn" Directory="TARGETDIR" ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete &quot;HKCU\Software\Microsoft\Windows\CurrentVersion\Run&quot; /v &quot;{{product_name}}&quot; /f" Impersonate="yes" Return="ignore" />
         <CustomAction Id="LaunchApplication" Impersonate="yes" FileKey="Path" ExeCommand="" Return="asyncNoWait" />
         <CustomAction Id="OpenSetupLog" Directory="TARGETDIR" Impersonate="yes" Return="asyncNoWait"
@@ -235,11 +250,12 @@
             <ProgressText Action="RollbackCleanup">Cleaning up temporary files</ProgressText>
             <ProgressText Action="InstallFinalize">Finishing the installation</ProgressText>
             <ProgressText Action="InstallAdminPackage">Copying Puddle's files to the chosen folder</ProgressText>
+            <ProgressText Action="InstallValidate">Checking Puddle's folder</ProgressText>
             <!-- The details line of PuddleProgressDlg (shown on a "Show details" press) names the item the action
                  is on now. Each template is a plain sentence round its one or two fields, never the stock
                  "File: [1], Directory: [9], Size: [6]". Fields: InstallFiles [1] file name, [9] folder; the
                  folder actions [1] folder; the shortcut actions [1] shortcut. -->
-            <ProgressText Action="InstallFiles" Template="Moving the file [1] to [9]">Copying Puddle's files. This takes about a minute.</ProgressText>
+            <ProgressText Action="InstallFiles" Template="Moving the file [1] to [9]">Copying Puddle's files</ProgressText>
             <ProgressText Action="CreateFolders" Template="Creating the folder [1]">Creating Puddle's folders</ProgressText>
             <ProgressText Action="RemoveFolders" Template="Removing the folder [1]">Removing Puddle's folders</ProgressText>
             <ProgressText Action="RemoveFiles" Template="Removing the file [1] from [9]">Removing Puddle's files</ProgressText>
@@ -311,6 +327,28 @@
                 </Control>
             </Dialog>
 
+            <!-- First page of an update: no choice to make (the folder is the installed one), so one button. -->
+            <Dialog Id="PuddleUpdateDlg" Width="370" Height="270" Title="[ProductName] Setup">
+                <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+                <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+                <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="30" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Update Puddle" />
+                <Control Id="Versions" Type="Text" X="135" Y="56" Width="220" Height="28" Transparent="yes" NoPrefix="yes" Text="From version [PUDDLE_INSTALLED_VERSION] to version [ProductVersion].">
+                    <Condition Action="hide">NOT PUDDLE_INSTALLED_VERSION</Condition>
+                </Control>
+                <Control Id="NewVersion" Type="Text" X="135" Y="56" Width="220" Height="28" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="To version [ProductVersion].">
+                    <Condition Action="show">NOT PUDDLE_INSTALLED_VERSION</Condition>
+                </Control>
+                <Control Id="Kept" Type="Text" X="135" Y="92" Width="220" Height="40" Transparent="yes" NoPrefix="yes"
+                    Text="Puddle stays in its folder. Your workspaces and settings stay as they are." />
+                <Control Id="Update" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Update">
+                    <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+                    <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+                    <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+                </Control>
+            </Dialog>
+
             <!-- Custom setup: the folder (checked the way WixUI's folder page checks it) and whether Puddle opens
                  when setup ends; Install goes straight to the progress page. -->
             <Dialog Id="PuddleCustomDlg" Width="370" Height="270" Title="[ProductName] Setup">
@@ -345,7 +383,13 @@
                 <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
                 <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
                 <Control Id="TitleInstalled" Type="Text" X="135" Y="20" Width="220" Height="30" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Puddle is installed">
-                    <Condition Action="hide"><![CDATA[REMOVE~="ALL"]]></Condition>
+                    <Condition Action="hide"><![CDATA[REMOVE~="ALL" OR PUDDLE_UPDATE]]></Condition>
+                </Control>
+                <Control Id="TitleUpdated" Type="Text" X="135" Y="20" Width="220" Height="30" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\WixUI_Font_Bigger}Puddle was updated">
+                    <Condition Action="show"><![CDATA[PUDDLE_UPDATE AND NOT REMOVE~="ALL"]]></Condition>
+                </Control>
+                <Control Id="LaunchBox" Type="CheckBox" X="135" Y="104" Width="220" Height="18" Hidden="yes" Property="PUDDLE_LAUNCH_AFTER_UPDATE" CheckBoxValue="1" Text="&amp;Open Puddle now">
+                    <Condition Action="show"><![CDATA[PUDDLE_UPDATE AND NOT REMOVE~="ALL"]]></Condition>
                 </Control>
                 <Control Id="TitleRemoved" Type="Text" X="135" Y="20" Width="220" Height="30" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\WixUI_Font_Bigger}Puddle is removed">
                     <Condition Action="show"><![CDATA[REMOVE~="ALL"]]></Condition>
@@ -365,7 +409,7 @@
                     <Publish Event="DoAction" Value="OpenSetupLog">1</Publish>
                 </Control>
                 <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="&amp;Finish">
-                    <Publish Event="DoAction" Value="LaunchApplication" Order="1">PUDDLE_LAUNCH_ON_EXIT = 1 and NOT Installed</Publish>
+                    <Publish Event="DoAction" Value="LaunchApplication" Order="1">(PUDDLE_LAUNCH_ON_EXIT = 1 AND NOT Installed AND NOT PUDDLE_UPDATE) OR (PUDDLE_UPDATE AND PUDDLE_LAUNCH_AFTER_UPDATE)</Publish>
                     <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
                 </Control>
             </Dialog>
@@ -384,10 +428,16 @@
                 <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
                 <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
                 <Control Id="TextInstalling" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextInstalling)">
-                    <Condition Action="show">NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)</Condition>
+                    <Condition Action="show">(NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)) AND NOT PUDDLE_UPDATE</Condition>
                 </Control>
                 <Control Id="TitleInstalling" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleInstalling)">
-                    <Condition Action="show">NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)</Condition>
+                    <Condition Action="show">(NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)) AND NOT PUDDLE_UPDATE</Condition>
+                </Control>
+                <Control Id="TextUpdatingPuddle" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="Setup replaces the installed version of Puddle with this one. Your workspaces and settings stay.">
+                    <Condition Action="show">PUDDLE_UPDATE</Condition>
+                </Control>
+                <Control Id="TitleUpdatingPuddle" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\WixUI_Font_Title}Updating Puddle">
+                    <Condition Action="show">PUDDLE_UPDATE</Condition>
                 </Control>
                 <Control Id="TextChanging" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextChanging)">
                     <Condition Action="show">WixUI_InstallMode = "Change"</Condition>

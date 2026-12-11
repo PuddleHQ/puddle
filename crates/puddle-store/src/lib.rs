@@ -42,6 +42,7 @@ pub use audit::{
 pub use backup::{BackupInfo, backup_database};
 pub use catalogue::{
     BUILT_IN_SETS, BuiltInSet, CatalogueEntry, MISE_TOOLS_SLUG, SystemReason, built_in,
+    host_purpose,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use environment::{

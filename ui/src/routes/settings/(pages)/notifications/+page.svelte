@@ -107,6 +107,14 @@
       desc="A create or start that took over 20 seconds finished, or failed and says why."
       fallback={true}
     />
+    <UiSwitchRow
+      id="set-port-listening"
+      pref="notify_port_listening"
+      label="A workspace opens a port"
+      desc="A server started listening in a workspace, such as a dev server or a test run."
+      how="Turning this off hides only the notice: the port stays on the workspace's Ports tab, and forwards are not affected."
+      fallback={true}
+    />
   </SettingsGroup>
 
   <SettingsGroup title="Inbox">

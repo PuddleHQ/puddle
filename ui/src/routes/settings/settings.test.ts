@@ -423,6 +423,7 @@ describe("notification and inbox switches", () => {
       true,
     ],
     ["A workspace is ready after a slow start", "notify_workspace_ready", true],
+    ["A workspace opens a port", "notify_port_listening", true],
     [
       "Confirm before a rule affects every workspace",
       "confirm_global_rules",

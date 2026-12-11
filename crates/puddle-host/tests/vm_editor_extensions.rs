@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The bundled code-server installs an extension in a fresh workspace on the first try, with no
-//! rule added by anyone (K on Linux KVM): System managed allows Open VSX for every workspace from
-//! the start (rules spec R-41), whether or not that workspace's browser editor was ever opened.
+//! The bundled code-server installs an extension in a fresh workspace once the user approved Open
+//! VSX's two hosts in the Inbox, one approval each (K on Linux KVM): Puddle allows no editor host by
+//! itself (rules spec R-41), so the first install waits for the user like any other tool's request,
+//! and the Inbox says what the request is for.
 //!
 //! The install runs the editor server's own command line and environment (read from its running
 //! process), as the user it runs as, so the traffic is the one a click on "Install" makes: through
 //! the workspace's proxy settings and CA, to the live Open VSX registry. The registry is a live
-//! third party on purpose: only it can say whether the hosts the allow list names are the hosts an
-//! install uses (the file download is a redirect to a second host).
+//! third party on purpose: only it can say whether the hosts an install needs are the hosts the
+//! Inbox asks for (the file download is a redirect to a second host).
 //!
 //! Linux only: the pinned code-server release is a Linux build (`PUDDLE_CODE_SERVER_DIR`).
 #![cfg(target_os = "linux")]
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions fail the test by panicking"
+)]
 
 use puddle_host_test_support::support;
 use puddle_host_test_support::vm_support;
@@ -33,7 +38,7 @@ const EXTENSION: &str = "EditorConfig.EditorConfig";
 const POPULAR: [&str; 2] = ["ms-python.python", "dbaeumer.vscode-eslint"];
 
 /// The hosts that wait for approval in the Inbox after installing [`POPULAR`] in a fresh workspace:
-/// everything the installs use beyond Open VSX, which System managed already allows. A new host here
+/// everything the installs use beyond Open VSX, which the test allows with its own rules. A new host here
 /// is an extension that started to need one more approval (every user's first install meets it); an
 /// empty list that stops being empty fails the same way.
 const POPULAR_PENDING_HOSTS: &[&str] = &[];
@@ -97,7 +102,11 @@ async fn vm_radar_editor_extensions_python_and_eslint_ask_only_for_the_pinned_ho
         .await;
     assert_eq!(end["step"], "done", "{end}");
     guest(&vm.runtime, &sandbox, EDITOR_UP).await;
-    assert_eq!(api.get("/api/rules").await.json()["rules"], json!([]));
+    // Open VSX is the user's to allow (rules spec R-41): an explicit rule here, as a user who
+    // approved it once would have.
+    for host in REGISTRY.split(' ') {
+        allow_everywhere(&api, host).await;
+    }
     for extension in POPULAR {
         let script = format!("EXTENSION={extension}\nexport EXTENSION\n{INSTALL}");
         let out = guest_live(&vm.runtime, &sandbox, &script, "open-vsx.org").await;
@@ -137,13 +146,47 @@ async fn vm_radar_editor_extensions_python_and_eslint_ask_only_for_the_pinned_ho
         hosts, pinned,
         "the hosts waiting for approval after installing {POPULAR:?} moved"
     );
-    assert_eq!(api.get("/api/rules").await.json()["rules"], json!([]));
+    let rules = api.get("/api/rules").await.json();
+    assert_eq!(rules["rules"].as_array().unwrap().len(), 2, "{rules}");
     let down = vm.host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
 }
 
+/// Allows `host` for every workspace with a rule of the test's own (`POST /api/rules`).
+async fn allow_everywhere(api: &Api, host: &str) {
+    let rule = api
+        .post(
+            "/api/rules",
+            &json!({"scope": {"type": "global"}, "pattern": host, "effect": "allow"}).to_string(),
+        )
+        .await;
+    assert_eq!(rule.status, 201, "{}", rule.body);
+}
+
+/// Runs [`INSTALL`] once as root and says whether it installed, with what it printed. A refusal
+/// of the proxy (a host waiting for approval) is a failed install, not a failed test.
+async fn try_install(
+    runtime: &puddle_compute_msb::MsbRuntime,
+    sandbox: &WorkspaceId,
+) -> (bool, String) {
+    let script = format!("EXTENSION={EXTENSION}\nexport EXTENSION\n{INSTALL}");
+    let handle = runtime.get(&sandbox.sandbox_name()).await.unwrap();
+    let out = handle
+        .exec(
+            ExecRequest::sh(script)
+                .as_user("root")
+                .with_timeout(Duration::from_mins(3)),
+        )
+        .await
+        .unwrap();
+    let text = format!("{}{}", out.stdout_text(), out.stderr_text());
+    let installed = out.status.success() && text.to_lowercase().contains("successfully installed");
+    (installed, text)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_editor_installs_an_extension_from_open_vsx_with_no_rule_added() {
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
+async fn vm_editor_installs_an_extension_from_open_vsx_after_one_approval_per_host() {
     let release = vm_support::code_server_release();
     let VmHost {
         host,
@@ -159,19 +202,14 @@ async fn vm_editor_installs_an_extension_from_open_vsx_with_no_rule_added() {
     let api = Api::new(host.url(), host.token());
 
     // A fresh install: no rule of the user's own, no rule set switched on, the default editor
-    // server, and Open VSX already listed with its reason before any workspace exists.
+    // server, and no Open VSX host allowed by Puddle itself.
     assert_eq!(api.get("/api/rules").await.json()["rules"], json!([]));
     let listed = api.get("/api/rule-sets").await.json();
-    let system: Vec<(&str, &str)> = listed["system_managed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|row| Some((row["pattern"].as_str()?, row["reason"].as_str()?)))
-        .collect();
-    for host_name in REGISTRY.split(' ') {
+    for row in listed["system_managed"].as_array().unwrap() {
+        let pattern = row["pattern"].as_str().unwrap();
         assert!(
-            system.contains(&(host_name, "code_server")),
-            "{host_name} is not System managed on a fresh install: {listed}"
+            !REGISTRY.split(' ').any(|h| h == pattern),
+            "{pattern} is allowed by Puddle itself: {listed}"
         );
     }
 
@@ -190,26 +228,78 @@ async fn vm_editor_installs_an_extension_from_open_vsx_with_no_rule_added() {
     assert_eq!(end["step"], "done", "{end}");
     guest(&runtime, &sandbox, EDITOR_UP).await;
 
-    // First use: the install goes through, and nothing was asked of the user.
-    let script = format!("EXTENSION={EXTENSION}\nexport EXTENSION\n{INSTALL}");
-    let out = guest_live(&runtime, &sandbox, &script, REGISTRY).await;
+    // First use: each try that fails leaves an Inbox request, which the user approves the way
+    // the Inbox's Allow does; the next try goes one host further. Two hosts, two approvals.
+    let mut approved: Vec<String> = Vec::new();
+    let mut out = String::new();
+    for _ in 0..=REGISTRY.split(' ').count() {
+        let (installed, text) = try_install(&runtime, &sandbox).await;
+        out = text;
+        if installed {
+            break;
+        }
+        // A refusal's row is written with the connection; wait for it.
+        let waiting = puddle_test_kit::eventually_async(
+            "a request for an Open VSX host in the Inbox",
+            Duration::from_secs(30),
+            || async {
+                let page = api
+                    .get(&format!("/api/pending?workspace={name}"))
+                    .await
+                    .json();
+                let open: Vec<Value> = page["requests"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r["state"] == "requested")
+                    .cloned()
+                    .collect();
+                if open.is_empty() {
+                    Err(format!("nothing waits after a failed install:\n{out}"))
+                } else {
+                    Ok(open)
+                }
+            },
+        )
+        .await;
+        for row in waiting {
+            let host_name = row["host"].as_str().unwrap().to_owned();
+            assert!(
+                REGISTRY.split(' ').any(|h| h == host_name),
+                "an install waits for a host beyond Open VSX: {row}"
+            );
+            assert!(
+                row["purpose"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("Open VSX")),
+                "the Inbox does not say what {host_name} is for: {row}"
+            );
+            let reply = api
+                .post(&format!("/api/pending/{}/approve", row["id"]), "{}")
+                .await;
+            assert_eq!(reply.status, 200, "{}", reply.body);
+            approved.push(host_name);
+        }
+    }
     eprintln!("install output:\n{out}");
     assert!(
         out.to_lowercase().contains("successfully installed"),
-        "the install did not report success:\n{out}"
+        "the install did not report success after approving {approved:?}:\n{out}"
     );
     assert!(
         out.lines()
             .any(|l| l.to_lowercase().starts_with("editorconfig.editorconfig-")),
         "the extension is not in the extensions folder:\n{out}"
     );
+    approved.sort();
+    let mut wanted: Vec<String> = REGISTRY.split(' ').map(str::to_owned).collect();
+    wanted.sort();
+    assert_eq!(approved, wanted, "one approval per Open VSX host");
 
-    // Both hosts were reached on the allow of System managed, with no pending request and no
-    // rule created on the way.
+    // Both hosts were reached on the user's own rules, and nothing waits any more.
     for host_name in REGISTRY.split(' ') {
-        // The audit log is written a moment after the connection, so wait for the record.
         let entries = puddle_test_kit::eventually_async(
-            "a connection record",
+            "an allowed connection record",
             Duration::from_secs(30),
             || async {
                 let page = api
@@ -218,25 +308,38 @@ async fn vm_editor_installs_an_extension_from_open_vsx_with_no_rule_added() {
                     ))
                     .await
                     .json();
-                let entries = page["entries"].as_array().unwrap().clone();
-                if entries.is_empty() {
-                    Err(format!("no connection to {host_name} recorded yet"))
+                let allowed: Vec<Value> = page["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["record"]["decision"] == "allow")
+                    .cloned()
+                    .collect();
+                if allowed.is_empty() {
+                    Err(format!("no allowed connection to {host_name} recorded yet"))
                 } else {
-                    Ok(entries)
+                    Ok(allowed)
                 }
             },
         )
         .await;
         for entry in entries {
             let record = &entry["record"];
-            assert_eq!(record["decision"], "allow", "{record}");
-            assert_eq!(record["rule_set"], "system", "{record}");
-            assert_eq!(record["pending_id"], Value::Null, "{record}");
+            assert!(record["rule_id"].is_i64(), "{record}");
+            assert_eq!(record["rule_set"], Value::Null, "{record}");
         }
     }
-    assert_eq!(api.get("/api/rules").await.json()["rules"], json!([]));
+    let rules = api.get("/api/rules").await.json();
+    assert_eq!(rules["rules"].as_array().unwrap().len(), 2, "{rules}");
     let pending = api.get("/api/pending").await.json();
-    assert_eq!(pending["requests"], json!([]), "{pending}");
+    assert!(
+        pending["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["state"] != "requested"),
+        "{pending}"
+    );
 
     let down = host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
@@ -279,15 +382,10 @@ async fn vm_radar_company_squid_carries_pip_a_build_and_an_open_vsx_install() {
         "security.debian.org",
         "pypi.org",
         "files.pythonhosted.org",
+        "open-vsx.org",
+        "openvsx.eclipsecontent.org",
     ] {
-        let rule = api
-            .post(
-                "/api/rules",
-                &json!({"scope": {"type": "global"}, "pattern": host, "effect": "allow"})
-                    .to_string(),
-            )
-            .await;
-        assert_eq!(rule.status, 201, "{}", rule.body);
+        allow_everywhere(&api, host).await;
     }
     let mut events = api.events().await;
     let name_static: &'static str = Box::leak(name.clone().into_boxed_str());

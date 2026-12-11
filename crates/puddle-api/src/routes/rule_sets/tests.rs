@@ -5,7 +5,7 @@ fn host(pattern: &'static str) -> puddle_store::SystemHost {
     puddle_store::SystemHost {
         pattern,
         note: "",
-        reason: puddle_store::SystemReason::CodeServer,
+        reason: puddle_store::SystemReason::Mise,
         workspace: None,
     }
 }

@@ -45,7 +45,8 @@ export const microsoftChosenToast = (telemetry: boolean): string =>
   "Microsoft's VS Code server is on. You accepted Microsoft's licence terms, and " +
   `telemetry is ${telemetry ? "on" : "off"}. ` +
   "Puddle downloads the server from Microsoft the next time you open isolated VS Code, " +
-  "so that first open can take a little longer. You can go back to code-server in Settings.";
+  "so that first open can take a little longer: approve Microsoft's download hosts in the Inbox " +
+  "when they ask. You can go back to code-server in Settings.";
 
 export const CODE_SERVER_NOTE =
   "Some extensions may not be listed: it is not Microsoft's official VS Code, so it uses the Open VSX registry instead of Microsoft's Marketplace.";

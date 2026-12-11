@@ -83,3 +83,16 @@ fn removing_a_name_that_was_never_listed_succeeds() {
     assert_eq!(exclude(std::slice::from_ref(&name), true), Outcome::Allowed);
     assert!(!listed(&name));
 }
+
+#[test]
+fn probe_wer_return_values() {
+    let name = format!("puddle-no-dump-probe-{}.exe", std::process::id());
+    let r = [
+        ("remove absent", set_excluded(&name, false)),
+        ("add", set_excluded(&name, true)),
+        ("add again", set_excluded(&name, true)),
+        ("remove present", set_excluded(&name, false)),
+        ("remove again", set_excluded(&name, false)),
+    ];
+    panic!("PROBE {r:#x?}");
+}

@@ -238,6 +238,18 @@ impl Api {
         self.exchange(head.as_bytes(), bytes, REQUEST_BOUND).await
     }
 
+    /// A `POST` whose body is `bytes` as an opaque file (an upload), with the token, the whole
+    /// exchange within `within`.
+    pub async fn post_file(&self, path: &str, bytes: &[u8], within: Duration) -> Reply {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.addr,
+            self.token,
+            bytes.len()
+        );
+        self.exchange(head.as_bytes(), bytes, within).await
+    }
+
     /// Sends `head` and `body`, reads until the server closes, all within `within`; a panic
     /// names the failure only, as the request carries the token and stays out of the message.
     async fn exchange(&self, head: &[u8], body: &[u8], within: Duration) -> Reply {

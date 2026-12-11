@@ -11,6 +11,8 @@
   } from "#lib/decision/local-labels.ts";
   import type { Choice } from "#lib/decision/model.ts";
   import { guarded, settled } from "#lib/decision/settled.ts";
+  import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
+  import { suggestedSet } from "#lib/rules/sets.ts";
   import RefusedClick from "./RefusedClick.svelte";
   import RequestDetail from "./RequestDetail.svelte";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -71,6 +73,10 @@
   );
   const accent = $derived(workspaces.byId(request.workspace)?.accent ?? null);
   const why = $derived(companySignalText(request.company_signal));
+  // A built-in set that is off and would allow this host: a way to answer a whole toolchain at once.
+  const suggestion = $derived(
+    suggestedSet(ruleSets.sets, request.host, request.workspace),
+  );
   const waitingReason = $derived(
     blockedBy === "company_network"
       ? `This is on your company network${why ? `: ${why}` : ""}, and company network destinations are switched off for this workspace, so it can't be approved yet.`
@@ -157,6 +163,12 @@
     onMenu={(effect, anchor) => onMenu(row, effect, anchor)}
   />
   <RefusedClick count={refused} />
+  {#if suggestion && blockedBy === null}
+    <p class="suggest">
+      The rule set <a href="/rules"><b>{suggestion.name}</b></a> is off and allows
+      this host. Switching it on allows the whole toolchain at once.
+    </p>
+  {/if}
   {#if expanded && loadRequests}
     <div id="detail-{request.id}" class="panel">
       <RequestDetail {row} {now} {waitingReason} load={loadRequests} />
@@ -217,6 +229,10 @@
     grid-row: 1 / span 2;
     align-self: start;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
     padding: var(--space-1);
     margin-inline-end: var(--space-2);
     background: none;
@@ -265,6 +281,7 @@
     font-size: var(--text-sm);
     color: var(--color-text-muted);
   }
+  .suggest,
   .blocked {
     grid-column: 1 / -1;
     margin-top: var(--space-2);
@@ -277,8 +294,18 @@
     .req {
       grid-template-columns: 1fr;
     }
+    /* The host gets the whole line: beside the button it had no room for its longest label at a large text size. */
     .has-expand {
-      grid-template-columns: auto 1fr;
+      grid-template-columns: 1fr;
+    }
+    .has-expand > .expand {
+      grid-column: 1;
+      grid-row: auto;
+      margin-inline-end: 0;
+    }
+    .has-expand > .dest,
+    .has-expand > .facts {
+      grid-column: 1;
     }
     .req > :global(.control),
     .has-expand > :global(.control) {

@@ -66,6 +66,7 @@ pub mod program;
 pub mod serve;
 #[cfg(unix)]
 pub mod ssh_agent;
+pub mod upload;
 pub mod upstream;
 #[cfg(target_os = "linux")]
 mod vsock;

@@ -237,6 +237,7 @@ launchApp();
 
 let conn;
 let uia;
+let certificate;
 
 /** Reads the connection file the app writes at start until its API answers; `exited` says when to stop waiting. */
 async function connectToApp() {
@@ -890,6 +891,18 @@ async function exportActivity() {
 /** The tray's "Quit Puddle" with the workspace running ends every process of Puddle, and the next start lists the workspace as stopped. */
 async function quitFromTheTray(id) {
   const started = Date.now();
+  // The reported failure: Quit did nothing while Windows' localhost certificate Security Warning was
+  // still open. Stop answering it, make the app ask again, and quit with the dialog left unanswered.
+  clearInterval(certificate);
+  spawnSync("certutil", ["-user", "-delstore", "Root", "localhost"], { stdio: "ignore" });
+  api("POST", "/api/dev-certificate/trust").catch(() => {});
+  const dialog = await until(
+    "the certificate Security Warning to open",
+    async () => ((await uia.call({ action: "find", window: "^Security Warning$" })).items?.length > 0 ? true : false),
+    20_000,
+    1000,
+  ).catch(() => false);
+  note(`the Security Warning was ${dialog ? "open" : "not shown (the certificate was already trusted)"} when Quit was chosen`);
   const chosen = desktop("tray-quit");
   const left = await until(
     "no Puddle process left",
@@ -971,7 +984,7 @@ try {
   uia = await Uia.start(app.pid);
   // Windows asks once to trust the app's own localhost certificate (the editor's origin), whenever the
   // app first needs it; the user answers Yes, so a poll does, for the whole run.
-  const certificate = setInterval(() => {
+  certificate = setInterval(() => {
     uia?.call({ action: "click", window: "^Security Warning$", role: "pane", name: "Yes" }).then((r) => {
       if (r.found) note("the Windows certificate dialog for localhost: answered Yes");
     }, () => {});
@@ -1047,12 +1060,12 @@ try {
     1500,
   ).catch(() => undefined);
   check("the editor opens in its own window", title !== undefined, `windows: ${appWindows().join(" | ")}`);
-  // What the window shows: the workbench's Explorer with the checkout's folder in it.
-  await step("the editor window shows the Explorer with the checkout's folder", async () => {
+  // What the window shows: the workbench's Explorer rooted at the checkout (one repository, no start folder), listing its package.json.
+  await step("the editor window shows the Explorer rooted at the checkout", async () => {
     await uia.waitFor("the Files Explorer tree", { window: EDITOR, role: "tree", name: "Files Explorer" }, 180_000);
-    await uia.waitFor("the checkout's folder in the Explorer", { window: EDITOR, role: "treeitem", name: "app" }, 60_000);
+    await uia.waitFor("the checkout's package.json in the Explorer root", { window: EDITOR, role: "treeitem", name: "package.json" }, 60_000);
   }).catch((err) => {
-    check("the editor window shows the Explorer with the checkout's folder", false, err.message);
+    check("the editor window shows the Explorer rooted at the checkout", false, err.message);
   });
   const server = await until(
     "the editor server in the guest",

@@ -14,6 +14,7 @@
     clearDraft,
     saveDraft,
     savedDraft,
+    type LikeDraft,
     type WorkspaceDraft,
   } from "#lib/workspaces/draft.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
@@ -63,6 +64,7 @@
     rowProblems,
     directoryFor,
     cleanPath,
+    withoutCredentials,
     folderOf,
     MAX_REPOSITORIES,
     newRow,
@@ -80,6 +82,7 @@
     onCancel,
     embedded = false,
     empty = false,
+    like = null,
     settings = globalSettingsStore,
     hostCheck = undefined,
     defaultImage = defaultImageStore,
@@ -107,6 +110,8 @@
     embedded?: boolean;
     /** Opens with no repository row, for a workspace with an empty disk; the name suggested is `scratch-N`. */
     empty?: boolean;
+    /** Opens filled from an existing workspace (see `draftFromWorkspace`); taken once, as a restored draft is. */
+    like?: LikeDraft | null;
     /** The global settings, which say how many CPUs a workspace may have and gets by default. */
     settings?: Pick<GlobalSettings, "view" | "load">;
     /** For tests: the host check. */
@@ -116,14 +121,16 @@
     /** Saves the chosen colour on the new workspace; the answer says whether it was kept. */
     applyAccent?: (id: string, accent: AccentColour) => Promise<boolean>;
   } = $props();
-  let accent = $state<AccentColour | null>(null);
+  let accent = $state<AccentColour | null>(untrack(() => like)?.accent ?? null);
   let hostBlocked = $state(false);
 
   type FormField = Exclude<Field, "repo_url">;
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
-  const kept =
-    untrack(() => prefill) || untrack(() => empty) ? null : savedDraft();
+  const kept: WorkspaceDraft | null =
+    untrack(() => prefill) || untrack(() => empty)
+      ? null
+      : (untrack(() => like) ?? savedDraft());
   // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
   const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
     !!draft &&
@@ -138,7 +145,8 @@
       ) ||
       draft.cpusChosen !== null);
   let draftReplaced = $state(
-    untrack(() => prefill) !== null && replacedDraft(savedDraft()),
+    (untrack(() => prefill) !== null || untrack(() => like) !== null) &&
+      replacedDraft(savedDraft()),
   );
   let nextKey = Math.max(0, ...(kept?.rows.map((r) => r.key) ?? [])) + 1;
   const fresh = (url = "") => newRow(nextKey++, url);
@@ -236,11 +244,6 @@
       rowErrors = {};
     }
   });
-
-  /** An address with any user name and password dropped, so the table never repeats a secret the form refuses. */
-  function withoutCredentials(address: string): string {
-    return address.replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#]*@/i, "$1");
-  }
 
   /** The https:// address a row's field means, or what was typed while it names none. */
   function addressOf(row: RowDraft): string {
@@ -654,7 +657,8 @@
   </svelte:element>
   {#if draftReplaced}
     <p class="hint" id="new-ws-replaced">
-      This repository replaced the draft you had not sent.
+      {like ? "This copy replaced" : "This repository replaced"} the draft you had
+      not sent.
     </p>
   {/if}
   <div class="layout">

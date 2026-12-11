@@ -5,6 +5,7 @@
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -97,6 +98,9 @@ pub struct ApiConfig {
     /// How often the admin reaper looks for deletions to finish when nobody asks. Tests shorten
     /// it; the default is the production interval.
     pub reap_every: Duration,
+    /// The data folder, where the crash files and the start-up error are: the log bundle carries
+    /// them and the app tells the user about the newest. `None` (the default) has neither.
+    pub data_folder: Option<PathBuf>,
 }
 
 impl Default for ApiConfig {
@@ -114,6 +118,7 @@ impl Default for ApiConfig {
             remote: None,
             multi_user: false,
             reap_every: crate::admin::REAP_EVERY,
+            data_folder: None,
         }
     }
 }
@@ -387,6 +392,7 @@ fn app_state(
     admin: Option<Arc<AdminService>>,
     sign_in: Option<Arc<SignIn>>,
     ui_build_id: Option<String>,
+    data_folder: Option<PathBuf>,
     shutdown: watch::Receiver<bool>,
     sockets: crate::routes::Sockets,
 ) -> AppState {
@@ -423,6 +429,7 @@ fn app_state(
         company_signals: services.company_signals,
         sign_in,
         ui_build_id,
+        data_folder,
         shutdown,
         sockets,
     }
@@ -516,6 +523,7 @@ impl ApiServer {
             admin.clone(),
             sign_in.clone(),
             config.ui.as_deref().and_then(crate::ui::build_id),
+            config.data_folder.clone(),
             shutdown,
             sockets.clone(),
         );

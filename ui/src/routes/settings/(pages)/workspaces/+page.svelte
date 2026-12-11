@@ -4,6 +4,7 @@
   import SelectRow from "#lib/components/SelectRow.svelte";
   import SettingsGroup from "#lib/components/SettingsGroup.svelte";
   import SwitchRow from "#lib/components/SwitchRow.svelte";
+  import UiSwitchRow from "#lib/components/UiSwitchRow.svelte";
   import { saveLayer, saveTools } from "#lib/settings/apply.ts";
   import { requireSaver } from "#lib/settings/context.ts";
   import { cpuCounts, CPUS_NOTE, cpuLabel } from "#lib/settings/cpus.ts";
@@ -106,6 +107,16 @@
           next as "ask" | "allow" | "deny",
           eff.clipboard_read.value,
         )}
+    />
+  </SettingsGroup>
+  <SettingsGroup title="When Puddle starts">
+    <UiSwitchRow
+      id="set-restore-running"
+      pref="restore_running"
+      label="Start the workspaces that were running when Puddle quit"
+      desc="Off by default. After a quit from the tray, a sign-out or a restart, the workspaces that were running start again, one after the other."
+      how="A workspace you deleted since, or one that would fail the system check or find the drive full, is skipped and named in a problem. After a crash nothing starts."
+      fallback={false}
     />
   </SettingsGroup>
 {/if}

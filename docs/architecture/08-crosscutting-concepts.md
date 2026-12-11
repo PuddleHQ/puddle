@@ -343,6 +343,8 @@ stderr and exits 1, and a Windows release build also shows a message box
 (`crates/puddle-app/src/main.rs`, `crates/puddle-app/src/crash.rs`). The command line maps errors to
 a message and an exit code at the top (`crates/puddle/src/main.rs`). Usage errors exit 2, and
 `doctor` exits 1 when a check fails and 3 when it could not run.
+The next launch reads both the crash files and `startup-error.txt` (`crates/puddle-log/src/crashes.rs`):
+the main window shows one dismissable notice (`GET /api/crash-notice`), and the log bundle carries the files.
 Section 6.9 walks through these paths.
 
 _Owned by:_ `puddle-services` (`error.rs`), `puddle-types` (`error.rs`, `problems.rs`), `puddle-api`

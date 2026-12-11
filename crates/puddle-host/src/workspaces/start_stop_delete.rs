@@ -9,7 +9,8 @@ use puddle_compute::SandboxInfo;
 use puddle_compute::{ComputeError, Runtime, Sandbox as _, StartRefusal, VsockRoute};
 use puddle_services::terminals::EndReason;
 use puddle_services::{
-    workspaces::DisplayName, workspaces::WorkspaceError, workspaces::WorkspaceRecord,
+    workspaces::DisplayName, workspaces::Operation, workspaces::WorkspaceError,
+    workspaces::WorkspaceRecord,
 };
 use puddle_types::{GuestEnv, GuestFile, GuestPath, ImageRef, Problem, WorkspaceId, WorkspaceStep};
 use puddle_workspace::{Layout, STOP_TRIM_TIMEOUT, WORKSPACE_DIR};
@@ -21,6 +22,19 @@ use crate::boot::BootKit;
 use crate::op_error::OpError;
 
 impl<R: Runtime + Clone> HostWorkspaces<R> {
+    /// Marks `id` starting and runs the start on a task the service owns; the record is the
+    /// starting one. What the start API does, and what the restore of the workspaces that were
+    /// running at the last quit does.
+    pub(crate) fn begin_start(&self, id: &WorkspaceId) -> Result<WorkspaceRecord, WorkspaceError> {
+        let ticket = self.accept(id, Operation::Starting)?;
+        let record = ticket.record().clone();
+        self.status_event(&record);
+        let this = self.clone();
+        let work = record.clone();
+        self.run(ticket, async move { this.start_work(work).await });
+        Ok(record)
+    }
+
     pub(super) async fn start_work(&self, record: WorkspaceRecord) -> Result<(), OpError> {
         let inner = &self.inner;
         let name = &record.id;
@@ -28,6 +42,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.progress(name, WorkspaceStep::Starting, None);
         inner.problems.clear(&problem_key("forced-stop", name));
         inner.problems.clear(&problem_key("start-refused", name));
+        inner.problems.clear(&problem_key("restore-refused", name));
         self.check_memory_for_start(&record).await;
         inner.reports.begin(name, &record.name);
         let sandbox = inner
@@ -109,7 +124,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             millis(began.elapsed().saturating_sub(booted)),
             millis(began.elapsed()),
         );
-        tracing::info!(workspace = %name, restarted_in_place = restarted, look_ms, boot_ms, settle_ms, total_ms, "workspace start timings");
+        // What the guest's own clock says of the boot: splits `boot_ms` into the guest's share and the host's.
+        let (guest_boot_ms, guest_init_ms, guest_ready_ms) = self.guest_boot_ms(name).await;
+        tracing::info!(workspace = %name, restarted_in_place = restarted, look_ms, boot_ms, settle_ms, total_ms, guest_boot_ms, guest_init_ms, guest_ready_ms, "workspace start timings");
         self.refresh_checkouts_later(&record.id);
         Ok(())
     }
@@ -288,6 +305,31 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                     "Puddle made its sandbox again at the last start because {why}. The volume \
                      with your work is kept. What was installed outside it (the home folder, \
                      installed packages and toolchains) is gone: install it again."
+                ),
+            )
+            .about(name.clone()),
+        );
+    }
+
+    /// Waits until `id` has no operation in progress, then says whether it is running. A workspace
+    /// that no longer exists is not running.
+    pub(crate) async fn started_within(&self, id: &WorkspaceId, poll: Duration) -> bool {
+        while self.is_busy(id) {
+            tokio::time::sleep(poll).await;
+        }
+        self.status_of(id) == Some(puddle_types::WorkspaceStatus::Running)
+    }
+
+    /// Raises the problem that the start of the workspaces that were running at the last quit did
+    /// not start `name`, with the reason. A start of it by the user takes the notice back.
+    pub(crate) fn raise_restore_refused(&self, name: &WorkspaceId, why: &str) {
+        self.inner.problems.raise(
+            Problem::new(
+                problem_key("restore-refused", name),
+                format!("{name} was not started again", name = self.label(name)),
+                format!(
+                    "It was running when Puddle quit and the setting to start those again is on, \
+                     but {why}. Start it by hand when that is fixed."
                 ),
             )
             .about(name.clone()),

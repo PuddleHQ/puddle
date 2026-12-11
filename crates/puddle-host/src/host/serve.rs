@@ -68,6 +68,7 @@ pub(super) async fn serve_api(
         api_config.ui = Some(ui.clone());
     }
     api_config.multi_user = config.api.multi_user;
+    api_config.data_folder = Some(config.paths.data().to_path_buf());
     let mut certificate = None;
     if let Some(remote) = &config.api.remote {
         let mut api_remote = puddle_api::Remote::new(remote.serving.clone());

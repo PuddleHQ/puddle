@@ -160,7 +160,12 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
         &'a self,
         workspace: &'a OwnedWorkspace,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
-        Box::pin(async move { self.get_record(workspace.id()) })
+        Box::pin(async move {
+            // The same read the list does, so one workspace's figures are as fresh as the list's.
+            self.get_record(workspace.id())?;
+            self.refresh_disk_use().await;
+            self.get_record(workspace.id())
+        })
     }
 
     fn create<'a>(

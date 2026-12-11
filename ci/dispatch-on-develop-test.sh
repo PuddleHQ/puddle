@@ -86,7 +86,7 @@ done
 grep -Eq 'ci/dispatch-on-develop.sh --field release_tag=.* release\.yml' "$wf" || bad "develop-nightly.yml does not dispatch the release dry run (release.yml with release_tag)"
 grep -q 'ci/next-release-tag.sh' "$wf" || bad "develop-nightly.yml does not compute the dry run's tag with ci/next-release-tag.sh"
 grep -Eq "ci/dispatch-on-develop.sh --weekday [1-7] mutants\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch mutants.yml weekly"
-grep -Eq "ci/dispatch-on-develop.sh --field hour_secs=60 soak-windows\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch soak-windows.yml with the 12 minute day (hour_secs=60)"
+grep -Eq "ci/dispatch-on-develop.sh --field hour_secs=60 --field max_msi_age_hours=12 soak-windows\\.yml" "$wf" || bad "develop-nightly.yml does not dispatch soak-windows.yml with the 12 minute day (hour_secs=60)"
 grep -q "ci/nightly-sweep.sh .*soak-windows" "$here/../.github/workflows/nightly-signal.yml" || bad "nightly-signal.yml's sweep does not list soak-windows (a dispatched run fires no workflow_run)"
 grep -q 'actions: write' "$wf" || bad "develop-nightly.yml needs actions: write"
 

@@ -5,7 +5,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use puddle_store::{Actor, Store, UserId};
-use puddle_types::{Decision, Host, PatternKind as StorePatternKind, RuleId, WorkspaceId};
+use puddle_types::{
+    BlockReason, Decision, Host, PatternKind as StorePatternKind, RuleId, WorkspaceId,
+};
 
 use crate::authz::{self, Principal};
 use crate::extract::Path;
@@ -111,10 +113,14 @@ fn blocked_by(
     port: Option<u16>,
 ) -> Option<RuleBlock> {
     let reason = blocks.blocked(workspace, host, port.unwrap_or(443))?;
-    Some(RuleBlock {
+    Some(block_answer(host, workspace, reason))
+}
+
+fn block_answer(host: &Host, workspace: &WorkspaceId, reason: BlockReason) -> RuleBlock {
+    RuleBlock {
         reason: reason.code().to_owned(),
         message: puddle_netpolicy::block_message(host, workspace.as_str(), &[reason]),
-    })
+    }
 }
 
 /// What the rules say about `host` for `workspace` of `user` now, recording nothing.
@@ -166,8 +172,25 @@ pub(crate) async fn check_rule(
     let store = state.store.clone();
     let blocks = state.block_check.clone();
     let user = principal.user;
-    let check =
-        blocking(move || Ok(check_rules(&store, user, blocks.as_ref(), &id, &host, port))).await?;
+    let (check_blocks, check_id, check_host) = (blocks.clone(), id.clone(), host.clone());
+    let mut check = blocking(move || {
+        Ok(check_rules(
+            &store,
+            user,
+            check_blocks.as_ref(),
+            &check_id,
+            &check_host,
+            port,
+        ))
+    })
+    .await?;
+    // The proxy resolves a name only after the rules allowed it, so the check looks one up only
+    // then: it never resolves a name the proxy would not.
+    if check.verdict == RuleVerdict::Allowed && check.blocked_by.is_none() {
+        let port = port.unwrap_or(443);
+        let reason = blocks.blocked_when_resolved(&id, &host, port).await;
+        check.blocked_by = reason.map(|reason| block_answer(&host, &id, reason));
+    }
     Ok(Json(check))
 }
 

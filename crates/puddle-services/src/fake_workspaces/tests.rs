@@ -607,9 +607,8 @@ fn download_events(sink: &CollectingSink) -> Vec<ImageDownload> {
         .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_started_download_counts_up_and_ends_ready_and_a_new_start_changes_nothing() {
-    tokio::time::pause();
     let (fake, sink) = paced_fake(100);
     assert_eq!(
         fake.image_download(),
@@ -642,9 +641,8 @@ async fn a_started_download_counts_up_and_ends_ready_and_a_new_start_changes_not
     assert_eq!(download_events(&sink).len(), 5);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cancelled_download_goes_idle_and_its_run_ends_without_saying_ready() {
-    tokio::time::pause();
     let (fake, sink) = paced_fake(100);
     let idle = ImageDownload::plain(ImageDownloadState::Idle);
     // Nothing runs: a cancel changes nothing and says nothing.

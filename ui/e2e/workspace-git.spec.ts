@@ -130,7 +130,7 @@ test("adds a repository by its address and removes one", async ({
     .fill("https://github.com/Acme/Billing.git");
   await page.getByLabel("Push", { exact: true }).uncheck();
   await page.getByLabel("Clone immediately").uncheck();
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByText("Listed github.com/acme/billing.")).toBeVisible();
   await expect(
     table(page).getByRole("checkbox", { name: "Pull github.com/acme/billing" }),
@@ -146,7 +146,7 @@ test("adds a repository by its address and removes one", async ({
     .click();
   await expect(table(page)).not.toContainText("design-tokens");
   await expect(
-    page.getByRole("heading", { level: 2, name: "Repositories" }),
+    page.getByRole("heading", { level: 2, name: "Allowed repositories" }),
   ).toBeFocused();
 });
 
@@ -158,18 +158,18 @@ test("refuses an address it cannot read, in the create form's words, and a repos
   const url = page.getByLabel("Add a repository");
   await page.getByLabel("Clone immediately").uncheck();
   await url.fill("git@example.com:acme/x.git");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Puddle reads SSH addresses of GitHub, GitLab, Bitbucket and Azure DevOps",
   );
   await expect(url).toBeFocused();
   await url.fill("https://github.com/acme");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "not a repository address Puddle can read",
   );
   await url.fill("https://github.com/acme/web-shop");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "already in the repository table",
   );
@@ -522,7 +522,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(table(page)).toBeVisible();
       await scan(page, "the tab");
       await page.getByLabel("Add a repository").fill("nonsense");
-      await page.getByRole("button", { name: "Add repository" }).click();
+      await page.getByRole("button", { name: "Allow repository" }).click();
       await expect(page.getByRole("alert")).toBeVisible();
       await scan(page, "with an error");
       await raise(backend, page, denied("pull"), "was refused");

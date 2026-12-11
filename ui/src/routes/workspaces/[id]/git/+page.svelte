@@ -10,6 +10,7 @@
     type Identity,
   } from "#lib/identities/model.ts";
   import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
+  import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
   import RepositoryAddress from "#lib/components/RepositoryAddress.svelte";
   import {
     pushBlock,
@@ -337,8 +338,12 @@
     {/if}
   </section>
 
+  <RepositoriesSection {workspace} />
+
   <section aria-labelledby="{fid}-repos">
-    <h2 id="{fid}-repos" tabindex="-1" bind:this={repoHeading}>Repositories</h2>
+    <h2 id="{fid}-repos" tabindex="-1" bind:this={repoHeading}>
+      Allowed repositories
+    </h2>
     <div class="switches">
       <div class="switch">
         <label>
@@ -518,7 +523,7 @@
           <input type="checkbox" bind:checked={cloneNow} />Clone immediately
         </label>
         <button type="submit" class="btn" disabled={adding}>
-          Add repository
+          Allow repository
         </button>
       </div>
     </form>

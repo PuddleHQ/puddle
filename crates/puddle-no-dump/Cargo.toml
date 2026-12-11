@@ -17,7 +17,7 @@ tracing = { workspace = true }
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_ErrorReporting"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_ErrorReporting", "Win32_System_Registry"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

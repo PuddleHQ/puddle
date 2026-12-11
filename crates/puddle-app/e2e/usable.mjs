@@ -796,6 +796,7 @@ async function requestNotifications(id) {
  * history lists a toast but offers no way to activate it.
  */
 async function readyNotifications() {
+  let took = 0;
   const make = async (name) => {
     const began = Date.now();
     const made = await api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
@@ -813,7 +814,8 @@ async function readyNotifications() {
       }
       return false;
     }, 900_000, 2000);
-    note(`${name} took ${Math.round((Date.now() - began) / 1000)} s from the create to running`);
+    took = Math.round((Date.now() - began) / 1000);
+    note(`${name} took ${took} s from the create to running`);
     // Longer than the notifier's own delay before it shows a notice.
     await sleep(10_000);
     return id;
@@ -834,7 +836,7 @@ async function readyNotifications() {
     const told = newSince(before, toasts()).filter((t) => t.title.startsWith(`${name} `));
     const state = mainWindow();
     await drop(id);
-    return { told, state };
+    return { told, state, took };
   };
   try {
     const off = await round("ready-switch-off", { front: false, on: false });
@@ -845,7 +847,7 @@ async function readyNotifications() {
     check(
       "a create while the window is minimized makes exactly one notification, naming the workspace as ready",
       away.state.minimized && away.told.length === 1 && away.told[0].title === "ready-minimized is ready",
-      `minimized ${away.state.minimized}; new: ${describeToasts(away.told)}`,
+      `minimized ${away.state.minimized}; the create took ${away.took} s (the notice needs 20); new: ${describeToasts(away.told)}`,
     );
   } finally {
     await saveGlobalSettings({ ui: { notify_workspace_ready: true } });

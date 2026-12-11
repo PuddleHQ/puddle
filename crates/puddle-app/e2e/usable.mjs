@@ -798,8 +798,15 @@ async function requestNotifications(id) {
 async function readyNotifications() {
   let took = 0;
   const make = async (name) => {
+    // The create takes about 20 s by itself, so the forge is frozen for the first 25 s of it (the clone waits for it):
+    // the notice needs a create of 20 s or more, and this makes every create one.
+    const forgeProcesses = ["forgejo", "puddle-lab-forgejo"];
+    note(`the forge is frozen: ${desktop("suspend", ...forgeProcesses)}`);
     const began = Date.now();
-    const made = await api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
+    const creating = api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
+    await sleep(25_000);
+    note(`the forge runs again: ${desktop("resume", ...forgeProcesses)}`);
+    const made = await creating;
     const id = made.json?.id;
     if (!id) throw new Error(`the create of ${name} answered ${made.status} ${made.body.slice(0, 200)}`);
     let started = false;

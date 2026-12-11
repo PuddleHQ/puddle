@@ -43,6 +43,7 @@ import { connect } from "./cdp.mjs";
 import { onChildEnd } from "./child-end.mjs";
 import { GiveUp, until } from "./poll.mjs";
 import { Uia } from "./uia.mjs";
+import { apiCall } from "./api-call.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const exe = process.env.PUDDLE_APP_EXE;
@@ -96,21 +97,8 @@ onChildEnd(app, (code) => {
 });
 
 let conn;
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
+function api(method, path, body) {
+  return apiCall(conn.url, conn.token, method, path, body);
 }
 
 // Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.
@@ -159,7 +147,7 @@ function guest(id, script, within = 600_000) {
 
 /** The first page target of the WebView2 on `port` whose url matches `pattern`. */
 async function pageTarget(port, pattern) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) })).json(); // fetch-ok: the editor window's debug port, not the app's API
   return list.find((t) => t.type === "page" && pattern.test(t.url));
 }
 async function page(port, pattern, within = 120_000) {
@@ -893,7 +881,7 @@ try {
 
   // 5. The editor update against Microsoft's real server. Automatic updates are on for this workspace only: it starts on the
   // pinned (older) build, the agent looks a minute after the server starts and stages Microsoft's newest build beside it.
-  const newest = await fetch("https://update.code.visualstudio.com/api/latest/server-linux-x64-web/stable", { signal: AbortSignal.timeout(30_000) })
+  const newest = await fetch("https://update.code.visualstudio.com/api/latest/server-linux-x64-web/stable", { signal: AbortSignal.timeout(30_000) }) // fetch-ok: Microsoft's update service, not the app's API
     .then((r) => r.json())
     .then((j) => j.version)
     .catch(() => undefined);

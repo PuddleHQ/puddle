@@ -572,6 +572,10 @@ async fn the_workspace_list_order_is_stored_and_a_made_up_one_is_refused() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one request that stores every preference, then one exact read-back per field"
+)]
 async fn microsoft_server_needs_consent_and_ui_prefs_are_stored() {
     let api = start().await;
     let ms = json!({"vscode_server": {"server": "microsoft"}});

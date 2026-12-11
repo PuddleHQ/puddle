@@ -52,5 +52,6 @@ mod terminals;
 mod tools;
 mod ui;
 mod ui_errors;
+mod uploads;
 mod usage;
 mod workspaces;

@@ -67,6 +67,7 @@ mod ssh_login;
 mod ssh_target;
 mod state_files;
 mod terminals;
+mod uploads;
 mod vault;
 pub use vault::{
     MigrateOutcome, ResetOutcome, SecretSetup, StoreState, VaultAdminError, VaultStatus,

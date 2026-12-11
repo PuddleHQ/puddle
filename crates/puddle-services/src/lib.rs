@@ -24,6 +24,7 @@ pub mod repos;
 pub mod restore;
 pub mod stored_ids;
 pub mod terminals;
+pub mod uploads;
 pub mod wire;
 pub mod workspaces;
 

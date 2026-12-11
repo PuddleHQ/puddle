@@ -1082,6 +1082,9 @@ serves on its own origin (feature `embedded-ui`; ADR 0003). Every gate below is 
 and in `ci.yml` (Linux). Every one but `ui-e2e` and `ui-audit` is also in the `pre-push` set, and
 `windows.yml` runs `ui` and `ui-e2e`.
 
+Every text the app shows follows [UI copy](ui-copy.md): terse labels, one line of helper text at most,
+and the warnings a reader needs to act kept in full.
+
 | Gate | What |
 |---|---|
 | `ui` | `prettier --check`, `eslint` (with `eslint-plugin-svelte`), `svelte-check --fail-on-warnings` (Svelte's accessibility warnings fail), `vitest run --coverage`, `vite build` |

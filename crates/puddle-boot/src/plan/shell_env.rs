@@ -13,7 +13,7 @@ use puddle_types::{
     FileMode, GuestEnv, GuestFile, GuestPath, MergeEntry, MergeFormat, MergeSpec, guest_path,
 };
 
-use super::{GENERATED, PlanError};
+use super::{GENERATED, PROMPT_NAME_FILE_GUEST, PlanError};
 use crate::quote::sh_word;
 
 /// The `sudo` rule that keeps every variable of the plan.
@@ -62,10 +62,11 @@ pub(super) fn files(env: &GuestEnv) -> Result<Vec<GuestFile>, PlanError> {
     );
     let activate = activates_mise(env);
     let init = shell_init_bash();
+    let prompt = prompt_name_bash();
     let bash_hooks: Vec<&str> = activate
         .then_some(MISE_ACTIVATE_BASH)
         .into_iter()
-        .chain([init.as_str()])
+        .chain([init.as_str(), prompt.as_str()])
         .collect();
     let zsh_hooks: Vec<&str> = activate.then_some(MISE_ACTIVATE_ZSH).into_iter().collect();
     let merged = |path: &str, hooks: &[&str]| -> Result<GuestFile, PlanError> {
@@ -95,6 +96,12 @@ fn shell_init_bash() -> String {
         "case $- in *i*) if [ -z \"${{{SHELL_INIT_LOADED_SENTINEL}:-}}\" ] && [ -r {SHELL_INIT_FILE_GUEST} ]; then \
          {SHELL_INIT_LOADED_SENTINEL}=1; . {SHELL_INIT_FILE_GUEST}; fi ;; esac"
     )
+}
+
+/// Interactive bash: the workspace name in the prompt, so a non-login shell shows what a login
+/// shell does. The file guards itself, so a login shell that reads both runs it once.
+fn prompt_name_bash() -> String {
+    format!("[ -r {PROMPT_NAME_FILE_GUEST} ] && . {PROMPT_NAME_FILE_GUEST}")
 }
 
 /// Interactive bash: mise's prompt hook, so a repository's `[env]` follows `cd`. Skipped while

@@ -128,8 +128,9 @@ pub use rule_sets::{
 pub use rules::checked_precedence;
 pub use rules::{
     Actor, DecisionOutcome, DecisionRequest, Effect, Inbox, InboxGroup, NewRuleRequest,
-    PatternKind, PendingList, PendingRequest, PendingState, Rule, RuleEnabledRequest,
-    RuleExpiryRequest, RuleList, RuleScope, ScopeChoice, UndoOutcome, UpdateRuleRequest,
+    PatternKind, PendingList, PendingRequest, PendingRequestGroup, PendingRequestList,
+    PendingState, Rule, RuleEnabledRequest, RuleExpiryRequest, RuleList, RuleScope, ScopeChoice,
+    UndoOutcome, UpdateRuleRequest,
 };
 pub use settings_view::{
     AccentColour, ClipboardRead, CloseBehaviour, DensityChoice, EditorSettings, EffectiveEditor,

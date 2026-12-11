@@ -176,18 +176,21 @@ impl<T: DevCertTrust> DevCertManager<T> {
 
     /// Takes the stored leaf out of the user's trusted roots and deletes its file, for an
     /// uninstall. `None`: nothing of it is trusted any more. `Some(why)`: a certificate is still
-    /// trusted (the user declined, or the store failed); it stays listed and is retried by
-    /// the next call and by [`Self::ensure`].
+    /// trusted (the user declined, or the store failed) or the file stays; what is still trusted
+    /// stays listed and is retried by the next call and by [`Self::ensure`].
     pub fn withdraw(&self) -> Option<String> {
+        let file = self.withdraw_leaf().err();
+        let roots = self.remove_retired();
+        file.or(roots)
+    }
+
+    fn withdraw_leaf(&self) -> Result<(), String> {
         if let Some(cert) = self.stored_cert() {
-            if let Err(error) = self.retire(&cert) {
-                return Some(error.to_string());
-            }
-            if let Err(error) = fs::remove_file(self.dir.join(LEAF_FILE)) {
-                return Some(format!("the development certificate file: {error}"));
-            }
+            self.retire(&cert).map_err(|e| e.to_string())?;
+            fs::remove_file(self.dir.join(LEAF_FILE))
+                .map_err(|e| format!("the development certificate file: {e}"))?;
         }
-        self.remove_retired()
+        Ok(())
     }
 
     /// The certificate in the leaf file, whatever the file's state: a certificate is public, so
@@ -217,34 +220,30 @@ impl<T: DevCertTrust> DevCertManager<T> {
             .collect()
     }
 
-    fn write_retired(&self, certs: &[Vec<u8>]) -> Result<(), DevCertError> {
-        let folder = |source| DevCertError::Folder {
-            path: self.dir.clone(),
-            source,
-        };
+    fn write_retired(&self, certs: &[Vec<u8>]) -> io::Result<()> {
         let path = self.dir.join(RETIRED_FILE);
         if certs.is_empty() {
-            return match fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(folder(e)),
-                _ => Ok(()),
-            };
+            // A list that stays only makes the next run ask the store about certificates that
+            // are gone, which it answers as removed.
+            let _ = fs::remove_file(&path);
+            return Ok(());
         }
         let body: String = certs
             .iter()
             .map(|der| pem::encode(&pem::Pem::new("CERTIFICATE", der.clone())))
             .collect();
-        puddle_fs::private::create_dir(&self.dir).map_err(folder)?;
-        puddle_fs::private::write_atomic(&path, body.as_bytes()).map_err(folder)
+        puddle_fs::private::create_dir(&self.dir)?;
+        puddle_fs::private::write_atomic(&path, body.as_bytes())
     }
 
     /// Lists `cert` as one to remove from the user's trusted roots (once).
-    fn retire(&self, cert: &[u8]) -> Result<(), DevCertError> {
+    fn retire(&self, cert: &[u8]) -> io::Result<()> {
         let mut all = self.retired();
-        if !all.iter().any(|known| known == cert) {
-            all.push(cert.to_vec());
-            self.write_retired(&all)?;
+        if all.iter().any(|known| known == cert) {
+            return Ok(());
         }
-        Ok(())
+        all.push(cert.to_vec());
+        self.write_retired(&all)
     }
 
     /// Removes every listed certificate the store still trusts; what could not be removed stays
@@ -273,10 +272,8 @@ impl<T: DevCertTrust> DevCertManager<T> {
                 }
             }
         }
-        if let Err(error) = self.write_retired(&left) {
-            problem.get_or_insert_with(|| error.to_string());
-        }
-        problem
+        let written = self.write_retired(&left);
+        problem.or_else(|| written.err().map(|e| e.to_string()))
     }
 
     fn trust_leaf(&self, cert_der: &[u8]) -> (DevCertStatus, Option<String>) {
@@ -304,15 +301,15 @@ impl<T: DevCertTrust> DevCertManager<T> {
             return Ok(found);
         }
         let new = leaf::generate(now).map_err(|e| DevCertError::Generate(e.to_string()))?;
-        // The leaf being replaced (leaked, mismatched or near its end) may still be trusted:
-        // list it before its file goes.
-        if let Some(old) = self.stored_cert() {
-            self.retire(&old)?;
-        }
         let folder = |source| DevCertError::Folder {
             path: self.dir.clone(),
             source,
         };
+        // The leaf being replaced (leaked, mismatched or near its end) may still be trusted:
+        // list it before its file goes.
+        if let Some(old) = self.stored_cert() {
+            self.retire(&old).map_err(folder)?;
+        }
         puddle_fs::private::create_dir(&self.dir).map_err(folder)?;
         let mut body = Zeroizing::new(pem::encode(&pem::Pem::new(
             "CERTIFICATE",

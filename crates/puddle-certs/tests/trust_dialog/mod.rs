@@ -156,8 +156,7 @@ pub(crate) fn answered<T: Send + 'static>(
     let pid = std::process::id();
     let answering = tx.clone();
     std::thread::spawn(move || {
-        // One run per dialog the call opens, one after the other (a pause lets the answered
-        // dialog close, so the next run reads the next one).
+        // One run per dialog the call opens, one after the other.
         let mut texts = String::new();
         for title in dialogs {
             match run_answerer(answer.word(), pid, DIALOG_WAIT.as_secs(), Some(title)) {
@@ -167,7 +166,6 @@ pub(crate) fn answered<T: Send + 'static>(
                     return;
                 }
             }
-            std::thread::sleep(Duration::from_secs(3));
         }
         let _ = answering.send(Event::Answered(Ok(texts)));
     });

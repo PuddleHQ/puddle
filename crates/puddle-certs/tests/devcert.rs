@@ -555,6 +555,67 @@ fn a_declined_removal_is_reported_and_retried_at_the_next_ensure() {
 }
 
 #[test]
+fn a_failing_or_unsupported_removal_keeps_the_old_leaf_listed_and_never_blocks_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new().removal_answering(Err(TrustError::Failed("os error 0x5".into())));
+    let m = manager(&dir, &fake);
+    let old = trusted_leaf(&m);
+    let later = now() + DAY * 340;
+
+    let report = m.ensure(later).unwrap();
+    assert_eq!(report.status, DevCertStatus::Trusted);
+    assert!(report.detail.unwrap().contains("os error 0x5"));
+    assert!(fake.is_trusted_now(&old));
+    assert!(leaf_path(&dir).with_file_name(RETIRED_FILE).exists());
+
+    // A host that cannot remove at all says nothing more and keeps the entry for later.
+    *fake.untrust_answer.lock().unwrap() = Err(TrustError::Unsupported);
+    assert_eq!(m.ensure(later).unwrap().detail, None);
+    assert!(leaf_path(&dir).with_file_name(RETIRED_FILE).exists());
+
+    *fake.untrust_answer.lock().unwrap() = Ok(UntrustOutcome::Removed);
+    assert_eq!(m.ensure(later).unwrap().detail, None);
+    assert!(!fake.is_trusted_now(&old));
+}
+
+#[test]
+fn a_list_that_cannot_be_written_is_reported_by_withdraw_and_leaves_the_leaf_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let der = trusted_leaf(&m);
+    // A folder where the list's file belongs: nothing can be written there.
+    fs::create_dir(leaf_path(&dir).with_file_name(RETIRED_FILE)).unwrap();
+
+    assert!(m.withdraw().is_some());
+    assert!(fake.is_trusted_now(&der), "nothing was removed");
+    assert!(leaf_path(&dir).exists(), "the leaf file is kept with it");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leaf_file_that_cannot_be_deleted_is_reported_by_withdraw() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let der = trusted_leaf(&m);
+    let folder = leaf_path(&dir).parent().unwrap().to_owned();
+    // The certificate is already listed, so only the file's deletion is left, in a folder that
+    // may be read but not changed.
+    let listed = pem::encode(&pem::Pem::new("CERTIFICATE", der));
+    fs::write(folder.join(RETIRED_FILE), listed).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let refused = fs::File::create(folder.join("probe")).is_err();
+
+    let reported = m.withdraw();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    if refused {
+        assert!(reported.unwrap().contains("development certificate file"));
+    }
+}
+
+#[test]
 fn only_a_certificate_of_the_shape_puddle_makes_is_ever_removed() {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakeTrust::new();

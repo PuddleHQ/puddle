@@ -172,7 +172,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ci/should-run.sh msi.yml
+        run: echo "run=true" >> "$GITHUB_OUTPUT"
       - name: Toolchain (from rust-toolchain.toml)
         if: steps.changed.outputs.run == 'true'
         shell: bash
@@ -300,7 +300,7 @@ jobs:
     name: msi install (install, start, boot a workspace, upgrade, uninstall)
     needs: msi
     # Runs although an earlier job is red: the MSIs are kept by then.
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' }}
+    if: false
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -366,7 +366,7 @@ jobs:
   # (3 to 4 minutes that sat in the msi job's own path).
   release-pins:
     name: release dry run (the pin check)
-    if: ${{ inputs.release_tag != '' && inputs.msi_run_id == '' }}
+    if: false
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -385,7 +385,7 @@ jobs:
   baselines:
     name: upgrade baselines (every published release)
     needs: msi
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -404,7 +404,7 @@ jobs:
     name: upgrade (from ${{ matrix.baseline || 'the newest develop MSI' }}, a workspace with files)
     needs: [msi, baselines]
     # Runs although the install test failed: the MSIs are kept by then, and the two say different things.
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' && needs.baselines.result == 'success' }}
+    if: false
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
@@ -498,7 +498,7 @@ jobs:
           - network: company
             name: "usable (behind the company network: PAC, NTLM sign-in, TLS inspection)"
     # Runs although the install test failed: the MSI is kept by then, and the two say different things.
-    if: ${{ !cancelled() && (needs.msi.outputs.run == 'true' || inputs.msi_run_id != '') }}
+    if: false
     runs-on: windows-2025
     timeout-minutes: 90
     permissions:

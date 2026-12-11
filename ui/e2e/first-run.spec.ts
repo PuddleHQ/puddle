@@ -20,6 +20,7 @@ const auth = (backend: Backend) => ({
 interface FirstRun {
   completed: boolean;
   completed_at: number | null;
+  step: string | null;
 }
 
 async function firstRun(
@@ -429,6 +430,51 @@ test("skipping the setup ends it for good", async ({
   await page.goto("/");
   await expect(page).toHaveURL(/\/workspaces$/);
 });
+
+// An install that went through the flow (or skipped it) is what the What's new banner reads as an
+// upgrade: GET /api/first-run must then say completed true, with a time and no step to resume.
+for (const [how, end] of [
+  [
+    "finishing it on the last step",
+    async (page: Page) => {
+      await page.goto("/welcome/done");
+      await goOn(page, "You're all set");
+    },
+  ],
+  [
+    "skipping it from the first page",
+    async (page: Page) => {
+      await page.goto("/");
+      await page.getByRole("button", { name: "Skip setup" }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Skip setup" })
+        .click();
+    },
+  ],
+] as const) {
+  test(`${how} makes GET /api/first-run answer completed true`, async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await freshInstall(page, backend);
+    const before = await firstRun(request, backend);
+    expect(before.completed).toBe(false);
+    expect(before.completed_at).toBeNull();
+
+    await end(page);
+    await expect(page).toHaveURL(/\/workspaces$/);
+
+    await expect
+      .poll(async () => (await firstRun(request, backend)).completed)
+      .toBe(true);
+    const after = await firstRun(request, backend);
+    expect(after.completed).toBe(true);
+    expect(after.completed_at).toBeGreaterThan(0);
+    expect(after.step).toBeNull();
+  });
+}
 
 test("the certificates step counts the company roots Puddle will add", async ({
   page,

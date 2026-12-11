@@ -256,105 +256,107 @@ pub fn built_in(slug: &str) -> Option<&'static BuiltInSet> {
 }
 
 /// Why Puddle allows a System managed host: a choice the user made (R-41).
+///
+/// No editor or SSH client is a reason: their hosts wait in the Inbox like any other (R-41), and
+/// [`host_purpose`] names what such a request is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum SystemReason {
-    /// The browser editor runs Microsoft's VS Code server (a global choice the user consented
-    /// to): Puddle downloads it from Microsoft, and its extensions come from the Marketplace.
-    MicrosoftServer,
-    /// The browser editor runs the bundled code-server: its extensions come from Open VSX.
-    CodeServer,
-    /// Direct SSH is on for the workspace: desktop VS Code's Remote-SSH installs Microsoft's
-    /// server and its extensions in it.
-    DirectSsh,
-    /// Direct SSH is on for the workspace: Cursor's Remote SSH installs Cursor's server and its
-    /// extensions in it.
-    DirectSshCursor,
-    /// Direct SSH is on for the workspace: `JetBrains` Gateway downloads the IDE backend there and
-    /// the backend installs plugins.
-    DirectSshJetBrains,
-    /// Direct SSH is on for the workspace: Zed downloads its remote server there.
-    DirectSshZed,
     /// Puddle manages tools with mise in the workspace: it downloads the pinned mise and mise
     /// reads its version lists there.
     Mise,
 }
-
-const MICROSOFT_HOSTS: &[CatalogueEntry] = &[
-    entry!(
-        "update.code.visualstudio.com",
-        "VS Code server downloads and updates",
-    ),
-    entry!(
-        "vscode.download.prss.microsoft.com",
-        "VS Code server downloads",
-    ),
-    entry!("marketplace.visualstudio.com", "Visual Studio Marketplace"),
-    entry!("*.gallery.vsassets.io", "Marketplace extension files"),
-    entry!("*.gallerycdn.vsassets.io", "Marketplace extension files"),
-];
-
-const CURSOR_HOSTS: &[CatalogueEntry] = &[
-    entry!("cursor.blob.core.windows.net", "Cursor server downloads"),
-    entry!("marketplace.cursorapi.com", "Cursor extension marketplace"),
-    entry!("marketplace.cursor-cdn.com", "Cursor extension files"),
-];
-
-const JETBRAINS_HOSTS: &[CatalogueEntry] = &[
-    entry!("download.jetbrains.com", "IDE backend downloads"),
-    entry!("download-cdn.jetbrains.com", "IDE backend download files"),
-    entry!("download-cf.jetbrains.com", "IDE backend download files"),
-    entry!("cache-redirector.jetbrains.com", "IDE runtime downloads"),
-    entry!("data.services.jetbrains.com", "list of IDE builds"),
-    entry!("plugins.jetbrains.com", "JetBrains Marketplace"),
-    entry!("downloads.marketplace.jetbrains.com", "plugin files"),
-];
-
-const ZED_HOSTS: &[CatalogueEntry] = &[
-    entry!("github.com", "Zed remote server downloads"),
-    entry!(
-        "release-assets.githubusercontent.com",
-        "Zed remote server download files"
-    ),
-];
 
 const MISE_HOSTS: &[CatalogueEntry] = &[
     entry!("mise.jdx.dev", "mise downloads"),
     entry!("mise-versions.jdx.dev", "mise version lists"),
 ];
 
-const OPEN_VSX_HOSTS: &[CatalogueEntry] = &[
-    entry!("open-vsx.org", "Open VSX extensions"),
-    entry!("openvsx.eclipsecontent.org", "Open VSX extension files"),
+/// The hosts of the editors and SSH clients a user connects with, and what each is for. Puddle
+/// allows none of them by itself: they only name the purpose of a waiting request, so the Inbox
+/// says why the request came (`update.code.visualstudio.com`: VS Code server download). Hosts
+/// every kind of tool reaches (`github.com`) are left out: they would name a wrong purpose.
+const EDITOR_HOSTS: &[CatalogueEntry] = &[
+    entry!("update.code.visualstudio.com", "VS Code server download"),
+    entry!(
+        "vscode.download.prss.microsoft.com",
+        "VS Code server download"
+    ),
+    entry!(
+        "marketplace.visualstudio.com",
+        "VS Code extensions (Visual Studio Marketplace)"
+    ),
+    entry!(
+        "*.gallery.vsassets.io",
+        "VS Code extension files (Visual Studio Marketplace)"
+    ),
+    entry!(
+        "*.gallerycdn.vsassets.io",
+        "VS Code extension files (Visual Studio Marketplace)"
+    ),
+    entry!(
+        "open-vsx.org",
+        "Editor extensions (Open VSX, the browser editor's registry)"
+    ),
+    entry!(
+        "openvsx.eclipsecontent.org",
+        "Editor extension files (Open VSX)"
+    ),
+    entry!("cursor.blob.core.windows.net", "Cursor server download"),
+    entry!("marketplace.cursorapi.com", "Cursor extensions"),
+    entry!("marketplace.cursor-cdn.com", "Cursor extension files"),
+    entry!("download.jetbrains.com", "JetBrains IDE backend download"),
+    entry!(
+        "download-cdn.jetbrains.com",
+        "JetBrains IDE backend download"
+    ),
+    entry!(
+        "download-cf.jetbrains.com",
+        "JetBrains IDE backend download"
+    ),
+    entry!(
+        "cache-redirector.jetbrains.com",
+        "JetBrains IDE runtime download"
+    ),
+    entry!(
+        "data.services.jetbrains.com",
+        "JetBrains list of IDE builds"
+    ),
+    entry!(
+        "plugins.jetbrains.com",
+        "JetBrains plugins (JetBrains Marketplace)"
+    ),
+    entry!(
+        "downloads.marketplace.jetbrains.com",
+        "JetBrains plugin files"
+    ),
 ];
+
+/// What a request to `host` is for, when it is a host an editor or SSH client is known to use.
+#[must_use]
+pub fn host_purpose(host: &puddle_types::Host) -> Option<&'static str> {
+    EDITOR_HOSTS.iter().find_map(|entry| {
+        Pattern::parse(entry.pattern)
+            .ok()
+            .filter(|pattern| pattern.matches(host))
+            .map(|_| entry.note)
+    })
+}
 
 impl SystemReason {
     /// Every reason.
-    pub const ALL: [Self; 7] = [
-        Self::MicrosoftServer,
-        Self::CodeServer,
-        Self::DirectSsh,
-        Self::DirectSshCursor,
-        Self::DirectSshJetBrains,
-        Self::DirectSshZed,
-        Self::Mise,
-    ];
+    pub const ALL: [Self; 1] = [Self::Mise];
 
     /// The stored and wire name.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::MicrosoftServer => "microsoft_server",
-            Self::CodeServer => "code_server",
-            Self::DirectSsh => "direct_ssh",
-            Self::DirectSshCursor => "direct_ssh_cursor",
-            Self::DirectSshJetBrains => "direct_ssh_jetbrains",
-            Self::DirectSshZed => "direct_ssh_zed",
             Self::Mise => "mise",
         }
     }
 
-    /// The reason with this name.
+    /// The reason with this name. The editor reasons of earlier versions (`microsoft_server`,
+    /// `code_server`, `direct_ssh`, ...) are no reason any more: `None`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|reason| reason.as_str() == text)
@@ -364,24 +366,6 @@ impl SystemReason {
     #[must_use]
     pub fn describe(self) -> &'static str {
         match self {
-            Self::MicrosoftServer => {
-                "You chose Microsoft's VS Code server for the browser editor: Puddle downloads it from Microsoft, and its extensions come from the Visual Studio Marketplace."
-            }
-            Self::CodeServer => {
-                "The browser editor runs the bundled code-server: its extensions come from Open VSX."
-            }
-            Self::DirectSsh => {
-                "Direct SSH is on for this workspace: desktop VS Code installs Microsoft's VS Code server and its extensions there."
-            }
-            Self::DirectSshCursor => {
-                "Direct SSH is on for this workspace: Cursor installs its server and its extensions there."
-            }
-            Self::DirectSshJetBrains => {
-                "Direct SSH is on for this workspace: `JetBrains` Gateway downloads the IDE backend there, and the backend installs plugins."
-            }
-            Self::DirectSshZed => {
-                "Direct SSH is on for this workspace: Zed downloads its remote server there."
-            }
             Self::Mise => "mise manages tools in this workspace.",
         }
     }
@@ -390,11 +374,6 @@ impl SystemReason {
     #[must_use]
     pub fn hosts(self) -> &'static [CatalogueEntry] {
         match self {
-            Self::MicrosoftServer | Self::DirectSsh => MICROSOFT_HOSTS,
-            Self::CodeServer => OPEN_VSX_HOSTS,
-            Self::DirectSshCursor => CURSOR_HOSTS,
-            Self::DirectSshJetBrains => JETBRAINS_HOSTS,
-            Self::DirectSshZed => ZED_HOSTS,
             Self::Mise => MISE_HOSTS,
         }
     }

@@ -1183,8 +1183,8 @@ async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_
     let name = format!("{}-wms", settings.prefix.as_str());
     let sandbox = WorkspaceId::new(&name).unwrap();
     // The stand-ins are the only builds: the user's own rule refuses Microsoft's update service and
-    // download host, which System managed would allow, so the agent neither installs nor stages a
-    // real build beside them (a rule the user made decides before a rule set's allow).
+    // download host (Puddle allows neither by itself; the deny keeps them out of the Inbox too), so
+    // the agent neither installs nor stages a real build beside them.
     for site in [
         "update.code.visualstudio.com",
         "vscode.download.prss.microsoft.com",

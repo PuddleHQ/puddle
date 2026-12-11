@@ -123,6 +123,7 @@ fn summary(id: i64) -> PendingSummary {
         last_seen: 1,
         attempts: 1,
         suffix_offer_accepted: true,
+        purpose: None,
     }
 }
 

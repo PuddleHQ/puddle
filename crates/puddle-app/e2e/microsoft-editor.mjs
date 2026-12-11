@@ -25,6 +25,10 @@
 //      the window is closed the host's ask switches, the pinned build is deleted after the new one accepted a connection, and
 //      the window opened again runs the new build and finds the same session in secret storage.
 //
+// Puddle allows none of Microsoft's hosts by itself (rules spec R-41): the first download waits in the Inbox. The run approves
+// each of Microsoft's two download hosts once, for every workspace, the way the Inbox's Allow does (`POST /api/pending/{id}/approve`),
+// and checks that the Inbox named what each was for; nothing else is approved, and no rule is made any other way.
+//
 // Why the pinned build is put on the volume by this script: the product installs the newest build by itself, and
 // this run must not change when Microsoft ships; the script waits for that install, then replaces the build the
 // editor starts with the pinned one and restarts the workspace. Automatic updates are switched off for the run, except in step 5.
@@ -250,6 +254,40 @@ async function createRunning(name, memory = 1536) {
     2000,
   );
   return w.id;
+}
+
+/** Microsoft's server download: the update service, and the host its downloads redirect to. */
+const MICROSOFT_DOWNLOAD_HOSTS = ["update.code.visualstudio.com", "vscode.download.prss.microsoft.com"];
+/** What the Inbox says each one is for. */
+const DOWNLOAD_PURPOSE = "VS Code server download";
+/** Each approval made: `host (purpose)`. */
+const approvals = [];
+let approver;
+
+/**
+ * Approves each of Microsoft's download hosts once, for every workspace, as soon as a request for it waits in the Inbox: the
+ * user's one approval per host. Runs until `stop()`; every other waiting request stays for nobody.
+ */
+function approveMicrosoftDownloads() {
+  let stopped = false;
+  const done = (async () => {
+    while (!stopped) {
+      const waiting = (await api("GET", "/api/pending").catch(() => undefined))?.json?.requests ?? [];
+      for (const row of waiting) {
+        if (row.state !== "requested" || !MICROSOFT_DOWNLOAD_HOSTS.includes(row.host)) continue;
+        const reply = await api("POST", `/api/pending/${row.id}/approve`, { scope: "global" });
+        approvals.push(`${row.host} (${row.purpose})`);
+        note(`approved in the inbox for every workspace: ${row.host}, "${row.purpose}" -> ${reply.status}`);
+      }
+      await sleep(1000);
+    }
+  })();
+  return {
+    async stop() {
+      stopped = true;
+      await done;
+    },
+  };
 }
 
 /** Waits until the editor's own install of the newest build is confirmed in `wsId`'s guest (as for the first workspace). */
@@ -681,6 +719,9 @@ try {
   const chosen = await saveGlobalSettings({ vscode_server: { server: "microsoft", telemetry: false, auto_update: false } });
   check("Microsoft's VS Code server is chosen, automatic updates off", chosen.status === 200, `${chosen.status} ${chosen.body.slice(0, 200)}`);
 
+  // The Inbox: Microsoft's download hosts are approved once each when they first wait, for every workspace.
+  approver = approveMicrosoftDownloads();
+
   // A workspace with no repository; the two checkouts are made in the guest below (as the browser-editor VM test does).
   const created = await api("POST", "/api/workspaces", { name: NAME, repositories: [], memory_mib: 2048 });
   check("the workspace create is accepted", created.status === 202, `${created.status} ${created.body.slice(0, 200)}`);
@@ -726,6 +767,19 @@ try {
     throw new Error(`${err.message}; the agent says:\n${tail.text}`);
   });
   note(`the editor installed Microsoft's build ${own} by itself; the run uses the pinned ${release} (${commit})`);
+  // Nothing of Microsoft's was allowed by Puddle itself: the install went through on the two approvals, each named for what it is.
+  const systemHosts = ((await api("GET", "/api/rule-sets")).json?.system_managed ?? []).map((h) => h.pattern);
+  check(
+    "Puddle allows none of Microsoft's hosts by itself",
+    !systemHosts.some((p) => MICROSOFT_DOWNLOAD_HOSTS.includes(p) || p.endsWith("visualstudio.com") || p.endsWith("vsassets.io")),
+    systemHosts.join(", "),
+  );
+  check(
+    "the editor's own install needed one Inbox approval per download host, each named for what it is",
+    MICROSOFT_DOWNLOAD_HOSTS.every((host) => approvals.filter((a) => a === `${host} (${DOWNLOAD_PURPOSE})`).length === 1) &&
+      approvals.length === MICROSOFT_DOWNLOAD_HOSTS.length,
+    approvals.join("; "),
+  );
 
   // Pinned build, the test extension and two checkouts, put on the volume as root; then a restart starts the pinned build.
   const files = ["package.json", "extension.js"].map((name) => [name, readFileSync(join(here, "fixtures", "canary-secret", name)).toString("base64")]);
@@ -985,6 +1039,7 @@ try {
 } catch (err) {
   check("the run ran to the end", false, String(err?.stack ?? err));
 } finally {
+  await approver?.stop().catch(() => {});
   writeFileSync(join(out, "app.log"), appLog);
   if (id) {
     const logs = await guest(

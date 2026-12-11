@@ -31,12 +31,8 @@ beforeEach(async () => {
     }),
   ];
   api.system = [
-    systemHost("open-vsx.org"),
-    systemHost("marketplace.visualstudio.com", {
-      reason: "direct_ssh",
-      reason_text: "Direct SSH is on for this workspace.",
-      workspace: "other" as never,
-    }),
+    systemHost("mise.jdx.dev"),
+    systemHost("mise-versions.jdx.dev", { workspace: "other" as never }),
   ];
   store = new RuleSetsStore({ api: api as never });
   await store.refresh();
@@ -92,10 +88,8 @@ describe("a workspace's rule sets", () => {
       "false",
     );
     const system = screen.getByRole("region", { name: "System managed" });
-    expect(within(system).getByText("open-vsx.org")).toBeInTheDocument();
-    expect(
-      within(system).queryByText("marketplace.visualstudio.com"),
-    ).toBeNull();
+    expect(within(system).getByText("mise.jdx.dev")).toBeInTheDocument();
+    expect(within(system).queryByText("mise-versions.jdx.dev")).toBeNull();
   });
 
   it("switches a set there, and back to following every workspace", async () => {

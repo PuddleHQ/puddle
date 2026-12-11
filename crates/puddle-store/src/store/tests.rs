@@ -884,7 +884,7 @@ fn a_shell_init_already_saved_by_another_writer_sends_no_event() {
 #[test]
 fn a_system_managed_plan_already_saved_by_another_writer_is_not_recorded_twice() {
     let plan = SystemPlan {
-        everywhere: [crate::SystemReason::CodeServer].into(),
+        everywhere: [crate::SystemReason::Mise].into(),
         ..SystemPlan::default()
     };
     let other_plan = plan.clone();

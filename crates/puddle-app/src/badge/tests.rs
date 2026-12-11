@@ -15,6 +15,7 @@ fn opened(id: i64) -> Event {
             last_seen: 1,
             attempts: 1,
             suffix_offer_accepted: true,
+            purpose: None,
         },
     }
 }

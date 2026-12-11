@@ -62,7 +62,7 @@ describe("rule sets and System managed (rules spec §7)", () => {
         ],
       }),
     ];
-    setsApi.system = [systemHost("open-vsx.org")];
+    setsApi.system = [systemHost("mise.jdx.dev")];
     api.rules = [
       rule(1, { pattern: "mine.example" }),
       rule(9, { pattern: "x.example", scope: { type: "set", set: 4 } }),
@@ -85,9 +85,9 @@ describe("rule sets and System managed (rules spec §7)", () => {
     const card = within(sets).getByRole("article", { name: "Client X" });
     expect(within(card).getByText("x.example")).toBeInTheDocument();
     const system = section("System managed");
-    expect(within(system).getByText("open-vsx.org")).toBeInTheDocument();
+    expect(within(system).getByText("mise.jdx.dev")).toBeInTheDocument();
     expect(
-      within(system).getByText(/bundled code-server/, { selector: "b" }),
+      within(system).getByText(/mise manages tools/, { selector: "b" }),
     ).toBeInTheDocument();
   });
 

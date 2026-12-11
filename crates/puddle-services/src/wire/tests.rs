@@ -790,7 +790,7 @@ fn rule_set_records_serialise_as_stored() {
         serde_json::json!({"type": "rule_set_changed", "ts": 1, "set_id": "builtin:github",
                 "added": ["api.github.com"], "removed": []}),
         serde_json::json!({"type": "system_managed_changed", "ts": 1, "workspace_id": "box",
-                "added": ["direct_ssh"], "removed": ["code_server"]}),
+                "added": ["mise"], "removed": []}),
         serde_json::json!({"type": "rule_deleted", "ts": 1, "rule": rule, "reason": "set_deleted",
                 "actor": "ui"}),
         serde_json::json!({"type": "pending_decided", "ts": 1, "pending": pending}),

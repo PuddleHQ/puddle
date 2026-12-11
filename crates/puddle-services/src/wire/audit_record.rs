@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use super::{
     Actor, AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision,
     ConnectionOrigin, ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason,
-    RuleDeleteReason, RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
+    RuleDeleteReason, RuleSwitchKind, WorkspaceOpKind, WorkspaceOpOutcome,
 };
 
 /// One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
@@ -329,10 +329,12 @@ pub enum AuditRecord {
         /// The workspace; `null` for every workspace.
         #[schema(required = true)]
         workspace_id: Option<String>,
-        /// Reasons that now apply.
-        added: Vec<SystemReason>,
-        /// Reasons that no longer apply.
-        removed: Vec<SystemReason>,
+        /// Reasons that now apply ([`super::SystemReason`] names).
+        added: Vec<String>,
+        /// Reasons that no longer apply: [`super::SystemReason`] names, or an editor reason of an
+        /// earlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,
+        /// `direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for.
+        removed: Vec<String>,
     },
     /// A workspace operation, or a change to the identities and repository lists a workspace
     /// uses: who asked, which workspace and how it ended.
@@ -621,8 +623,8 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::SystemManagedChanged {
                 ts,
                 workspace_id,
-                added: SystemReason::parse_all(&added),
-                removed: SystemReason::parse_all(&removed),
+                added,
+                removed,
             },
             R::WorkspaceOp {
                 ts,

@@ -133,4 +133,5 @@ export const SETS_INTRO =
   "Named groups of rules you switch on or off as one, for every workspace or for one. A set never opens what your own rules close: your rules decide first, and a set's allow only fills the gaps.";
 
 export const SYSTEM_INTRO =
-  "Puddle allows these hosts because of choices you made, and only while you keep them. Your own rules decide first: add a deny rule to block one.";
+  "Puddle allows these hosts because of choices you made, and only while you keep them. Your own rules decide first: add a deny rule to block one. " +
+  "No editor or SSH client is on this list: their downloads and extensions wait for your approval in the Inbox.";

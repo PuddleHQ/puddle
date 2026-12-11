@@ -11,12 +11,10 @@
   import { pending } from "#lib/stores/pending.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
-  import { browserStorage } from "#lib/theme/theme.ts";
+  import { workspaceSort } from "#lib/stores/workspace-sort.svelte.ts";
   import {
     filterWorkspaces,
-    loadSort,
     orderWorkspaces,
-    saveSort,
     SORT_ORDERS,
     type SortOrder,
   } from "#lib/workspaces/list-view.ts";
@@ -29,6 +27,7 @@
       now = Date.now();
     }, 30_000);
     const stopOrphans = orphanVolumes.start();
+    void workspaceSort.init();
     return () => {
       clearInterval(clock);
       stopOrphans();
@@ -52,15 +51,18 @@
     return counts;
   });
   let typed = $state("");
-  let sort = $state<SortOrder>(loadSort(browserStorage()));
   let filterBox = $state<HTMLInputElement>();
   const shown = $derived(
-    orderWorkspaces(filterWorkspaces(workspaces.list, typed), sort),
+    orderWorkspaces(
+      filterWorkspaces(workspaces.list, typed),
+      workspaceSort.order,
+    ),
   );
 
   function chooseSort(event: Event) {
-    sort = (event.currentTarget as HTMLSelectElement).value as SortOrder;
-    saveSort(browserStorage(), sort);
+    void workspaceSort.choose(
+      (event.currentTarget as HTMLSelectElement).value as SortOrder,
+    );
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -151,7 +153,7 @@
     </label>
     <label class="sort">
       Sort
-      <select value={sort} onchange={chooseSort}>
+      <select value={workspaceSort.order} onchange={chooseSort}>
         {#each SORT_ORDERS as order (order.value)}
           <option value={order.value}>{order.label}</option>
         {/each}

@@ -88,6 +88,16 @@ fn choices_are_snake_case_and_default_to_the_safe_option() {
         DensityChoice::Compact
     );
     assert!(serde_json::from_str::<DensityChoice>(r#""tight""#).is_err());
+    assert_eq!(WorkspaceSortChoice::default(), WorkspaceSortChoice::Name);
+    assert_eq!(
+        serde_json::from_str::<WorkspaceSortChoice>(r#""status""#).unwrap(),
+        WorkspaceSortChoice::Status
+    );
+    assert_eq!(
+        serde_json::to_string(&WorkspaceSortChoice::Created).unwrap(),
+        r#""created""#
+    );
+    assert!(serde_json::from_str::<WorkspaceSortChoice>(r#""newest""#).is_err());
     assert_eq!(PaletteChoice::default(), PaletteChoice::Pond);
     assert_eq!(
         serde_json::from_str::<PaletteChoice>(r#""custom""#).unwrap(),

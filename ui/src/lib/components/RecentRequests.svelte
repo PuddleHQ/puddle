@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { NO_FILTER, toSearch } from "#lib/audit/filter.ts";
   import { describe, type RowView } from "#lib/audit/model.ts";
   import { relativeTime, absoluteTime } from "#lib/format/relative-time.ts";
@@ -36,7 +36,9 @@
     };
   });
   $effect(() => {
-    void store.load(filter);
+    const f = filter;
+    // load reads and writes the store's own state: only the filter is a dependency.
+    untrack(() => void store.load(f));
   });
 
   function line(row: RowView): string {

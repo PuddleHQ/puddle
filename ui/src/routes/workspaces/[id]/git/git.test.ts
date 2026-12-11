@@ -40,6 +40,20 @@ vi.mock("#lib/stores/repos.svelte.ts", async (original) => {
   };
 });
 
+// The checkouts section has its own tests (RepositoriesSection); here it reads nothing.
+vi.mock("#lib/stores/checkouts.svelte.ts", async (original) => {
+  const mod =
+    await original<typeof import("#lib/stores/checkouts.svelte.ts")>();
+  return {
+    ...mod,
+    CheckoutsStore: class extends mod.CheckoutsStore {
+      override start() {
+        return () => {};
+      }
+    },
+  };
+});
+
 vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 vi.mock("#lib/stores/identities.svelte.ts", async (original) => {
   const mod =

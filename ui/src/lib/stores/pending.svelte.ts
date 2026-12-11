@@ -19,6 +19,11 @@ import { readFailure, SERVICE_DOWN } from "./read-failure.ts";
 
 export type PendingRequest = components["schemas"]["PendingRequest"];
 
+export type RequestList = components["schemas"]["PendingRequestList"];
+
+export type RequestsResult =
+  { ok: true; list: RequestList } | { ok: false; message: string };
+
 export interface Row {
   request: PendingRequest;
   /** The group: registrable domain, or the IP literal. */
@@ -374,6 +379,20 @@ export class PendingStore {
       return { ok: true };
     } catch {
       return { ok: false, message: "Puddle's service isn't answering." };
+    }
+  }
+
+  /** The requests recorded behind one open row (method, path where recorded, count, time). */
+  async requestsOf(id: number): Promise<RequestsResult> {
+    try {
+      const { data, error, response } = await this.#api.GET(
+        "/api/pending/{id}/requests",
+        { params: { path: { id } } },
+      );
+      if (!data) return { ok: false, message: readFailure(error, response) };
+      return { ok: true, list: data };
+    } catch {
+      return { ok: false, message: SERVICE_DOWN };
     }
   }
 

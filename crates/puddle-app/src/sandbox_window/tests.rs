@@ -354,6 +354,7 @@ fn fixture() -> Fixture {
         refused,
         new_window: Arc::new(|_, _| {}),
         last_closed: Arc::new(move |w| sink.lock().unwrap().push(w.to_string())),
+        download: Arc::new(|_| {}),
     });
     Fixture { windows, ended }
 }
@@ -549,6 +550,7 @@ fn a_new_window_request_creates_a_guarded_window_or_goes_to_the_browser_or_is_dr
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     let ask = |url: &str| windows.new_window(app.handle(), &t, &Url::parse(url).unwrap(), None);
@@ -592,6 +594,7 @@ fn a_page_cannot_open_more_windows_of_its_workspace_than_the_cap() {
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     let ask = |url: &str| windows.new_window(app.handle(), &t, &Url::parse(url).unwrap(), None);
@@ -627,6 +630,7 @@ fn a_proxy_link_opens_a_guarded_window_on_the_forwarded_port_s_own_origin() {
         open_external,
         refused,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
         new_window: Arc::new(|_, _| {}),
     });
     let t = mock_target("demo", data.path());
@@ -686,6 +690,7 @@ fn a_new_window_that_cannot_be_built_says_so_and_is_not_counted() {
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     // The label it would take is already in use.
@@ -721,6 +726,7 @@ fn an_app_window_that_cannot_be_built_says_so_and_opens_nothing_in_the_browser()
         open_external,
         refused,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
         new_window: Arc::new(|_, _| {}),
     });
     let t = mock_target("demo", data.path());

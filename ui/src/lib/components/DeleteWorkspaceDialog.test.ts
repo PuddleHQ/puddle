@@ -208,3 +208,63 @@ describe("what the dialog says about the disk", () => {
     expect(onCancel).toHaveBeenCalled();
   });
 });
+
+describe("a running workspace", () => {
+  const props = (extra: Record<string, unknown> = {}) =>
+    render(DeleteWorkspaceDialog, {
+      open: true,
+      name: "web",
+      check: cleanCheck("web"),
+      stopsFirst: true,
+      onConfirm: () => {},
+      onCancel: () => {},
+      ...extra,
+    } as never);
+
+  it("says deleting stops it first and names the button for that", async () => {
+    props();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "web is running. Deleting stops it first, and everything running in it ends.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Stop and delete workspace" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says Stopping while the stop runs and keeps a failure visible", async () => {
+    props({ stopping: true, working: true, error: "Stopping web failed." });
+    await screen.findByRole("alertdialog");
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Stopping web failed.");
+  });
+
+  it("says nothing of a stop for a stopped workspace", async () => {
+    props({ stopsFirst: false });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).not.toContain("is running");
+    expect(
+      screen.getByRole("button", { name: "Delete workspace" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the yes", () => {
+  it("stays ticked when only the error changes, and resets for a new list", async () => {
+    const view = render(DeleteWorkspaceDialog, {
+      open: true,
+      name: "web",
+      check: cleanCheck("web"),
+      onConfirm: () => {},
+      onCancel: () => {},
+    } as never);
+    const tick = await screen.findByRole("checkbox");
+    await fireEvent.click(tick);
+    expect(tick).toBeChecked();
+    const check = cleanCheck("web");
+    await view.rerender({ check, error: "Stopping web failed." } as never);
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    await view.rerender({ check: dirtyCheck("web") } as never);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+});

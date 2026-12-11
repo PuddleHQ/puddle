@@ -48,6 +48,7 @@ mod failure_tests;
 mod identities;
 mod interception;
 mod learned;
+mod pending_requests;
 mod ports;
 mod request_rules;
 mod rows;
@@ -77,6 +78,7 @@ pub use interception::{
     WorkspaceInterception,
 };
 pub use learned::LearnedRow;
+pub use pending_requests::{MAX_REQUEST_GROUPS, PendingRequestGroup, PendingRequests};
 pub use ports::PinnedPort;
 pub use request_rules::{MAX_REQUEST_RULES, NewRequestRule, RequestRule};
 pub use scoped::UserStore;

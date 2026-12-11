@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ImageDownloadStep from "#lib/components/ImageDownloadStep.svelte";
   import { finishFlow } from "#lib/welcome/finish.ts";
   import StepHeading from "#lib/welcome/StepHeading.svelte";
   import { around } from "#lib/welcome/steps.ts";
@@ -27,6 +28,8 @@
   <li><b>Rules</b> decide what a workspace may reach.</li>
   <li><b>Inbox</b> shows what is waiting for your answer.</li>
 </ul>
+
+<ImageDownloadStep />
 
 <p class="body">
   Feedback is very welcome. Tell us what is unclear or missing in the issues of

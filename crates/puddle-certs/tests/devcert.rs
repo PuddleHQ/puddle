@@ -611,7 +611,7 @@ fn a_leaf_file_that_cannot_be_deleted_is_reported_by_withdraw() {
     let reported = m.withdraw();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
     if refused {
-        assert!(reported.unwrap().contains("development certificate file"));
+        assert!(reported.unwrap().contains(LEAF_FILE));
     }
 }
 

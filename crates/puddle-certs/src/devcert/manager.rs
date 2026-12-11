@@ -73,6 +73,13 @@ pub enum DevCertError {
     Generate(String),
 }
 
+fn failed_at(path: &Path, source: io::Error) -> DevCertError {
+    DevCertError::Folder {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
 /// Keeps the development certificate for one host user. Trust operations go through `T`.
 pub struct DevCertManager<T> {
     dir: PathBuf,
@@ -179,16 +186,16 @@ impl<T: DevCertTrust> DevCertManager<T> {
     /// trusted (the user declined, or the store failed) or the file stays; what is still trusted
     /// stays listed and is retried by the next call and by [`Self::ensure`].
     pub fn withdraw(&self) -> Option<String> {
-        let file = self.withdraw_leaf().err();
+        let file = self.withdraw_leaf().err().map(|e| e.to_string());
         let roots = self.remove_retired();
         file.or(roots)
     }
 
-    fn withdraw_leaf(&self) -> Result<(), String> {
+    fn withdraw_leaf(&self) -> Result<(), DevCertError> {
         if let Some(cert) = self.stored_cert() {
-            self.retire(&cert).map_err(|e| e.to_string())?;
-            fs::remove_file(self.dir.join(LEAF_FILE))
-                .map_err(|e| format!("the development certificate file: {e}"))?;
+            self.retire(&cert).map_err(|e| failed_at(&self.dir, e))?;
+            let file = self.dir.join(LEAF_FILE);
+            fs::remove_file(&file).map_err(|e| failed_at(&file, e))?;
         }
         Ok(())
     }

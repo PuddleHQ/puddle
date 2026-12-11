@@ -82,6 +82,43 @@ describe("the detail layout", () => {
     );
   });
 
+  it("says how long ago the workspace was created under its name", async () => {
+    await load();
+    render(DetailLayout, { children: (() => {}) as never });
+    expect(await screen.findByText(/^Created/)).toBeInTheDocument();
+    expect(document.querySelector("time")).not.toBeNull();
+  });
+
+  it("copies the workspace id from the header and says so", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await load();
+    render(DetailLayout, { children: (() => {}) as never });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Copy id" }),
+    );
+    expect(writeText).toHaveBeenCalledWith("w-demo");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it("keeps the Copy id label when the clipboard refuses the id", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await load();
+    render(DetailLayout, { children: (() => {}) as never });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Copy id" }),
+    );
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("w-demo"));
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
+
   it("titles the page with the name the user gave, keeps the identifier in the paths, and opens the rename dialog", async () => {
     api.list = [workspace("demo", { status: "running", name: "Web shop" })];
     await load();

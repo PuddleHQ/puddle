@@ -3975,7 +3975,8 @@ async fn server_credentials(runtime: &MsbRuntime, sandbox: &WorkspaceId) -> Stri
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_host_runs_the_editor_server_and_its_data_survives_a_rebuilt_sandbox() {
     let packed = tempfile::tempdir().unwrap();
-    let release = vm_support::code_server_archived_release(packed.path());
+    let release =
+        vm_support::code_server_archived_release(&vm_support::code_server_release(), packed.path());
     let VmHost {
         host,
         runtime,

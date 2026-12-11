@@ -165,6 +165,33 @@ fn a_link_in_the_archive_is_refused() {
 }
 
 #[test]
+fn an_entry_outside_the_folder_is_refused_and_nothing_is_written_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("a.tar.zst");
+    let encoder =
+        zstd::stream::write::Encoder::new(std::fs::File::create(&path).unwrap(), 3).unwrap();
+    let mut b = tar::Builder::new(encoder);
+    let mut h = tar::Header::new_gnu();
+    h.as_old_mut().name[..8].copy_from_slice(b"../evil\0");
+    h.set_size(1);
+    h.set_mode(0o644);
+    h.set_cksum();
+    b.append(&h, &b"x"[..]).unwrap();
+    b.into_inner().unwrap().finish().unwrap();
+    let archive = Archive {
+        file: "a.tar.zst".into(),
+        sha256: String::new(),
+        files: 1,
+        bytes: 1,
+    };
+    let err = unpack(&path, &archive, &tmp.path().join("out"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("../evil is outside the folder"), "{err}");
+    assert!(!tmp.path().join("evil").exists());
+}
+
+#[test]
 fn room_is_the_unpacked_size_plus_the_headroom() {
     let archive = Archive {
         file: "a".into(),

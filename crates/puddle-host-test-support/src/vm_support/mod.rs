@@ -375,22 +375,24 @@ pub fn code_server_release() -> std::path::PathBuf {
     code_server_release_in(std::env::var_os("PUDDLE_CODE_SERVER_DIR"))
 }
 
-/// The release of [`code_server_release`] as an installed Puddle carries it: one archive and a
-/// `code-server.json` that names it (`cargo xtask code-server`), written into `dir`. The host
+/// The release in `folder` (see [`code_server_release`]) as an installed Puddle carries it: one
+/// archive and a `code-server.json` that names it (`cargo xtask code-server`), written into `dir`. The host
 /// unpacks it at its first start, as after an install.
 #[expect(
     clippy::expect_used,
     reason = "a release that cannot be packed fails the test"
 )]
-pub fn code_server_archived_release(dir: &std::path::Path) -> std::path::PathBuf {
+pub fn code_server_archived_release(
+    folder: &std::path::Path,
+    dir: &std::path::Path,
+) -> std::path::PathBuf {
     use sha2::Digest as _;
-    let folder = code_server_release();
     let archive = dir.join("code-server.tar.zst");
     let file = std::fs::File::create(&archive).expect("create the archive");
     let mut tar = tar::Builder::new(zstd::stream::write::Encoder::new(file, 1).expect("zstd"));
     tar.mode(tar::HeaderMode::Deterministic);
     let (mut files, mut bytes) = (0_u64, 0_u64);
-    let mut pending = vec![(folder.clone(), String::new())];
+    let mut pending = vec![(folder.to_path_buf(), String::new())];
     while let Some((at, prefix)) = pending.pop() {
         for entry in std::fs::read_dir(&at).expect("read the release") {
             let entry = entry.expect("read the release");

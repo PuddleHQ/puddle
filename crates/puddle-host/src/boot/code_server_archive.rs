@@ -35,12 +35,9 @@ impl Archive {
         };
         let archive: Self = serde_json::from_value(value.clone())
             .map_err(|e| io::Error::other(format!("code-server.json: archive: {e}")))?;
-        let plain = !archive.file.is_empty()
-            && Path::new(&archive.file).components().count() == 1
-            && matches!(
-                Path::new(&archive.file).components().next(),
-                Some(Component::Normal(_))
-            );
+        let plain = Path::new(&archive.file)
+            .file_name()
+            .is_some_and(|name| name == archive.file.as_str());
         if !plain {
             return Err(io::Error::other(format!(
                 "code-server.json: archive {} is not a file name",
@@ -120,9 +117,7 @@ pub(super) fn unpack(path: &Path, archive: &Archive, to: &Path) -> io::Result<()
         match entry.header().entry_type() {
             tar::EntryType::Directory => std::fs::create_dir_all(&target)?,
             tar::EntryType::Regular | tar::EntryType::Continuous => {
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
+                std::fs::create_dir_all(target.parent().unwrap_or(to))?;
                 let mut out = std::fs::File::create(&target)?;
                 io::copy(&mut entry, &mut out)
                     .map_err(|e| damaged(format!("{}: {e}", name.display())))?;

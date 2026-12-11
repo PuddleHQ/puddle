@@ -154,6 +154,29 @@ fn an_unpack_without_room_on_the_drive_fails_before_writing_and_counts_the_folde
 }
 
 #[test]
+fn a_failed_unpack_whose_leftover_cannot_be_removed_still_reports_the_unpack_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let share = tmp.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let release = packed_release(tmp.path(), "4.1.0", &PACKED);
+    let (_, copy) = begin_code_server_install(&release, &share).unwrap();
+    // A file turns up where the unpack makes its folder: the unpack fails, and removing the
+    // leftover as a folder fails as well.
+    let partial = share.join("code-server.partial");
+    let occupied = {
+        let partial = partial.clone();
+        move |_: &Path| {
+            std::fs::write(&partial, "in the way").unwrap();
+            Ok(u64::MAX)
+        }
+    };
+    let err = copy.unwrap().run_with(&occupied).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists, "{err}");
+    assert!(partial.is_file());
+    assert!(!share.join("code-server").exists());
+}
+
+#[test]
 fn dockers_disk_is_20_gib_at_var_lib_docker() {
     let disk = docker_disk();
     assert_eq!(disk.guest.as_str(), "/var/lib/docker");

@@ -61,6 +61,9 @@ mod dropped_requests;
 mod editor_attach;
 #[path = "fake_host/editor_problems.rs"]
 mod editor_problems;
+#[cfg(unix)]
+#[path = "fake_host/editor_unpack.rs"]
+mod editor_unpack;
 #[path = "fake_host/environment_and_secrets.rs"]
 mod environment_and_secrets;
 #[path = "fake_host/file_vault.rs"]

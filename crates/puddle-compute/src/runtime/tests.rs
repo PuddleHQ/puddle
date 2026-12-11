@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use std::future::Future;
+
 use super::*;
 
 #[test]
@@ -71,4 +73,46 @@ fn guest_boot_reads_the_three_times_and_ignores_an_agent_that_sent_none() {
     assert_eq!(boot.init, Duration::from_millis(35));
     assert_eq!(boot.ready, Duration::from_millis(480));
     assert_eq!(GuestBoot::from_nanos(0, 0, 0), None);
+}
+
+/// A handle that implements only what the trait requires, so it takes every default.
+struct Bare(SandboxName);
+
+impl Sandbox for Bare {
+    fn name(&self) -> &SandboxName {
+        &self.0
+    }
+
+    fn owns_lifecycle(&self) -> bool {
+        false
+    }
+
+    fn status(&self) -> impl Future<Output = Result<WorkspaceStatus, ComputeError>> + Send {
+        std::future::pending()
+    }
+
+    fn stop(&self) -> impl Future<Output = Result<(), ComputeError>> + Send {
+        std::future::pending()
+    }
+
+    fn exec(
+        &self,
+        _request: ExecRequest,
+    ) -> impl Future<Output = Result<ExecOutput, ComputeError>> + Send {
+        std::future::pending()
+    }
+
+    fn serve_ssh<S: SshStream>(
+        &self,
+        _stream: S,
+    ) -> impl Future<Output = Result<(), ComputeError>> + Send {
+        std::future::pending()
+    }
+}
+
+#[test]
+fn a_handle_that_does_not_say_has_no_guest_boot_times() {
+    let bare = Bare(SandboxName::new("bare").unwrap());
+    assert_eq!(bare.guest_boot(), None);
+    assert!(!bare.stopped_by_force());
 }

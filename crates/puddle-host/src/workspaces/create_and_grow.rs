@@ -217,12 +217,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         &self,
         name: &WorkspaceId,
     ) -> (Option<u64>, Option<u64>, Option<u64>) {
-        let Ok(gated) = self.gated(name).await else {
-            return (None, None, None);
-        };
-        gated
-            .ungated()
-            .guest_boot()
+        self.gated(name)
+            .await
+            .ok()
+            .and_then(|gated| gated.ungated().guest_boot())
             .map_or((None, None, None), |b| {
                 (
                     Some(millis(b.kernel)),

@@ -376,7 +376,7 @@ async function screens(appPid, dir, workspaceName) {
 
 // ---- banner: the first window after the upgrade ----------------------------------------------------------
 
-const BANNER = /Puddle updated to (\S+?)\./;
+const BANNER = /Puddle updated to (\S+)\.\s*$/;
 const MAIN_WINDOW = "(.+ - )?Puddle( \\(.+\\))?$"; // the main window (no workspace's editor window is open here)
 
 async function storedVersion() {

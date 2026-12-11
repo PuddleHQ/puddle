@@ -199,6 +199,35 @@ impl Serve {
     }
 }
 
+/// Copies the program file with its mode. On Unix a short-lived `cp` child writes the copy, not this
+/// process: a writable descriptor held here (as `std::fs::copy` does) is copied into any child that
+/// a sibling thread forks in that moment, and until that child execs, running the copy fails with
+/// `ETXTBSY` ("Text file busy"). Parallel `run`s in one process (the day tests) hit that.
+fn copy_program(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let out = std::process::Command::new("cp")
+            .arg("--")
+            .arg(from)
+            .arg(to)
+            .output()?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "copy {} to {}: {}",
+                from.display(),
+                to.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )))
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
 /// A program folder laid out as an install: `puddle`, and `runtime` with a link to each file of
 /// the msb runtime folder and to the guest agent.
 fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
@@ -206,7 +235,7 @@ fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
     let runtime = folder.join("runtime");
     std::fs::create_dir_all(&runtime)?;
     let exe = folder.join("puddle");
-    std::fs::copy(&opts.puddle, &exe)?;
+    copy_program(&opts.puddle, &exe)?;
     let mut files: Vec<(PathBuf, std::ffi::OsString)> = Vec::new();
     if let Some(dir) = &opts.runtime {
         for entry in std::fs::read_dir(dir)?.flatten() {
@@ -229,6 +258,9 @@ fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
     }
     Ok(exe)
 }
+
+/// How long past the sampler's time alone the first row may take on a busy machine.
+const SAMPLER_FIRST_ROW_GRACE: Duration = Duration::from_secs(10);
 
 async fn start_serve(exe: &Path, data: &Path, log: &Path, port: u16) -> Result<Serve, String> {
     let connection = data.join("api.json");
@@ -375,6 +407,7 @@ impl Run {
             return Err("a second unplanned crash ends the run".to_owned());
         }
         self.restart().await?;
+        self.log.line("puddle serve restarted");
         self.start_spaces().await;
         Ok(())
     }
@@ -1165,10 +1198,20 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
 
     // The sampler alone first; it must have written rows.
     tokio::time::sleep(opts.profile.sampler_alone()).await;
-    let rows = std::fs::read_to_string(&metrics)
-        .unwrap_or_default()
-        .lines()
-        .count();
+    // The first sample is due at once, but a loaded machine can be slow to take it: wait for the
+    // row itself, for a bounded time, instead of judging the sampler by the clock alone.
+    let rows_in = || {
+        std::fs::read_to_string(&metrics)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let first_row_by = Instant::now() + SAMPLER_FIRST_ROW_GRACE;
+    // flake-ok: waits for the sampler's first row, bounded by the deadline
+    while rows_in() == 0 && Instant::now() < first_row_by {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let rows = rows_in();
     if rows == 0 {
         sampling.abort();
         return Err("the sampler wrote nothing while it ran alone".to_owned());

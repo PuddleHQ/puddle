@@ -224,6 +224,20 @@ impl Rig {
         );
     }
 
+    /// A stand-in that ends itself on a condition of the run, not after a delay: the first start
+    /// when the day has begun, a restarted one when the run has logged the restart. A delay would
+    /// be a wager on how fast a loaded machine gets through the day's steps.
+    fn dies_on_the_run_log(&self, every_start: bool) {
+        let before = if every_start {
+            "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; m='hour 0 at'; else m='puddle serve restarted'; fi; \
+             until grep -q \"$m\" \"$d/../run.log\" 2>/dev/null; do sleep 0.1; done; exit 1"
+        } else {
+            "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; \
+             until grep -q 'hour 0 at' \"$d/../run.log\" 2>/dev/null; do sleep 0.1; done; exit 1; fi"
+        };
+        self.puddle(before, "exit 0");
+    }
+
     /// Takes the runtime and scripts away: the run has no workspaces, only the server and the sampler.
     fn without_workloads(&mut self) {
         self.opts.runtime = None;
@@ -255,6 +269,14 @@ const FAST: Profile = Profile {
 const SHORT: Profile = Profile {
     name: "test-short",
     hour_secs: 2,
+    active_hours: 1,
+    idle_hours: 1,
+};
+
+/// As `SHORT` with hours long enough for a restart and the next death to fall inside the day or the night.
+const DYING: Profile = Profile {
+    name: "test-dying",
+    hour_secs: 6,
     active_hours: 1,
     idle_hours: 1,
 };
@@ -400,7 +422,7 @@ async fn the_run_command_prints_a_major_and_exits_1() {
     let mut rig = Rig::new(QUICK).await;
     rig.without_workloads();
     // A server that dies on its own twice: both crashes are findings, the second ends the run.
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    rig.dies_on_the_run_log(true);
     let mut out = Vec::new();
     let code = super::super::cli::run(
         &args(&[
@@ -479,11 +501,8 @@ async fn a_run_whose_sampler_writes_nothing_is_an_error() {
 async fn a_server_that_dies_once_is_restarted_and_the_run_goes_on() {
     let mut rig = Rig::new(SHORT).await;
     rig.without_workloads();
-    // The first start dies after a second; the next one stays.
-    rig.puddle(
-        "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; sleep 1; exit 1; fi",
-        "exit 0",
-    );
+    // The first start dies once the day has begun; the next one stays.
+    rig.dies_on_the_run_log(false);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "puddle serve ended by itself"),
@@ -497,10 +516,10 @@ async fn a_server_that_dies_once_is_restarted_and_the_run_goes_on() {
 
 #[tokio::test]
 async fn a_server_that_keeps_dying_ends_the_night_early() {
-    let mut rig = Rig::new(SHORT).await;
+    let mut rig = Rig::new(DYING).await;
     rig.without_workloads();
-    // Dies a second after each start; the day's step sees the first death, the night the second.
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    // Each start dies as soon as the run can see it: the first once the day has begun, the next once the restart is logged.
+    rig.dies_on_the_run_log(true);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "a second unplanned crash ends the run"),
@@ -586,8 +605,8 @@ async fn a_loop_round_that_fails_or_is_killed_is_a_finding_with_its_last_lines()
 
 #[tokio::test]
 async fn a_server_that_dies_twice_in_the_day_ends_the_day() {
-    let rig = Rig::new(SHORT).await;
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    let rig = Rig::new(DYING).await;
+    rig.dies_on_the_run_log(true);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "a second unplanned crash ends the run"),

@@ -211,7 +211,6 @@ test("the create form's picker searches every identity's repositories and fills 
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const form = dialog(page);
-  await form.getByText("Choose from your repositories").click();
   await expect(
     form.getByRole("button", { name: /northwind\/ledger/ }),
   ).toBeVisible();
@@ -246,7 +245,6 @@ test("the create form's picker says which lists failed or are limited", async ({
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const form = dialog(page);
-  await form.getByText("Choose from your repositories").click();
   await expect(
     form.getByText("GitHub says this account asked too often"),
   ).toBeVisible();
@@ -273,11 +271,9 @@ test("keyboard only: from the repository row to the finished form", async ({
   await expect(form).toBeHidden();
   await expect(page).toHaveURL(/\/workspaces$/);
 
-  // Open the picker with the keyboard from the workspaces list.
+  // The picker is open when the form opens.
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().focus();
-  await page.keyboard.press("Enter");
-  await form.getByText("Choose from your repositories").focus();
   await page.keyboard.press("Enter");
   const search = form.getByLabel("Search your repositories");
   await expect(search).toBeVisible();

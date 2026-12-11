@@ -1,22 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import { onMount, untrack } from "svelte";
   import RepoSourceStatus from "./RepoSourceStatus.svelte";
   import type { Identity } from "#lib/identities/model.ts";
-  import { roleWord, traits, type RepoView } from "#lib/repos/model.ts";
+  import { traits, type RepoView } from "#lib/repos/model.ts";
   import { RepoLists } from "#lib/stores/repos.svelte.ts";
   import "#lib/theme/controls.css";
 
-  // The create form's list of repositories you can reach: a search over every identity's lists,
-  // under the address field. Picking a repository fills the address and tells the form which
-  // identity listed it. A typed address still works without it.
+  // The create form's list of repositories you can reach: a search over every identity's lists.
+  // Picking a repository fills the address and tells the form which identity listed it. A typed
+  // address still works without it. It starts open for a row with no address yet (the way in),
+  // and closed under one that has an address.
   let {
     identities,
     onPick,
     store = new RepoLists(),
+    startOpen = false,
   }: {
     identities: readonly Identity[];
     onPick: (repo: RepoView, listedBy: number | null) => void;
     store?: RepoLists;
+    startOpen?: boolean;
   } = $props();
 
   // The host already holds every list it read from the Git host (100 a page), so asking for a
@@ -25,7 +29,7 @@
 
   // Several pickers can be open at once (one per row of the create form).
   const uid = $props.id();
-  let opened = $state(false);
+  let opened = $state(untrack(() => startOpen));
   let search = $state("");
   let typing: ReturnType<typeof setTimeout> | undefined;
 
@@ -47,20 +51,22 @@
     }, 150);
   }
 
-  $effect(() => () => {
-    clearTimeout(typing);
-    store.stop();
+  // Open from the start: read the lists once it shows, as a toggle would.
+  onMount(() => {
+    if (opened) void store.load({ limit: PICKER_LIMIT }, false);
+    return () => {
+      clearTimeout(typing);
+      store.stop();
+    };
   });
 
   const listing = $derived(store.listing);
   const sources = $derived(listing?.sources ?? []);
   const repos = $derived(listing?.repos ?? []);
-  const label = (id: number) =>
-    identities.find((i) => i.id === id)?.label ?? `Identity ${id}`;
   const summary = $derived.by(() => {
     if (store.status === "loading" && listing === null) {
       return store.slow
-        ? "Still asking your Git hosts. A long list can take half a minute."
+        ? "Still asking your Git hosts…"
         : "Reading the lists from your Git hosts…";
     }
     if (listing === null) return "";
@@ -70,7 +76,7 @@
         : `No repository matches “${store.shownQuery}”.`;
     }
     return listing.total > repos.length
-      ? `Showing ${repos.length} of ${listing.total}. Type more of the name to narrow it.`
+      ? `Showing ${repos.length} of ${listing.total}. Type to narrow it.`
       : `${listing.total} ${listing.total === 1 ? "repository" : "repositories"}.`;
   });
   const trouble = $derived(
@@ -91,7 +97,7 @@
           type="search"
           autocomplete="off"
           spellcheck="false"
-          placeholder="Part of a name, such as acme web"
+          placeholder="Part of a name"
           bind:value={search}
           oninput={onSearch}
         />
@@ -109,16 +115,10 @@
                 class="pick"
                 onclick={() => onPick(repo, repo.identities[0] ?? null)}
               >
-                <span class="name mono">{repo.full_name}</span>
-                <span class="meta wrap">
-                  {[
-                    ...traits(repo),
-                    roleWord(repo.role),
-                    `listed by ${repo.identities.map(label).join(", ")}`,
-                  ]
-                    .filter((word) => word !== "")
-                    .join(" · ")}
+                <span class="name mono" title={repo.full_name}>
+                  {repo.full_name}
                 </span>
+                <span class="meta">{traits(repo).join(" · ")}</span>
               </button>
             </li>
           {/each}
@@ -177,8 +177,10 @@
     overflow-y: auto;
   }
   .pick {
-    display: grid;
-    gap: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
     width: 100%;
     min-height: var(--control-size);
     padding: var(--space-1) var(--space-3);
@@ -189,12 +191,19 @@
     border-radius: var(--radius-md);
     font: inherit;
     cursor: pointer;
-    overflow-wrap: anywhere;
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .pick:hover {
     background: var(--color-surface-raised);
   }
   .meta {
+    flex: none;
+    white-space: nowrap;
     font-size: var(--text-sm);
     color: var(--color-text-muted);
   }

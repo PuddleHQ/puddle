@@ -13,6 +13,8 @@ const h = await vi.hoisted(async () => {
   const fakeIdentities = await import("#lib/testing/fake-identities.ts");
   const fakeWorkspaces = await import("#lib/testing/fake-workspaces.ts");
   const inbox = await import("#lib/testing/fake-inbox.ts");
+  const fakeRepos = await import("#lib/testing/fake-repos.ts");
+  const repos = new fakeRepos.FakeRepos();
   const identities = new fakeIdentities.FakeIdentities();
   const workspaces = new fakeWorkspaces.FakeWorkspaces();
   const toIdentities = (path: string) =>
@@ -24,10 +26,11 @@ const h = await vi.hoisted(async () => {
   const route = (method: "GET" | "POST" | "PUT" | "DELETE") =>
     ((path: string, init?: unknown) =>
       (
-        (toIdentities(path) ? identities : workspaces) as unknown as Record<
-          string,
-          Call
-        >
+        (path.startsWith("/api/repos")
+          ? repos
+          : toIdentities(path)
+            ? identities
+            : workspaces) as unknown as Record<string, Call>
       )[method]!(path, init)) as never;
   return {
     identities,

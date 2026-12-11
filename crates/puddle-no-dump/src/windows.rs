@@ -24,12 +24,27 @@ pub(crate) fn platform(allow: bool) -> Outcome {
 
 /// Adds every name to the current user's WER exclusion list, or removes it again when `allow`.
 pub(crate) fn exclude(names: &[String], allow: bool) -> Outcome {
-    for name in names {
-        if let Err(code) = set_excluded(name, !allow) {
-            return Outcome::Failed(format!("{name}: HRESULT {code:#010x}"));
-        }
-    }
-    if allow {
+    exclude_with(names, allow, set_excluded)
+}
+
+/// [`exclude`] over any setter. Every name is tried even after one fails, so a refused name
+/// never leaves the names after it unprotected; the failures are reported together.
+fn exclude_with(
+    names: &[String],
+    allow: bool,
+    mut set: impl FnMut(&str, bool) -> Result<(), u32>,
+) -> Outcome {
+    let failures: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            set(name, !allow)
+                .err()
+                .map(|code| format!("{name}: HRESULT {code:#010x}"))
+        })
+        .collect();
+    if !failures.is_empty() {
+        Outcome::Failed(failures.join("; "))
+    } else if allow {
         Outcome::Allowed
     } else {
         Outcome::Protected

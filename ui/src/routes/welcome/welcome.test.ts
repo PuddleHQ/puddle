@@ -634,36 +634,36 @@ describe("done step", () => {
   it("offers a scratch workspace as the main next step, then a create from a repository, and no tutorial", () => {
     render(Done);
     expect(
-      screen.getByRole("button", { name: "Start a scratch workspace" }),
+      screen.getByRole("button", { name: "Scratch workspace" }),
     ).toHaveClass("primary");
     expect(
-      screen.getByRole("button", { name: "Create from a repository" }),
+      screen.getByRole("button", { name: "From a repository" }),
     ).not.toHaveClass("primary");
     expect(screen.queryByText(/tutorial/i)).toBeNull();
   });
 
-  it("Start a scratch workspace ends the flow without the list, then makes the scratch workspace", async () => {
+  it("Scratch workspace ends the flow without the list, then makes the scratch workspace", async () => {
     const scratch = vi
       .spyOn(workspaceActions, "createScratch")
       .mockResolvedValue(undefined);
     render(Done);
     await fireEvent.click(
-      screen.getByRole("button", { name: "Start a scratch workspace" }),
+      screen.getByRole("button", { name: "Scratch workspace" }),
     );
     await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
     expect(h.firstRun.state.completed).toBe(true);
     expect(nav.goto).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Start a scratch workspace" }),
+        screen.getByRole("button", { name: "Scratch workspace" }),
       ).toBeEnabled(),
     );
   });
 
-  it("Create from a repository ends the flow and opens the create form", async () => {
+  it("From a repository ends the flow and opens the create form", async () => {
     render(Done);
     await fireEvent.click(
-      screen.getByRole("button", { name: "Create from a repository" }),
+      screen.getByRole("button", { name: "From a repository" }),
     );
     await waitFor(() =>
       expect(nav.goto).toHaveBeenCalledWith("/workspaces/new"),
@@ -687,7 +687,7 @@ describe("done step", () => {
       "Downloading the image",
     );
     await fireEvent.click(
-      screen.getByRole("button", { name: "Start a scratch workspace" }),
+      screen.getByRole("button", { name: "Scratch workspace" }),
     );
     await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("status")).toHaveTextContent(

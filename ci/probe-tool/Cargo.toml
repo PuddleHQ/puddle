@@ -1,0 +1,15 @@
+# PROBE (T-3477, never lands): what an unsigned program of ours pays for unpacking and reading the code-server tree.
+[package]
+name = "probe-tool"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+
+[profile.release]
+opt-level = 3

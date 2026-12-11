@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory)][string]$LogDir,
     [Parameter(Mandatory)][ValidateSet('off', 'on')][string]$Defender,
     [switch]$Dump,
-    [int]$Round = 1
+    [int]$Round = 1,
+    [string]$Tool = ''
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -311,7 +312,21 @@ function Round2 {
     Install '42-install-devB' $DevB
     Uninstall '43-uninstall-devB' $DevB
 }
-if ($Round -eq 1) { Round1 } else { Round2 }
+# ---- round 3: is the first read of each installed file what costs? and what an unsigned program of ours pays ----
+function Round3 {
+    Install '50-install-devB' $DevB
+    Timed 'tool-read-installed-first' { & $Tool read $InstallDir | Write-Host; $LASTEXITCODE }
+    Timed 'tool-read-installed-second' { & $Tool read $InstallDir | Write-Host; $LASTEXITCODE }
+    Uninstall '51-uninstall-devB' $DevB
+    Install '52-install-v021' $V021
+    Timed 'tool-read-v021-first' { & $Tool read $InstallDir | Write-Host; $LASTEXITCODE }
+    Install '53-upgrade-v021-devB-after-a-read' $DevB
+    Uninstall '54-uninstall-devB' $DevB
+    Install '55-install-v021' $V021
+    Install '56-upgrade-v021-devB' $DevB
+    Uninstall '57-uninstall-devB' $DevB
+}
+if ($Round -eq 1) { Round1 } elseif ($Round -eq 2) { Round2 } else { Round3 }
 Install '20-install-devB' $DevB
 
 # ---- one archive against thousands of small files (the installed code-server tree) ----
@@ -347,6 +362,11 @@ foreach ($round in 1, 2) {
         foreach ($dir in [System.IO.Directory]::GetDirectories($src, '*', [System.IO.SearchOption]::AllDirectories)) { [void][System.IO.Directory]::CreateDirectory((Join-Path $d $dir.Substring($src.Length + 1))) }
         foreach ($f in $files) { if (-not [Probe.Native]::CreateHardLink((Join-Path $d $f.Substring($src.Length + 1)), $f, [IntPtr]::Zero)) { $failed++ } }
         $failed
+    }
+    if ($Tool) {
+        $d = Join-Path $arc "rtar$round"; Timed "arc-extract-tar-own-program-r$round" { & $Tool untar (Join-Path $arc 'cs.tar') $d | Write-Host; $LASTEXITCODE }
+        $d = Join-Path $arc "rtgz$round"; Timed "arc-extract-tgz-own-program-r$round" { & $Tool untgz (Join-Path $arc 'cs.tgz') $d | Write-Host; $LASTEXITCODE }
+        $d = Join-Path $arc "rhl$round"; Timed "arc-hardlink-own-program-r$round" { & $Tool link $src $d | Write-Host; $LASTEXITCODE }
     }
     Timed "arc-copy-one-big-file-r$round" { Copy-Item -LiteralPath (Join-Path $arc 'cs.tar') -Destination (Join-Path $arc "big$round.tar"); 0 }
     Timed "arc-delete-tree-r$round" { [System.IO.Directory]::Delete((Join-Path $arc "tar$round"), $true); 0 }

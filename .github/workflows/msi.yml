@@ -15,7 +15,7 @@ on:
         required: false
         default: "48807111996"
       plant_footprint:
-        description: "probe round (1 or 2)"
+        description: "probe round (1, 2 or 3)"
         required: false
         default: "1"
 
@@ -59,14 +59,20 @@ jobs:
           gh release download v0.1.0 -R "$GITHUB_REPOSITORY" -p '*.msi' -D "$RUNNER_TEMP/msi-v010"
           gh release download v0.2.1 -R "$GITHUB_REPOSITORY" -p '*.msi' -D "$RUNNER_TEMP/msi-v021"
           ls -l "$RUNNER_TEMP"/msi-*
+      - name: the probe's own program (unsigned, built here)
+        if: ${{ inputs.plant_footprint == '3' }}
+        shell: bash
+        run: cargo build --release --manifest-path ci/probe-tool/Cargo.toml --target-dir "$RUNNER_TEMP/probe-tool-target"
       - name: the probe
         shell: pwsh
         timeout-minutes: 280
         run: |
           $one = { param($d) (Get-ChildItem (Join-Path $env:RUNNER_TEMP $d) -Filter *.msi | Select-Object -First 1).FullName }
-          $dump = '${{ matrix.defender }}' -eq 'off' -and '${{ matrix.sample }}' -eq '1'
+          $tool = Join-Path $env:RUNNER_TEMP 'probe-tool-target\release\probe-tool.exe'
+          if (-not (Test-Path $tool)) { $tool = '' }
+          $dump = '${{ matrix.defender }}' -eq 'off' -and '${{ matrix.sample }}' -eq '1' -and '${{ inputs.plant_footprint }}' -eq '1'
           ./ci/probe-install-time.ps1 -V010 (& $one 'msi-v010') -V021 (& $one 'msi-v021') -DevA (& $one 'msi-a') -DevB (& $one 'msi-b') `
-            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Dump:$dump -Round ${{ inputs.plant_footprint }}
+            -LogDir "$env:RUNNER_TEMP\probe-logs" -Defender '${{ matrix.defender }}' -Dump:$dump -Round ${{ inputs.plant_footprint }} -Tool $tool
       - name: upload the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

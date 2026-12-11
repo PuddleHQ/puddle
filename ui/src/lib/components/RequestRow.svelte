@@ -229,6 +229,10 @@
     grid-row: 1 / span 2;
     align-self: start;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
     padding: var(--space-1);
     margin-inline-end: var(--space-2);
     background: none;
@@ -290,8 +294,18 @@
     .req {
       grid-template-columns: 1fr;
     }
+    /* The host gets the whole line: beside the button it had no room for its longest label at a large text size. */
     .has-expand {
-      grid-template-columns: auto 1fr;
+      grid-template-columns: 1fr;
+    }
+    .has-expand > .expand {
+      grid-column: 1;
+      grid-row: auto;
+      margin-inline-end: 0;
+    }
+    .has-expand > .dest,
+    .has-expand > .facts {
+      grid-column: 1;
     }
     .req > :global(.control),
     .has-expand > :global(.control) {

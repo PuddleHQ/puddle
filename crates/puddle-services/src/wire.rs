@@ -122,7 +122,7 @@ pub use restore::{
     RestorePart, RestorePartName, RestorePreview, RestoreResult, RestoreResultView, RestoreSecret,
     RestoreWorkspace, SafetyCopy, SafetyCopyList,
 };
-pub use rule_check::{RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
+pub use rule_check::{RuleBlock, RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
 pub use rule_sets::{
     NewRuleSetRequest, RuleSetEntry, RuleSetEntryPage, RuleSetEntrySwitchRequest, RuleSetKind,
     RuleSetList, RuleSetOverride, RuleSetSwitchRequest, RuleSetSwitched, RuleSetUpdateRequest,

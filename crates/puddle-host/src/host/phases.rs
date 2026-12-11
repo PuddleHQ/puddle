@@ -571,6 +571,9 @@ pub(super) fn build_services<R: Runtime + Clone>(
     )))
     .with_proxy_sign_ins(outbound.sign_ins.clone())
     .with_company_signals(company_signals(options))
+    .with_block_check(Arc::new(super::egress::ProxyBlocks(
+        outbound.egress.proxy.clone(),
+    )))
     .with_endpoints(endpoints.clone());
     let services = options.front_resolver.iter().fold(services, |s, resolver| {
         s.with_front_resolver(resolver.clone())

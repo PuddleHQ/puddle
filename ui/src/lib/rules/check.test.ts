@@ -18,6 +18,7 @@ function check(patch: Partial<RuleCheck>): RuleCheck {
     port: null,
     verdict: "asks",
     decided_by: null,
+    blocked_by: null,
     ...patch,
   };
 }
@@ -103,6 +104,27 @@ describe("verdictLine", () => {
   it("says denied", () => {
     expect(verdictLine(check({ verdict: "denied", decided_by: own }))).toBe(
       "Denied: example.com is refused by your rule example.com.",
+    );
+  });
+  it("says blocked with the reason when the proxy refuses before the rules", () => {
+    const blocked_by = {
+      reason: "toggle:loopback",
+      message: "localhost is a loopback address, and that toggle is off",
+    };
+    expect(verdictLine(check({ host: "localhost", blocked_by }))).toBe(
+      "Blocked: localhost is a loopback address, and that toggle is off.",
+    );
+    expect(
+      verdictLine(
+        check({
+          host: "localhost",
+          verdict: "allowed",
+          decided_by: own,
+          blocked_by,
+        }),
+      ),
+    ).toBe(
+      "Blocked: localhost is a loopback address, and that toggle is off. The rules alone would say: Allowed: localhost is let through by your rule example.com.",
     );
   });
   it("says a request would wait in the Inbox when no rule covers it", () => {

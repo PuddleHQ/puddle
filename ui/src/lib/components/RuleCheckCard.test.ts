@@ -17,6 +17,7 @@ const allowed: CheckResult = {
       pattern_kind: "suffix",
       set: null,
     },
+    blocked_by: null,
   },
 };
 

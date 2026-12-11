@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.37.0"
+    "version": "0.38.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -23552,6 +23552,24 @@
           }
         }
       },
+      "RuleBlock": {
+        "type": "object",
+        "description": "Why the proxy refuses the address before it asks the rules, so no rule can let it through.",
+        "required": [
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What the block means and what would change it, in words for the page."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The audit reason code of the block (`toggle:private`, `puddle_endpoint`, ...)."
+          }
+        }
+      },
       "RuleCheck": {
         "type": "object",
         "description": "The answer: nothing was requested and nothing was recorded.",
@@ -23559,9 +23577,21 @@
           "host",
           "port",
           "verdict",
-          "decided_by"
+          "decided_by",
+          "blocked_by"
         ],
         "properties": {
+          "blocked_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleBlock",
+                "description": "Set when the proxy refuses the address before it asks the rules (a local address whose\ntoggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`\nsays. `null` when the rules decide. A name that only resolves to a local address is not\nseen here."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decided_by": {
             "oneOf": [
               {

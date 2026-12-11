@@ -375,6 +375,11 @@ impl Fixture {
             .with_problems(state.problems.clone())
             .with_ports(state.ports.clone())
             .with_learned(state.learned.clone())
+            // The proxy's guard refuses `localhost` before any rule while the loopback toggle is off.
+            .with_block_check(Arc::new(puddle_services::FakeBlockCheck::default().with(
+                "localhost",
+                BlockReason::LocalToggle(LocalCategory::Loopback),
+            )))
             .with_terminals(Arc::new(FakeTerminals::new()))
             .with_uploads(Arc::new(puddle_services::uploads::FakeUploads::new()))
             .with_proxy_sign_ins(state.proxy_sign_ins.clone());

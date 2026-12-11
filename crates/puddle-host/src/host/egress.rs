@@ -343,3 +343,17 @@ impl Egress {
         }
     }
 }
+
+/// What the sandbox proxy refuses before it asks the rules, for the Rules page's check.
+pub(super) struct ProxyBlocks(pub(super) Arc<Proxy>);
+
+impl puddle_services::BlockCheck for ProxyBlocks {
+    fn blocked(
+        &self,
+        workspace: &WorkspaceId,
+        host: &puddle_types::Host,
+        port: u16,
+    ) -> Option<puddle_types::BlockReason> {
+        self.0.blocked_before_rules(workspace, host, port)
+    }
+}

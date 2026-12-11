@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
+use puddle_services::{FakeBlockCheck, NoBlockCheck};
 use puddle_store::{Limits, ManualClock, Store, UserId};
-use puddle_types::{BlockReason, Decision, PendingOutcome};
+use puddle_types::{BlockReason, Decision, Host, LocalCategory, PendingOutcome, WorkspaceId};
 
-use super::{decider, parse_target};
+use super::{blocked_by, decider, parse_target};
 
 fn read(target: &str) -> (String, Option<u16>) {
     let (host, port) = parse_target(target).unwrap_or_else(|e| panic!("{target}: {e:?}"));
@@ -73,4 +74,52 @@ fn a_decision_no_rule_made_has_no_deciding_rule_to_name() {
         reason: BlockReason::SshUnsupported,
     };
     assert!(decider(&store, UserId::OWNER, blocked).is_none());
+}
+
+#[test]
+fn a_block_is_told_with_its_code_and_the_words_of_the_refusal() {
+    let fake = FakeBlockCheck::default().with("10.0.0.1", BlockReason::PuddleEndpoint);
+    let workspace = WorkspaceId::new("box").unwrap();
+    let ip = Host::parse_normalised("10.0.0.1").unwrap();
+    let block = blocked_by(&fake, &workspace, &ip, None).unwrap();
+    assert_eq!(block.reason, "puddle_endpoint");
+    assert!(
+        block
+            .message
+            .starts_with("10.0.0.1 is one of Puddle's own endpoints")
+    );
+    let named = FakeBlockCheck::default().with(
+        "localhost",
+        BlockReason::LocalToggle(LocalCategory::Loopback),
+    );
+    let local = Host::parse_normalised("localhost").unwrap();
+    let block = blocked_by(&named, &workspace, &local, Some(80)).unwrap();
+    assert_eq!(block.reason, "toggle:loopback");
+    assert!(
+        block.message.contains("for workspace box"),
+        "{}",
+        block.message
+    );
+    assert_eq!(blocked_by(&fake, &workspace, &local, None), None);
+    assert_eq!(blocked_by(&NoBlockCheck, &workspace, &ip, Some(1)), None);
+}
+
+/// Records the port it is asked about.
+struct PortSeen(std::sync::Mutex<Vec<u16>>);
+
+impl puddle_services::BlockCheck for PortSeen {
+    fn blocked(&self, _: &WorkspaceId, _: &Host, port: u16) -> Option<BlockReason> {
+        self.0.lock().unwrap().push(port);
+        None
+    }
+}
+
+#[test]
+fn the_port_asked_is_the_typed_one_or_443() {
+    let seen = PortSeen(std::sync::Mutex::new(Vec::new()));
+    let workspace = WorkspaceId::new("box").unwrap();
+    let host = Host::parse_normalised("example.com").unwrap();
+    assert_eq!(blocked_by(&seen, &workspace, &host, Some(4433)), None);
+    assert_eq!(blocked_by(&seen, &workspace, &host, None), None);
+    assert_eq!(*seen.0.lock().unwrap(), [4433, 443]);
 }

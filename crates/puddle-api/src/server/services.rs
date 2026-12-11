@@ -12,6 +12,7 @@ use crate::events::EventHub;
 use crate::front::{NameResolver, SystemResolver};
 use crate::settings::SettingsRepo;
 use puddle_services::backup::{BackupService, NoBackup};
+use puddle_services::block_check::{BlockCheck, NoBlockCheck};
 use puddle_services::credential_store::{CredentialStoreService, NoCredentialStore};
 use puddle_services::credentials::{CredentialService, NoCredentials, NoSecretStore};
 use puddle_services::dev_cert::{DevCertService, NoDevCert};
@@ -103,6 +104,10 @@ pub struct Services {
     /// loopback toggle on. [`Services::new`] starts with an empty registry of its own; give the
     /// one the proxy uses with [`Services::with_endpoints`].
     pub endpoints: PuddleEndpoints,
+    /// What the workspace proxy refuses before it asks the rules, for the Rules page's check.
+    /// [`Services::new`] starts with [`NoBlockCheck`] (nothing is blocked); set the proxy's with
+    /// [`Services::with_block_check`].
+    pub block_check: Arc<dyn BlockCheck>,
     /// The sign-in secrets browsers sign in against (`Store::take_account_secrets`). Without
     /// them, remote serving has no sign-in: the routes answer 503 and no browser is let in.
     pub account_secrets: Option<Arc<AccountSecrets>>,
@@ -144,6 +149,7 @@ impl Services {
             ports: Arc::new(NoPorts),
             uploads: Arc::new(NoUploads),
             learned: Arc::new(NoLearned),
+            block_check: Arc::new(NoBlockCheck),
             terminals: Arc::new(NoTerminals),
             proxy_sign_ins: Arc::new(NoProxySignIns),
             company_signals: Arc::new(NoSignals),
@@ -266,6 +272,13 @@ impl Services {
     #[must_use]
     pub fn with_learned(mut self, learned: Arc<dyn LearnedService>) -> Self {
         self.learned = learned;
+        self
+    }
+
+    /// These services asking `check` what the proxy refuses before the rules.
+    #[must_use]
+    pub fn with_block_check(mut self, check: Arc<dyn BlockCheck>) -> Self {
+        self.block_check = check;
         self
     }
 

@@ -771,7 +771,7 @@ try {
   const systemHosts = ((await api("GET", "/api/rule-sets")).json?.system_managed ?? []).map((h) => h.pattern);
   check(
     "Puddle allows none of Microsoft's hosts by itself",
-    !systemHosts.some((p) => MICROSOFT_DOWNLOAD_HOSTS.includes(p) || p.endsWith("visualstudio.com") || p.endsWith("vsassets.io")),
+    !systemHosts.some((p) => MICROSOFT_DOWNLOAD_HOSTS.includes(p) || /(^|\.)(visualstudio\.com|vsassets\.io)$/.test(p)),
     systemHosts.join(", "),
   );
   check(

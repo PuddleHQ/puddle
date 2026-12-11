@@ -27,8 +27,10 @@ function setup({
     }),
     save: vi.fn(async () => ({ ok: true as const })),
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const store = new WhatsNew(about as any, settings as any);
+  const store = new WhatsNew(
+    about as unknown as ConstructorParameters<typeof WhatsNew>[0],
+    settings as unknown as ConstructorParameters<typeof WhatsNew>[1],
+  );
   return { store, settings, aboutLoad };
 }
 

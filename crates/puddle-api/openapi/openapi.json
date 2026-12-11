@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.41.0"
+    "version": "0.43.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -25848,7 +25848,8 @@
           "ssh_agent_pipe",
           "log_level",
           "last_seen_version",
-          "workspace_sort"
+          "workspace_sort",
+          "restore_running"
         ],
         "properties": {
           "app_icon": {
@@ -26059,6 +26060,13 @@
                 "type": "null"
               }
             ]
+          },
+          "restore_running": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Start the workspaces that were running when Puddle last quit cleanly, one after the\nother, at the next start (default off). A start after a crash restores nothing."
           },
           "sound": {
             "type": [

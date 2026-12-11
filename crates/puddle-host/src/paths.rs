@@ -75,6 +75,13 @@ impl HostPaths {
         self.data.join("quit-trims.json")
     }
 
+    /// The workspaces that were running when the last clean quit stopped them, so a start can
+    /// start them again when the user asked for it. Deleted at every start, so a crash leaves none.
+    #[must_use]
+    pub fn running_at_quit(&self) -> PathBuf {
+        self.data.join("running-at-quit.json")
+    }
+
     /// The proxies (addresses, never user names or passwords) that have had a company-proxy
     /// sign-in, kept outside the credential store so a store that comes back empty is noticed.
     #[must_use]

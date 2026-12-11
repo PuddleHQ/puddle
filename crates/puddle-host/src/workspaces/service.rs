@@ -292,16 +292,7 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
         &'a self,
         workspace: &'a OwnedWorkspace,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
-        Box::pin(async move {
-            let id = workspace.id();
-            let ticket = self.accept(id, Operation::Starting)?;
-            let record = ticket.record().clone();
-            self.status_event(&record);
-            let this = self.clone();
-            let work = record.clone();
-            self.run(ticket, async move { this.start_work(work).await });
-            Ok(record)
-        })
+        Box::pin(async move { self.begin_start(workspace.id()) })
     }
 
     fn stop<'a>(

@@ -60,7 +60,7 @@ for (const size of SIZES) {
 // a page whose one button has a label longer than the whole line at this size cannot pass, and a
 // word never breaks, so a page with one word longer than the line cannot either; each such page is
 // named here with the culprit.
-const LONG_BUTTON_LABEL: Readonly<Record<string, string>> = {
+const NO_ROOM_FOR: Readonly<Record<string, string>> = {
   "/welcome/done": "Start a scratch workspace, Create from a repository",
   "/settings/this-computer": "Run the system check again",
   "/workspaces/web-shop/git":
@@ -70,12 +70,8 @@ const LONG_BUTTON_LABEL: Readonly<Record<string, string>> = {
 test.describe("at 390 px wide at the largest text size", () => {
   test.use({ viewport: { width: 390, height: 900 } });
 
-  for (const route of ROUTES) {
+  for (const route of ROUTES.filter((r) => !(r in NO_ROOM_FOR))) {
     test(`${route} has no horizontal scroll`, async ({ page, backend }) => {
-      test.skip(
-        route in LONG_BUTTON_LABEL,
-        `longer than the line: ${LONG_BUTTON_LABEL[route]}`,
-      );
       await backend.control.reset(scenarioFor(route));
       await backend.installClock(page);
       await backend.signIn(page);

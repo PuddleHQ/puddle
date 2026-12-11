@@ -12,7 +12,7 @@ use puddle_types::{
 
 use crate::checkouts::{AddRepository, Checkouts};
 use crate::owned::OwnedWorkspace;
-use crate::wire::{ToolRegistry, ToolVersions, ToolsListing};
+use crate::wire::{ToolRegistry, ToolVersions, ToolsListing, WorkspaceUsage};
 
 use super::{
     AttachMode, Attached, DeleteCheck, DisplayName, GitSetup, LocalCheckoutError, LocalSource,
@@ -215,6 +215,13 @@ pub trait WorkspaceService: Send + Sync {
         workspace: &'a OwnedWorkspace,
         size_mib: u32,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>>;
+
+    /// How busy the workspace is now, as its guest reports it. A workspace that is not running
+    /// answers [`WorkspaceUsage::stopped`] (its vCPU count and nothing else); a figure the runtime cannot read is `None`.
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>>;
 
     /// Looks for what deleting the workspace would lose. Works on a running or a stopped
     /// workspace.
@@ -557,6 +564,12 @@ impl WorkspaceService for NoWorkspaces {
         _: &'a OwnedWorkspace,
         _: u32,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
+        unavailable()
+    }
+    fn usage<'a>(
+        &'a self,
+        _: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
         unavailable()
     }
     fn delete_check<'a>(

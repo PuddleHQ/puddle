@@ -681,3 +681,51 @@ async fn vm_a_stopped_grow_leaves_no_orphaned_root_image_after_the_next_start() 
         assert_eq!(seed, "orphan-seed\n");
     }
 }
+
+/// The usage endpoint's figures follow the guest: the balloon statistics reach the host (memory
+/// is reported), the root disk's guest-visible use is sampled, and memory rises by about what
+/// the guest allocates.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vm_usage_memory_rises_when_the_guest_allocates() {
+    let settings = support::settings();
+    let rt = support::runtime(&settings).await;
+    let s = spec(&settings, "usage").with_memory(MemoryMib::new(4096).unwrap());
+    let n = s.name.clone();
+    let sb = rt.create(s).await.expect("create");
+    let read = || async {
+        let u = rt.usage(&n).await.ok()?;
+        Some((u.memory?, u.root_disk?))
+    };
+    let (before, root) = eventually_async(
+        "the guest's memory and root disk figures reach the host",
+        Duration::from_secs(60),
+        read,
+    )
+    .await;
+    // tmpfs pages count as used memory, and stay while the file exists.
+    let fill = sh(
+        &sb,
+        "dd if=/dev/zero of=/dev/shm/usage-fill bs=1M count=1024 2>&1 && sync",
+    )
+    .await;
+    assert!(fill.status.success(), "{}", fill.stdout_text());
+    let (after, _) = eventually_async(
+        "memory use rises by about the gibibyte the guest allocated",
+        Duration::from_secs(60),
+        || async {
+            read()
+                .await
+                .filter(|(m, _)| m.used_bytes >= before.used_bytes + (900 << 20))
+        },
+    )
+    .await;
+    // Free the tmpfs pages first: a guest holding a gibibyte did not stop in time.
+    sh(&sb, "rm -f /dev/shm/usage-fill").await;
+    sb.stop().await.unwrap();
+    cleanup(&rt, &[&n]).await;
+    assert_eq!(after.total_bytes, 4096 << 20, "memory total is the setting");
+    assert!(
+        root.total_bytes > 0 && root.used_bytes <= root.total_bytes,
+        "root disk {root:?}"
+    );
+}

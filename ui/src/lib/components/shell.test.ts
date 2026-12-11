@@ -378,9 +378,14 @@ describe("root layout and signing in", () => {
     expect(
       await within(dialog).findByRole("button", { name: "Copied" }),
     ).toBeVisible();
-    await fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close" }),
-    );
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await fireEvent.click(screen.getByRole("button", { name: "About Puddle" }));
+    const again = await screen.findByRole("dialog", { name: "About Puddle" });
+    expect(
+      within(again).getByRole("button", { name: "Copy version and commit" }),
+    ).toBeVisible();
+    await fireEvent.click(within(again).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

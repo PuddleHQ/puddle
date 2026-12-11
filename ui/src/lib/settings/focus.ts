@@ -5,11 +5,18 @@
 const FIELD =
   "input:not([type=hidden]), select, textarea, button, a[href], [tabindex]:not([tabindex='-1'])";
 
+// A row with no control (a figure, a heading) takes focus through a tabindex of its own.
+const TAKES_FOCUS = "[tabindex]";
+
 /** The control an element id names: the element itself when it can take focus, else the first inside it. */
 export function controlOf(id: string): HTMLElement | null {
   const el = document.getElementById(id);
   if (el === null) return null;
-  return el.matches(FIELD) ? el : el.querySelector<HTMLElement>(FIELD);
+  if (el.matches(FIELD)) return el;
+  return (
+    el.querySelector<HTMLElement>(FIELD) ??
+    (el.matches(TAKES_FOCUS) ? el : el.querySelector<HTMLElement>(TAKES_FOCUS))
+  );
 }
 
 /**
@@ -23,6 +30,9 @@ export function focusSetting(id: string, frames = 120): () => void {
   const attempt = () => {
     const control = controlOf(id);
     if (control !== null) {
+      // A control inside a closed disclosure cannot take focus until it is open.
+      const closed = control.closest("details");
+      if (closed !== null) closed.open = true;
       control.focus();
       control.scrollIntoView({ block: "center" });
       return;

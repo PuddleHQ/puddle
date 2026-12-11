@@ -461,6 +461,91 @@ test.describe("the settings tab", () => {
   });
 });
 
+test.describe("searching a workspace's settings", () => {
+  const search = (page: import("@playwright/test").Page, text: string) =>
+    page
+      .getByRole("searchbox", { name: "Search this workspace's settings" })
+      .fill(text);
+
+  test("a result on this page lands the keyboard on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "memory");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Memory/ })
+      .click();
+    await expect(page).toHaveURL(/\/settings#ws-memory$/);
+    await expect(page.getByLabel("Memory", { exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("searchbox", { name: "Search this workspace's settings" }),
+    ).toHaveValue("");
+  });
+
+  test("a result on another page opens that page and lands on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "vpn");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Company network/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/network#ws-local-company_network$/,
+    );
+    await expect(
+      page.getByLabel("Company network", { exact: true }),
+    ).toBeFocused();
+  });
+
+  test("a result inside Details opens the disclosure first", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await expect(page.locator("details#details")).not.toHaveAttribute("open");
+    await search(page, "reclaim");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Disk space/ })
+      .click();
+    await expect(page.locator("details#details")).toHaveAttribute("open", "");
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeFocused();
+  });
+
+  test("says when nothing matches", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "zzzz");
+    await expect(page.getByText('No setting matches "zzzz".')).toBeVisible();
+  });
+
+  test.describe("at 390 px wide", () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test("the results fit without a sideways scroll and pass axe", async ({
+      page,
+      backend,
+    }) => {
+      await openDetail(page, backend, "web-shop", "settings");
+      await search(page, "disk");
+      await expect(
+        page.getByRole("region", { name: "Search results" }).getByRole("link"),
+      ).not.toHaveCount(0);
+      await staysEmpty(page, async () => {
+        const o = await overflow(page);
+        return o.by === 0 ? [] : o.culprits;
+      });
+      await expectNoAxeViolations(page, "workspace settings search results");
+    });
+  });
+});
+
 test.describe("keyboard only", () => {
   test("create, start, and delete without a pointer", async ({
     page,

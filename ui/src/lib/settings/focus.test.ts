@@ -22,6 +22,13 @@ describe("the control of a setting", () => {
     expect(controlOf("c")).toBeNull();
     expect(controlOf("missing")).toBeNull();
   });
+
+  it("is a row with a tabindex of its own when it holds no field", () => {
+    document.body.innerHTML =
+      '<dd id="a" tabindex="-1">figure</dd><section id="b"><h3 tabindex="-1">Head</h3></section>';
+    expect(controlOf("a")?.id).toBe("a");
+    expect(controlOf("b")?.tagName).toBe("H3");
+  });
 });
 
 describe("focusing a setting", () => {
@@ -32,6 +39,16 @@ describe("focusing a setting", () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
       block: "center",
     });
+  });
+
+  it("opens the closed disclosure around the control first", () => {
+    document.body.innerHTML =
+      '<details id="d"><summary>More</summary><input id="set-in" /></details>';
+    focusSetting("set-in");
+    expect((document.getElementById("d") as HTMLDetailsElement).open).toBe(
+      true,
+    );
+    expect(document.activeElement?.id).toBe("set-in");
   });
 
   it("waits for a control that renders later", () => {

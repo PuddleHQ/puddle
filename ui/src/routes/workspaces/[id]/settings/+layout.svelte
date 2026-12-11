@@ -2,6 +2,11 @@
 <script lang="ts">
   import { page } from "$app/state";
   import {
+    PART_WHERE,
+    searchWorkspaceSettings,
+    workspaceSettingHref,
+  } from "#lib/workspaces/settings-search.ts";
+  import {
     SETTINGS_SECTIONS,
     activeSection,
     tabHref,
@@ -11,25 +16,59 @@
 
   const id = $derived(page.params["id"] ?? "");
   const current = $derived(activeSection(page.url.pathname, id));
+
+  let query = $state("");
+  const results = $derived(searchWorkspaceSettings(query));
+  const searching = $derived(query.trim() !== "");
 </script>
 
 <div class="settings">
-  <nav aria-label="Workspace settings">
-    <ul>
-      {#each SETTINGS_SECTIONS as section (section.slug)}
-        <li>
-          <a
-            href={section.slug === ""
-              ? tabHref(id, "settings")
-              : tabHref(id, section.slug)}
-            aria-current={current === section.slug ? "page" : undefined}
-          >
-            {section.label}
-          </a>
-        </li>
-      {/each}
-    </ul>
-  </nav>
+  <div class="side">
+    <input
+      type="search"
+      aria-label="Search this workspace's settings"
+      placeholder="Search settings"
+      autocomplete="off"
+      bind:value={query}
+    />
+    {#if searching}
+      <section aria-label="Search results">
+        {#if results.length === 0}
+          <p class="muted">No setting matches "{query.trim()}".</p>
+        {:else}
+          <ul class="results">
+            {#each results as hit (hit.id)}
+              <li>
+                <a
+                  href={workspaceSettingHref(id, hit)}
+                  onclick={() => (query = "")}
+                >
+                  {hit.label}<span class="where">{PART_WHERE[hit.part]}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {:else}
+      <nav aria-label="Workspace settings">
+        <ul>
+          {#each SETTINGS_SECTIONS as section (section.slug)}
+            <li>
+              <a
+                href={section.slug === ""
+                  ? tabHref(id, "settings")
+                  : tabHref(id, section.slug)}
+                aria-current={current === section.slug ? "page" : undefined}
+              >
+                {section.label}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </nav>
+    {/if}
+  </div>
   <div class="body">{@render children()}</div>
 </div>
 
@@ -40,7 +79,22 @@
     gap: var(--space-6);
     align-items: start;
   }
-  ul {
+  .side {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .muted {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+  .where {
+    display: block;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+  nav ul,
+  .results {
     display: grid;
     gap: var(--space-1);
     margin: 0;
@@ -68,7 +122,7 @@
     .settings {
       grid-template-columns: minmax(0, 1fr);
     }
-    ul {
+    nav ul {
       display: flex;
       flex-wrap: wrap;
     }

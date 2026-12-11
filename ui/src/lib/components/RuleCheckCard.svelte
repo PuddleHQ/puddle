@@ -31,7 +31,10 @@
   <h2 id="{id}-title">Would this be allowed?</h2>
   <p class="hint">
     Ask the rules about an address. Nothing is requested and nothing is
-    recorded. Only the host counts: rules ignore the port and the path.
+    recorded. Only the host counts: rules ignore the port and the path. Local
+    addresses and Puddle's own endpoints are refused before any rule, and the
+    answer says so; add the port to check Puddle's endpoints. A name that only
+    resolves to a local address shows up when a rule allows it.
   </p>
   <form onsubmit={check}>
     <div class="field">

@@ -67,8 +67,8 @@ function Test-UpgradeFromBaseline([string]$Baseline, [string]$Upgrade, [string]$
     }
     if ($PlantBreakage) { Invoke-UpgradeState @('plant', $PlantBreakage) 'plant' }
 
-    Step 'upgrade to this build'
-    Invoke-Msiexec @('/i', "`"$Upgrade`"") 'msi-upgrade.log'
+    Step 'upgrade to this build through the update pages'
+    Update-WithUi $Upgrade 'msi-upgrade.log' $first.Version (Get-PackageVersion $Upgrade)
     $second = Assert-InstalledLayout
     Assert-NewerVersion $first.Version $second.Version
     Write-Host "upgraded $($first.Version) to $($second.Version)"

@@ -245,6 +245,58 @@ async fn the_root_disk_figure_is_what_the_guest_says_and_survives_a_stop() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_workspace_keeps_its_last_root_disk_reading_across_a_host_restart() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api1 = api(&host);
+    let mut events = api1.events().await;
+    create(&api1, &mut events, "acme").await;
+    let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
+    // The guest says 241 MiB and the workspace stops before any refresh could have read it.
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    api1.post("/api/workspaces/acme/stop", "").await;
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+
+    let again = rig.start().await;
+    let w = api(&again).get("/api/workspaces/acme").await.json();
+    assert_eq!(w["status"], "stopped", "{w}");
+    assert_eq!(w["root_disk_used_mib"], 241, "{w}");
+    assert_eq!(w["root_disk_size_mib"], 4096, "{w}");
+    assert!(w["root_disk_read_at"].as_u64().unwrap() > 0, "{w}");
+    again.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_book_that_cannot_be_saved_at_the_stop_does_not_stop_the_stop() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    // The list's file is in the way of a save: a directory stands where it was.
+    let path = list_path(&rig);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    api.post("/api/workspaces/acme/stop", "").await;
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(
+        api.get("/api/workspaces/acme").await.json()["status"],
+        "stopped"
+    );
+    std::fs::remove_dir(&path).unwrap();
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_runtime_that_cannot_list_leaves_the_last_root_disk_figures() {
     let rig = Rig::named_ids();
     let host = rig.start().await;

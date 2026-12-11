@@ -26066,6 +26066,7 @@
           "disk_used_mib",
           "root_disk_size_mib",
           "root_disk_used_mib",
+          "root_disk_read_at",
           "disk_warnings",
           "direct_ssh",
           "settings_error",
@@ -26181,6 +26182,15 @@
               "$ref": "#/components/schemas/WorkspaceRepository"
             },
             "description": "The repositories Puddle manages for it, in the order they were added (0 to 100)."
+          },
+          "root_disk_read_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace\nwas made. A stopped workspace shows the figure as the last reading from then.",
+            "minimum": 0
           },
           "root_disk_size_mib": {
             "type": [

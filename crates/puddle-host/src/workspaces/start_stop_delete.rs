@@ -319,6 +319,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         self.inner.launcher.close_browser(name).await;
         let _guest = self.hold_guest(name).await;
         let gated = self.gated(name).await?;
+        self.save_root_disk_at_stop(name).await;
         self.progress(name, WorkspaceStep::Reclaiming, None);
         // A failed trim only costs disk space; the VM still stops, and the user is told.
         let trim_key = problem_key("trim", name);

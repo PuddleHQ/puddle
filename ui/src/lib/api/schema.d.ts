@@ -7696,6 +7696,12 @@ export interface components {
             repositories: components["schemas"]["WorkspaceRepository"][];
             /**
              * Format: int64
+             * @description Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace
+             *     was made. A stopped workspace shows the figure as the last reading from then.
+             */
+            root_disk_read_at: number | null;
+            /**
+             * Format: int64
              * @description The root disk's size in MiB: the most the home directory, tool caches and installed
              *     packages can take. `null` when not known.
              */

@@ -19,6 +19,7 @@
     diskPercent,
     formatMib,
     isDown,
+    likeHref,
     offersNothing,
     type Workspace,
   } from "#lib/workspaces/model.ts";
@@ -160,6 +161,13 @@
               onSelect={() => onRename(workspace)}
             >
               Rename <span class="visually-hidden">{workspace.name}</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              class="row-menu-item"
+              disabled={workspace.busy === "deleting"}
+              onSelect={() => goto(likeHref(workspace.id))}
+            >
+              New workspace like this
             </DropdownMenu.Item>
             {#if !down}
               <DropdownMenu.Item

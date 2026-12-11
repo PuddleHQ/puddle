@@ -342,6 +342,10 @@
   <section class="empty">
     <h2>All quiet</h2>
     <p>Nothing is waiting. New requests from your workspaces appear here.</p>
+    <p>
+      A download that fails with a bare 403 (for example <code>curl -f</code> or rustup)
+      means a host waits for approval: it shows up here.
+    </p>
   </section>
 {:else}
   {#if options.length > 1 || filter !== null}

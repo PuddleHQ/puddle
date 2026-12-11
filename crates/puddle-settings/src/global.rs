@@ -321,6 +321,10 @@ pub struct UiPrefs {
     /// Notify when a create or start that took long finishes, ready or failed; default on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_workspace_ready: Option<bool>,
+    /// Raise a notice when a port starts listening in a workspace; default on. Off silences the
+    /// notice only: the port stays on the workspace's Ports tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_port_listening: Option<bool>,
     /// The free space, in GB, under which `puddle doctor` warns and the app says so; default 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_warn_free_gb: Option<FreeGb>,
@@ -351,6 +355,10 @@ pub struct UiPrefs {
     /// browser and the desktop app show the same order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_sort: Option<WorkspaceSortChoice>,
+    /// Start the workspaces that were running when Puddle last quit cleanly, one after the
+    /// other, when it starts again; default off. A start after a crash restores nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_running: Option<bool>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }
@@ -400,6 +408,10 @@ impl UiPrefs {
     pub const DEFAULT_NOTIFY_LOW_DISK_SPACE: bool = true;
     /// Puddle's default for [`UiPrefs::notify_workspace_ready`].
     pub const DEFAULT_NOTIFY_WORKSPACE_READY: bool = true;
+    /// Puddle's default for [`UiPrefs::restore_running`].
+    pub const DEFAULT_RESTORE_RUNNING: bool = false;
+    /// Puddle's default for [`UiPrefs::notify_port_listening`].
+    pub const DEFAULT_NOTIFY_PORT_LISTENING: bool = true;
 
     /// The theme in use.
     #[must_use]
@@ -447,6 +459,13 @@ impl UiPrefs {
     #[must_use]
     pub fn close_behaviour(&self) -> CloseBehaviour {
         self.close_behaviour.unwrap_or_default()
+    }
+
+    /// Whether a start restores the workspaces that were running at the last clean quit.
+    #[must_use]
+    pub fn restore_running(&self) -> bool {
+        self.restore_running
+            .unwrap_or(Self::DEFAULT_RESTORE_RUNNING)
     }
 
     /// Whether minimizing hides the window to the tray.
@@ -533,6 +552,13 @@ impl UiPrefs {
     pub fn notify_workspace_ready(&self) -> bool {
         self.notify_workspace_ready
             .unwrap_or(Self::DEFAULT_NOTIFY_WORKSPACE_READY)
+    }
+
+    /// Whether a port that starts listening in a workspace raises a notice.
+    #[must_use]
+    pub fn notify_port_listening(&self) -> bool {
+        self.notify_port_listening
+            .unwrap_or(Self::DEFAULT_NOTIFY_PORT_LISTENING)
     }
 
     /// The warning and failure lines for free space, a failure line above the warning line

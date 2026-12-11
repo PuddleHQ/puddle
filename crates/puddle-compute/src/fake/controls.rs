@@ -1,11 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::{
-    Arc, Call, CallHold, DiskSize, ExecHandler, FakeRuntime, Fault, Files, GuestPath, HOLD_CAP,
-    HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse, SandboxName, VolumeName,
-    VolumeRecord, WaitOnce, WorkspaceStatus,
+    Arc, Call, CallHold, ComputeError, DiskSize, DiskUse, ExecHandler, FakeRuntime, Fault, Files,
+    GuestPath, HOLD_CAP, HeldCall, ImageConfig, ImageRef, Op, PullProgress, RootDiskUse,
+    SandboxName, VolumeName, VolumeRecord, WorkspaceStatus,
 };
 
 impl FakeRuntime {
+    /// [`crate::Runtime::disk_use`]: the figures set for this sandbox and this volume.
+    pub(super) async fn read_disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> Result<DiskUse, ComputeError> {
+        self.turn(Op::DiskUse).await;
+        let mut state = self.lock();
+        state.enter(Op::DiskUse, Some(sandbox.as_str()), None)?;
+        let root_disk = state
+            .sandboxes
+            .get(sandbox.as_str())
+            .and_then(|r| r.root_disk);
+        let volume_used = state.volumes.get(volume.as_str()).and_then(|v| v.used);
+        Ok(DiskUse {
+            root_disk,
+            volume_used,
+        })
+    }
+
     /// Makes every [`crate::Runtime::pull_image_reporting`] report `steps`, in order, before it answers,
     /// as a pull that downloads would.
     pub fn script_pull(&self, steps: Vec<PullProgress>) {
@@ -261,9 +281,34 @@ impl FakeRuntime {
         self.lock().no_live_root_grow = !live;
     }
 
+    /// Sets what [`crate::Sandbox::guest_boot`] answers for every handle from now on; `None` (the
+    /// default) is a runtime that does not tell.
+    pub fn set_guest_boot(&self, boot: Option<crate::GuestBoot>) {
+        self.lock().guest_boot = boot;
+    }
+
     /// Makes the next stop of `name` time out gracefully and end the VM by force, as msb does
     /// after 30 seconds: the stop returns `Ok` and [`crate::Sandbox::stopped_by_force`] says `true`.
     pub fn force_next_stop(&self, name: &SandboxName) {
         self.lock().force_stop.insert(name.to_string());
+    }
+}
+
+/// A future that is pending once, asking to be polled again at once, then ready.
+struct WaitOnce(bool);
+
+impl Future for WaitOnce {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
     }
 }

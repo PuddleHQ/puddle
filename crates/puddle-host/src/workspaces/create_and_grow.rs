@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use puddle_boot::GatedSandbox;
-use puddle_compute::{DiskSize, RootDiskGrowth, Runtime};
+use puddle_compute::{DiskSize, RootDiskGrowth, Runtime, Sandbox as _};
 use puddle_services::workspaces::WorkspaceRecord;
 use puddle_services::workspaces::phase::Move;
 use puddle_services::{terminals::EndReason, terminals::TerminalError};
@@ -65,7 +65,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             millis(began.elapsed().saturating_sub(booted)),
             millis(began.elapsed()),
         );
-        tracing::info!(workspace = %record.id, restarted_in_place = false, look_ms, boot_ms, settle_ms, total_ms, "workspace start timings");
+        let (guest_boot_ms, guest_init_ms, guest_ready_ms) = self.guest_boot_ms(&record.id).await;
+        tracing::info!(workspace = %record.id, restarted_in_place = false, look_ms, boot_ms, settle_ms, total_ms, guest_boot_ms, guest_init_ms, guest_ready_ms, "workspace start timings");
         let gated = self.gated(&record.id).await?;
         if let Err(reason) = self.clone_all(&record, gated.ungated(), &imported).await {
             return Err(self
@@ -207,6 +208,26 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .get(name)
             .and_then(|l| l.guest.as_ref())
             .map_or(SessionUser::Root, |g| g.session_user)
+    }
+
+    /// The guest's own boot timings in whole milliseconds (kernel, init, ready) for the start
+    /// timings line, from the running sandbox's handle. All `None` when the runtime does not tell
+    /// (a pin of the runtime that sends no timings) or nothing runs: the line is logged without them.
+    pub(super) async fn guest_boot_ms(
+        &self,
+        name: &WorkspaceId,
+    ) -> (Option<u64>, Option<u64>, Option<u64>) {
+        self.gated(name)
+            .await
+            .ok()
+            .and_then(|gated| gated.ungated().guest_boot())
+            .map_or((None, None, None), |b| {
+                (
+                    Some(millis(b.kernel)),
+                    Some(millis(b.init)),
+                    Some(millis(b.ready)),
+                )
+            })
     }
 
     pub(super) async fn gated(

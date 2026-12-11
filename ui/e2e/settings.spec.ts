@@ -110,7 +110,7 @@ async function saveField(page: Page, label: string) {
 const SECTIONS: Record<Where, string[]> = {
   appearance: ["Appearance"],
   notifications: ["Notifications", "Also notify when", "Inbox"],
-  workspaces: ["New workspaces"],
+  workspaces: ["New workspaces", "When Puddle starts"],
   network: ["Proxy", "Local destinations", "Decrypting traffic"],
   editor: ["Editor defaults"],
   credentials: ["Logins and credentials"],
@@ -287,6 +287,29 @@ test("the global direct SSH default is off, asks the trust text, and is kept", a
   await trust.getByRole("button", { name: "Allow by default" }).click();
   await pressSave(page);
   await expect(box).toBeChecked();
+  await page.reload();
+  await expect(box).toBeChecked();
+});
+
+test("starting the workspaces that were running at quit is off, is stored when turned on, and survives a reload", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await openSettings(page, backend, "workspaces");
+  const box = page.getByRole("switch", {
+    name: "Start the workspaces that were running when Puddle quit",
+  });
+  await expect(box).not.toBeChecked();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBeNull();
+  await box.click();
+  await pressSave(page);
+  await expect(box).toBeChecked();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBe(true);
   await page.reload();
   await expect(box).toBeChecked();
 });
@@ -611,6 +634,7 @@ test("the notification and inbox switches start at Puddle's defaults, are each s
     notify_oom: "A workspace runs out of memory",
     notify_disk_full: "A workspace's disk is nearly full",
     notify_unexpected_stop: "A workspace stops on its own",
+    notify_port_listening: "A workspace opens a port",
     confirm_global_rules: "Confirm before a rule affects every workspace",
   } as const;
   for (const label of Object.values(labels)) {

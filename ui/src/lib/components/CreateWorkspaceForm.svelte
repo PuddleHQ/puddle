@@ -14,6 +14,7 @@
     clearDraft,
     saveDraft,
     savedDraft,
+    type LikeDraft,
     type WorkspaceDraft,
   } from "#lib/workspaces/draft.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
@@ -63,6 +64,7 @@
     rowProblems,
     directoryFor,
     cleanPath,
+    withoutCredentials,
     folderOf,
     MAX_REPOSITORIES,
     newRow,
@@ -80,6 +82,7 @@
     onCancel,
     embedded = false,
     empty = false,
+    like = null,
     settings = globalSettingsStore,
     hostCheck = undefined,
     defaultImage = defaultImageStore,
@@ -107,6 +110,8 @@
     embedded?: boolean;
     /** Opens with no repository row, for a workspace with an empty disk; the name suggested is `scratch-N`. */
     empty?: boolean;
+    /** Opens filled from an existing workspace (see `draftFromWorkspace`); taken once, as a restored draft is. */
+    like?: LikeDraft | null;
     /** The global settings, which say how many CPUs a workspace may have and gets by default. */
     settings?: Pick<GlobalSettings, "view" | "load">;
     /** For tests: the host check. */
@@ -116,14 +121,16 @@
     /** Saves the chosen colour on the new workspace; the answer says whether it was kept. */
     applyAccent?: (id: string, accent: AccentColour) => Promise<boolean>;
   } = $props();
-  let accent = $state<AccentColour | null>(null);
+  let accent = $state<AccentColour | null>(untrack(() => like)?.accent ?? null);
   let hostBlocked = $state(false);
 
   type FormField = Exclude<Field, "repo_url">;
 
   // An unsent draft from the last visit comes back; a repository handed in replaces its rows.
-  const kept =
-    untrack(() => prefill) || untrack(() => empty) ? null : savedDraft();
+  const kept: WorkspaceDraft | null =
+    untrack(() => prefill) || untrack(() => empty)
+      ? null
+      : (untrack(() => like) ?? savedDraft());
   // A draft the handed-in repository replaces is said so on the screen, not dropped silently.
   const replacedDraft = (draft: WorkspaceDraft | null, ignoredUrl = "") =>
     !!draft &&
@@ -138,7 +145,8 @@
       ) ||
       draft.cpusChosen !== null);
   let draftReplaced = $state(
-    untrack(() => prefill) !== null && replacedDraft(savedDraft()),
+    (untrack(() => prefill) !== null || untrack(() => like) !== null) &&
+      replacedDraft(savedDraft()),
   );
   let nextKey = Math.max(0, ...(kept?.rows.map((r) => r.key) ?? [])) + 1;
   const fresh = (url = "") => newRow(nextKey++, url);
@@ -236,11 +244,6 @@
       rowErrors = {};
     }
   });
-
-  /** An address with any user name and password dropped, so the table never repeats a secret the form refuses. */
-  function withoutCredentials(address: string): string {
-    return address.replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#]*@/i, "$1");
-  }
 
   /** The https:// address a row's field means, or what was typed while it names none. */
   function addressOf(row: RowDraft): string {
@@ -436,16 +439,13 @@
       : "No address yet";
   }
 
-  /** One line for the table: how the repository gets there, whether it can push, and as whom. */
-  function willHappen(row: RowDraft): string {
-    const how =
-      row.source === "folder" ? "Copies the checkout" : "Clones the repository";
+  /** The table's access cell: push or fetch only, and as whom. */
+  function access(row: RowDraft): string {
     const identity = previews[row.key]?.identity;
     return [
-      how,
-      row.push ? "can push" : "fetch only",
-      ...(identity ? [`as ${identity.label}`] : []),
-    ].join(", ");
+      row.push ? "push" : "fetch only",
+      ...(identity ? [identity.label] : []),
+    ].join(" · ");
   }
 
   /**
@@ -655,30 +655,31 @@
   >
     New workspace
   </svelte:element>
-  <p class="lead">
-    Puddle clones your repositories into a fresh workspace with its own disk.
-  </p>
   {#if draftReplaced}
     <p class="hint" id="new-ws-replaced">
-      This repository replaced the draft you had not sent.
+      {like ? "This copy replaced" : "This repository replaced"} the draft you had
+      not sent.
     </p>
   {/if}
   <div class="layout">
     <form onsubmit={submit} novalidate>
       {#if rows.length === 0}
-        <p class="hint" id="new-ws-none">
-          No repository: this makes an ordinary workspace with an empty disk.
-        </p>
+        <p class="hint" id="new-ws-none">No repository: an empty disk.</p>
       {/if}
 
       {#if rows.length > 0}
         <table class="repos" aria-label="Repositories">
+          <colgroup>
+            <col />
+            <col class="col-dir" />
+            <col class="col-access" />
+            <col class="col-actions" />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">Repository</th>
-              <th scope="col">Branch</th>
               <th scope="col">Directory</th>
-              <th scope="col">What will happen</th>
+              <th scope="col">Access</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
@@ -689,13 +690,22 @@
                 problem(row, "localPath") ??
                 problem(row, "directory")}
               <tr data-testid="repo-row" class:open={editing === row.key}>
-                <td class="address" data-label="Repository">
+                <td
+                  class="address"
+                  data-label="Repository"
+                  title={summaryAddress(row)}
+                >
                   {summaryAddress(row)}
                 </td>
-                <td data-label="Branch">Default branch</td>
-                <td data-label="Directory"><code>{directoryFor(row)}</code></td>
-                <td class:bad={!!shownProblem} data-label="What will happen">
-                  {shownProblem ?? willHappen(row)}
+                <td data-label="Directory" title={directoryFor(row)}>
+                  <code>{directoryFor(row)}</code>
+                </td>
+                <td
+                  class:bad={!!shownProblem}
+                  data-label="Access"
+                  title={shownProblem ?? access(row)}
+                >
+                  {shownProblem ?? access(row)}
                 </td>
                 <td class="row-actions">
                   <button
@@ -722,7 +732,7 @@
               </tr>
               {#if editing === row.key}
                 <tr class="editor">
-                  <td colspan="5">
+                  <td colspan="4">
                     <fieldset class="repo" disabled={working}>
                       <legend>Repository {at + 1}</legend>
                       <RepoSpecEditor
@@ -794,18 +804,12 @@
         {#if errors.name}
           <p class="error" id="new-ws-name-error" role="alert">{errors.name}</p>
         {:else}
-          <p class="hint" id="new-ws-name-hint">
-            What Puddle shows for this workspace; you can change it later.
-          </p>
+          <p class="hint" id="new-ws-name-hint">Shown in the list.</p>
         {/if}
       </div>
 
       <fieldset class="resources">
         <legend>Resources</legend>
-        <p class="hint">
-          The defaults suit most work; change them here or later in the
-          workspace's settings.
-        </p>
         <div class="field">
           <label for="new-ws-start_folder">Start folder</label>
           <input
@@ -833,7 +837,7 @@
           >
             {errors.start_folder ??
               startFolderProblem(startFolder) ??
-              "A folder under the workspace root, such as api/src. New terminals start there and the editor opens it."}
+              "Under the workspace root, such as api/src."}
           </p>
         </div>
         <div class="field">
@@ -879,8 +883,7 @@
             id="new-ws-memory_mib-hint"
             role={errors.memory_mib ? "alert" : undefined}
           >
-            {errors.memory_mib ??
-              "You can change it later; it applies at the next start."}
+            {errors.memory_mib ?? "Applies at the next start."}
           </p>
         </div>
         {#if limits}
@@ -911,8 +914,7 @@
               id="new-ws-cpus-hint"
               role={errors.cpus ? "alert" : undefined}
             >
-              {errors.cpus ??
-                `This computer has ${limits.host_cpus}. The count is the workspace's own and applies from its first start; you can change it later. JetBrains Gateway needs at least 4.`}
+              {errors.cpus ?? `This computer has ${limits.host_cpus}.`}
             </p>
           </div>
         {/if}
@@ -923,10 +925,6 @@
             value={accent}
             onchange={(c) => (accent = c)}
           />
-          <p class="hint">
-            Marks the workspace in the list, on its page, in its terminals and
-            on its requests. You can change it later.
-          </p>
         </div>
       </fieldset>
 
@@ -1063,10 +1061,6 @@
     font-size: var(--text-lg);
     font-weight: 600;
   }
-  .lead {
-    margin: 0 0 var(--space-4);
-    color: var(--color-text-muted);
-  }
   .screen :global(form) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1130,10 +1124,34 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-md);
   }
+  /* The table takes the form's whole width and no cell wraps: an address, a directory or an access
+     line that does not fit is cut with an ellipsis (the cell's title holds the whole text). */
   .repos {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: var(--text-sm);
+  }
+  .repos .col-dir {
+    width: 14%;
+  }
+  .repos .col-access {
+    width: 16%;
+  }
+  .repos .col-actions {
+    width: 10.5rem;
+  }
+  .repos td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .repos .editor td {
+    overflow: visible;
+    white-space: normal;
+  }
+  .repos td.bad {
+    white-space: normal;
   }
   .repos th {
     text-align: left;
@@ -1142,24 +1160,20 @@
   }
   .repos th,
   .repos td {
-    overflow-wrap: anywhere;
     padding: var(--space-2);
     border-bottom: 1px solid var(--color-border-subtle);
     vertical-align: top;
   }
-  .repos .address {
-    overflow-wrap: anywhere;
-  }
   .repos .bad {
     color: var(--color-danger);
   }
-  .row-actions .btn {
-    white-space: normal;
+  .row-actions {
+    white-space: nowrap;
   }
   .row-actions .btn + .btn {
     margin-left: var(--space-1);
   }
-  /* Too narrow for five columns: each row becomes a block of labelled lines. */
+  /* Too narrow for four columns: each row becomes a block of labelled lines, which may wrap. */
   @container (max-width: 40rem) {
     .repos,
     .repos tbody,
@@ -1173,6 +1187,10 @@
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
+    }
+    .repos td {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .repos td[data-label]::before {
       content: attr(data-label) ": ";

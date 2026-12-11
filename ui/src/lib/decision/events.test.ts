@@ -100,6 +100,7 @@ describe("asInboxEvent", () => {
         company_signal: null,
         exact_only: false,
         suffix_offer_accepted: true,
+        purpose: null,
       },
       registrable_domain: "example.com",
     });

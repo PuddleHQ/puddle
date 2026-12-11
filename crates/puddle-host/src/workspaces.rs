@@ -308,6 +308,9 @@ struct GuestState {
     start_folder: Option<StartFolder>,
     /// The volume's mount point, `/workspace`.
     root: GuestPath,
+    /// The one repository the editor opens when no start folder is set and its folder exists in
+    /// the guest, as the last attach found it; `None` opens `root`.
+    editor_folder: Option<StartFolder>,
     /// The editor defaults file as of this start; `None` has the hook delete the file.
     editor_defaults: Option<GuestFile>,
     /// The user sessions, clones and checks run as until the next start: the setting as of this
@@ -521,16 +524,6 @@ fn workspace_error(e: &puddle_workspace::WorkspaceError) -> WorkspaceError {
         }
         other => WorkspaceError::Internal(other.to_string()),
     }
-}
-
-/// The use of the volume of workspace `id` among `volumes`.
-fn disk_used(volumes: &[puddle_compute::VolumeInfo], id: &WorkspaceId) -> Option<u64> {
-    let name = id.volume_name();
-    volumes
-        .iter()
-        .find(|v| v.name == name.as_str())
-        .and_then(|v| v.used)
-        .map(|used| u64::from(used.as_mib()))
 }
 
 fn listing(l: &puddle_workspace::Listing) -> Listing {

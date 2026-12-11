@@ -334,12 +334,14 @@ fn global_request_sets_vscode_options() {
             start_at_login: Some(true),
             notify_low_disk_space: Some(false),
             notify_workspace_ready: Some(false),
+            notify_port_listening: Some(false),
             disk_warn_free_gb: Some(50),
             disk_fail_free_gb: Some(10),
             ssh_agent_pipe: Some(r"  \\.\pipe\pageant.alice  ".to_owned()),
             log_level: Some(LogLevelChoice::Debug),
             last_seen_version: Some(" 0.2.1 ".to_owned()),
             workspace_sort: Some(WorkspaceSortChoice::Created),
+            restore_running: Some(true),
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
@@ -361,6 +363,7 @@ fn global_request_sets_vscode_options() {
     assert!(g.ui.sound());
     assert_eq!(g.ui.close_behaviour(), settings::CloseBehaviour::Quit);
     assert!(g.ui.minimize_to_tray());
+    assert!(g.ui.restore_running());
     assert_eq!(g.ui.app_icon(), settings::AppIconChoice::DuckFront);
     assert!(!g.ui.notify_only_unfocused());
     assert!(!g.ui.badge());
@@ -373,6 +376,7 @@ fn global_request_sets_vscode_options() {
     assert!(g.ui.start_at_login());
     assert!(!g.ui.notify_low_disk_space());
     assert!(!g.ui.notify_workspace_ready());
+    assert!(!g.ui.notify_port_listening());
     let lines = g.ui.disk_limits();
     assert_eq!((lines.warn().gb(), lines.fail().gb()), (50, 10));
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));
@@ -790,7 +794,7 @@ fn rule_set_records_serialise_as_stored() {
         serde_json::json!({"type": "rule_set_changed", "ts": 1, "set_id": "builtin:github",
                 "added": ["api.github.com"], "removed": []}),
         serde_json::json!({"type": "system_managed_changed", "ts": 1, "workspace_id": "box",
-                "added": ["direct_ssh"], "removed": ["code_server"]}),
+                "added": ["mise"], "removed": []}),
         serde_json::json!({"type": "rule_deleted", "ts": 1, "rule": rule, "reason": "set_deleted",
                 "actor": "ui"}),
         serde_json::json!({"type": "pending_decided", "ts": 1, "pending": pending}),
@@ -844,13 +848,14 @@ fn rule_set_records_serialise_as_stored() {
                 "workspace_id": null, "enabled": false, "actor": "ui"})
         );
     }
-    // A reason a later Puddle added is left out rather than failing the page.
-    let newer = serde_json::json!({"type": "system_managed_changed", "ts": 1,
-            "workspace_id": null, "added": ["zed"], "removed": []});
-    let record: store::AuditRecord = serde_json::from_value(newer).unwrap();
+    // A reason this Puddle doesn't know (a later one's, or an editor reason of an earlier one,
+    // which this one removes) is served by name, so the record still says what changed.
+    let other = serde_json::json!({"type": "system_managed_changed", "ts": 1,
+            "workspace_id": null, "added": ["zed"], "removed": ["code_server"]});
+    let record: store::AuditRecord = serde_json::from_value(other.clone()).unwrap();
     assert_eq!(
-        serde_json::to_value(AuditRecord::from(record)).unwrap()["added"],
-        serde_json::json!([])
+        serde_json::to_value(AuditRecord::from(record)).unwrap(),
+        other
     );
 }
 

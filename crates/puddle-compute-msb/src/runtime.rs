@@ -11,8 +11,8 @@ use std::time::{Duration, Instant, SystemTime};
 use microsandbox::sandbox::{SandboxListBuilder, SandboxRecord, SandboxStatus as SdkStatus};
 use microsandbox::{Context, LocalContext, MicrosandboxError};
 use puddle_compute::{
-    Capabilities, ComputeError, ImageConfig, RootDiskGrowth, Runtime, SandboxInfo, SandboxSpec,
-    SandboxUsage, VolumeInfo, VolumeSpec, VsockRoute,
+    Capabilities, ComputeError, DiskUse, ImageConfig, RootDiskGrowth, Runtime, SandboxInfo,
+    SandboxSpec, SandboxUsage, VolumeInfo, VolumeSpec, VsockRoute,
 };
 use puddle_types::{
     CpuCount, GuestEnv, ImageRef, MemoryMib, SandboxName, VolumeName, WorkspaceStatus,
@@ -21,7 +21,7 @@ use puddle_types::{
 use crate::error::{map, runtime};
 use crate::locks::{KeyedLocks, sandbox_key, volume_key};
 use crate::sandbox::MsbSandbox;
-use crate::volume::{Mounter, holders, info, mounted_volumes, mounter};
+use crate::volume::{Mounter, holders, info, mounted_volumes, mounter, used_of, used_of_each};
 use crate::{MsbConfig, OWNER_LABEL, OWNER_LABEL_VALUE, grow_orphans, image, logs, root_disk};
 
 struct Inner {
@@ -672,14 +672,15 @@ impl Runtime for MsbRuntime {
 
     fn list(&self) -> impl Future<Output = Result<Vec<SandboxInfo>, ComputeError>> + Send {
         Box::pin(async move {
-            let mut out: Vec<SandboxInfo> = self
-                .records()
-                .await?
+            let records = self.records().await?;
+            let mut out: Vec<SandboxInfo> = records
                 .iter()
                 .map(|h| SandboxInfo {
                     name: h.name().to_owned(),
                     status: status(h.status_snapshot()),
-                    root_disk: root_disk::usage(&self.sandbox_dir(h.name())),
+                    // No disk file is opened here: a busy guest's image can take seconds to
+                    // open, and a list of every sandbox waited on all of them. See `disk_use`.
+                    root_disk: None,
                     routes: h.config().map_or_else(
                         |_| Vec::new(),
                         |c| {
@@ -701,6 +702,32 @@ impl Runtime for MsbRuntime {
                 .collect();
             out.sort_by(|a, b| a.name.cmp(&b.name));
             Ok(out)
+        })
+    }
+
+    // Reads only this sandbox's root-disk files and this volume's image (see the trait).
+    fn disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> impl Future<Output = Result<DiskUse, ComputeError>> + Send {
+        Box::pin(async move {
+            let image = match self
+                .sdk(self.context().volumes().get(volume.as_str()))
+                .await
+            {
+                Ok(handle) => handle.disk_path(),
+                Err(MicrosandboxError::VolumeNotFound(_)) => None,
+                Err(e) => return Err(map("look up volume", volume.as_str(), e)),
+            };
+            let dir = self.sandbox_dir(sandbox.as_str());
+            let name = volume.as_str().to_owned();
+            tokio::task::spawn_blocking(move || DiskUse {
+                root_disk: root_disk::usage(&dir),
+                volume_used: used_of(&name, image),
+            })
+            .await
+            .map_err(|e| runtime("read the disk use of", &e))
         })
     }
 
@@ -819,7 +846,11 @@ impl Runtime for MsbRuntime {
     ) -> impl Future<Output = Result<Option<VolumeInfo>, ComputeError>> + Send {
         Box::pin(async move {
             match self.sdk(self.context().volumes().get(name.as_str())).await {
-                Ok(handle) => Ok(Some(info(&handle, &self.volume_holders().await?))),
+                Ok(handle) => {
+                    let image = vec![(handle.name().to_owned(), handle.disk_path())];
+                    let used = used_of_each(image).await?.pop().flatten();
+                    Ok(Some(info(&handle, &self.volume_holders().await?, used)))
+                }
                 Err(MicrosandboxError::VolumeNotFound(_)) => Ok(None),
                 Err(e) => Err(map("look up volume", name.as_str(), e)),
             }
@@ -833,7 +864,16 @@ impl Runtime for MsbRuntime {
                 .await
                 .map_err(|e| map("list volumes", "", e))?;
             let held = self.volume_holders().await?;
-            let mut out: Vec<VolumeInfo> = handles.iter().map(|h| info(h, &held)).collect();
+            let images = handles
+                .iter()
+                .map(|h| (h.name().to_owned(), h.disk_path()))
+                .collect();
+            let used = used_of_each(images).await?;
+            let mut out: Vec<VolumeInfo> = handles
+                .iter()
+                .zip(used)
+                .map(|(h, used)| info(h, &held, used))
+                .collect();
             out.sort_by(|a, b| a.name.cmp(&b.name));
             Ok(out)
         })

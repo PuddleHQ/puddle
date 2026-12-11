@@ -158,6 +158,12 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "notifications",
+    "set-port-listening",
+    "A workspace opens a port",
+    "port forward listening server dev",
+  ),
+  entry(
+    "notifications",
     "set-confirm-global",
     "Confirm before a rule affects every workspace",
     "inbox global rule ask",
@@ -182,6 +188,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     "set-mise",
     "Manage tools with mise in workspaces",
     "tools versions",
+  ),
+  entry(
+    "workspaces",
+    "set-restore-running",
+    "Start the workspaces that were running when Puddle quit",
+    "restore resume autostart startup login boot restart again",
   ),
   entry(
     "workspaces",

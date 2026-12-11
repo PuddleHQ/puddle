@@ -55,7 +55,8 @@ pub struct SandboxInfo {
     /// Whether Puddle created it (msb: the sandbox carries Puddle's owner label). Shutdown and
     /// reconcile only ever touch sandboxes with this set and a valid [`SandboxName`].
     pub puddle_owned: bool,
-    /// How full its root disk is, when the runtime can tell.
+    /// How full its root disk is, when the listing can tell without opening a disk file
+    /// (msb's cannot: [`Runtime::disk_use`] reads it).
     pub root_disk: Option<RootDiskUse>,
     /// The vsock routes it was made with, which it starts with whatever the host serves now: a
     /// host can start it again only when it serves each of them. Empty when the runtime can't
@@ -72,6 +73,16 @@ pub struct SandboxInfo {
 pub struct RootDiskUse {
     /// The most the root disk can hold.
     pub size: DiskSize,
+}
+
+/// What one sandbox's disks take on the host, from [`Runtime::disk_use`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DiskUse {
+    /// Its root disk's capacity, when the runtime can tell (as [`SandboxInfo::root_disk`]).
+    pub root_disk: Option<RootDiskUse>,
+    /// What its named volume takes on the host, when the runtime can tell (as
+    /// [`VolumeInfo::used`]).
+    pub volume_used: Option<DiskSize>,
 }
 
 /// A figure of how much of something is in use.
@@ -368,6 +379,41 @@ pub trait Runtime: Send + Sync + 'static {
     /// [`ComputeError::Runtime`].
     fn list(&self) -> impl Future<Output = Result<Vec<SandboxInfo>, ComputeError>> + Send;
 
+    /// What the disks of the sandbox `sandbox` and of the volume `volume` take on the host: the
+    /// figures [`Runtime::list`] and [`Runtime::list_volumes`] give for them. A runtime that reads
+    /// them from files on the host reads only these two disks' files here, never another
+    /// sandbox's: the image of a busy sandbox can take seconds to open while its guest flushes
+    /// it (seen on Windows), and a read of one workspace must not wait on that. This default
+    /// asks the two lists, for a runtime whose lists cost nothing more.
+    ///
+    /// # Errors
+    ///
+    /// [`ComputeError::Runtime`].
+    fn disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> impl Future<Output = Result<DiskUse, ComputeError>> + Send {
+        async move {
+            let volume_used = self
+                .list_volumes()
+                .await?
+                .into_iter()
+                .find(|v| v.name == volume.as_str())
+                .and_then(|v| v.used);
+            let root_disk = self
+                .list()
+                .await?
+                .into_iter()
+                .find(|s| s.name == sandbox.as_str())
+                .and_then(|s| s.root_disk);
+            Ok(DiskUse {
+                root_disk,
+                volume_used,
+            })
+        }
+    }
+
     /// Deletes a sandbox that is down (`Created`, `Stopped`, `Crashed`), with its root disk and
     /// owned disks. Named volumes stay.
     ///
@@ -445,6 +491,33 @@ pub trait Runtime: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), ComputeError>> + Send;
 }
 
+/// What the guest agent measured about its own boot and sent in its ready message, all on the
+/// guest's boot clock (`CLOCK_BOOTTIME`), so none of it includes the host's work before the VM
+/// exists or after the agent answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestBoot {
+    /// From the VM's power-on to the agent's first line of userspace code: the kernel.
+    pub kernel: std::time::Duration,
+    /// The agent's own setup (mounting the filesystems) before it listens.
+    pub init: std::time::Duration,
+    /// From power-on to the moment just before the agent sent its ready message: kernel, init and
+    /// the rest of the agent's start in one number.
+    pub ready: std::time::Duration,
+}
+
+impl GuestBoot {
+    /// The timings of a ready message that carries them in nanoseconds. `None` when the ready
+    /// time is zero: an agent that predates the timings sends zeros, and zeros are no measurement.
+    #[must_use]
+    pub fn from_nanos(kernel: u64, init: u64, ready: u64) -> Option<Self> {
+        (ready > 0).then(|| Self {
+            kernel: std::time::Duration::from_nanos(kernel),
+            init: std::time::Duration::from_nanos(init),
+            ready: std::time::Duration::from_nanos(ready),
+        })
+    }
+}
+
 /// A handle to one sandbox. Handles from [`Runtime::create`] and [`Runtime::start`] own the VM
 /// (dropping them kills it); handles from [`Runtime::get`] don't. A handle belongs to one boot:
 /// after a stop and start, use the new handle.
@@ -461,6 +534,13 @@ pub trait Sandbox: Send + Sync + 'static {
     /// not tell.
     fn stopped_by_force(&self) -> bool {
         false
+    }
+
+    /// The guest's own timings of the boot this handle belongs to, from the agent's ready message.
+    /// `None` when the runtime does not tell (an agent or runtime that predates the timings, a
+    /// handle that did not boot the VM): callers log without them, never fail.
+    fn guest_boot(&self) -> Option<GuestBoot> {
+        None
     }
 
     /// The sandbox's current state.

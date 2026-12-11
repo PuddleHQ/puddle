@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
+  import RefusedByDesign from "#lib/components/RefusedByDesign.svelte";
   import RequestRulesSection from "#lib/components/RequestRulesSection.svelte";
   import RuleTable from "#lib/components/RuleTable.svelte";
   import WorkspaceSettingsTable from "#lib/components/WorkspaceSettingsTable.svelte";
@@ -95,6 +96,8 @@
       </p>
     {/if}
   </section>
+
+  <RefusedByDesign workspace={workspace.id} {now} />
 
   <RequestRulesSection workspace={workspace.id} {now} />
 

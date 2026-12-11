@@ -229,6 +229,19 @@ describe("the workspace list", () => {
     ask.mockRestore();
   });
 
+  it("opens the New workspace screen filled from a workspace's row menu", async () => {
+    api.list = [workspace("docs")];
+    await mount();
+    await fireEvent.keyDown(
+      await screen.findByRole("button", { name: "More about docs" }),
+      { key: "Enter" },
+    );
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New workspace like this" }),
+    );
+    expect(goto).toHaveBeenCalledWith("/workspaces/new?like=w-docs");
+  });
+
   it("connects to and stops a running workspace from its row", async () => {
     api.list = [workspace("docs", { status: "running" })];
     await mount();
@@ -418,7 +431,9 @@ describe("the workspace list filter and sort", () => {
     api.list = [];
     await mount();
     await screen.findByRole("region", { name: "New workspace" });
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(
+      screen.queryByRole("searchbox", { name: "Filter workspaces" }),
+    ).toBeNull();
     const event = new KeyboardEvent("keydown", {
       key: "/",
       cancelable: true,

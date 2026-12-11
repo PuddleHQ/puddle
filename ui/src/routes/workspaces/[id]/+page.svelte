@@ -6,6 +6,7 @@
   import EditorInstallNotice from "#lib/components/EditorInstallNotice.svelte";
   import RecentRequests from "#lib/components/RecentRequests.svelte";
   import ResourcesCard from "#lib/components/ResourcesCard.svelte";
+  import SshCommand from "#lib/components/SshCommand.svelte";
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import VolumeMissingNotice from "#lib/components/VolumeMissingNotice.svelte";
   import WaitingRequests from "#lib/components/WaitingRequests.svelte";
@@ -116,6 +117,8 @@
   {/each}
 
   <div class="stack">
+    <SshCommand {workspace} />
+
     <ResourcesCard {workspace} />
 
     <WaitingRequests workspace={workspace.id} name={workspace.name} />

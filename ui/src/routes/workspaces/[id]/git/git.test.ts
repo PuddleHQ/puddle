@@ -71,7 +71,7 @@ import { identities } from "#lib/stores/identities.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { credential, identity, repoRow } from "#lib/testing/fake-identities.ts";
-import { repoView } from "#lib/testing/fake-repos.ts";
+import { repoSource, repoView } from "#lib/testing/fake-repos.ts";
 import Page from "./+page.svelte";
 
 const { api, workspace } = h;
@@ -685,7 +685,6 @@ describe("adding a repository", () => {
     const before = h.lists.repos;
     h.lists.repos = [repoView("acme", "old", { archived: true })];
     await mount();
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/old/ }),
     );
@@ -705,12 +704,30 @@ describe("adding a repository", () => {
     h.lists.repos = before;
   });
 
+  it("names the sign-in of a list that failed, under the open list of repositories", async () => {
+    const before = h.lists.sources;
+    h.lists.sources = [
+      repoSource({
+        identity_id: 1,
+        state: "failed",
+        problem: {
+          code: "token_rejected",
+          message: "The token was rejected.",
+          needs_sign_in: false,
+        },
+      }),
+    ];
+    await mount();
+    expect(await screen.findByText("The token was rejected.")).toBeVisible();
+    expect(screen.getByText(/on github\.com/)).toBeVisible();
+    h.lists.sources = before;
+  });
+
   it("fills the address from the repository picked in the search", async () => {
     await mount();
     await fireEvent.input(url_(), { target: { value: "nonsense" } });
     await add();
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/billing/ }),
     );

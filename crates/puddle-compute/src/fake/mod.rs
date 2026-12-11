@@ -68,9 +68,9 @@ pub use self::exec::{ExecContext, ExecHandler, FsError};
 use self::exec::{Files, builtin};
 pub use self::sandbox::FakeSandbox;
 use crate::{
-    Capabilities, ComputeError, DiskSize, ExecOutput, ExecRequest, ImageConfig, InUse, MountKind,
-    PullProgress, PullReport, RootDiskGrowth, RootDiskUse, Runtime, Sandbox, SandboxInfo,
-    SandboxSpec, SandboxUsage, SshStream, VolumeInfo, VolumeSpec,
+    Capabilities, ComputeError, DiskSize, DiskUse, ExecOutput, ExecRequest, ImageConfig, InUse,
+    MountKind, PullProgress, PullReport, RootDiskGrowth, RootDiskUse, Runtime, Sandbox,
+    SandboxInfo, SandboxSpec, SandboxUsage, SshStream, VolumeInfo, VolumeSpec,
 };
 
 /// The identification line the fake SSH server sends.
@@ -103,6 +103,8 @@ pub enum Op {
     Usage,
     /// [`Runtime::list`].
     List,
+    /// [`Runtime::disk_use`].
+    DiskUse,
     /// [`Runtime::remove`].
     Remove,
     /// [`Runtime::kill`].
@@ -292,6 +294,8 @@ struct State {
     terminals: bool,
     /// [`FakeRuntime::set_live_root_grow`] turned off: a running sandbox grows at its next boot.
     no_live_root_grow: bool,
+    /// [`FakeRuntime::set_guest_boot`]: what every handle's `guest_boot` answers.
+    guest_boot: Option<crate::GuestBoot>,
     /// [`FakeRuntime::script_pull`]: what every pull reports to its caller before it answers.
     pull_script: Vec<PullProgress>,
     /// [`FakeRuntime::wait_in_every_call`]: each call waits once before it answers.
@@ -789,6 +793,14 @@ impl Runtime for FakeRuntime {
         Ok(out)
     }
 
+    async fn disk_use(
+        &self,
+        sandbox: &SandboxName,
+        volume: &VolumeName,
+    ) -> Result<DiskUse, ComputeError> {
+        self.read_disk_use(sandbox, volume).await
+    }
+
     async fn remove(&self, name: &SandboxName) -> Result<(), ComputeError> {
         self.turn(Op::Remove).await;
         let mut state = self.lock();
@@ -959,25 +971,6 @@ impl CallHold {
     /// code waiting for it never go on.
     pub fn kill(self) {
         let _ignored = self.died.send(());
-    }
-}
-
-/// A future that is pending once, asking to be polled again at once, then ready.
-struct WaitOnce(bool);
-
-impl Future for WaitOnce {
-    type Output = ();
-
-    fn poll(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<()> {
-        if self.0 {
-            return std::task::Poll::Ready(());
-        }
-        self.0 = true;
-        cx.waker().wake_by_ref();
-        std::task::Poll::Pending
     }
 }
 

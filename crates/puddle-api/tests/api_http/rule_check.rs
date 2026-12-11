@@ -211,3 +211,45 @@ async fn an_address_the_proxy_refuses_before_the_rules_says_why_next_to_the_rule
     assert_eq!(open["blocked_by"], Value::Null);
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_name_the_rules_allow_that_resolves_to_a_local_address_is_blocked_by_it() {
+    let blocks = FakeBlockCheck::default()
+        .resolving_to(
+            "lo.example",
+            BlockReason::LocalToggle(LocalCategory::Loopback),
+        )
+        .resolving_to(
+            "ten.example",
+            BlockReason::LocalToggle(LocalCategory::Private),
+        );
+    let api = start_with_block_check(Arc::new(blocks)).await;
+    add_rule(&api, json!({"type": "global"}), "lo.example", "allow").await;
+    add_rule(&api, json!({"type": "global"}), "ten.example", "allow").await;
+    add_rule(&api, json!({"type": "global"}), "public.example", "allow").await;
+    let lo = check(&api, "lo.example", "box").await;
+    assert_eq!(lo["verdict"], "allowed");
+    assert_eq!(lo["blocked_by"]["reason"], "toggle:loopback");
+    let ten = check(&api, "ten.example:8080", "box").await;
+    assert_eq!(ten["blocked_by"]["reason"], "toggle:private");
+    let public = check(&api, "public.example", "box").await;
+    assert_eq!(public["blocked_by"], Value::Null);
+    api.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_name_the_rules_do_not_allow_is_not_resolved() {
+    let blocks = FakeBlockCheck::default().resolving_to(
+        "lo.example",
+        BlockReason::LocalToggle(LocalCategory::Loopback),
+    );
+    let api = start_with_block_check(Arc::new(blocks)).await;
+    let asks = check(&api, "lo.example", "box").await;
+    assert_eq!(asks["verdict"], "asks");
+    assert_eq!(asks["blocked_by"], Value::Null);
+    add_rule(&api, json!({"type": "global"}), "lo.example", "deny").await;
+    let denied = check(&api, "lo.example", "box").await;
+    assert_eq!(denied["verdict"], "denied");
+    assert_eq!(denied["blocked_by"], Value::Null);
+    api.running.shutdown().await;
+}

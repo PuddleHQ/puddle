@@ -18,7 +18,6 @@ fn summary_of(id: i64, workspace: &str, host: &str) -> PendingSummary {
         last_seen: 1,
         attempts: 1,
         suffix_offer_accepted: true,
-        purpose: None,
     }
 }
 

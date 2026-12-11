@@ -503,6 +503,7 @@ async function transferProbes(handle) {
     const listing = realInput("windows", String(app.pid));
     const win = listing.split("\n").map((l) => l.match(/^(\d+) "(msedit - [^"]*)" \[(-?\d+),(-?\d+) (\d+)x(\d+)\]/)).find(Boolean);
     if (!win) { record(realProbe, null, `not run: no msedit window in ${JSON.stringify(listing.slice(0, 400))}; page ${JSON.stringify(spot)}`); throw new GiveUp("no window"); }
+    const fg = realInput("focus", win[1]);
     const [left, top, width, height] = win.slice(3).map(Number);
     const side = Math.max(0, (width - spot.iw * spot.dpr) / 2);
     const clientTop = top + height - spot.ih * spot.dpr - side;
@@ -513,7 +514,7 @@ async function transferProbes(handle) {
     await sleep(1000);
     const hit = await handle.evaluate("window.__realClick");
     const landed = Boolean(hit?.inExplorer);
-    const tries = [{ window: win.slice(3).map(Number), page: spot, screen: [px, py], hit }];
+    const tries = [{ fg, windows: listing.split("\n").map((l) => l.slice(0, 120)), window: win.slice(3).map(Number), page: spot, screen: [px, py], hit }];
     const focus = await handle.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className?.toString().slice(0, 80), clicks: ${JSON.stringify(tries)} })`);
     if (!landed) { record(realProbe, null, `not run: the real click never landed in the explorer ${JSON.stringify(focus)}`); throw new GiveUp("click missed"); }
     realInput("keys", "ctrl+v");

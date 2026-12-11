@@ -1723,7 +1723,8 @@ impl Editor {
     }
 }
 
-/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user.
+/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user,
+/// and one in Puddle's own folder that matches the search as the editor server's caches there do.
 const WORK_FILES: &str = r#"
 set -e
 cd "$1"
@@ -1731,6 +1732,7 @@ git init -q api && git init -q web && echo loose >notes.txt
 mkdir -p api/lib/router .vscode
 printf 'function route(path) { return path; }\nfunction other() { return 1; }\nmodule.exports = { route, other };\n' >api/lib/router/index.js
 printf 'function web() { return 2; }\n' >web/other.js
+printf 'function web() { return 0; }\n' >.puddle/cached-manifest.js
 printf 'const a = 1;\nconst b = a + 1;\nconsole.log("hit", b);\nsetTimeout(() => {}, 100000);\n' >api/app.js
 printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/api/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >.vscode/launch.json
 chown -R agent:agent .
@@ -1828,7 +1830,7 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
     )
     .await;
 
-    // A search across the checkouts lists the files of both.
+    // A search across the checkouts lists the files of both, and none of Puddle's own folder.
     shell.press(name, "Control+Shift+f").await;
     shell
         .wait(
@@ -1851,6 +1853,10 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         found
             .iter()
             .any(|row| row.starts_with("other.js") && row.contains("web")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|row| row.contains("cached-manifest")),
         "{found:?}"
     );
 

@@ -312,7 +312,7 @@ impl Proxy {
     /// Whether the proxy would refuse `host:port` of `workspace` once the rules allowed it,
     /// because the name resolves only to addresses the guard blocks, and why. Resolves with the
     /// proxy's own resolver and asks the guard per address as the connect path does, but records
-    /// nothing and gives up after [`CHECK_RESOLVE_BOUND`]: a failed or slow lookup, a literal
+    /// nothing and gives up after `CHECK_RESOLVE_BOUND`: a failed or slow lookup, a literal
     /// address and a name with any usable address all answer `None`. The answer is the reason
     /// only, never an address. The caller asks only for names the rules allow, as the proxy
     /// resolves nothing else.

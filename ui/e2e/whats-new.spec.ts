@@ -86,12 +86,38 @@ test.describe("the what's new banner", () => {
     await expect(banner(page)).toHaveCount(0);
   });
 
+  test("shows after the first upgrade from a build that stored no version (the first run is through, nothing stored)", async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await runAs(page);
+    await expect.poll(() => lastSeen(request, backend)).toBeNull();
+    await backend.signIn(page);
+    await page.goto("/workspaces");
+    await expect(banner(page)).toHaveText(
+      /Puddle updated to 0\.3\.0\.\s*See what's new\s*Dismiss/,
+    );
+    await expect.poll(() => lastSeen(request, backend)).toBe(RUNNING);
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Workspaces" }),
+    ).toBeVisible();
+    await staysEmpty(page, shown(page));
+  });
+
   test("a fresh install and a downgrade show nothing", async ({
     page,
     backend,
     request,
   }) => {
     await runAs(page);
+    // A fresh install has not been through the first-run flow yet.
+    const reopened = await request.put("/api/first-run", {
+      headers: { Authorization: `Bearer ${backend.token}` },
+      data: { completed: false },
+    });
+    expect(reopened.ok()).toBe(true);
     await backend.signIn(page);
     await page.goto("/workspaces");
     // A fresh install: nothing shown, the version is remembered.

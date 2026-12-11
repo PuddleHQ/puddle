@@ -85,6 +85,36 @@ async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
     host.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_one_workspace_asks_no_other_workspaces_guest() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "busy").await;
+    create(&api, &mut events, "bystander").await;
+    let asked = || {
+        rig.runtime
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == Op::Usage)
+            .filter_map(|c| c.target)
+            .collect::<Vec<_>>()
+    };
+    let before = asked().len();
+
+    let one = api.get("/api/workspaces/bystander").await;
+    assert_eq!(one.status, 200, "{}", one.body);
+
+    let bystander = WorkspaceId::new("bystander").unwrap().sandbox_name();
+    assert_eq!(
+        asked()[before..],
+        [bystander.to_string()],
+        "a bystander's read must ask only its own guest, never the busy one's"
+    );
+    host.shutdown().await;
+}
+
 /// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`.
 fn set_guest_root_use(
     runtime: &FakeRuntime,

@@ -601,6 +601,10 @@ describe("adding a repository", () => {
     expect(url_()).toHaveAccessibleDescription(
       /listed as the same repository as its HTTPS address/,
     );
+    // The example address is code that breaks anywhere, so it never widens the page.
+    expect(screen.getByText("git@github.com:owner/repo.git").tagName).toBe(
+      "CODE",
+    );
     await listOnly();
     await fireEvent.input(url_(), {
       target: { value: "git@github.com:Acme/Billing.git" },

@@ -108,6 +108,7 @@
 
 <style>
   .card {
+    container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
@@ -152,7 +153,8 @@
   .muted {
     color: var(--color-text-muted);
   }
-  @media (max-width: 40rem) {
+  /* The rows stack when the card, not the window, is narrow: a large text size makes a wide window a narrow card. */
+  @container (max-width: 48rem) {
     li {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -142,6 +142,9 @@
     color: var(--color-text-muted);
   }
   a.version-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
     padding: 0;
     color: inherit;
   }
@@ -151,6 +154,10 @@
   }
   .about {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     padding: 0;
     border: 0;
     background: none;

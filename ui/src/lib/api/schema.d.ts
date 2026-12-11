@@ -1534,6 +1534,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Says what the rules would do for a request to an address from a workspace, without making
+         *     the request or recording anything: allowed, denied, or asks (it would wait in the Inbox),
+         *     and the rule or set that decided.
+         */
+        post: operations["check_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/{id}": {
         parameters: {
             query?: never;
@@ -6550,6 +6571,43 @@ export interface components {
              */
             source_pending_id: number | null;
         };
+        /** @description The answer: nothing was requested and nothing was recorded. */
+        RuleCheck: {
+            decided_by: components["schemas"]["RuleDecider"] | null;
+            /** @description The host the target names, lower case. */
+            host: string;
+            /**
+             * Format: int32
+             * @description The port the target names, if any.
+             */
+            port: number | null;
+            /** @description What the rules say. */
+            verdict: components["schemas"]["RuleVerdict"];
+        };
+        /** @description `POST /api/rules/check`: one address and the workspace that would ask for it. */
+        RuleCheckRequest: {
+            /**
+             * @description A URL (`https://api.example.com/v1`) or a host with an optional port (`example.com:443`).
+             *     Only the host decides: rules do not look at the port or the path.
+             */
+            target: string;
+            /** @description The workspace whose rules and switched-on sets answer. */
+            workspace: string;
+        };
+        /** @description What decided: a rule of the user's, or an entry of a rule set. */
+        RuleDecider: {
+            /** @description The rule's host pattern (`example.com` or `*.example.com`); `null` when `rule_id` is. */
+            pattern: string | null;
+            /** @description How the pattern matched the host. */
+            pattern_kind: components["schemas"]["PatternKind"];
+            /**
+             * Format: int64
+             * @description The rule row, when one decided; `null` for an entry of a built-in or System managed set.
+             */
+            rule_id: number | null;
+            /** @description The rule set's name, when a set decided; `null` for one of the user's own rules. */
+            set: string | null;
+        };
         /**
          * @description Why a rule was deleted.
          * @enum {string}
@@ -6739,6 +6797,11 @@ export interface components {
          * @enum {string}
          */
         RuleSwitchKind: "rule" | "request_rule" | "builtin_entry";
+        /**
+         * @description What the rules say now.
+         * @enum {string}
+         */
+        RuleVerdict: "allowed" | "denied" | "asks";
         /** @description One safety copy of the state a restore replaced. */
         SafetyCopy: {
             /** @description The folder name, the UTC time it was made (`20261115T225500Z`). */
@@ -14503,6 +14566,84 @@ export interface operations {
                 };
             };
             /** @description invalid pattern or expiry */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    check_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description what the rules say */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCheck"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no host can be read from the address */
             422: {
                 headers: {
                     [name: string]: unknown;

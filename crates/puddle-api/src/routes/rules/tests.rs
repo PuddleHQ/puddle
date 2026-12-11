@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Reading an address typed into the Rules page's check.
+
+use super::parse_target;
+
+fn read(target: &str) -> (String, Option<u16>) {
+    let (host, port) = parse_target(target).unwrap_or_else(|e| panic!("{target}: {e:?}"));
+    (host.to_string(), port)
+}
+
+#[test]
+fn a_url_gives_its_host_and_its_explicit_port_only() {
+    for (target, host, port) in [
+        ("example.com", "example.com", None),
+        ("example.com:443", "example.com", Some(443)),
+        (
+            "https://api.example.com/v1/x?y=1#z",
+            "api.example.com",
+            None,
+        ),
+        ("http://example.com:8080/path", "example.com", Some(8080)),
+        ("  EXAMPLE.com.  ", "example.com", None),
+        (
+            "https://user:pw@example.com:65535",
+            "example.com",
+            Some(65535),
+        ),
+        ("example.com?x=1", "example.com", None),
+        ("example.com#top", "example.com", None),
+        ("ssh://git@github.com:22", "github.com", Some(22)),
+        ("10.1.2.3:80", "10.1.2.3", Some(80)),
+        ("[::1]:8080", "::1", Some(8080)),
+        ("https://[2001:db8::1]/x", "2001:db8::1", None),
+        ("2001:db8::1", "2001:db8::1", None),
+    ] {
+        assert_eq!(read(target), (host.to_owned(), port), "{target}");
+    }
+}
+
+#[test]
+fn an_address_with_no_readable_host_or_port_is_refused() {
+    for target in [
+        "",
+        "   ",
+        "https://",
+        "https:///path",
+        "example.com:",
+        "example.com:0",
+        "example.com:65536",
+        "example.com:http",
+        "[::1",
+        "[::1]x",
+        "not a host",
+        "*.example.com",
+        "exa_mple.com",
+    ] {
+        let refused = parse_target(target).expect_err(target);
+        assert_eq!(refused.status().as_u16(), 422, "{target}");
+    }
+}

@@ -5,6 +5,7 @@
 // Pure TypeScript, no DOM.
 import type { components } from "#lib/api/schema.d.ts";
 import { bytesLabel } from "#lib/audit/model.ts";
+import { relativeTime } from "#lib/format/relative-time.ts";
 
 export type Workspace = components["schemas"]["Workspace"];
 export type Status = components["schemas"]["WorkspaceStatus"];
@@ -24,6 +25,10 @@ export function isDown(status: Status): boolean {
     status === "volume_missing"
   );
 }
+
+/** A workspace being created cannot be started yet and one being deleted is going away: no Start, Connect or Stop. */
+export const offersNothing = (w: Workspace): boolean =>
+  w.busy === "creating" || w.busy === "deleting";
 
 /** Whether the server says `w`'s state admits `action` now. */
 export const allows = (w: Workspace, action: Action): boolean =>
@@ -400,6 +405,14 @@ export function suggestName(repoUrl: string): string {
   return [...name].slice(0, MAX_NAME_LENGTH).join("");
 }
 
+/** The name a workspace with no repository gets: `scratch-N` for the smallest N no workspace (ignoring case) has taken. */
+export function scratchName(all: readonly Pick<Workspace, "name">[]): string {
+  const taken = new Set(all.map((w) => w.name.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`scratch-${n}`)) n++;
+  return `scratch-${n}`;
+}
+
 export const MIN_MEMORY_MIB = 256;
 export const MAX_MEMORY_MIB = 1_048_576;
 
@@ -437,12 +450,40 @@ export function diskLabel(w: Workspace): string {
 
 export type DiskKind = components["schemas"]["DiskKind"];
 
-/** The root disk's use in words, or `null` when the host cannot say (no sandbox yet). */
-export function rootDiskLabel(w: Workspace): string | null {
-  if (w.root_disk_size_mib === null) return null;
-  return w.root_disk_used_mib === null
-    ? `${formatMib(w.root_disk_size_mib)} root disk`
-    : `${formatMib(w.root_disk_used_mib)} of ${formatMib(w.root_disk_size_mib)} used`;
+/** `241 MiB of 16 GiB used`, or just the size when what is used isn't known; `null` without a size. */
+export function rootDiskText(
+  used: number | null,
+  size: number | null,
+): string | null {
+  if (size === null) return null;
+  return used === null
+    ? `${formatMib(size)} root disk`
+    : `${formatMib(Math.min(used, size))} of ${formatMib(size)} used`;
+}
+
+/**
+ * The root disk's use in words, or `null` when the host cannot say (no sandbox yet). The figure
+ * is what the guest's own `df /` reads, on every screen.
+ */
+export const rootDiskLabel = (w: Workspace): string | null =>
+  rootDiskText(w.root_disk_used_mib, w.root_disk_size_mib);
+
+/**
+ * `, last reading 3 hours ago` for a root disk figure of a workspace that is not running: the
+ * guest cannot be asked, so the figure is the last one it gave, and the words say so and when.
+ * Empty while it runs, and with no figure or no time for it.
+ */
+export function rootDiskReading(
+  w: Workspace,
+  now: number = Date.now(),
+): string {
+  if (
+    w.status === "running" ||
+    w.root_disk_used_mib === null ||
+    w.root_disk_read_at === null
+  )
+    return "";
+  return `, last reading ${relativeTime(w.root_disk_read_at, now)}`;
 }
 
 /** Whether the host flagged this disk as at or over the warning threshold. */

@@ -42,10 +42,12 @@ export function workspace(
       disk_used_mib: 2048,
       root_disk_size_mib: 4096,
       root_disk_used_mib: 1024,
+      root_disk_read_at: null,
       disk_warnings: [],
       direct_ssh: false,
       settings_error: null,
       first_connect_notice_due: false,
+      accent: null,
       identities: [],
       ...over,
     };
@@ -125,6 +127,7 @@ export function dirtyCheck(name: string): DeleteCheck {
 const noLayer = (): Layer => ({
   capture_logins: null,
   warn_foreign_credentials: null,
+  accent: null,
   editor: {
     colour_theme: null,
     font_size: null,
@@ -352,6 +355,9 @@ export class FakeWorkspaces {
         o.warn_foreign_credentials === null
           ? resolved(true, "default")
           : resolved(o.warn_foreign_credentials, "workspace"),
+      accent: o.accent
+        ? resolved(o.accent, "workspace")
+        : resolved(null, "default"),
       editor: {
         colour_theme: this.editorField(
           o.editor.colour_theme,
@@ -505,6 +511,11 @@ export class FakeWorkspaces {
     const id = init.params?.path?.["id"];
     const found = this.find(id);
     if (!found) return this.reply(404, undefined, "no such workspace");
+    if (path === "/api/workspaces/{id}/uploads/{name}") {
+      return this.reply(201, {
+        path: `/workspace/uploads/${String(init.params?.path?.["name"])}`,
+      });
+    }
     if (path === "/api/workspaces/{id}/interception/learned/{host}/permanent") {
       const host = String(init.params?.path?.["host"]);
       const had = this.learned[found.id] ?? [];
@@ -769,7 +780,11 @@ export class FakeWorkspaces {
     this.ports[key] = init.body.ports ?? { auto_forward: null };
     this.list = this.list.map((w) =>
       w.id === key
-        ? { ...w, direct_ssh: init.body.overrides.direct_ssh === true }
+        ? {
+            ...w,
+            direct_ssh: init.body.overrides.direct_ssh === true,
+            accent: init.body.overrides.accent ?? null,
+          }
         : w,
     );
     return this.reply(200, {

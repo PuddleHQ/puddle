@@ -37,6 +37,7 @@ use crate::quit_trims::QuitTrims;
 use crate::restore::DataFolderRestore;
 use crate::ssh_config::SshSetup;
 use crate::state_files::{FileSettings, WorkspaceBook};
+use crate::uploads::HostUploads;
 use crate::workspaces::Parts;
 use crate::{HostConfig, HostError, HostWorkspaces, ProxyPasswords};
 
@@ -562,6 +563,7 @@ pub(super) fn build_services<R: Runtime + Clone>(
     .with_dev_cert(dev_cert)
     .with_credential_store(store_retry.clone())
     .with_ports(Arc::new(HostPorts::new(outbound.ports.clone())))
+    .with_uploads(Arc::new(HostUploads::new(outbound.ports.clone())))
     .with_terminals(Arc::new(service.clone()))
     .with_learned(Arc::new(HostLearned::new(
         injecting.terminations.clone(),
@@ -569,6 +571,9 @@ pub(super) fn build_services<R: Runtime + Clone>(
     )))
     .with_proxy_sign_ins(outbound.sign_ins.clone())
     .with_company_signals(company_signals(options))
+    .with_block_check(Arc::new(super::egress::ProxyBlocks(
+        outbound.egress.proxy.clone(),
+    )))
     .with_endpoints(endpoints.clone());
     let services = options.front_resolver.iter().fold(services, |s, resolver| {
         s.with_front_resolver(resolver.clone())

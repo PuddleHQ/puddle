@@ -75,7 +75,7 @@ describe("the screen", () => {
   it("offers to run the system check again, on its own page with a way back here", async () => {
     await open();
     expect(
-      screen.getByRole("link", { name: "Run the system check again" }),
+      screen.getByRole("link", { name: "Run check again" }),
     ).toHaveAttribute("href", "/welcome/check?from=settings");
   });
 
@@ -422,6 +422,7 @@ describe("notification and inbox switches", () => {
       "notify_low_disk_space",
       true,
     ],
+    ["A workspace is ready after a slow start", "notify_workspace_ready", true],
     [
       "Confirm before a rule affects every workspace",
       "confirm_global_rules",

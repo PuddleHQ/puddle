@@ -416,6 +416,46 @@ async fn puddle_endpoints_are_blocked_whatever_the_toggles_and_rules_say() {
     assert_eq!(policy.decisions(), 1);
 }
 
+#[test]
+fn blocked_before_rules_names_what_admit_would_refuse_and_records_nothing() {
+    let endpoints = PuddleEndpoints::new();
+    let _api = endpoints.register(SocketAddr::new(ip("127.0.0.1"), 4433), EndpointKind::Api);
+    let policy = Arc::new(StaticPolicy::new());
+    let access = LocalAccess::NONE.with_toggle(LocalCategory::Private, true);
+    let p = proxy(policy.clone(), StaticResolver::new()).with_address_check(Arc::new(
+        NetPolicy::new(Arc::new(access)).with_endpoints(endpoints),
+    ));
+    let blocked = |h: &str, port: u16| p.blocked_before_rules(&workspace(), &host(h), port);
+    // A literal in a category whose toggle is off, and a name that is local by itself.
+    assert_eq!(
+        blocked("127.0.0.1", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(
+        blocked("localhost", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(
+        blocked("metadata.google.internal", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Metadata))
+    );
+    // Puddle's own endpoint, by its literal address and by `localhost`, only on its port.
+    assert_eq!(
+        blocked("127.0.0.1", 4433),
+        Some(BlockReason::PuddleEndpoint)
+    );
+    assert_eq!(
+        blocked("localhost", 4433),
+        Some(BlockReason::PuddleEndpoint)
+    );
+    // A toggle that is on lets the literal through to the rules; a public name is not blocked.
+    assert_eq!(blocked("10.0.0.1", 80), None);
+    assert_eq!(blocked("example.com", 80), None);
+    // Nothing asked the rules: no decision, no pending row.
+    assert_eq!(policy.decisions(), 0);
+    assert_eq!(policy.pending().len(), 0);
+}
+
 /// R-27: an exact deny of an address wins over every rule for the name.
 mod r27 {
     use std::collections::HashMap;

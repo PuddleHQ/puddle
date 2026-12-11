@@ -286,6 +286,26 @@ async fn a_reclaim_gives_back_half_the_used_disk() {
 }
 
 #[tokio::test]
+async fn a_service_with_nothing_to_read_leaves_the_figures_as_they_are() {
+    let (fake, _) = fake();
+    let mut record = WorkspaceRecord::new(
+        id("w"),
+        UserId::OWNER,
+        DisplayName::parse("w").unwrap(),
+        Vec::new(),
+    );
+    record.disk_used_mib = Some(100);
+    fake.seed(record, Unsaved::default());
+    fake.refresh_disk_use(&OwnedWorkspace::for_test(UserId::OWNER, &id("w")))
+        .await;
+    let got = fake
+        .get(&OwnedWorkspace::for_test(UserId::OWNER, &id("w")))
+        .await
+        .unwrap();
+    assert_eq!(got.disk_used_mib, Some(100));
+}
+
+#[tokio::test]
 async fn reclaim_waits_out_a_boot_or_shutdown() {
     let (fake, _) = fake();
     seeded(&fake, "a", WorkspaceStatus::Starting);
@@ -584,4 +604,89 @@ async fn a_list_holds_only_the_asking_users_workspaces() {
         .await
         .unwrap();
     assert_eq!(ids(every), [id("mine"), id("theirs")]);
+}
+
+fn paced_fake(delay_ms: u64) -> (FakeWorkspaces, Arc<CollectingSink>) {
+    let sink = Arc::new(CollectingSink::default());
+    let fake = FakeWorkspaces::with_options(
+        sink.clone(),
+        Arc::new(ManualClock::new(0)),
+        Arc::new(FakeLauncher::new()),
+        Duration::from_millis(delay_ms),
+    );
+    (fake, sink)
+}
+
+fn download_events(sink: &CollectingSink) -> Vec<ImageDownload> {
+    sink.events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::ImageDownloadChanged { download } => Some(download),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_started_download_counts_up_and_ends_ready_and_a_new_start_changes_nothing() {
+    let (fake, sink) = paced_fake(100);
+    assert_eq!(
+        fake.image_download(),
+        ImageDownload::plain(ImageDownloadState::Idle)
+    );
+
+    let first = fake.start_image_download();
+    assert_eq!(first.state, ImageDownloadState::Downloading);
+    assert_eq!(first.bytes_done, Some(0));
+    assert_eq!(first.bytes_total, Some(FAKE_PULL_BYTES));
+    // A start while it runs gives the same answer and emits nothing more.
+    assert_eq!(fake.start_image_download(), first);
+    assert_eq!(download_events(&sink).len(), 1);
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        fake.image_download().bytes_done,
+        Some(FAKE_PULL_DOWNLOAD[0])
+    );
+
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let ready = ImageDownload::plain(ImageDownloadState::Ready);
+    assert_eq!(fake.image_download(), ready);
+    let reported = download_events(&sink);
+    // The start, the three counts, then ready.
+    assert_eq!(reported.len(), 5);
+    assert_eq!(reported.last(), Some(&ready));
+
+    assert_eq!(fake.start_image_download(), ready);
+    assert_eq!(download_events(&sink).len(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_download_goes_idle_and_its_run_ends_without_saying_ready() {
+    let (fake, sink) = paced_fake(100);
+    let idle = ImageDownload::plain(ImageDownloadState::Idle);
+    // Nothing runs: a cancel changes nothing and says nothing.
+    assert_eq!(fake.cancel_image_download(), idle);
+    assert_eq!(download_events(&sink), []);
+
+    fake.start_image_download();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(fake.cancel_image_download(), idle);
+    assert_eq!(download_events(&sink).last(), Some(&idle));
+    let said = download_events(&sink).len();
+
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(fake.image_download(), idle);
+    assert_eq!(download_events(&sink).len(), said, "the old run went quiet");
+
+    // A new start after the cancel runs on its own.
+    assert_eq!(
+        fake.start_image_download().state,
+        ImageDownloadState::Downloading
+    );
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(
+        fake.image_download(),
+        ImageDownload::plain(ImageDownloadState::Ready)
+    );
 }

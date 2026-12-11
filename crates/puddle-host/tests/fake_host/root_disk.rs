@@ -43,6 +43,144 @@ async fn the_list_and_one_workspace_say_what_the_volume_takes_when_the_runtime_k
     host.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn every_read_path_gives_the_volume_figure_the_runtime_has_now() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let volume = WorkspaceId::new("acme").unwrap().volume_name();
+
+    for mib in [306, 213, 400] {
+        rig.runtime
+            .set_volume_used(&volume, puddle_compute::DiskSize::mib(mib));
+        // One workspace first: it used to answer with the figure of the last list or timer tick.
+        let one = api.get("/api/workspaces/acme").await.json();
+        assert_eq!(one["disk_used_mib"], mib, "one {one}");
+        let list = api.get("/api/workspaces").await.json();
+        assert_eq!(list["workspaces"][0]["disk_used_mib"], mib, "list {list}");
+    }
+    // The root disk's figure follows the same read on both paths.
+    let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    let one = api.get("/api/workspaces/acme").await.json();
+    assert_eq!(one["root_disk_used_mib"], 241, "one {one}");
+    let list = api.get("/api/workspaces").await.json();
+    assert_eq!(list["workspaces"][0]["root_disk_used_mib"], 241, "{list}");
+    // A workspace that does not exist is answered without asking the runtime.
+    rig.runtime
+        .inject(Op::ListVolumes, Fault::once(disk_error("list volumes")));
+    assert_eq!(api.get("/api/workspaces/nope").await.status, 404);
+    rig.runtime
+        .set_volume_used(&volume, puddle_compute::DiskSize::mib(77));
+    let one = api.get("/api/workspaces/acme").await.json();
+    // The fault was not spent by the 404, so this read keeps the last figure.
+    assert_eq!(one["disk_used_mib"], 400, "{one}");
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_one_workspace_asks_no_other_workspaces_guest() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "busy").await;
+    create(&api, &mut events, "bystander").await;
+    let asked = || {
+        rig.runtime
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == Op::Usage)
+            .filter_map(|c| c.target)
+            .collect::<Vec<_>>()
+    };
+    let before = asked().len();
+
+    let one = api.get("/api/workspaces/bystander").await;
+    assert_eq!(one.status, 200, "{}", one.body);
+
+    let bystander = WorkspaceId::new("bystander").unwrap().sandbox_name();
+    assert_eq!(
+        asked()[before..],
+        [bystander.to_string()],
+        "a bystander's read must ask only its own guest, never the busy one's"
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_that_does_not_answer_keeps_its_last_figure_and_does_not_delay_the_list() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "first").await;
+    create(&api, &mut events, "second").await;
+    let say = |used: u32| {
+        for name in ["first", "second"] {
+            set_guest_root_use(
+                &rig.runtime,
+                &WorkspaceId::new(name).unwrap().sandbox_name(),
+                puddle_compute::DiskSize::mib(4096),
+                puddle_compute::DiskSize::mib(used),
+            );
+        }
+    };
+    let figures = |list: &serde_json::Value| {
+        let mut figures: Vec<_> = list["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["root_disk_used_mib"].as_u64().unwrap())
+            .collect();
+        figures.sort_unstable();
+        figures
+    };
+    say(100);
+    assert_eq!(
+        figures(&api.get("/api/workspaces").await.json()),
+        [100, 100]
+    );
+
+    // One guest's metrics read hangs: the list still answers without waiting out the hold (the hold ends at the runtime's cap and
+    // then the hung guest would answer with the new figure too), with the new figure of the guest
+    // that answered and the last one of the guest that did not.
+    say(300);
+    let _hung = rig.runtime.hold_next_call(Op::Usage);
+    let list = api.get("/api/workspaces").await;
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(figures(&list.json()), [100, 300], "{}", list.body);
+    host.shutdown().await;
+}
+
+/// Sets the root disk of `sandbox` as the guest reports it: `used` of a disk of `size`.
+fn set_guest_root_use(
+    runtime: &FakeRuntime,
+    sandbox: &SandboxName,
+    size: puddle_compute::DiskSize,
+    used: puddle_compute::DiskSize,
+) {
+    runtime.set_root_disk_use(sandbox, size);
+    runtime.set_usage(
+        sandbox,
+        puddle_compute::SandboxUsage {
+            cpu_percent: 0.0,
+            memory: None,
+            root_disk: Some(puddle_compute::InUse {
+                used_bytes: u64::from(used.as_mib()) << 20,
+                total_bytes: u64::from(size.as_mib()) << 20,
+            }),
+        },
+    );
+}
+
 async fn put_settings(api: &Api, body: serde_json::Value) -> support::Reply {
     api.request("PUT", "/api/settings", Some(&body.to_string()), true)
         .await
@@ -63,7 +201,8 @@ async fn a_root_disk_at_the_threshold_is_flagged_and_announced_once_until_it_dro
     let list = || async { api.get("/api/workspaces").await.json()["workspaces"][0].clone() };
 
     // Below the default 95 %: the figures show, nothing is flagged.
-    rig.runtime.set_root_disk_use(
+    set_guest_root_use(
+        &rig.runtime,
         &sandbox,
         puddle_compute::DiskSize::mib(4096),
         puddle_compute::DiskSize::mib(3800),
@@ -74,7 +213,8 @@ async fn a_root_disk_at_the_threshold_is_flagged_and_announced_once_until_it_dro
     assert_eq!(w["disk_warnings"], json!([]), "{w}");
 
     // At 95 % it is flagged, and the event says which disk and how full.
-    rig.runtime.set_root_disk_use(
+    set_guest_root_use(
+        &rig.runtime,
         &sandbox,
         puddle_compute::DiskSize::mib(4096),
         puddle_compute::DiskSize::mib(3900),
@@ -99,13 +239,15 @@ async fn a_root_disk_at_the_threshold_is_flagged_and_announced_once_until_it_dro
     );
 
     // Below the threshold re-arms the warning.
-    rig.runtime.set_root_disk_use(
+    set_guest_root_use(
+        &rig.runtime,
         &sandbox,
         puddle_compute::DiskSize::mib(4096),
         puddle_compute::DiskSize::mib(100),
     );
     assert_eq!(list().await["disk_warnings"], json!([]));
-    rig.runtime.set_root_disk_use(
+    set_guest_root_use(
+        &rig.runtime,
         &sandbox,
         puddle_compute::DiskSize::mib(4096),
         puddle_compute::DiskSize::mib(4096),
@@ -119,6 +261,113 @@ async fn a_root_disk_at_the_threshold_is_flagged_and_announced_once_until_it_dro
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_root_disk_figure_is_what_the_guest_says_and_survives_a_stop() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
+    let one = || async { api.get("/api/workspaces").await.json()["workspaces"][0].clone() };
+
+    // The image takes 4096 MiB on the host and the guest has not reported: no figure of use.
+    rig.runtime
+        .set_root_disk_use(&sandbox, puddle_compute::DiskSize::mib(4096));
+    let w = one().await;
+    assert_eq!(w["root_disk_size_mib"], 4096, "{w}");
+    assert!(w["root_disk_used_mib"].is_null(), "{w}");
+    assert_eq!(w["disk_warnings"], json!([]), "{w}");
+
+    // The guest reports 241 MiB: that is the figure, whatever the image takes.
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    assert_eq!(one().await["root_disk_used_mib"], 241);
+
+    // A guest that reports more than the disk's size reads as full, not beyond it.
+    rig.runtime.set_usage(
+        &sandbox,
+        puddle_compute::SandboxUsage {
+            cpu_percent: 0.0,
+            memory: None,
+            root_disk: Some(puddle_compute::InUse {
+                used_bytes: 5000 << 20,
+                total_bytes: 4096 << 20,
+            }),
+        },
+    );
+    assert_eq!(one().await["root_disk_used_mib"], 4096);
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    assert_eq!(one().await["root_disk_used_mib"], 241);
+
+    // A stopped workspace holds what it held: the last figure the guest gave.
+    api.post("/api/workspaces/acme/stop", "").await;
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(one().await["root_disk_used_mib"], 241);
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_workspace_keeps_its_last_root_disk_reading_across_a_host_restart() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api1 = api(&host);
+    let mut events = api1.events().await;
+    create(&api1, &mut events, "acme").await;
+    let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
+    // The guest says 241 MiB and the workspace stops before any refresh could have read it.
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        puddle_compute::DiskSize::mib(4096),
+        puddle_compute::DiskSize::mib(241),
+    );
+    api1.post("/api/workspaces/acme/stop", "").await;
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    host.shutdown().await;
+    drop(host);
+    drop(events);
+
+    let again = rig.start().await;
+    let w = api(&again).get("/api/workspaces/acme").await.json();
+    assert_eq!(w["status"], "stopped", "{w}");
+    assert_eq!(w["root_disk_used_mib"], 241, "{w}");
+    assert_eq!(w["root_disk_size_mib"], 4096, "{w}");
+    assert!(w["root_disk_read_at"].as_u64().unwrap() > 0, "{w}");
+    again.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_book_that_cannot_be_saved_at_the_stop_does_not_stop_the_stop() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    // The list's file is in the way of a save: a directory stands where it was.
+    let path = list_path(&rig);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    api.post("/api/workspaces/acme/stop", "").await;
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    assert_eq!(
+        api.get("/api/workspaces/acme").await.json()["status"],
+        "stopped"
+    );
+    std::fs::remove_dir(&path).unwrap();
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_runtime_that_cannot_list_leaves_the_last_root_disk_figures() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
@@ -126,7 +375,8 @@ async fn a_runtime_that_cannot_list_leaves_the_last_root_disk_figures() {
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
     let sandbox = WorkspaceId::new("acme").unwrap().sandbox_name();
-    rig.runtime.set_root_disk_use(
+    set_guest_root_use(
+        &rig.runtime,
         &sandbox,
         puddle_compute::DiskSize::mib(4096),
         puddle_compute::DiskSize::mib(3800),
@@ -152,11 +402,7 @@ async fn a_full_volume_is_flagged_and_the_threshold_is_a_validated_setting() {
 
     rig.runtime.set_volume_used(&volume, used(96));
     let w = api.get("/api/workspaces/acme").await;
-    assert_eq!(
-        w.json()["disk_warnings"],
-        json!([]),
-        "get reads the last refresh"
-    );
+    assert_eq!(w.json()["disk_warnings"], json!(["volume"]), "{}", w.body);
     let list = api.get("/api/workspaces").await.json();
     assert_eq!(list["workspaces"][0]["disk_warnings"], json!(["volume"]));
     events
@@ -261,8 +507,12 @@ async fn a_running_workspaces_root_disk_grows_live_and_the_audit_log_says_so() {
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
     let sandbox = SandboxName::new("acme").unwrap();
-    rig.runtime
-        .set_root_disk_use(&sandbox, gib(16), puddle_compute::DiskSize::mib(100));
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        gib(16),
+        puddle_compute::DiskSize::mib(100),
+    );
     let end = grow_root_disk(&api, &mut events, 20_480).await;
     assert_eq!(end["step"], "done", "{end}");
     let w = api.get("/api/workspaces/acme").await.json();
@@ -293,8 +543,12 @@ async fn a_root_disk_never_shrinks_and_never_grows_past_the_free_space() {
     let mut events = api.events().await;
     create(&api, &mut events, "acme").await;
     let sandbox = SandboxName::new("acme").unwrap();
-    rig.runtime
-        .set_root_disk_use(&sandbox, gib(16), puddle_compute::DiskSize::mib(100));
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        gib(16),
+        puddle_compute::DiskSize::mib(100),
+    );
     // The host reads the figures again when an operation ends.
     api.post("/api/workspaces/acme/stop", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
@@ -520,12 +774,20 @@ async fn a_second_grow_is_measured_against_the_saved_size_when_the_reported_one_
     let end = grow_root_disk(&api, &mut events, 24_576).await;
     assert_eq!(end["step"], "done", "{end}");
     // The runtime still reports the old disk until the next start.
-    rig.runtime
-        .set_root_disk_use(&sandbox, gib(16), puddle_compute::DiskSize::mib(100));
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        gib(16),
+        puddle_compute::DiskSize::mib(100),
+    );
     api.post("/api/workspaces/acme/start", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
-    rig.runtime
-        .set_root_disk_use(&sandbox, gib(16), puddle_compute::DiskSize::mib(100));
+    set_guest_root_use(
+        &rig.runtime,
+        &sandbox,
+        gib(16),
+        puddle_compute::DiskSize::mib(100),
+    );
     api.post("/api/workspaces/acme/stop", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
     let between = api

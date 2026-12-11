@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const url = vi.hoisted(() => ({ id: "w-web" }));
 vi.mock("$app/state", () => ({
   page: {
+    url: new URL("http://127.0.0.1/workspaces/w-demo/settings/ports"),
     get params() {
       return { id: url.id };
     },
@@ -41,6 +42,9 @@ import { port } from "#lib/testing/fake-environment.ts";
 import Page from "./+page.svelte";
 
 const { api, source, workspace } = h;
+
+// The page also holds the settings table above the ports; its own notices are not these.
+const ports = () => screen.findByRole("region", { name: "Ports" });
 
 beforeEach(() => {
   url.id = "w-web";
@@ -125,7 +129,7 @@ describe("the table", () => {
     expect(
       within(await rowOf(5432)).getByLabelText(/Keep the forward of 5432/),
     ).not.toBeChecked();
-    expect(screen.getByText(/never on your network/)).toBeTruthy();
+    expect(screen.getByText(/127\.0\.0\.1 only/)).toBeTruthy();
   });
 
   it("says a stopped workspace's kept forward is not open, with its problem, and offers no forward", async () => {
@@ -222,7 +226,7 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByRole("button", { name: "Forward 3000" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "70000 is not a port: use a number from 1 to 65535.",
     );
     expect(api.calls.some((c) => c.startsWith("PUT"))).toBe(false);
@@ -235,9 +239,11 @@ describe("forwarding", () => {
       within(row).getByRole("button", { name: "Forward 3000" }),
     );
     await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "Port 80 is in use by nginx.",
-      ),
+      expect(
+        within(screen.getByRole("region", { name: "Ports" })).getByRole(
+          "alert",
+        ),
+      ).toHaveTextContent("Port 80 is in use by nginx."),
     );
   });
 
@@ -267,7 +273,9 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByLabelText(/Keep the forward of 5432/),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("X.");
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
+      "X.",
+    );
   });
 
   it("stops a forward, and says when that fails", async () => {
@@ -277,7 +285,7 @@ describe("forwarding", () => {
     await fireEvent.click(
       within(row).getByRole("button", { name: "Stop forwarding 5432" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "Puddle couldn't stop the forward.",
     );
     await fireEvent.click(
@@ -319,7 +327,7 @@ describe("forwarding another port", () => {
     const field = await form();
     await fireEvent.input(field, { target: { value: "abc" } });
     await fireEvent.submit(field.closest("form")!);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await within(await ports()).findByRole("alert")).toHaveTextContent(
       "Give the workspace's port as a number from 1 to 65535.",
     );
     expect(field).toHaveAttribute("aria-invalid", "true");

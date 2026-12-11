@@ -113,8 +113,12 @@ pub struct WorkspaceRecord {
     /// The root disk's size in MiB, when the runtime can tell. The root disk holds the home
     /// directory, tool caches and installed packages, and goes with the sandbox.
     pub root_disk_size_mib: Option<u64>,
-    /// What the root disk holds now in MiB, when known.
+    /// What the root disk holds now in MiB, when known: what the guest's `df /` says (the last
+    /// figure it gave while the workspace is stopped), not what the image file takes on the host.
     pub root_disk_used_mib: Option<u64>,
+    /// Epoch ms the guest gave `root_disk_used_mib`, when it has; a stopped workspace shows the
+    /// figure as the last reading from then.
+    pub root_disk_read_at: Option<u64>,
     /// The size in MiB the user grew the root disk to, kept so a reset makes the fresh root disk
     /// this big; `None` when it was never grown.
     pub root_disk_grown_mib: Option<u32>,
@@ -145,6 +149,7 @@ impl WorkspaceRecord {
             disk_used_mib: None,
             root_disk_size_mib: None,
             root_disk_used_mib: None,
+            root_disk_read_at: None,
             root_disk_grown_mib: None,
         }
     }

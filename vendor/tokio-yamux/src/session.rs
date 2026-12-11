@@ -54,6 +54,9 @@ fn pending_weight(frame: &Frame) -> usize {
     }
 }
 
+/// puddle: the most stream events the session takes in one turn before it reads a frame.
+const EVENTS_PER_TURN: usize = 64;
+
 /// puddle: the frames held for one stream whose channel is full, oldest first, and what they weigh.
 #[derive(Default)]
 struct Backlog {
@@ -544,11 +547,11 @@ where
             }
         }
         let Some(frame_sender) = self.streams.get_mut(&stream_id) else {
-            // TODO: stream already closed ?
             debug!(
                 "substream({}) should exist but not, may drop by self",
                 stream_id
             );
+            self.refuse_abandoned(&frame);
             return Ok(None);
         };
         match frame_sender.poll_ready(cx) {
@@ -561,6 +564,7 @@ where
                 Err(err) => {
                     debug!("substream({}) try_send but failed: {}", stream_id, err);
                     self.remove_stream(stream_id);
+                    self.refuse_abandoned(&err.into_inner());
                     Ok(None)
                 }
             },
@@ -571,8 +575,35 @@ where
             Poll::Ready(Err(err)) => {
                 debug!("substream({}) poll_ready but failed: {}", stream_id, err);
                 self.remove_stream(stream_id);
+                self.refuse_abandoned(&frame);
                 Ok(None)
             }
+        }
+    }
+
+    /// puddle: answers data for a stream this side no longer has with a reset, as TCP answers data
+    /// for a closed socket. A handle dropped after its own close (a FIN, `LocalClosing`) sends
+    /// nothing, so without this the peer would go on sending into a stream nobody reads and never
+    /// learn that its connection is gone. Only a frame that carries data is answered: a window
+    /// update or a bare close of a stream that both sides ended is no sign of a peer still talking,
+    /// a reset is never answered with a reset, and an opening frame was answered where it was refused.
+    fn refuse_abandoned(&mut self, frame: &Frame) {
+        let flags = frame.flags();
+        if frame.ty() == Type::Data
+            && frame.length() > 0
+            && !flags.contains(Flag::Rst)
+            && !flags.contains(Flag::Syn)
+        {
+            debug!(
+                "substream({}) got data after it was dropped, reset, session.ty={:?}",
+                frame.stream_id(),
+                self.ty
+            );
+            self.write_pending_frames.push_back(Frame::new_window_update(
+                Flags::from(Flag::Rst),
+                frame.stream_id(),
+                0,
+            ));
         }
     }
 
@@ -768,6 +799,17 @@ where
         }
     }
 
+    /// puddle: takes the events the streams have ready, up to a bound so one busy stream cannot
+    /// hold the session; true when none was left to take.
+    fn drain_events(&mut self, cx: &mut Context) -> Result<bool, io::Error> {
+        for _ in 0..EVENTS_PER_TURN {
+            if self.recv_events(cx)?.is_pending() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn control_poll(&mut self, cx: &mut Context) -> Poll<Option<Result<(), io::Error>>> {
         match Pin::new(&mut self.control_receiver).as_mut().poll_next(cx) {
             Poll::Ready(Some(event)) => {
@@ -856,6 +898,11 @@ where
             }
 
             let mut is_pending = self.control_poll(cx)?.is_pending();
+            // puddle: what the streams already wrote goes out before this side reacts to a frame
+            // from the peer. A reset answering data for a stream whose handle was just dropped
+            // would otherwise overtake that stream's last frames (a refusal and its close), and
+            // the peer would see the reset and never the answer.
+            is_pending &= self.drain_events(cx)?;
             let held = self.held_weight();
             if held < PENDING_WINDOWS * self.config.max_stream_window_size as usize {
                 is_pending &= self.recv_frames(cx)?.is_pending();
@@ -866,7 +913,7 @@ where
                     held
                 );
             }
-            is_pending &= self.recv_events(cx)?.is_pending();
+            is_pending &= self.drain_events(cx)?;
 
             if is_pending {
                 break;

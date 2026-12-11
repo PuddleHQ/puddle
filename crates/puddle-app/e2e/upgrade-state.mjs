@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Uia, until } from "./uia.mjs";
 import { DUMPED, ERROR_TEXT, buildIsNewer, buildIsNotOlder, compareDump, compareVersions } from "./upgrade-compare.mjs";
+import { apiCall } from "./api-call.mjs";
 
 const local = process.env.LOCALAPPDATA;
 if (!local) throw new Error("LOCALAPPDATA is not set: this runs on Windows");
@@ -59,21 +60,8 @@ const conn = (() => {
 })();
 
 /** The program's REST API, as its screens call it. */
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
+function api(method, path, body) {
+  return apiCall(conn.url, conn.token, method, path, body);
 }
 
 /** A call that must answer with one of `ok`; the answer's body is the failure's detail. */
@@ -366,7 +354,11 @@ try {
   else if (mode === "plant") await plant(args[0]);
   else throw new Error("usage: upgrade-state.mjs before <dir> <workspace> | plant <breakage> | after <dir> <workspace>");
 } catch (err) {
-  check(`${mode} ran to its end`, false, err.message);
+  // Node's fetch says only "fetch failed"; the cause says why (ECONNREFUSED: nothing listens, ECONNRESET or
+  // "other side closed": the program dropped the connection, a timeout: it never answered).
+  const causes = [];
+  for (let c = err.cause; c && causes.length < 4; c = c.cause) causes.push([c.code, c.message].filter(Boolean).join(" "));
+  check(`${mode} ran to its end`, false, [err.message, ...causes].join(": "));
 }
 if (failures.length > 0) {
   console.log(`\n${failures.length} check(s) failed:\n  - ${failures.join("\n  - ")}`);

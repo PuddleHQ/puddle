@@ -4,7 +4,7 @@ tokio-yamux 0.3.20, modified by the Puddle project
 Original: https://github.com/nervosnetwork/tentacle (directory `yamux`), published on crates.io as
 `tokio-yamux`. Copyright (c) 2018 Nervos Foundation, MIT licence (the `LICENSE` file here).
 
-Changed by Puddle, four changes:
+Changed by Puddle, five changes:
 
 1. `src/stream.rs`. A stream whose peer has closed its sending half (a FIN) still handles the peer's
    window updates, so the half-closed connection can move more than one window of data in the other
@@ -32,6 +32,17 @@ Changed by Puddle, four changes:
    through an `Arc<AtomicU32>` it shares with the stream's handle. An unread stream of a hostile peer
    then holds at most 256 KiB, not 16 MiB (up to the 64 MiB session cap over 64 streams). A polled
    stream's violation still ends the session (go-away), as in 0.3.20.
+
+5. `src/session.rs`. Data that arrives for a stream whose handle is gone is answered with a reset
+   (`refuse_abandoned`), as TCP answers data for a closed socket. 0.3.20 dropped it in silence, and a
+   handle dropped after its own close (`LocalClosing`) sends no reset, so a peer that went on
+   writing never learnt that nobody read: the guest's relay kept its TCP connection to the server
+   half-open for good. Frames without data, frames with the reset flag and opening frames are not
+   answered.
+
+6. `src/session.rs`. Each turn of the session takes the events the streams have ready (up to 64, `drain_events`)
+   before it reads a frame from the peer, so the reset of change 5 cannot overtake the last frames of the
+   stream it answers (an answer and its close written just before the handle was dropped).
 
 The diff is `diff -u` of `src/stream.rs` and `src/session.rs` against the 0.3.20 release (the commits
 that vendored the crate show the first change, the unchanged copy, then the fix).

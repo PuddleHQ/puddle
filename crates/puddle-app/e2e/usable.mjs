@@ -23,12 +23,16 @@
 //      while the window is hidden;
 //   9. a new request makes no notification while the window is in front, and exactly one, naming the
 //      workspace and the host, while it is minimized;
+//      (a create of 20 s or more: no "ready" notification with the window in front or with Settings >
+//      Notifications' 'workspace ready' off, exactly one, "<name> is ready", while it is minimized);
 //  10. Activity's "Export" saves a .jsonl file in Downloads, one valid JSON record a line;
 //  11. the close button still hides the window when the page failed to load (broken-page.mjs refuses
 //      every request and reloads, so the window shows the browser's error page);
-//  12. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
+//  12. the tray's workspace submenu on the running workspace: Stop stops it, Start runs it again and Open editor
+//      opens one more editor window (chosen with a real right click on the tray icon);
+//  13. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
 //      within 90 s, and a new start lists the workspace as stopped.
-// Steps 7 to 12 run in the direct run only (below): the shell does not change behind a proxy.
+// Steps 7 to 13 run in the direct run only (below): the shell does not change behind a proxy.
 //
 // Windows notifications are read from the Action Center's history for the app's AppUserModelID (the
 // Start menu shortcut's, the `identifier` in tauri.conf.json), and the window's buttons are pressed with
@@ -71,6 +75,7 @@ import { onChildEnd } from "./child-end.mjs";
 import { GiveUp, until } from "./poll.mjs";
 import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal-render.mjs";
 import { breakThePage } from "./broken-page.mjs";
+import { apiCall } from "./api-call.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -251,21 +256,8 @@ async function connectToApp() {
 }
 
 /** The app's REST API, as its screens call it. */
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
+function api(method, path, body) {
+  return apiCall(conn.url, conn.token, method, path, body);
 }
 
 // Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.
@@ -783,6 +775,81 @@ async function requestNotifications(id) {
   mainWindow("front");
 }
 
+/**
+ * A create that takes 20 s or more tells that the workspace is ready, once, only while the window is not in front and
+ * 'workspace ready' is on in Settings > Notifications. Three creates from the lab forge, each with the window and the
+ * switch set one way and each removed again (the tray phase wants one workspace): the first two must make no
+ * notification, the third exactly one titled "<name> is ready". The note on each create says how long it took; the
+ * third is the control that shows the creates were slow enough. Clicking the toast is not tried: the Action Center
+ * history lists a toast but offers no way to activate it.
+ */
+async function readyNotifications() {
+  let took = 0;
+  const make = async (name) => {
+    // The create takes about 20 s by itself, so the forge is frozen for the first 25 s of it (the clone waits for it):
+    // the notice needs a create of 20 s or more, and this makes every create one.
+    const forgeProcesses = ["forgejo", "puddle-lab-forgejo"];
+    note(`the forge is frozen: ${desktop("suspend", ...forgeProcesses)}`);
+    const began = Date.now();
+    const creating = api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
+    await sleep(25_000);
+    note(`the forge runs again: ${desktop("resume", ...forgeProcesses)}`);
+    const made = await creating;
+    const id = made.json?.id;
+    if (!id) throw new Error(`the create of ${name} answered ${made.status} ${made.body.slice(0, 200)}`);
+    let started = false;
+    await until(`${name} to run`, async () => {
+      const w = (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+      if (!w) throw new GiveUp("the workspace vanished");
+      if (["crashed", "volume_missing"].includes(w.status)) throw new GiveUp(`the workspace is ${w.status}`);
+      if (w.status === "running" && !w.busy) return w;
+      if (!started && !w.busy && ["created", "stopped"].includes(w.status)) {
+        started = true;
+        await api("POST", `/api/workspaces/${id}/start`);
+      }
+      return false;
+    }, 900_000, 2000);
+    took = Math.round((Date.now() - began) / 1000);
+    note(`${name} took ${took} s from the create to running`);
+    // Longer than the notifier's own delay before it shows a notice.
+    await sleep(10_000);
+    return id;
+  };
+  const drop = async (id) => {
+    await api("POST", `/api/workspaces/${id}/stop`);
+    await until("the extra workspace to be stopped", async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((w) => w.id === id)?.status === "stopped", 180_000, 2000).catch(() => {});
+    const seen = await api("GET", `/api/workspaces/${id}/delete-check`);
+    await api("DELETE", `/api/workspaces/${id}`, { confirm: true, fingerprint: seen.json?.fingerprint });
+    await until("the extra workspace to be gone", async () => !(await api("GET", "/api/workspaces")).json?.workspaces?.some((w) => w.id === id), 180_000, 2000).catch(() => {});
+  };
+  const round = async (name, { front, on }) => {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: on } });
+    mainWindow(front ? "front" : "minimize");
+    clearToasts();
+    const before = toasts();
+    const id = await make(name);
+    const told = newSince(before, toasts()).filter((t) => t.title.startsWith(`${name} `));
+    const state = mainWindow();
+    await drop(id);
+    return { told, state, took };
+  };
+  try {
+    const off = await round("ready-switch-off", { front: false, on: false });
+    check("with 'workspace ready' off, a create while the window is minimized makes no notification", off.state.minimized && off.told.length === 0, `minimized ${off.state.minimized}; new: ${describeToasts(off.told)}`);
+    const front = await round("ready-in-front", { front: true, on: true });
+    check("a create while the window is in front makes no 'ready' notification", front.state.foreground && front.told.length === 0, `in front ${front.state.foreground}; new: ${describeToasts(front.told)}`);
+    const away = await round("ready-minimized", { front: false, on: true });
+    check(
+      "a create while the window is minimized makes exactly one notification, naming the workspace as ready",
+      away.state.minimized && away.told.length === 1 && away.told[0].title === "ready-minimized is ready",
+      `minimized ${away.state.minimized}; the create took ${away.took} s (the notice needs 20); new: ${describeToasts(away.told)}`,
+    );
+  } finally {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: true } });
+    mainWindow("front");
+  }
+}
+
 /** Activity's "Export" saves the records as a .jsonl file in Downloads. */
 async function exportActivity() {
   const downloads = join(homedir(), "Downloads");
@@ -846,6 +913,54 @@ async function quitFromTheTray(id) {
   await connectToApp();
   const w = (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
   check("a new start lists the workspace as stopped", w?.status === "stopped", JSON.stringify(w ?? null).slice(0, 300));
+}
+
+/**
+ * The tray's workspace entries on the real workspace: Stop, then Start, then Open editor from the workspace's
+ * submenu (desktop.ps1 tray-entry, a real right click; the keyboard chooses when Automation lists no popup
+ * entries). The workspace is the only one listed, so it is the first of one. Each entry's effect is read from the
+ * API (the status) or the window list (an editor window), never from the menu itself. The workspace runs again at
+ * the end, as the next phase wants it.
+ */
+async function trayWorkspaceEntries(id) {
+  const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  const choose = (title, entry, index) => {
+    try {
+      return desktop("tray-entry", title, entry, "1", "0", String(index));
+    } catch (err) {
+      return String(err.message);
+    }
+  };
+  const chosen = (out) => out.startsWith("entry chosen");
+  // The menu follows a status change within a moment (an event, and a re-read every 10 s).
+  const settle = () => sleep(5000);
+
+  await idle(id);
+  await settle();
+  const stopAsked = choose(`${WORKSPACE} - running`, "Stop", 2);
+  const stopped = await until("the workspace to stop after the tray's Stop", async () => {
+    const w = await status();
+    return w?.status === "stopped" && !w.busy ? w : false;
+  }, 180_000, 2000).catch(async () => await status());
+  check("the tray's Stop on the running workspace stops it", chosen(stopAsked) && stopped?.status === "stopped", `${stopAsked}; status ${stopped?.status}, busy ${stopped?.busy}`);
+  if (stopped?.status !== "stopped") return;
+
+  await settle();
+  const startAsked = choose(`${WORKSPACE} - stopped`, "Start", 1);
+  const running = await until("the workspace to run after the tray's Start", async () => {
+    const w = await status();
+    return w?.status === "running" && !w.busy ? w : false;
+  }, 300_000, 2000).catch(async () => await status());
+  check("the tray's Start on the stopped workspace starts it", chosen(startAsked) && running?.status === "running", `${startAsked}; status ${running?.status}, busy ${running?.busy}`);
+  if (running?.status !== "running") return;
+
+  await settle();
+  const editors = () => appWindows().filter((t) => t.startsWith(`${WORKSPACE} - `)).length;
+  const before = editors();
+  const editorAsked = choose(`${WORKSPACE} - running`, "Open editor", 0);
+  const more = await until("an editor window after the tray's Open editor", () => (editors() > before ? editors() : false), 120_000, 1500).catch(() => editors());
+  check("the tray's Open editor opens an editor window for the workspace", chosen(editorAsked) && more > before, `${editorAsked}; editor windows ${before} before, ${more} after; windows: ${appWindows().join(" | ")}`);
+  screenshot("tray-editor");
 }
 
 // ---- the run ---------------------------------------------------------------------------------------
@@ -1015,8 +1130,10 @@ try {
     await phase("the Terminal tab", () => terminalTab(listed?.start_folder ?? REPO_FOLDER));
     await phase("the close button", () => closeToTray(id));
     await phase("the request notifications", () => requestNotifications(id));
+    await phase("the ready notifications", readyNotifications);
     await phase("the Activity export", exportActivity);
     await phase("the close button on a broken page", closeOnABrokenPage);
+    await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));
     await phase("the tray's Quit", () => quitFromTheTray(id));
   }
 

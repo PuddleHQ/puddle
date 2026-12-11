@@ -86,6 +86,7 @@ async fn every_operation_can_fail() {
         Op::SetCpus,
         Op::SetEnv,
         Op::GrowRootDisk,
+        Op::Usage,
         Op::List,
         Op::Remove,
         Op::StaleDirs,
@@ -118,6 +119,7 @@ async fn every_operation_can_fail() {
         rt.set_cpus(&n, CpuCount::MIN).await.err(),
         rt.set_env(&n, &GuestEnv::new()).await.err(),
         rt.grow_root_disk(&n, DiskSize::mib(99_999)).await.err(),
+        rt.usage(&n).await.err(),
         rt.list().await.err(),
         rt.remove(&n).await.err(),
         rt.stale_dirs().await.err(),
@@ -793,7 +795,7 @@ async fn a_running_root_disk_grows_live_and_a_stopped_one_at_the_next_start() {
         .create(spec("a").with_root_disk(DiskSize::mib(1_000)))
         .await
         .unwrap();
-    rt.set_root_disk_use(&n, DiskSize::mib(1_000), DiskSize::mib(10));
+    rt.set_root_disk_use(&n, DiskSize::mib(1_000));
     let live = rt.grow_root_disk(&n, DiskSize::mib(2_000)).await.unwrap();
     assert_eq!(live, RootDiskGrowth::Live);
     assert_eq!(rt.root_disk_size(&n), Some(DiskSize::mib(2_000)));
@@ -802,7 +804,6 @@ async fn a_running_root_disk_grows_live_and_a_stopped_one_at_the_next_start() {
         async move { rt.list().await.unwrap()[0].root_disk.unwrap() }
     };
     assert_eq!(listed(&rt).await.size, DiskSize::mib(2_000));
-    assert_eq!(listed(&rt).await.used, DiskSize::mib(10));
     sb.stop().await.unwrap();
     let off = rt.grow_root_disk(&n, DiskSize::mib(3_000)).await.unwrap();
     assert_eq!(off, RootDiskGrowth::NextStart);
@@ -818,7 +819,7 @@ async fn a_runtime_that_cannot_grow_live_waits_for_the_boot() {
         .create(spec("a").with_root_disk(DiskSize::mib(1_000)))
         .await
         .unwrap();
-    rt.set_root_disk_use(&n, DiskSize::mib(1_000), DiskSize::mib(10));
+    rt.set_root_disk_use(&n, DiskSize::mib(1_000));
     let got = rt.grow_root_disk(&n, DiskSize::mib(2_000)).await.unwrap();
     assert_eq!(got, RootDiskGrowth::NextStart);
     assert_eq!(

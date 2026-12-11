@@ -14,8 +14,15 @@
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
-  import { canRename } from "#lib/workspaces/model.ts";
+  import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
+  import { canRename, isDown } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
+  import {
+    PASTE_TABS,
+    pastedFiles,
+    uploadPasted,
+  } from "#lib/workspaces/upload.ts";
 
   let { children } = $props();
 
@@ -45,6 +52,22 @@
     }
   }
 
+  // A Ctrl+V of files copied in the file manager puts them in the workspace (overview and terminal
+  // only: a paste of text, or on another tab, is left alone).
+  function onpaste(event: ClipboardEvent) {
+    if (!workspace || !PASTE_TABS.includes(current)) return;
+    const files = pastedFiles(event);
+    if (files.length === 0) return;
+    event.preventDefault();
+    if (isDown(workspace.status)) {
+      toasts.push("Start the workspace to paste files into it.", {
+        tone: "error",
+      });
+      return;
+    }
+    void uploadPasted(workspace.id, files);
+  }
+
   // A workspace that was here and is gone (deleted, here or elsewhere) takes you back to the list.
   // The layout outlives a move to another id, so what was seen is the id, not a flag.
   let seen = "";
@@ -55,8 +78,14 @@
   });
 </script>
 
+<svelte:window {onpaste} />
+
 {#if workspace}
-  <div class="head">
+  <div
+    class="head"
+    class:ws-accented={workspace.accent}
+    style={accentStyle(workspace.accent)}
+  >
     <div class="title">
       <p class="crumb"><a href="/workspaces">Workspaces</a> /</p>
       <h1>{workspace.name}</h1>
@@ -149,6 +178,9 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     margin-bottom: var(--space-3);
+  }
+  .head.ws-accented {
+    padding-inline-start: var(--space-4);
   }
   .title {
     min-width: 0;

@@ -10,7 +10,7 @@ use puddle_services::{
     terminals::TerminalSize,
 };
 use puddle_services::{
-    workspaces::AttachMode, workspaces::Attached, workspaces::DEFAULT_IMAGE,
+    wire::WorkspaceUsage, workspaces::AttachMode, workspaces::Attached, workspaces::DEFAULT_IMAGE,
     workspaces::DeleteCheck, workspaces::DisplayName, workspaces::GitSetup, workspaces::KeptLogins,
     workspaces::LocalCheckoutError, workspaces::LocalSource, workspaces::NewWorkspace,
     workspaces::Operation, workspaces::ShellInitCheck, workspaces::StartFolder,
@@ -19,7 +19,9 @@ use puddle_services::{
     workspaces::admit_grow_size,
 };
 use puddle_store::{AllUsers, UserId, WorkspaceOpKind, WorkspaceOpOutcome};
-use puddle_types::{EntryId, SessionUser, WorkspaceId, WorkspaceStatus, WorkspaceStep};
+use puddle_types::{
+    EntryId, ImageDownload, SessionUser, WorkspaceId, WorkspaceStatus, WorkspaceStep,
+};
 
 use puddle_workspace::{Import, LocalCheckout};
 
@@ -134,12 +136,35 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
         self.default_image_note()
     }
 
+    fn image_download(&self) -> ImageDownload {
+        self.current_image_download()
+    }
+
+    fn start_image_download(&self) -> ImageDownload {
+        self.start_default_image_download()
+    }
+
+    fn cancel_image_download(&self) -> ImageDownload {
+        self.cancel_default_image_download()
+    }
+
     fn names(&self) -> Vec<(WorkspaceId, String)> {
         self.state()
             .slots
             .values()
             .map(|s| (s.record.id.clone(), s.record.name.as_str().to_owned()))
             .collect()
+    }
+
+    fn refresh_disk_use<'a>(&'a self, workspace: &'a OwnedWorkspace) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self
+                .get_record(workspace.id())
+                .is_ok_and(|r| r.busy.is_none())
+            {
+                self.refresh_disk_use_of_one(workspace.id()).await;
+            }
+        })
     }
 
     fn get<'a>(
@@ -387,6 +412,29 @@ impl<R: Runtime + Clone> WorkspaceService for HostWorkspaces<R> {
                 this.grow_root_disk_work(work, current, size, room).await
             });
             Ok(record)
+        })
+    }
+
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
+        Box::pin(async move {
+            let id = workspace.id();
+            let status = self.status_of(id).ok_or_else(|| not_found(id))?;
+            if status != WorkspaceStatus::Running {
+                return Ok(WorkspaceUsage::stopped(u32::from(self.cpus(id).get())));
+            }
+            // A runtime that has no sample yet (the first second of a boot, a sandbox that went
+            // down since the status was read) leaves every figure out: the page says so.
+            let sample = self.inner.runtime.usage(&id.sandbox_name()).await;
+            if let Err(e) = &sample {
+                tracing::debug!(workspace = %id, error = %e, "no usage sample");
+            }
+            Ok(super::usage::wire(
+                u32::from(self.cpus(id).get()),
+                sample.ok(),
+            ))
         })
     }
 

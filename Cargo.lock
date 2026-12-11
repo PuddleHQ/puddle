@@ -4480,8 +4480,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "age",
  "anyhow",
@@ -4540,8 +4540,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-agent-client"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "bytes",
  "ciborium",
@@ -4560,8 +4560,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-control-client"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "microsandbox-protocol",
  "microsandbox-protocol-client",
@@ -4576,8 +4576,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-db"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "async-trait",
  "libc",
@@ -4594,8 +4594,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-filesystem"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "bincode",
  "cap-primitives",
@@ -4618,8 +4618,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-image"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "async-compression",
  "blake3",
@@ -4651,8 +4651,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-metrics"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "chrono",
  "libc",
@@ -4662,8 +4662,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-migration"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "microsandbox-db",
  "sea-orm-migration",
@@ -4672,8 +4672,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-network"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "hex",
  "hickory-proto",
@@ -4693,8 +4693,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "bytes",
  "chrono",
@@ -4711,8 +4711,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol-client"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "microsandbox-protocol",
  "serde",
@@ -4723,8 +4723,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-runtime"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "age",
  "base64 0.23.1",
@@ -4759,8 +4759,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "chrono",
  "hex",
@@ -4777,8 +4777,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types-macros"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4787,8 +4787,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-utils"
-version = "0.8.4-puddle.4"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.4#9c52f06ef7094677b60ed4084cb63637087ad41c"
+version = "0.8.4-puddle.5"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
 dependencies = [
  "dirs",
  "libc",
@@ -4937,7 +4937,7 @@ dependencies = [
 [[package]]
 name = "msb_krun"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "crossbeam-channel",
  "kvm-bindings",
@@ -4956,7 +4956,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_arch"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
@@ -4970,12 +4970,12 @@ dependencies = [
 [[package]]
 name = "msb_krun_arch_gen"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 
 [[package]]
 name = "msb_krun_cpuid"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
@@ -4985,7 +4985,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_devices"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "bincode",
  "bitflags 1.3.2",
@@ -5015,7 +5015,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_hvf"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "crossbeam-channel",
  "libloading 0.8.9",
@@ -5027,7 +5027,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_kernel"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "msb-vm-memory",
  "msb_krun_utils",
@@ -5036,7 +5036,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_polly"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "libc",
  "msb_krun_utils",
@@ -5045,7 +5045,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_smbios"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "msb-vm-memory",
 ]
@@ -5053,7 +5053,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_utils"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "bitflags 1.3.2",
  "crossbeam-channel",
@@ -5068,7 +5068,7 @@ dependencies = [
 [[package]]
 name = "msb_krun_vmm"
 version = "0.1.46"
-source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.1#535ae5b62b07dbbbe208ffd4ec7a74709f8b5b41"
+source = "git+https://github.com/PuddleHQ/libkrun?tag=msb_krun-v0.1.46-puddle.2#91dc1bca732d21c9a3e00da74d4ce170fbcb1416"
 dependencies = [
  "bincode",
  "bzip2",

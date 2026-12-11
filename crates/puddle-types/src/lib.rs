@@ -34,6 +34,7 @@ mod guest;
 mod hex;
 mod host;
 mod host_pattern;
+mod image_download;
 mod interception;
 mod local;
 mod memory;
@@ -89,6 +90,7 @@ pub use source_name::{
 pub use source_spec::{AZURE_DEVOPS_HOST, SourceSpec, TokenScope};
 
 pub use hex::hex_lower;
+pub use image_download::{ImageDownload, ImageDownloadState};
 pub use origin_refusal::OriginRefusal;
 pub use percent::{escape_at, hex_digit, percent_decoded, percent_decoded_bytes};
 pub use policy::{
@@ -113,6 +115,13 @@ pub use tool::{ToolName, ToolVersion, ToolsFileHash};
 pub const VERSION: &str = match option_env!("PUDDLE_BUILD_VERSION") {
     Some(stamped) => stamped,
     None => env!("CARGO_PKG_VERSION"),
+};
+
+/// The commit this build was made from, 9 characters: `PUDDLE_BUILD_COMMIT` when the build sets it
+/// (ci/build-msi.sh stamps it from `git rev-parse`), else `dev`.
+pub const COMMIT: &str = match option_env!("PUDDLE_BUILD_COMMIT") {
+    Some(stamped) => stamped,
+    None => "dev",
 };
 
 /// The line a Puddle binary prints for `--version`: the program name and Puddle's version.

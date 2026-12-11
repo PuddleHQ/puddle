@@ -19,6 +19,7 @@ use crate::events::EventHub;
 use crate::settings::SettingsRepo;
 use crate::signin::SignIn;
 use puddle_services::backup::BackupService;
+use puddle_services::block_check::BlockCheck;
 use puddle_services::credential_store::CredentialStoreService;
 use puddle_services::credentials::CredentialService;
 use puddle_services::dev_cert::DevCertService;
@@ -30,6 +31,7 @@ use puddle_services::proxy_sign_in::ProxySignInService;
 use puddle_services::repos::RepoService;
 use puddle_services::restore::RestoreService;
 use puddle_services::terminals::{Registry, TerminalService};
+use puddle_services::uploads::UploadService;
 use puddle_services::workspaces::WorkspaceService;
 
 mod admin;
@@ -70,6 +72,7 @@ mod start_folder;
 mod terminals;
 mod tools;
 mod ui_errors;
+pub(crate) mod uploads;
 mod workspaces;
 
 /// Writes a `workspace_op` record of `user` for a change a request made (all of them reach Puddle
@@ -146,7 +149,11 @@ pub(crate) struct AppState {
     /// The credential store check the first-run banner retries.
     pub(crate) credential_store: Arc<dyn CredentialStoreService>,
     pub(crate) ports: Arc<dyn PortsService>,
+    /// Puts a file into a running workspace.
+    pub(crate) uploads: Arc<dyn UploadService>,
     pub(crate) learned: Arc<dyn LearnedService>,
+    /// What the workspace proxy refuses before the rules, for the rule check.
+    pub(crate) block_check: Arc<dyn BlockCheck>,
     pub(crate) terminal_service: Arc<dyn TerminalService>,
     /// The tickets handed out and the terminals open.
     pub(crate) terminals: Arc<Registry>,
@@ -218,6 +225,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(pending::list_pending))
         .routes(routes!(pending::inbox))
         .routes(routes!(pending::get_pending))
+        .routes(routes!(pending::pending_requests))
         .routes(routes!(pending::approve))
         .routes(routes!(pending::deny))
         .merge(rules_router())
@@ -244,6 +252,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(workspaces::lookup_workspace))
         .routes(routes!(workspaces::default_image))
+        .merge(workspaces::image_download_routes())
         .routes(routes!(
             workspaces::get_workspace,
             workspaces::rename_workspace
@@ -253,6 +262,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::start_workspace))
         .routes(routes!(workspaces::stop_workspace))
         .routes(routes!(workspaces::reclaim_workspace))
+        .routes(routes!(workspaces::workspace_usage))
         .routes(routes!(workspaces::reset_root_disk))
         .routes(routes!(workspaces::grow_root_disk))
         .routes(routes!(workspaces::attach_workspace))
@@ -366,6 +376,7 @@ fn terminals_router() -> OpenApiRouter<AppState> {
 fn rules_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(rules::list_rules, rules::create_rule))
+        .routes(routes!(rules::check_rule))
         .routes(routes!(rules::update_rule, rules::delete_rule))
         .routes(routes!(rules::undo_decision))
         .routes(routes!(rules::set_rule_expiry))
@@ -407,6 +418,15 @@ pub(crate) fn upload_router() -> OpenApiRouter<AppState> {
         .layer(axum::extract::DefaultBodyLimit::max(
             restore::MAX_UPLOAD_BYTES,
         ))
+}
+
+/// The upload of a file into a workspace: a body of up to the largest file, which the rest of the
+/// API never takes. It has no total time limit (only an idle one, in the route), so a large file is
+/// not cut off at the routes' 30 s.
+pub(crate) fn file_upload_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(uploads::upload_file))
+        .layer(axum::extract::DefaultBodyLimit::disable())
 }
 
 /// What a workspace keeps beside its Git settings: its environment, its shell init and the logins

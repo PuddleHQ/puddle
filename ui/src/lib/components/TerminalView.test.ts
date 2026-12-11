@@ -8,6 +8,8 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalSession } from "#lib/terminal/session.svelte.ts";
+import { terminalFontSize } from "#lib/terminal/font-size.svelte.ts";
+import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { FakeScreen } from "#lib/testing/fake-terminal.ts";
 import TerminalView from "./TerminalView.svelte";
 
@@ -94,6 +96,22 @@ describe("TerminalView", () => {
     });
   });
 
+  it("announces a program's clipboard write with an Undo, and a refused one as an error", async () => {
+    const { fake } = make();
+    const undo = vi.fn();
+    fake.onClipboardWrite({ kind: "copied", chars: 5, undo });
+    const copied = toasts.items.at(-1);
+    expect(copied?.message).toBe("Terminal copied 5 characters");
+    expect(copied?.action?.label).toBe("Undo");
+    await toasts.act(copied?.id ?? 0);
+    expect(undo).toHaveBeenCalledOnce();
+    fake.onClipboardWrite({ kind: "refused", chars: 200_000 });
+    const refused = toasts.items.at(-1);
+    expect(refused?.tone).toBe("error");
+    expect(refused?.message).toContain("200000 characters");
+    toasts.dismiss(refused?.id ?? 0);
+  });
+
   it("fits the emulator again when its area changes", () => {
     let report: () => void = () => {};
     vi.stubGlobal(
@@ -119,6 +137,9 @@ describe("TerminalView", () => {
     expect(schemeListeners).toEqual([]);
     fake.onHover("x");
     fake.onLeave();
+    const before = toasts.items.length;
+    fake.onClipboardWrite({ kind: "refused", chars: 1 });
+    expect(toasts.items).toHaveLength(before);
   });
 
   describe("the right-click menu", () => {
@@ -256,5 +277,94 @@ describe("TerminalView", () => {
       });
       expect(screen.getByRole("menu")).toBeInTheDocument();
     });
+  });
+
+  describe("find", () => {
+    function openFind(fake: FakeScreen) {
+      fake.onFind();
+      return screen.findByRole("textbox", { name: "Find in terminal" });
+    }
+
+    it("opens on Ctrl+Shift+F with the box focused, searches as you type and counts", async () => {
+      const { fake } = make();
+      expect(screen.queryByRole("search")).toBeNull();
+      const box = await openFind(fake);
+      await waitFor(() => expect(box).toHaveFocus());
+      await fireEvent.input(box, { target: { value: "line 7" } });
+      expect(fake.finds).toEqual([
+        { query: "line 7", direction: "next", incremental: true },
+      ]);
+      expect(screen.getByRole("status").textContent).toBe("");
+      fake.onFindResults(0, 3);
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent("1 of 3"),
+      );
+      fake.findHit = false;
+      await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent("No matches"),
+      );
+    });
+
+    it("goes to the next and previous match with the buttons and with Enter and Shift+Enter", async () => {
+      const { fake } = make();
+      const box = await openFind(fake);
+      await fireEvent.input(box, { target: { value: "x" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+      await fireEvent.keyDown(box, { key: "Enter" });
+      await fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+      expect(fake.finds.slice(1).map((f) => f.direction)).toEqual([
+        "next",
+        "previous",
+        "next",
+        "previous",
+      ]);
+    });
+
+    it("clears the highlights when the box is emptied, and does not search for nothing", async () => {
+      const { fake } = make();
+      const box = await openFind(fake);
+      await fireEvent.input(box, { target: { value: "x" } });
+      fake.onFindResults(0, 2);
+      await fireEvent.input(box, { target: { value: "" } });
+      expect(fake.clearedFinds).toBe(1);
+      expect(fake.finds).toHaveLength(1);
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toBe(""),
+      );
+      await fireEvent.keyDown(box, { key: "Enter" });
+      expect(fake.finds).toHaveLength(1);
+      await fireEvent.keyDown(box, { key: "a" });
+    });
+
+    it("closes on Escape and on Close, clears the highlights and gives focus back", async () => {
+      const { fake } = make();
+      const box = await openFind(fake);
+      await fireEvent.input(box, { target: { value: "x" } });
+      await fireEvent.keyDown(box, { key: "Escape" });
+      expect(screen.queryByRole("search")).toBeNull();
+      expect(fake.clearedFinds).toBe(1);
+      expect(fake.focused).toBe(1);
+      await openFind(fake);
+      await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("search")).toBeNull();
+    });
+  });
+
+  it("ignores find events after the view is gone", () => {
+    const { fake, view } = make();
+    view.unmount();
+    fake.onFind();
+    fake.onFindResults(0, 1);
+    expect(screen.queryByRole("search")).toBeNull();
+  });
+
+  it("follows the shared text size", async () => {
+    const { fake } = make();
+    expect(fake.fontSize).toBe(terminalFontSize.size);
+    terminalFontSize.step(2);
+    await waitFor(() => expect(fake.fontSize).toBe(terminalFontSize.size));
+    terminalFontSize.reset();
   });
 });

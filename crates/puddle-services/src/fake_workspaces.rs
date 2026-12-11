@@ -14,14 +14,16 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use puddle_store::{AllUsers, Clock, UserId};
 use puddle_types::{
-    CheckoutDir, EntryId, Event, EventSink, OriginRefusal, SessionUser, ToolName, ToolVersion,
-    ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
+    CheckoutDir, EntryId, Event, EventSink, ImageDownload, ImageDownloadState, OriginRefusal,
+    SessionUser, ToolName, ToolVersion, ToolsFileHash, WorkspaceId, WorkspaceStatus, WorkspaceStep,
 };
 use tokio::sync::watch;
 
 use crate::checkouts::{AddRepository, Checkouts, FoundList, check_addition, checkouts_view};
 use crate::owned::OwnedWorkspace;
-use crate::wire::{RegistryTool, ToolRegistry, ToolVersions, ToolsFile, ToolsListing};
+use crate::wire::{
+    RegistryTool, ToolRegistry, ToolVersions, ToolsFile, ToolsListing, WorkspaceUsage,
+};
 use crate::workspaces::phase::{Action, Move, Next, Outcome, admit, begin};
 use crate::workspaces::{
     AttachMode, Attached, BrowserTarget, DEFAULT_DISK_MIB, DEFAULT_IMAGE, DEFAULT_ROOT_DISK_MIB,
@@ -125,6 +127,10 @@ struct Entry {
 
 struct State {
     entries: BTreeMap<WorkspaceId, Entry>,
+    /// The image download a person started, and which start is the live one (a cancelled
+    /// download's task sees a newer number and ends).
+    image_download: ImageDownload,
+    image_download_run: u64,
     fail_next: BTreeMap<Operation, String>,
     /// What a shell-init check in a running workspace answers; passes when unset.
     shell_init_check: Option<ShellInitCheck>,
@@ -136,6 +142,8 @@ struct State {
     login_store_refuses: bool,
     /// The logins each workspace keeps, by workspace id; none when unset.
     kept_logins: BTreeMap<String, KeptLogins>,
+    /// What [`WorkspaceService::usage`] answers for a running workspace, as a test sets it.
+    usages: BTreeMap<String, WorkspaceUsage>,
     /// What each running workspace's guest holds: the checkouts a listing would find.
     guest: BTreeMap<WorkspaceId, FoundList>,
     /// The last listing made of each workspace, with its time (epoch ms).
@@ -205,12 +213,15 @@ impl FakeWorkspaces {
             inner: Arc::new(Inner {
                 state: Mutex::new(State {
                     entries: BTreeMap::new(),
+                    image_download: ImageDownload::plain(ImageDownloadState::Idle),
+                    image_download_run: 0,
                     fail_next: BTreeMap::new(),
                     shell_init_check: None,
                     shell_init_checked: Vec::new(),
                     forgotten_logins: Vec::new(),
                     login_store_refuses: false,
                     kept_logins: BTreeMap::new(),
+                    usages: BTreeMap::new(),
                     guest: BTreeMap::new(),
                     local_looks: 0,
                     last_listing: BTreeMap::new(),
@@ -290,6 +301,11 @@ impl FakeWorkspaces {
         lock(&self.inner.state)
             .kept_logins
             .insert(id.to_string(), kept);
+    }
+
+    /// Sets what the usage of workspace `id` reads while it runs.
+    pub fn set_usage(&self, id: &WorkspaceId, usage: WorkspaceUsage) {
+        lock(&self.inner.state).usages.insert(id.to_string(), usage);
     }
 
     /// Adds a workspace disk the list does not name. `remote` is the address a read of its
@@ -399,6 +415,34 @@ impl FakeWorkspaces {
         let mut rx = self.inner.in_flight.subscribe();
         // The sender lives in `inner`, which this borrow keeps alive.
         let _ = rx.wait_for(|n| *n == 0).await;
+    }
+
+    /// Makes `next` the download's state and tells clients, unless a newer start or a cancel
+    /// has replaced run `run`.
+    fn set_download(&self, run: u64, next: ImageDownload) -> Option<ImageDownload> {
+        {
+            let mut state = lock(&self.inner.state);
+            if state.image_download_run != run {
+                return None;
+            }
+            state.image_download = next.clone();
+        }
+        self.inner.events.emit(Event::ImageDownloadChanged {
+            download: next.clone(),
+        });
+        Some(next)
+    }
+
+    /// One step of the canned download: the pause, then `done` bytes. `false` when a newer
+    /// start or a cancel has replaced the run.
+    async fn advance_download(&self, run: u64, done: u64) -> bool {
+        tokio::time::sleep(self.inner.step_delay).await;
+        let counted = ImageDownload {
+            bytes_done: Some(done),
+            bytes_total: Some(FAKE_PULL_BYTES),
+            ..ImageDownload::plain(ImageDownloadState::Downloading)
+        };
+        self.set_download(run, counted).is_some()
     }
 
     fn emit_status(&self, record: &WorkspaceRecord) {
@@ -838,6 +882,55 @@ impl WorkspaceService for FakeWorkspaces {
         })
     }
 
+    fn image_download(&self) -> ImageDownload {
+        lock(&self.inner.state).image_download.clone()
+    }
+
+    fn start_image_download(&self) -> ImageDownload {
+        let run = {
+            let mut state = lock(&self.inner.state);
+            let d = &state.image_download;
+            if d.is_running() || d.state == ImageDownloadState::Ready {
+                return d.clone();
+            }
+            state.image_download_run += 1;
+            state.image_download_run
+        };
+        let first = self.set_download(
+            run,
+            ImageDownload {
+                bytes_done: Some(0),
+                bytes_total: Some(FAKE_PULL_BYTES),
+                ..ImageDownload::plain(ImageDownloadState::Downloading)
+            },
+        );
+        let this = self.clone();
+        tokio::spawn(async move {
+            for done in FAKE_PULL_DOWNLOAD {
+                if !this.advance_download(run, done).await {
+                    return;
+                }
+            }
+            this.set_download(run, ImageDownload::plain(ImageDownloadState::Ready));
+        });
+        first.unwrap_or_else(|| self.image_download())
+    }
+
+    fn cancel_image_download(&self) -> ImageDownload {
+        let mut state = lock(&self.inner.state);
+        if !state.image_download.is_running() {
+            return state.image_download.clone();
+        }
+        state.image_download_run += 1;
+        state.image_download = ImageDownload::plain(ImageDownloadState::Idle);
+        let now = state.image_download.clone();
+        drop(state);
+        self.inner.events.emit(Event::ImageDownloadChanged {
+            download: now.clone(),
+        });
+        now
+    }
+
     fn default_image_description(&self) -> Option<String> {
         // The labels the real default image carries, so the form shows what it shows with Puddle.
         let labels = [
@@ -1053,6 +1146,31 @@ impl WorkspaceService for FakeWorkspaces {
                 vec![(WorkspaceStep::GrowingRootDisk, None, None)],
             );
             Ok(record)
+        })
+    }
+
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
+        Box::pin(async move {
+            let state = lock(&self.inner.state);
+            let id = workspace.id();
+            let entry = state.entries.get(id).ok_or_else(|| not_found(id))?;
+            if entry.record.status != WorkspaceStatus::Running {
+                return Ok(WorkspaceUsage::stopped(2));
+            }
+            Ok(state
+                .usages
+                .get(id.as_str())
+                .copied()
+                .unwrap_or(WorkspaceUsage {
+                    running: true,
+                    cpus: 2,
+                    cpu_percent: Some(0.0),
+                    memory: None,
+                    root_disk: None,
+                }))
         })
     }
 

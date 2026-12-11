@@ -5,6 +5,10 @@
 # `macos` (the doctor's ACL rule on a hosted macOS runner) is watched too. `ci` (its advisories have their own issue), `quality` (a standing report that never fails), `cache-gc` and `merge-queue-sweep`
 # are left out on purpose; ci/nightly-issue-test.sh fails when a workflow with a schedule is neither here
 # nor in that list. A scheduled run that was cancelled changes nothing.
+# A run that develop-nightly.yml dispatches with GITHUB_TOKEN does not fire `workflow_run` when it ends (seen
+# 2026-12-10: webkit and windows ended, no run of this workflow started), so the `sweep` job, on a cron,
+# hands the newest finished manual run on develop of the dispatched workflows to the same script
+# (ci/nightly-sweep.sh) twice an hour; a run is seen by the one or two sweeps inside its 45-minute window.
 name: nightly-signal
 
 on:
@@ -16,6 +20,7 @@ on:
       - vm-windows
       - webkit
       - msi
+      - release
       - fuzz
       - perf
       - mutants
@@ -33,6 +38,8 @@ on:
       - soak
       - soak-windows
     types: [completed]
+  schedule:
+    - cron: "11,41 * * * *"
 
 permissions:
   contents: read
@@ -44,7 +51,7 @@ concurrency:
 jobs:
   issue:
     name: issue for ${{ github.event.workflow_run.name }}
-    if: ${{ github.event.workflow_run.event == 'schedule' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'develop') }}
+    if: ${{ github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'schedule' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'develop')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -64,3 +71,20 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: ci/nightly-issue.sh "$WORKFLOW" "$CONCLUSION" "$RUN_URL" "$HEAD_SHA" "$BRANCH"
+  sweep:
+    name: sweep the manual runs on develop
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+      - name: hand the runs that ended in the last 45 minutes to the issue script
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/nightly-sweep.sh 45 vm-linux vm-windows windows webkit msi release mutants soak-windows

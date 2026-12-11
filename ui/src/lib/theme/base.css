@@ -62,6 +62,33 @@ h1:focus {
   max-width: var(--page-reading-width);
 }
 
+/* A phone-width window (or a large text size) has no room for a box that insists on the width of its
+   widest line: a grid or flex item stays at the least width its content can take, never the most.
+   Without this a form row, a card or a step widens the whole page and it scrolls sideways. */
+@media (max-width: 760px) {
+  main
+    :where(
+      div,
+      section,
+      form,
+      fieldset,
+      details,
+      label,
+      ul,
+      ol,
+      dl,
+      li,
+      p,
+      nav,
+      article
+    ) {
+    min-width: 0;
+    /* A grid that sets no columns of its own has one track no wider than its box (an automatic track
+       grows to the widest field in it). */
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* One size per heading level: the browser's own h3 size made "Proxy sign-in" larger than the "Network"
    section it sits in. Screens that want another size set it on a class. */
 h3 {
@@ -105,4 +132,9 @@ summary {
 
 .app-root {
   display: contents;
+}
+
+/* A workspace's accent: a bar on the start edge of whatever is marked, drawn inside so nothing shifts. */
+.ws-accented {
+  box-shadow: inset 0.3rem 0 0 var(--ws-accent);
 }

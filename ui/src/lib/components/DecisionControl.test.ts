@@ -44,6 +44,7 @@ describe("the one-click buttons", () => {
     const more = screen.getByRole("button", {
       name: "More choices for api.example.com",
     });
+    expect(more).toHaveTextContent(/^More$/);
     expect(more).toHaveAttribute("aria-haspopup", "dialog");
     expect(more).toHaveAttribute("aria-expanded", "false");
     await fireEvent.click(more);

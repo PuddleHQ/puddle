@@ -65,6 +65,10 @@ pub struct SettingsLayer {
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     pub warn_foreign_credentials: Option<bool>,
+    /// The accent colour that marks the workspace in Puddle's window. `null` is none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub accent: Option<AccentColour>,
     /// The editor's colour theme, font size, preinstalled extensions and key bindings. Required;
     /// all-`null` means nothing is set at this level.
     #[schema(required = true)]
@@ -186,6 +190,7 @@ impl From<&settings::WorkspaceLayer> for SettingsLayer {
             direct_ssh: layer.direct_ssh,
             capture_logins: layer.capture_logins,
             warn_foreign_credentials: layer.warn_foreign_credentials,
+            accent: layer.accent.map(Into::into),
             editor: (&layer.editor).into(),
         }
     }
@@ -209,6 +214,7 @@ impl SettingsLayer {
             direct_ssh,
             capture_logins,
             warn_foreign_credentials,
+            accent,
             editor,
         } = self;
         layer.memory = memory.map(MemoryMib::new).transpose().map_err(invalid)?;
@@ -227,6 +233,7 @@ impl SettingsLayer {
         layer.direct_ssh = direct_ssh;
         layer.capture_logins = capture_logins;
         layer.warn_foreign_credentials = warn_foreign_credentials;
+        layer.accent = accent.map(Into::into);
         editor.apply_to(&mut layer.editor)?;
         Ok(())
     }
@@ -322,6 +329,58 @@ impl From<ClipboardRead> for settings::ClipboardRead {
             ClipboardRead::Ask => Self::Ask,
             ClipboardRead::Allow => Self::Allow,
             ClipboardRead::Deny => Self::Deny,
+        }
+    }
+}
+
+/// The accent colour that marks a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColour {
+    /// Red.
+    Red,
+    /// Orange.
+    Orange,
+    /// Yellow.
+    Yellow,
+    /// Green.
+    Green,
+    /// Teal.
+    Teal,
+    /// Blue.
+    Blue,
+    /// Purple.
+    Purple,
+    /// Pink.
+    Pink,
+}
+
+impl From<settings::AccentColour> for AccentColour {
+    fn from(c: settings::AccentColour) -> Self {
+        match c {
+            settings::AccentColour::Red => Self::Red,
+            settings::AccentColour::Orange => Self::Orange,
+            settings::AccentColour::Yellow => Self::Yellow,
+            settings::AccentColour::Green => Self::Green,
+            settings::AccentColour::Teal => Self::Teal,
+            settings::AccentColour::Blue => Self::Blue,
+            settings::AccentColour::Purple => Self::Purple,
+            settings::AccentColour::Pink => Self::Pink,
+        }
+    }
+}
+
+impl From<AccentColour> for settings::AccentColour {
+    fn from(c: AccentColour) -> Self {
+        match c {
+            AccentColour::Red => Self::Red,
+            AccentColour::Orange => Self::Orange,
+            AccentColour::Yellow => Self::Yellow,
+            AccentColour::Green => Self::Green,
+            AccentColour::Teal => Self::Teal,
+            AccentColour::Blue => Self::Blue,
+            AccentColour::Purple => Self::Purple,
+            AccentColour::Pink => Self::Pink,
         }
     }
 }
@@ -530,6 +589,38 @@ impl From<DensityChoice> for settings::DensityChoice {
     }
 }
 
+/// The order of the workspace list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSortChoice {
+    /// By name.
+    Name,
+    /// Running workspaces first, then by name.
+    Status,
+    /// Newest created first.
+    Created,
+}
+
+impl From<settings::WorkspaceSortChoice> for WorkspaceSortChoice {
+    fn from(c: settings::WorkspaceSortChoice) -> Self {
+        match c {
+            settings::WorkspaceSortChoice::Name => Self::Name,
+            settings::WorkspaceSortChoice::Status => Self::Status,
+            settings::WorkspaceSortChoice::Created => Self::Created,
+        }
+    }
+}
+
+impl From<WorkspaceSortChoice> for settings::WorkspaceSortChoice {
+    fn from(c: WorkspaceSortChoice) -> Self {
+        match c {
+            WorkspaceSortChoice::Name => Self::Name,
+            WorkspaceSortChoice::Status => Self::Status,
+            WorkspaceSortChoice::Created => Self::Created,
+        }
+    }
+}
+
 /// Which colour palette the window uses over the light or dark base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -698,6 +789,10 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub notify_low_disk_space: Option<bool>,
+    /// Notify when a create or start that took over 20 s finishes, ready or failed (default on).
+    #[serde(default)]
+    #[schema(required = true)]
+    pub notify_workspace_ready: Option<bool>,
     /// The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
     /// app says so; 1 to 10000, default 20.
     #[serde(default)]
@@ -719,6 +814,17 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub log_level: Option<LogLevelChoice>,
+    /// The version of Puddle whose "what's new" banner this window last showed (or was first
+    /// opened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64
+    /// characters, no control characters.
+    #[serde(default)]
+    #[schema(required = true, max_length = 64)]
+    pub last_seen_version: Option<String>,
+    /// The order of the workspace list: `name` (default), `status` (running first) or `created`
+    /// (newest first); `null` is the default.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub workspace_sort: Option<WorkspaceSortChoice>,
 }
 
 impl From<&settings::UiPrefs> for UiPrefs {
@@ -748,10 +854,13 @@ impl From<&settings::UiPrefs> for UiPrefs {
             inbox_shortcuts: u.inbox_shortcuts,
             start_at_login: u.start_at_login,
             notify_low_disk_space: u.notify_low_disk_space,
+            notify_workspace_ready: u.notify_workspace_ready,
             disk_warn_free_gb: u.disk_warn_free_gb.map(Into::into),
             disk_fail_free_gb: u.disk_fail_free_gb.map(Into::into),
             ssh_agent_pipe: u.ssh_agent_pipe.clone(),
             log_level: u.log_level.map(Into::into),
+            last_seen_version: u.last_seen_version.clone(),
+            workspace_sort: u.workspace_sort.map(Into::into),
         }
     }
 }
@@ -789,6 +898,29 @@ fn agent_pipe_text(text: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(Some(text.to_owned()))
 }
 
+/// The longest version text the settings take.
+const LAST_SEEN_VERSION_MAX: usize = 64;
+
+/// The last seen version as stored: trimmed, a blank one unset.
+fn version_text(text: Option<String>) -> Result<Option<String>, ApiError> {
+    let Some(text) = text else { return Ok(None) };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.chars().count() > LAST_SEEN_VERSION_MAX {
+        return Err(ApiError::invalid(format!(
+            "last_seen_version is longer than {LAST_SEEN_VERSION_MAX} characters"
+        )));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(ApiError::invalid(
+            "last_seen_version holds a control character",
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
 fn parse_colour(text: Option<String>) -> Result<Option<settings::HexColour>, ApiError> {
     text.map(|t| settings::HexColour::new(&t))
         .transpose()
@@ -820,10 +952,13 @@ impl UiPrefs {
             inbox_shortcuts,
             start_at_login,
             notify_low_disk_space,
+            notify_workspace_ready,
             disk_warn_free_gb,
             disk_fail_free_gb,
             ssh_agent_pipe,
             log_level,
+            last_seen_version,
+            workspace_sort,
         } = self;
         prefs.theme = theme.map(Into::into);
         prefs.density = density.map(Into::into);
@@ -850,10 +985,13 @@ impl UiPrefs {
         prefs.inbox_shortcuts = inbox_shortcuts;
         prefs.start_at_login = start_at_login;
         prefs.notify_low_disk_space = notify_low_disk_space;
+        prefs.notify_workspace_ready = notify_workspace_ready;
         prefs.disk_warn_free_gb = free_gb(disk_warn_free_gb)?;
         prefs.disk_fail_free_gb = free_gb(disk_fail_free_gb)?;
         prefs.ssh_agent_pipe = agent_pipe_text(ssh_agent_pipe)?;
         prefs.log_level = log_level.map(Into::into);
+        prefs.last_seen_version = version_text(last_seen_version)?;
+        prefs.workspace_sort = workspace_sort.map(Into::into);
         // The failure line above the warning line would make the warning unreachable.
         settings::DiskSpaceLimits::new(
             prefs
@@ -904,6 +1042,16 @@ pub struct ResolvedBool {
 pub struct ResolvedNumber {
     /// The value.
     pub value: u32,
+    /// Where it came from.
+    pub source: SettingSource,
+}
+
+/// The effective accent colour and where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ResolvedAccent {
+    /// The colour, `null` for none.
+    #[schema(required = true)]
+    pub value: Option<AccentColour>,
     /// Where it came from.
     pub source: SettingSource,
 }
@@ -964,6 +1112,8 @@ pub struct EffectiveSettings {
     pub capture_logins: ResolvedBool,
     /// Whether a credential Puddle did not add raises a warning.
     pub warn_foreign_credentials: ResolvedBool,
+    /// The accent colour that marks the workspace.
+    pub accent: ResolvedAccent,
     /// What the editor starts with.
     pub editor: EffectiveEditor,
 }
@@ -1059,6 +1209,7 @@ impl From<settings::Effective> for EffectiveSettings {
             direct_ssh,
             capture_logins,
             warn_foreign_credentials,
+            accent,
             editor,
         } = e;
         let settings::EffectiveToggles {
@@ -1099,6 +1250,10 @@ impl From<settings::Effective> for EffectiveSettings {
             direct_ssh: rb(direct_ssh),
             capture_logins: rb(capture_logins),
             warn_foreign_credentials: rb(warn_foreign_credentials),
+            accent: ResolvedAccent {
+                value: accent.value.map(Into::into),
+                source: accent.source.into(),
+            },
             editor: editor.into(),
         }
     }

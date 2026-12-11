@@ -130,6 +130,26 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         }
     }
 
+    /// The guest server's own logs: the pty host's and the terminal logs say which terminals a new
+    /// window reconnected to, and the window's logs on this side do not.
+    const GUEST_SERVER_LOGS: &str = "for f in $(find /home/agent/.vscode-server/data/logs -name 'ptyhost.log' -o -name 'terminal.log' -o -name 'remoteagent.log' 2>/dev/null | sort); do echo \"== $f\"; tail -n 60 $f; done";
+
+    /// Copies the window logs into `vsc-logs-<name>` when dropped during a panic, so a phase that fails
+    /// leaves the logs of the window it ran in (the terminal service's log says which terminals a
+    /// window reconnected to).
+    struct LogsOnFailure {
+        logs: PathBuf,
+        to: PathBuf,
+    }
+
+    impl Drop for LogsOnFailure {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                copy_tree(&self.logs, &self.to);
+            }
+        }
+    }
+
     /// Runs Reload Window and waits until the window is attached again. When it is not, the picture of
     /// the window, what its dialogs say and the window logs (Remote - SSH's output has the ssh
     /// client's stderr, so it says whether the new window ever started a connection) go into the
@@ -680,6 +700,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// U8: Reload Window leaves a terminal's process running, and the window reconnects to the guest's
     /// running server, as stock Remote-SSH does.
     async fn phase_reload_keeps_terminal(s: &Story, window: &mut VsCodeWindow) {
+        let _logs = LogsOnFailure {
+            logs: s.vsc_logs(),
+            to: s.out.join("vsc-logs-u8-failed"),
+        };
         let opened = window
             .terminal("echo $$ > /tmp/u8.pid; exec sleep 100000")
             .await;
@@ -712,6 +736,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .expect("the window comes back");
         let after = s.shell(SERVER_PIDS).await;
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8-after-reload"));
         assert!(
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload (servers before [{before}], after [{after}]): the runtime keeps a session's setsid children, so the editor server and the terminal outlive the connection, as with Remote-SSH on any Linux host"
@@ -723,6 +748,14 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             kept_one,
             "the reload started a new server instead of reusing the running one (servers before [{before}], after [{after}])"
         );
+        // The next window opens the same folder on the same server, and VS Code reconnects a new window
+        // to every terminal the server still keeps. Left running, this one comes back there next to the
+        // new terminal, and when it comes back first it is the one that gets the typed line.
+        s.shell(&format!("kill {pid}")).await;
+        eventually_async("the terminal's process ended", SHOWS, || async {
+            (!s.alive(pid).await).then_some(())
+        })
+        .await;
     }
 
     /// U8, the other setting: with `remote.SSH.useLocalServer` on, a terminal's process also outlives
@@ -730,6 +763,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// same, so this one only shows that the setting does not break the reload. Closes the default
     /// window and returns one started with the setting on.
     async fn phase_local_server_keeps_terminal(s: &Story, window: VsCodeWindow) -> VsCodeWindow {
+        let _logs = LogsOnFailure {
+            logs: s.vsc_logs(),
+            to: s.out.join("vsc-logs-u8b-failed"),
+        };
         window.close().await.expect("the default window closes");
         // The window reads its settings file at its start, and `prepare` wrote the default ones: write
         // the ones with the local server on before it starts.
@@ -774,9 +811,19 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             s.alive(pid).await,
             "the terminal's process {pid} is not running before the reload"
         );
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-before-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-before-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         reload_or_report(&mut window, &s.out, &s.vsc_logs(), "u8b")
             .await
             .expect("the window comes back");
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-after-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-after-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         assert!(
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload with remote.SSH.useLocalServer on: the setting no longer reaches the window, or Remote-SSH's local server stopped keeping the guest's server"

@@ -92,6 +92,7 @@ fn full_layer() -> settings::WorkspaceLayer {
             "direct_ssh": true,
             "capture_logins": false,
             "warn_foreign_credentials": false,
+            "accent": "teal",
             "editor": {
                 "colour_theme": "Default Dark Modern", "font_size": 14,
                 "extensions": ["rust-lang.rust-analyzer"],
@@ -211,6 +212,27 @@ fn the_ssh_agent_pipe_is_trimmed_blank_is_unset_and_junk_is_refused() {
 }
 
 #[test]
+fn the_last_seen_version_is_trimmed_blank_is_unset_and_junk_is_refused() {
+    let apply = |version: Option<&str>| {
+        let mut prefs = settings::UiPrefs::default();
+        UiPrefs {
+            last_seen_version: version.map(str::to_owned),
+            ..UiPrefs::default()
+        }
+        .apply_to(&mut prefs)
+        .map(|()| prefs.last_seen_version)
+    };
+    assert_eq!(apply(Some(" 0.2.1 ")).unwrap().as_deref(), Some("0.2.1"));
+    assert_eq!(apply(Some("  ")).unwrap(), None, "blank is unset");
+    assert_eq!(apply(None).unwrap(), None);
+    for bad in ["0.2\n1", "0\u{0}2", &"1".repeat(65)] {
+        let err = apply(Some(bad)).unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(apply(Some(&"1".repeat(64))).is_ok());
+}
+
+#[test]
 fn the_free_space_lines_are_validated_alone_and_together() {
     let apply = |warn, fail| {
         let mut prefs = settings::UiPrefs::default();
@@ -255,6 +277,27 @@ fn density_choices_convert_both_ways() {
 }
 
 #[test]
+fn workspace_sort_choices_convert_both_ways() {
+    for (wire, stored) in [
+        (
+            WorkspaceSortChoice::Name,
+            settings::WorkspaceSortChoice::Name,
+        ),
+        (
+            WorkspaceSortChoice::Status,
+            settings::WorkspaceSortChoice::Status,
+        ),
+        (
+            WorkspaceSortChoice::Created,
+            settings::WorkspaceSortChoice::Created,
+        ),
+    ] {
+        assert_eq!(settings::WorkspaceSortChoice::from(wire), stored);
+        assert_eq!(WorkspaceSortChoice::from(stored), wire);
+    }
+}
+
+#[test]
 fn global_request_sets_vscode_options() {
     let mut g = settings::GlobalSettings::default();
     GlobalSettingsRequest {
@@ -290,10 +333,13 @@ fn global_request_sets_vscode_options() {
             inbox_shortcuts: Some(false),
             start_at_login: Some(true),
             notify_low_disk_space: Some(false),
+            notify_workspace_ready: Some(false),
             disk_warn_free_gb: Some(50),
             disk_fail_free_gb: Some(10),
             ssh_agent_pipe: Some(r"  \\.\pipe\pageant.alice  ".to_owned()),
             log_level: Some(LogLevelChoice::Debug),
+            last_seen_version: Some(" 0.2.1 ".to_owned()),
+            workspace_sort: Some(WorkspaceSortChoice::Created),
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
@@ -326,10 +372,16 @@ fn global_request_sets_vscode_options() {
     assert!(!g.ui.inbox_shortcuts());
     assert!(g.ui.start_at_login());
     assert!(!g.ui.notify_low_disk_space());
+    assert!(!g.ui.notify_workspace_ready());
     let lines = g.ui.disk_limits();
     assert_eq!((lines.warn().gb(), lines.fail().gb()), (50, 10));
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));
     assert_eq!(g.ui.log_level(), settings::LogLevelChoice::Debug);
+    assert_eq!(g.ui.last_seen_version.as_deref(), Some("0.2.1"));
+    assert_eq!(
+        g.ui.workspace_sort(),
+        settings::WorkspaceSortChoice::Created
+    );
     assert!(g.vscode_server.telemetry());
     assert!(!g.vscode_server.auto_update());
     assert!(!g.tools.mise());

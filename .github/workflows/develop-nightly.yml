@@ -5,17 +5,27 @@
 # out develop for the script and dispatches each workflow on develop's head unless that commit already has a
 # green, queued or running scheduled or manual run (ci/dispatch-on-develop.sh). A dispatched run is a manual run
 # on develop, so nightly-signal.yml opens "Nightly red: <workflow>" when it fails and closes the issue after a
-# green one. Cost of one run, summed over its jobs (measured on runs of 2026-12-04 and 2026-12-05): vm-linux
+# green one. `release.yml` is dispatched with `release_tag` = the next patch of the newest release
+# (ci/next-release-tag.sh): a dry run that verifies the tag, the release pins and features, and builds and tests
+# the MSI as that release (it calls msi.yml, so it replaces the plain msi dispatch and costs no more); it makes
+# no tag, draft or release (those jobs run on a tag push only). A release candidate's reds, which showed only at
+# release time on 0.2.1, are known the morning before, and the MSIs it keeps are what a later run on the same
+# tree reuses (ci/msi-reuse.sh). Cost of one run, summed over its jobs (measured on runs of 2026-12-04 and 2026-12-05): vm-linux
 # 170 runner-minutes (38 wall), vm-windows 185 (52), windows 170 (45), msi 100 (80), webkit 19 (19), so about
 # 650 a day at most, once per develop head. `mutants` (2,237 runner-minutes, 303 wall: more than all five
 # together, and 3 of its last 6 nightlies were cancelled) is dispatched on Sundays only, by the day gate of
-# ci/dispatch-on-develop.sh; it is not a required check. Not dispatched: `ci` (its schedule runs only the
+# ci/dispatch-on-develop.sh; it is not a required check. `soak-windows` (the installed app through a compressed
+# day on a hosted Windows runner) is dispatched at 05:17, after the 02:17 msi run has kept its MSI, with
+# hour_secs=60 (the 12 minute day, no plant) on the newest green develop MSI: 21 runner-minutes a night (run 48781917505: 21 wall, one Windows job), once
+# per develop head; its weekly 5 hour day (Sundays, 300 minutes plus setup) stays. A red one opens "Nightly red:
+# soak-windows (develop)" through the sweep in nightly-signal.yml. Not dispatched: `ci` (its schedule runs only the
 # advisories jobs, already red or green on main). This file must be on main for the cron to start.
 name: develop-nightly
 
 on:
   schedule:
     - cron: "17 2 * * *"
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +39,7 @@ concurrency:
 jobs:
   dispatch:
     name: nightlies on develop
+    if: ${{ github.event.schedule != '17 5 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -40,9 +51,29 @@ jobs:
       - name: dispatch the workflows on develop's head
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ci/dispatch-on-develop.sh vm-linux.yml vm-windows.yml windows.yml webkit.yml msi.yml
+        run: ci/dispatch-on-develop.sh vm-linux.yml vm-windows.yml windows.yml webkit.yml
+      - name: the release dry run on develop's head (no tag, draft or publish)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/dispatch-on-develop.sh --field release_tag="$(ci/next-release-tag.sh)" release.yml
       - name: the weekly mutants sweep on develop's head (Sundays)
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/dispatch-on-develop.sh --weekday 7 mutants.yml
+  soak:
+    name: the short Windows soak on develop's newest green MSI
+    if: ${{ github.event.schedule == '17 5 * * *' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: dispatch soak-windows with the 12 minute day
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/dispatch-on-develop.sh --field hour_secs=60 soak-windows.yml

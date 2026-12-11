@@ -168,10 +168,9 @@ async fn vm_host_creates_a_workspace_with_progress_and_stops_cleanly() {
 }
 
 /// A new workspace boots with a 16 GiB root disk: the guest's `df` on `/` says about 16 GiB, the
-/// host reports the 16 384 MiB capacity, and the image file is sparse, so what it takes on the host
-/// (Linux holes, NTFS sparse flag on Windows) is a small part of that and not the apparent size.
+/// host reports the 16 384 MiB capacity and the guest's own use is a small part of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
+async fn vm_host_boots_a_new_workspace_with_a_16_gib_root_disk() {
     let VmHost {
         host,
         runtime,
@@ -213,16 +212,22 @@ async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
         "df shows {guest_mib} MiB for a 16 GiB root disk"
     );
 
-    // The host's view: the capacity is the 16 GiB, the use is what the file takes (sparse).
-    let workspace = api.get(&format!("/api/workspaces/{name}")).await.json();
+    // The workspace's own figure is the guest's (what df reads), of the configured 16 GiB.
+    let workspace = puddle_test_kit::eventually_async(
+        "the guest's root disk use reaches the workspace",
+        Duration::from_secs(60),
+        || async {
+            let w = api.get("/api/workspaces").await.json()["workspaces"][0].clone();
+            w["root_disk_used_mib"].is_u64().then_some(w)
+        },
+    )
+    .await;
     assert_eq!(workspace["root_disk_size_mib"], 16_384, "{workspace}");
-    let used = workspace["root_disk_used_mib"]
-        .as_u64()
-        .unwrap_or_else(|| panic!("no root disk use in {workspace}"));
-    eprintln!("root disk takes {used} MiB of 16384 on the host");
+    let used = workspace["root_disk_used_mib"].as_u64().unwrap();
+    eprintln!("root disk holds {used} MiB of 16384 in the guest");
     assert!(
         used < 16_384 / 4,
-        "a mostly empty 16 GiB root disk takes {used} MiB: the file is not sparse"
+        "a mostly empty 16 GiB root disk holds {used} MiB"
     );
     assert_eq!(workspace["disk_warnings"], json!([]), "{workspace}");
 
@@ -691,7 +696,22 @@ async fn vm_host_notices_a_vm_that_was_killed_and_a_start_recovers_it() {
     )
     .await;
 
-    api.post(&format!("/api/workspaces/{name}/start"), "").await;
+    // The status reads crashed as soon as the host sees the dead VM; the release of what the VM
+    // held runs after it, and a start meanwhile is refused with a 409 that says to try again.
+    // A busy host takes seconds over that release, so the start is sent until it is accepted.
+    puddle_test_kit::eventually_async(
+        "the start of the crashed workspace is accepted",
+        Duration::from_secs(90),
+        || async {
+            let reply = api.post(&format!("/api/workspaces/{name}/start"), "").await;
+            match reply.status {
+                202 => Ok(()),
+                409 if reply.body.contains("still cleaning up") => Err(reply.body),
+                status => panic!("the start was refused: {status} {}", reply.body),
+            }
+        },
+    )
+    .await;
     let end = events
         .until(ended(name_static), Duration::from_secs(300))
         .await;
@@ -4992,6 +5012,94 @@ async fn vm_host_a_login_shell_lands_in_the_start_folder_and_a_missing_one_opens
         .await;
 }
 
+/// A file put into a running workspace through the API arrives whole: 300 MiB of pseudo-random
+/// bytes, one request, and the guest's `sha256sum` of the file equals the host's. A second upload
+/// under the same name is numbered and the first file is untouched; the files belong to the session
+/// user; a stopped workspace refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_host_an_uploaded_file_of_300_mib_arrives_whole_and_a_taken_name_is_numbered() {
+    use sha2::{Digest as _, Sha256};
+    let VmHost {
+        host,
+        runtime,
+        settings,
+        ..
+    } = start_vm_host("upload").await;
+    let name = format!("{}-upload", settings.prefix.as_str());
+    let sandbox = WorkspaceId::new(&name).unwrap();
+    let api = Api::new(host.url(), host.token());
+    let mut events = api.events().await;
+    let name_static: &'static str = Box::leak(name.clone().into_boxed_str());
+    let reply = api
+        .post(
+            "/api/workspaces",
+            &json!({"name": name, "repositories": [], "memory_mib": 1024}).to_string(),
+        )
+        .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
+        .until(ended(name_static), Duration::from_secs(600))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+
+    // Bytes that do not repeat, so a dropped or doubled piece changes the checksum.
+    let mut bytes = vec![0u8; 300 * 1024 * 1024];
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    for chunk in bytes.chunks_mut(8) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let word = state.to_le_bytes();
+        chunk.copy_from_slice(&word[..chunk.len()]);
+    }
+    let host_sum = puddle_types::hex_lower(&Sha256::digest(&bytes));
+    let path = format!("/api/workspaces/{name}/uploads/big%20file.bin");
+    let reply = api.post_file(&path, &bytes, Duration::from_secs(600)).await;
+    assert_eq!(reply.status, 201, "{}", reply.body);
+    assert_eq!(reply.json()["path"], "/workspace/uploads/big file.bin");
+    let guest_sum = guest(
+        &runtime,
+        &sandbox,
+        "sha256sum '/workspace/uploads/big file.bin' | cut -d' ' -f1",
+    )
+    .await;
+    assert_eq!(guest_sum.trim(), host_sum);
+    let left = guest(&runtime, &sandbox, "ls -A /workspace/uploads").await;
+    assert_eq!(left.trim(), "big file.bin", "a hidden file was left behind");
+
+    // The same name again: numbered, the first file untouched.
+    let again = api
+        .post_file(&path, b"second", Duration::from_secs(60))
+        .await;
+    assert_eq!(again.status, 201, "{}", again.body);
+    assert_eq!(again.json()["path"], "/workspace/uploads/big file (1).bin");
+    let guest_sum = guest(
+        &runtime,
+        &sandbox,
+        "sha256sum '/workspace/uploads/big file.bin' | cut -d' ' -f1; cat '/workspace/uploads/big file (1).bin'",
+    )
+    .await;
+    assert_eq!(guest_sum.trim(), format!("{host_sum}\nsecond"));
+
+    // The session user owns what it was sent.
+    let owner = guest(
+        &runtime,
+        &sandbox,
+        "stat -c %U '/workspace/uploads/big file.bin'",
+    )
+    .await;
+    let user = guest(&runtime, &sandbox, "stat -c %U /workspace").await;
+    assert_eq!(owner.trim(), user.trim());
+
+    let stopped = api.post(&format!("/api/workspaces/{name}/stop"), "").await;
+    assert_eq!(stopped.status, 202, "{}", stopped.body);
+    events
+        .until(ended(name_static), Duration::from_secs(300))
+        .await;
+    let refused = api.post_file(&path, b"late", Duration::from_secs(60)).await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+}
+
 /// The next thing the terminal says, within `within`.
 async fn terminal_next(
     link: &mut puddle_services::terminals::TerminalLink,
@@ -5150,6 +5258,21 @@ async fn vm_host_a_terminal_is_a_shell_as_the_session_user_in_the_start_folder()
     assert_shell_identity(&mut link, &user, &format!("{root}/play/src")).await;
 
     assert_prompt_shows_name(&mut link, &user, &name).await;
+
+    // A plain interactive bash (what an editor's terminal starts) reads only bash.bashrc.
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"bash -i\r".to_vec(),
+        ))
+        .await
+        .unwrap();
+    assert_prompt_shows_name(&mut link, &user, &name).await;
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"exit\r".to_vec(),
+        ))
+        .await
+        .unwrap();
 
     // The shell's own exit ends the session with its status.
     link.input
@@ -5791,4 +5914,48 @@ async fn vm_host_a_reset_of_the_root_disk_loses_packages_and_home_files_and_keep
 
     let down = host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
+}
+
+/// A person starts the image download, it reaches `ready` with the same byte counts a create
+/// reports, and the create that follows has no image step to show.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_host_creates_after_the_image_was_downloaded_ahead_without_an_image_step() {
+    let VmHost { host, settings, .. } = start_vm_host("prefetch").await;
+    let name = format!("{}-prefetch", settings.prefix.as_str());
+    let api = Api::new(host.url(), host.token());
+    let mut events = api.events().await;
+    assert_eq!(
+        api.get("/api/image-download").await.json()["state"],
+        "idle",
+        "nothing downloads before the click"
+    );
+    let started = api.post("/api/image-download", "").await;
+    assert_eq!(started.status, 200, "{}", started.body);
+    events
+        .until(
+            |e| e["type"] == "image_download_changed" && e["download"]["state"] == "ready",
+            Duration::from_mins(15),
+        )
+        .await;
+
+    let name_static: &'static str = Box::leak(name.clone().into_boxed_str());
+    let reply = api
+        .post(
+            "/api/workspaces",
+            &json!({"name": name, "memory_mib": 1024}).to_string(),
+        )
+        .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
+        .until(ended(name_static), Duration::from_secs(600))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+    let steps = events.steps(&name);
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s == "pulling_image" || s == "unpacking_image"),
+        "{steps:?}"
+    );
+    host.shutdown().await;
 }

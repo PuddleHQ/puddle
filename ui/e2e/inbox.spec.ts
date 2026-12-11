@@ -631,6 +631,28 @@ test.describe("keyboard only", () => {
         scope: { type: "workspace", workspace: "shop" },
       });
     },
+    allowFor: async (s, { page, request, backend, hosts }) => {
+      await page.keyboard.press(s.keys.join("+"));
+      await page
+        .getByRole("menuitem", { name: /^Allow for 30 minutes$/ })
+        .click();
+      await expect(rowFor(page, hosts[0])).toHaveCount(0);
+      const rule = (await rules(request, backend)).find(
+        (r) => r.pattern === hosts[0],
+      );
+      expect(rule).toMatchObject({ effect: "allow" });
+      expect(rule?.expires_at).not.toBeNull();
+    },
+    denyFor: async (s, { page, request, backend, hosts }) => {
+      await page.keyboard.press(s.keys.join("+"));
+      await page.getByRole("menuitem", { name: /^Deny for 1 day$/ }).click();
+      await expect(rowFor(page, hosts[0])).toHaveCount(0);
+      const rule = (await rules(request, backend)).find(
+        (r) => r.pattern === hosts[0],
+      );
+      expect(rule).toMatchObject({ effect: "deny" });
+      expect(rule?.expires_at).not.toBeNull();
+    },
     next: async (s, { page, hosts }) => {
       await page.keyboard.press(letter(s));
       await expect(rowFor(page, hosts[1])).toHaveAttribute(
@@ -670,6 +692,16 @@ test.describe("keyboard only", () => {
           ),
         [],
       );
+    },
+    details: async (_s, { page, hosts }) => {
+      await page.keyboard.press("j");
+      await page.keyboard.press("ArrowRight");
+      const panel = page.getByRole("region", {
+        name: `Details of the request for ${hosts[1]}`,
+      });
+      await expect(panel).toBeVisible();
+      await page.keyboard.press("ArrowLeft");
+      await expect(panel).toHaveCount(0);
     },
     everywhere: async (s, { page, request, backend, hosts }) => {
       expect(s.keys).toEqual(["Ctrl", "click"]);
@@ -773,7 +805,7 @@ test.describe("keyboard only", () => {
     );
   });
 
-  test("Tab reaches Allow, Deny and the more-choices button of a row in order; the options are a normal form that Escape closes", async ({
+  test("Tab reaches Allow, Deny, their duration carets and the more-choices button of a row in order; the options are a normal form that Escape closes", async ({
     page,
     request,
     backend,
@@ -784,7 +816,15 @@ test.describe("keyboard only", () => {
     await row.waitFor();
     await row.getByRole("button", { name: /^Allow/ }).focus();
     await page.keyboard.press("Tab");
+    await expect(
+      row.getByRole("button", { name: /^How long to allow/ }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(row.getByRole("button", { name: /^Deny/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      row.getByRole("button", { name: /^How long to deny/ }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     const chevron = row.getByRole("button", { name: /^More choices/ });
     await expect(chevron).toBeFocused();
@@ -862,6 +902,114 @@ test.describe("keyboard only", () => {
           )?.scope,
       )
       .toEqual({ type: "global" });
+  });
+
+  test("a row opens its details with the Right arrow and with the chevron while live rows arrive, and no row moves", async ({
+    page,
+    backend,
+  }) => {
+    await ask(backend, "shop", "detail-a.example.com");
+    await ask(backend, "shop", "detail-b.example.com");
+    await openInbox(page, backend);
+    await reach(page, "detail-a.example.com");
+    const ids = async () =>
+      page
+        .locator("li.req")
+        .evaluateAll((rows) =>
+          rows.map((r) => (r as HTMLElement).dataset["requestId"]),
+        );
+    const before = await ids();
+    await page.keyboard.press("ArrowRight");
+    const panel = (host: string) =>
+      page.getByRole("region", { name: `Details of the request for ${host}` });
+    await expect(panel("detail-a.example.com")).toContainText(
+      "Headers, query strings and bodies are never recorded",
+    );
+    // A request that arrives meanwhile does not push the open row's neighbours around.
+    await ask(backend, "shop", "detail-live.example.com");
+    await showArrived(page, rowFor(page, "detail-live.example.com"));
+    await expect(panel("detail-a.example.com")).toBeVisible();
+    await expect
+      .poll(async () => (await ids()).filter((id) => before.includes(id!)))
+      .toEqual(before);
+    await page.keyboard.press("ArrowLeft");
+    await expect(panel("detail-a.example.com")).toHaveCount(0);
+    // The mouse: the chevron at the row start.
+    await rowFor(page, "detail-b.example.com")
+      .getByRole("button", { name: /^Show the details of/ })
+      .click();
+    await expect(panel("detail-b.example.com")).toBeVisible();
+    await rowFor(page, "detail-b.example.com")
+      .getByRole("button", { name: /^Hide the details of/ })
+      .click();
+    await expect(panel("detail-b.example.com")).toHaveCount(0);
+  });
+
+  test("the details list the method and path of each request, mask a token-like run, cut a long path and say why an HTTPS connection has none", async ({
+    page,
+    backend,
+  }) => {
+    const token = `ghp_${"a1b2c3d4".repeat(3)}`;
+    const longPath = `/${Array.from({ length: 30 }, (_, i) => `part${i}`).join("/")}`;
+    await ask(backend, "shop", "plain.example.com", {
+      repeat: 2,
+      request_line: { method: "GET", path: "/v1/items?token=never-kept" },
+    });
+    await ask(backend, "shop", "token.example.com", {
+      request_line: { method: "POST", path: `/v1/keys/${token}/send` },
+    });
+    await ask(backend, "shop", "long.example.com", {
+      request_line: { method: "PUT", path: longPath },
+    });
+    await ask(backend, "shop", "tls.example.com");
+    await openInbox(page, backend);
+    const open = async (host: string) => {
+      await rowFor(page, host)
+        .getByRole("button", { name: /^Show the details of/ })
+        .click();
+      return page.getByRole("region", {
+        name: `Details of the request for ${host}`,
+      });
+    };
+
+    const plain = await open("plain.example.com");
+    const plainItem = plain.locator("ul.groups li");
+    await expect(plainItem).toHaveCount(1);
+    await expect(plainItem).toContainText("GET /v1/items");
+    await expect(plainItem).toContainText("×2");
+    await expect(plain).not.toContainText("never-kept");
+    await expect(plain).not.toContainText("encrypted");
+    await expect(plain.getByRole("button", { name: "Show full" })).toHaveCount(
+      0,
+    );
+
+    const masked = await open("token.example.com");
+    await expect(masked.locator("ul.groups li")).toContainText(
+      "POST /v1/keys/…/send",
+    );
+    await expect(masked).not.toContainText(token);
+    await masked.getByRole("button", { name: "Show hidden part" }).click();
+    await expect(masked.locator("ul.groups li")).toContainText(
+      `POST /v1/keys/${token}/send`,
+    );
+
+    const long = await open("long.example.com");
+    const shown = long.locator("ul.groups li .mono");
+    await expect(shown).toContainText("PUT /part0/part1");
+    await expect(shown).not.toContainText("part29");
+    await long.getByRole("button", { name: "Show full" }).click();
+    await expect(shown).toContainText("part29");
+    await expect(long.getByRole("button", { name: "Show full" })).toHaveCount(
+      0,
+    );
+
+    const tls = await open("tls.example.com");
+    await expect(tls.locator("ul.groups li")).toContainText(
+      "HTTPS connection to tls.example.com",
+    );
+    await expect(tls).toContainText(
+      "For a connection with no path, Puddle saw the address only",
+    );
   });
 
   test("shortcuts do nothing while a field has focus or a dialog is open", async ({
@@ -980,7 +1128,8 @@ test.describe("accessibility", () => {
     await openInbox(page, backend);
     const row = rowFor(page, "registry.example.org");
     await expect(row).toBeVisible();
-    await expect(row.getByRole("button")).toHaveCount(3);
+    // The expand chevron, Allow and its durations, Deny and its durations, More options.
+    await expect(row.getByRole("button")).toHaveCount(6);
     const buttons = [
       ...(await row.getByRole("button").all()),
       page.getByRole("button", { name: "Keyboard shortcuts" }),

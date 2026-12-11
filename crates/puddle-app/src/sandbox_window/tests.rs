@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use puddle_types::fixture;
 
 use super::*;
+use size::EditorSize;
 
 fn workspace(name: &str) -> WorkspaceId {
     WorkspaceId::new(name).unwrap()
@@ -354,6 +355,7 @@ fn fixture() -> Fixture {
         refused,
         new_window: Arc::new(|_, _| {}),
         last_closed: Arc::new(move |w| sink.lock().unwrap().push(w.to_string())),
+        download: Arc::new(|_| {}),
     });
     Fixture { windows, ended }
 }
@@ -549,6 +551,7 @@ fn a_new_window_request_creates_a_guarded_window_or_goes_to_the_browser_or_is_dr
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     let ask = |url: &str| windows.new_window(app.handle(), &t, &Url::parse(url).unwrap(), None);
@@ -592,6 +595,7 @@ fn a_page_cannot_open_more_windows_of_its_workspace_than_the_cap() {
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     let ask = |url: &str| windows.new_window(app.handle(), &t, &Url::parse(url).unwrap(), None);
@@ -627,6 +631,7 @@ fn a_proxy_link_opens_a_guarded_window_on_the_forwarded_port_s_own_origin() {
         open_external,
         refused,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
         new_window: Arc::new(|_, _| {}),
     });
     let t = mock_target("demo", data.path());
@@ -686,6 +691,7 @@ fn a_new_window_that_cannot_be_built_says_so_and_is_not_counted() {
         refused,
         new_window,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     });
     let t = mock_target("demo", data.path());
     // The label it would take is already in use.
@@ -721,6 +727,7 @@ fn an_app_window_that_cannot_be_built_says_so_and_opens_nothing_in_the_browser()
         open_external,
         refused,
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
         new_window: Arc::new(|_, _| {}),
     });
     let t = mock_target("demo", data.path());
@@ -874,4 +881,144 @@ fn the_editor_window_builder_leaves_file_drops_to_the_page() {
     let body = &source[from..];
     let chain = &body[..body.find("builder.build()").expect("build ends")];
     assert!(chain.contains(".disable_drag_drop_handler()"));
+}
+
+fn kept_size(data: &Path) -> EditorSize {
+    size::load(&size::file_for(&data.join("demo")))
+}
+
+#[test]
+fn an_editor_window_opens_at_the_size_kept_fitted_to_the_monitor() {
+    let data = tempfile::tempdir().unwrap();
+    let file = size::file_for(&data.path().join("demo"));
+    size::save(
+        &file,
+        &EditorSize {
+            width: 3000.0,
+            height: 700.0,
+            maximized: true,
+        },
+    )
+    .unwrap();
+    let Fixture { windows, .. } = fixture();
+    assert_eq!(
+        windows.size_to_open(&file, Some((1920.0, 1040.0))),
+        EditorSize {
+            width: 1920.0,
+            height: 700.0,
+            maximized: true
+        }
+    );
+    // Read once: the file changing underneath changes nothing until the next run.
+    size::save(&file, &EditorSize::default()).unwrap();
+    assert_eq!(windows.size_to_open(&file, None).width, 3000.0);
+}
+
+#[test]
+fn with_no_size_kept_an_editor_window_opens_at_1400_by_900() {
+    let data = tempfile::tempdir().unwrap();
+    let file = size::file_for(&data.path().join("demo"));
+    let Fixture { windows, .. } = fixture();
+    assert_eq!(windows.size_to_open(&file, None), EditorSize::default());
+}
+
+#[test]
+fn a_resize_is_written_when_the_window_ends_and_not_before() {
+    let data = tempfile::tempdir().unwrap();
+    let file = size::file_for(&data.path().join("demo"));
+    let Fixture { windows, .. } = fixture();
+    windows.note_resize(&file, (1000, 700), 1.0, false, false);
+    assert!(!file.exists());
+    windows.keep_size(&file);
+    assert_eq!(
+        size::load(&file),
+        EditorSize {
+            width: 1000.0,
+            height: 700.0,
+            maximized: false
+        }
+    );
+    // Written once: a second window's end with nothing new does not write again.
+    std::fs::remove_file(&file).unwrap();
+    windows.keep_size(&file);
+    assert!(!file.exists());
+}
+
+#[test]
+fn a_resize_to_the_size_already_kept_writes_nothing() {
+    let data = tempfile::tempdir().unwrap();
+    let file = size::file_for(&data.path().join("demo"));
+    let Fixture { windows, .. } = fixture();
+    windows.note_resize(&file, (1400, 900), 1.0, false, false);
+    windows.keep_size(&file);
+    assert!(!file.exists());
+}
+
+#[test]
+fn the_last_resize_wins_and_a_maximize_keeps_the_size_from_before() {
+    let data = tempfile::tempdir().unwrap();
+    let file = size::file_for(&data.path().join("demo"));
+    let Fixture { windows, .. } = fixture();
+    windows.note_resize(&file, (1000, 700), 1.0, false, false);
+    windows.note_resize(&file, (1200, 800), 1.0, false, false);
+    windows.note_resize(&file, (1920, 1040), 1.0, true, false);
+    windows.note_resize(&file, (160, 28), 1.0, false, true);
+    windows.keep_size(&file);
+    assert_eq!(
+        size::load(&file),
+        EditorSize {
+            width: 1200.0,
+            height: 800.0,
+            maximized: true
+        }
+    );
+}
+
+#[test]
+fn a_size_that_cannot_be_written_is_tried_again_at_the_next_end() {
+    let data = tempfile::tempdir().unwrap();
+    let blocker = data.path().join("blocker");
+    std::fs::write(&blocker, "").unwrap();
+    let file = blocker.join("editor-window.json");
+    let Fixture { windows, .. } = fixture();
+    windows.note_resize(&file, (1000, 700), 1.0, false, false);
+    windows.keep_size(&file);
+    std::fs::remove_file(&blocker).unwrap();
+    windows.keep_size(&file);
+    assert_eq!(size::load(&file).width, 1000.0);
+}
+
+#[test]
+fn the_window_s_events_keep_its_size_for_the_next_editor_window() {
+    let app = tauri::test::mock_app();
+    let data = tempfile::tempdir().unwrap();
+    let Fixture { windows, .. } = fixture();
+    let t = target("demo", data.path(), None);
+    windows.open(&app, &t).unwrap();
+    let file = size::file_for(&t.data_folder);
+    let on_event = windows.size_event(app.handle().clone(), "vs-demo".to_owned(), file);
+    on_event(&WindowEvent::Focused(true));
+    on_event(&WindowEvent::Resized(tauri::PhysicalSize::new(1111, 666)));
+    assert_eq!(kept_size(data.path()), EditorSize::default());
+    on_event(&WindowEvent::Destroyed);
+    assert_eq!(
+        kept_size(data.path()),
+        EditorSize {
+            width: 1111.0,
+            height: 666.0,
+            maximized: false
+        }
+    );
+}
+
+#[test]
+fn a_resize_of_a_window_that_is_gone_keeps_nothing() {
+    let app = tauri::test::mock_app();
+    let data = tempfile::tempdir().unwrap();
+    let Fixture { windows, .. } = fixture();
+    let file = size::file_for(&data.path().join("demo"));
+    let on_event = windows.size_event(app.handle().clone(), "vs-demo".to_owned(), file);
+    on_event(&WindowEvent::Resized(tauri::PhysicalSize::new(1111, 666)));
+    on_event(&WindowEvent::Destroyed);
+    assert_eq!(kept_size(data.path()), EditorSize::default());
 }

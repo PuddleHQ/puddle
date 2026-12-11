@@ -41,9 +41,9 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(
-      page.getByText(/A change applies at the next restart/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveText(
+      "Applies at the next start.",
+    );
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
@@ -82,7 +82,7 @@ test.describe("the settings tab", () => {
       .toBeNull();
   });
 
-  test("cpus: choose a count from the keyboard, it is kept, says a running workspace keeps its count, and the API takes 1 up to the computer's cores only", async ({
+  test("cpus: choose a count from the keyboard, it is kept, says it applies at the next start, and the API takes 1 up to the computer's cores only", async ({
     page,
     request,
     backend,
@@ -97,9 +97,9 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(
-      page.getByText(/A running workspace keeps the count it started with/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveText(
+      "Applies at the next start.",
+    );
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);
@@ -160,7 +160,14 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/editor");
+    const clipboard = page.getByLabel("Pages reading the clipboard", {
+      exact: true,
+    });
+    await expect(clipboard).toHaveValue("ask");
+    await clipboard.selectOption("deny");
+    await expect(page.getByText("Clipboard saved.")).toBeVisible();
+    await page.goto("/workspaces/web-shop/network");
     const loopback = page.getByLabel("This computer (loopback)", {
       exact: true,
     });
@@ -173,12 +180,6 @@ test.describe("the settings tab", () => {
     await expect(
       page.getByText("This computer (loopback) saved."),
     ).toBeVisible();
-    const clipboard = page.getByLabel("Pages reading the clipboard", {
-      exact: true,
-    });
-    await expect(clipboard).toHaveValue("ask");
-    await clipboard.selectOption("deny");
-    await expect(page.getByText("Clipboard saved.")).toBeVisible();
     const stored = (await (
       await request.get("/api/settings/workspaces/web-shop", {
         headers: auth(backend),
@@ -223,7 +224,7 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/credentials");
     const capture = page.getByLabel("Keep logins made in this workspace", {
       exact: true,
     });
@@ -322,7 +323,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const mode = page.getByRole("combobox", { name: "Which hosts to decrypt" });
     await expect(mode).toHaveValue("known_only");
     await mode.selectOption("all");
@@ -351,7 +352,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const notice = page.getByRole("region", { name: "Notices" });
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
@@ -399,7 +400,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
     });
@@ -457,6 +458,108 @@ test.describe("the settings tab", () => {
     await memory.selectOption({ label: "4 GiB" });
     await expect(page.getByRole("alert")).toContainText("Memory is too small.");
     await expect(memory).toHaveValue(before);
+  });
+});
+
+test.describe("searching a workspace's settings", () => {
+  const search = (page: import("@playwright/test").Page, text: string) =>
+    page
+      .getByRole("searchbox", { name: "Search this workspace's settings" })
+      .fill(text);
+
+  test("a result on this page lands the keyboard on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "memory");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Memory/ })
+      .click();
+    await expect(page).toHaveURL(/\/settings#ws-memory$/);
+    await expect(page.getByLabel("Memory", { exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("searchbox", { name: "Search this workspace's settings" }),
+    ).toHaveValue("");
+  });
+
+  test("a result on another page opens that page and lands on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "vpn");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Company network/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/network#ws-local-company_network$/,
+    );
+    await expect(
+      page.getByLabel("Company network", { exact: true }),
+    ).toBeFocused();
+  });
+
+  test("a page of the tab with no rows is found by a typed phrase", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "ssh agent");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^SSH agent/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/settings\/ssh-agent$/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "SSH agent", level: 2 }),
+    ).toBeVisible();
+  });
+
+  test("a result inside Details opens the disclosure first", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await expect(page.locator("details#details")).not.toHaveAttribute("open");
+    await search(page, "reclaim");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Disk space/ })
+      .click();
+    await expect(page.locator("details#details")).toHaveAttribute("open", "");
+    // A disabled button takes no focus: the line around it does.
+    await expect(page.locator("#ws-disk-space:focus-within")).toBeVisible();
+  });
+
+  test("says when nothing matches", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "zzzz");
+    await expect(page.getByText('No setting matches "zzzz".')).toBeVisible();
+  });
+
+  test.describe("at 390 px wide", () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test("the results fit without a sideways scroll and pass axe", async ({
+      page,
+      backend,
+    }) => {
+      await openDetail(page, backend, "web-shop", "settings");
+      await search(page, "disk");
+      await expect(
+        page.getByRole("region", { name: "Search results" }).getByRole("link"),
+      ).not.toHaveCount(0);
+      await staysEmpty(page, async () => {
+        const o = await overflow(page);
+        return o.by === 0 ? [] : o.culprits;
+      });
+      await expectNoAxeViolations(page, "workspace settings search results");
+    });
   });
 });
 
@@ -615,6 +718,8 @@ test.describe("accessibility", () => {
       "network",
       "git",
       "settings/environment",
+      "settings/credentials",
+      "settings/editor",
       "settings/shell-init",
       "settings/ssh-agent",
       "settings/ports",
@@ -740,6 +845,8 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
       .getByRole("navigation", { name: "Workspace sections" })
       .getByRole("link", { name: "Settings" })
       .click();
+    // The disk lines sit behind the closed Details disclosure; WebKit counts closed content as hidden.
+    await page.locator("summary", { hasText: "Details" }).click();
     await expect(page.getByText("9.7 GiB of 24 GiB used")).toBeVisible();
     await expectNoAxeViolations(page, "after the grow");
   });

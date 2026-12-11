@@ -71,6 +71,7 @@ pub(crate) mod orphans;
 mod access;
 mod boot;
 mod create_and_grow;
+mod image_download;
 mod images;
 mod memory_at_start;
 mod monitor;
@@ -80,6 +81,7 @@ mod service;
 mod settle;
 mod start_stop_delete;
 mod tools;
+mod usage;
 
 impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
     fn on_microsoft_server(&self) -> Vec<WorkspaceId> {
@@ -390,6 +392,11 @@ struct Inner<R: Runtime + Clone> {
     maintenance_image: watch::Sender<Warmth>,
     /// The default image's description from its labels, once read; see [`HostWorkspaces::default_image_description`].
     default_image_note: Mutex<ImageNote>,
+    /// The download of the default image a person started ahead of the first create; see
+    /// [`HostWorkspaces::start_default_image_download`].
+    image_download: watch::Sender<puddle_types::ImageDownload>,
+    /// Ends the running download's task.
+    image_download_stop: Mutex<Option<image_download::Stop>>,
     /// Workspaces whose start found their shell-init folder changed from inside, until `settle`
     /// has said so (with what the boot hook found, as one notice).
     shell_init_changed_inside: Mutex<BTreeSet<WorkspaceId>>,
@@ -755,6 +762,9 @@ fn kept_login_row(login: &puddle_logins::KeptLogin) -> KeptLogin {
 
 #[cfg(test)]
 mod clone_detail_tests;
+
+#[cfg(test)]
+mod usage_tests;
 
 #[cfg(test)]
 mod room_for_a_grow_tests;

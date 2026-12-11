@@ -234,14 +234,48 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
   });
 
-  test("a running workspace can't be deleted", async ({ page, backend }) => {
+  test("a running workspace is stopped and deleted in one flow", async ({
+    page,
+    backend,
+  }) => {
     await openDetail(page, backend, "web-shop", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(
+      "Deleting stops it first, and everything running in it ends.",
+    );
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(toast(page, "Deleting web-shop.")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("a stop that fails stays in the delete dialog and the workspace stays", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await backend.control.step({
+      do: "fail_workspace",
+      operation: "stop",
+      reason: "the guest did not answer",
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "the guest did not answer",
+    );
     await expect(
-      page.getByRole("button", { name: "Delete workspace…" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText("Stop the workspace before deleting it."),
-    ).toBeVisible();
+      dialog.getByRole("button", { name: "Stop and delete workspace" }),
+    ).toBeEnabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Running").first()).toBeVisible();
   });
 
   test("a delete that fails says why and the workspace stays", async ({
@@ -359,7 +393,7 @@ test.describe("the detail page", () => {
       /Use the global/,
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
-    const select = page.getByLabel("Private networks", { exact: true });
+    const select = page.getByLabel("Allow direct SSH", { exact: true });
     await settled(page);
     await expect
       .poll(() =>
@@ -403,9 +437,61 @@ test.describe("the detail page", () => {
     await expect(web).toContainText("Out of memory");
   });
 
+  test("the image and the disk sit behind a Details disclosure that starts closed and opens from the keyboard", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    const summary = page.getByText("Image, disk size and disk space.");
+    await expect(page.getByText("Details", { exact: true })).toBeVisible();
+    await expect(summary).toBeVisible();
+    const reclaim = page.getByRole("button", { name: "Reclaim space" });
+    await expect(reclaim).toBeHidden();
+    // The summary is a focusable disclosure: Space or Enter opens it, and the controls inside are reachable.
+    await page.locator("summary", { hasText: "Details" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Image$/ })).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Disk$/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeHidden();
+    // Start folder and Run as stay outside the disclosure.
+    await expect(
+      page.getByRole("textbox", { name: "Start folder" }),
+    ).toBeVisible();
+  });
+
+  test("the open Details block fits at 390 px wide without a sideways scroll", async ({
+    page,
+    backend,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.locator("summary", { hasText: "Details" }).click();
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      )
+      .toBe(true);
+  });
+
+  test("a link to #details opens the disclosure", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.goto(`${page.url()}#details`);
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+  });
+
   test("reclaim space runs and reports", async ({ page, backend }) => {
     await openDetail(page, backend, "web-shop", "settings");
     await backend.control.step({ do: "hold_workspaces" });
+    await page.getByText("Image, disk size and disk space.").click();
     await page.getByRole("button", { name: "Reclaim space" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "Reclaiming" }),
@@ -444,6 +530,76 @@ test.describe("the detail page", () => {
     await expect(page).toHaveURL(
       /\/workspaces\/web-shop\/settings\/environment$/,
     );
+  });
+
+  test("each control that left the Settings table is at its new page, and an old anchor leads there", async ({
+    page,
+    backend,
+  }) => {
+    const moved: [string, RegExp, string][] = [
+      [
+        "settings#local-destinations",
+        /\/workspaces\/web-shop\/network#local-destinations$/,
+        "This computer (loopback)",
+      ],
+      [
+        "settings#port-forwarding",
+        /\/workspaces\/web-shop\/settings\/ports#port-forwarding$/,
+        "Forward new ports to this computer on their own",
+      ],
+      [
+        "settings#editor",
+        /\/workspaces\/web-shop\/settings\/editor#editor$/,
+        "Pages reading the clipboard",
+      ],
+    ];
+    await openDetail(page, backend, "web-shop", "settings");
+    for (const [from, url, label] of moved) {
+      await page.goto(`/workspaces/web-shop/${from}`);
+      await expect(page).toHaveURL(url);
+      await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+    }
+    // Reached from the list, the rest are where they were put, and none is on General any more.
+    await page.goto("/workspaces/web-shop/settings/credentials");
+    await expect(
+      page.getByLabel("Keep logins made in this workspace", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Warn when a tool sends a token of its own"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Kept logins" }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings/editor");
+    for (const label of [
+      "Editor colour theme",
+      "Font size (pixels)",
+      "Extensions to install",
+      "Key bindings",
+      "Custom editor settings",
+    ]) {
+      await expect(page.getByLabel(label)).toBeVisible();
+    }
+    await page.goto("/workspaces/web-shop/network");
+    await expect(
+      page.getByRole("combobox", { name: "Which hosts to decrypt" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("group", {
+        name: "Hosts a tool refused Puddle's certificate for",
+      }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings");
+    await expect(page.getByLabel("Memory", { exact: true })).toBeVisible();
+    for (const label of [
+      "This computer (loopback)",
+      "Pages reading the clipboard",
+      "Keep logins made in this workspace",
+      "Editor colour theme",
+      "Which hosts to decrypt",
+    ]) {
+      await expect(page.getByLabel(label)).toHaveCount(0);
+    }
   });
 
   test("start and stop work from the detail page", async ({
@@ -704,7 +860,7 @@ test.describe("the network tab", () => {
       .click();
     await expect(page.locator("li.req")).toHaveCount(0);
     await expect(page.getByText(/waiting for web-shop/)).toBeVisible();
-    const rules = page.getByRole("table");
+    const rules = page.getByRole("table", { name: "Rules" });
     await expect(rules).toContainText("registry.npmjs.org"); // for every workspace
     await expect(rules).toContainText("api.example.com");
     await expect(rules).not.toContainText("ads.example.net"); // docs-site's rule

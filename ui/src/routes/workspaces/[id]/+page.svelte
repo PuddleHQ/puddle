@@ -5,6 +5,7 @@
   import { page } from "$app/state";
   import EditorInstallNotice from "#lib/components/EditorInstallNotice.svelte";
   import RecentRequests from "#lib/components/RecentRequests.svelte";
+  import ResourcesCard from "#lib/components/ResourcesCard.svelte";
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import VolumeMissingNotice from "#lib/components/VolumeMissingNotice.svelte";
   import WaitingRequests from "#lib/components/WaitingRequests.svelte";
@@ -115,8 +116,7 @@
   {/each}
 
   <div class="stack">
-    <!-- Reserved for the resource bars. -->
-    <div class="slot" data-slot="resource-bars"></div>
+    <ResourcesCard {workspace} />
 
     <WaitingRequests workspace={workspace.id} name={workspace.name} />
 
@@ -170,9 +170,6 @@
   .notice {
     max-width: var(--page-reading-width);
     margin-bottom: var(--space-4);
-  }
-  .slot:empty {
-    display: none;
   }
   .muted {
     color: var(--color-text-muted);

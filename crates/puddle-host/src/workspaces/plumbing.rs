@@ -45,6 +45,16 @@ pub(super) enum CreateSaveError {
     List(#[from] HostError),
 }
 
+/// The state a listed workspace starts in: what reconcile found for its sandbox when that was a
+/// crash or a missing volume, else stopped.
+fn restored_status(found: Option<&WorkspaceStatus>) -> WorkspaceStatus {
+    match found {
+        Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
+        Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
+        _ => WorkspaceStatus::Stopped,
+    }
+}
+
 impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// The service over `parts`, with the workspaces the book held and the state each sandbox
     /// was left in by reconcile (no sandbox: stopped).
@@ -96,11 +106,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             record.created_at = stored.created_at;
             record.disk_size_mib = stored.disk_size_mib;
             record.root_disk_grown_mib = stored.root_disk_grown_mib;
-            record.status = match status.get(&id) {
-                Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
-                Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
-                _ => WorkspaceStatus::Stopped,
-            };
+            (record.root_disk_used_mib, record.root_disk_read_at) = stored.root_disk_reading;
+            record.status = restored_status(status.get(&id));
             slots.insert(id, Slot::new(record, false));
         }
         // An id retired again above was not cleaned since.
@@ -145,6 +152,11 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 running: watch::channel(0).0,
                 maintenance_image: watch::channel(Warmth::Cold).0,
                 default_image_note: Mutex::new(ImageNote::Cold),
+                image_download: watch::channel(puddle_types::ImageDownload::plain(
+                    puddle_types::ImageDownloadState::Idle,
+                ))
+                .0,
+                image_download_stop: Mutex::new(None),
                 shell_init_changed_inside: Mutex::new(BTreeSet::new()),
                 env_missed_while_booting: Mutex::new(BTreeSet::new()),
                 listings: Mutex::new(BTreeMap::new()),
@@ -222,6 +234,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 created_at: slot.record.created_at,
                 disk_size_mib: slot.record.disk_size_mib,
                 root_disk_grown_mib: slot.record.root_disk_grown_mib,
+                root_disk_reading: (
+                    slot.record.root_disk_used_mib,
+                    slot.record.root_disk_read_at,
+                ),
                 creating: slot.creating,
                 deleting: slot.deleting,
             })

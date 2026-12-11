@@ -66,14 +66,35 @@ pub struct SandboxInfo {
     pub volume_mounts: Vec<GuestPath>,
 }
 
-/// The root disk of a sandbox (home directory, tool caches, installed packages): its capacity and
-/// the part of its image that holds data on the host.
+/// The root disk of a sandbox (home directory, tool caches, installed packages): its capacity.
+/// How full it is comes from the guest ([`Runtime::usage`]), not from the image on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RootDiskUse {
     /// The most the root disk can hold.
     pub size: DiskSize,
-    /// What the image takes on the host now, never more than `size`.
-    pub used: DiskSize,
+}
+
+/// A figure of how much of something is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InUse {
+    /// What is used now, in bytes.
+    pub used_bytes: u64,
+    /// What there is, in bytes.
+    pub total_bytes: u64,
+}
+
+/// How busy a running sandbox is, from the runtime's own sampling (what the guest sees, not what
+/// the VM takes on the host). Each figure the runtime could not read yet is `None`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SandboxUsage {
+    /// The guest's vCPU time over the last sample: 100 is one vCPU fully busy, so the most it
+    /// reads is 100 times the vCPU count.
+    pub cpu_percent: f32,
+    /// Guest memory in use. `None` until the guest reports it (the first seconds after a boot, or
+    /// a guest that stopped reporting).
+    pub memory: Option<InUse>,
+    /// The root disk as the guest sees it. `None` while the guest has not sampled it.
+    pub root_disk: Option<InUse>,
 }
 
 /// When a root disk's new size takes effect, from [`Runtime::grow_root_disk`].
@@ -327,6 +348,18 @@ pub trait Runtime: Send + Sync + 'static {
         name: &SandboxName,
         size: DiskSize,
     ) -> impl Future<Output = Result<RootDiskGrowth, ComputeError>> + Send;
+
+    /// How busy the running sandbox `name` is now: CPU, memory and root disk as the guest sees
+    /// them, from the runtime's sampling (no call into the guest).
+    ///
+    /// # Errors
+    ///
+    /// [`ComputeError::NotFound`]; [`ComputeError::InvalidState`] when it isn't running;
+    /// [`ComputeError::Runtime`] when the runtime has no sample.
+    fn usage(
+        &self,
+        name: &SandboxName,
+    ) -> impl Future<Output = Result<SandboxUsage, ComputeError>> + Send;
 
     /// Every sandbox the runtime knows, in name order, including ones Puddle didn't create.
     ///

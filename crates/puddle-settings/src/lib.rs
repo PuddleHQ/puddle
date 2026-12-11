@@ -88,8 +88,9 @@ pub use resolve::{
     Effective, EffectiveToggles, Resolved, Source, host_cpu_count, resolve, resolve_on_host,
 };
 pub use values::{
-    AppIconChoice, ClipboardRead, CloseBehaviour, DensityChoice, DiskWarningPercent, HexColour,
-    LogLevelChoice, PaletteChoice, ReconnectionGrace, ServerChoice, ThemeChoice,
+    AccentColour, AppIconChoice, ClipboardRead, CloseBehaviour, DensityChoice, DiskWarningPercent,
+    HexColour, LogLevelChoice, PaletteChoice, ReconnectionGrace, ServerChoice, ThemeChoice,
+    WorkspaceSortChoice,
 };
 pub use workspace::{
     MiseMode, WORKSPACE_SCHEMA_VERSION, WorkspacePorts, WorkspaceSettings, WorkspaceTools,

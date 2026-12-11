@@ -60,7 +60,7 @@
     done === null ? undefined : document.getElementById(headingId);
 </script>
 
-<section class="kept" aria-labelledby={headingId}>
+<section class="kept" id="ws-kept-logins" aria-labelledby={headingId}>
   <h3 id={headingId} tabindex="-1">Kept logins</h3>
   {#if store.status === "loading"}
     <p class="desc">Loading the kept logins&hellip;</p>
@@ -80,10 +80,7 @@
     </div>
     <button type="button" class="btn" onclick={reload}>Try again</button>
   {:else if store.logins.length === 0}
-    <p class="desc">
-      Puddle keeps no logins for this workspace. A login made inside it appears
-      here while capture is on.
-    </p>
+    <p class="desc">None.</p>
   {:else}
     <ul>
       {#each store.logins as login (login.service)}

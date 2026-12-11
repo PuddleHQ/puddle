@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use puddle_boot::GatedSandbox;
 use puddle_compute::{DiskSize, RootDiskGrowth, Runtime};
@@ -18,6 +19,7 @@ use puddle_workspace::Import;
 
 use super::access::Undo;
 use super::boot::BootFor;
+use super::start_stop_delete::millis;
 use super::{
     Grown, HostWorkspaces, Room, TERMINAL_BOOT_POLL, TERMINAL_BOOT_WAIT, clone_problem_key,
     problem_key, with_leftovers,
@@ -30,8 +32,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         record: WorkspaceRecord,
         imports: Vec<Import>,
     ) -> Result<(), OpError> {
+        let began = Instant::now();
         self.inner.reports.begin(&record.id, &record.name);
         let (imported, mut created_volume) = self.import_all(&record, &imports).await?;
+        let imported_in = began.elapsed();
         let mut created_by_boot = false;
         if let Err(reason) = self
             .boot_new(&record, &mut created_by_boot, BootFor::Create)
@@ -44,11 +48,24 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             });
         }
         created_volume |= created_by_boot;
+        let booted = began.elapsed();
         if let Err(reason) = self.settle(&record).await {
             return Err(self
                 .undo_boot(&record, Undo::Remove { created_volume }, reason)
                 .await);
         }
+        // The same line a start logs, so a create splits into the work before the boot (the
+        // volume and the checkouts imported onto it), the boot of the virtual machine and what
+        // runs after it.
+        let (look_ms, boot_ms) = (
+            millis(imported_in),
+            millis(booted.saturating_sub(imported_in)),
+        );
+        let (settle_ms, total_ms) = (
+            millis(began.elapsed().saturating_sub(booted)),
+            millis(began.elapsed()),
+        );
+        tracing::info!(workspace = %record.id, restarted_in_place = false, look_ms, boot_ms, settle_ms, total_ms, "workspace start timings");
         let gated = self.gated(&record.id).await?;
         if let Err(reason) = self.clone_all(&record, gated.ungated(), &imported).await {
             return Err(self

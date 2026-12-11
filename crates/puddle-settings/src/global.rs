@@ -11,7 +11,7 @@ use crate::migrate::{self, Migration};
 use crate::{
     AppIconChoice, CloseBehaviour, ConsentKind, Consents, DensityChoice, DiskSpaceLimits,
     DiskWarningPercent, FirstRun, FreeGb, HexColour, Loaded, LogLevelChoice, PaletteChoice,
-    ServerChoice, SettingsError, TermsVersion, ThemeChoice, WorkspaceLayer,
+    ServerChoice, SettingsError, TermsVersion, ThemeChoice, WorkspaceLayer, WorkspaceSortChoice,
 };
 
 /// The version of the terms the enable popup for Microsoft's server shows: the licence's address.
@@ -318,6 +318,9 @@ pub struct UiPrefs {
     /// or the failure line; default on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_low_disk_space: Option<bool>,
+    /// Notify when a create or start that took long finishes, ready or failed; default on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_workspace_ready: Option<bool>,
     /// The free space, in GB, under which `puddle doctor` warns and the app says so; default 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_warn_free_gb: Option<FreeGb>,
@@ -339,6 +342,15 @@ pub struct UiPrefs {
     /// takes effect at once; `PUDDLE_LOG` wins over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_level: Option<LogLevelChoice>,
+    /// The version of Puddle this window last showed its "what's new" banner for (or was first
+    /// opened on); unset on a fresh install. The window keeps it so the banner shows once per
+    /// upgrade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_version: Option<String>,
+    /// The order of the workspace list; default by name. The list's sort menu edits it, so every
+    /// browser and the desktop app show the same order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_sort: Option<WorkspaceSortChoice>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }
@@ -386,6 +398,8 @@ impl UiPrefs {
     pub const DEFAULT_START_AT_LOGIN: bool = false;
     /// Puddle's default for [`UiPrefs::notify_low_disk_space`].
     pub const DEFAULT_NOTIFY_LOW_DISK_SPACE: bool = true;
+    /// Puddle's default for [`UiPrefs::notify_workspace_ready`].
+    pub const DEFAULT_NOTIFY_WORKSPACE_READY: bool = true;
 
     /// The theme in use.
     #[must_use]
@@ -397,6 +411,12 @@ impl UiPrefs {
     #[must_use]
     pub fn density(&self) -> DensityChoice {
         self.density.unwrap_or_default()
+    }
+
+    /// The workspace list order in use.
+    #[must_use]
+    pub fn workspace_sort(&self) -> WorkspaceSortChoice {
+        self.workspace_sort.unwrap_or_default()
     }
 
     /// The palette in use.
@@ -506,6 +526,13 @@ impl UiPrefs {
     pub fn notify_low_disk_space(&self) -> bool {
         self.notify_low_disk_space
             .unwrap_or(Self::DEFAULT_NOTIFY_LOW_DISK_SPACE)
+    }
+
+    /// Whether a slow create or start notifies when it finishes.
+    #[must_use]
+    pub fn notify_workspace_ready(&self) -> bool {
+        self.notify_workspace_ready
+            .unwrap_or(Self::DEFAULT_NOTIFY_WORKSPACE_READY)
     }
 
     /// The warning and failure lines for free space, a failure line above the warning line

@@ -9,7 +9,10 @@
 #   desktop.ps1 clipboard-set <text>                 puts text on the clipboard
 #   desktop.ps1 clipboard-get                        the clipboard's text, as a JSON string
 #   desktop.ps1 processes <name>...                  the running processes of those names: [{name, id}]
+#   desktop.ps1 suspend <name>...                    freezes the running processes of those names (their sockets stay open, nothing answers)
+#   desktop.ps1 resume <name>...                     lets them run again
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
+#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j>  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise)
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -31,6 +34,8 @@ public static class Shell {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, int e);
@@ -59,6 +64,41 @@ function Window-State([IntPtr]$h) {
     minimized = [Shell]::IsIconic($h)
     foreground = ([Shell]::GetForegroundWindow() -eq $h)
   }
+}
+
+# The tray icon's popup menu, opened with a real right click (Automation may list a native menu only once it is
+# open) and waited on for up to 10 s; $null when it did not open. Sets $A and $root for the caller.
+function Open-TrayMenu {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+  [void][Shell]::SetProcessDPIAware()
+  $script:A = [System.Windows.Automation.AutomationElement]
+  $script:root = $A::RootElement
+  $buttons = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+  function Find-Icon {
+    foreach ($e in $root.FindAll('Descendants', $buttons)) {
+      if ($e.Current.Name -match '^Puddle' -and $e.Current.ClassName -eq 'SystemTray.NormalButton') { return $e }
+    }
+    return $null
+  }
+  $icon = Find-Icon
+  if (-not $icon) {
+    $tb = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, 'Shell_TrayWnd')))
+    $more = $tb.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Show Hidden Icons'))) | Select-Object -First 1
+    if ($more) { $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Seconds 2 }
+    $icon = Find-Icon
+  }
+  if (-not $icon) { 'no tray icon'; exit 1 }
+  $r = $icon.Current.BoundingRectangle
+  [void][Shell]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+  Start-Sleep -Milliseconds 400
+  [Shell]::mouse_event(8, 0, 0, 0, 0); [Shell]::mouse_event(16, 0, 0, 0, 0)
+  $popup = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32768')
+  $menu = $null
+  for ($i = 0; $i -lt 40 -and -not $menu; $i++) {
+    $menu = $root.FindFirst('Children', $popup)
+    if (-not $menu) { Start-Sleep -Milliseconds 250 }
+  }
+  return $menu
 }
 
 switch ($Action) {
@@ -108,44 +148,19 @@ switch ($Action) {
     $items = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name = $_.Name; id = $_.Id } })
     ConvertTo-Json -InputObject @($items) -Compress
   }
+  'suspend' {
+    $names = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [void][Shell]::NtSuspendProcess($_.Handle); $_.Id })
+    "suspended $($names -join ',')"
+  }
+  'resume' {
+    $names = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [void][Shell]::NtResumeProcess($_.Handle); $_.Id })
+    "resumed $($names -join ',')"
+  }
   'tray-quit' {
-    # The tray icon's menu: a disabled count line, Open Puddle, Quit Puddle. The popup is a native menu UI
-    # Automation may list only once it is open, so it is opened with a real right click and waited on; the
-    # entry is invoked by its name, or picked with the keyboard when Automation lists none.
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
-    [void][Shell]::SetProcessDPIAware()
-    $A = [System.Windows.Automation.AutomationElement]
-    $root = $A::RootElement
-    $buttons = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-    function Find-Icon {
-      foreach ($e in $root.FindAll('Descendants', $buttons)) {
-        if ($e.Current.Name -match '^Puddle' -and $e.Current.ClassName -eq 'SystemTray.NormalButton') { return $e }
-      }
-      return $null
-    }
-    $icon = Find-Icon
-    if (-not $icon) {
-      $tb = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, 'Shell_TrayWnd')))
-      $more = $tb.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Show Hidden Icons'))) | Select-Object -First 1
-      if ($more) { $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Seconds 2 }
-      $icon = Find-Icon
-    }
-    if (-not $icon) { 'no tray icon'; exit 1 }
-    $r = $icon.Current.BoundingRectangle
-    [void][Shell]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
-    Start-Sleep -Milliseconds 400
-    [Shell]::mouse_event(8, 0, 0, 0, 0); [Shell]::mouse_event(16, 0, 0, 0, 0)
-    # Wait (up to 10 s) for the popup menu window, then invoke the entry by its accessible name, so a
-    # reordered menu or a slow tray does not pick the wrong entry.
-    $menu = $null
-    $nameIs = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Quit Puddle')
-    $popup = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32768')
-    for ($i = 0; $i -lt 40 -and -not $menu; $i++) {
-      $menu = $root.FindFirst('Children', $popup)
-      if (-not $menu) { Start-Sleep -Milliseconds 250 }
-    }
+    # The tray icon's menu: a disabled count line, the workspaces, Open Puddle, Quit Puddle.
+    $menu = Open-TrayMenu
     if (-not $menu) { 'tray menu did not open'; exit 1 }
-    $item = $menu.FindFirst('Descendants', $nameIs)
+    $item = $menu.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Quit Puddle')))
     if ($item) {
       $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
@@ -156,6 +171,40 @@ switch ($Action) {
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     }
     'quit chosen'
+  }
+  'tray-entry' {
+    # A workspace's submenu in the tray menu, then one of its entries:
+    #   desktop.ps1 tray-entry <title> <entry> <workspaces> <index> <entry index>
+    # The submenu title and the entry are looked up by name through UI Automation. When Automation lists no such
+    # item (it listed none of the popup's entries on CI 2026-11-25) the keyboard does it: the menu's last entry is
+    # Quit Puddle, Up from nothing selected lands on it, then Open Puddle, then the workspaces upwards from the last
+    # (separators are skipped); Right opens the submenu on its first entry, Down moves on, Enter chooses.
+    $menu = Open-TrayMenu
+    if (-not $menu) { 'tray menu did not open'; exit 1 }
+    $sub = $menu.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[0])))
+    $entry = $null
+    if ($sub) {
+      try { $sub.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+      catch { $sub.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+      $entryName = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Rest[1])
+      for ($i = 0; $i -lt 40 -and -not $entry; $i++) {
+        $entry = $root.FindFirst('Descendants', $entryName)
+        if (-not $entry) { Start-Sleep -Milliseconds 250 }
+      }
+      if (-not $entry) { 'no such entry in the submenu'; exit 1 }
+      $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+      'entry chosen'
+    } else {
+      $seen = @($menu.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | '
+      [Console]::Error.WriteLine("Automation lists in the popup: [$seen]; choosing with the keyboard")
+      $ups = 3 + ([int]$Rest[2] - 1 - [int]$Rest[3])
+      for ($i = 0; $i -lt $ups; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{UP}'); Start-Sleep -Milliseconds 200 }
+      [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}')
+      Start-Sleep -Milliseconds 500
+      for ($i = 0; $i -lt [int]$Rest[4]; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 200 }
+      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+      'entry chosen (keyboard)'
+    }
   }
   default { throw "unknown action $Action" }
 }

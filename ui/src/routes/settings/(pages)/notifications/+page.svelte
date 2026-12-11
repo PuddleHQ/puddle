@@ -100,6 +100,13 @@
       desc="Once for each free-space line it crosses (see Disk space under Workspaces)."
       fallback={true}
     />
+    <UiSwitchRow
+      id="set-workspace-ready"
+      pref="notify_workspace_ready"
+      label="A workspace is ready after a slow start"
+      desc="A create or start that took over 20 seconds finished, or failed and says why."
+      fallback={true}
+    />
   </SettingsGroup>
 
   <SettingsGroup title="Inbox">

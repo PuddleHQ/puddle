@@ -13,6 +13,7 @@ import {
   staysEqual,
   pickFromRowMenu,
   hostName,
+  boxSide,
 } from "./support";
 
 interface Rule {
@@ -45,6 +46,10 @@ test.beforeEach(async ({ backend }) => {
 // seeded expiry starts the page clock this much behind the API's. (Not for a rule the page
 // itself creates: it computes the expiry from its own clock, which then has to match the API's.)
 const SEEDED_EXPIRY_HEAD_ROOM = 60_000;
+
+// The toast list; the "Would this be allowed?" answer is a status too, so a bare role matches both.
+const toasts = (page: Page): Locator =>
+  page.getByRole("region", { name: "Notifications" }).getByRole("status");
 
 const rowFor = (page: Page, pattern: string, workspace?: string): Locator =>
   page
@@ -112,6 +117,54 @@ test.describe("the list", () => {
     await backend.control.advance(5 * 3_600_000);
     await page.clock.fastForward(5 * 3_600_000);
     await expect(row).toHaveCount(0); // the sweeper removed it, and the next poll sees that
+  });
+});
+
+test.describe("would this be allowed", () => {
+  test("names the rule that decides, says asks for a host no rule covers, and changes nothing", async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await openRules(page, backend);
+    const card = page.getByRole("region", { name: "Would this be allowed?" });
+    const check = card.getByRole("button", { name: "Check" });
+    await expect(check).toBeDisabled();
+    await card.getByLabel("Asked from").selectOption({ label: "web-shop" });
+    await card
+      .getByLabel("Address")
+      .fill("https://registry.npmjs.org/left-pad");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Allowed: registry.npmjs.org is let through by your rule registry.npmjs.org.",
+    );
+    await card.getByLabel("Address").fill("telemetry.example.net:443");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Denied: telemetry.example.net:443 is refused by your rule telemetry.example.net.",
+    );
+    await card.getByLabel("Address").fill("nothing-covers-this.example");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Asks: no rule covers nothing-covers-this.example, so a request to nothing-covers-this.example would wait in the Inbox.",
+    );
+    await card.getByLabel("Address").fill("http://localhost:3000");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Blocked: localhost is",
+    );
+    await expect(card.getByRole("status")).toContainText("toggle is off");
+    await card.getByLabel("Address").fill("https://");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Enter a URL or a host",
+    );
+    await boxSide(check, "width").toBeGreaterThanOrEqual(24);
+    await boxSide(check, "height").toBeGreaterThanOrEqual(24);
+    await expectNoAxeViolations(page, "the check with an answer");
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(7);
   });
 });
 
@@ -216,7 +269,7 @@ test.describe("adding", () => {
     await expect(row).toContainText("Deny");
     await expect(row).toContainText("docs-site");
     await expect(row).toContainText("in 1 hour");
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Added: deny tracker.example.org for workspace docs-site.",
     );
     const rule = (await rules(request, backend)).find(
@@ -484,7 +537,7 @@ test.describe("editing a rule in place", () => {
     await dialog.getByLabel("Host").fill("waiting.example.org");
     await dialog.getByRole("button", { name: "Save rule" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Saved: deny waiting.example.org for workspace web-shop.",
     );
     await expect(rowFor(page, "waiting.example.org")).toBeVisible();
@@ -612,7 +665,7 @@ test.describe("deleting", () => {
     await confirm.getByRole("button", { name: "Delete rule" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Deleted: deny telemetry.example.net",
     );
     // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
@@ -798,7 +851,7 @@ test.describe("accessibility", () => {
       await page
         .getByRole("button", { name: "Delete rule", exact: true })
         .click();
-      await expect(page.getByRole("status")).toContainText("Deleted");
+      await expect(toasts(page)).toContainText("Deleted");
       await expectNoAxeViolations(page, "toast");
       await staysEmpty(page, csp);
     });

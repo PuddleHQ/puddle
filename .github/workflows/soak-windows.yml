@@ -8,8 +8,12 @@
 # judge` reads the series (handles per process flat over the idle hour, RSS, commit charge under 95 % of its
 # limit). The Linux soak (soak.yml) covers the rest of docs/qa/soak-8h.md.
 #
-# Weekly on develop and by hand (`gh workflow run soak-windows.yml`): the day is 5 hours (a playbook hour
-# is 25 minutes). A pull request that touches the soak runs a 12 minute day three times to prove the path
+# Weekly (Sundays, the copy on main) and by hand (`gh workflow run soak-windows.yml`): the day is 5 hours
+# (a playbook hour is 25 minutes). Nightly, develop-nightly.yml dispatches it on develop with hour_secs=60:
+# the 12 minute day, no plant, on the newest green msi run's MSI, so a Windows regression shows within a
+# day, not within a week (the third-editor-window death sat unseen six days). The `plant` input runs one
+# breakage by hand (`-f plant=keep-the-editor-open`): that job passes only when its guard check fails.
+# A pull request that touches the soak runs a 12 minute day three times to prove the path
 # and the checks: once as it is, and twice with a planted breakage (WINSOAK_PLANT) that must fail exactly
 # the check that guards against it; the first also plants a crash event for the collector. The MSI is the
 # one an earlier msi run kept (input msi_run_id, else the newest green msi run on develop that kept its MSI). Not a required
@@ -27,6 +31,10 @@ on:
         default: ""
       hour_secs:
         description: "Real seconds of one playbook hour (1500 is the 5 hour day, 60 the 12 minute one)"
+        required: false
+        default: ""
+      plant:
+        description: "A breakage the run must catch (lose-a-workspace or keep-the-editor-open); empty for the plain day"
         required: false
         default: ""
   pull_request:
@@ -64,14 +72,14 @@ jobs:
     timeout-minutes: 355
     env:
       HOUR_SECS: ${{ inputs.hour_secs || (github.event_name == 'pull_request' && '60') || '1500' }}
-      WINSOAK_PLANT: ${{ matrix.plant }}
+      WINSOAK_PLANT: ${{ matrix.plant || inputs.plant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: whp
         uses: ./.github/actions/whp-preflight
         with:
           title: soak windows
-          fail-events: pull_request schedule
+          fail-events: pull_request schedule workflow_dispatch
       - name: the MSI (the one given, else the newest green msi run on develop that kept its MSI)
         id: msi
         if: steps.whp.outputs.ok == 'true'
@@ -124,6 +132,10 @@ jobs:
           $log = Join-Path $out 'msiexec.log'
           $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$($msi.FullName)`"", '/qn', '/norestart', '/l*v', "`"$log`"") -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "msiexec exited with $($p.ExitCode); see $log" }
+      - name: Windows keeps a minidump when puddle-app or msb faults
+        if: steps.whp.outputs.ok == 'true'
+        shell: pwsh
+        run: ./ci/msi-crash-files.ps1 -Arm (Join-Path $env:WINSOAK_OUT 'runtime-logs\dumps')
       - name: the collector sees a planted crash event (and a clean run has none)
         if: ${{ steps.whp.outputs.ok == 'true' && github.event_name == 'pull_request' && matrix.plant == '' }}
         shell: pwsh
@@ -154,15 +166,16 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload the run folder
         if: ${{ always() && steps.whp.outputs.ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: soak-windows-${{ matrix.plant || 'day' }}
+          name: soak-windows-${{ matrix.plant || inputs.plant || 'day' }}
           path: |
             ${{ runner.temp }}/soak-windows-out/*.tsv
             ${{ runner.temp }}/soak-windows-out/*.txt
             ${{ runner.temp }}/soak-windows-out/*.log
-            ${{ runner.temp }}/soak-windows-out/runtime-logs/*
+            ${{ runner.temp }}/soak-windows-out/runtime-logs/**
           retention-days: 30
           if-no-files-found: ignore

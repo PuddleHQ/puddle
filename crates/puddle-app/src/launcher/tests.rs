@@ -81,6 +81,7 @@ fn windows() -> SandboxWindows {
         refused: Arc::new(|_| {}),
         new_window: Arc::new(|_, _| {}),
         last_closed: Arc::new(|_| {}),
+        download: Arc::new(|_| {}),
     })
 }
 

@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = await vi.hoisted(async () => {
   const inbox = await import("#lib/testing/fake-inbox.ts");
   const ws = await import("#lib/testing/fake-workspaces.ts");
+  const settings = await import("#lib/testing/fake-settings.ts");
   return {
+    settings: new settings.FakeSettings(),
     inbox: new inbox.FakeInbox(),
     source: new inbox.FakeSource(),
     request: inbox.request,
@@ -27,6 +29,14 @@ vi.mock("#lib/stores/pending.svelte.ts", async (original) => {
     }),
   };
 });
+vi.mock("#lib/stores/global-settings.svelte.ts", async (original) => {
+  const mod =
+    await original<typeof import("#lib/stores/global-settings.svelte.ts")>();
+  return {
+    ...mod,
+    globalSettings: new mod.GlobalSettings(h.settings as never),
+  };
+});
 vi.mock("#lib/stores/workspaces.svelte.ts", async (original) => {
   const mod =
     await original<typeof import("#lib/stores/workspaces.svelte.ts")>();
@@ -43,11 +53,13 @@ vi.mock("#lib/stores/workspaces.svelte.ts", async (original) => {
 import { pending } from "#lib/stores/pending.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaceActions } from "#lib/stores/workspace-actions.svelte.ts";
+import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
+import { workspaceSort } from "#lib/stores/workspace-sort.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import Layout from "./+layout.svelte";
 import ListPage from "./+page.svelte";
 
-const { inbox, source, api, workspace, request } = h;
+const { inbox, source, api, workspace, request, settings } = h;
 
 function reset() {
   inbox.open = [];
@@ -64,6 +76,10 @@ function reset() {
   workspaces.status = "loading";
   workspaces.progress = {};
   workspaces.oom = {};
+  settings.reset();
+  globalSettings.view = null;
+  workspaceSort.order = "name";
+  localStorage.clear();
   goto.mockClear();
   workspaceActions.connectOpen = false;
   workspaceActions.renameOpen = false;
@@ -155,6 +171,27 @@ describe("the workspace list", () => {
       await screen.findByRole("button", { name: "New workspace" }),
     );
     expect(goto).toHaveBeenCalledWith("/workspaces/new");
+  });
+
+  it("creates scratch-N from the Scratch button and opens it", async () => {
+    api.list = [workspace("scratch-1")];
+    await mount();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Scratch" }),
+    );
+    await vi.waitFor(() => expect(goto).toHaveBeenCalled());
+    expect(api.bodies.at(-1)).toMatchObject({
+      name: "scratch-2",
+      repositories: [],
+    });
+    expect(goto.mock.calls.at(-1)![0]).toMatch(/^\/workspaces\/.+/);
+  });
+
+  it("offers Scratch on the empty list too", async () => {
+    await mount();
+    expect(
+      await screen.findByRole("button", { name: "Scratch" }),
+    ).toBeVisible();
   });
 
   it("starts a workspace from its row", async () => {
@@ -268,6 +305,127 @@ describe("the workspace list", () => {
     vi.setSystemTime(start + 2 * 60_000);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(screen.getByText(/Out of memory 2 minutes ago/)).toBeInTheDocument();
+  });
+});
+
+describe("the workspace list filter and sort", () => {
+  const rows = () =>
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent?.trim());
+
+  beforeEach(() => {
+    localStorage.clear();
+    api.list = [
+      workspace("delta", { status: "stopped", created_at: 30 }),
+      workspace("alpha", { status: "running", created_at: 10 }),
+      workspace("charlie", { status: "running", created_at: 40 }),
+      workspace("bravo", { status: "crashed", created_at: 20 }),
+    ];
+  });
+
+  it("lists by name at first", async () => {
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    expect(rows()).toEqual(["alpha", "bravo", "charlie", "delta"]);
+  });
+
+  it("filters by name and by repository, and Clear brings the rows back", async () => {
+    await mount();
+    const box = await screen.findByRole("searchbox", {
+      name: "Filter workspaces",
+    });
+    await fireEvent.input(box, { target: { value: "acme/br" } });
+    expect(rows()).toEqual(["bravo"]);
+    await fireEvent.input(box, { target: { value: "zzz" } });
+    expect(screen.queryAllByRole("article")).toHaveLength(0);
+    expect(screen.getByText(/No workspace matches/)).toHaveTextContent(
+      "No workspace matches \u201czzz\u201d.",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(rows()).toEqual(["alpha", "bravo", "charlie", "delta"]);
+    expect(box).toHaveValue("");
+  });
+
+  it("sorts running first and newest first, and keeps the choice in the settings", async () => {
+    await mount();
+    const menu = await screen.findByRole("combobox", { name: "Sort" });
+    await fireEvent.change(menu, { target: { value: "status" } });
+    expect(rows()).toEqual(["alpha", "charlie", "bravo", "delta"]);
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("status"));
+    expect(localStorage.getItem("puddle.workspaces.sort")).toBeNull();
+    await fireEvent.change(menu, { target: { value: "created" } });
+    expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("created"));
+  });
+
+  it("starts on the order in the settings", async () => {
+    settings.ui.workspace_sort = "created";
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    await vi.waitFor(() =>
+      expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]),
+    );
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      "created",
+    );
+  });
+
+  it("carries an order kept in the browser into the settings once", async () => {
+    localStorage.setItem("puddle.workspaces.sort", "created");
+    await mount();
+    await screen.findByText("4 workspaces, 2 running");
+    await vi.waitFor(() => expect(settings.ui.workspace_sort).toBe("created"));
+    expect(rows()).toEqual(["charlie", "delta", "bravo", "alpha"]);
+    await vi.waitFor(() =>
+      expect(localStorage.getItem("puddle.workspaces.sort")).toBeNull(),
+    );
+  });
+
+  it("focuses the filter on the slash key, but not while typing, with a dialog open or with a modifier", async () => {
+    await mount();
+    const box = await screen.findByRole("searchbox", {
+      name: "Filter workspaces",
+    });
+    const press = (target: Element | Window, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "/",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+    expect(press(document.body, { ctrlKey: true }).defaultPrevented).toBe(
+      false,
+    );
+    expect(press(document.body, { key: "a" }).defaultPrevented).toBe(false);
+    expect(box).not.toHaveFocus();
+    const select = screen.getByRole("combobox", { name: "Sort" });
+    expect(press(select).defaultPrevented).toBe(false);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    expect(press(document.body).defaultPrevented).toBe(false);
+    dialog.remove();
+    expect(box).not.toHaveFocus();
+    expect(press(document.body).defaultPrevented).toBe(true);
+    expect(box).toHaveFocus();
+  });
+
+  it("offers no filter on the empty list", async () => {
+    api.list = [];
+    await mount();
+    await screen.findByRole("region", { name: "New workspace" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    const event = new KeyboardEvent("keydown", {
+      key: "/",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 });
 

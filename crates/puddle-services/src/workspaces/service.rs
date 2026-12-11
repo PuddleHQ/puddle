@@ -5,11 +5,14 @@ use std::fmt;
 
 use futures_util::future::BoxFuture;
 use puddle_store::{AllUsers, UserId};
-use puddle_types::{EntryId, SessionUser, ToolName, ToolVersion, ToolsFileHash, WorkspaceId};
+use puddle_types::{
+    EntryId, ImageDownload, ImageDownloadState, SessionUser, ToolName, ToolVersion, ToolsFileHash,
+    WorkspaceId,
+};
 
 use crate::checkouts::{AddRepository, Checkouts};
 use crate::owned::OwnedWorkspace;
-use crate::wire::{ToolRegistry, ToolVersions, ToolsListing};
+use crate::wire::{ToolRegistry, ToolVersions, ToolsListing, WorkspaceUsage};
 
 use super::{
     AttachMode, Attached, DeleteCheck, DisplayName, GitSetup, LocalCheckoutError, LocalSource,
@@ -118,11 +121,40 @@ pub trait WorkspaceService: Send + Sync {
         all: &AllUsers,
     ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>>;
 
+    /// Reads the disks' use again, so the next [`WorkspaceService::get`] of `workspace` carries
+    /// what the list does. `list` does this itself; `get` is also called inside other requests and
+    /// stays cheap. A workspace in the middle of an operation is left alone (the operation's end
+    /// reads), and so is a service with nothing to read.
+    fn refresh_disk_use<'a>(&'a self, _workspace: &'a OwnedWorkspace) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// One line from the default image's own labels that says what it is, or `None` while they
     /// are not known (the image is still being downloaded, or says nothing). It never waits for
     /// a download.
     fn default_image_description(&self) -> Option<String> {
         None
+    }
+
+    /// Where the download of the default image stands, when a person started one ahead of the
+    /// first create. Never starts one.
+    fn image_download(&self) -> ImageDownload {
+        ImageDownload::plain(ImageDownloadState::Idle)
+    }
+
+    /// Starts downloading the default image on a task the service owns, and returns at once with
+    /// where it stands. Doing it while one runs, or after the image is local, changes nothing. A
+    /// failed or cancelled earlier download continues where it stopped. Only a person's click
+    /// reaches this: nothing in the service starts it.
+    fn start_image_download(&self) -> ImageDownload {
+        self.image_download()
+    }
+
+    /// Stops a running image download (what was fetched stays, so a new start continues from
+    /// it). Without a running download it changes nothing. A create that joined the download
+    /// then pulls the image itself.
+    fn cancel_image_download(&self) -> ImageDownload {
+        self.image_download()
     }
 
     /// Every workspace's id and display name, from memory with no other work: routing a request
@@ -191,6 +223,13 @@ pub trait WorkspaceService: Send + Sync {
         workspace: &'a OwnedWorkspace,
         size_mib: u32,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>>;
+
+    /// How busy the workspace is now, as its guest reports it. A workspace that is not running
+    /// answers [`WorkspaceUsage::stopped`] (its vCPU count and nothing else); a figure the runtime cannot read is `None`.
+    fn usage<'a>(
+        &'a self,
+        workspace: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>>;
 
     /// Looks for what deleting the workspace would lose. Works on a running or a stopped
     /// workspace.
@@ -533,6 +572,12 @@ impl WorkspaceService for NoWorkspaces {
         _: &'a OwnedWorkspace,
         _: u32,
     ) -> BoxFuture<'a, Result<WorkspaceRecord, WorkspaceError>> {
+        unavailable()
+    }
+    fn usage<'a>(
+        &'a self,
+        _: &'a OwnedWorkspace,
+    ) -> BoxFuture<'a, Result<WorkspaceUsage, WorkspaceError>> {
         unavailable()
     }
     fn delete_check<'a>(

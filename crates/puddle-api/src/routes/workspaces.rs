@@ -25,6 +25,7 @@ use puddle_services::wire::{
     AllowedHost, AttachRequest, AttachResponse, DeleteCheck, DeleteWorkspaceRequest,
     GrowRootDiskRequest, NewWorkspaceIdentity, NewWorkspaceRequest, RenameWorkspaceRequest,
     SessionUserRequest, Workspace, WorkspaceList, WorkspaceLookupConflict, WorkspaceMatch,
+    WorkspaceUsage,
 };
 use puddle_services::workspaces::WorkspaceRecord;
 use puddle_services::workspaces::{
@@ -56,6 +57,8 @@ pub(super) async fn owned(
 /// closed, as the host's own check does.
 struct DirectSsh {
     on: bool,
+    /// The workspace's effective accent colour.
+    accent: Option<puddle_services::wire::AccentColour>,
     /// Set when the settings could not be read: direct SSH then counts as off (the safe side).
     unreadable: Option<String>,
     /// The disk warning threshold of the global settings; Puddle's default when they cannot be read.
@@ -66,6 +69,7 @@ impl DirectSsh {
     fn unreadable(reason: &str) -> Self {
         Self {
             on: false,
+            accent: None,
             unreadable: Some(format!(
                 "the settings cannot be read ({reason}); direct SSH counts as off and local destinations stay blocked until they can"
             )),
@@ -91,13 +95,15 @@ async fn direct_ssh_of(state: &AppState, records: &[WorkspaceRecord]) -> Vec<Dir
             .iter()
             .map(
                 |name| match crate::routes::settings::load_workspace(repo, name) {
-                    Ok(own) => DirectSsh {
-                        on: resolve(&global.settings, Some(&own.settings))
-                            .direct_ssh
-                            .value,
-                        unreadable: None,
-                        disk_warning,
-                    },
+                    Ok(own) => {
+                        let effective = resolve(&global.settings, Some(&own.settings));
+                        DirectSsh {
+                            on: effective.direct_ssh.value,
+                            accent: effective.accent.value.map(Into::into),
+                            unreadable: None,
+                            disk_warning,
+                        }
+                    }
                     Err(e) => DirectSsh::unreadable(e.reason()),
                 },
             )
@@ -119,6 +125,7 @@ async fn direct_ssh_of_one(state: &AppState, record: &WorkspaceRecord) -> Direct
     let mut all = direct_ssh_of(state, std::slice::from_ref(record)).await;
     all.pop().unwrap_or(DirectSsh {
         on: false,
+        accent: None,
         unreadable: None,
         disk_warning: DiskWarningPercent::DEFAULT,
     })
@@ -159,6 +166,7 @@ pub(super) async fn view(
 fn present(record: WorkspaceRecord, d: DirectSsh) -> Workspace {
     let warnings = record.disk_warnings(d.disk_warning);
     Workspace::new(record, d.on)
+        .with_accent(d.accent)
         .with_settings_error(d.unreadable)
         .with_disk_warnings(warnings)
 }
@@ -195,6 +203,60 @@ pub(crate) async fn default_image(
         image: puddle_services::workspaces::DEFAULT_IMAGE.to_owned(),
         description: state.workspaces.default_image_description(),
     })
+}
+
+/// Where the download of the default image stands, when a person started one ahead of the
+/// first create (`idle` until then). A client refetches nothing: `image_download_changed` carries
+/// the same body.
+#[utoipa::path(
+    get,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn get_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.image_download())
+}
+
+/// Starts downloading the default image now, so the first create does not wait for it, and
+/// answers at once. A create while it runs joins it. Doing it while one runs or after the image
+/// is local changes nothing; after a failure or a cancel it continues where it stopped. Nothing
+/// else starts this download.
+#[utoipa::path(
+    post,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state after the start", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn start_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.start_image_download())
+}
+
+/// Stops a running download. What was fetched stays, so a new start continues from it; a create
+/// that had joined it pulls the image itself. With no download running it changes nothing.
+#[utoipa::path(
+    delete,
+    path = "/api/image-download",
+    tag = "workspaces",
+    responses((status = OK, description = "the download's state after the stop", body = puddle_types::ImageDownload))
+)]
+pub(crate) async fn cancel_image_download(
+    State(state): State<AppState>,
+) -> Json<puddle_types::ImageDownload> {
+    Json(state.workspaces.cancel_image_download())
+}
+
+/// The routes of the image download a person starts ahead of the first create.
+pub(crate) fn image_download_routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(
+        get_image_download,
+        start_image_download,
+        cancel_image_download
+    ))
 }
 
 /// The principal's workspaces, each with its handle.
@@ -529,6 +591,8 @@ pub(crate) async fn get_workspace(
     Path(id): Path<String>,
 ) -> Result<Json<Workspace>, ApiError> {
     let workspace = owned(&state, principal, &id).await?;
+    // Like the list, so a figure is as fresh here as there.
+    state.workspaces.refresh_disk_use(&workspace).await;
     let record = state.workspaces.get(&workspace).await?;
     Ok(Json(view(&state, &workspace, record).await))
 }
@@ -730,6 +794,28 @@ pub(crate) async fn grow_root_disk(
         StatusCode::ACCEPTED,
         Json(view(&state, &workspace, record).await),
     ))
+}
+
+/// How busy the running workspace is: CPU, memory and root disk as its guest reports them,
+/// sampled about once a second. A stopped workspace answers `running: false` and no figures; a
+/// figure the guest has not reported yet is `null`.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{id}/usage",
+    tag = "workspaces",
+    params(("id" = String, Path, description = "workspace id")),
+    responses(
+        (status = OK, description = "the workspace's usage now", body = WorkspaceUsage),
+        (status = NOT_FOUND, description = "no such workspace", body = ApiErrorBody)
+    )
+)]
+pub(crate) async fn workspace_usage(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> Result<Json<WorkspaceUsage>, ApiError> {
+    let workspace = owned(&state, principal, &id).await?;
+    Ok(Json(state.workspaces.usage(&workspace).await?))
 }
 
 /// What deleting the workspace would lose: uncommitted changes, unpushed commits, stashes and

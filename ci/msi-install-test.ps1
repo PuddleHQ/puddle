@@ -142,7 +142,9 @@ function Test-PerUserPackage([string]$Path) {
 # "Action: text | template".
 function Find-PlaceholderRows($Rows) {
     foreach ($row in $Rows) {
-        if ("$($row.Description)$($row.Template)" -match '\[[0-9A-Za-z_%#!$]*\]') {
+        # A template holds fields by design ("Moving the file [1] to [9]", shown behind Show details); what
+        # marks the stock one is the "Name: [1]" shape.
+        if (("$($row.Description)" -match '\[[0-9A-Za-z_%#!$]*\]') -or ("$($row.Template)" -match '^\s*\w+:\s*\[')) {
             "$($row.Action): $($row.Description) | $($row.Template)"
         }
     }
@@ -156,10 +158,18 @@ $ActionsWithText = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFi
     'RemoveExistingProducts', 'ProcessComponents', 'FindRelatedProducts', 'AppSearch', 'MigrateFeatureStates', 'RollbackCleanup',
     'InstallAdminPackage')
 
-# The actions of $ActionsWithText that have no row, then every row with a raw placeholder.
+# The actions that handle one item at a time and carry a template for the Show details line.
+$ActionsWithTemplate = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts')
+
+# The actions of $ActionsWithText that have no row, those of $ActionsWithTemplate with no template, then every
+# row with a raw placeholder.
 function Find-InstallerTextProblems($Rows) {
     foreach ($action in $ActionsWithText) {
         if (-not (@($Rows) | Where-Object { $_.Action -eq $action })) { "$action has no plain text (the built-in raw text is shown)" }
+    }
+    foreach ($action in $ActionsWithTemplate) {
+        $row = @($Rows) | Where-Object { $_.Action -eq $action } | Select-Object -First 1
+        if ($row -and "$($row.Template)" -notmatch '[A-Za-z]{3,}.*\[[0-9]+\]') { "$action has no template with plain words round a field (the Show details line would be empty)" }
     }
     foreach ($raw in Find-PlaceholderRows $Rows) { "raw placeholder: $raw" }
 }
@@ -370,14 +380,16 @@ function Start-Installed([string[]]$Arguments = @()) {
     Remove-Item -LiteralPath $connectionFile -Force -ErrorAction SilentlyContinue
     $start = @{ FilePath = (Join-Path $InstallDir 'puddle-app.exe'); PassThru = $true }
     if ($Arguments.Count -gt 0) { $start.ArgumentList = $Arguments }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process @start
     $script:StartedAppPid = $app.Id
     $deadline = (Get-Date).AddSeconds(120)
     while (-not (Test-Path -LiteralPath $connectionFile)) {
         if ($app.HasExited) { Fail "puddle-app exited with $($app.ExitCode) before it wrote $connectionFile" }
         if ((Get-Date) -gt $deadline) { Fail "puddle-app wrote no $connectionFile in 120 s" }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 25
     }
+    Watch-Launch 'warm' $app $clock $connectionFile
     Start-Sleep -Seconds 5
     Expect (-not $app.HasExited) "puddle-app exited with $($app.ExitCode) within 5 s of starting"
     Get-Content -LiteralPath $connectionFile -Raw | ConvertFrom-Json
@@ -612,30 +624,11 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
     $ran.Output
 }
 
-# A workspace from the stock image, made, run in, stopped and deleted through the installed
-# program's API, the way the app's own buttons do. Puddle picks the id; the create's answer
-# carries it, and every later call and the runtime's sandbox go by it.
-function Test-WorkspaceLifecycle($Conn) {
-    $name = 'msi-test'
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $wsId = New-Workspace $Conn $name
-    $running = Wait-WorkspaceRunning $Conn $wsId $name $CreateBudgetSec
-    Write-Host "workspace $name ($wsId) running $([math]::Round($clock.Elapsed.TotalSeconds)) s after the create (image: $($running.image))"
-    Expect ($clock.Elapsed.TotalSeconds -le $CreateBudgetSec) "the create took over $CreateBudgetSec s"
-
-    $token = [guid]::NewGuid().ToString()
-    $out = Invoke-InWorkspace $wsId "echo $token; . /etc/os-release; echo `$ID" 'the command'
-    Expect ($out -match [regex]::Escape($token)) "the command in $wsId did not run: $out"
-    Expect ($out -match '(?m)^debian\s*$') "the workspace is not the stock debian image: $out"
-    Write-Host "ran a command inside $wsId"
-
-    Stop-Workspace $Conn $wsId $name
-    Remove-Workspace $Conn $wsId $name
-}
-
 # The phases live in ci/msi-install-test/: dot-sourced here, at script scope, so they share the
 # parameters and variables above and every function they define is visible to the code below.
 . "$PSScriptRoot/msi-install-test/leftovers.ps1"
+. "$PSScriptRoot/msi-install-test/launch.ps1"
+. "$PSScriptRoot/msi-install-test/timing.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
@@ -675,7 +668,10 @@ if ($SelfTest) {
     Check 'a placeholder in the text is found' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'X'; Description = 'Folder: [1]'; Template = '' })).Count -eq 1)
     Check 'plain text with no template passes' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'InstallFiles'; Description = "Copying Puddle's files"; Template = '' })).Count -eq 0)
     Check 'a package with no text is named' (@(Find-InstallerTextProblems @()).Count -eq $ActionsWithText.Count)
-    Check 'a package with every text and no template passes' (@(Find-InstallerTextProblems @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = '' } })).Count -eq 0)
+    $goodRows = @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = $(if ($ActionsWithTemplate -contains $_) { 'Moving the file [1] to [9]' } else { '' }) } })
+    Check 'a package with every text and a plain template passes' (@(Find-InstallerTextProblems $goodRows).Count -eq 0)
+    Check 'a plain template with fields is not a raw placeholder' (@(Find-PlaceholderRows $goodRows).Count -eq 0)
+    Check 'an item action with no template is named' ((@(Find-InstallerTextProblems @($goodRows | ForEach-Object { if ($_.Action -eq 'InstallFiles') { [pscustomobject]@{ Action = 'InstallFiles'; Description = 'Plain'; Template = '' } } else { $_ } })) -join ';') -match 'InstallFiles has no template')
     Check 'Wait-Until returns what the probe found' ((Wait-Until 'x' 5 { 'found' } 10) -eq 'found')
     $calls = 0
     Check 'Wait-Until polls until the probe succeeds' ((Wait-Until 'x' 5 { $script:calls++; $script:calls -ge 3 } 10) -eq $true -and $calls -eq 3)
@@ -721,6 +717,9 @@ if ($SelfTest) {
     $pages = @($first, $copying, $done)
     Check 'a plain installer run has no dialog problem' (@(Find-DialogProblems $pages).Count -eq 0)
     Check 'a run with too few dialogs is named' ((@(Find-DialogProblems $pages[0..1]) -join ';') -match 'only 2 dialogs')
+    $installing = Dlg 'Puddle Setup' @('Installing Puddle', "Copying Puddle's files.") @((Btn 'Show &details'), (Btn 'Cancel'))
+    Check 'an Installing page with Show details passes the wizard check' (@(Find-WizardProblems @($first, $installing, $done) 'default').Count -eq 0)
+    Check 'an Installing page without Show details is named' ((@(Find-WizardProblems @($first, (Dlg 'Puddle Setup' @('Installing Puddle') @((Btn 'Cancel'))), $done) 'default') -join ';') -match 'no Show details button')
     Check 'the Default setup run passes the wizard check' (@(Find-WizardProblems $pages 'default').Count -eq 0)
     Check 'the Custom setup run passes the wizard check' (@(Find-WizardProblems @($first, $customPage, $copying, $done) 'custom').Count -eq 0)
     Check 'a Custom setup run that skipped its page is named' ((@(Find-WizardProblems $pages 'custom') -join ';') -match 'never showed its page')
@@ -738,6 +737,9 @@ if ($SelfTest) {
     Check 'a dialog with no text is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @()))) -join ';') -match 'shows no text')
     Check 'the installer own script-generation line is not a raw placeholder' (@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('Generating script operations for action: [1]')))).Count -eq 0)
     Check 'a raw placeholder in a dialog is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('File: [1],  Directory: [9]')))) -join ';') -match 'raw placeholder')
+    $timed = Read-StartTimings '2026-12-11T10:00:00.1Z  INFO puddle_host: workspace start timings workspace=ab12cd34 restarted_in_place=true look_ms=12 boot_ms=3400 settle_ms=800 total_ms=4212'
+    Check 'a start timings line gives its four times and the restart flag' (($timed.look_ms + $timed.boot_ms + $timed.settle_ms + $timed.total_ms + $timed.restarted_in_place) -eq '123400800' + '4212true')
+    Check 'a line without the times gives no field and no error' ((Read-StartTimings 'INFO other line').Count -eq 0)
     Check 'a run that never says Puddle is named' ((@(Find-DialogProblems @((Dlg 'Setup' @('a')), (Dlg 'Setup' @('b')), (Dlg 'Setup' @('c')), (Dlg 'Setup' @('d')))) -join ';') -match 'names Puddle')
     Check 'the refusal is found in a message box' (Test-RefusalShown @((Dlg 'Puddle' @("$RefusalText"))))
     Check 'a wrapped refusal is found' (Test-RefusalShown @((Dlg 'Puddle' @($RefusalText.Replace(', then', ",`r`nthen")))))
@@ -856,6 +858,7 @@ Write-Host "installed version $($first.Version) in $InstallDir"
 # The program must report the version of the package it came in (the kept MSI is named by it).
 $reported = (& (Join-Path $InstallDir 'puddle.exe') --version) -join ' '
 Expect ($reported -match [regex]::Escape($first.Version)) "puddle --version says '$reported' for package version $($first.Version)"
+Write-RunnerFacts
 Step 'the Start menu shortcut opens a window on "Welcome to Puddle"'
 Test-ShortcutOpensWelcome
 Assert-InstalledWorks $policy

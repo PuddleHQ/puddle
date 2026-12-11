@@ -219,6 +219,10 @@ function Find-WizardProblems($Dialogs, [string]$Flow) {
         if (($d.Texts -join ' ') -match 'Destination Folder|Ready to install') { "WixUI's own page '$(($d.Texts -join ' '))' is shown; the wizard has its own pages" }
     }
     if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' })) { "no page says 'Puddle is installed'" }
+    # The Installing page has the Show details button (a sampler may miss the page, so only a page it read is judged).
+    foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Installing Puddle' })) {
+        if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Installing page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
+    }
 }
 
 function Test-RefusalShown($Dialogs) {
@@ -310,11 +314,16 @@ function Assert-StartMenuShortcut {
 # bar is visible and shows "Welcome to Puddle" (read through UI Automation).
 function Test-ShortcutOpensWelcome {
     Stop-Installed
+    # The first start after the install is this one (nothing in the install test started the program before it): the cold launch.
+    $connectionFile = Join-Path $DataDir 'api.json'
+    Remove-Item -LiteralPath $connectionFile -Force -ErrorAction SilentlyContinue
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Process -FilePath $StartMenuLink
     $app = Wait-Until 'the Start menu shortcut started puddle-app.exe' 60 {
         Get-Process -Name 'puddle-app' -ErrorAction SilentlyContinue | Select-Object -First 1
-    }
+    } -PollMs 25
     $appId = $app.Id
+    Watch-Launch 'cold' $app $clock $connectionFile
     try {
         $titles = Wait-Until "puddle-app ($appId), started from the shortcut, shows no window" 60 { @([PuddleWin]::VisibleWindows($appId)) }
         Write-Host "the shortcut opened a window titled '$($titles -join "', '")'"

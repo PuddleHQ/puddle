@@ -225,6 +225,33 @@ for (const entry of SETTINGS) {
   });
 }
 
+test("searching finds Default memory and lands the keyboard on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page
+    .getByRole("searchbox", { name: "Search settings" })
+    .fill("default memory");
+  await page
+    .getByRole("region", { name: "Search results" })
+    .getByRole("link", { name: /Default memory/ })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/workspaces#set-memory$/);
+  const memory = page.getByLabel("Default memory", { exact: true });
+  await expect(memory).toBeFocused();
+  await expect(memory).toBeInViewport();
+});
+
+test("a link to a setting from outside Settings lands focused on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page.goto("/settings/notifications#set-sound");
+  await expect(page.getByRole("switch", { name: "Sound" })).toBeFocused();
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`axe finds nothing on the screen or in the popup in ${scheme}`, async ({
     page,
@@ -661,6 +688,32 @@ test("with the confirmation switched off, a decision for every workspace goes th
   expect(
     rules.rules.find((r) => r.pattern === "global.example.com"),
   ).toMatchObject({ scope: { type: "global" } });
+});
+
+test.describe("in a short window", () => {
+  test.use({ viewport: { width: 1280, height: 420 } });
+  test("the inbox shortcuts list scrolls, and its Settings link can be clicked", async ({
+    page,
+    backend,
+  }) => {
+    await backend.signIn(page);
+    await page.goto("/inbox");
+    await expect(page.locator("li.req").first()).toBeVisible();
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(list).toBeVisible();
+    // The list ends inside the window: the page cannot scroll a popover, so a taller list hid its link in WebKit.
+    await expect
+      .poll(async () => {
+        const box = await list.boundingBox();
+        return box !== null && box.y > 0 && box.y + box.height <= 420;
+      })
+      .toBe(true);
+    await list
+      .getByRole("link", { name: "Turn the single keys off in Settings" })
+      .click();
+    await expect(page).toHaveURL(/\/settings\/notifications#set-inbox-keys$/);
+  });
 });
 
 test("the inbox keys are on by default; switched off from the shortcuts list they do nothing until switched on again", async ({

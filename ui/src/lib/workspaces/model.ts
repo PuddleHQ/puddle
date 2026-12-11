@@ -25,6 +25,10 @@ export function isDown(status: Status): boolean {
   );
 }
 
+/** A workspace being created cannot be started yet and one being deleted is going away: no Start, Connect or Stop. */
+export const offersNothing = (w: Workspace): boolean =>
+  w.busy === "creating" || w.busy === "deleting";
+
 /** Whether the server says `w`'s state admits `action` now. */
 export const allows = (w: Workspace, action: Action): boolean =>
   w.actions.includes(action);

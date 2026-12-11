@@ -20,6 +20,7 @@ import {
   suggestedRootDiskGib,
   formatMib,
   isDown,
+  offersNothing,
   losses,
   nameProblem,
   operationLabel,
@@ -65,6 +66,14 @@ describe("what can be done in each state", () => {
     // The status alone would admit more; the screens offer only what the server listed.
     expect(allows(w, "reclaim")).toBe(false);
     expect(allows({ ...w, actions: [] }, "stop")).toBe(false);
+  });
+
+  it("offers no button while a workspace is being created or deleted", () => {
+    const w = workspace("w", { status: "stopped" });
+    expect(offersNothing(w)).toBe(false);
+    expect(offersNothing({ ...w, busy: "starting" })).toBe(false);
+    expect(offersNothing({ ...w, busy: "creating" })).toBe(true);
+    expect(offersNothing({ ...w, busy: "deleting" })).toBe(true);
   });
 
   it("knows the states with no VM", () => {

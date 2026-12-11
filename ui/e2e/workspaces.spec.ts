@@ -7,7 +7,12 @@
 // The list, creating, start and stop, connecting.
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { cpuLimits, RECONNECT_WAIT_MS, expectNoAxeViolations } from "./support";
+import {
+  cpuLimits,
+  RECONNECT_WAIT_MS,
+  expectNoAxeViolations,
+  staysEmpty,
+} from "./support";
 import {
   auth,
   card,
@@ -63,6 +68,56 @@ test.describe("the list and the start screen", () => {
       card(page, "docs-site").getByRole("button", { name: "Start docs-site" }),
     ).toBeEnabled();
   });
+
+  for (const [width, fontSize] of [
+    [1280, "100%"],
+    [1440, "100%"],
+    [1920, "100%"],
+    [390, "200%"],
+  ] as const) {
+    test(`the list shows each disk figure whole and has nothing running past the window at ${width} px, text ${fontSize}`, async ({
+      page,
+      backend,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openList(page, backend);
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+      }, fontSize);
+      const row = card(page, "web-shop");
+      if (width >= 1280) {
+        await expect(row.locator(".disk")).toHaveText("6 GiB / 32 GiB");
+        // The longest figure a disk can print must also fit its cell, on one line.
+        await row.locator(".disk").evaluate((cell) => {
+          cell.textContent = "1023.9 GiB / 1024 GiB";
+        });
+        const disk = row.locator(".disk");
+        await staysEmpty(page, () =>
+          disk.evaluate((cell) => {
+            const found: string[] = [];
+            if (cell.scrollWidth > cell.clientWidth) found.push("cut off");
+            const line = parseFloat(getComputedStyle(cell).lineHeight);
+            if (cell.getBoundingClientRect().height > line * 1.5)
+              found.push("wrapped");
+            return found;
+          }),
+        );
+      }
+      await staysEmpty(page, () =>
+        page.evaluate(() =>
+          // The sidebar's own overflow at the largest text size is the shell's, not the list's.
+          [...document.querySelectorAll("main *")]
+            .filter(
+              (el) =>
+                el.getBoundingClientRect().right >
+                document.documentElement.clientWidth + 1,
+            )
+            .map((el) => `${el.tagName}.${el.className} runs past the window`)
+            .slice(0, 5),
+        ),
+      );
+    });
+  }
 
   test("no workspaces shows the create form itself", async ({
     page,
@@ -593,6 +648,38 @@ test.describe("start and stop", () => {
     await backend.control.step({ do: "release_workspaces" });
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
     await expect(tools).toHaveCount(0);
+  });
+
+  test("a workspace being deleted shows Deleting and offers no Start, in its row and in its page header", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const tools = card(page, "data-tools");
+    await expect(
+      tools.getByRole("button", { name: "Start data-tools" }),
+    ).toBeEnabled();
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(tools).toContainText("Deleting");
+    await expect(
+      tools.getByRole("button", { name: /Start|Connect/ }),
+    ).toHaveCount(0);
+    await nameLink(tools, "data-tools").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "data-tools",
+    );
+    await expect(
+      page.locator("span.chip", { hasText: /^Deleting$/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Start|Connect|Stop)/ }),
+    ).toHaveCount(0);
+    await backend.control.step({ do: "release_workspaces" });
   });
 
   test("a workspace stopped from elsewhere changes the card at once", async ({

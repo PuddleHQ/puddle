@@ -974,25 +974,6 @@ impl CallHold {
     }
 }
 
-/// A future that is pending once, asking to be polled again at once, then ready.
-struct WaitOnce(bool);
-
-impl Future for WaitOnce {
-    type Output = ();
-
-    fn poll(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<()> {
-        if self.0 {
-            return std::task::Poll::Ready(());
-        }
-        self.0 = true;
-        cx.waker().wake_by_ref();
-        std::task::Poll::Pending
-    }
-}
-
 pub mod pty;
 
 #[cfg(test)]

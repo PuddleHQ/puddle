@@ -84,7 +84,7 @@ async fn the_fake_refuses_each_bad_name_or_folder_alone() {
             "{folder:?} {name:?}"
         );
     }
-    assert!(fake.files().is_empty());
+    assert_eq!(fake.files(), []);
 }
 
 #[tokio::test]

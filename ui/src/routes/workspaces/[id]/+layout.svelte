@@ -78,12 +78,8 @@
     >
       <Pencil aria-hidden="true" size={16} />Rename
     </button>
-    <a
-      class="btn like"
-      href={likeHref(workspace.id)}
-      aria-label="New workspace like {workspace.name}"
-    >
-      <Copy aria-hidden="true" size={16} />New like this
+    <a class="btn like" href={likeHref(workspace.id)}>
+      <Copy aria-hidden="true" size={16} />New workspace like this
     </a>
     <StatusChip status={workspace.status} busy={workspace.busy} />
     {#if workspace.direct_ssh}<TrustedBadge />{/if}

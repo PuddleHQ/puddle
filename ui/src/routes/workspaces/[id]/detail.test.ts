@@ -108,7 +108,7 @@ describe("the detail layout", () => {
     await load();
     render(DetailLayout, { children: (() => {}) as never });
     expect(
-      await screen.findByRole("link", { name: "New workspace like Web shop" }),
+      await screen.findByRole("link", { name: "New workspace like this" }),
     ).toHaveAttribute("href", "/workspaces/new?like=w-demo");
   });
 

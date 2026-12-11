@@ -119,9 +119,7 @@ test.describe("new workspace like an existing one", () => {
       .getByRole("link", { name: /docs-site/ })
       .first()
       .click();
-    await page
-      .getByRole("link", { name: "New workspace like docs-site" })
-      .click();
+    await page.getByRole("link", { name: "New workspace like this" }).click();
     await expect(page.getByLabel("Name")).toHaveValue("docs-site 2");
     await expectNoAxeViolations(page, "form opened like a workspace");
   });

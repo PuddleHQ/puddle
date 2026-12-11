@@ -131,9 +131,7 @@
         </p>
       {:else}
         <p class="hint" id={id("localPath-hint")}>
-          Puddle copies your commits and branches from the .git folder.
-          Uncommitted changes, untracked files such as .env, and hooks stay on
-          this computer.
+          Commits and branches are copied; uncommitted changes and hooks stay.
         </p>
       {/if}
     </div>
@@ -148,8 +146,8 @@
     {identities}
     error={errors.url ?? null}
     hint={row.source === "folder"
-      ? "Left empty, the checkout's own origin is used. An SSH origin on GitHub, GitLab, Bitbucket or Azure DevOps is turned into its HTTPS address; for any other host, give the HTTPS address here."
-      : "An HTTPS URL, owner/repo for GitHub, or an SSH address of GitHub, GitLab, Bitbucket or Azure DevOps; the repository is cloned over HTTPS."}
+      ? "Left empty, the checkout's own origin is used."
+      : "An HTTPS URL, owner/repo, or an SSH address."}
     picker={row.source === "address"}
     oninput={() => {
       row.listedBy = null;
@@ -172,18 +170,11 @@
       bind:value={row.directory}
       oninput={() => onedit?.()}
       aria-invalid={errors.directory ? "true" : undefined}
-      aria-describedby={errors.directory
-        ? id("directory-error")
-        : id("directory-hint")}
+      aria-describedby={errors.directory ? id("directory-error") : undefined}
     />
     {#if errors.directory}
       <p class="error" id={id("directory-error")} role="alert">
         {errors.directory}
-      </p>
-    {:else}
-      <p class="hint" id={id("directory-hint")}>
-        The folder it is cloned into, on the workspace's disk. It follows the
-        address until you type one.
       </p>
     {/if}
   </div>
@@ -236,16 +227,14 @@
         type="checkbox"
         bind:checked={row.push}
         disabled={!!row.pushBlock}
-        aria-describedby={id("boxes-hint")}
+        aria-describedby={row.pushBlock ? id("boxes-hint") : undefined}
       />
       Push
     </label>
   </div>
-  <p class="hint" id={id("boxes-hint")}>
-    The workspace can always fetch from this repository. Push says whether it
-    may also send to it. You can change that later on its Git tab.
-    {#if row.pushBlock}{pushBlockText(row.pushBlock)}{/if}
-  </p>
+  {#if row.pushBlock}
+    <p class="hint" id={id("boxes-hint")}>{pushBlockText(row.pushBlock)}</p>
+  {/if}
 </div>
 
 <style>

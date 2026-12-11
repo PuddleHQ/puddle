@@ -737,3 +737,47 @@ async fn a_create_a_stop_and_a_start_each_log_their_timings_once() {
     assert_eq!(starts[1][0], "restarted_in_place=true");
     assert_eq!(timing_lines(&logs, "timed-lines", stop).len(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_line_carries_the_guest_boot_split_when_the_runtime_tells() {
+    let logs = support::capture_logs();
+    let rig = Rig::named_ids();
+    rig.runtime.set_guest_boot(Some(puddle_compute::GuestBoot {
+        kernel: Duration::from_millis(210),
+        init: Duration::from_millis(35),
+        ready: Duration::from_millis(480),
+    }));
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    let start = "workspace start timings";
+
+    create(&api, &mut events, "guest-split").await;
+    stop_and_wait(&api, &mut events, "guest-split").await;
+    api.post("/api/workspaces/guest-split/start", "").await;
+    let end = events
+        .until(ended("guest-split"), Duration::from_secs(20))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+
+    let starts = timing_lines(&logs, "guest-split", start);
+    assert_eq!(starts.len(), 2, "a create and a start: {starts:?}");
+    for line in &starts {
+        assert_eq!(
+            names_of(line),
+            [
+                "restarted_in_place",
+                "look_ms",
+                "boot_ms",
+                "settle_ms",
+                "total_ms",
+                "guest_boot_ms",
+                "guest_init_ms",
+                "guest_ready_ms"
+            ]
+        );
+        assert_eq!(ms(line, "guest_boot_ms"), 210);
+        assert_eq!(ms(line, "guest_init_ms"), 35);
+        assert_eq!(ms(line, "guest_ready_ms"), 480);
+    }
+}

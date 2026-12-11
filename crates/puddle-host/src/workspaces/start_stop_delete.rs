@@ -124,7 +124,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             millis(began.elapsed().saturating_sub(booted)),
             millis(began.elapsed()),
         );
-        tracing::info!(workspace = %name, restarted_in_place = restarted, look_ms, boot_ms, settle_ms, total_ms, "workspace start timings");
+        // What the guest's own clock says of the boot: splits `boot_ms` into the guest's share and the host's.
+        let (guest_boot_ms, guest_init_ms, guest_ready_ms) = self.guest_boot_ms(name).await;
+        tracing::info!(workspace = %name, restarted_in_place = restarted, look_ms, boot_ms, settle_ms, total_ms, guest_boot_ms, guest_init_ms, guest_ready_ms, "workspace start timings");
         self.refresh_checkouts_later(&record.id);
         Ok(())
     }

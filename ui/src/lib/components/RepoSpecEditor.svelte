@@ -149,7 +149,7 @@
     error={errors.url ?? null}
     hint={row.source === "folder"
       ? "Left empty, the checkout's own origin is used. An SSH origin on GitHub, GitLab, Bitbucket or Azure DevOps is turned into its HTTPS address; for any other host, give the HTTPS address here."
-      : "An HTTPS URL, owner/repo for GitHub, or an SSH address of GitHub, GitLab, Bitbucket or Azure DevOps (git@github.com:you/project.git); the repository is cloned over HTTPS."}
+      : "An HTTPS URL, owner/repo for GitHub, or an SSH address of GitHub, GitLab, Bitbucket or Azure DevOps; the repository is cloned over HTTPS."}
     picker={row.source === "address"}
     oninput={() => {
       row.listedBy = null;

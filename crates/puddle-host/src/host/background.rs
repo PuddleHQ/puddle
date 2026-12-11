@@ -41,10 +41,17 @@ pub(super) struct Background {
     pub(super) space_watch: AbortOnDrop,
     // Reads the disks' use now and then and warns when one reaches the threshold.
     pub(super) disk_watch: AbortOnDrop,
+    // Starts the workspaces that were running at the last quit, when the user asked for it.
+    pub(super) restore: AbortOnDrop,
 }
 
 impl Background {
-    pub(super) fn new(serving: Serving, watchers: Watchers, vault_sweep: Sweep) -> Self {
+    pub(super) fn new(
+        serving: Serving,
+        watchers: Watchers,
+        vault_sweep: Sweep,
+        restore: AbortOnDrop,
+    ) -> Self {
         Self {
             sweeper: serving.sweeper,
             vault_sweep,
@@ -59,6 +66,7 @@ impl Background {
             editor_updates: watchers.editor_updates,
             space_watch: watchers.space_watch,
             disk_watch: watchers.disk_watch,
+            restore,
         }
     }
 }

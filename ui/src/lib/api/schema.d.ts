@@ -7526,6 +7526,7 @@ export interface components {
             /** @description Start Puddle when the user signs in to the computer (default off). */
             start_at_login: boolean | null;
             theme: components["schemas"]["ThemeChoice"] | null;
+            workspace_sort: components["schemas"]["WorkspaceSortChoice"] | null;
         };
         /** @description What taking back a decision did. */
         UndoOutcome: {
@@ -7890,6 +7891,11 @@ export interface components {
             /** @description The workspace. */
             workspace: components["schemas"]["WorkspaceId"];
         };
+        /**
+         * @description The order of the workspace list.
+         * @enum {string}
+         */
+        WorkspaceSortChoice: "name" | "status" | "created";
         /**
          * @description A workspace's state: its sandbox's state as the runtime reports it (msb's states, one for one).
          * @enum {string}

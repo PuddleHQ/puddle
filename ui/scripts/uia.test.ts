@@ -17,13 +17,19 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 const children: ReturnType<typeof spawn>[] = [];
 
 function helper() {
-  const child = spawn(process.execPath, ["-e", HELPER], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["-e", HELPER], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   children.push(child);
   return child;
 }
 
 function gone(child: ReturnType<typeof spawn>) {
-  return new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve(undefined) : child.once("exit", resolve)));
+  return new Promise((resolve) =>
+    child.exitCode !== null || child.signalCode !== null
+      ? resolve(undefined)
+      : child.once("exit", resolve),
+  );
 }
 
 /** Holds the event loop, as a run's synchronous spawnSync calls do, so the helper is dead before Node has handled its exit. */
@@ -39,7 +45,10 @@ afterEach(() => {
 describe("Uia", () => {
   it("answers requests in order", async () => {
     const uia = await Uia.over(helper());
-    const [a, b] = await Promise.all([uia.call({ action: "find" }), uia.call({ action: "dump" })]);
+    const [a, b] = await Promise.all([
+      uia.call({ action: "find" }),
+      uia.call({ action: "dump" }),
+    ]);
     expect([a.action, b.action]).toEqual(["find", "dump"]);
     uia.close();
   });
@@ -48,7 +57,9 @@ describe("Uia", () => {
     const uia = await Uia.over(helper());
     uia.close();
     holdTheEventLoop(300);
-    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow("the UI Automation helper has ended");
+    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow(
+      "the UI Automation helper has ended",
+    );
   });
 
   it("rejects a request to a helper that died on its own, instead of ending the run with EPIPE", async () => {
@@ -56,9 +67,13 @@ describe("Uia", () => {
     const uia = await Uia.over(child);
     child.kill("SIGKILL");
     holdTheEventLoop(300);
-    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow(/the UI Automation helper (has ended|ended before it answered)/);
+    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow(
+      /the UI Automation helper (has ended|ended before it answered)/,
+    );
     await gone(child);
-    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow("the UI Automation helper has ended");
+    await expect(uia.call({ action: "find" }, 5000)).rejects.toThrow(
+      "the UI Automation helper has ended",
+    );
   });
 
   it("answers a waiting request as soon as the helper dies, not at its timeout", async () => {
@@ -67,12 +82,18 @@ describe("Uia", () => {
     const waiting = uia.call({ action: "hang" }, 60_000);
     const started = Date.now();
     child.kill("SIGKILL");
-    await expect(waiting).rejects.toThrow("the UI Automation helper ended before it answered");
+    await expect(waiting).rejects.toThrow(
+      "the UI Automation helper ended before it answered",
+    );
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("names a helper that ends before it is ready", async () => {
-    const child = spawn(process.execPath, ["-e", "process.exit(3)"], { stdio: ["pipe", "pipe", "inherit"] });
-    await expect(Uia.over(child)).rejects.toThrow("the UI Automation helper did not start");
+    const child = spawn(process.execPath, ["-e", "process.exit(3)"], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    await expect(Uia.over(child)).rejects.toThrow(
+      "the UI Automation helper did not start",
+    );
   });
 });

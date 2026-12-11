@@ -3,7 +3,7 @@
 #   -Arm <dumps>      Windows Error Reporting writes a minidump (3 kept) of a faulting puddle-app.exe or
 #                     msb.exe into <dumps>. A native fault has no panic, so no crash file. Needs admin.
 #   -Collect <logs>   Copies the app's crash files (crates/puddle-app/src/crash.rs, from a panic) into <logs>,
-#                     and writes the Application events that name puddle or msb (Application Error 1000,
+#                     and writes the Application events that name Puddle or msb (Application Error 1000,
 #                     Windows Error Reporting 1001, Application Hang 1002) to <logs>/windows-faults.txt,
 #                     the first 5 to the job log.
 param(

@@ -594,12 +594,6 @@ where
             && !flags.contains(Flag::Rst)
             && !flags.contains(Flag::Syn)
         {
-            eprintln!(
-                "REPRO-YAMUX {:?} substream({}) data {} after drop, reset",
-                std::time::SystemTime::now(),
-                frame.stream_id(),
-                frame.length()
-            );
             debug!(
                 "substream({}) got data after it was dropped, reset, session.ty={:?}",
                 frame.stream_id(),

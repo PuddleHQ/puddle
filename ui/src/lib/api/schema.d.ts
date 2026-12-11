@@ -7518,6 +7518,11 @@ export interface components {
             notify_only_unfocused: boolean | null;
             /** @description Notify when a workspace is killed for running out of memory (default on). */
             notify_oom: boolean | null;
+            /**
+             * @description Raise a notice when a port starts listening in a workspace (default on). It never hides the
+             *     port from the workspace's Ports tab.
+             */
+            notify_port_listening: boolean | null;
             /** @description Notify when a workspace stops or crashes without being asked to (default on). */
             notify_unexpected_stop: boolean | null;
             /** @description Notify when a create or start that took over 20 s finishes, ready or failed (default on). */

@@ -14,9 +14,12 @@ import type { Notifier } from "./notifier.ts";
 
 export class EnvironmentNotices {
   readonly #notifier: Notifier;
+  readonly #portNotice: () => boolean;
 
-  constructor(notifier: Notifier) {
+  /** `portNotice` says whether a port that began to listening is announced (read at each event). */
+  constructor(notifier: Notifier, portNotice: () => boolean) {
     this.#notifier = notifier;
+    this.#portNotice = portNotice;
   }
 
   /** Raises the notice for one of the two events; false for any other event. */
@@ -65,6 +68,8 @@ export class EnvironmentNotices {
     }
     const listening = asPortListening(raw);
     if (listening) {
+      // Handled, but silent: the port stays on the Ports tab either way.
+      if (!this.#portNotice()) return true;
       const name = workspaces.labelOf(listening.workspace);
       const forwarded = listening.host_port !== null;
       this.#notifier.notify({

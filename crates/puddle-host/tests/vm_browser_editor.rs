@@ -427,8 +427,13 @@ impl ShellStandIn {
                     Ok(outcome) => outcome.result.to_string(),
                     Err(e) => format!("(not read: {e})"),
                 };
+                let with = if also == "true" {
+                    String::new()
+                } else {
+                    format!(" with `{also}`")
+                };
                 Err(format!(
-                    "no row of `{selector}` holds `{needle}` within {WORKBENCH_BUDGET:?}: {e}; the page shows {shown}"
+                    "no row of `{selector}` holds `{needle}`{with} within {WORKBENCH_BUDGET:?}: {e}; the page shows {shown}"
                 ))
             }
         }

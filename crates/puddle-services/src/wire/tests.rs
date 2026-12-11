@@ -279,7 +279,10 @@ fn density_choices_convert_both_ways() {
 #[test]
 fn workspace_sort_choices_convert_both_ways() {
     for (wire, stored) in [
-        (WorkspaceSortChoice::Name, settings::WorkspaceSortChoice::Name),
+        (
+            WorkspaceSortChoice::Name,
+            settings::WorkspaceSortChoice::Name,
+        ),
         (
             WorkspaceSortChoice::Status,
             settings::WorkspaceSortChoice::Status,
@@ -375,7 +378,10 @@ fn global_request_sets_vscode_options() {
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));
     assert_eq!(g.ui.log_level(), settings::LogLevelChoice::Debug);
     assert_eq!(g.ui.last_seen_version.as_deref(), Some("0.2.1"));
-    assert_eq!(g.ui.workspace_sort(), settings::WorkspaceSortChoice::Created);
+    assert_eq!(
+        g.ui.workspace_sort(),
+        settings::WorkspaceSortChoice::Created
+    );
     assert!(g.vscode_server.telemetry());
     assert!(!g.vscode_server.auto_update());
     assert!(!g.tools.mise());

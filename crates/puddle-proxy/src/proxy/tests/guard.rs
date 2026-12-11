@@ -520,7 +520,7 @@ async fn a_slow_lookup_gives_up_within_the_check_bound_and_blocks_nothing() {
         .await;
     assert_eq!(answer, None);
     // Paused time moves exactly to the bound the check waits for.
-    assert_eq!(started.elapsed(), super::super::CHECK_RESOLVE_BOUND);
+    assert_eq!(started.elapsed(), CHECK_RESOLVE_BOUND);
 }
 
 /// R-27: an exact deny of an address wins over every rule for the name.

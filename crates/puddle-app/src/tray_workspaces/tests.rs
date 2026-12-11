@@ -338,6 +338,7 @@ fn the_menu_follows_the_list_at_each_event_that_can_change_it_until_the_hub_is_g
         groups(vec![listed("b", State::Stopped)])
     );
     drop(events);
+}
 
 fn notice_for(act: Act, name: &str, reason: &ActError) -> Notice {
     failure_notice(act, name, reason, &id("demo"))

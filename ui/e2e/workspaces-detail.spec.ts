@@ -464,6 +464,22 @@ test.describe("the detail page", () => {
     ).toBeVisible();
   });
 
+  test("the open Details block fits at 390 px wide without a sideways scroll", async ({
+    page,
+    backend,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.locator("summary", { hasText: "Details" }).click();
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    );
+    expect(fits).toBe(true);
+  });
+
   test("a link to #details opens the disclosure", async ({ page, backend }) => {
     await openDetail(page, backend, "web-shop", "settings");
     await page.goto(`${page.url()}#details`);

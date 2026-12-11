@@ -440,6 +440,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         ) => (A::ChangeInstall, T::Install),
         ("GET", "/api/workspaces" | "/api/workspaces/lookup") => (A::ListWorkspaces, T::Own),
         ("GET", "/api/workspaces/default-image")
+        | ("GET" | "POST" | "DELETE", "/api/image-download")
         | ("POST", "/api/workspaces" | "/api/repository-hosts") => (A::CreateWorkspace, T::Own),
         (
             "GET",

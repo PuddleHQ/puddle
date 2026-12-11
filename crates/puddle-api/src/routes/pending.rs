@@ -19,6 +19,7 @@ use puddle_services::error::ApiErrorBody;
 use puddle_services::error::{ApiError, blocking};
 use puddle_services::wire::{
     DecisionOutcome, DecisionRequest, Effect, Inbox, InboxGroup, PendingList, PendingRequest,
+    PendingRequestList,
 };
 
 /// Which open requests to list.
@@ -187,6 +188,34 @@ pub(crate) async fn get_pending(
     })
     .await?;
     Ok(Json(present(&state, vec![row]).await?.remove(0)))
+}
+
+/// The requests recorded behind one pending request, grouped by method and path (newest first,
+/// at most 50 groups). Only plain HTTP records a path; no header, query string or body is ever
+/// recorded.
+#[utoipa::path(
+    get,
+    path = "/api/pending/{id}/requests",
+    tag = "pending",
+    params(("id" = i64, Path, description = "pending request id")),
+    responses(
+        (status = OK, description = "the recorded requests", body = PendingRequestList),
+        (status = NOT_FOUND, description = "no such request", body = ApiErrorBody)
+    )
+)]
+pub(crate) async fn pending_requests(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<i64>,
+) -> Result<Json<PendingRequestList>, ApiError> {
+    let list = blocking(move || {
+        Ok(state
+            .store
+            .as_user(principal.user)
+            .pending_requests(PendingId::from_stored(id))?)
+    })
+    .await?;
+    Ok(Json(list.into()))
 }
 
 /// Approves an open request: creates an allow rule (this workspace, exact host, permanent unless

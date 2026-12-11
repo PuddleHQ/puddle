@@ -10,6 +10,8 @@
     name,
     check,
     removes = null,
+    stopsFirst = false,
+    stopping = false,
     working = false,
     error = null,
     onConfirm,
@@ -20,6 +22,10 @@
     check: DeleteCheck;
     /** What Puddle removes from its own records besides the disk; `null` when not counted. */
     removes?: Removed | null;
+    /** The workspace runs: confirming stops it first, which ends what runs in it. */
+    stopsFirst?: boolean;
+    /** The stop that comes first is in progress. */
+    stopping?: boolean;
     working?: boolean;
     error?: string | null;
     onConfirm: () => void;
@@ -32,8 +38,10 @@
   const lines = $derived(losses(check));
   const owned = $derived(removedText(removes));
   // A new check (the workspace changed) needs a new yes.
+  // A derived value only changes when the text does: a new state object with the same list keeps the yes.
+  const fingerprint = $derived(check.fingerprint);
   $effect(() => {
-    void check.fingerprint;
+    void fingerprint;
     understood = false;
   });
 </script>
@@ -70,6 +78,13 @@
           undone.
         {/if}
       </AlertDialog.Description>
+
+      {#if stopsFirst}
+        <p class="info" role="note">
+          {name} is running. Deleting stops it first, and everything running in it
+          ends.
+        </p>
+      {/if}
 
       {#if error}
         <p class="notice" role="alert">{error}</p>
@@ -160,7 +175,15 @@
           disabled={!understood || working}
           onclick={onConfirm}
         >
-          {working ? "Deleting…" : "Delete workspace"}
+          {#if stopping}
+            Stopping…
+          {:else if working}
+            Deleting…
+          {:else if stopsFirst}
+            Stop and delete workspace
+          {:else}
+            Delete workspace
+          {/if}
         </button>
       </div>
     </AlertDialog.Content>

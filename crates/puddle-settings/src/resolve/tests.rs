@@ -17,6 +17,26 @@ fn direct_ssh_follows_the_override_then_the_global_default() {
 }
 
 #[test]
+fn the_accent_is_none_until_a_level_sets_one() {
+    let mut g = GlobalSettings::default();
+    let mut s = WorkspaceSettings::default();
+    assert_eq!(resolve(&g, Some(&s)).accent.value, None);
+    g.workspace_defaults.accent = Some(AccentColour::Blue);
+    let e = resolve(&g, Some(&s));
+    assert_eq!(e.accent.value, Some(AccentColour::Blue));
+    assert_eq!(e.accent.source, Source::Global);
+    s.overrides.accent = Some(AccentColour::Pink);
+    let e = resolve(&g, Some(&s));
+    assert_eq!(e.accent.value, Some(AccentColour::Pink));
+    assert_eq!(e.accent.source, Source::Workspace);
+    let v = serde_json::to_value(e).unwrap();
+    assert_eq!(
+        v["accent"],
+        serde_json::json!({"value": "pink", "source": "workspace"})
+    );
+}
+
+#[test]
 fn the_foreign_credential_warning_is_on_until_someone_turns_it_off() {
     let mut g = GlobalSettings::default();
     let mut s = WorkspaceSettings::default();

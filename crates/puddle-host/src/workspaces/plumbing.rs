@@ -145,6 +145,11 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 running: watch::channel(0).0,
                 maintenance_image: watch::channel(Warmth::Cold).0,
                 default_image_note: Mutex::new(ImageNote::Cold),
+                image_download: watch::channel(puddle_types::ImageDownload::plain(
+                    puddle_types::ImageDownloadState::Idle,
+                ))
+                .0,
+                image_download_stop: Mutex::new(None),
                 shell_init_changed_inside: Mutex::new(BTreeSet::new()),
                 env_missed_while_booting: Mutex::new(BTreeSet::new()),
                 listings: Mutex::new(BTreeMap::new()),

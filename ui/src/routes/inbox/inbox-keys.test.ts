@@ -223,6 +223,23 @@ describe("every line of the shortcuts list does what it says", () => {
       );
       expect(inbox.calls.filter((c) => c.startsWith("POST"))).toEqual([]);
     },
+    details: async () => {
+      await press("j");
+      const detail = () =>
+        screen.queryByRole("region", { name: /^Details of/ });
+      expect(detail()).toBeNull();
+      await press("ArrowRight", rowOf("b.example.com"));
+      expect(
+        await screen.findByRole("region", {
+          name: "Details of the request for b.example.com",
+        }),
+      ).toBeInTheDocument();
+      // Enter keeps opening the choices; the arrow does not.
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+      await press("ArrowLeft", rowOf("b.example.com"));
+      expect(detail()).toBeNull();
+      expect(inbox.calls.filter((c) => c.startsWith("POST"))).toEqual([]);
+    },
     everywhere: async (s) => {
       expect(s.keys).toEqual(["Ctrl", "click"]);
       for (const effect of ["Allow", "Deny"] as const) {

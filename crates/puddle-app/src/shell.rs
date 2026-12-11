@@ -294,6 +294,14 @@ fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExter
     })
 }
 
+/// Tells the user about a download from an editor window with an operating-system notice: the
+/// window is the editor's, so the app's own page is not in front. A click on the notice of a saved
+/// file shows it in its folder ([`crate::desktop`]).
+fn download_notifier<R: Runtime>(app: &AppHandle<R>) -> crate::download::DownloadNotify {
+    let app = app.clone();
+    Arc::new(move |note| crate::notify::show_download(&app, &note))
+}
+
 /// Tells the page about a link the window refused.
 fn refuser(problems: &Arc<Problems>) -> Refused {
     let problems = problems.clone();
@@ -411,6 +419,7 @@ fn sandbox_hooks<R: Runtime>(
         refused: refuser(problems),
         new_window: window_reporter(problems),
         last_closed: ends_extension_hosts(extension_hosts),
+        download: download_notifier(app),
     }
 }
 
@@ -556,6 +565,7 @@ fn probe_hooks() -> Hooks {
         last_closed: Arc::new(|workspace| {
             tracing::info!(%workspace, "sandbox window: last window closed");
         }),
+        download: Arc::new(|note| tracing::info!(title = %note.title, "sandbox window: download")),
     }
 }
 

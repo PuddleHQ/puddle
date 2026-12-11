@@ -735,6 +735,17 @@ fn a_nested_shell_keeps_what_its_caller_set_instead_of_the_blocks_exports() {
 }
 
 #[test]
+fn the_bash_startup_block_loads_the_prompt_name_file_and_zsh_does_not() {
+    let plan = BootPlan::builder(&ImageConfig::default())
+        .env(&env_of(&[("PLAIN", "x")]))
+        .build()
+        .unwrap();
+    let load = format!(". {PROMPT_NAME_FILE_GUEST}");
+    assert!(shell_block_of(&plan, BASH_RC_GUEST).contains(&load));
+    assert!(!shell_block_of(&plan, ZSH_ENV_GUEST).contains(&load));
+}
+
+#[test]
 fn interactive_bash_sources_the_shell_init_once_and_zsh_not_at_all() {
     let plan = BootPlan::builder(&ImageConfig::default())
         .env(&env_of(&[("PLAIN", "x")]))

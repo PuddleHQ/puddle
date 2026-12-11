@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import AccentPicker from "#lib/components/AccentPicker.svelte";
+  import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import EditorOverrideRow from "#lib/components/EditorOverrideRow.svelte";
   import InterceptionSetting from "#lib/components/InterceptionSetting.svelte";
@@ -150,6 +152,11 @@
     const ok = await save({ direct_ssh: value }, DIRECT_SSH_LABEL);
     if (ok) await workspaces.refresh();
     return ok;
+  }
+
+  async function saveAccent(value: AccentColour | null) {
+    const ok = await save({ accent: value }, "Colour");
+    if (ok) await workspaces.refresh();
   }
 
   async function savePorts(value: boolean | null) {
@@ -549,6 +556,20 @@
           <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
         </tr>
         <tr>
+          <th scope="row">Colour</th>
+          <td colspan="2">
+            <AccentPicker
+              label="Workspace colour"
+              value={settings.effective.accent.value}
+              onchange={saveAccent}
+            />
+            <p class="hint">
+              Marks this workspace in the list, on its page, in its terminals
+              and on its requests. Applies at once.
+            </p>
+          </td>
+        </tr>
+        <tr>
           <th scope="row">Image</th>
           <td colspan="2" class="mono image" title={workspace.image}>
             {workspace.image.split("@")[0]}
@@ -619,7 +640,8 @@
             <button
               type="button"
               class="btn deny"
-              disabled={!allows(workspace, "delete")}
+              disabled={!allows(workspace, "delete") &&
+                workspace.status !== "running"}
               onclick={() => void actions.askDelete(workspace)}
             >
               <Trash2 aria-hidden="true" size={16} />{actions.checking ===
@@ -627,7 +649,7 @@
                 ? "Checking…"
                 : "Delete workspace…"}
             </button>
-            {#if !allows(workspace, "delete") && workspace.busy === null}
+            {#if !allows(workspace, "delete") && workspace.status !== "running" && workspace.busy === null}
               <p class="why">Stop the workspace before deleting it.</p>
             {/if}
           </td>

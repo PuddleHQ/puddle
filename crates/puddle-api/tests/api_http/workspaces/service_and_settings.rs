@@ -192,3 +192,62 @@ async fn the_start_folder_is_set_read_back_and_reset_and_a_bad_path_says_which_r
     );
     api.running.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_workspace_shows_its_accent_colour_and_a_colour_outside_the_palette_is_refused() {
+    let api = start().await;
+    running(&api, "web").await;
+    running(&api, "db").await;
+    assert_eq!(
+        api.get("/api/workspaces/web").await.json()["accent"],
+        Value::Null
+    );
+
+    let put = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/web",
+            Some(&json!({"overrides": {"accent": "teal"}})),
+        )
+        .await;
+    assert_eq!(put.status, 200, "{}", put.body);
+    let json = put.json();
+    assert_eq!(json["overrides"]["accent"], "teal");
+    assert_eq!(
+        json["effective"]["accent"],
+        json!({"value": "teal", "source": "workspace"})
+    );
+    assert_eq!(
+        api.get("/api/workspaces/web").await.json()["accent"],
+        "teal"
+    );
+    let listed = api.get("/api/workspaces").await.json();
+    let accents: Vec<_> = listed["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| (w["id"].as_str().unwrap().to_owned(), w["accent"].clone()))
+        .collect();
+    assert!(
+        accents.contains(&("web".to_owned(), json!("teal"))),
+        "{accents:?}"
+    );
+    assert!(
+        accents.contains(&("db".to_owned(), Value::Null)),
+        "{accents:?}"
+    );
+
+    let bad = api
+        .send(
+            "PUT",
+            "/api/settings/workspaces/web",
+            Some(&json!({"overrides": {"accent": "#ff0000"}})),
+        )
+        .await;
+    assert!(bad.status == 400 || bad.status == 422, "{}", bad.body);
+    assert_eq!(
+        api.get("/api/workspaces/web").await.json()["accent"],
+        "teal"
+    );
+    api.running.shutdown().await;
+}

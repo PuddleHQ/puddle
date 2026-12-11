@@ -691,7 +691,22 @@ async fn vm_host_notices_a_vm_that_was_killed_and_a_start_recovers_it() {
     )
     .await;
 
-    api.post(&format!("/api/workspaces/{name}/start"), "").await;
+    // The status reads crashed as soon as the host sees the dead VM; the release of what the VM
+    // held runs after it, and a start meanwhile is refused with a 409 that says to try again.
+    // A busy host takes seconds over that release, so the start is sent until it is accepted.
+    puddle_test_kit::eventually_async(
+        "the start of the crashed workspace is accepted",
+        Duration::from_secs(90),
+        || async {
+            let reply = api.post(&format!("/api/workspaces/{name}/start"), "").await;
+            match reply.status {
+                202 => Ok(()),
+                409 if reply.body.contains("still cleaning up") => Err(reply.body),
+                status => panic!("the start was refused: {status} {}", reply.body),
+            }
+        },
+    )
+    .await;
     let end = events
         .until(ended(name_static), Duration::from_secs(300))
         .await;
@@ -5151,6 +5166,21 @@ async fn vm_host_a_terminal_is_a_shell_as_the_session_user_in_the_start_folder()
 
     assert_prompt_shows_name(&mut link, &user, &name).await;
 
+    // A plain interactive bash (what an editor's terminal starts) reads only bash.bashrc.
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"bash -i\r".to_vec(),
+        ))
+        .await
+        .unwrap();
+    assert_prompt_shows_name(&mut link, &user, &name).await;
+    link.input
+        .send(puddle_services::terminals::TerminalInput::Bytes(
+            b"exit\r".to_vec(),
+        ))
+        .await
+        .unwrap();
+
     // The shell's own exit ends the session with its status.
     link.input
         .send(puddle_services::terminals::TerminalInput::Bytes(
@@ -5791,4 +5821,48 @@ async fn vm_host_a_reset_of_the_root_disk_loses_packages_and_home_files_and_keep
 
     let down = host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
+}
+
+/// A person starts the image download, it reaches `ready` with the same byte counts a create
+/// reports, and the create that follows has no image step to show.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_host_creates_after_the_image_was_downloaded_ahead_without_an_image_step() {
+    let VmHost { host, settings, .. } = start_vm_host("prefetch").await;
+    let name = format!("{}-prefetch", settings.prefix.as_str());
+    let api = Api::new(host.url(), host.token());
+    let mut events = api.events().await;
+    assert_eq!(
+        api.get("/api/image-download").await.json()["state"],
+        "idle",
+        "nothing downloads before the click"
+    );
+    let started = api.post("/api/image-download", "").await;
+    assert_eq!(started.status, 200, "{}", started.body);
+    events
+        .until(
+            |e| e["type"] == "image_download_changed" && e["download"]["state"] == "ready",
+            Duration::from_mins(15),
+        )
+        .await;
+
+    let name_static: &'static str = Box::leak(name.clone().into_boxed_str());
+    let reply = api
+        .post(
+            "/api/workspaces",
+            &json!({"name": name, "memory_mib": 1024}).to_string(),
+        )
+        .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    let end = events
+        .until(ended(name_static), Duration::from_secs(600))
+        .await;
+    assert_eq!(end["step"], "done", "{end}");
+    let steps = events.steps(&name);
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s == "pulling_image" || s == "unpacking_image"),
+        "{steps:?}"
+    );
+    host.shutdown().await;
 }

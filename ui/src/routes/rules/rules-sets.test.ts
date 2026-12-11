@@ -27,6 +27,13 @@ import RulesPage from "./+page.svelte";
 import { h } from "./rules-harness.ts";
 import { choose, installReset, loaded, warmUp } from "./rules-setup.ts";
 
+/** A host name as `HostName` shows it: its labels are split into parts. */
+const hostNamed =
+  (name: string) =>
+  (_: string, el: Element | null): boolean =>
+    el?.classList.contains("host") === true &&
+    el.textContent?.replace(/\s/g, "") === name;
+
 const {
   api,
   setsApi,
@@ -62,7 +69,7 @@ describe("rule sets and System managed (rules spec §7)", () => {
         ],
       }),
     ];
-    setsApi.system = [systemHost("open-vsx.org")];
+    setsApi.system = [systemHost("mise.jdx.dev")];
     api.rules = [
       rule(1, { pattern: "mine.example" }),
       rule(9, { pattern: "x.example", scope: { type: "set", set: 4 } }),
@@ -85,9 +92,11 @@ describe("rule sets and System managed (rules spec §7)", () => {
     const card = within(sets).getByRole("article", { name: "Client X" });
     expect(within(card).getByText("x.example")).toBeInTheDocument();
     const system = section("System managed");
-    expect(within(system).getByText("open-vsx.org")).toBeInTheDocument();
     expect(
-      within(system).getByText(/bundled code-server/, { selector: "b" }),
+      within(system).getByText(hostNamed("mise.jdx.dev")),
+    ).toBeInTheDocument();
+    expect(
+      within(system).getByText(/mise manages tools/, { selector: "b" }),
     ).toBeInTheDocument();
   });
 

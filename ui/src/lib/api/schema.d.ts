@@ -3505,10 +3505,14 @@ export interface components {
             /** @enum {string} */
             type: "rule_set_changed";
         } | {
-            /** @description Reasons that now apply. */
-            added: components["schemas"]["SystemReason"][];
-            /** @description Reasons that no longer apply. */
-            removed: components["schemas"]["SystemReason"][];
+            /** @description Reasons that now apply, by their System managed reason name (`mise`). */
+            added: string[];
+            /**
+             * @description Reasons that no longer apply: a System managed reason name, or an editor reason of an
+             *     earlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,
+             *     `direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for.
+             */
+            removed: string[];
             /**
              * Format: int64
              * @description Epoch ms.
@@ -5761,6 +5765,13 @@ export interface components {
              */
             program: string | null;
             /**
+             * @description What the request is for, when the host is one an editor or SSH client is known to use
+             *     (`VS Code server download` for `update.code.visualstudio.com`). Puddle allows none of these
+             *     hosts by itself (rules spec R-41), so the first use of an editor waits here. `null` for
+             *     any other host.
+             */
+            purpose: string | null;
+            /**
              * Format: int64
              * @description The rule that decided it.
              */
@@ -7316,10 +7327,11 @@ export interface components {
             workspace: components["schemas"]["WorkspaceId"] | null;
         };
         /**
-         * @description Why Puddle allows a System managed host: a choice you made.
+         * @description Why Puddle allows a System managed host: a choice you made. No editor or SSH client is one:
+         *     their hosts wait for approval like any other.
          * @enum {string}
          */
-        SystemReason: "microsoft_server" | "code_server" | "direct_ssh" | "direct_ssh_cursor" | "direct_ssh_jetbrains" | "direct_ssh_zed" | "mise";
+        SystemReason: "mise";
         /** @description The size a new terminal starts with. */
         TerminalRequest: {
             /**
@@ -7587,6 +7599,11 @@ export interface components {
             notify_only_unfocused: boolean | null;
             /** @description Notify when a workspace is killed for running out of memory (default on). */
             notify_oom: boolean | null;
+            /**
+             * @description Raise a notice when a port starts listening in a workspace (default on). It never hides the
+             *     port from the workspace's Ports tab.
+             */
+            notify_port_listening: boolean | null;
             /** @description Notify when a workspace stops or crashes without being asked to (default on). */
             notify_unexpected_stop: boolean | null;
             /** @description Notify when a create or start that took over 20 s finishes, ready or failed (default on). */

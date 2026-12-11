@@ -45,6 +45,15 @@ pub struct RuleDecider {
     pub set: Option<String>,
 }
 
+/// Why the proxy refuses the address before it asks the rules, so no rule can let it through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RuleBlock {
+    /// The audit reason code of the block (`toggle:private`, `puddle_endpoint`, ...).
+    pub reason: String,
+    /// What the block means and what would change it, in words for the page.
+    pub message: String,
+}
+
 /// The answer: nothing was requested and nothing was recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RuleCheck {
@@ -58,4 +67,10 @@ pub struct RuleCheck {
     /// What decided; `null` for `asks`.
     #[schema(required = true)]
     pub decided_by: Option<RuleDecider>,
+    /// Set when the proxy refuses the address before it asks the rules (a local address whose
+    /// toggle is off, one of Puddle's own endpoints): the request is refused whatever `verdict`
+    /// says. `null` when the rules decide. A name that only resolves to a local address is not
+    /// seen here.
+    #[schema(required = true)]
+    pub blocked_by: Option<RuleBlock>,
 }

@@ -11,10 +11,11 @@ use crate::authz::{self, Principal};
 use crate::extract::Path;
 use crate::routes::workspaces::{owned, workspace_id};
 use crate::routes::{AppState, pending};
+use puddle_services::block_check::BlockCheck;
 use puddle_services::error::ApiErrorBody;
 use puddle_services::error::{ApiError, blocking};
 use puddle_services::wire::{
-    NewRuleRequest, PatternKind, Rule, RuleCheck, RuleCheckRequest, RuleDecider,
+    NewRuleRequest, PatternKind, Rule, RuleBlock, RuleCheck, RuleCheckRequest, RuleDecider,
     RuleEnabledRequest, RuleExpiryRequest, RuleList, RuleVerdict, UndoOutcome, UpdateRuleRequest,
 };
 
@@ -100,10 +101,27 @@ fn decider(store: &Store, user: UserId, decision: Decision) -> Option<RuleDecide
     })
 }
 
+/// Why the proxy refuses `host` before it asks the rules, when it does. Without a port the
+/// default 443 is asked, so one of Puddle's own endpoints on another port is only seen when
+/// the port is given.
+fn blocked_by(
+    blocks: &dyn BlockCheck,
+    workspace: &WorkspaceId,
+    host: &Host,
+    port: Option<u16>,
+) -> Option<RuleBlock> {
+    let reason = blocks.blocked(workspace, host, port.unwrap_or(443))?;
+    Some(RuleBlock {
+        reason: reason.code().to_owned(),
+        message: puddle_netpolicy::block_message(host, workspace.as_str(), &[reason]),
+    })
+}
+
 /// What the rules say about `host` for `workspace` of `user` now, recording nothing.
 fn check_rules(
     store: &Store,
     user: UserId,
+    blocks: &dyn BlockCheck,
     workspace: &WorkspaceId,
     host: &Host,
     port: Option<u16>,
@@ -119,6 +137,7 @@ fn check_rules(
         port,
         verdict,
         decided_by: decision.and_then(|d| decider(store, user, d)),
+        blocked_by: blocked_by(blocks, workspace, host, port),
     }
 }
 
@@ -145,8 +164,10 @@ pub(crate) async fn check_rule(
     let id = workspace_id(&body.workspace)?;
     owned(&state, principal, id.as_str()).await?;
     let store = state.store.clone();
+    let blocks = state.block_check.clone();
     let user = principal.user;
-    let check = blocking(move || Ok(check_rules(&store, user, &id, &host, port))).await?;
+    let check =
+        blocking(move || Ok(check_rules(&store, user, blocks.as_ref(), &id, &host, port))).await?;
     Ok(Json(check))
 }
 

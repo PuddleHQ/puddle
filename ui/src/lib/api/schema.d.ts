@@ -6571,8 +6571,16 @@ export interface components {
              */
             source_pending_id: number | null;
         };
+        /** @description Why the proxy refuses the address before it asks the rules, so no rule can let it through. */
+        RuleBlock: {
+            /** @description What the block means and what would change it, in words for the page. */
+            message: string;
+            /** @description The audit reason code of the block (`toggle:private`, `puddle_endpoint`, ...). */
+            reason: string;
+        };
         /** @description The answer: nothing was requested and nothing was recorded. */
         RuleCheck: {
+            blocked_by: components["schemas"]["RuleBlock"] | null;
             decided_by: components["schemas"]["RuleDecider"] | null;
             /** @description The host the target names, lower case. */
             host: string;

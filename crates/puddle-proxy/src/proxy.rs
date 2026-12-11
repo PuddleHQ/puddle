@@ -290,6 +290,22 @@ impl Proxy {
         self
     }
 
+    /// Whether the proxy would refuse a request of `workspace` to `host:port` before it asks the
+    /// rules, and why: a literal address in a local category whose toggle is off, a name that is
+    /// local by itself (`localhost`, a metadata name) or one of Puddle's own endpoints. Read
+    /// only: it records nothing and resolves nothing, so a name that only resolves to a local
+    /// address is not seen here (the proxy refuses it after the rules allowed it).
+    #[must_use]
+    pub fn blocked_before_rules(
+        &self,
+        workspace: &WorkspaceId,
+        host: &Host,
+        port: u16,
+    ) -> Option<BlockReason> {
+        let target = puddle_netpolicy::Target::from_host(host.clone());
+        self.addresses.check_target(workspace, &target, port)
+    }
+
     /// The limits in use.
     #[must_use]
     pub fn config(&self) -> &ProxyConfig {

@@ -416,6 +416,7 @@ fn app_state(
         ports: services.ports,
         uploads: services.uploads,
         learned: services.learned,
+        block_check: services.block_check,
         terminal_service: services.terminals,
         terminals: Arc::new(Registry::default()),
         proxy_sign_ins: services.proxy_sign_ins,

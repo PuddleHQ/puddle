@@ -172,7 +172,7 @@ async fn the_delete_check_of_one_workspace_does_not_see_the_unsaved_work_of_anot
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workspace_that_is_still_being_created_refuses_stop_delete_and_start() {
+async fn a_workspace_that_is_still_being_created_refuses_stop_delete_start_and_a_new_start_folder_or_user() {
     let rig = Rig::named_ids();
     let host = rig.start().await;
     let api = api(&host);
@@ -193,6 +193,15 @@ async fn a_workspace_that_is_still_being_created_refuses_stop_delete_and_start()
     assert_eq!(delete.status, 409, "delete: {}", delete.body);
     let start = api.post("/api/workspaces/acme/start", "").await;
     assert_eq!(start.status, 409, "start: {}", start.body);
+    let folder = put_start_folder(&api, "acme", Some("web/src")).await;
+    assert_eq!(folder.status, 409, "start folder: {}", folder.body);
+    let user = api
+        .put(
+            "/api/workspaces/acme/session-user",
+            &json!({"session_user": "root"}).to_string(),
+        )
+        .await;
+    assert_eq!(user.status, 409, "session user: {}", user.body);
 
     // Letting the boot go on (a dropped hold is no kill) ends the create, and the refused
     // calls changed nothing: the workspace is whole and running.
@@ -201,5 +210,7 @@ async fn a_workspace_that_is_still_being_created_refuses_stop_delete_and_start()
     assert_eq!(end["step"], "done", "{end}");
     let ws = api.get("/api/workspaces/acme").await.json();
     assert_eq!(ws["status"], "running", "{ws}");
+    assert_eq!(ws["session_user"], "agent", "{ws}");
+    assert_eq!(ws["start_folder"], serde_json::Value::Null, "{ws}");
     host.shutdown().await;
 }

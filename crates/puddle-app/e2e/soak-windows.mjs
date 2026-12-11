@@ -289,7 +289,35 @@ try {
       }`], { stdio: ["ignore", "inherit", "inherit"] });
     process.on("exit", () => { try { watcher.kill(); } catch {} });
     await sleep(1500);
-    await editorRounds(NAMES[0], ids[0], Number(process.env.WINSOAK_REPRO_ROUNDS));
+    const socketsOf = (why) => {
+      const ps = `Get-NetTCPConnection -OwningProcess ${app.pid} -ErrorAction SilentlyContinue | Group-Object State, LocalPort | ForEach-Object { "$($_.Count) $($_.Name)" }`;
+      const r = spawnSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8" });
+      note(`app sockets ${why} ${ts()}: ${(r.stdout || "").trim().split(/\r?\n/).join(" | ")}`);
+    };
+    socketsOf("before the rounds");
+    try {
+      await editorRounds(NAMES[0], ids[0], Number(process.env.WINSOAK_REPRO_ROUNDS));
+    } catch (err) {
+      note(`repro failure ${ts()}: ${err?.message}; cause ${err?.cause?.code}`);
+      socketsOf("right after");
+      for (let i = 0; i < 8; i++) {
+        await sleep(1500);
+        const raw = await new Promise((res) => {
+          const s = connect(port, "127.0.0.1");
+          s.on("connect", () => { s.destroy(); res("accepts"); });
+          s.on("error", (e) => res(`error ${e.code}`));
+        });
+        let h;
+        try {
+          h = (await api("GET", "/api/health")).status;
+        } catch (e) {
+          h = `${e?.message} ${e?.cause?.code}`;
+        }
+        note(`after ${i}: raw connect ${raw}; health ${h} ${ts()}`);
+      }
+      socketsOf("12 s after");
+      throw err;
+    }
     throw new Error("repro: the editor rounds ended");
   }
 

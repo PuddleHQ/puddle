@@ -900,6 +900,10 @@ fn trusting_the_leaf_in_the_dialog_adds_it_to_current_user_root() {
     );
 }
 
+/// The title of the confirmation Windows shows when one is removed from it (read from the
+/// runner: the removal dialog is not the add dialog).
+const REMOVE_DIALOG: &str = "Root Certificate Store";
+
 /// Removes `der` from `CurrentUser\Root` through the certificate API (which opens a confirmation
 /// of its own) while the answerer presses `answer`.
 fn untrust_answered(
@@ -913,7 +917,7 @@ fn untrust_answered(
     String,
 > {
     let der = der.to_vec();
-    trust_dialog::answered(answer, 1, move || WindowsTrust.untrust(&der))
+    trust_dialog::answered(answer, &[REMOVE_DIALOG], move || WindowsTrust.untrust(&der))
 }
 
 /// Removing a trusted leaf goes through the certificate API, which opens its own confirmation
@@ -969,9 +973,12 @@ fn a_replaced_leaf_leaves_current_user_root_and_the_new_one_enters() {
 
     // `ensure` then adds the new leaf and removes the old one: two confirmations, both Yes.
     let m = Arc::clone(&manager);
-    let (renewed, dialogs) =
-        trust_dialog::answered(trust_dialog::Answer::Yes, 2, move || m.ensure(later))
-            .unwrap_or_else(|e| panic!("{e}"));
+    let (renewed, dialogs) = trust_dialog::answered(
+        trust_dialog::Answer::Yes,
+        &[trust_dialog::ADD_DIALOG, REMOVE_DIALOG],
+        move || m.ensure(later),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     eprintln!("dialogs:\n{dialogs}");
     let renewed = renewed.unwrap();
     assert_eq!(renewed.status, DevCertStatus::Trusted);

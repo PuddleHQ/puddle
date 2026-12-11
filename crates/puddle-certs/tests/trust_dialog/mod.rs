@@ -33,6 +33,9 @@ const OVERALL: Duration = Duration::from_secs(100);
 const CU_ROOT: StoreSource =
     StoreSource::new(Location::CurrentUser, StoreName::Root, Physical::Default);
 
+/// The title of the confirmation Windows shows when a certificate is added to `CurrentUser\\Root`.
+pub(crate) const ADD_DIALOG: &str = "Security Warning";
+
 /// The button the answerer presses.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Answer {
@@ -142,7 +145,7 @@ pub(crate) fn run_answerer_for(
 /// not happen: no dialog, a missing button, or a call that never returned.
 pub(crate) fn answered<T: Send + 'static>(
     answer: Answer,
-    dialogs: usize,
+    dialogs: &'static [&'static str],
     operation: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(T, String), String> {
     enum Event<T> {
@@ -156,8 +159,8 @@ pub(crate) fn answered<T: Send + 'static>(
         // One run per dialog the call opens, one after the other (a pause lets the answered
         // dialog close, so the next run reads the next one).
         let mut texts = String::new();
-        for _ in 0..dialogs {
-            match run_answerer(answer.word(), pid, DIALOG_WAIT.as_secs(), None) {
+        for title in dialogs {
+            match run_answerer(answer.word(), pid, DIALOG_WAIT.as_secs(), Some(title)) {
                 Ok(text) => texts.push_str(&text),
                 Err(e) => {
                     let _ = answering.send(Event::Answered(Err(e)));
@@ -203,7 +206,9 @@ pub(crate) fn ensure_answered(
     answer: Answer,
 ) -> Result<Answered, String> {
     let manager = Arc::clone(manager);
-    let (ensured, dialog) = answered(answer, 1, move || manager.ensure(SystemTime::now()))?;
+    let (ensured, dialog) = answered(answer, &[ADD_DIALOG], move || {
+        manager.ensure(SystemTime::now())
+    })?;
     let report = ensured.map_err(|e| format!("ensure failed: {e}"))?;
     Ok(Answered { report, dialog })
 }

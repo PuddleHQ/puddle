@@ -6,6 +6,7 @@
   import EditorInstallNotice from "#lib/components/EditorInstallNotice.svelte";
   import ResourcesCard from "#lib/components/ResourcesCard.svelte";
   import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
+  import SshCommand from "#lib/components/SshCommand.svelte";
   import RootDiskControls from "#lib/components/RootDiskControls.svelte";
   import VolumeMissingNotice from "#lib/components/VolumeMissingNotice.svelte";
   import WaitingRequests from "#lib/components/WaitingRequests.svelte";
@@ -144,6 +145,7 @@
           {copied ? "Copied" : "Copy"}
         </button>
       </p>
+      <SshCommand {workspace} />
       {#if workspace.status === "running"}
         <p>
           <a class="btn primary" href={tabHref(workspace.id, "terminal")}>

@@ -102,12 +102,19 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         })
     }
 
-    /// What an editor opens in the running `guest`: the start folder or the volume root. The desktop and the browser attach share it.
+    /// What an editor opens in the running `guest`: the start folder, else the one repository
+    /// (`GuestState::editor_folder`), else the volume root. The desktop and the browser attach share it.
     pub(super) fn open_target(record: &WorkspaceRecord, guest: &GuestState) -> OpenTarget {
         OpenTarget {
-            path: crate::editor_file::start_path(&guest.root, record.start_folder.as_ref())
-                .as_str()
-                .to_owned(),
+            path: crate::editor_file::start_path(
+                &guest.root,
+                record
+                    .start_folder
+                    .as_ref()
+                    .or(guest.editor_folder.as_ref()),
+            )
+            .as_str()
+            .to_owned(),
         }
     }
 

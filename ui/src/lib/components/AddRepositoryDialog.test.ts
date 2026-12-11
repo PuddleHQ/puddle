@@ -140,7 +140,6 @@ describe("the Add repository dialog", () => {
   it("takes the repository and the identity that listed it from the picker", async () => {
     open();
     await screen.findByRole("dialog");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/web/ }),
     );
@@ -169,7 +168,6 @@ describe("the Add repository dialog", () => {
     ];
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
       await screen.findByRole("button", { name: /acme\/old/ }),
     );

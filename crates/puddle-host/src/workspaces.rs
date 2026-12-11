@@ -308,6 +308,9 @@ struct GuestState {
     start_folder: Option<StartFolder>,
     /// The volume's mount point, `/workspace`.
     root: GuestPath,
+    /// The one repository the editor opens when no start folder is set and its folder exists in
+    /// the guest, as the last attach found it; `None` opens `root`.
+    editor_folder: Option<StartFolder>,
     /// The editor defaults file as of this start; `None` has the hook delete the file.
     editor_defaults: Option<GuestFile>,
     /// The user sessions, clones and checks run as until the next start: the setting as of this

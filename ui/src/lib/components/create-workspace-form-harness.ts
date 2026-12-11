@@ -3,6 +3,7 @@
 // `vi.hoisted` call and mocks the repository lists, the row limit, the folder picker and
 // navigation with the factories below (vi.mock must stay in the file that uses it).
 import { vi } from "vitest";
+import { FakeRepos } from "#lib/testing/fake-repos.ts";
 
 // The limit is 100 (pinned in repo-rows.test.ts); a form with that many rows takes seconds to
 // build in jsdom, so the dialog's use of the limit is tested with a small one.
@@ -18,7 +19,8 @@ export function reposMock(mod: typeof import("#lib/stores/repos.svelte.ts")) {
     ...mod,
     RepoLists: class extends mod.RepoLists {
       constructor() {
-        super({ api: h.repos as never });
+        // The picker is open from the start under an empty row: a form with no lists to show reads none.
+        super({ api: (h.repos ?? new FakeRepos()) as never });
       }
     },
   };

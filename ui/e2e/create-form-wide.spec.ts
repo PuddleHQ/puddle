@@ -5,7 +5,10 @@
 import { expect, test } from "./fixture";
 import { expectNoAxeViolations, overflow } from "./support";
 
-for (const width of [1280, 1920, 2560]) {
+// The summary sits beside the form from a 60rem screen, which is a 1264 px window (the sidebar and
+// padding take 304 px): every common window width (1280, 1366, 1440, 1536) and wider. A 1024 px
+// window stacks it under the form.
+for (const width of [1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
   test.describe(`at ${width} px wide`, () => {
     test.use({ viewport: { width, height: 900 } });
 
@@ -23,13 +26,18 @@ for (const width of [1280, 1920, 2560]) {
         name: "What will be created",
       });
       await expect(summary).toBeVisible();
+      const create = page.getByRole("button", { name: "Create workspace" });
       await expect
         .poll(async () => {
           const f = (await form.boundingBox())!;
           const s = (await summary.boundingBox())!;
-          return width >= 1920
-            ? f.width > 704 && s.x >= f.x + f.width && Math.abs(s.y - f.y) < 200
-            : s.y >= f.y + f.height - 1;
+          const c = (await create.boundingBox())!;
+          return width >= 1280
+            ? f.width > 560 &&
+                s.x >= f.x + f.width &&
+                Math.abs(s.y - f.y) < 200 &&
+                s.y < c.y
+            : s.y >= f.y + f.height - 1 && c.y < s.y;
         })
         .toBe(true);
       await page.getByLabel("Name", { exact: true }).fill("wide one");

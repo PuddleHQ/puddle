@@ -908,7 +908,7 @@ jobs:
     uses: ./.github/workflows/ci-unit.yml
 
   # The light CI mode's UI unit tier (scope `unit_ui`): the `ui` job's UI gate (format, lint, types, unit and component tests
-  # with coverage, build) without the licences step, plus the end-to-end specs the change touches (Chromium). Off the mode it skips.
+  # with coverage, build), the licences step, plus the end-to-end specs the change can break (ui/scripts/e2e-select.ts, Chromium). Off the mode it skips.
   unit-ui:
     needs: scope
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.scope.outputs.unit_ui != 'false' }}

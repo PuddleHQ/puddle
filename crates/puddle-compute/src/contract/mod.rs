@@ -581,6 +581,7 @@ macro_rules! contract_tests {
             file_mount_is_read_only,
             dir_mount_is_read_only,
             root_disk_survives_restart_not_remove,
+            usage_reads_a_running_sandbox_and_refuses_a_stopped_one,
             owned_disk_survives_restart_not_remove,
             named_volume_survives_restart_and_remove,
             volume_capacity_reads_back,

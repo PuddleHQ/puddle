@@ -111,6 +111,13 @@ impl Runtime for Spy {
         self.fake.grow_root_disk(name, size).await
     }
 
+    async fn usage(
+        &self,
+        name: &SandboxName,
+    ) -> Result<puddle_compute::SandboxUsage, ComputeError> {
+        self.fake.usage(name).await
+    }
+
     async fn list(&self) -> Result<Vec<SandboxInfo>, ComputeError> {
         self.gate(Op::List).await;
         self.fake.list().await

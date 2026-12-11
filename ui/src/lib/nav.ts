@@ -34,6 +34,9 @@ export const NAV: readonly NavItem[] = [
 
 export const APP_NAME = "Puddle";
 
+/** Where Puddle's source lives; the sidebar footer and About link to it. */
+export const REPOSITORY_URL = "https://github.com/PuddleHQ/puddle";
+
 /** The section a path belongs to (`/rules/123` belongs to `/rules`). */
 export function sectionFor(pathname: string): NavItem | undefined {
   return NAV.find(

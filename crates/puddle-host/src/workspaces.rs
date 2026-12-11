@@ -81,6 +81,7 @@ mod service;
 mod settle;
 mod start_stop_delete;
 mod tools;
+mod usage;
 
 impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
     fn on_microsoft_server(&self) -> Vec<WorkspaceId> {
@@ -761,6 +762,9 @@ fn kept_login_row(login: &puddle_logins::KeptLogin) -> KeptLogin {
 
 #[cfg(test)]
 mod clone_detail_tests;
+
+#[cfg(test)]
+mod usage_tests;
 
 #[cfg(test)]
 mod room_for_a_grow_tests;

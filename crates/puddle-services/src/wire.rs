@@ -48,6 +48,7 @@ mod ssh_agent;
 mod start_folder;
 mod tools;
 mod ui_errors;
+mod usage;
 mod workspaces;
 
 pub use admin::{
@@ -150,6 +151,7 @@ pub use tools::{
     RegistryTool, ToolChangeRequest, ToolEntry, ToolRegistry, ToolVersions, ToolsFile, ToolsListing,
 };
 pub use ui_errors::{UiError, UiErrorKind, UiErrorList, UiErrorReport};
+pub use usage::{UsageFigure, WorkspaceUsage};
 
 pub use workspaces::{
     AttachMode, AttachRequest, AttachResponse, DeleteCheck, DeleteWorkspaceRequest, FindingList,

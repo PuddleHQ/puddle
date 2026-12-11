@@ -259,6 +259,10 @@ try {
   await startAll(ids);
   check("both workspaces run", true, ids.join(", "));
   startSampler();
+  if (process.env.WINSOAK_REPRO_ROUNDS) {
+    await editorRounds(NAMES[0], ids[0], Number(process.env.WINSOAK_REPRO_ROUNDS));
+    throw new Error("repro: the editor rounds ended");
+  }
 
   // The loaded part: a guest command in each workspace every half hour; the events at their minutes.
   const loop = async (until_) => {

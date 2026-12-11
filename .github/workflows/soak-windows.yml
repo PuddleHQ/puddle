@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"plant":"","name":"soak windows (12 minute day)"},{"plant":"lose-a-workspace","name":"soak windows (planted, a workspace lost over the tray quit)"},{"plant":"keep-the-editor-open","name":"soak windows (planted, an editor window left open)"}]' || '[{"plant":"","name":"soak windows (the day)"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"plant":"","name":"soak windows (12 minute day)"},{"plant":"lose-a-workspace","name":"soak windows (planted, a workspace lost over the tray quit)"},{"plant":"keep-the-editor-open","name":"soak windows (planted, an editor window left open)"}]' || '[{"plant":"","name":"repro a"},{"plant":"","name":"repro b"},{"plant":"","name":"repro c"}]') }}
     runs-on: windows-2025
     timeout-minutes: 355
     env:
@@ -146,6 +146,7 @@ jobs:
         shell: bash
         env:
           WINSOAK_HOUR_SECS: ${{ env.HOUR_SECS }}
+          WINSOAK_REPRO_ROUNDS: "40"
         run: node crates/puddle-app/e2e/soak-windows.mjs
       - name: stop what the run left, collect the logs
         if: ${{ always() && steps.whp.outputs.ok == 'true' }}
@@ -163,7 +164,7 @@ jobs:
         if: ${{ always() && steps.whp.outputs.ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: soak-windows-${{ matrix.plant || 'day' }}
+          name: soak-windows-${{ matrix.name }}
           path: |
             ${{ runner.temp }}/soak-windows-out/*.tsv
             ${{ runner.temp }}/soak-windows-out/*.txt

@@ -125,6 +125,8 @@ mod tools_install;
 mod upgrade_fixtures;
 #[path = "fake_host/workspace_list_at_start.rs"]
 mod workspace_list_at_start;
+#[path = "fake_host/workspace_usage.rs"]
+mod workspace_usage;
 
 use std::fmt::Write as _;
 use std::future::Future;

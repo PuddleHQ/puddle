@@ -92,7 +92,9 @@ describe("rule sets and System managed (rules spec §7)", () => {
     const card = within(sets).getByRole("article", { name: "Client X" });
     expect(within(card).getByText("x.example")).toBeInTheDocument();
     const system = section("System managed");
-    expect(within(system).getByText(hostNamed("mise.jdx.dev"))).toBeInTheDocument();
+    expect(
+      within(system).getByText(hostNamed("mise.jdx.dev")),
+    ).toBeInTheDocument();
     expect(
       within(system).getByText(/mise manages tools/, { selector: "b" }),
     ).toBeInTheDocument();

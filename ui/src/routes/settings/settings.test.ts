@@ -129,6 +129,7 @@ describe("the screen", () => {
       "Checks and errors",
       "Privacy and about",
       "New workspaces",
+      "When Puddle starts",
       "Editor defaults",
       "Proxy",
       "Local destinations",

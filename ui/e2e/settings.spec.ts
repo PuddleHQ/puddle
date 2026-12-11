@@ -110,7 +110,7 @@ async function saveField(page: Page, label: string) {
 const SECTIONS: Record<Where, string[]> = {
   appearance: ["Appearance"],
   notifications: ["Notifications", "Also notify when", "Inbox"],
-  workspaces: ["New workspaces"],
+  workspaces: ["New workspaces", "When Puddle starts"],
   network: ["Proxy", "Local destinations", "Decrypting traffic"],
   editor: ["Editor defaults"],
   credentials: ["Logins and credentials"],
@@ -301,7 +301,9 @@ test("starting the workspaces that were running at quit is off, is stored when t
     name: "Start the workspaces that were running when Puddle quit",
   });
   await expect(box).not.toBeChecked();
-  expect((await stored(request, backend)).ui["restore_running"]).toBeNull();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBeNull();
   await box.click();
   await pressSave(page);
   await expect(box).toBeChecked();

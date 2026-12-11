@@ -21,6 +21,12 @@ function Invoke-UpgradeState([string[]]$Arguments, [string]$Phase) {
     $code = $LASTEXITCODE
     $lines | ForEach-Object { Write-Host $_ }
     $lines | Set-Content -LiteralPath (Join-Path $LogDir "upgrade-state-$Phase.log")
+    if ($code -ne 0 -and $app) {
+        # Whether the program was still there when the checks failed: an API that stopped answering
+        # is a program that died, or one that lives on and no longer serves.
+        $alive = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+        Write-Host "puddle-app (pid $($app.Id)) after the failed $Phase step: $(if ($alive) { "still running, responding=$($alive.Responding)" } else { 'gone' })"
+    }
     Expect ($code -eq 0) "the upgrade-state $Phase step failed (exit $code): $(($lines | Where-Object { $_ -match '^FAIL' }) -join ' | ')"
 }
 

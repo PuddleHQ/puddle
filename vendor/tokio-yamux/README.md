@@ -1,6 +1,6 @@
 # Vendored tokio-yamux (temporary)
 
-A copy of tokio-yamux 0.3.20 with three fixes, wired in through `[patch.crates-io]` in the workspace
+A copy of tokio-yamux 0.3.20 with four fixes, wired in through `[patch.crates-io]` in the workspace
 `Cargo.toml`. `NOTICE` says what differs from the release and the conditions for deleting this
 directory. The licence is the upstream MIT licence (`LICENSE`).
 
@@ -42,6 +42,15 @@ took 30 s against 5 s up. Regression tests:
 granted nearly 4 GiB on a stream and never read let the host's writer queue whatever its upstream sent
 (measured: 512 MiB queued, 526 MiB resident, for one stream, and the test stopped there). The grant
 is now cut to the stream's own `max_stream_window_size`. Regression test: `crates/puddle-agent-proto/tests/yamux_hostile_guest.rs`.
+
+**Fourth fix, why:** a stream handle dropped after its own close (FIN sent, the peer's FIN not yet in)
+sends no reset, and the session dropped in silence any data that came for a stream it no longer had.
+The host's editor front does exactly that when a window leaves: it half-closes the stream, gives the
+server a few seconds, then drops it. The guest's relay never learnt, so it kept its TCP connection
+to the editor server half-open for as long as the server lived, and the server kept one socket (and
+what hangs on it) per closed window (the browser soak's guest memory grew by 10 to 14 % over
+ten windows). Data for a stream whose handle is gone is now answered with a reset, so the relay's next
+write fails and it resets the server's connection. Regression tests: `crates/puddle-agent-proto/tests/yamux_abandoned.rs`.
 
 **What is not here:** upstream's tests, benches and examples. The regression tests live in the
 product's own crates and move 40 MiB through a half-closed connection:

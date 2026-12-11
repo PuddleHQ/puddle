@@ -45,6 +45,14 @@
   let currentId = $state<number | null>(null);
   let flow = $state<ReturnType<typeof DecisionFlow>>();
   let heading = $state<HTMLElement>();
+  /** Rows whose detail panel is open, by request id; a row that is decided or gone drops out of the list below. */
+  let expandedIds = $state<number[]>([]);
+  const toggleExpanded = (id: number, open?: boolean) => {
+    const isOpen = expandedIds.includes(id);
+    const want = open ?? !isOpen;
+    if (want && !isOpen) expandedIds = [...expandedIds, id];
+    if (!want && isOpen) expandedIds = expandedIds.filter((x) => x !== id);
+  };
 
   // A long list is drawn in slices, so the first rows are on screen at once: the first slice,
   // then the rest a slice per frame, each after the paint of the one before. Every frame costs a style, layout and paint pass besides the
@@ -241,8 +249,9 @@
     if (target?.closest("input, textarea, select, [contenteditable='true']"))
       return;
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-    // The single letters are a Settings switch, on by default; Enter on a row is plain keyboard use.
-    if (event.key !== "Enter" && !shortcuts) return;
+    // The single letters are a Settings switch, on by default; Enter and the arrows on a row are plain keyboard use.
+    const plain = ["Enter", "ArrowRight", "ArrowLeft"].includes(event.key);
+    if (!plain && !shortcuts) return;
     switch (event.key) {
       case "a":
       case "A":
@@ -271,6 +280,18 @@
         event.preventDefault();
         move(-1);
         return;
+      case "ArrowRight":
+      case "ArrowLeft": {
+        // On a row (or nowhere) the arrows open and close its detail; in a button or link they keep their meaning.
+        const onRow =
+          target === null ||
+          target === document.body ||
+          target.matches("li.req");
+        if (!onRow || activeId === null) return;
+        event.preventDefault();
+        toggleExpanded(activeId, event.key === "ArrowRight");
+        return;
+      }
       case "Enter": {
         // Enter on a button or link keeps its own meaning; on a row (or nowhere) it opens options.
         const onRow =
@@ -383,6 +404,9 @@
             current={row.request.id === activeId}
             blockedBy={pending.blockedBy(row.request)}
             optionsOpen={flow?.optionsOpenFor(row.request.id) ?? false}
+            expanded={expandedIds.includes(row.request.id)}
+            onToggle={(r) => toggleExpanded(r.request.id)}
+            loadRequests={(id) => pending.requestsOf(id)}
             menuOpen={flow?.menuOpenFor(row.request.id) ?? null}
             onMore={(r, anchor) => flow?.more(r, anchor)}
             onMenu={(r, effect, anchor) => flow?.durations(r, effect, anchor)}

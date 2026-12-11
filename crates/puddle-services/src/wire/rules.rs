@@ -216,6 +216,56 @@ pub struct PendingList {
     pub requests: Vec<PendingRequest>,
 }
 
+/// Recorded requests of one pending request that share a method and path (R-24, R-26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PendingRequestGroup {
+    /// The HTTP method, where Puddle read a request line (plain HTTP). `null` for a connection
+    /// whose request Puddle did not read, such as HTTPS before an approval. Untrusted (it comes
+    /// from the guest): escape it when rendering.
+    #[schema(required = true)]
+    pub method: Option<String>,
+    /// The path, cut to 1 KiB, without query string. `null` where `method` is. Untrusted: escape
+    /// it when rendering, and treat a long segment as possibly secret.
+    #[schema(required = true)]
+    pub path: Option<String>,
+    /// Whether `path` was cut to fit.
+    pub path_truncated: bool,
+    /// How many recorded requests this group stands for.
+    pub count: u64,
+    /// Epoch ms of the latest one.
+    pub last_ts: u64,
+}
+
+/// The requests behind a pending request, as far as they were recorded: no header, query string or
+/// body is ever recorded. A request the per-second record limit dropped, or the sweep merged, is
+/// not in it, so the counts can be lower than the request's `attempts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PendingRequestList {
+    /// At most 50 groups, newest first.
+    pub groups: Vec<PendingRequestGroup>,
+    /// How many more groups there were.
+    pub more: u64,
+}
+
+impl From<store::PendingRequests> for PendingRequestList {
+    fn from(list: store::PendingRequests) -> Self {
+        Self {
+            groups: list
+                .groups
+                .into_iter()
+                .map(|g| PendingRequestGroup {
+                    method: g.method,
+                    path: g.path,
+                    path_truncated: g.path_truncated,
+                    count: g.count,
+                    last_ts: g.last_ts,
+                })
+                .collect(),
+            more: list.more,
+        }
+    }
+}
+
 /// Open requests that share a registrable domain (R-18). Grouping is for display only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InboxGroup {

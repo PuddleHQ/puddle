@@ -12,8 +12,11 @@
   import type { Choice } from "#lib/decision/model.ts";
   import { guarded, settled } from "#lib/decision/settled.ts";
   import RefusedClick from "./RefusedClick.svelte";
+  import RequestDetail from "./RequestDetail.svelte";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
-  import type { Row } from "#lib/stores/pending.svelte.ts";
+  import type { RequestsResult, Row } from "#lib/stores/pending.svelte.ts";
   import "#lib/theme/controls.css";
 
   let {
@@ -22,6 +25,9 @@
     current = false,
     blockedBy = null,
     optionsOpen = false,
+    expanded = false,
+    onToggle,
+    loadRequests,
     menuOpen = null,
     onDecide,
     onMore,
@@ -36,6 +42,11 @@
     /** The switched-off local toggle that makes this request unapprovable (R-14). */
     blockedBy?: LocalCategory | null;
     optionsOpen?: boolean;
+    /** The detail panel is open (Right arrow or the chevron). */
+    expanded?: boolean;
+    /** Both set: the row has a chevron and a detail panel (the Inbox); the workspace page's list has neither. */
+    onToggle?: (row: Row) => void;
+    loadRequests?: (id: number) => Promise<RequestsResult>;
     /** Which duration menu (Allow's or Deny's) is open on this row. */
     menuOpen?: "allow" | "deny" | null;
     onDecide: (row: Row, choice: Choice) => void;
@@ -60,6 +71,13 @@
   );
   const accent = $derived(workspaces.byId(request.workspace)?.accent ?? null);
   const why = $derived(companySignalText(request.company_signal));
+  const waitingReason = $derived(
+    blockedBy === "company_network"
+      ? `This is on your company network${why ? `: ${why}` : ""}, and company network destinations are switched off for this workspace, so it can't be approved yet.`
+      : blockedBy
+        ? `${LOCAL_LABELS[blockedBy]} destinations are switched off, so it can't be approved yet.`
+        : null,
+  );
 </script>
 
 <li
@@ -67,6 +85,7 @@
   class:ws-accented={accent}
   style={accentStyle(accent)}
   class:current
+  class:has-expand={onToggle !== undefined && loadRequests !== undefined}
   data-request-id={request.id}
   aria-current={current ? "true" : undefined}
   tabindex="-1"
@@ -74,6 +93,20 @@
   bind:this={element}
   use:guarded={{ onRefuse: () => (refused += 1) }}
 >
+  {#if onToggle && loadRequests}<button
+      type="button"
+      class="expand"
+      data-expand
+      aria-expanded={expanded}
+      aria-controls={expanded ? `detail-${request.id}` : undefined}
+      aria-label="{expanded ? 'Hide' : 'Show'} the details of {request.host}"
+      onclick={() => onToggle?.(row)}
+    >
+      {#if expanded}<ChevronDown
+          aria-hidden="true"
+          size={16}
+        />{:else}<ChevronRight aria-hidden="true" size={16} />{/if}
+    </button>{/if}
   <p class="dest">
     <HostName
       host={request.host}
@@ -124,6 +157,11 @@
     onMenu={(effect, anchor) => onMenu(row, effect, anchor)}
   />
   <RefusedClick count={refused} />
+  {#if expanded && loadRequests}
+    <div id="detail-{request.id}" class="panel">
+      <RequestDetail {row} {now} {waitingReason} load={loadRequests} />
+    </div>
+  {/if}
   {#if blockedBy === "company_network"}
     <p class="blocked">
       This is <b>on your company network</b>{#if why}: {why}{/if}. Company
@@ -174,14 +212,43 @@
     outline: var(--focus-ring);
     outline-offset: -2px;
   }
+  .expand {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+    display: inline-flex;
+    padding: var(--space-1);
+    margin-inline-end: var(--space-2);
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    cursor: pointer;
+  }
+  .expand:focus-visible {
+    outline: var(--focus-ring);
+  }
+  .panel {
+    display: contents;
+  }
+  .has-expand {
+    grid-template-columns: auto minmax(min-content, 1fr) auto;
+  }
   .dest,
   .facts {
     grid-column: 1;
     min-width: 0;
   }
+  .has-expand > .dest,
+  .has-expand > .facts {
+    grid-column: 2;
+  }
   .req > :global(.control) {
     grid-column: 2;
     grid-row: 1 / span 2;
+  }
+  .has-expand > :global(.control) {
+    grid-column: 3;
   }
   p {
     margin: 0;
@@ -210,8 +277,12 @@
     .req {
       grid-template-columns: 1fr;
     }
-    .req > :global(.control) {
-      grid-column: 1;
+    .has-expand {
+      grid-template-columns: auto 1fr;
+    }
+    .req > :global(.control),
+    .has-expand > :global(.control) {
+      grid-column: 1 / -1;
       grid-row: auto;
       margin-top: var(--space-2);
     }

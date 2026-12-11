@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount } from "svelte";
   import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
@@ -33,14 +32,9 @@
     pending.rows.filter((r) => r.request.workspace === workspace?.id).length,
   );
 
-  let now = $state(Date.now());
+  // Read once: an age in days or hours needs no ticking clock.
+  const now = Date.now();
   let copied = $state(false);
-  onMount(() => {
-    const clock = setInterval(() => {
-      now = Date.now();
-    }, 30_000);
-    return () => clearInterval(clock);
-  });
 
   async function copyId() {
     if (!workspace) return;

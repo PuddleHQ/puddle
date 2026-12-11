@@ -149,6 +149,30 @@ async fn reading_one_workspace_reads_no_other_workspaces_disks() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_deleted_while_its_disks_are_read_is_not_written_back() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "gone").await;
+    stop_and_wait(&api, &mut events, "gone").await;
+    let mut held = rig.runtime.hold_next_call(Op::DiskUse);
+
+    let read = api.get("/api/workspaces/gone");
+    let delete = async {
+        held.wait_reached().await;
+        delete_and_wait(&api, &mut events, "gone").await;
+        drop(held);
+    };
+    let (read, ()) = tokio::join!(read, delete);
+
+    assert!(read.status < 500, "{} {}", read.status, read.body);
+    let list = api.get("/api/workspaces").await.json();
+    assert_eq!(list["workspaces"].as_array().unwrap().len(), 0, "{list}");
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_guest_that_does_not_answer_keeps_its_last_figure_and_does_not_delay_the_list() {
     let rig = Rig::named_ids();
     let host = rig.start().await;

@@ -109,3 +109,13 @@ async fn a_folder_under_a_file_is_refused_with_a_reason() {
     let reply = upload(&dir.path().join("f/sub"), "a", 1, b"x").await;
     assert!(matches!(reply, UploadReply::Refused { .. }), "{reply:?}");
 }
+
+#[tokio::test]
+async fn a_stream_that_closes_before_sending_a_request_gets_no_reply_and_stores_nothing() {
+    let (mut host, serving) = start();
+    host.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    host.read_to_end(&mut answer).await.unwrap();
+    serving.await.unwrap();
+    assert_eq!(answer, b"");
+}

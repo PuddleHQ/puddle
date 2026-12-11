@@ -4,7 +4,8 @@
 use puddle_services::doctor::{DoctorError, DoctorService, FakeDoctor};
 use puddle_services::wire::{DoctorReport, DoctorStatus};
 use puddle_test_kit::eventually_async;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Notify;
 
 use super::*;
 
@@ -322,10 +323,10 @@ async fn a_start_that_fails_gets_a_line_and_the_next_workspace_still_starts() {
     again.shutdown().await;
 }
 
-/// A healthy system check whose second answer waits until `release` is set.
+/// A healthy system check whose second answer waits until `release` is notified.
 struct HeldOnSecondCall {
     calls: AtomicUsize,
-    release: Arc<AtomicBool>,
+    release: Arc<Notify>,
 }
 
 impl DoctorService for HeldOnSecondCall {
@@ -335,8 +336,8 @@ impl DoctorService for HeldOnSecondCall {
     ) -> futures_util::future::BoxFuture<'_, Result<DoctorReport, DoctorError>> {
         let held = self.calls.fetch_add(1, Ordering::SeqCst) == 1;
         Box::pin(async move {
-            while held && !self.release.load(Ordering::SeqCst) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+            if held {
+                self.release.notified().await;
             }
             FakeDoctor::new().run(boot).await
         })
@@ -352,7 +353,7 @@ async fn a_start_the_service_refuses_gets_a_line_and_the_next_workspace_still_st
     drop(host);
 
     // The restore waits on the check before blue; blue is started by hand meanwhile.
-    let release = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Notify::new());
     let doctor = Arc::new(HeldOnSecondCall {
         calls: AtomicUsize::new(0),
         release: release.clone(),
@@ -367,7 +368,7 @@ async fn a_start_the_service_refuses_gets_a_line_and_the_next_workspace_still_st
     let reply = api.post("/api/workspaces/blue/start", "").await;
     assert_eq!(reply.status, 202, "{}", reply.body);
     events.until(ended("blue"), Duration::from_secs(20)).await;
-    release.store(true, Ordering::SeqCst);
+    release.notify_one();
     eventually_async("a line for blue", Duration::from_secs(20), || async {
         (!problems_of(&api).await.is_empty()).then_some(())
     })

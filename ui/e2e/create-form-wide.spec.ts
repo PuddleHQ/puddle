@@ -104,8 +104,9 @@ test.describe("the repository way in", () => {
       .toBe(true);
     // A repository takes one line: its name and its visibility, nothing else.
     const one = form.getByRole("button", { name: /northwind\/ledger/ });
-    const box = (await one.boundingBox())!;
-    expect(box.height).toBeLessThan(48);
+    await expect
+      .poll(async () => (await one.boundingBox())!.height)
+      .toBeLessThan(48);
     await expect(one).not.toContainText("listed by");
   });
 

@@ -25606,7 +25606,8 @@
           "disk_warn_free_gb",
           "disk_fail_free_gb",
           "ssh_agent_pipe",
-          "log_level"
+          "log_level",
+          "last_seen_version"
         ],
         "properties": {
           "app_icon": {
@@ -25724,6 +25725,14 @@
               "null"
             ],
             "description": "The inbox's single-key shortcuts A, D, J and K (default on)."
+          },
+          "last_seen_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of Puddle whose \"what's new\" banner this window last showed (or was first\nopened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64\ncharacters, no control characters.",
+            "maxLength": 64
           },
           "log_level": {
             "oneOf": [

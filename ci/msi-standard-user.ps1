@@ -35,7 +35,8 @@ Copy-Item -LiteralPath $BaselineMsi -Destination $baseline
 Copy-Item -LiteralPath $UpgradeMsi -Destination $upgrade
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-$user = 'puddle-standard'
+# A fresh name per call (at most 20 characters), so a second call in one job starts from a new profile.
+$user = 'puddle-std-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $password = ConvertTo-SecureString ('Ps1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
 New-LocalUser -Name $user -Password $password -PasswordNeverExpires -Description 'standard user for the MSI update test' | Out-Null
 $admins = @(Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$user" })

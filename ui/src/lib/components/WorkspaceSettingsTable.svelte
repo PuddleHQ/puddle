@@ -71,6 +71,11 @@
   let restartHint = $state(false);
   let cpusHint = $state(false);
   let captureHint = $state(false);
+  /** The Details disclosure starts closed; a link to `#details` opens it. */
+  let detailsOpen = $state(false);
+  $effect(() => {
+    if (part === "general" && page.url.hash === "#details") detailsOpen = true;
+  });
   const fid = $props.id();
 
   // Reload only for another workspace, not on every status change of this one.
@@ -596,6 +601,8 @@
         </tbody>
       {/if}
       {#if part === "general"}
+        {@const rootFull = diskWarned(workspace, "root")}
+        {@const volumeFull = diskWarned(workspace, "volume")}
         <tbody>
           <tr class="group">
             <th scope="colgroup" colspan="3" id="advanced">Advanced</th>
@@ -615,41 +622,52 @@
             </td>
           </tr>
           <tr>
-            <th scope="row">Image</th>
-            <td colspan="2" class="mono image" title={workspace.image}>
-              {workspace.image.split("@")[0]}
-            </td>
-          </tr>
-          {#if rootDiskLabel(workspace) !== null}
-            <tr>
-              <th scope="row">Root disk</th>
-              <td colspan="2" class:full={diskWarned(workspace, "root")}>
-                {rootDiskLabel(workspace)}{diskWarned(workspace, "root")
-                  ? " (nearly full)"
-                  : ""}
-              </td>
-            </tr>
-          {/if}
-          <tr>
-            <th scope="row">Disk</th>
-            <td colspan="2" class:full={diskWarned(workspace, "volume")}>
-              {diskLabel(workspace)}{diskWarned(workspace, "volume")
-                ? " (nearly full)"
-                : ""}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">
-              Disk space
-              <span class="hint"> Reclaim, reset or grow the root disk. </span>
-            </th>
-            <td colspan="2"><RootDiskControls {workspace} /></td>
-          </tr>
-          <tr>
             <td colspan="3"><StartFolderSetting {workspace} /></td>
           </tr>
           <tr>
             <td colspan="3"><SessionUserSetting {workspace} /></td>
+          </tr>
+          <tr>
+            <td colspan="3">
+              <details id="details" class="details" bind:open={detailsOpen}>
+                <summary>
+                  <span class="label">Details</span>
+                  <span class="hint">
+                    Image, disk size and disk space{rootFull || volumeFull
+                      ? " (a disk is nearly full)"
+                      : ""}.
+                  </span>
+                </summary>
+                <dl>
+                  <div>
+                    <dt>Image</dt>
+                    <dd class="mono image" title={workspace.image}>
+                      {workspace.image.split("@")[0]}
+                    </dd>
+                  </div>
+                  {#if rootDiskLabel(workspace) !== null}
+                    <div>
+                      <dt>Root disk</dt>
+                      <dd class:full={rootFull}>
+                        {rootDiskLabel(workspace)}{rootFull
+                          ? " (nearly full)"
+                          : ""}
+                      </dd>
+                    </div>
+                  {/if}
+                  <div>
+                    <dt>Disk</dt>
+                    <dd class:full={volumeFull}>
+                      {diskLabel(workspace)}{volumeFull ? " (nearly full)" : ""}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Disk space</dt>
+                    <dd><RootDiskControls {workspace} /></dd>
+                  </div>
+                </dl>
+              </details>
+            </td>
           </tr>
         </tbody>
         <tbody class="danger">
@@ -762,10 +780,38 @@
   }
   /* The full name is the title; a name wider than the cell is cut with an ellipsis, not broken. */
   .image {
-    max-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .details summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .details .label {
+    font-weight: 600;
+  }
+  .details dl {
+    display: grid;
+    gap: var(--space-3);
+    margin: var(--space-3) 0 0;
+  }
+  .details dl > div {
+    display: grid;
+    grid-template-columns: minmax(7rem, 14rem) minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .details dt {
+    font-weight: 600;
+  }
+  .details dd {
+    margin: 0;
+    min-width: 0;
   }
   .full {
     color: var(--color-warning);
@@ -787,6 +833,10 @@
     }
     .from {
       white-space: normal;
+    }
+    .details dl > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
     }
     .pick {
       width: 100%;

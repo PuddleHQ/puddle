@@ -440,9 +440,42 @@ test.describe("the detail page", () => {
     await expect(web).toContainText("Out of memory");
   });
 
+  test("the image and the disk sit behind a Details disclosure that starts closed and opens from the keyboard", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    const summary = page.getByText("Image, disk size and disk space.");
+    await expect(page.getByText("Details", { exact: true })).toBeVisible();
+    await expect(summary).toBeVisible();
+    const reclaim = page.getByRole("button", { name: "Reclaim space" });
+    await expect(reclaim).toBeHidden();
+    // The summary is a focusable disclosure: Space or Enter opens it, and the controls inside are reachable.
+    await page.locator("summary", { hasText: "Details" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Image$/ })).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Disk$/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeHidden();
+    // Start folder and Run as stay outside the disclosure.
+    await expect(
+      page.getByRole("textbox", { name: "Start folder" }),
+    ).toBeVisible();
+  });
+
+  test("a link to #details opens the disclosure", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.goto(`${page.url()}#details`);
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+  });
+
   test("reclaim space runs and reports", async ({ page, backend }) => {
     await openDetail(page, backend, "web-shop", "settings");
     await backend.control.step({ do: "hold_workspaces" });
+    await page.getByText("Image, disk size and disk space.").click();
     await page.getByRole("button", { name: "Reclaim space" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "Reclaiming" }),

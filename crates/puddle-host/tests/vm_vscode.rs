@@ -635,7 +635,9 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .unwrap();
         assert!(up.remote.contains("SSH:"), "{up:?}");
-        // The two rules were all the attach needed: nothing waits in the Inbox.
+        // The two rules decided the server download: neither host waits in the Inbox. The server
+        // also asks for `main.vscode-cdn.net` once it runs (it did before Puddle stopped allowing
+        // editor hosts too); the attach does not need it, so it may wait unanswered.
         let pending = s
             .api
             .get(&format!("/api/pending?workspace={}", s.name))
@@ -646,10 +648,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .unwrap()
             .iter()
             .filter(|r| r["state"] == "requested")
+            .filter(|r| SERVER_DOWNLOAD.iter().any(|h| r["host"] == *h))
             .collect();
         assert!(
             waiting.is_empty(),
-            "the attach waits for more than {SERVER_DOWNLOAD:?}: {waiting:?}"
+            "a server download host waits in the Inbox despite its rule: {waiting:?}"
         );
         for folder in ["api", "web"] {
             assert!(

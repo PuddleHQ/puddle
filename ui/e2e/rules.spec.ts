@@ -576,11 +576,13 @@ test.describe("a wildcard that covers other rules", () => {
     await asked.getByRole("button", { name: "Keep them" }).click();
     await expect(asked).toHaveCount(0);
     await expect(rowFor(page, "*.y.example.org")).toHaveCount(1);
-    expect(
-      (await rules(request, backend)).some(
-        (r) => r.pattern === "*.y.example.org",
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "*.y.example.org",
+        ),
+      )
+      .toBe(true);
   });
 });
 

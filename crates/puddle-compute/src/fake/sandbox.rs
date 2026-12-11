@@ -125,6 +125,10 @@ impl Sandbox for FakeSandbox {
         self.forced.load(Ordering::Relaxed)
     }
 
+    fn guest_boot(&self) -> Option<crate::GuestBoot> {
+        self.runtime.lock().guest_boot
+    }
+
     async fn status(&self) -> Result<WorkspaceStatus, ComputeError> {
         self.runtime.turn(Op::Status).await;
         let mut state = self.runtime.lock();

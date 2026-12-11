@@ -490,6 +490,33 @@ pub trait Runtime: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), ComputeError>> + Send;
 }
 
+/// What the guest agent measured about its own boot and sent in its ready message, all on the
+/// guest's boot clock (`CLOCK_BOOTTIME`), so none of it includes the host's work before the VM
+/// exists or after the agent answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestBoot {
+    /// From the VM's power-on to the agent's first line of userspace code: the kernel.
+    pub kernel: std::time::Duration,
+    /// The agent's own setup (mounting the filesystems) before it listens.
+    pub init: std::time::Duration,
+    /// From power-on to the moment just before the agent sent its ready message: kernel, init and
+    /// the rest of the agent's start in one number.
+    pub ready: std::time::Duration,
+}
+
+impl GuestBoot {
+    /// The timings of a ready message that carries them in nanoseconds. `None` when the ready
+    /// time is zero: an agent that predates the timings sends zeros, and zeros are no measurement.
+    #[must_use]
+    pub fn from_nanos(kernel: u64, init: u64, ready: u64) -> Option<Self> {
+        (ready > 0).then(|| Self {
+            kernel: std::time::Duration::from_nanos(kernel),
+            init: std::time::Duration::from_nanos(init),
+            ready: std::time::Duration::from_nanos(ready),
+        })
+    }
+}
+
 /// A handle to one sandbox. Handles from [`Runtime::create`] and [`Runtime::start`] own the VM
 /// (dropping them kills it); handles from [`Runtime::get`] don't. A handle belongs to one boot:
 /// after a stop and start, use the new handle.
@@ -506,6 +533,13 @@ pub trait Sandbox: Send + Sync + 'static {
     /// not tell.
     fn stopped_by_force(&self) -> bool {
         false
+    }
+
+    /// The guest's own timings of the boot this handle belongs to, from the agent's ready message.
+    /// `None` when the runtime does not tell (an agent or runtime that predates the timings, a
+    /// handle that did not boot the VM): callers log without them, never fail.
+    fn guest_boot(&self) -> Option<GuestBoot> {
+        None
     }
 
     /// The sandbox's current state.

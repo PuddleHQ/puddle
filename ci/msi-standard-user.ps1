@@ -5,7 +5,7 @@
 # the no-elevation bit cleared, an old version that only an administrator may remove) fails here: a standard user
 # has no administrator to elevate to, and /qn cannot show a prompt.
 #
-# Then the locked-down company PC (T-3511): the person installed the older version while an administrator for a
+# Then the locked-down company PC: the person installed the older version while an administrator for a
 # moment (Admin By Request, "Run as administrator"), so that run was elevated, and updates later as a standard
 # user. The elevated install must still register per user, under the person's own account: a per-machine or
 # managed registration is one only an administrator may remove, and the update's removal of the old version then

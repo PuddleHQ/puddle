@@ -35,21 +35,18 @@ async fn tell(
     mut reader: GuestReader,
     refusal: &Refusal,
 ) -> Option<HttpRequestLine> {
-    match seen.refusal_ca(request, GuestHints::of(request, head), refusal) {
-        Some(ca) => {
-            terminate::refused::serve(
-                &proxy.config,
-                &ca,
-                &request.host,
-                Opened::from(reader),
-                refusal,
-            )
-            .await
-        }
-        None => {
-            refuse(reader.get_mut(), refusal).await;
-            None
-        }
+    if let Some(ca) = seen.refusal_ca(request, GuestHints::of(request, head), refusal) {
+        terminate::refused::serve(
+            &proxy.config,
+            &ca,
+            &request.host,
+            Opened::from(reader),
+            refusal,
+        )
+        .await
+    } else {
+        refuse(reader.get_mut(), refusal).await;
+        None
     }
 }
 

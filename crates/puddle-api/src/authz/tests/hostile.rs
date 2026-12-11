@@ -587,6 +587,37 @@ async fn hostile_a_rule_for_the_owners_workspace_is_refused_as_an_unknown_worksp
     shut_down(pair).await;
 }
 
+/// The Rules page's check names its workspace in the body: the owner's workspace answers as one
+/// nobody has, and a verdict is never given for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hostile_a_rule_check_for_the_owners_workspace_is_an_unknown_workspace() {
+    let (pair, things) = pair_with_owners_things().await;
+    let (ann, token) = (pair.ann.0, pair.token.as_str());
+    let ask = |workspace: String| json!({"target": "example.com", "workspace": workspace});
+    let theirs = send(
+        ann,
+        token,
+        "POST",
+        "/api/rules/check",
+        Some(&ask(things.workspace.clone())),
+    )
+    .await;
+    let nobodys = send(
+        ann,
+        token,
+        "POST",
+        "/api/rules/check",
+        Some(&ask("nobody00".to_owned())),
+    )
+    .await;
+    assert_eq!(theirs.0, 404, "{}", theirs.1);
+    assert_eq!(
+        theirs.1.replace(&things.workspace, "ID"),
+        nobodys.1.replace("nobody00", "ID")
+    );
+    shut_down(pair).await;
+}
+
 /// The warning on Ann's global request rule names only the never-decrypt names of her own
 /// workspaces: the rule never applies to the owner's, so their names are no business of hers.
 /// The owner's own global rule on the same host names the owner's workspace (the control).

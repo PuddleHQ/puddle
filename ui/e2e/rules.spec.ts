@@ -13,6 +13,7 @@ import {
   staysEqual,
   pickFromRowMenu,
   hostName,
+  boxSide,
 } from "./support";
 
 interface Rule {
@@ -112,6 +113,48 @@ test.describe("the list", () => {
     await backend.control.advance(5 * 3_600_000);
     await page.clock.fastForward(5 * 3_600_000);
     await expect(row).toHaveCount(0); // the sweeper removed it, and the next poll sees that
+  });
+});
+
+test.describe("would this be allowed", () => {
+  test("names the rule that decides, says asks for a host no rule covers, and changes nothing", async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await openRules(page, backend);
+    const card = page.getByRole("region", { name: "Would this be allowed?" });
+    const check = card.getByRole("button", { name: "Check" });
+    await expect(check).toBeDisabled();
+    await card.getByLabel("Asked from").selectOption({ label: "web-shop" });
+    await card
+      .getByLabel("Address")
+      .fill("https://registry.npmjs.org/left-pad");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Allowed: registry.npmjs.org is let through by your rule registry.npmjs.org.",
+    );
+    await card.getByLabel("Address").fill("telemetry.example.net:443");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Denied: telemetry.example.net:443 is refused by your rule telemetry.example.net.",
+    );
+    await card.getByLabel("Address").fill("nothing-covers-this.example");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Asks: no rule covers nothing-covers-this.example, so a request to nothing-covers-this.example would wait in the Inbox.",
+    );
+    await card.getByLabel("Address").fill("https://");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Enter a URL or a host",
+    );
+    await boxSide(check, "width").toBeGreaterThanOrEqual(24);
+    await boxSide(check, "height").toBeGreaterThanOrEqual(24);
+    await expectNoAxeViolations(page, "the check with an answer");
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(7);
   });
 });
 

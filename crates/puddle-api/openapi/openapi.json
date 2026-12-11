@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.34.0"
+    "version": "0.35.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -7780,6 +7780,97 @@
           },
           "422": {
             "description": "invalid pattern or expiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/check": {
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Says what the rules would do for a request to an address from a workspace, without making\nthe request or recording anything: allowed, denied, or asks (it would wait in the Inbox),\nand the rule or set that decided.",
+        "operationId": "check_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "what the rules say",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "no host can be read from the address",
             "content": {
               "application/json": {
                 "schema": {
@@ -23374,6 +23465,103 @@
           }
         }
       },
+      "RuleCheck": {
+        "type": "object",
+        "description": "The answer: nothing was requested and nothing was recorded.",
+        "required": [
+          "host",
+          "port",
+          "verdict",
+          "decided_by"
+        ],
+        "properties": {
+          "decided_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleDecider",
+                "description": "What decided; `null` for `asks`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "type": "string",
+            "description": "The host the target names, lower case."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The port the target names, if any.",
+            "minimum": 0
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RuleVerdict",
+            "description": "What the rules say."
+          }
+        }
+      },
+      "RuleCheckRequest": {
+        "type": "object",
+        "description": "`POST /api/rules/check`: one address and the workspace that would ask for it.",
+        "required": [
+          "target",
+          "workspace"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A URL (`https://api.example.com/v1`) or a host with an optional port (`example.com:443`).\nOnly the host decides: rules do not look at the port or the path."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "The workspace whose rules and switched-on sets answer."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleDecider": {
+        "type": "object",
+        "description": "What decided: a rule of the user's, or an entry of a rule set.",
+        "required": [
+          "rule_id",
+          "pattern",
+          "pattern_kind",
+          "set"
+        ],
+        "properties": {
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule's host pattern (`example.com` or `*.example.com`); `null` when `rule_id` is."
+          },
+          "pattern_kind": {
+            "$ref": "#/components/schemas/PatternKind",
+            "description": "How the pattern matched the host."
+          },
+          "rule_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The rule row, when one decided; `null` for an entry of a built-in or System managed set."
+          },
+          "set": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule set's name, when a set decided; `null` for one of the user's own rules."
+          }
+        }
+      },
       "RuleDeleteReason": {
         "type": "string",
         "description": "Why a rule was deleted.",
@@ -23839,6 +24027,15 @@
           "rule",
           "request_rule",
           "builtin_entry"
+        ]
+      },
+      "RuleVerdict": {
+        "type": "string",
+        "description": "What the rules say now.",
+        "enum": [
+          "allowed",
+          "denied",
+          "asks"
         ]
       },
       "SafetyCopy": {

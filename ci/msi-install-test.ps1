@@ -142,7 +142,9 @@ function Test-PerUserPackage([string]$Path) {
 # "Action: text | template".
 function Find-PlaceholderRows($Rows) {
     foreach ($row in $Rows) {
-        if ("$($row.Description)$($row.Template)" -match '\[[0-9A-Za-z_%#!$]*\]') {
+        # A template holds fields by design ("Moving the file [1] to [9]", shown behind Show details); what
+        # marks the stock one is the "Name: [1]" shape.
+        if (("$($row.Description)" -match '\[[0-9A-Za-z_%#!$]*\]') -or ("$($row.Template)" -match '^\s*\w+:\s*\[')) {
             "$($row.Action): $($row.Description) | $($row.Template)"
         }
     }
@@ -156,10 +158,18 @@ $ActionsWithText = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFi
     'RemoveExistingProducts', 'ProcessComponents', 'FindRelatedProducts', 'AppSearch', 'MigrateFeatureStates', 'RollbackCleanup',
     'InstallAdminPackage')
 
-# The actions of $ActionsWithText that have no row, then every row with a raw placeholder.
+# The actions that handle one item at a time and carry a template for the Show details line.
+$ActionsWithTemplate = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts')
+
+# The actions of $ActionsWithText that have no row, those of $ActionsWithTemplate with no template, then every
+# row with a raw placeholder.
 function Find-InstallerTextProblems($Rows) {
     foreach ($action in $ActionsWithText) {
         if (-not (@($Rows) | Where-Object { $_.Action -eq $action })) { "$action has no plain text (the built-in raw text is shown)" }
+    }
+    foreach ($action in $ActionsWithTemplate) {
+        $row = @($Rows) | Where-Object { $_.Action -eq $action } | Select-Object -First 1
+        if ($row -and "$($row.Template)" -notmatch '[A-Za-z]{3,}.*\[[0-9]+\]') { "$action has no template with plain words round a field (the Show details line would be empty)" }
     }
     foreach ($raw in Find-PlaceholderRows $Rows) { "raw placeholder: $raw" }
 }
@@ -675,7 +685,10 @@ if ($SelfTest) {
     Check 'a placeholder in the text is found' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'X'; Description = 'Folder: [1]'; Template = '' })).Count -eq 1)
     Check 'plain text with no template passes' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'InstallFiles'; Description = "Copying Puddle's files"; Template = '' })).Count -eq 0)
     Check 'a package with no text is named' (@(Find-InstallerTextProblems @()).Count -eq $ActionsWithText.Count)
-    Check 'a package with every text and no template passes' (@(Find-InstallerTextProblems @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = '' } })).Count -eq 0)
+    $goodRows = @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = $(if ($ActionsWithTemplate -contains $_) { 'Moving the file [1] to [9]' } else { '' }) } })
+    Check 'a package with every text and a plain template passes' (@(Find-InstallerTextProblems $goodRows).Count -eq 0)
+    Check 'a plain template with fields is not a raw placeholder' (@(Find-PlaceholderRows $goodRows).Count -eq 0)
+    Check 'an item action with no template is named' ((@(Find-InstallerTextProblems @($goodRows | ForEach-Object { if ($_.Action -eq 'InstallFiles') { [pscustomobject]@{ Action = 'InstallFiles'; Description = 'Plain'; Template = '' } } else { $_ } })) -join ';') -match 'InstallFiles has no template')
     Check 'Wait-Until returns what the probe found' ((Wait-Until 'x' 5 { 'found' } 10) -eq 'found')
     $calls = 0
     Check 'Wait-Until polls until the probe succeeds' ((Wait-Until 'x' 5 { $script:calls++; $script:calls -ge 3 } 10) -eq $true -and $calls -eq 3)
@@ -721,6 +734,9 @@ if ($SelfTest) {
     $pages = @($first, $copying, $done)
     Check 'a plain installer run has no dialog problem' (@(Find-DialogProblems $pages).Count -eq 0)
     Check 'a run with too few dialogs is named' ((@(Find-DialogProblems $pages[0..1]) -join ';') -match 'only 2 dialogs')
+    $installing = Dlg 'Puddle Setup' @('Installing Puddle', "Copying Puddle's files.") @((Btn 'Show &details'), (Btn 'Cancel'))
+    Check 'an Installing page with Show details passes the wizard check' (@(Find-WizardProblems @($first, $installing, $done) 'default').Count -eq 0)
+    Check 'an Installing page without Show details is named' ((@(Find-WizardProblems @($first, (Dlg 'Puddle Setup' @('Installing Puddle') @((Btn 'Cancel'))), $done) 'default') -join ';') -match 'no Show details button')
     Check 'the Default setup run passes the wizard check' (@(Find-WizardProblems $pages 'default').Count -eq 0)
     Check 'the Custom setup run passes the wizard check' (@(Find-WizardProblems @($first, $customPage, $copying, $done) 'custom').Count -eq 0)
     Check 'a Custom setup run that skipped its page is named' ((@(Find-WizardProblems $pages 'custom') -join ';') -match 'never showed its page')

@@ -27,6 +27,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { apiCall } from "./api-call.mjs";
 import { GiveUp, until } from "./poll.mjs";
 import { onChildEnd } from "./child-end.mjs";
 
@@ -105,22 +106,7 @@ async function connectToApp() {
     1000,
   );
 }
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
-}
+const api = (method, path, body) => apiCall(conn.url, conn.token, method, path, body);
 const workspaces = async () => (await api("GET", "/api/workspaces")).json?.workspaces ?? [];
 
 /** Starts every listed workspace that is not up and waits until each is running with nothing in hand. */

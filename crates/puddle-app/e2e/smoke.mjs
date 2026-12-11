@@ -100,7 +100,8 @@ function connect(url) {
     const listeners = new Map();
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.method) listeners.get(m.method)?.(m.params);
+      const listener = typeof m.method === "string" && listeners.has(m.method) ? listeners.get(m.method) : undefined;
+      if (typeof listener === "function") listener(m.params);
       const p = pending.get(m.id);
       if (p) {
         pending.delete(m.id);

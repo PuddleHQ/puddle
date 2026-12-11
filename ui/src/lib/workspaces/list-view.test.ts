@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import {
   filterWorkspaces,
+  forgetLegacySort,
   isSortOrder,
-  loadSort,
+  legacySort,
   orderWorkspaces,
-  saveSort,
   SORT_KEY,
 } from "./list-view.ts";
 
@@ -101,14 +101,14 @@ describe("orderWorkspaces", () => {
   });
 });
 
-describe("the remembered order", () => {
+describe("the order an older build kept in the browser", () => {
   const fake = (initial: string | null) => {
     const data = new Map<string, string>();
     if (initial !== null) data.set(SORT_KEY, initial);
     return {
       data,
       getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
     };
   };
 
@@ -118,17 +118,18 @@ describe("the remembered order", () => {
     expect(isSortOrder(null)).toBe(false);
   });
 
-  it("loads a stored order and falls back to name", () => {
-    expect(loadSort(fake("status"))).toBe("status");
-    expect(loadSort(fake("nonsense"))).toBe("name");
-    expect(loadSort(fake(null))).toBe("name");
-    expect(loadSort(undefined)).toBe("name");
+  it("reads a stored order and nothing else", () => {
+    expect(legacySort(fake("status"))).toBe("status");
+    expect(legacySort(fake("nonsense"))).toBeNull();
+    expect(legacySort(fake(null))).toBeNull();
+    expect(legacySort(undefined)).toBeNull();
   });
 
-  it("saves the order", () => {
-    const storage = fake(null);
-    saveSort(storage, "created");
-    expect(storage.data.get(SORT_KEY)).toBe("created");
+  it("forgets the stored order", () => {
+    const storage = fake("created");
+    forgetLegacySort(storage);
+    expect(storage.data.has(SORT_KEY)).toBe(false);
+    expect(() => forgetLegacySort(undefined)).not.toThrow();
   });
 
   it("survives storage that throws", () => {
@@ -136,11 +137,11 @@ describe("the remembered order", () => {
       getItem: () => {
         throw new Error("blocked");
       },
-      setItem: () => {
+      removeItem: () => {
         throw new Error("blocked");
       },
     };
-    expect(loadSort(broken)).toBe("name");
-    expect(() => saveSort(broken, "status")).not.toThrow();
+    expect(legacySort(broken)).toBeNull();
+    expect(() => forgetLegacySort(broken)).not.toThrow();
   });
 });

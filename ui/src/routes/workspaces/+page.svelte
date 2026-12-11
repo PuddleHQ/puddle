@@ -204,6 +204,7 @@
   }
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
   .tools {
@@ -232,8 +233,8 @@
   }
   .rows,
   .columns {
-    --workspace-columns: 8.5rem minmax(7rem, 1fr) minmax(8rem, 1.5fr) 7rem 4rem
-      9.5rem;
+    --workspace-columns: 8.5rem minmax(7rem, 1fr) minmax(8rem, 1.5fr) 10.5rem
+      4rem 9.5rem;
   }
   .columns {
     display: grid;

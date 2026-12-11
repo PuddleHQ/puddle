@@ -227,6 +227,12 @@
       align-items: center;
       border-inline-end: none;
       border-block-end: 1px solid var(--color-border-subtle);
+      container-type: inline-size;
+    }
+    nav,
+    li {
+      min-width: 0;
+      max-width: 100%;
     }
     ul {
       flex-flow: row wrap;
@@ -234,6 +240,13 @@
     .footer {
       margin-top: 0;
       margin-inline-start: auto;
+    }
+  }
+  /* At a large text size the bar is a few words wide: "Workspaces 3 · 1 running" would not fit one line,
+     and the same counts are on the Workspaces page. */
+  @container (max-width: 16rem) {
+    .totals {
+      display: none;
     }
   }
 </style>

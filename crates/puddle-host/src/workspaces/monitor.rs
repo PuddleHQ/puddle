@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Disk use, dead VMs and what a session end triggers.
 
+use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use puddle_compute::Runtime;
@@ -30,18 +31,52 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         match self.inner.runtime.list().await {
             Ok(sandboxes) => {
                 self.notice_dead_vms(&sandboxes).await;
+                let guest = self.guest_root_disk_use(&sandboxes).await;
                 for slot in self.state().slots.values_mut() {
                     let root = sandboxes
                         .iter()
                         .find(|s| s.name == slot.record.id.sandbox_name().as_str())
                         .and_then(|s| s.root_disk);
                     slot.record.root_disk_size_mib = root.map(|r| u64::from(r.size.as_mib()));
-                    slot.record.root_disk_used_mib = root.map(|r| u64::from(r.used.as_mib()));
+                    slot.record.root_disk_used_mib = root_disk_used(
+                        slot.record.root_disk_size_mib,
+                        guest.get(&slot.record.id).copied(),
+                        slot.record.root_disk_used_mib,
+                    );
                 }
             }
             Err(e) => tracing::debug!(error = %e, "the root disks' use of the disk is unknown"),
         }
         self.warn_about_full_disks();
+    }
+
+    /// What each running sandbox's guest says its root disk holds, in MiB (what `df /` reads in
+    /// the guest). A sandbox the runtime has no sample of yet is left out.
+    async fn guest_root_disk_use(
+        &self,
+        sandboxes: &[puddle_compute::SandboxInfo],
+    ) -> HashMap<WorkspaceId, u64> {
+        let running: Vec<WorkspaceId> = self
+            .state()
+            .slots
+            .values()
+            .filter(|slot| {
+                sandboxes.iter().any(|s| {
+                    s.name == slot.record.id.sandbox_name().as_str()
+                        && s.status == WorkspaceStatus::Running
+                })
+            })
+            .map(|slot| slot.record.id.clone())
+            .collect();
+        let reads = running.iter().map(|id| async move {
+            let sample = self.inner.runtime.usage(&id.sandbox_name()).await.ok()?;
+            Some((id.clone(), sample.root_disk?.used_bytes / (1024 * 1024)))
+        });
+        futures_util::future::join_all(reads)
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// Tells the user, per running workspace, that the drive holding Puddle's data is full, and
@@ -177,3 +212,15 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         }
     }
 }
+
+/// The root disk's use to record: what the guest reports now, else the last figure it reported
+/// (a stopped or just booted workspace holds what it held), never more than the disk's size, and
+/// nothing when the disk is not known. The image's allocation on the host is not used: it
+/// includes the filesystem's own overhead and does not fall when the guest deletes files, so it
+/// disagrees with the guest's `df`.
+fn root_disk_used(size: Option<u64>, guest: Option<u64>, last: Option<u64>) -> Option<u64> {
+    Some(guest.or(last)?.min(size?))
+}
+
+#[cfg(test)]
+mod tests;

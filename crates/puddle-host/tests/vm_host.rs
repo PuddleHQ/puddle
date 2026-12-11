@@ -213,16 +213,40 @@ async fn vm_host_boots_a_new_workspace_with_a_16_gib_sparse_root_disk() {
         "df shows {guest_mib} MiB for a 16 GiB root disk"
     );
 
-    // The host's view: the capacity is the 16 GiB, the use is what the file takes (sparse).
-    let workspace = api.get(&format!("/api/workspaces/{name}")).await.json();
+    // The workspace's own figure is the guest's (what df reads), of the configured 16 GiB.
+    let workspace = puddle_test_kit::eventually_async(
+        "the guest's root disk use reaches the workspace",
+        Duration::from_secs(60),
+        || async {
+            let w = api.get("/api/workspaces").await.json()["workspaces"][0].clone();
+            w["root_disk_used_mib"].is_u64().then_some(w)
+        },
+    )
+    .await;
     assert_eq!(workspace["root_disk_size_mib"], 16_384, "{workspace}");
-    let used = workspace["root_disk_used_mib"]
-        .as_u64()
-        .unwrap_or_else(|| panic!("no root disk use in {workspace}"));
-    eprintln!("root disk takes {used} MiB of 16384 on the host");
+    let used = workspace["root_disk_used_mib"].as_u64().unwrap();
+    eprintln!("root disk holds {used} MiB of 16384 in the guest");
     assert!(
         used < 16_384 / 4,
-        "a mostly empty 16 GiB root disk takes {used} MiB: the file is not sparse"
+        "a mostly empty 16 GiB root disk holds {used} MiB"
+    );
+    // The image on the host is sparse: what the file takes is another, larger figure.
+    let image = runtime
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.name == name)
+        .and_then(|s| s.root_disk)
+        .expect("the runtime lists the root disk");
+    eprintln!(
+        "root disk image takes {} MiB on the host",
+        image.used.as_mib()
+    );
+    assert!(
+        image.used.as_mib() < 16_384 / 4,
+        "a mostly empty 16 GiB root disk takes {} MiB: the file is not sparse",
+        image.used.as_mib()
     );
     assert_eq!(workspace["disk_warnings"], json!([]), "{workspace}");
 

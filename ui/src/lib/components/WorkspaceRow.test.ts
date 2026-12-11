@@ -253,6 +253,22 @@ describe("WorkspaceRow", () => {
     expect(screen.queryByRole("button", { name: /Start/ })).toBeNull();
   });
 
+  it("shows no Start, Connect or Stop while the workspace is being deleted, and says Deleting", () => {
+    for (const status of ["stopped", "running"] as const) {
+      mount({}, workspace("demo", { status, busy: "deleting" }));
+      expect(
+        screen.queryByRole("button", { name: /Start|Connect/ }),
+      ).toBeNull();
+      expect(screen.getByRole("article")).toHaveTextContent("Deleting");
+      cleanup();
+    }
+  });
+
+  it("prints the disk as used / size in one piece", () => {
+    mount({}, workspace("demo", { disk_used_mib: 306, disk_size_mib: 32_768 }));
+    expect(screen.getByText("306 MiB / 32 GiB")).toBeVisible();
+  });
+
   it("tells a workspace with no volume how to get out, and keeps Start", () => {
     const calls = mount({}, workspace("demo", { status: "volume_missing" }));
     const card = screen.getByRole("article");

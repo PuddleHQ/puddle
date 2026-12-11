@@ -177,7 +177,7 @@
 :where(select) {
   height: var(--control-size);
   /* A dropdown as wide as its longest option can push a narrow screen sideways. */
-  max-width: 18rem;
+  max-width: min(18rem, 100%);
 }
 :where(input[type="range"]) {
   min-height: var(--control-size);
@@ -215,13 +215,16 @@
 .input-short {
   width: 7rem;
 }
+/* A fixed width gives way to a narrow page (and to a big text size) instead of widening it. */
 .input-medium {
   width: 16rem;
+  max-width: 100%;
 }
 
 /* A label above its field, wrapping as one piece (a label must never part from its field). */
 .form-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   justify-items: start;
   min-width: 0;

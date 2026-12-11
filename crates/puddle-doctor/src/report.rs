@@ -156,6 +156,12 @@ pub enum Finding {
     BootBlockedByJob,
     /// The test boot couldn't be prepared on the host.
     BootSetupFailed,
+    /// msb refused the test VM's folder: a Unix socket path under it is too long.
+    BootPathTooLong,
+    /// msb ran out of room on the drive while booting the test VM.
+    BootDiskFull,
+    /// msb was denied access to a file or folder while booting the test VM.
+    BootAccessDenied,
     /// This process runs in a job that doesn't allow breakaway.
     JobWithoutBreakaway,
     /// Whether this process runs in a job object, and what it allows, couldn't be read.

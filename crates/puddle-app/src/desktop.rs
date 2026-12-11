@@ -32,6 +32,7 @@ use crate::icon::{self, Wanted};
 use crate::notify::{self, Notice, Notifier, REQUEST_EXTRA, WORKSPACE_EXTRA};
 use crate::quit_shortcut;
 use crate::tray::{self, CloseAction, MENU_QUIT, MinimizeAction, Tray, TrayState};
+use crate::tray_workspaces::{Choices, follow};
 use crate::window::MAIN_LABEL;
 
 /// How often the settings are read again while no event arrives, so a switch changed in Settings
@@ -150,7 +151,7 @@ fn on_tap<R: Runtime>(app: &AppHandle<R>, base: &Url, performed: &ActionPerforme
 }
 
 /// Brings the main window up on the page a notification was about: the inbox, at its request, or a workspace.
-fn open_notice<R: Runtime>(app: &AppHandle<R>, base: &Url, opens: Opens) {
+pub(crate) fn open_notice<R: Runtime>(app: &AppHandle<R>, base: &Url, opens: Opens) {
     crate::shell::focus_main(app);
     if let Some(window) = app.get_webview_window(MAIN_LABEL)
         && let Err(err) = window.navigate(notice_url(base, opens))
@@ -628,6 +629,10 @@ pub fn attach<R: Runtime>(
     let tray = first
         .and_then(|first| Tray::build(app, &first, open.count(), prefs.badge()))
         .map(Arc::new);
+    if let (Some(tray), Some(control)) = (&tray, backend.tray_workspaces()) {
+        app.manage(Choices::new(control.clone(), backend.url().clone()));
+        follow(tray.clone(), control, backend.events().subscribe());
+    }
     let tray_state = if tray.is_some() {
         TrayState::Shown
     } else {

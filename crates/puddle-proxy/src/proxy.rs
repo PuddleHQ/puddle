@@ -31,7 +31,7 @@ use puddle_netpolicy::{LocalAccess, NetPolicy, normalise_host};
 
 use crate::coalesce::Coalescing;
 use crate::counted::Counted;
-use crate::destination::{AddressCheck, Resolver, SystemResolver};
+use crate::destination::{AddressCheck, AddressVerdict, Resolver, SystemResolver};
 use crate::http::{self, Body, Head, HeadError, RawTarget};
 use crate::plain;
 use crate::records::{RecordResolver, SystemRecords};
@@ -57,6 +57,9 @@ pub(crate) use plan::Seen;
 pub(crate) use plan::is_git_ssh_name;
 pub(crate) use refusal::{Refusal, refuse};
 use relay::relay;
+
+/// How long the rule check waits for a name to resolve before it answers without the lookup.
+const CHECK_RESOLVE_BOUND: Duration = Duration::from_secs(2);
 
 /// The egress proxy: one per Puddle process, shared by every workspace's route.
 ///
@@ -294,7 +297,7 @@ impl Proxy {
     /// rules, and why: a literal address in a local category whose toggle is off, a name that is
     /// local by itself (`localhost`, a metadata name) or one of Puddle's own endpoints. Read
     /// only: it records nothing and resolves nothing, so a name that only resolves to a local
-    /// address is not seen here (the proxy refuses it after the rules allowed it).
+    /// address is not seen here (see [`Self::blocked_after_resolving`]).
     #[must_use]
     pub fn blocked_before_rules(
         &self,
@@ -304,6 +307,35 @@ impl Proxy {
     ) -> Option<BlockReason> {
         let target = puddle_netpolicy::Target::from_host(host.clone());
         self.addresses.check_target(workspace, &target, port)
+    }
+
+    /// Whether the proxy would refuse `host:port` of `workspace` once the rules allowed it,
+    /// because the name resolves only to addresses the guard blocks, and why. Resolves with the
+    /// proxy's own resolver and asks the guard per address as the connect path does, but records
+    /// nothing and gives up after `CHECK_RESOLVE_BOUND`: a failed or slow lookup, a literal
+    /// address and a name with any usable address all answer `None`. The answer is the reason
+    /// only, never an address. The caller asks only for names the rules allow, as the proxy
+    /// resolves nothing else.
+    pub async fn blocked_after_resolving(
+        &self,
+        workspace: &WorkspaceId,
+        host: &Host,
+        port: u16,
+    ) -> Option<BlockReason> {
+        let Host::Name(name) = host else { return None };
+        let bound = self.config.resolve_timeout.min(CHECK_RESOLVE_BOUND);
+        let addrs = tokio::time::timeout(bound, self.resolver.resolve(name, port))
+            .await
+            .ok()?
+            .ok()?;
+        let mut blocked = Vec::new();
+        for addr in addrs {
+            match self.addresses.check_named(workspace, host, addr) {
+                AddressVerdict::Block(reason) => blocked.push(reason),
+                AddressVerdict::Allow | AddressVerdict::ExactOnly(_) => return None,
+            }
+        }
+        (!blocked.is_empty()).then(|| admit::shown_reason(&blocked))
     }
 
     /// The limits in use.

@@ -9,7 +9,8 @@ param(
     [Parameter(Mandatory)][string]$DevB,
     [Parameter(Mandatory)][string]$LogDir,
     [Parameter(Mandatory)][ValidateSet('off', 'on')][string]$Defender,
-    [switch]$Dump
+    [switch]$Dump,
+    [int]$Round = 1
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -131,6 +132,47 @@ function Variant([string]$Source, [string]$Target, [switch]$NewCodes, [switch]$L
     Note "variant $(Split-Path -Leaf $Target): $seq, ProductCode $pc"
 }
 
+# A copy of an MSI without the components under runtime\code-server (their File, Component and FeatureComponents
+# rows deleted; the cabinet keeps the files, Windows Installer skips them): what the package would install if
+# code-server travelled as one archive. An upper bound: the cabinet is still read through.
+function Slim([string]$Source, [string]$Target) {
+    Copy-Item -LiteralPath $Source -Destination $Target -Force
+    $pair = OpenDb $Target 1
+    $db = $pair[1]
+    $dirs = @{}
+    foreach ($r in (Rows $db 'SELECT `Directory`, `Directory_Parent`, `DefaultDir` FROM `Directory`' 3)) {
+        $c = $r -split "`t"
+        $name = ($c[2] -split ':')[0]
+        if ($name -match '\|') { $name = ($name -split '\|')[1] }
+        $dirs[$c[0]] = @($c[1], $name)
+    }
+    $pathOf = {
+        param($id)
+        $parts = @()
+        $guard = 0
+        while ($id -and $dirs.ContainsKey($id) -and $guard -lt 64) { $parts = @($dirs[$id][1]) + $parts; $id = $dirs[$id][0]; $guard++ }
+        $parts -join '\'
+    }
+    $kill = [System.Collections.Generic.List[string]]::new()
+    $kept = 0
+    foreach ($r in (Rows $db 'SELECT `Component`, `Directory_` FROM `Component`' 2)) {
+        $c = $r -split "`t"
+        if ((& $pathOf $c[1]) -match '\\runtime\\code-server(\\|$)') { $kill.Add($c[0]) } else { $kept++ }
+    }
+    Note "slim: deleting $($kill.Count) components under runtime\code-server, keeping $kept"
+    $q = [string][char]39
+    foreach ($k in $kill) {
+        Exec $db ('DELETE FROM `File` WHERE `Component_`=' + $q + $k + $q)
+        Exec $db ('DELETE FROM `FeatureComponents` WHERE `Component_`=' + $q + $k + $q)
+        Exec $db ('DELETE FROM `Component` WHERE `Component`=' + $q + $k + $q)
+        try { Exec $db ('DELETE FROM `CreateFolder` WHERE `Component_`=' + $q + $k + $q) } catch { }
+    }
+    Com $db 'Commit' 'InvokeMethod' $null | Out-Null
+    $left = @(Rows $db 'SELECT `File` FROM `File`' 1).Count
+    CloseDb $pair
+    Note "slim $(Split-Path -Leaf $Target): $left files left in the File table"
+}
+
 # ---- Defender ----
 function DefenderState([string]$Tag) {
     Note "Defender state ($Tag):"
@@ -216,10 +258,13 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 $Bp = Join-Path $work 'devB-newcodes.msi'          # same files, new product: an upgrade as shipped (remove first)
 $Bl = Join-Path $work 'devB-newcodes-late.msi'     # same files, new product, old version removed last
 $BlReal = Join-Path $work 'devB-late.msi'          # develop B itself, old version removed last (for A to B)
-Variant $DevB $Bp -NewCodes
-Variant $DevB $Bl -NewCodes -Late
-Variant $DevB $BlReal -Late
+if ($Round -eq 1) {
+    Variant $DevB $Bp -NewCodes
+    Variant $DevB $Bl -NewCodes -Late
+    Variant $DevB $BlReal -Late
+}
 
+function Round1 {
 # ---- the runs ----
 Install '01-install-v021' $V021
 Install '02-upgrade-v021-devA' $DevA
@@ -243,6 +288,30 @@ Install '18-upgrade-devA-devB-late-omus' $BlReal @('REINSTALLMODE=omus')
 Note "after 18 (two real builds, old removed last): app exe present: $(Test-Path (Join-Path $InstallDir 'puddle-app.exe')), files $(FileCount)"
 Uninstall '19-uninstall' $BlReal
 if (FileCount) { Note "after 19: $(FileCount) files left in $InstallDir; removing them"; Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+}
+
+# ---- round 2: a package without the code-server tree, and Windows Installer's fast-install switch ----
+function Round2 {
+    $slim = Join-Path $work 'devB-slim.msi'
+    $slimNew = Join-Path $work 'devB-slim-newcodes.msi'
+    Slim $DevB $slim
+    Variant $slim $slimNew -NewCodes
+    Install '31-install-slim' $slim
+    Install '32-upgrade-slim-slim-early' $slimNew
+    Uninstall '33-uninstall-slim' $slimNew
+    Install '34-install-devB-fast7' $DevB @('MSIFASTINSTALL=7')
+    Uninstall '35-uninstall-devB' $DevB
+    Install '36-install-v021' $V021
+    Install '37-upgrade-v021-devB-fast7' $DevB @('MSIFASTINSTALL=7')
+    Uninstall '38-uninstall-devB' $DevB
+    Install '39-install-v021' $V021
+    Install '40-upgrade-v021-devB' $DevB
+    Uninstall '41-uninstall-devB' $DevB
+    Install '42-install-devB' $DevB
+    Uninstall '43-uninstall-devB' $DevB
+}
+if ($Round -eq 1) { Round1 } else { Round2 }
 Install '20-install-devB' $DevB
 
 # ---- one archive against thousands of small files (the installed code-server tree) ----
@@ -287,3 +356,4 @@ Uninstall '21-uninstall-devB' $DevB
 Note "files left after the last uninstall: $(FileCount)"
 DefenderState 'at the end'
 Get-Content -LiteralPath $Timings | Write-Host
+exit 0

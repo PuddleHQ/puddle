@@ -121,6 +121,14 @@ pub trait WorkspaceService: Send + Sync {
         all: &AllUsers,
     ) -> BoxFuture<'_, Result<Vec<WorkspaceRecord>, WorkspaceError>>;
 
+    /// Reads the disks' use again, so the next [`WorkspaceService::get`] of `workspace` carries
+    /// what the list does. `list` does this itself; `get` is also called inside other requests and
+    /// stays cheap. A workspace in the middle of an operation is left alone (the operation's end
+    /// reads), and so is a service with nothing to read.
+    fn refresh_disk_use<'a>(&'a self, _workspace: &'a OwnedWorkspace) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// One line from the default image's own labels that says what it is, or `None` while they
     /// are not known (the image is still being downloaded, or says nothing). It never waits for
     /// a download.

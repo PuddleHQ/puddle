@@ -60,6 +60,7 @@ microsandbox	candidate	pick	fix(sdk): never treat this process as the runtime it
 microsandbox	candidate	pick	fix(runtime): unlock transition and lineage guards before closing them	generic race fix, same cause as the storage lease unlock
 microsandbox	candidate	pick	test(sdk): wait for the pause-state answer in unit tests	generic test fix (a 250 ms bound expired on a loaded host)
 microsandbox	candidate	pick	test(sdk): accept child markers behind a serial libtest test name	generic test fix (signal tests failed or hung on one CPU)
+microsandbox	candidate	pick	fix(filesystem): report hidden xattrs as absent so ELFs on a mount execute	upstream took the same fix as #2125 (6a2d1958, on upstream main): drop this commit when the fork rebases past it
 microsandbox	permanent	regen	build(deps): libkrun msb_krun-*	the fork's libkrun pin; the fork's release job regenerates it
 microsandbox	permanent	regen	build: version the puddle fork as*	the fork's version commit, regenerated per release
 libkrun	candidate	pick	fix(vsock): return custom stream credit within the guest's window	generic vsock bug; upstream main has since changed the same function
@@ -90,6 +91,12 @@ libkrun	candidate	pick	fix(vsock): keep the tail of a short TSI stream send and 
 libkrun	candidate	pick	fix(block): refresh the Windows raw handle's cached length after a live grow	generic Windows bug (a live grow is not seen by the cached length)
 libkrun	candidate	pick	fix(fs): end the worker on a stop a queue handler consumed	generic virtio-fs bug (a guest poweroff hung about once in a thousand boots); upstream krun has the same code
 libkrun	permanent	pick	ci:*	the fork's own workflows; upstream has no use for them
+libkrun	candidate	pick	feat(metrics): observe coherent guest memory with receipt epochs	coherent guest memory observation: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	fix(metrics): drain queued reports before requesting fresh stats	fix on the coherent memory observation stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(api): expose coherent memory device identity and sizing	memory device snapshot for the coherent memory stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(metrics): fence external publication against lifecycle invalidation	publication fence for the coherent memory stack: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	fix(vmm): report confirmed guest kernel panics at exit	guest panic exit status, same unmerged branch: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
+libkrun	candidate	pick	feat(blk): read available capacity from the paused device	paused block capacity read, same unmerged branch: upstream's own unmerged branch appcypher/lifecycle-memory-observations (libkrun 77cad8a); drop when it lands on krun, nothing for Puddle to file
 russh	candidate	pick	fix: drop queued data when the peer closes a channel	generic server bug (a peer that closes a channel wedges the session)
 russh	candidate	pick	fix: release a channel and call channel_close when the peer closes one the server closed first	generic server bug (the answering close of a server-closed channel leaked the channel and skipped channel_close)
 imago	candidate	pick	fix(file): sync file-backed storage with fdatasync	generic latency fix, measured; target is the imago maintainer

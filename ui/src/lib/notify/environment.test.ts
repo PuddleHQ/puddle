@@ -4,6 +4,7 @@ import { EnvironmentNotices } from "./environment.ts";
 import { InAppNotifier } from "./notifier.ts";
 import { NoticeCenter } from "./notices.svelte.ts";
 import { NoticeWatcher } from "./watcher.ts";
+import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
 
 let center: NoticeCenter;
 let notices: EnvironmentNotices;
@@ -147,5 +148,32 @@ describe("the notice watcher", () => {
       "env:web",
       "port:web:3000",
     ]);
+  });
+
+  describe("the port notice, by the stored switch", () => {
+    const listening = {
+      type: "workspace_port_listening",
+      workspace: "web",
+      guest_port: 3000,
+      host_port: 3000,
+    };
+    const withSwitch = (on: boolean | null) =>
+      ({
+        ui: { notify_port_listening: on },
+      }) as unknown as typeof globalSettings.view;
+
+    it.each([
+      ["nothing is loaded", null, 1],
+      ["the switch is unset", withSwitch(null), 1],
+      ["the switch is on", withSwitch(true), 1],
+      ["the switch is off", withSwitch(false), 0],
+    ])("when %s it raises %i notice(s)", (_, view, count) => {
+      globalSettings.view = view;
+      new NoticeWatcher({ notifier: new InAppNotifier(center) }).handle(
+        listening,
+      );
+      expect(center.items).toHaveLength(count);
+      globalSettings.view = null;
+    });
   });
 });

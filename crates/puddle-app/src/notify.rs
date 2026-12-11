@@ -14,13 +14,18 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use puddle_settings::UiPrefs;
-use puddle_types::{DiskKind, DiskSpaceLevel, Event, PendingSummary, WorkspaceId, WorkspaceStatus};
+use puddle_types::{
+    DiskKind, DiskSpaceLevel, Event, PendingSummary, WorkspaceId, WorkspaceStatus, WorkspaceStep,
+};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
 /// Requests from one workspace inside this window share one notification: the first shows at
 /// once, the rest are folded into a single summary when the window ends.
 pub const GROUP_WINDOW: Duration = Duration::from_secs(10);
+
+/// A create or start that finishes sooner than this says nothing: the person was still looking.
+pub const SLOW_START: Duration = Duration::from_secs(20);
 
 /// How many hosts a summary names before it says "and N more".
 const NAMED_IN_SUMMARY: usize = 3;
@@ -34,6 +39,9 @@ const MAX_PROCESS_CHARS: usize = 16;
 /// The extra a notice carries so a click knows which request it was about.
 pub const REQUEST_EXTRA: &str = "request";
 
+/// The extra a notice carries so a click knows which workspace page to open.
+pub const WORKSPACE_EXTRA: &str = "workspace";
+
 /// One notification to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -43,6 +51,8 @@ pub struct Notice {
     pub body: String,
     /// The request a click opens the inbox at; `None` opens the inbox as it is.
     pub request: Option<i64>,
+    /// The workspace whose page a click opens; `None` when the notice is not about one page.
+    pub workspace: Option<String>,
 }
 
 /// Characters that draw nothing or reorder what is around them (Unicode category Cf, plus the
@@ -94,7 +104,13 @@ pub fn workspace_of(event: &Event) -> Option<&WorkspaceId> {
         }
         Event::OomKill { workspace, .. }
         | Event::DiskNearlyFull { workspace, .. }
-        | Event::StatusChanged { workspace, .. } => Some(workspace),
+        | Event::StatusChanged { workspace, .. }
+        // Only an operation's end can notify, and progress events are frequent: only they ask for a name.
+        | Event::WorkspaceProgress {
+            workspace,
+            step: WorkspaceStep::Done | WorkspaceStep::Failed,
+            ..
+        } => Some(workspace),
         _ => None,
     }
 }
@@ -124,6 +140,8 @@ pub struct Notifier {
     labels: HashMap<WorkspaceId, String>,
     /// The free-space level the last event named, so tighter space notifies and recovery does not.
     disk: DiskSpaceLevel,
+    /// When each workspace's running create or start was first seen; removed when it ends.
+    begun: HashMap<WorkspaceId, Instant>,
 }
 
 impl Default for Notifier {
@@ -140,6 +158,7 @@ enum Kind {
     DiskFull,
     UnexpectedStop,
     LowDiskSpace,
+    WorkspaceReady,
 }
 
 impl Kind {
@@ -151,6 +170,7 @@ impl Kind {
             Self::DiskFull => prefs.notify_disk_full(),
             Self::UnexpectedStop => prefs.notify_unexpected_stop(),
             Self::LowDiskSpace => prefs.notify_low_disk_space(),
+            Self::WorkspaceReady => prefs.notify_workspace_ready(),
         }
     }
 }
@@ -170,6 +190,7 @@ impl Notifier {
             groups: HashMap::new(),
             labels: HashMap::new(),
             disk: DiskSpaceLevel::Ok,
+            begun: HashMap::new(),
         }
     }
 
@@ -219,6 +240,7 @@ impl Notifier {
                     clean(&process.chars().take(MAX_PROCESS_CHARS).collect::<String>())
                 ),
                 request: None,
+                workspace: None,
             }],
             Event::DiskNearlyFull {
                 workspace,
@@ -243,6 +265,7 @@ impl Notifier {
                         .to_owned(),
                 },
                 request: None,
+                workspace: None,
             }],
             Event::StatusChanged {
                 workspace,
@@ -253,7 +276,14 @@ impl Notifier {
                        from Puddle."
                     .to_owned(),
                 request: None,
+                workspace: None,
             }],
+            Event::WorkspaceProgress {
+                workspace,
+                step,
+                detail,
+                ..
+            } => self.progress(now, prefs, in_front, workspace, *step, detail.as_deref()),
             Event::DiskSpaceChanged { level, free_mib } => {
                 // Told apart from `allowed`: the level is remembered even while the switch is off,
                 // so turning it on later does not announce a state that was there all along.
@@ -266,6 +296,62 @@ impl Notifier {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// A create or start moved on. Its clock starts at its first step; the notice comes when it
+    /// ends, if it took at least [`SLOW_START`]. Any other operation (stop, delete, reclaim) drops
+    /// the clock, so it never notifies.
+    fn progress(
+        &mut self,
+        now: Instant,
+        prefs: &UiPrefs,
+        in_front: bool,
+        workspace: &WorkspaceId,
+        step: WorkspaceStep,
+        detail: Option<&str>,
+    ) -> Vec<Notice> {
+        match step {
+            WorkspaceStep::PreparingVolume
+            | WorkspaceStep::PullingImage
+            | WorkspaceStep::UnpackingImage
+            | WorkspaceStep::Starting => {
+                self.begun.entry(workspace.clone()).or_insert(now);
+            }
+            WorkspaceStep::Cloning | WorkspaceStep::WaitingForAgent | WorkspaceStep::Syncing => {}
+            WorkspaceStep::Done | WorkspaceStep::Failed => {
+                let slow = self
+                    .begun
+                    .remove(workspace)
+                    .is_some_and(|began| now.saturating_duration_since(began) >= SLOW_START);
+                if slow && allowed(prefs, Kind::WorkspaceReady, in_front) {
+                    let shown = self.shown(workspace);
+                    let (title, body) = if step == WorkspaceStep::Done {
+                        (
+                            format!("{shown} is ready"),
+                            "It finished starting. Open it from Puddle.".to_owned(),
+                        )
+                    } else {
+                        (
+                            format!("{shown} did not start"),
+                            detail.filter(|d| !d.trim().is_empty()).map_or_else(
+                                || "It failed to start. Open it in Puddle to see why.".to_owned(),
+                                clean,
+                            ),
+                        )
+                    };
+                    return vec![Notice {
+                        title,
+                        body,
+                        request: None,
+                        workspace: Some(workspace.as_str().to_owned()),
+                    }];
+                }
+            }
+            _ => {
+                self.begun.remove(workspace);
+            }
+        }
+        Vec::new()
     }
 
     /// The summaries whose window has ended; call it when [`Notifier::deadline`] passes.
@@ -311,6 +397,7 @@ impl Notifier {
                 held.port
             ),
             request: Some(held.id),
+            workspace: None,
         })
     }
 
@@ -364,6 +451,7 @@ fn low_disk_space(level: DiskSpaceLevel, free_mib: u64) -> Notice {
         title: title.to_owned(),
         body: format!("{free} GB are left on the drive that holds Puddle's data. {advice}"),
         request: None,
+        workspace: None,
     }
 }
 
@@ -387,6 +475,7 @@ fn summary(workspace: &str, held: &[Held]) -> Notice {
             if held.len() == 1 { "is" } else { "are" }
         ),
         request: held.first().map(|h| h.id),
+        workspace: None,
     }
 }
 
@@ -412,11 +501,33 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, notice: &Notice, sound: bool) {
     if let Some(id) = notice.request {
         builder = builder.extra(REQUEST_EXTRA, id);
     }
+    if let Some(workspace) = &notice.workspace {
+        builder = builder.extra(WORKSPACE_EXTRA, workspace.as_str());
+    }
     if sound {
         builder = builder.sound(SOUND);
     }
     if let Err(err) = builder.show() {
         tracing::warn!(%err, "could not show a notification");
+    }
+}
+
+/// The extra a download notice carries: the saved file a click shows in its folder.
+pub const REVEAL_EXTRA: &str = "reveal";
+
+/// Shows what a download from an editor window did. It is the answer to the person's own action,
+/// so no Settings switch silences it and it makes no sound.
+pub fn show_download<R: Runtime>(app: &AppHandle<R>, note: &crate::download::DownloadNote) {
+    let mut builder = app
+        .notification()
+        .builder()
+        .title(&note.title)
+        .body(&note.body);
+    if let Some(path) = &note.reveal {
+        builder = builder.extra(REVEAL_EXTRA, path.to_string_lossy().into_owned());
+    }
+    if let Err(err) = builder.show() {
+        tracing::warn!(%err, "could not show a download notice");
     }
 }
 

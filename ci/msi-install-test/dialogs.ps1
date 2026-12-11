@@ -219,6 +219,10 @@ function Find-WizardProblems($Dialogs, [string]$Flow) {
         if (($d.Texts -join ' ') -match 'Destination Folder|Ready to install') { "WixUI's own page '$(($d.Texts -join ' '))' is shown; the wizard has its own pages" }
     }
     if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' })) { "no page says 'Puddle is installed'" }
+    # The Installing page has the Show details button (a sampler may miss the page, so only a page it read is judged).
+    foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Installing Puddle' })) {
+        if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Installing page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
+    }
 }
 
 function Test-RefusalShown($Dialogs) {

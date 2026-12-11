@@ -12,6 +12,9 @@
 //      terminal runs in its own guest (`hostname`, and the workspace's name); closing all three leaves no editor WebView2 process
 //      of those workspaces and no extension host in any guest.
 //
+//      A file of the guest is downloaded from the reopened window: it lands in the Downloads folder with the guest's bytes, and a second
+//      download of the same name is saved as `name (1).ext` beside it (the first file is not replaced).
+//
 //   5. the editor update against Microsoft's real server: a workspace starts on the pinned build with automatic updates
 //      on, the agent stages Microsoft's newest build beside it, and with a window open the staged build is not switched to; once
 //      the window is closed the host's ask switches, the pinned build is deleted after the new one accepted a connection, and
@@ -25,8 +28,9 @@
 // PUDDLE_AGENT_BIN (the guest agent), MS_EDITOR_PIN (ci/vscode-server.sha256), MS_EDITOR_OUT (a folder for pictures and
 // logs), CDP_PORT (default 9340; the editor windows take every second port after it, one per workspace). Plain Node 24, no packages.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -336,6 +340,37 @@ async function editorOf(wsId, slot) {
   return page(editorPort + 2 * slot, new RegExp(`^https?://${wsId}\\.localhost:\\d+/`), 240_000);
 }
 
+/**
+ * Downloads a file of the guest from the editor window twice, the way the editor's Download does (an anchor with a `download` name
+ * on the bytes the page read from the server), and compares what the Downloads folder holds with the guest's own checksum.
+ */
+async function downloadFromTheWindow(handle) {
+  const name = "puddle-download-probe.bin";
+  const downloads = join(process.env.USERPROFILE ?? homedir(), "Downloads");
+  const files = [join(downloads, name), join(downloads, "puddle-download-probe (1).bin")];
+  for (const f of files) rmSync(f, { force: true });
+  const made = await guest(id, `head -c 300000 /dev/urandom > /workspace/${name} && sha256sum /workspace/${name}`);
+  const want = made.text.trim().split(/\s+/)[0];
+  const fetched = await handle.evaluate(
+    `(async () => {
+      const r = await fetch('/vscode-remote-resource?path=' + encodeURIComponent('/workspace/${name}') + location.search.replace(/^\\?/, '&'));
+      if (!r.ok) return 'status ' + r.status;
+      window.__probe = URL.createObjectURL(await r.blob());
+      return 'ok';
+    })()`,
+    true,
+  ).catch((e) => `(not read: ${e.message})`);
+  check("the guest file was read by the editor page for the download", fetched === "ok", String(fetched));
+  const click = () => handle.evaluate(`(() => { const a = document.createElement('a'); a.href = window.__probe; a.download = '${name}'; document.body.append(a); a.click(); a.remove(); return true; })()`, true);
+  await click();
+  const first = await until("the first download in the Downloads folder", () => existsSync(files[0]) && readFileSync(files[0]).length === 300000, 60_000, 500).catch(() => false);
+  check("the download is in the Downloads folder with the guest's bytes", first !== false && createHash("sha256").update(readFileSync(files[0])).digest("hex") === want, `${files[0]}, guest sha ${want}`);
+  await click();
+  const second = await until("the second download beside the first", () => existsSync(files[1]) && readFileSync(files[1]).length === 300000, 60_000, 500).catch(() => false);
+  check("a second download of the same name is saved as name (1).ext and the first is kept", second !== false && createHash("sha256").update(readFileSync(files[0])).digest("hex") === want, files[1]);
+  for (const f of files) rmSync(f, { force: true });
+}
+
 /** Opens the editor's integrated terminal and types one command, as a person does (real input over the DevTools Protocol). */
 async function typeInTerminal(handle, command) {
   await handle.send("Page.bringToFront");
@@ -559,6 +594,7 @@ try {
   check("the reopened window's extension finds the same session in secret storage (still signed in)", kept?.includes(` found ${stored} `) === true, (await canaryLog()).slice(-400));
   const rootsAgain = reopened.rows.filter((r) => r.level === "1").map((r) => r.name);
   check("the reopened window shows the same top rows", JSON.stringify(rootsAgain) === JSON.stringify(roots), JSON.stringify(reopened.rows));
+  await downloadFromTheWindow(again);
   again.close();
 
 

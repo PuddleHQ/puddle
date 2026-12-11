@@ -106,3 +106,8 @@ summary {
 .app-root {
   display: contents;
 }
+
+/* A workspace's accent: a bar on the start edge of whatever is marked, drawn inside so nothing shifts. */
+.ws-accented {
+  box-shadow: inset 0.3rem 0 0 var(--ws-accent);
+}

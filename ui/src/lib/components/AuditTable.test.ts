@@ -323,4 +323,27 @@ describe("AuditTable", () => {
     expect(onTop).toHaveBeenLastCalledWith(true);
     expect(region.scrollTop).toBe(0);
   });
+
+  it("marks a record's first cell with the colour of its workspace", () => {
+    const status = workspaces.status;
+    const list = workspaces.list;
+    workspaces.status = "ready";
+    workspaces.list = [workspace("live", { accent: "pink" })];
+    try {
+      render(AuditTable, {
+        entries: [
+          connection(2, { workspace_id: "w-live" }),
+          connection(1, { workspace_id: "w-other" }),
+        ],
+        now: NOW,
+      });
+      const [marked, plain] = [...body()].map((r) => r.children[0]);
+      expect(marked).toHaveClass("ws-accented");
+      expect(marked?.getAttribute("style")).toContain("--ws-colour-pink");
+      expect(plain).not.toHaveClass("ws-accented");
+    } finally {
+      workspaces.status = status;
+      workspaces.list = list;
+    }
+  });
 });

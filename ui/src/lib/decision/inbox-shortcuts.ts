@@ -7,7 +7,15 @@
 
 /** One line per shortcut; the tests key their proofs by it. */
 export type InboxShortcutId =
-  "allow" | "deny" | "next" | "previous" | "more" | "everywhere";
+  | "allow"
+  | "deny"
+  | "allowFor"
+  | "denyFor"
+  | "next"
+  | "previous"
+  | "more"
+  | "details"
+  | "everywhere";
 
 export interface InboxShortcut {
   id: InboxShortcutId;
@@ -33,6 +41,18 @@ export const INBOX_SHORTCUTS: readonly InboxShortcut[] = [
     singleKey: true,
   },
   {
+    id: "allowFor",
+    keys: ["Shift", "A"],
+    does: "Choose how long to allow the marked request (30 minutes, 1 hour, 1 day, permanently)",
+    singleKey: true,
+  },
+  {
+    id: "denyFor",
+    keys: ["Shift", "D"],
+    does: "Choose how long to deny the marked request",
+    singleKey: true,
+  },
+  {
     id: "next",
     keys: ["J"],
     does: "Mark the next request",
@@ -48,6 +68,12 @@ export const INBOX_SHORTCUTS: readonly InboxShortcut[] = [
     id: "more",
     keys: ["Enter"],
     does: "More choices for the request that has focus (J, K or a click focuses one)",
+    singleKey: false,
+  },
+  {
+    id: "details",
+    keys: ["\u2192"],
+    does: "Open the details of the request that has focus; \u2190 closes them",
     singleKey: false,
   },
   {

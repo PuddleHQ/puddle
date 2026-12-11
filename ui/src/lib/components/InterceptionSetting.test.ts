@@ -58,9 +58,8 @@ describe("a workspace's interception setting", () => {
       await screen.findByText("Interception mode saved."),
     ).toBeInTheDocument();
     expect(screen.getByText("This workspace")).toBeInTheDocument();
-    expect(
-      screen.getByText(/A tool with its own trust store/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Applies at once/)).toBeInTheDocument();
+    expect(screen.queryByText(/limits the proxy/)).toBeNull();
     expect(api.bodies[0]).toEqual({ mode: "all" });
   });
 

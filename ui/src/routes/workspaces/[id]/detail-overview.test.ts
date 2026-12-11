@@ -563,7 +563,19 @@ describe("the overview", () => {
     expect(screen.queryByText("Root disk")).toBeNull();
   });
 
-  it("can't delete a running workspace and says why", async () => {
+  it("offers delete for a running workspace, which stops it in the flow", async () => {
+    await openSettings();
+    const del = await screen.findByRole("button", {
+      name: "Delete workspace…",
+    });
+    expect(del).toBeEnabled();
+    expect(
+      screen.queryByText("Stop the workspace before deleting it."),
+    ).toBeNull();
+  });
+
+  it("can't delete a workspace that is starting and says why", async () => {
+    api.list = [workspace("demo", { status: "starting", busy: null })];
     await openSettings();
     const del = await screen.findByRole("button", {
       name: "Delete workspace…",
@@ -698,9 +710,7 @@ describe("the overview", () => {
     cleanup();
     render(Settings);
     expect(
-      await screen.findByText(
-        /deleting only removes the workspace from Puddle/,
-      ),
+      await screen.findByText(/this removes the workspace from Puddle/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Delete workspace…" }),

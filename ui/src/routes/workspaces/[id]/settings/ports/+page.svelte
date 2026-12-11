@@ -114,10 +114,7 @@
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
     <p class="muted">
-      The ports programs in this workspace listen on, as the workspace reports
-      them. Forward one to reach it from this computer: the forward is open on
-      127.0.0.1 only, never on your network. Keep a forward and it comes back at
-      every start of the workspace.
+      Ports the workspace listens on. A forward opens on 127.0.0.1 only.
     </p>
     {#if remote}
       <p class="muted">

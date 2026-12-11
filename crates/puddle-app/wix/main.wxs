@@ -146,6 +146,8 @@
              the FatalError row also moves off the error exit (-3), which holds one row only (ICE82). -->
         <InstallUISequence>
             <Show Dialog="WelcomeDlg" Before="ProgressDlg">0</Show>
+            <Show Dialog="ProgressDlg" Before="ExecuteAction">0</Show>
+            <Show Dialog="PuddleProgressDlg" After="ProgressDlg">1</Show>
             <Show Dialog="PuddleSetupDlg" Before="ProgressDlg">NOT Installed OR PATCH</Show>
             <Show Dialog="ExitDialog" OnExit="success">0</Show>
             <Show Dialog="PuddleFinishDlg" After="ExecuteAction">1</Show>
@@ -215,14 +217,9 @@
                  each item the action handles. Windows Installer's built-in texts are raw
                  ("Copying new files", then "File: [1], Directory: [9], Size: [6]" for each of the
                  thousands of files), and a package that sets no text shows those. Each action below
-                 has a plain sentence and no template, so no per-item line is shown.
-                 ci/msi-install-test.ps1 reads the built MSI's ActionText table and fails on a "[". -->
-            <ProgressText Action="InstallFiles">Copying Puddle's files. This takes about a minute.</ProgressText>
-            <ProgressText Action="CreateFolders">Creating Puddle's folders</ProgressText>
-            <ProgressText Action="RemoveFolders">Removing Puddle's folders</ProgressText>
-            <ProgressText Action="RemoveFiles">Removing Puddle's files</ProgressText>
-            <ProgressText Action="CreateShortcuts">Adding Puddle to the Start menu</ProgressText>
-            <ProgressText Action="RemoveShortcuts">Removing Puddle from the Start menu</ProgressText>
+                 has a plain sentence; only the six that handle items have a template, and the page shows it
+                 only behind its Show details button (PuddleProgressDlg).
+                 ci/msi-install-test.ps1 reads the built MSI's ActionText table and fails on a "[" in a text. -->
             <ProgressText Action="WriteRegistryValues">Saving where Puddle is installed</ProgressText>
             <ProgressText Action="RemoveRegistryValues">Removing the saved install settings</ProgressText>
             <ProgressText Action="RegisterUser">Registering Puddle for your Windows account</ProgressText>
@@ -238,6 +235,16 @@
             <ProgressText Action="RollbackCleanup">Cleaning up temporary files</ProgressText>
             <ProgressText Action="InstallFinalize">Finishing the installation</ProgressText>
             <ProgressText Action="InstallAdminPackage">Copying Puddle's files to the chosen folder</ProgressText>
+            <!-- The details line of PuddleProgressDlg (shown on a "Show details" press) names the item the action
+                 is on now. Each template is a plain sentence round its one or two fields, never the stock
+                 "File: [1], Directory: [9], Size: [6]". Fields: InstallFiles [1] file name, [9] folder; the
+                 folder actions [1] folder; the shortcut actions [1] shortcut. -->
+            <ProgressText Action="InstallFiles" Template="Moving the file [1] to [9]">Copying Puddle's files. This takes about a minute.</ProgressText>
+            <ProgressText Action="CreateFolders" Template="Creating the folder [1]">Creating Puddle's folders</ProgressText>
+            <ProgressText Action="RemoveFolders" Template="Removing the folder [1]">Removing Puddle's folders</ProgressText>
+            <ProgressText Action="RemoveFiles" Template="Removing the file [1] from [9]">Removing Puddle's files</ProgressText>
+            <ProgressText Action="CreateShortcuts" Template="Adding the shortcut [1]">Adding Puddle to the Start menu</ProgressText>
+            <ProgressText Action="RemoveShortcuts" Template="Removing the shortcut [1]">Removing Puddle from the Start menu</ProgressText>
 
 
             <!-- The uninstall's own page (the program's own list, not WixUI's): what goes, what stays,
@@ -360,6 +367,73 @@
                 <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="&amp;Finish">
                     <Publish Event="DoAction" Value="LaunchApplication" Order="1">PUDDLE_LAUNCH_ON_EXIT = 1 and NOT Installed</Publish>
                     <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
+                </Control>
+            </Dialog>
+
+            <!-- The "Installing" page: WixUI's ProgressDlg (switched off above) plus a Show details button. The
+                 details line is the ActionData event: the template of the running action (ActionText table)
+                 filled in for the item in hand, "Moving the file ... to ...". It stays hidden until the person
+                 asks, and the choice (PUDDLE_SHOW_DETAILS) lasts for the run. -->
+            <Dialog Id="PuddleProgressDlg" Width="370" Height="270" Title="[ProductName] Setup" Modeless="yes">
+                <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUICancel)">
+                    <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+                </Control>
+                <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.ProgressDlgBannerBitmap)" />
+                <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUIBack)" />
+                <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUINext)" />
+                <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+                <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+                <Control Id="TextInstalling" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextInstalling)">
+                    <Condition Action="show">NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)</Condition>
+                </Control>
+                <Control Id="TitleInstalling" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleInstalling)">
+                    <Condition Action="show">NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH)</Condition>
+                </Control>
+                <Control Id="TextChanging" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextChanging)">
+                    <Condition Action="show">WixUI_InstallMode = "Change"</Condition>
+                </Control>
+                <Control Id="TitleChanging" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleChanging)">
+                    <Condition Action="show">WixUI_InstallMode = "Change"</Condition>
+                </Control>
+                <Control Id="TextRepairing" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextRepairing)">
+                    <Condition Action="show">WixUI_InstallMode = "Repair"</Condition>
+                </Control>
+                <Control Id="TitleRepairing" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleRepairing)">
+                    <Condition Action="show">WixUI_InstallMode = "Repair"</Condition>
+                </Control>
+                <Control Id="TextRemoving" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextRemoving)">
+                    <Condition Action="show">WixUI_InstallMode = "Remove"</Condition>
+                </Control>
+                <Control Id="TitleRemoving" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleRemoving)">
+                    <Condition Action="show">WixUI_InstallMode = "Remove"</Condition>
+                </Control>
+                <Control Id="TextUpdating" Type="Text" X="20" Y="65" Width="330" Height="35" Hidden="yes" NoPrefix="yes" Text="!(loc.ProgressDlgTextUpdating)">
+                    <Condition Action="show">WixUI_InstallMode = "Update"</Condition>
+                </Control>
+                <Control Id="TitleUpdating" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.ProgressDlgTitleUpdating)">
+                    <Condition Action="show">WixUI_InstallMode = "Update"</Condition>
+                </Control>
+                <Control Id="ActionText" Type="Text" X="70" Y="100" Width="285" Height="10">
+                    <Subscribe Event="ActionText" Attribute="Text" />
+                </Control>
+                <Control Id="ProgressBar" Type="ProgressBar" X="20" Y="115" Width="330" Height="10" ProgressBlocks="yes" Text="!(loc.ProgressDlgProgressBar)">
+                    <Subscribe Event="SetProgress" Attribute="Progress" />
+                </Control>
+                <Control Id="StatusLabel" Type="Text" X="20" Y="100" Width="50" Height="10" Text="!(loc.ProgressDlgStatusLabel)" />
+                <Control Id="DetailsLabel" Type="Text" X="20" Y="140" Width="330" Height="10" Hidden="yes" NoPrefix="yes" Text="What setup is doing right now:">
+                    <Condition Action="show">PUDDLE_SHOW_DETAILS</Condition>
+                </Control>
+                <Control Id="ActionData" Type="Text" X="20" Y="154" Width="330" Height="40" Hidden="yes" NoPrefix="yes" Text=" ">
+                    <Subscribe Event="ActionData" Attribute="Text" />
+                    <Condition Action="show">PUDDLE_SHOW_DETAILS</Condition>
+                </Control>
+                <Control Id="ShowDetails" Type="PushButton" X="20" Y="243" Width="84" Height="17" Text="Show &amp;details">
+                    <Publish Property="PUDDLE_SHOW_DETAILS" Value="1">1</Publish>
+                    <Condition Action="hide">PUDDLE_SHOW_DETAILS</Condition>
+                </Control>
+                <Control Id="HideDetails" Type="PushButton" X="20" Y="243" Width="84" Height="17" Hidden="yes" Text="Hide &amp;details">
+                    <Publish Property="PUDDLE_SHOW_DETAILS" Value="{}">1</Publish>
+                    <Condition Action="show">PUDDLE_SHOW_DETAILS</Condition>
                 </Control>
             </Dialog>
 

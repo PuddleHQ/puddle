@@ -92,6 +92,7 @@ fn full_layer() -> settings::WorkspaceLayer {
             "direct_ssh": true,
             "capture_logins": false,
             "warn_foreign_credentials": false,
+            "accent": "teal",
             "editor": {
                 "colour_theme": "Default Dark Modern", "font_size": 14,
                 "extensions": ["rust-lang.rust-analyzer"],
@@ -290,6 +291,7 @@ fn global_request_sets_vscode_options() {
             inbox_shortcuts: Some(false),
             start_at_login: Some(true),
             notify_low_disk_space: Some(false),
+            notify_workspace_ready: Some(false),
             disk_warn_free_gb: Some(50),
             disk_fail_free_gb: Some(10),
             ssh_agent_pipe: Some(r"  \\.\pipe\pageant.alice  ".to_owned()),
@@ -326,6 +328,7 @@ fn global_request_sets_vscode_options() {
     assert!(!g.ui.inbox_shortcuts());
     assert!(g.ui.start_at_login());
     assert!(!g.ui.notify_low_disk_space());
+    assert!(!g.ui.notify_workspace_ready());
     let lines = g.ui.disk_limits();
     assert_eq!((lines.warn().gb(), lines.fail().gb()), (50, 10));
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));

@@ -8,6 +8,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Play from "@lucide/svelte/icons/play";
   import Plug from "@lucide/svelte/icons/plug";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import type { ToolsState } from "#lib/workspaces/events.ts";
   import { goto } from "$app/navigation";
   import { relativeTime } from "#lib/format/relative-time.ts";
@@ -68,7 +69,12 @@
   );
 </script>
 
-<article class="row" aria-labelledby={titleId}>
+<article
+  class="row"
+  class:ws-accented={workspace.accent}
+  style={accentStyle(workspace.accent)}
+  aria-labelledby={titleId}
+>
   <div class="line">
     <span class="state">
       <StatusChip status={workspace.status} busy={workspace.busy} />

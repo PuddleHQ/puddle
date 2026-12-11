@@ -120,7 +120,9 @@ const palette = async (label, timeoutMs, picture) => {
 // placeholder of the picker's input, which is no text of the widget, so a text filter never finds it.
 const PICKER = ".quick-input-widget:visible";
 const ASKING_FOLDER = `${PICKER} input[placeholder*="working directory" i]`;
-const TERMINAL = ".terminal-wrapper .xterm-helper-textarea";
+// The shown terminal, which a new one becomes. Every terminal of the window stays in the page, the hidden ones too, so the
+// first match is whichever was made first: a second terminal, or one the window reconnected to, would get the line instead.
+const TERMINAL = ".terminal-wrapper.active .xterm-helper-textarea";
 
 const terminal = async (line, timeoutMs) => {
   const page = workbench();

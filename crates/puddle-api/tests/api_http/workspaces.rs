@@ -192,6 +192,8 @@ async fn create_is_accepted_busy_and_finishes_with_progress_events() {
             "session_user": "agent",
             "image": puddle_services::workspaces::DEFAULT_IMAGE,
             "memory_mib": 8192,
+            // A new workspace has no accent colour.
+            "accent": null,
             "status": "created",
             "busy": "creating",
             // Nothing is admitted while the create runs.

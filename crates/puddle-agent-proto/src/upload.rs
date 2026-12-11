@@ -9,7 +9,7 @@
 //! ends before all the bytes arrived leaves no file behind.
 //!
 //! The agent never overwrites: a name that is taken becomes `name (1).ext`, `name (2).ext` and so
-//! on. The file belongs to the workspace's session user. The host chooses the folder and the name
+//! on. The file belongs to whoever owns the folder it lands in. The host chooses the folder and the name
 //! and never takes either from the guest; the agent checks both again, because the host's answer to
 //! its own user is not a reason to write outside a folder.
 //!

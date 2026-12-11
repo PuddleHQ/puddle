@@ -11,14 +11,13 @@ use puddle_agent_proto::upload::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::account::Account;
-
 /// How many bytes one read and write moves.
 const PIECE: usize = 256 * 1024;
 
-/// Serves one `upload` stream whose preamble [`crate::host_streams`] has read. The file goes to
-/// `user`'s ownership (`None`: the agent's own user, root).
-pub async fn serve<S>(mut stream: S, user: Option<&str>)
+/// Serves one `upload` stream whose preamble [`crate::host_streams`] has read. The file belongs to
+/// whoever owns the folder it lands in (the nearest one that existed), so what the user sends to
+/// their own workspace is theirs, and what lands in a root-owned folder is root's.
+pub async fn serve<S>(mut stream: S)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -28,7 +27,7 @@ where
         return;
     };
     let reply = match UploadRequest::from_line(&line) {
-        Ok(request) => match store(&mut stream, &request, user).await {
+        Ok(request) => match store(&mut stream, &request).await {
             Ok(path) => UploadReply::Stored { path },
             Err(reason) => UploadReply::refused(&reason.to_string()),
         },
@@ -49,8 +48,6 @@ where
 enum StoreError {
     #[error("{0}")]
     Refused(#[from] puddle_agent_proto::upload::Refusal),
-    #[error("the session user is missing: {0}")]
-    User(io::Error),
     #[error("the folder {folder} could not be made: {source}")]
     Folder { folder: String, source: io::Error },
     #[error("the folder {folder} cannot be written: {source}")]
@@ -65,7 +62,7 @@ enum StoreError {
     Short,
     #[error("the file could not be written: {0}")]
     Disk(io::Error),
-    #[error("the file could not be given to the session user: {0}")]
+    #[error("the file could not be given to the folder's owner: {0}")]
     Own(io::Error),
     #[error("the file could not be put in place: {0}")]
     Link(io::Error),
@@ -74,21 +71,14 @@ enum StoreError {
 }
 
 /// Receives the file and returns the path it got, or the reason it was not stored.
-async fn store<S>(
-    stream: &mut S,
-    request: &UploadRequest,
-    user: Option<&str>,
-) -> Result<String, StoreError>
+async fn store<S>(stream: &mut S, request: &UploadRequest) -> Result<String, StoreError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let request = request.checked()?;
-    let account = user
-        .map(Account::read)
-        .transpose()
-        .map_err(StoreError::User)?;
     let folder = PathBuf::from(&request.folder);
-    make_folders(&folder, account.as_ref())
+    let owner = folder_owner(&folder).await;
+    make_folders(&folder, owner)
         .await
         .map_err(|source| StoreError::Folder {
             folder: request.folder.clone(),
@@ -108,7 +98,7 @@ where
     let received = receive(stream, &mut file, request.size).await;
     drop(file);
     let linked = match received {
-        Ok(()) => finish(&temp, &folder, &request.name, account.as_ref()).await,
+        Ok(()) => finish(&temp, &folder, &request.name, owner).await,
         Err(reason) => Err(reason),
     };
     // The hidden file goes in every case; after a link it is the second name of the stored file.
@@ -148,11 +138,9 @@ async fn finish(
     temp: &Path,
     folder: &Path,
     name: &str,
-    account: Option<&Account>,
+    owner: Owner,
 ) -> Result<String, StoreError> {
-    if let Some(account) = account {
-        account.own(temp).map_err(StoreError::Own)?;
-    }
+    give(temp, owner).map_err(StoreError::Own)?;
     for n in 0..=MAX_CLASHES {
         let target = folder.join(unique_name(name, n));
         match tokio::fs::hard_link(temp, &target).await {
@@ -164,8 +152,8 @@ async fn finish(
     Err(StoreError::TooMany)
 }
 
-/// Makes `folder` and the parents it lacks, each given to `account`.
-async fn make_folders(folder: &Path, account: Option<&Account>) -> io::Result<()> {
+/// Makes `folder` and the parents it lacks, each given to `owner`.
+async fn make_folders(folder: &Path, owner: Owner) -> io::Result<()> {
     let mut missing = Vec::new();
     for ancestor in folder.ancestors() {
         match tokio::fs::symlink_metadata(ancestor).await {
@@ -176,16 +164,38 @@ async fn make_folders(folder: &Path, account: Option<&Account>) -> io::Result<()
     }
     for path in missing.into_iter().rev() {
         match tokio::fs::create_dir(&path).await {
-            Ok(()) => {
-                if let Some(account) = account {
-                    account.own(&path)?;
-                }
-            }
+            Ok(()) => give(&path, owner)?,
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
             Err(err) => return Err(err),
         }
     }
     Ok(())
+}
+
+/// A user and group id.
+#[derive(Debug, Clone, Copy)]
+struct Owner {
+    uid: u32,
+    gid: u32,
+}
+
+/// The owner of the nearest part of `folder` that exists (the agent's own user when none does).
+async fn folder_owner(folder: &Path) -> Owner {
+    use std::os::unix::fs::MetadataExt as _;
+    for ancestor in folder.ancestors() {
+        if let Ok(meta) = tokio::fs::metadata(ancestor).await {
+            return Owner {
+                uid: meta.uid(),
+                gid: meta.gid(),
+            };
+        }
+    }
+    Owner { uid: 0, gid: 0 }
+}
+
+/// Gives `path` (not what a link at `path` points to) to `owner`.
+fn give(path: &Path, owner: Owner) -> io::Result<()> {
+    std::os::unix::fs::lchown(path, Some(owner.uid), Some(owner.gid))
 }
 
 fn random_hex() -> Result<String, StoreError> {

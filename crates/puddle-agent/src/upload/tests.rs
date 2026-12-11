@@ -7,7 +7,7 @@ use super::*;
 /// Runs [`serve`] against a duplex stream: the host's end is returned, with the serving task.
 fn start() -> (DuplexStream, tokio::task::JoinHandle<()>) {
     let (host, agent) = tokio::io::duplex(1 << 20);
-    (host, tokio::spawn(serve(agent, None)))
+    (host, tokio::spawn(serve(agent)))
 }
 
 /// Sends `request` and `bytes` and returns the last reply.

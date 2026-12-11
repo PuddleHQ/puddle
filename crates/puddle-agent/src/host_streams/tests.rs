@@ -23,7 +23,7 @@ async fn serve(first: &[u8]) -> (StreamHandle, JoinHandle<()>) {
     }
     let inbound = agent.next().await.unwrap().unwrap();
     tokio::spawn(async move { while agent.next().await.is_some() {} });
-    let streams = HostStreams::new(Forwards::new(vec![]), Vec::new(), None, None, None);
+    let streams = HostStreams::new(Forwards::new(vec![]), Vec::new(), None, None);
     (
         opened,
         tokio::spawn(async move { streams.serve(inbound).await }),

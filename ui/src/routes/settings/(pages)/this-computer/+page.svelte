@@ -196,7 +196,7 @@
           plain
         >
           <a class="btn" href="/welcome/check?from=settings">
-            Run the system check again
+            Run check again
           </a>
         </SettingRow>
         <SettingRow

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Puts the pinned code-server release in <dest-dir>, for the VM tests (PUDDLE_CODE_SERVER_DIR): the
 # folder the host mounts read-only into guests. The download must match the SHA-256 pinned in
-# ci/code-server.sha256. `cargo xtask code-server` builds the same folder for a release; this
-# script needs no Rust build.
+# ci/code-server.sha256; the changes in ci/code-server-patch.txt are then applied (ci/patch-code-server.sh).
+# `cargo xtask code-server` builds the same folder for a release; this script needs no Rust build.
 # Usage: ci/fetch-code-server.sh <dest-dir> [<version>]    version defaults to the first pinned one
 # CODE_SERVER_BASE_URL replaces https://github.com/coder/code-server/releases/download (tests);
 # FETCH_ATTEMPTS and FETCH_RETRY_BASE_S set the retry window (ci/fetch-retry.sh).
@@ -59,5 +59,9 @@ tar -xzf "$work/$asset" -C "$dest" --strip-components=1 --exclude='*/node_module
 for f in bin/code-server lib/node package.json LICENSE; do
     [ -f "$dest/$f" ] || { echo "fetch-code-server: $asset has no $f" >&2; exit 1; }
 done
-printf '{\n  "version": "%s",\n  "asset": "%s",\n  "sha256": "%s"\n}\n' "$version" "$asset" "$got" >"$dest/code-server.json"
-echo "fetch-code-server: $asset verified ($got), installed in $dest" >&2
+# Puddle's changes to the release (ci/code-server-patch.txt); the list's hash goes into code-server.json,
+# so a folder patched with another list (or none) is never taken for this one.
+"$here/patch-code-server.sh" "$dest"
+patch=$(sha256sum < "$here/code-server-patch.txt" | cut -d' ' -f1)
+printf '{\n  "version": "%s",\n  "asset": "%s",\n  "sha256": "%s",\n  "patch": "%s"\n}\n' "$version" "$asset" "$got" "$patch" >"$dest/code-server.json"
+echo "fetch-code-server: $asset verified ($got), patched (ci/code-server-patch.txt $patch), installed in $dest" >&2

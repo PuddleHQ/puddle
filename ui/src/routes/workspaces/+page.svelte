@@ -11,6 +11,15 @@
   import { pending } from "#lib/stores/pending.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
+  import { browserStorage } from "#lib/theme/theme.ts";
+  import {
+    filterWorkspaces,
+    loadSort,
+    orderWorkspaces,
+    saveSort,
+    SORT_ORDERS,
+    type SortOrder,
+  } from "#lib/workspaces/list-view.ts";
   import "#lib/theme/controls.css";
 
   let now = $state(Date.now());
@@ -42,10 +51,41 @@
       counts[row.request.workspace] = (counts[row.request.workspace] ?? 0) + 1;
     return counts;
   });
+  let typed = $state("");
+  let sort = $state<SortOrder>(loadSort(browserStorage()));
+  let filterBox = $state<HTMLInputElement>();
+  const shown = $derived(
+    orderWorkspaces(filterWorkspaces(workspaces.list, typed), sort),
+  );
+
+  function chooseSort(event: Event) {
+    sort = (event.currentTarget as HTMLSelectElement).value as SortOrder;
+    saveSort(browserStorage(), sort);
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== "/" ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest("input, textarea, select, [contenteditable='true']"))
+      return;
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (!filterBox) return;
+    event.preventDefault();
+    filterBox.focus();
+  }
   const running = $derived(
     workspaces.list.filter((w) => w.status === "running").length,
   );
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <div class="head">
   <div>
@@ -96,13 +136,43 @@
   <ImageDownloadStep />
   <CreateWorkspaceForm embedded />
 {:else}
+  <div class="tools">
+    <label class="find">
+      <span class="visually-hidden">Filter workspaces</span>
+      <input
+        type="search"
+        class="find-input"
+        bind:this={filterBox}
+        bind:value={typed}
+        placeholder="Filter by name or repository (press /)"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+    <label class="sort">
+      Sort
+      <select value={sort} onchange={chooseSort}>
+        {#each SORT_ORDERS as order (order.value)}
+          <option value={order.value}>{order.label}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
   <div class="columns" aria-hidden="true">
     <span>State</span><span>Name</span><span>Repository</span><span>
       Disk
     </span><span class="waiting">Waiting</span><span></span>
   </div>
+  {#if shown.length === 0}
+    <p class="muted" role="status">
+      No workspace matches &ldquo;{typed.trim()}&rdquo;.
+      <button type="button" class="btn" onclick={() => (typed = "")}>
+        Clear filter
+      </button>
+    </p>
+  {/if}
   <ul class="rows" aria-label="Workspaces">
-    {#each workspaces.list as workspace (workspace.id)}
+    {#each shown as workspace (workspace.id)}
       <li>
         <WorkspaceRow
           {workspace}
@@ -135,6 +205,25 @@
   .buttons {
     display: flex;
     gap: var(--space-2);
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .find {
+    flex: 1 1 14rem;
+  }
+  .find-input {
+    width: 100%;
+  }
+  .sort {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--color-text-muted);
   }
   .sub,
   .muted {

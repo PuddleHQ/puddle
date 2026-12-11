@@ -394,7 +394,8 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         | ("GET", "/api/devices")
         | ("DELETE", "/api/devices/{id}") => (A::ManageSessions, T::Own),
         ("POST", "/api/backup") => (A::BackUp, T::Install),
-        ("POST", "/api/logs/bundle") => (A::ExportLogs, T::Install),
+        ("POST", "/api/logs/bundle" | "/api/crash-notice/dismiss")
+        | ("GET", "/api/crash-notice") => (A::ExportLogs, T::Install),
         ("POST", "/api/restore/preview" | "/api/restore/apply")
         | ("GET" | "DELETE", "/api/restore/result")
         | ("GET", "/api/safety-copies")

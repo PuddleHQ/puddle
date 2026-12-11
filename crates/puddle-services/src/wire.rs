@@ -22,6 +22,7 @@ mod audit;
 mod audit_record;
 mod auth;
 mod consent;
+mod crash_notice;
 mod credentials;
 mod default_image;
 mod doctor;
@@ -71,6 +72,7 @@ pub use auth::{
     SignInMethodView, SignInMethods, UserRole, UserView,
 };
 pub use consent::{Consent, ConsentDecision, ConsentKind, ConsentRequest, Consents};
+pub use crash_notice::{CrashNotice, CrashNoticeKind, CrashNoticeState, DismissCrashNotice};
 pub use credentials::source_problem;
 pub use credentials::{
     CheckRequest, CheckResult, FoundAccount, FoundAccounts, FoundProblem, FoundVia, SignInRequest,

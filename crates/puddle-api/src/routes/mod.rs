@@ -53,6 +53,7 @@ mod meta;
 mod network_health;
 mod orphan_volumes;
 pub(crate) use orphan_volumes::RestoresInFlight;
+mod crash_notice;
 mod pending;
 mod ports;
 mod presence;
@@ -166,6 +167,8 @@ pub(crate) struct AppState {
     pub(crate) admin: Option<Arc<AdminService>>,
     /// The build of the app this server serves (`GET /api/health`), `None` when it serves none.
     pub(crate) ui_build_id: Option<String>,
+    /// The data folder, for the crash files; `None` when the host gave the API none.
+    pub(crate) data_folder: Option<std::path::PathBuf>,
     /// Becomes `true` when the server shuts down; ends SSE streams.
     pub(crate) shutdown: watch::Receiver<bool>,
     /// The terminal sockets that took a connection over. Axum would run them on a detached task
@@ -318,6 +321,8 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
 fn client_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(presence::report))
+        .routes(routes!(crash_notice::get_crash_notice))
+        .routes(routes!(crash_notice::dismiss_crash_notice))
         .routes(routes!(
             ui_errors::list_ui_errors,
             ui_errors::report_ui_error

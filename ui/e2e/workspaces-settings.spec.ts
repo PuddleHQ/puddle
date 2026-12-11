@@ -41,9 +41,9 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(
-      page.getByText(/A change applies at the next restart/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveText(
+      "Applies at the next start.",
+    );
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
@@ -82,7 +82,7 @@ test.describe("the settings tab", () => {
       .toBeNull();
   });
 
-  test("cpus: choose a count from the keyboard, it is kept, says a running workspace keeps its count, and the API takes 1 up to the computer's cores only", async ({
+  test("cpus: choose a count from the keyboard, it is kept, says it applies at the next start, and the API takes 1 up to the computer's cores only", async ({
     page,
     request,
     backend,
@@ -97,9 +97,9 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(
-      page.getByText(/A running workspace keeps the count it started with/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveText(
+      "Applies at the next start.",
+    );
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);

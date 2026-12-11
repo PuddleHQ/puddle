@@ -669,8 +669,9 @@ pub struct ConnectionSeed {
     /// What happened.
     pub decision: DecisionSeed,
     /// Why, as the audit log's `reason` code: `rule` (default for allow and deny), `no_rule`
-    /// (default for pending), `request_rule`, `puddle_endpoint`, `ssh_unsupported` or
-    /// `local_address` (default for blocked) or `toggle:company_network`.
+    /// (default for pending), `request_rule`, `puddle_endpoint`, `ssh_unsupported`,
+    /// `udp_unsupported`, `ipv6_unsupported` or `local_address` (default for blocked) or
+    /// `toggle:company_network`.
     #[serde(default)]
     pub reason: Option<String>,
     /// The request the proxy read, and the rule on method and path that refused it (reason

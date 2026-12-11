@@ -72,6 +72,15 @@ function Test-UpgradeFromBaseline([string]$Baseline, [string]$Upgrade, [string]$
     $second = Assert-InstalledLayout
     Assert-NewerVersion $first.Version $second.Version
     Write-Host "upgraded $($first.Version) to $($second.Version)"
+
+    # The first launch after the upgrade is the one that shows the "Puddle updated to" banner (its window records the
+    # version), so it is read here, before Assert-InstalledWorks starts the program for its own checks. Every baseline is
+    # older than this build and has been through the first-run flow (upgrade-state 'before' ends it), so each shows it.
+    Step 'the first window after the upgrade says the program was updated; the next launch does not'
+    $null = Start-Installed
+    try { Invoke-UpgradeState @('banner', $StateDir) 'banner' } finally { Stop-Installed }
+    $null = Start-Installed
+    try { Invoke-UpgradeState @('banner-gone', $StateDir) 'banner-gone' } finally { Stop-Installed }
     Assert-InstalledWorks $Policy
 
     Step 'the newer build lists the workspace, starts it, and its files are there'

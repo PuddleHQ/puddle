@@ -243,5 +243,7 @@ impl Mode0644 for tokio::fs::OpenOptions {
     }
 }
 
-#[cfg(test)]
+// The agent runs only in the Linux guest, and its requests carry guest paths (a folder starts with
+// `/`): a Windows temp folder is not one, so the tests have nothing to say there.
+#[cfg(all(test, unix))]
 mod tests;

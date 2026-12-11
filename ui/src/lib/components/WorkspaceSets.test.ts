@@ -18,6 +18,13 @@ import { RuleSetsStore } from "#lib/stores/rule-sets.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import WorkspaceSets from "./WorkspaceSets.svelte";
 
+/** A host name as `HostName` shows it: its labels are split into parts. */
+const hostNamed =
+  (name: string) =>
+  (_: string, el: Element | null): boolean =>
+    el?.classList.contains("host") === true &&
+    el.textContent?.replace(/\s/g, "") === name;
+
 let api: FakeRuleSets;
 let store: RuleSetsStore;
 
@@ -88,8 +95,12 @@ describe("a workspace's rule sets", () => {
       "false",
     );
     const system = screen.getByRole("region", { name: "System managed" });
-    expect(within(system).getByText("mise.jdx.dev")).toBeInTheDocument();
-    expect(within(system).queryByText("mise-versions.jdx.dev")).toBeNull();
+    expect(
+      within(system).getByText(hostNamed("mise.jdx.dev")),
+    ).toBeInTheDocument();
+    expect(
+      within(system).queryByText(hostNamed("mise-versions.jdx.dev")),
+    ).toBeNull();
   });
 
   it("switches a set there, and back to following every workspace", async () => {

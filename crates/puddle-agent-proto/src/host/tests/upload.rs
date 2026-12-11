@@ -31,10 +31,10 @@ async fn upload_link(last: UploadReply) -> (GuestLink, mpsc::UnboundedReceiver<V
             tokio::spawn(async move {
                 let preamble = read_line_exact(&mut stream, MAX_PREAMBLE).await.unwrap();
                 assert_eq!(parse_preamble(&preamble), Ok((StreamKind::Upload, 1)));
-                let line = read_line_exact(&mut stream, crate::upload::MAX_LINE)
+                let first = read_line_exact(&mut stream, crate::upload::MAX_LINE)
                     .await
                     .unwrap();
-                let request = UploadRequest::from_line(&line).unwrap();
+                let request = UploadRequest::from_line(&first).unwrap();
                 stream
                     .write_all(&UploadReply::Ready.to_line())
                     .await

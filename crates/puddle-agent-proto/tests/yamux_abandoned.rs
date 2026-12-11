@@ -168,6 +168,8 @@ async fn an_answer_sent_before_the_drop_reaches_the_peer_before_the_reset() {
             .await
             .unwrap();
         let sender = tokio::spawn(async move {
+            // flake-ok: sends a fixed number of frames, yielding so the session interleaves them; it
+            // waits for nothing.
             for _ in 0..64 {
                 if tx.write_all(&header(DATA, 0, 1, 1024)).await.is_err()
                     || tx.write_all(&[0u8; 1024]).await.is_err()

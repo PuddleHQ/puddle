@@ -105,6 +105,7 @@ true
 const SEARCH_SERVER_STATE: &str = r#"
 echo "== search processes"; ps -eo pid,etimes,stat,args | grep -e '[e]xtensionHost' -e '[r]g ' | cut -c1-600
 echo "== editor connections"; ss -tnp 2>/dev/null | grep -e ':41337' | head -n 40
+echo "== machine settings"; cat /workspace/.puddle/code-server/user-data/Machine/settings.json
 "#;
 
 /// Waits in `sandbox`'s newest page until its explorer lists rows and reads `result`. When it does
@@ -1676,14 +1677,16 @@ impl Editor {
             .await
     }
 
-    /// The search view's rows in `page` once one holds `needle` and the view sums the search up
-    /// as `summary` ("3 results in 2 files": rows come in as the search finds them, so a row alone
-    /// says nothing about the rows still to come). The search runs in the guest's extension host,
+    /// The search view's rows in `page` once one holds `needle` and the finished search sums up as
+    /// `summary` ("3 results in 2 files": rows and the summary come in as the search finds them, so
+    /// neither says anything about the rows still to come until the view's progress bar is done). The search runs in the guest's extension host,
     /// so a search that never answers fails with the guest's side as well.
     async fn search_rows(&self, page: PageId, needle: &str, summary: &str) -> Vec<String> {
         let summary = serde_json::to_string(summary).unwrap();
+        // The view's progress bar runs until the search is done; only then is the summary final.
         let summed_up = format!(
-            "(document.querySelector('.search-view')?.innerText || '').includes({summary})"
+            "(document.querySelector('.search-view')?.innerText || '').includes({summary}) \
+             && document.querySelector('.search-view')?.closest('.pane')?.querySelector('.monaco-progress-container')?.classList.contains('done')"
         );
         match self
             .shell
@@ -1745,7 +1748,7 @@ git init -q api && git init -q web && echo loose >notes.txt
 mkdir -p api/lib/router .vscode
 printf 'function route(path) { return path; }\nfunction other() { return 1; }\nmodule.exports = { route, other };\n' >api/lib/router/index.js
 printf 'function web() { return 2; }\n' >web/other.js
-printf 'function web() { return 0; }\n' >.puddle/cached-manifest.js
+printf 'function cached() { return 0; }\n' >.puddle/cached-manifest.js
 printf 'const a = 1;\nconst b = a + 1;\nconsole.log("hit", b);\nsetTimeout(() => {}, 100000);\n' >api/app.js
 printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/api/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >.vscode/launch.json
 chown -R agent:agent .

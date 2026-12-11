@@ -211,7 +211,7 @@ fn the_options_print_their_name_and_none_of_their_contents() {
 }
 
 #[test]
-fn the_rule_check_asks_the_sandbox_proxys_guard() {
+fn the_rule_check_asks_the_guard_of_the_sandbox_proxy() {
     use puddle_proxy::{Proxy, testing::StaticPolicy};
     use puddle_services::BlockCheck;
     use puddle_types::{BlockReason, Host, NullSink};

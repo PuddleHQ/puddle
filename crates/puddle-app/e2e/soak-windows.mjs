@@ -289,7 +289,15 @@ try {
   sampleFileHasWindowsReadings();
   collectEvents(startedIso);
 } catch (err) {
-  check("the day ran to its end", false, String(err?.stack ?? err));
+  // Node's fetch says only "fetch failed"; the cause says why (ECONNREFUSED: nothing listens, ECONNRESET: the
+  // app dropped the call), and the process list says whether the app was still there to answer.
+  const causes = [];
+  for (let c = err?.cause; c && causes.length < 4; c = c.cause) causes.push([c.code, c.message].filter(Boolean).join(" "));
+  let alive = "unknown";
+  try {
+    alive = puddleProcesses().map((p) => `${p.name} ${p.id}`).join(", ") || "none";
+  } catch {}
+  check("the day ran to its end", false, `${String(err?.stack ?? err)}; cause: ${causes.join(": ") || "none"}; app pid ${app?.pid} (exit seen: ${appExited}); Puddle processes left: ${alive}`);
 } finally {
   stopSampler();
   for (const p of (() => { try { return puddleProcesses(); } catch { return []; } })()) spawnSync("taskkill", ["/PID", String(p.id), "/T", "/F"], { stdio: "ignore" });

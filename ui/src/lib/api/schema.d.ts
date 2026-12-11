@@ -7633,6 +7633,11 @@ export interface components {
             /** @description Notify when a create or start that took over 20 s finishes, ready or failed (default on). */
             notify_workspace_ready: boolean | null;
             palette: components["schemas"]["PaletteChoice"] | null;
+            /**
+             * @description Start the workspaces that were running when Puddle last quit cleanly, one after the
+             *     other, at the next start (default off). A start after a crash restores nothing.
+             */
+            restore_running: boolean | null;
             /** @description The system sound with a notification (default off). */
             sound: boolean | null;
             /**

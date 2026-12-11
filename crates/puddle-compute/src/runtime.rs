@@ -55,7 +55,8 @@ pub struct SandboxInfo {
     /// Whether Puddle created it (msb: the sandbox carries Puddle's owner label). Shutdown and
     /// reconcile only ever touch sandboxes with this set and a valid [`SandboxName`].
     pub puddle_owned: bool,
-    /// How full its root disk is, when the runtime can tell.
+    /// How full its root disk is, when the listing can tell without opening a disk file
+    /// (msb's cannot: [`Runtime::disk_use`] reads it).
     pub root_disk: Option<RootDiskUse>,
     /// The vsock routes it was made with, which it starts with whatever the host serves now: a
     /// host can start it again only when it serves each of them. Empty when the runtime can't

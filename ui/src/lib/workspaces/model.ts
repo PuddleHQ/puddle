@@ -413,6 +413,29 @@ export function scratchName(all: readonly Pick<Workspace, "name">[]): string {
   return `scratch-${n}`;
 }
 
+/**
+ * The name a copy of `name` gets: `<name> 2`, or the next number no workspace (ignoring case) has
+ * taken. A name that already ends in ` N` is a copy itself, so `api 2` gives `api 3`. The base is
+ * cut so the whole stays within the name limit.
+ */
+export function copyName(
+  name: string,
+  all: readonly Pick<Workspace, "name">[],
+): string {
+  const taken = new Set(all.map((w) => w.name.trim().toLowerCase()));
+  const base = name.trim().replace(/ \d+$/, "");
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    const room = MAX_NAME_LENGTH - suffix.length;
+    const candidate = [...base].slice(0, room).join("").trimEnd() + suffix;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** The New workspace screen opened filled from the workspace `id`. */
+export const likeHref = (id: string): string =>
+  `/workspaces/new?like=${encodeURIComponent(id)}`;
+
 export const MIN_MEMORY_MIB = 256;
 export const MAX_MEMORY_MIB = 1_048_576;
 

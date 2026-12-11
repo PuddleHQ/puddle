@@ -5,6 +5,7 @@
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import RequestRulesSection from "#lib/components/RequestRulesSection.svelte";
   import RuleTable from "#lib/components/RuleTable.svelte";
+  import WorkspaceSettingsTable from "#lib/components/WorkspaceSettingsTable.svelte";
   import WorkspaceSets from "#lib/components/WorkspaceSets.svelte";
   import { DEFAULT_SORT, isOwn, view, workspaceOf } from "#lib/rules/model.ts";
   import { pending } from "#lib/stores/pending.svelte.ts";
@@ -98,6 +99,8 @@
   <RequestRulesSection workspace={workspace.id} {now} />
 
   <WorkspaceSets workspace={workspace.id} />
+
+  <WorkspaceSettingsTable part="network" />
 {/if}
 
 <style>

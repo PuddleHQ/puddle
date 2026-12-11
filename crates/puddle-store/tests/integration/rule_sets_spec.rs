@@ -952,6 +952,7 @@ fn r41_editor_reasons_of_an_earlier_version_allow_nothing_and_go_with_a_record()
             ('ssh', 'direct_ssh_cursor'),
             ('ssh', 'direct_ssh_jetbrains'),
             ('ssh', 'direct_ssh_zed'),
+            ('Not A Name', 'direct_ssh'),
             ('ssh', 'mise');",
     )
     .unwrap();

@@ -4,9 +4,11 @@ import { EnvironmentNotices } from "./environment.ts";
 import { InAppNotifier } from "./notifier.ts";
 import { NoticeCenter } from "./notices.svelte.ts";
 import { NoticeWatcher } from "./watcher.ts";
+import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
 
 let center: NoticeCenter;
 let notices: EnvironmentNotices;
+let portNotice = true;
 
 const envFailed = {
   type: "workspace_env_failed",
@@ -23,7 +25,8 @@ const portFailed = {
 
 beforeEach(() => {
   center = new NoticeCenter();
-  notices = new EnvironmentNotices(new InAppNotifier(center));
+  portNotice = true;
+  notices = new EnvironmentNotices(new InAppNotifier(center), () => portNotice);
 });
 
 describe("a change that did not reach a running workspace", () => {
@@ -105,6 +108,19 @@ describe("a port that began to listen", () => {
     });
   });
 
+  it("raises nothing, but still handles the event, with the switch off", () => {
+    portNotice = false;
+    expect(notices.handle(listening)).toBe(true);
+    expect(notices.handle({ ...listening, host_port: null })).toBe(true);
+    expect(center.items).toEqual([]);
+  });
+
+  it("does not silence the failure notices with the switch off", () => {
+    portNotice = false;
+    expect(notices.handle(portFailed)).toBe(true);
+    expect(center.items).toHaveLength(1);
+  });
+
   it("ignores an event with a missing field", () => {
     expect(notices.handle({ ...listening, guest_port: "x" })).toBe(false);
   });
@@ -132,5 +148,32 @@ describe("the notice watcher", () => {
       "env:web",
       "port:web:3000",
     ]);
+  });
+
+  describe("the port notice, by the stored switch", () => {
+    const listening = {
+      type: "workspace_port_listening",
+      workspace: "web",
+      guest_port: 3000,
+      host_port: 3000,
+    };
+    const withSwitch = (on: boolean | null) =>
+      ({
+        ui: { notify_port_listening: on },
+      }) as unknown as typeof globalSettings.view;
+
+    it.each([
+      ["nothing is loaded", null, 1],
+      ["the switch is unset", withSwitch(null), 1],
+      ["the switch is on", withSwitch(true), 1],
+      ["the switch is off", withSwitch(false), 0],
+    ])("when %s it raises %i notice(s)", (_, view, count) => {
+      globalSettings.view = view;
+      new NoticeWatcher({ notifier: new InAppNotifier(center) }).handle(
+        listening,
+      );
+      expect(center.items).toHaveLength(count);
+      globalSettings.view = null;
+    });
   });
 });

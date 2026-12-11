@@ -6,6 +6,7 @@ use super::*;
 fn every_list() -> Vec<(&'static str, &'static [CatalogueEntry])> {
     let mut lists: Vec<_> = BUILT_IN_SETS.iter().map(|s| (s.slug, s.entries)).collect();
     lists.extend(SystemReason::ALL.map(|r| (r.as_str(), r.hosts())));
+    lists.push(("editor hosts", EDITOR_HOSTS));
     lists
 }
 
@@ -71,42 +72,74 @@ fn r41_system_reasons_round_trip_and_explain_themselves() {
         assert!(reason.describe().ends_with('.'));
     }
     assert_eq!(SystemReason::parse("vscode"), None);
-    // Microsoft's hosts only for Microsoft's server; Open VSX only for code-server.
-    let has = |r: SystemReason, host: &str| r.hosts().iter().any(|e| e.pattern == host);
-    assert!(has(
-        SystemReason::MicrosoftServer,
-        "update.code.visualstudio.com"
-    ));
-    assert!(has(SystemReason::DirectSsh, "marketplace.visualstudio.com"));
-    assert!(!has(
-        SystemReason::CodeServer,
-        "marketplace.visualstudio.com"
-    ));
-    assert!(has(SystemReason::CodeServer, "open-vsx.org"));
-    // Each editor's hosts belong to its own reason.
-    assert!(has(
-        SystemReason::DirectSshCursor,
-        "cursor.blob.core.windows.net"
-    ));
-    assert!(!has(
-        SystemReason::DirectSsh,
-        "cursor.blob.core.windows.net"
-    ));
-    assert!(has(
-        SystemReason::DirectSshJetBrains,
-        "downloads.marketplace.jetbrains.com"
-    ));
-    assert!(has(
-        SystemReason::DirectSshZed,
-        "release-assets.githubusercontent.com"
-    ));
-    assert!(!has(SystemReason::DirectSshZed, "plugins.jetbrains.com"));
-    assert!(!has(SystemReason::MicrosoftServer, "open-vsx.org"));
+    // The editor reasons of earlier versions are gone: a stored one is dropped (R-41).
+    for gone in [
+        "microsoft_server",
+        "code_server",
+        "direct_ssh",
+        "direct_ssh_cursor",
+        "direct_ssh_jetbrains",
+        "direct_ssh_zed",
+    ] {
+        assert_eq!(SystemReason::parse(gone), None, "{gone}");
+    }
     // mise's two hosts, and nothing a tool itself reaches (those are the user's to allow).
+    let has = |r: SystemReason, host: &str| r.hosts().iter().any(|e| e.pattern == host);
     assert!(has(SystemReason::Mise, "mise.jdx.dev"));
     assert!(has(SystemReason::Mise, "mise-versions.jdx.dev"));
     assert!(!has(SystemReason::Mise, "github.com"));
     assert!(!has(SystemReason::Mise, "nodejs.org"));
+}
+
+#[test]
+fn r41_no_editor_or_ssh_client_host_is_system_managed() {
+    for (reason, entry) in SystemReason::ALL
+        .into_iter()
+        .flat_map(|r| r.hosts().iter().map(move |e| (r, e)))
+    {
+        assert!(
+            !EDITOR_HOSTS.iter().any(|e| e.pattern == entry.pattern),
+            "{reason} allows the editor host {}",
+            entry.pattern
+        );
+    }
+}
+
+fn purpose_of(host: &str) -> Option<&'static str> {
+    host_purpose(&puddle_types::Host::parse_normalised(host).unwrap())
+}
+
+#[test]
+fn a_waiting_editor_host_names_its_purpose() {
+    assert_eq!(
+        purpose_of("update.code.visualstudio.com"),
+        Some("VS Code server download")
+    );
+    assert_eq!(
+        purpose_of("vscode.download.prss.microsoft.com"),
+        Some("VS Code server download")
+    );
+    assert_eq!(
+        purpose_of("ms-python.gallerycdn.vsassets.io"),
+        Some("VS Code extension files (Visual Studio Marketplace)")
+    );
+    assert_eq!(
+        purpose_of("open-vsx.org"),
+        Some("Editor extensions (Open VSX, the browser editor's registry)")
+    );
+    assert_eq!(
+        purpose_of("cursor.blob.core.windows.net"),
+        Some("Cursor server download")
+    );
+    assert_eq!(
+        purpose_of("download.jetbrains.com"),
+        Some("JetBrains IDE backend download")
+    );
+    // A host every tool reaches names no editor, and an unknown host names nothing.
+    assert_eq!(purpose_of("github.com"), None);
+    assert_eq!(purpose_of("gallerycdn.vsassets.io"), None);
+    assert_eq!(purpose_of("example.com"), None);
+    assert_eq!(purpose_of("10.0.0.1"), None);
 }
 
 /// The provenance rule (R-36): a deny set's description names where its list came from, the
@@ -236,11 +269,12 @@ fn telemetry_hosts_matched(entries: &[(&'static str, &'static [CatalogueEntry])]
 }
 
 #[test]
-fn no_system_managed_host_matches_a_telemetry_deny_list() {
-    let system: Vec<_> = SystemReason::ALL
+fn no_system_managed_or_editor_host_matches_a_telemetry_deny_list() {
+    let mut system: Vec<_> = SystemReason::ALL
         .map(|r| (r.as_str(), r.hosts()))
         .into_iter()
         .collect();
+    system.push(("editor hosts", EDITOR_HOSTS));
     assert_eq!(telemetry_hosts_matched(&system), Vec::<String>::new());
 }
 

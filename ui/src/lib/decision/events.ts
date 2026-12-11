@@ -66,6 +66,7 @@ function asRequest(v: unknown): PendingRequest | undefined {
     company_signal: null,
     exact_only: false,
     suffix_offer_accepted: r["suffix_offer_accepted"] !== false,
+    purpose: null,
   };
 }
 

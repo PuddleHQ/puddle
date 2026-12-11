@@ -34,7 +34,7 @@ case_() {
     local label=$1 arts=$2 want=$3 got rc=0
     shift 3
     echo "{\"artifacts\":$arts}" >"$tmp/arts"
-    got=$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_ARTIFACTS="$tmp/arts" SOAK_MSI_NOW=$now "$script" "$@" 2>"$tmp/err") || rc=$?
+    got=$(env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_ARTIFACTS="$tmp/arts" SOAK_MSI_NOW="$now" "$script" "$@" 2>"$tmp/err") || rc=$?
     if [ "$want" = none ]; then
         [ "$rc" = 1 ] && [ -z "$got" ] || bad "$label: got '$got' exit $rc, want none exit 1"
     else

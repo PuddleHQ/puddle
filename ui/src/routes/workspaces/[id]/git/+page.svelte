@@ -523,7 +523,7 @@
           <input type="checkbox" bind:checked={cloneNow} />Clone immediately
         </label>
         <button type="submit" class="btn" disabled={adding}>
-          Add repository
+          Allow repository
         </button>
       </div>
     </form>

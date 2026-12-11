@@ -528,7 +528,7 @@ describe("the repository table", () => {
 describe("adding a repository", () => {
   const url_ = () => screen.getByLabelText("Add a repository");
   const add = () =>
-    fireEvent.click(screen.getByRole("button", { name: "Add repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow repository" }));
   const listOnly = () =>
     fireEvent.click(screen.getByLabelText("Clone immediately"));
 

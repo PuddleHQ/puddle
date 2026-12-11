@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::ImageDownloadState;
 
 fn name() -> WorkspaceId {
     WorkspaceId::new("box").unwrap()
@@ -657,6 +658,22 @@ fn per_workspace_json_is_unchanged_by_global_events() {
     assert!(serde_json::from_str::<Event>(r#"{"type":"oom_kill","pid":1,"process":"x"}"#).is_err());
 }
 
+#[test]
+fn an_image_download_event_is_global_and_carries_the_download() {
+    let event = Event::ImageDownloadChanged {
+        download: ImageDownload {
+            state: ImageDownloadState::Downloading,
+            bytes_done: Some(5),
+            bytes_total: None,
+            reason: None,
+        },
+    };
+    let json = r#"{"type":"image_download_changed","download":{"state":"downloading","bytes_done":5,"bytes_total":null,"reason":null}}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+    assert_eq!(event.workspace(), None);
+}
+
 #[cfg(feature = "openapi")]
 #[test]
 fn openapi_schema_is_the_tagged_union() {
@@ -683,6 +700,7 @@ fn openapi_schema_is_the_tagged_union() {
             "request_rules_changed",
             "identities_changed",
             "repo_lists_changed",
+            "image_download_changed",
             "ssh_agent_asks_changed",
             "workspace_git_changed",
             "global_env_changed",

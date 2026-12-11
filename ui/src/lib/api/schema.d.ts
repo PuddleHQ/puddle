@@ -844,6 +844,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the download of the default image stands, when a person started one ahead of the
+         *     first create (`idle` until then). A client refetches nothing: `image_download_changed` carries
+         *     the same body.
+         */
+        get: operations["get_image_download"];
+        put?: never;
+        /**
+         * Starts downloading the default image now, so the first create does not wait for it, and
+         *     answers at once. A create while it runs joins it. Doing it while one runs or after the image
+         *     is local changes nothing; after a failure or a cancel it continues where it stopped. Nothing
+         *     else starts this download.
+         */
+        post: operations["start_image_download"];
+        /**
+         * Stops a running download. What was fetched stays, so a new start continues from it; a create
+         *     that had joined it pulls the image itself. With no download running it changes nothing.
+         */
+        delete: operations["cancel_image_download"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -1081,6 +1112,27 @@ export interface paths {
          *     body says otherwise) and closes the other open requests it now decides.
          */
         post: operations["deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pending/{id}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requests recorded behind one pending request, grouped by method and path (newest first,
+         *     at most 50 groups). Only plain HTTP records a path; no header, query string or body is ever
+         *     recorded.
+         */
+        get: operations["pending_requests"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4421,6 +4473,11 @@ export interface components {
             /** @enum {string} */
             type: "repo_lists_changed";
         } | {
+            /** @description Where the download stands now; the same as `GET /api/image-download`. */
+            download: components["schemas"]["ImageDownload"];
+            /** @enum {string} */
+            type: "image_download_changed";
+        } | {
             /** @enum {string} */
             type: "ssh_agent_asks_changed";
             /** @description The workspace. */
@@ -4967,6 +5024,31 @@ export interface components {
             /** @description The workspaces it is on. */
             workspaces: components["schemas"]["WorkspaceId"][];
         };
+        /** @description The image download as `GET /api/image-download` and the `image_download_changed` event give it. */
+        ImageDownload: {
+            /**
+             * Format: int64
+             * @description Bytes done so far while `state` is `downloading` or `unpacking`; `null` otherwise.
+             */
+            bytes_done: number | null;
+            /**
+             * Format: int64
+             * @description Bytes in all, when known (it is not before the registry has answered); `null` otherwise.
+             */
+            bytes_total: number | null;
+            /**
+             * @description Why it failed, when `state` is `failed`; `null` otherwise. It can quote tool output:
+             *     escape it when rendering.
+             */
+            reason: string | null;
+            /** @description Where it stands. */
+            state: components["schemas"]["ImageDownloadState"];
+        };
+        /**
+         * @description Where the image download stands.
+         * @enum {string}
+         */
+        ImageDownloadState: "idle" | "downloading" | "unpacking" | "ready" | "failed";
         /** @description The inbox: open requests grouped by registrable domain, most recent group first. */
         Inbox: {
             /**
@@ -5562,6 +5644,46 @@ export interface components {
             suffix_offer_accepted: boolean;
             /** @description The requesting workspace. */
             workspace: components["schemas"]["WorkspaceId"];
+        };
+        /** @description Recorded requests of one pending request that share a method and path (R-24, R-26). */
+        PendingRequestGroup: {
+            /**
+             * Format: int64
+             * @description How many recorded requests this group stands for.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Epoch ms of the latest one.
+             */
+            last_ts: number;
+            /**
+             * @description The HTTP method, where Puddle read a request line (plain HTTP). `null` for a connection
+             *     whose request Puddle did not read, such as HTTPS before an approval. Untrusted (it comes
+             *     from the guest): escape it when rendering.
+             */
+            method: string | null;
+            /**
+             * @description The path, cut to 1 KiB, without query string. `null` where `method` is. Untrusted: escape
+             *     it when rendering, and treat a long segment as possibly secret.
+             */
+            path: string | null;
+            /** @description Whether `path` was cut to fit. */
+            path_truncated: boolean;
+        };
+        /**
+         * @description The requests behind a pending request, as far as they were recorded: no header, query string or
+         *     body is ever recorded. A request the per-second record limit dropped, or the sweep merged, is
+         *     not in it, so the counts can be lower than the request's `attempts`.
+         */
+        PendingRequestList: {
+            /** @description At most 50 groups, newest first. */
+            groups: components["schemas"]["PendingRequestGroup"][];
+            /**
+             * Format: int64
+             * @description How many more groups there were.
+             */
+            more: number;
         };
         /**
          * @description Where a pending request is in its life (R-12).
@@ -11243,6 +11365,174 @@ export interface operations {
             };
         };
     };
+    get_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    start_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the stop */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     inbox: {
         parameters: {
             query?: never;
@@ -12257,6 +12547,74 @@ export interface operations {
             };
             /** @description invalid suffix or expiry */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    pending_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description pending request id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the recorded requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingRequestList"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
                 headers: {
                     [name: string]: unknown;
                 };

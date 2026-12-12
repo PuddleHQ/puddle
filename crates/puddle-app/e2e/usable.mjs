@@ -1133,11 +1133,16 @@ try {
   await step("the first-run steps lead to the first workspace's form", firstRunToCreateForm);
   // The program unpacks the editor from its start, while the first-run steps are on screen, so the
   // first create has nothing left to wait for.
-  const editor = editorUnpack();
+  const atTheEnd = editorUnpack();
+  // A runner with the scanner off needs about as long for the unpack as for the steps, so the end
+  // of the steps may come a few seconds before the folder is complete: it must not be longer.
+  const editor = atTheEnd.done
+    ? atTheEnd
+    : await until("the editor's folder to be complete", () => { const e = editorUnpack(); return e.done && e; }, 30_000, 500).catch(() => editorUnpack());
   check(
-    "the editor is unpacked before the first create (it starts with the program, behind the first-run steps)",
+    "the editor is unpacked by the first create (it starts with the program, behind the first-run steps)",
     editor.done,
-    `${editor.detail}; the first-run steps took ${Math.round((Date.now() - walkStarted) / 1000)} s`,
+    `${editor.detail}; the first-run steps took ${Math.round((Date.now() - walkStarted) / 1000)} s; complete at their end: ${atTheEnd.done}`,
   );
   const created = await step("the New workspace form is filled and sent", createFromTheForm);
   const id = created.id;

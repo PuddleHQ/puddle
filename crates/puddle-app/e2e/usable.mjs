@@ -32,9 +32,11 @@
 //      opens one more editor window (chosen with a real right click on the tray icon);
 //  13. a tray entry that fails (Stop chosen from a menu that was opened before the workspace began stopping)
 //      shows exactly one Windows notification, "Could not stop <name>", that says the workspace is busy;
-//  14. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
+//  14. a confirmed restore (a backup uploaded and applied through the API) restarts the app: the new
+//      puddle-app process outlives the old one and shows its main window (restart-after-restore.mjs);
+//  15. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
 //      within 90 s, and a new start lists the workspace as stopped.
-// Steps 7 to 14 run in the direct run only (below): the shell does not change behind a proxy.
+// Steps 7 to 15 run in the direct run only (below): the shell does not change behind a proxy.
 //
 // Windows notifications are read from the Action Center's history for the app's AppUserModelID (the
 // Start menu shortcut's, the `identifier` in tauri.conf.json), and the window's buttons are pressed with
@@ -78,6 +80,7 @@ import { GiveUp, until } from "./poll.mjs";
 import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal-render.mjs";
 import { breakThePage } from "./broken-page.mjs";
 import { apiCall } from "./api-call.mjs";
+import { restartAfterRestore } from "./restart-after-restore.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -1200,6 +1203,27 @@ try {
     await phase("the close button on a broken page", closeOnABrokenPage);
     await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));
     await phase("the tray entry that fails", () => trayEntryThatFails(id));
+    await phase("the restart after a restore", () =>
+      restartAfterRestore({
+        id,
+        oldPid: app.pid,
+        api,
+        conn: () => conn,
+        desktop,
+        mainTitle: MAIN_TITLE,
+        check,
+        note,
+        adopt: async (pid) => {
+          // The successor was not started by this script: it becomes the run's app, with its own window and API.
+          uia?.close();
+          uia = undefined;
+          app = { pid };
+          appExited = false;
+          await connectToApp();
+          uia = await Uia.start(pid);
+        },
+      }),
+    );
     await phase("the tray's Quit", () => quitFromTheTray(id));
   }
 

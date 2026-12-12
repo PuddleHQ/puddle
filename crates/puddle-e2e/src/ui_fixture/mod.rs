@@ -767,6 +767,12 @@ impl State {
                     )
                     .map_err(|err| err.to_string())?;
             }
+            Step::ProxySignInAsk { host } => {
+                self.proxy_sign_ins.ask(host);
+                self.events.emit(Event::ProxySignInAsked {
+                    host: host.to_ascii_lowercase(),
+                });
+            }
             Step::Bulk {
                 workspace,
                 count,

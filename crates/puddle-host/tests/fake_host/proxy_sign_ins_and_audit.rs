@@ -603,9 +603,9 @@ async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_res
     };
     let host = host_behind_announced_proxy(&rig, &proxy, &password).await;
     let mut events = host.events().subscribe();
-    let api = api(&host);
-    add_github_identity(&api, "ghp_unused_token").await;
-    let _ = api.get("/api/repos").await;
+    let first = api(&host);
+    add_github_identity(&first, "ghp_unused_token").await;
+    let _ = first.get("/api/repos").await;
 
     // Asked about, and nothing identifying the user went out before the answer.
     let host_name = proxy.proxy_addr().host().to_owned();
@@ -621,18 +621,18 @@ async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_res
     .await;
     assert_eq!(asked, host_name);
     assert!(!signed_in(0), "a sign-in went out before the answer");
-    let waiting = api.get("/api/proxy-sign-in-questions").await;
+    let waiting = first.get("/api/proxy-sign-in-questions").await;
     assert_eq!(waiting.status, 200, "{}", waiting.body);
     assert_eq!(waiting.json()["waiting"], json!([host_name]));
 
-    let allowed = api
+    let allowed = first
         .put(
             &format!("/api/proxy-sign-in-questions/{host_name}"),
             &json!({"allow": true}).to_string(),
         )
         .await;
     assert_eq!(allowed.status, 200, "{}", allowed.body);
-    let _ = api.post("/api/repos/refresh", "{}").await;
+    let _ = first.post("/api/repos/refresh", "{}").await;
     assert!(signed_in(0), "the proxy never saw the sign-in after the yes");
     host.shutdown().await;
     drop(host);

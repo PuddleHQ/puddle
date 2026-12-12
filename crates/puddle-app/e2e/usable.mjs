@@ -469,6 +469,39 @@ async function firstRunToCreateForm() {
   }
 }
 
+/**
+ * Company mode: the first pull through the proxy asks "sign in to the proxy <host> with your Windows
+ * account?" (`GET /api/proxy-sign-in-questions`), the answer Allow is given as the inbox gives it
+ * (`PUT /api/proxy-sign-in-questions/{host}`), and the download started again signs in and moves on.
+ */
+async function allowTheProxySignIn() {
+  const host = new URL(companyInfo.interceptor.proxy_url).hostname.toLowerCase();
+  await api("POST", "/api/image-download");
+  const asked = await until(
+    `the question to sign in to the proxy ${host}`,
+    async () => ((await api("GET", "/api/proxy-sign-in-questions")).json?.waiting ?? []).includes(host),
+    180_000,
+    1000,
+  ).catch(() => false);
+  check(`the app asks before signing in to the proxy ${host} with the Windows account`, asked === true, JSON.stringify((await api("GET", "/api/proxy-sign-in-questions")).json));
+  const allowed = await api("PUT", `/api/proxy-sign-in-questions/${encodeURIComponent(host)}`, { allow: true });
+  const kept = allowed.json?.answers?.find((a) => a.host === host);
+  check("Allow is kept for the proxy and the question goes", allowed.status === 200 && kept?.allow === true && !(allowed.json?.waiting ?? []).includes(host), `${allowed.status} ${allowed.body.slice(0, 300)}`);
+  // A download that stopped on the question continues where it stopped.
+  await api("POST", "/api/image-download");
+  const moving = await until(
+    "the image download to sign in and move on",
+    async () => {
+      const d = (await api("GET", "/api/image-download")).json;
+      if (d?.state === "failed") throw new GiveUp(`the download failed: ${d.reason}`);
+      return d?.state === "ready" || d?.state === "unpacking" || (d?.state === "downloading" && (d.bytes_done ?? 0) > 0) ? d : false;
+    },
+    300_000,
+    2000,
+  ).catch((err) => ({ error: String(err) }));
+  check("the image download signs in to the proxy after Allow", !moving?.error, JSON.stringify(moving).slice(0, 300));
+}
+
 /** Fills the New workspace form as a person does and presses Create. */
 async function createFromTheForm() {
   // The empty list shows the whole New workspace form under the page's heading.
@@ -1061,6 +1094,12 @@ try {
   check("an SSH remote is refused with the explicit message", ssh.status >= 400 && ssh.status < 500 && /for another host, use the repository.s HTTPS U/.test(ssh.body), `${ssh.status} ${ssh.body.slice(0, 200)}`);
   const none = await api("GET", "/api/workspaces");
   check("the refused create made no workspace", none.json?.workspaces?.length === 0, none.body.slice(0, 200));
+
+  // Company mode: the PAC's proxy is not named in the settings alone (Windows' automatic detection is
+  // on as well) and is outside the machine's DNS suffix, so Puddle asks before it signs in to it with
+  // the Windows account, and the image pull waits for that answer. Start the pull, see the question,
+  // answer Allow the way the inbox does, and the pull goes on with the sign-in.
+  if (company) await step("the proxy sign-in question is asked and Allow lets the image pull sign in", allowTheProxySignIn);
 
   // 2. The real create, through the window: the first-run steps, then the New workspace form.
   await step("the first-run steps lead to the first workspace's form", firstRunToCreateForm);

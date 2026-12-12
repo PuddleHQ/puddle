@@ -726,6 +726,8 @@ fn openapi_schema_is_the_tagged_union() {
             "audit_appended",
             "network_changed",
             "proxy_sign_in_failed",
+            "proxy_sign_in_asked",
+            "proxy_sign_in_answers_changed",
             "problems_changed",
             "disk_space_changed"
         ]

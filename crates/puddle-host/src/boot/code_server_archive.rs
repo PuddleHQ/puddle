@@ -142,7 +142,6 @@ fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io:
     let (send, receive) = std::sync::mpsc::sync_channel::<Pending>(threads.max(1) * 2);
     let receive = std::sync::Mutex::new(receive);
     let failed = std::sync::Mutex::new(None::<io::Error>);
-    let stop = std::sync::atomic::AtomicBool::new(false);
     let read = std::thread::scope(|scope| {
         for _ in 0..threads.max(1) {
             scope.spawn(|| {
@@ -153,7 +152,6 @@ fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io:
                         .recv();
                     let Ok(job) = next else { break };
                     if let Err(e) = write_file(&job.target, &job.data, job.executable) {
-                        stop.store(true, std::sync::atomic::Ordering::Relaxed);
                         failed
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -162,7 +160,7 @@ fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io:
                 }
             });
         }
-        let read = read_entries(path, archive, to, &send, &stop);
+        let read = read_entries(path, archive, to, &send);
         drop(send);
         read
     });
@@ -176,13 +174,12 @@ fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io:
 }
 
 /// The reading half of [`unpack_with`]: every entry in order, folders made here, small files sent
-/// on, large ones written here; ends early once `stop` is set (a writer failed).
+/// on, large ones written here.
 fn read_entries(
     path: &Path,
     archive: &Archive,
     to: &Path,
     send: &std::sync::mpsc::SyncSender<Pending>,
-    stop: &std::sync::atomic::AtomicBool,
 ) -> io::Result<()> {
     let damaged = |why: String| {
         io::Error::other(format!(
@@ -199,9 +196,6 @@ fn read_entries(
     let mut tar = tar::Archive::new(decoder);
     let mut files = 0_usize;
     for entry in tar.entries().map_err(|e| damaged(e.to_string()))? {
-        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(());
-        }
         let mut entry = entry.map_err(|e| damaged(e.to_string()))?;
         let name = entry
             .path()

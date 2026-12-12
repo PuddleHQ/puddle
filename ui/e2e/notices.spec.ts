@@ -229,6 +229,35 @@ test("a direct SSH failure shows its cause and a way to the workspace, and ends 
   );
 });
 
+test("a port notice ends when the port stops listening", async ({
+  page,
+  backend,
+}) => {
+  await open(page, backend);
+  await backend.control.step({
+    do: "listening",
+    workspace: "web-shop",
+    ports: [3000],
+  });
+  await emitUntilShown(
+    backend,
+    page,
+    {
+      type: "workspace_port_listening",
+      workspace: "web-shop",
+      guest_port: 3000,
+      host_port: null,
+    },
+    /Port 3000 of web-shop started listening\./,
+  );
+  await backend.control.step({
+    do: "listening",
+    workspace: "web-shop",
+    ports: [],
+  });
+  await expect(notices(page).getByText(/Port 3000 of web-shop/)).toHaveCount(0);
+});
+
 test("an activity log that cannot be written is a notice with the reason, and ends with the next good write", async ({
   page,
   backend,

@@ -924,20 +924,20 @@ mod stall_probe {
                         }
                         let lag = now.saturating_sub(LAST_TICK_MS.load(SeqCst));
                         match in_stall {
-                            None if lag > 300 => {
+                            None if lag > 150 => {
                                 stalls += 1;
                                 in_stall = Some((now - lag, 1));
                                 if stalls <= 8 {
                                     sample(&syms, &format!("stall#{stalls} sample#1 at {now} ms, runtime silent {lag} ms"));
                                 }
                             }
-                            Some((from, k)) if lag > 300 && lag > 300 + 700 * u64::from(k) && k < 4 => {
+                            Some((from, k)) if lag > 150 + 400 * u64::from(k) && k < 5 => {
                                 in_stall = Some((from, k + 1));
                                 if stalls <= 8 {
                                     sample(&syms, &format!("stall#{stalls} sample#{} at {now} ms, runtime silent {lag} ms", k + 1));
                                 }
                             }
-                            Some((from, _)) if lag < 100 => {
+                            Some((from, _)) if lag < 60 => {
                                 eprintln!("REPRO stall#{stalls} ended: silent from {from} ms to about {now} ms");
                                 in_stall = None;
                             }

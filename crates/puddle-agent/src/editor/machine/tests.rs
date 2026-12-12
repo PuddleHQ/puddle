@@ -27,7 +27,10 @@ fn a_first_start_keeps_puddles_folder_out_of_code_servers_search() {
     );
     assert_eq!(
         settings(&file),
-        serde_json::json!({"search.exclude": {".puddle": true}})
+        serde_json::json!({
+            "search.exclude": {".puddle": true},
+            "files.watcherExclude": {"**/.puddle/**": true}
+        })
     );
     assert_eq!(merge(&server).unwrap(), Vec::<PathBuf>::new());
 }
@@ -53,6 +56,7 @@ fn the_users_own_machine_settings_and_exclusions_stay() {
     assert!(text.contains("\"editor.tabSize\": 2"), "{text}");
     assert!(text.contains("\"**/dist\": true"), "{text}");
     assert!(text.contains("\".puddle\": true"), "{text}");
+    assert!(text.contains("\"**/.puddle/**\": true"), "{text}");
     merge(&server).unwrap();
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
@@ -114,6 +118,9 @@ fn microsofts_server_reads_them_below_its_server_data() {
     );
     assert_eq!(
         settings(&file),
-        serde_json::json!({"search.exclude": {".puddle": true}})
+        serde_json::json!({
+            "search.exclude": {".puddle": true},
+            "files.watcherExclude": {"**/.puddle/**": true}
+        })
     );
 }

@@ -87,7 +87,7 @@ test("a tab on another build waits while the settings form has unsaved edits, th
   await backend.control.reset("lived-in");
   await backend.signIn(page);
   await page.goto("/settings/this-computer");
-  const line = page.getByLabel("Warn when free space is under (GB)", {
+  const line = page.getByLabel("Warn when free space is under (GiB)", {
     exact: true,
   });
   await expect(line).toBeVisible();
@@ -95,7 +95,7 @@ test("a tab on another build waits while the settings form has unsaved edits, th
   await line.fill("33");
   await expect(
     page.getByRole("button", {
-      name: "Save Warn when free space is under (GB)",
+      name: "Save Warn when free space is under (GiB)",
     }),
   ).toBeVisible();
   const loaded = counts.loads;
@@ -118,12 +118,12 @@ test("a tab on another build waits while the settings form has unsaved edits, th
   await line.fill(before);
   await expect(
     page.getByRole("button", {
-      name: "Save Warn when free space is under (GB)",
+      name: "Save Warn when free space is under (GiB)",
     }),
   ).toHaveCount(0);
   await page.clock.fastForward(61_000);
   await expect.poll(() => counts.loads).toBe(loaded + 1);
   await expect(
-    page.getByLabel("Warn when free space is under (GB)", { exact: true }),
+    page.getByLabel("Warn when free space is under (GiB)", { exact: true }),
   ).toBeVisible();
 });

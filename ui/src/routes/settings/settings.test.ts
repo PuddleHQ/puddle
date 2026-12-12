@@ -168,7 +168,9 @@ describe("the screen", () => {
   it("states that Puddle sends nothing", async () => {
     await open();
     expect(
-      screen.getByText(/Puddle sends nothing about you or your use of it/),
+      screen.getByText(
+        "No telemetry and no update check. Workspace traffic, editor telemetry included, goes through your rules.",
+      ),
     ).toBeInTheDocument();
   });
 

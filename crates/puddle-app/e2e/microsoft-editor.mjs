@@ -326,6 +326,25 @@ async function waitOwnInstall(wsId) {
   return dir;
 }
 
+/**
+ * Guest shell lines that download the pinned build to `$tmp` and verify it against the pin's sha256. A transient network
+ * failure (a reset, a timeout, a truncated file) is retried up to 5 times, 5 s apart, and is not a test failure; if every
+ * attempt fails the script exits 1 with the last curl error, its exit code and the expected and actual hash.
+ * (Observed: `curl: (56) Connection reset by peer` in one of six dispatches.) `--retry-all-errors` needs curl 7.71,
+ * so the outer retry is a shell loop around curl's own `--retry`.
+ */
+function fetchPinned() {
+  return [
+    `url="https://update.code.visualstudio.com/commit:$commit/server-linux-x64-web/stable"; want=${sha256}; ok=0; n=0; got=none; rc=0`,
+    `while [ $n -lt 5 ]; do n=$((n+1)); rc=0; : > "$tmp"`,
+    `  curl -fsSL --connect-timeout 20 --max-time 600 --retry 3 --retry-delay 5 -o "$tmp" "$url" 2>/tmp/pin-curl.err || rc=$?`,
+    `  if [ $rc -eq 0 ]; then got=$(sha256sum "$tmp" | cut -d' ' -f1); if [ "$got" = "$want" ]; then ok=1; break; fi; echo "pinned build download attempt $n: sha256 mismatch: expected $want actual $got" >&2; else echo "pinned build download attempt $n: curl exit $rc: $(cat /tmp/pin-curl.err)" >&2; fi`,
+    `  sleep 5; done`,
+    `if [ $ok -ne 1 ]; then echo "PINNED BUILD DOWNLOAD FAILED after $n attempts: $url; last curl exit $rc: $(cat /tmp/pin-curl.err); expected sha256 $want, actual $got" >&2; exit 1; fi`,
+    `[ $n -eq 1 ] || echo "pinned build download succeeded on attempt $n"`,
+  ];
+}
+
 /** The pinned build and the checkouts `checkouts`, put on the volume of `wsId` as root. */
 async function putPinned(wsId, dir, checkouts, withCanary = false) {
   const data = `/workspace/.puddle/vscode-server`;
@@ -346,8 +365,7 @@ async function putPinned(wsId, dir, checkouts, withCanary = false) {
   const script = [
     "set -eu",
     `builds=${dir}; commit=${commit}; tmp=$builds/$commit.tar.gz.partial`,
-    `curl -fsSL --retry 3 --retry-delay 5 -o "$tmp" "https://update.code.visualstudio.com/commit:$commit/server-linux-x64-web/stable"`,
-    `echo "${sha256}  $tmp" | sha256sum -c -`,
+    ...fetchPinned(),
     `rm -rf "$builds/$commit.partial" "$builds/$commit"`,
     `mkdir "$builds/$commit.partial"`,
     `tar -xzf "$tmp" -C "$builds/$commit.partial" --strip-components=1`,
@@ -812,9 +830,8 @@ try {
   const setup = [
     "set -eu",
     `builds=${builds}; commit=${commit}; tmp=$builds/$commit.tar.gz.partial`,
-    `curl -fsSL --retry 3 --retry-delay 5 -o "$tmp" "https://update.code.visualstudio.com/commit:$commit/server-linux-x64-web/stable"`,
+    ...fetchPinned(),
     `ls -l "$tmp"`,
-    `echo "${sha256}  $tmp" | sha256sum -c -`,
     `rm -rf "$builds/$commit.partial" "$builds/$commit"`,
     `mkdir "$builds/$commit.partial"`,
     `tar -xzf "$tmp" -C "$builds/$commit.partial" --strip-components=1`,
@@ -835,7 +852,7 @@ try {
     "echo pinned-installed",
   ].join("\n");
   const installed = await guest(id, setup, 900_000);
-  check("the pinned build, the test extension and two checkouts are on the volume", installed.code === 0 && installed.text.includes("pinned-installed"), installed.text.slice(-400));
+  check("the pinned build, the test extension and two checkouts are on the volume", installed.code === 0 && installed.text.includes("pinned-installed"), installed.text.slice(-1200));
   for (const step of ["stop", "start"]) {
     const reply = await api("POST", `/api/workspaces/${id}/${step}`);
     check(`the workspace takes ${step}`, reply.status === 202 || reply.status === 200, `${reply.status} ${reply.body.slice(0, 160)}`);
@@ -900,7 +917,7 @@ try {
     w.id = await createRunning(w.name);
     const dir = await waitOwnInstall(w.id);
     const put = await putPinned(w.id, dir, w.checkouts);
-    check(`${w.name}: the pinned build and its checkouts are on the volume`, put.code === 0 && put.text.includes("pinned-installed"), put.text.slice(-300));
+    check(`${w.name}: the pinned build and its checkouts are on the volume`, put.code === 0 && put.text.includes("pinned-installed"), put.text.slice(-1200));
     await restart(w.id);
     await connectFromTheMainWindow(w.name);
     w.slot = i + 1;
@@ -968,7 +985,7 @@ try {
     upd.id = await createRunning(UPD);
     const dir = await waitOwnInstall(upd.id);
     const put = await putPinned(upd.id, dir, upd.checkouts, true);
-    check(`${UPD}: the pinned build, the test extension and its checkouts are on the volume`, put.code === 0 && put.text.includes("pinned-installed"), put.text.slice(-300));
+    check(`${UPD}: the pinned build, the test extension and its checkouts are on the volume`, put.code === 0 && put.text.includes("pinned-installed"), put.text.slice(-1200));
     await restart(upd.id);
     const pointerOf = async (name) => (await guest(upd.id, `cat ${dir}/${name} 2>/dev/null; true`, 60_000)).text.trim();
     const foldersOf = async () => (await guest(upd.id, `ls ${dir} | grep -E '^[0-9a-f]{40}$' | sort`, 60_000)).text.split(/\s+/).filter(Boolean);

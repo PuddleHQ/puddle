@@ -16,6 +16,9 @@ pub const MACHINE_SETTINGS_GUEST: &str = "/root/.vscode-server/data/Machine/sett
 /// Where the VS Code server reads Machine settings for the `agent` user.
 const MACHINE_SETTINGS_AGENT: &str = "/home/agent/.vscode-server/data/Machine/settings.json";
 
+/// Puddle's own folder at the volume root (`puddle_workspace::layout::PUDDLE_DIR`).
+const PUDDLE_DIR: &str = ".puddle";
+
 /// The Machine settings file of `user`.
 #[must_use]
 pub fn machine_settings_path(user: SessionUser) -> String {
@@ -35,7 +38,9 @@ pub fn machine_settings_path(user: SessionUser) -> String {
 ///   notify (`remote.otherPortsAttributes.onAutoForward`); the user's own port entries stay;
 /// - `github.gitAuthentication: false` and `git.terminalAuthentication: false` (an
 ///   accident guard only, desktop VS Code attach stays a trusted mode). Puddle sets them again
-///   at every boot, so a user's own value for these two does not last.
+///   at every boot, so a user's own value for these two does not last;
+/// - `search.exclude` of `.puddle` and `files.watcherExclude` of its tree, so Puddle's own folder
+///   (server data and caches) is neither listed in a search nor watched.
 ///
 /// # Errors
 ///
@@ -59,6 +64,8 @@ pub fn machine_settings(agent_port: u16, user: SessionUser) -> Result<GuestFile,
             ),
             entry(&["github.gitAuthentication"], json!(false)),
             entry(&["git.terminalAuthentication"], json!(false)),
+            entry(&["search.exclude", PUDDLE_DIR], json!(true)),
+            entry(&["files.watcherExclude", "**/.puddle/**"], json!(true)),
         ],
     );
     let path = match user {

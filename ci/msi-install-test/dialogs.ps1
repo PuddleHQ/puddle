@@ -200,8 +200,8 @@ function Skip-PreparingDialogs($Dialogs) {
 }
 
 # Whether a page shows one of these titles as a whole label. A title found inside a longer text is not the
-# page: the Updating page's status line "Saving the location of Puddle's folder" once read "Saving where Puddle
-# is installed" (WriteRegistryValues in main.wxs), and a substring match took it for the "Puddle is installed" page.
+# page: the Updating page's status line "Saving where Puddle is installed" (WriteRegistryValues in main.wxs)
+# holds the finish page's title, and a substring match took it for the "Puddle is installed" page.
 function Test-PageTitled($Dialog, [string[]]$Titles) {
     [bool](@($Dialog.Texts | ForEach-Object { "$_".Trim() }) | Where-Object { $Titles -contains $_ })
 }

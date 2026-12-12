@@ -235,7 +235,7 @@
                  has a plain sentence; only the six that handle items have a template, and the page shows it
                  only behind its Show details button (PuddleProgressDlg).
                  ci/msi-install-test.ps1 reads the built MSI's ActionText table and fails on a "[" in a text. -->
-            <ProgressText Action="WriteRegistryValues">Saving the location of Puddle's folder</ProgressText>
+            <ProgressText Action="WriteRegistryValues">Saving where Puddle is installed</ProgressText>
             <ProgressText Action="RemoveRegistryValues">Removing the saved install settings</ProgressText>
             <ProgressText Action="RegisterUser">Registering Puddle for your Windows account</ProgressText>
             <ProgressText Action="RegisterProduct">Adding Puddle to the Windows list of installed apps</ProgressText>

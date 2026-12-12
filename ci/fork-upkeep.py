@@ -22,7 +22,8 @@ scratch checkout (nothing is pushed). Each commit ends as one of:
   conflict          does not apply: someone has to port it (a commit that builds on a conflicting one conflicts too)
   regenerated       a dependency or version pin the fork's own release job rewrites: not replayed
 
-Exit code: 0 clean, 2 findings (a conflict, an unlabelled commit or a label for a commit that is gone), 1 crash.
+Exit code: 0 clean or only replay conflicts (information: expected between rebases, listed in the report but nobody can act
+on them per run), 2 findings (an unlabelled commit, a commit already upstream or a label for a commit that is gone), 1 crash.
 """
 
 import argparse
@@ -235,9 +236,6 @@ def findings(results, labels):
         for row in r.rows:
             if row.label is None:
                 f.append(f"{r.fork.name}: `{row.subject}` ({row.sha[:10]}) has no label in ci/fork-labels.tsv")
-            elif row.state == "conflict":
-                f.append(f"{r.fork.name}: `{row.subject}` ({row.label.label}) conflicts on upstream: "
-                         + ", ".join(f"`{x}`" for x in row.files))
         for row in r.rows:
             if row.state == "already upstream":
                 f.append(f"{r.fork.name}: `{row.subject}` ({row.label.label if row.label else 'unlabelled'}) "
@@ -247,6 +245,17 @@ def findings(results, labels):
         if lab.fork in seen and not lab.used:
             f.append(f"ci/fork-labels.tsv:{lab.line}: label `{lab.match}` matches no {lab.fork} commit any more")
     return f
+
+
+def conflict_notes(results):
+    """Replay conflicts: information, not findings (they do not change the exit code)."""
+    return [f"{r.fork.name}: `{w.subject}` ({w.label.label if w.label else 'unlabelled'}) conflicts on upstream: "
+            + ", ".join(f"`{x}`" for x in w.files)
+            for r in results for w in r.rows if w.state == "conflict"]
+
+
+def exit_code(problems):
+    return 2 if problems else 0
 
 
 def render(results, labels, problems):
@@ -273,8 +282,14 @@ def render(results, labels, problems):
             s.append("")
     s.append("## Needs a person" if problems else "## Nothing to do")
     s.append("")
-    s += [f"- {p}" for p in problems] or ["Every commit is labelled and the stacks replay without conflicts."]
+    s += [f"- {p}" for p in problems] or ["Every commit is labelled and none is already upstream."]
     s.append("")
+    notes = conflict_notes(results)
+    if notes:
+        s += ["## Replay conflicts (information)", "",
+              "Expected between rebases onto a newer upstream; they do not open the issue.", ""]
+        s += [f"- {n}" for n in notes]
+        s.append("")
     s.append("Made by `ci/fork-upkeep.py` (weekly workflow `fork-upkeep.yml`). The replay is a dry run: nothing is pushed. "
              "The microsandbox fork's own release job rebuilds the real stack on each upstream release.")
     return "\n".join(s) + "\n"
@@ -295,7 +310,7 @@ def cmd_report(args):
     if args.out:
         Path(args.out).write_text(text)
     print(text)
-    return 2 if problems else 0
+    return exit_code(problems)
 
 
 def cmd_lint(args):
@@ -412,7 +427,7 @@ def self_test():
               "a pull request merge brings its commits, a stack merge keeps the old stack out")
 
         probs = findings([ForkResult(FORKS[0], "x", base, 3, rows)], labs)
-        check(any("`fix: conflicts` (permanent) conflicts" in p and "a.txt" in p for p in probs), "finding: a conflict")
+        check(not any("conflicts on upstream" in p for p in probs), "a conflict is not a finding")
         check(any("already upstream" in p for p in probs), "finding: already upstream")
         check(any("fix: gone" in p and "no microsandbox commit" in p for p in probs), "finding: stale label")
         probs2 = findings([ForkResult(FORKS[0], "x", base, 3, rows2)], [])
@@ -420,6 +435,24 @@ def self_test():
         text = render([ForkResult(FORKS[0], "v1", base, 3, rows)], labs, probs)
         check("## Needs a person" in text and "| `fix: conflicts` | permanent | conflict | `a.txt` |" in text,
               "report table")
+        # exit codes: replay conflicts alone exit 0 and stay listed; every other finding exits 2
+        res = ForkResult(FORKS[0], "v1", base, 3, [r for r in rows if r.state == "conflict"])
+        only = findings([res], labs[1:3])
+        check(only == [] and exit_code(only) == 0, f"only replay conflicts: exit 0 {only}")
+        only_text = render([res], labs[1:3], only)
+        check("| `fix: conflicts` | permanent | conflict | `a.txt` |" in only_text and "## Nothing to do" in only_text
+              and "- microsandbox: `fix: conflicts` (permanent) conflicts on upstream: `a.txt`" in only_text,
+              "only replay conflicts: the conflicts stay listed in the report text")
+        unl = findings([ForkResult(FORKS[0], "v1", base, 3, rows2[:1])], [])
+        check(exit_code(unl) == 2, "an unlabelled commit exits 2")
+        slabs = parse_labels("microsandbox\tpermanent\tpick\tfix: conflicts\twhy\n"
+                             "microsandbox\tpermanent\tpick\tfix: gone\twhy\n")
+        srow = Row("0" * 40, "fix: conflicts", label_for(slabs, "microsandbox", "fix: conflicts"), "conflict", ["a.txt"])
+        stale = findings([ForkResult(FORKS[0], "v1", base, 3, [srow])], slabs)
+        check(len(stale) == 1 and "fix: gone" in stale[0] and exit_code(stale) == 2, "a stale label exits 2")
+        up = [r for r in rows if r.state == "already upstream"]
+        upf = findings([ForkResult(FORKS[0], "v1", base, 3, up)], labs[3:4])
+        check(exit_code(upf) == 2, "an already-upstream commit exits 2")
         clean = render([ForkResult(FORKS[0], "v1", base, 3, rows[:1])], labs[:1], [])
         check("## Nothing to do" in clean and "1 fork commits: 0 permanent, 1 upstream candidates, 0 unlabelled" in clean,
               "clean report")

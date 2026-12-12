@@ -150,6 +150,14 @@ jobs:
           # compressed), so the other 22 made the bundle 2.1 GB against the Windows bundle's 0.7. ci/vm-partition-test.sh
           # fails when a `vm_*` test lives in a binary this leaves out.
           cargo nextest archive $VM_CRATES --profile vm --locked --test 'vm_*' --archive-file "$RUNNER_TEMP/bundle/vm-tests.tar.zst"
+          # The bystander soak judges how fast the host answers while four guests load the disk. Built for tests, the host is
+          # a binary of hundreds of MB with no optimisation: the guests' writes push its code out of the page cache, and one
+          # runtime worker that pages a cold request path back in holds up the whole runtime for 1 to 2 s (T-3539). Users run
+          # the release build, so the soak measures that: the test runs from this archive, the release profile.
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            cargo nextest archive -p puddle-host --profile vm --locked --release --test vm_soak_busy \
+              --archive-file "$RUNNER_TEMP/bundle/vm-soak-release.tar.zst"
+          fi
       - name: disk after the archive build (evidence, never a gate)
         if: ${{ always() && steps.changed.outputs.run == 'true' }}
         timeout-minutes: 3
@@ -476,6 +484,25 @@ jobs:
           sel=$(ci/vm-partition.sh args "${{ matrix.partition }}" "${{ strategy.job-total }}" \
             "$RUNNER_TEMP/bundle/vm-tests.list" ci/vm-test-timings-linux.tsv "$FILTER") || exit 1
           mapfile -t part <<<"$sel"
+          # The bystander soak runs from the release archive (see the build job), after this partition's other tests: it
+          # leaves the debug run here, and the partition that holds it (partition 1 under the hash split, which names no
+          # test) runs it from the release archive below.
+          SOAK=vm_soak_four_busy_workspaces_and_a_bystander
+          soak=false
+          if [ -f "$RUNNER_TEMP/bundle/vm-soak-release.tar.zst" ]; then
+            if grep -q "test(=$SOAK)" <<<"$sel" || { ! grep -q 'test(=' <<<"$sel" && [ "${{ matrix.partition }}" = 1 ]; }; then
+              soak=true
+            fi
+            part[-1]="(${part[-1]}) & not test(=$SOAK)"
+          fi
+          soak_release() {
+            [ "$soak" = true ] || return 0
+            PUDDLE_VM_PREFIX="$1-r" cargo-nextest nextest run --profile vm \
+              --tool-config-file "vm-deadline:$RUNNER_TEMP/vm-deadline.toml" \
+              --archive-file "$RUNNER_TEMP/bundle/vm-soak-release.tar.zst" \
+              --extract-to "$RUNNER_TEMP/vmx-soak" --extract-overwrite --workspace-remap . \
+              -E "test(=$SOAK)"
+          }
           # At the deadline nextest stops the test still running, names it and writes junit.xml.
           # The other users of the vm profile (the radar, the real-machine run) need longer, so the
           # deadline comes from this job, as a tool config below the repository's.
@@ -499,7 +526,7 @@ jobs:
             # on running under the steps that follow.
             log="$RUNNER_TEMP/vm-tests.log"
             : > "$log"
-            nextest "$base" > "$log" 2>&1 &
+            { rc=0; nextest "$base" || rc=$?; soak_release "$base" || rc=1; exit "$rc"; } > "$log" 2>&1 &
             run=$!
             tail -n +1 -f --pid="$run" "$log" || true
             wait "$run"
@@ -512,6 +539,8 @@ jobs:
           done
           rc=0
           for pid in $pids; do wait "$pid" || rc=1; done
+          soak_release "$base" > "$RUNNER_TEMP/run-soak.log" 2>&1 || rc=1
+          echo "::group::release soak"; cat "$RUNNER_TEMP/run-soak.log"; echo "::endgroup::"
           for i in $(seq 1 "$RUNS"); do
             echo "::group::run $i ($base-$i)"; cat "$RUNNER_TEMP/run-$i.log"; echo "::endgroup::"
           done
@@ -586,6 +615,7 @@ jobs:
           name: vm-linux-results-${{ matrix.partition }}
           path: |
             ${{ runner.temp }}/vmx/target/nextest/vm/junit.xml
+            ${{ runner.temp }}/vmx-soak/target/nextest/vm/junit.xml
             target/nextest/vm/junit.xml
             ${{ runner.temp }}/vm-tests.log
             ${{ runner.temp }}/run-*.log

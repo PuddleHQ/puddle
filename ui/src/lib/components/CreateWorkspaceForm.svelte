@@ -797,14 +797,10 @@
             nameTouched = true;
           }}
           aria-invalid={errors.name ? "true" : undefined}
-          aria-describedby={errors.name
-            ? "new-ws-name-error"
-            : "new-ws-name-hint"}
+          aria-describedby={errors.name ? "new-ws-name-error" : undefined}
         />
         {#if errors.name}
           <p class="error" id="new-ws-name-error" role="alert">{errors.name}</p>
-        {:else}
-          <p class="hint" id="new-ws-name-hint">Shown in the list.</p>
         {/if}
       </div>
 
@@ -876,15 +872,15 @@
             placeholder={defaultMemory}
             bind:value={memoryGib}
             aria-invalid={errors.memory_mib ? "true" : undefined}
-            aria-describedby="new-ws-memory_mib-hint"
+            aria-describedby={errors.memory_mib
+              ? "new-ws-memory_mib-hint"
+              : undefined}
           />
-          <p
-            class={errors.memory_mib ? "error" : "hint"}
-            id="new-ws-memory_mib-hint"
-            role={errors.memory_mib ? "alert" : undefined}
-          >
-            {errors.memory_mib ?? "Applies at the next start."}
-          </p>
+          {#if errors.memory_mib}
+            <p class="error" id="new-ws-memory_mib-hint" role="alert">
+              {errors.memory_mib}
+            </p>
+          {/if}
         </div>
         {#if limits}
           <div class="field">
@@ -914,7 +910,8 @@
               id="new-ws-cpus-hint"
               role={errors.cpus ? "alert" : undefined}
             >
-              {errors.cpus ?? `This computer has ${limits.host_cpus}.`}
+              {errors.cpus ??
+                `Of ${limits.host_cpus}. JetBrains Gateway needs at least 4.`}
             </p>
           </div>
         {/if}

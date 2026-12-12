@@ -2,7 +2,9 @@
 //! The editor server's own Machine settings (`<user data>/Machine/settings.json`, the "Remote"
 //! scope a window shows beside the user's settings), merged before each start of the server.
 //!
-//! Puddle owns one key there: `search.exclude` of `.puddle`. A window on the volume root sees
+//! Puddle owns two keys there: `search.exclude` of `.puddle`, and `files.watcherExclude` of
+//! `.puddle`'s whole tree (the server's file watcher would otherwise spend inotify watches and CPU
+//! on its own cache folder). A window on the volume root sees
 //! Puddle's own folder beside the checkouts, and it holds the editor server's data: caches of
 //! every built-in extension's manifest, logs, installed extensions and, for Microsoft's server, a
 //! whole server build. Without the key a search or a Quick Open lists those files with the user's
@@ -27,6 +29,9 @@ use crate::microsoft;
 /// does not depend on that crate).
 const PUDDLE_DIR: &str = ".puddle";
 
+/// The watcher matches absolute paths, so the pattern needs the leading `**/`.
+const WATCHER_PATTERN: &str = "**/.puddle/**";
+
 /// The folder below the data folder that the server takes as its user data: code-server is given
 /// it with `--user-data-dir`, Microsoft's server makes it below its `--server-data-dir`.
 fn user_data(server: &EditorServer) -> PathBuf {
@@ -50,7 +55,8 @@ pub(super) fn path(server: &EditorServer) -> PathBuf {
 /// The keys Puddle owns in the file.
 fn spec() -> io::Result<MergeSpec> {
     let exclude = MergeEntry::json(&["search.exclude", PUDDLE_DIR], &json!(true));
-    MergeSpec::new(MergeFormat::Jsonc, vec![exclude]).map_err(io::Error::other)
+    let watcher = MergeEntry::json(&["files.watcherExclude", WATCHER_PATTERN], &json!(true));
+    MergeSpec::new(MergeFormat::Jsonc, vec![exclude, watcher]).map_err(io::Error::other)
 }
 
 /// Sets Puddle's keys in the server's Machine settings. Returns the folders and the file it made,

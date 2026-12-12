@@ -8,6 +8,7 @@
 #                                                    the same WM_SYSCOMMAND); prints {found, visible, minimized, foreground}
 #   desktop.ps1 clipboard-set <text>                 puts text on the clipboard
 #   desktop.ps1 clipboard-get                        the clipboard's text, as a JSON string
+#   desktop.ps1 clipboard-owner                      who owns the clipboard, who has it open, and which window is in front, one line: title, class and process of each
 #   desktop.ps1 processes <name>...                  the running processes of those names: [{name, id}]
 #   desktop.ps1 suspend <name>...                    freezes the running processes of those names (their sockets stay open, nothing answers)
 #   desktop.ps1 resume <name>...                     lets them run again
@@ -65,6 +66,24 @@ public static class Shell {
       return true;
     }, IntPtr.Zero);
     return all.Count == 0 ? "none open" : string.Join(" ", all);
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+  [DllImport("user32.dll")] static extern IntPtr GetOpenClipboardWindow();
+  // A window as `"title" (class, process name pid)`.
+  static string Who(IntPtr h) {
+    if (h == IntPtr.Zero) return "none";
+    var t = new StringBuilder(256); GetWindowText(h, t, 256);
+    var c = new StringBuilder(128); GetClassName(h, c, 128);
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    string name;
+    try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { name = "gone"; }
+    return "\"" + t + "\" (" + c + ", " + name + " " + pid + ")";
+  }
+  // What a refused clipboard write is told by: the window that owns the clipboard, the one that has it open (a
+  // clipboard that stays open blocks every other writer), and the window in front (a page writes only when its
+  // document is focused).
+  public static string ClipboardState() {
+    return "owner " + Who(GetClipboardOwner()) + "; open by " + Who(GetOpenClipboardWindow()) + "; in front " + Who(GetForegroundWindow());
   }
   // The process's top-level windows whose title matches, visible ones first.
   public static List<IntPtr> Find(uint pid, string pattern) {
@@ -183,6 +202,7 @@ switch ($Action) {
   }
   'clipboard-set' { Set-Clipboard -Value $Rest[0]; 'set' }
   'clipboard-get' { ConvertTo-Json -InputObject ([string](Get-Clipboard -Raw)) -Compress }
+  'clipboard-owner' { [Shell]::ClipboardState() }
   'processes' {
     $items = @(Get-Process -Name $Rest -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name = $_.Name; id = $_.Id } })
     ConvertTo-Json -InputObject @($items) -Compress

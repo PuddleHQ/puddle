@@ -329,7 +329,7 @@ jobs:
             cargo-nextest nextest run --profile vm \
             --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \
             --archive-file "$(cygpath -m "$RUNNER_TEMP")/bundle/vm-tests.tar.zst" \
-            --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx" --workspace-remap . \
+            --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx2" --workspace-remap . \
             -E "test(vm_perf_records_cost_probe_prints_figures)" --no-capture 2>&1 | tee -a "$log" || true
       - name: memory and processes after a failed or stopped run
         if: ${{ (failure() || cancelled()) && steps.whp.outputs.ok == 'true' }}

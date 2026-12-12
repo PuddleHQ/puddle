@@ -15,7 +15,7 @@ $guard = Join-Path $PSScriptRoot 'msi-standard-user.ps1'
 $output = (& pwsh -NoProfile -File $guard -BaselineMsi $BaselineMsi -UpgradeMsi $UpgradeMsi -LogDir $LogDir -PerMachineBaseline 2>&1 | Out-String)
 $code = $LASTEXITCODE
 # The guard's own ::error annotations would mark this step's run red; show them as plain text.
-Write-Host ($output -replace '::error ', 'expected guard failure: ')
+Write-Host ($output -replace '::error title=[^:]*::', 'expected guard failure: ')
 
 # Clean up the per-machine install this left, whatever happened (the runner is an administrator).
 $msi = Join-Path $env:SystemDrive 'puddle-standard-user\baseline.msi'
@@ -25,3 +25,5 @@ if ($code -eq 0) { throw 'the guard passed on a per-machine baseline: its regist
 $expected = 'registered Puddle .* per machine: only an administrator may remove it'
 if ($output -notmatch $expected) { throw "the guard failed (exit $code), but not at the registration check with the per-machine message; its output is above" }
 Write-Host "the guard failed on a per-machine baseline with the intended message, as it must"
+# The guard's own non-zero exit code (the expected one) is still in $LASTEXITCODE and would end the step red.
+exit 0

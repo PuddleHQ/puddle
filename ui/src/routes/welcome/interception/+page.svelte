@@ -40,7 +40,7 @@
 
 <StepHeading
   title="Which hosts should Puddle decrypt?"
-  lead="Puddle decrypts HTTPS traffic from your workspaces so it can show you what they contact, add credentials for you and filter requests. You can change this later in Settings."
+  lead="Decrypting lets Puddle log requests, add credentials and filter by method and path. Change later in Settings."
 />
 
 {#if store.status === "loading"}
@@ -65,9 +65,9 @@
       </label>
     {/each}
     <p class="desc">
-      Hosts with a credential, secret or rule on method and path are always
-      decrypted. When a tool refuses Puddle's certificate, Puddle passes that
-      host through for a while and lists it for you.
+      Hosts with a credential, secret or method and path rule are always
+      decrypted. A host whose tool refuses the certificate passes through for 12
+      hours and is listed.
     </p>
   </fieldset>
   <details class="more-details">

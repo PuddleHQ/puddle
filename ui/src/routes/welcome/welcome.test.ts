@@ -206,7 +206,7 @@ describe("welcome step", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Welcome to Puddle" }),
     ).toHaveFocus();
-    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute(
       "href",
       "/welcome/check",
     );
@@ -288,7 +288,7 @@ describe("certificates step", () => {
       "1 root certificate copied from this computer",
     );
     // Where the details are is named, not linked: a link would leave the flow.
-    expect(screen.getByText(/Settings › Network health/)).toBeVisible();
+    expect(screen.getByText("Later: Settings › Network health.")).toBeVisible();
     expect(screen.queryByRole("link", { name: /Network health/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
       "href",
@@ -303,7 +303,11 @@ describe("certificates step", () => {
   it("says what the step is for and keeps the long text behind More details", async () => {
     h.firstRun.state = { ...h.firstRun.state, dev_certificate: "needs_trust" };
     render(Certificates);
-    expect(await screen.findByText(/Nothing else needs it/)).toBeVisible();
+    expect(
+      await screen.findByText(
+        "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByText(/Nothing to decide here/)).toBeNull();
     const more = screen.getByText("More details");
     expect(more.closest("details")).not.toHaveAttribute("open");
@@ -467,9 +471,10 @@ describe("interception step", () => {
     render(Interception);
     await screen.findByRole("group", { name: "Interception" });
     expect(
-      screen.getByText(/decrypts HTTPS traffic from your workspaces/),
+      screen.getByText(
+        "Decrypting lets Puddle log requests, add credentials and filter by method and path. Change later in Settings.",
+      ),
     ).toBeVisible();
-    expect(screen.getByText(/change this later in Settings/)).toBeVisible();
     const more = screen.getByText("More details");
     expect(more.closest("details")).not.toHaveAttribute("open");
     await fireEvent.click(more);
@@ -620,10 +625,12 @@ describe("done step", () => {
   it("says where settings live and that feedback is welcome, and goes back to the look step", () => {
     render(Done);
     expect(
-      screen.getByRole("heading", { level: 1, name: "You're all set" }),
+      screen.getByRole("heading", { level: 1, name: "Setup done" }),
     ).toHaveFocus();
     expect(screen.getByText(/holds every choice you made here/)).toBeVisible();
-    expect(screen.getByText(/Feedback is very welcome/)).toBeVisible();
+    expect(
+      screen.getByText("Feedback: issues of PuddleHQ/puddle on GitHub."),
+    ).toBeVisible();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
       "href",
       "/welcome/look",

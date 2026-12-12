@@ -53,7 +53,7 @@
       <StatusMark status={line.tone} />
       <div>
         <p class="title">{line.title}</p>
-        <p class="text">{line.text}</p>
+        {#if line.text}<p class="text">{line.text}</p>{/if}
         {#if line.impact || line.remedy}
           <div class="toggles">
             {#if line.impact}
@@ -96,10 +96,7 @@
     <p>{paragraph}</p>
   {/each}
 </details>
-<p class="more">
-  Puddle shows this once. After setup, the details are in Settings &rsaquo;
-  Network health.
-</p>
+<p class="more">Later: Settings &rsaquo; Network health.</p>
 
 <div class="actions">
   <a class="btn" href={around("certificates").back}>Back</a>

@@ -44,8 +44,10 @@ describe("a workspace's interception setting", () => {
     expect(await select()).toHaveValue("known_only");
     expect(screen.getByText("Global setting")).toBeInTheDocument();
     expect(
-      screen.getByText(/can only allow or deny the whole host/),
-    ).toBeInTheDocument();
+      document.getElementById("ws-interception-mode-desc"),
+    ).toHaveTextContent(
+      "On other hosts a rule can only allow or deny the whole host.",
+    );
     expect(
       screen.queryByRole("button", { name: /Use the global setting/ }),
     ).toBeNull();
@@ -59,7 +61,11 @@ describe("a workspace's interception setting", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("This workspace")).toBeInTheDocument();
     expect(screen.getByText(/Applies at once/)).toBeInTheDocument();
-    expect(screen.queryByText(/limits the proxy/)).toBeNull();
+    expect(
+      document.getElementById("ws-interception-mode-desc"),
+    ).not.toHaveTextContent(
+      "On other hosts a rule can only allow or deny the whole host.",
+    );
     expect(api.bodies[0]).toEqual({ mode: "all" });
   });
 

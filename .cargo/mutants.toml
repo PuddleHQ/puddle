@@ -256,9 +256,10 @@ exclude_re = [
     # and its effect, and the soak workflow's `canary` job proves the leak is found.
     'events\.rs:\d+:\d+: replace (planted_leak with \(\)|\* with [+/] in planted_leak)',
     # A `No*` service that is not wired in answers with an empty list, which `Vec::new()` and `vec![]`
-    # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoWorkspaces::names`).
+    # both are (`NoLearned::list`, `NoProxySignIns::list`, `NoProxySignIns::questions`, `NoWorkspaces::names`).
     'replace <impl LearnedService for NoLearned>::list -> Result<Vec<LearnedHost>, StoreError> with Ok\(vec!\[\]\)',
     'replace <impl ProxySignInService for NoProxySignIns>::list -> Vec<StoredSignIn> with vec!\[\]',
+    'replace <impl ProxySignInService for NoProxySignIns>::questions -> Vec<String> with vec!\[\]',
     'replace <impl WorkspaceService for NoWorkspaces>::names -> Vec<\(WorkspaceId, String\)> with vec!\[\]',
     # `free_directory` cuts the stem to `MAX_LEN - suffix.len()` so that stem and `-N` still fit. With `+` a
     # stem at the length limit never fits, so every candidate is refused and the search never ends: the

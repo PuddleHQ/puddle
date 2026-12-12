@@ -14,9 +14,9 @@ use puddle_services::{
 use puddle_store::ManualClock;
 use puddle_types::fixture::{assert_absent, canary, password};
 use puddle_upstream::{
-    BasicAuth, Behaviour, Chain, ChainConfig, Config, Credentials, Destination, Discovery, FakeOs,
-    FakeProxy, Form, Hop, ManualProxy, Mode, ProxyConfig, ProxyProblem, ProxyRules, RejectedRoot,
-    Request, Scheme,
+    BasicAuth, Behaviour, Chain, ChainConfig, ChainError, Config, Credentials, Destination,
+    Discovery, FakeOs, FakeProxy, Form, Hop, ManualProxy, Mode, ProxyConfig, ProxyProblem,
+    ProxyRules, RejectedRoot, Request, Scheme,
 };
 use serde_json::{Value, json};
 
@@ -86,6 +86,30 @@ fn root_snapshot() -> StoreSnapshot {
     snapshot
 }
 
+/// The PAC is found by auto-detect, so the proxy it names is the network's word: no sign-in is
+/// sent until the user answers. Checks the wait and the question, then answers yes and fails the
+/// sign-in with the wrong password.
+async fn allow_the_sign_in_the_network_asked_for(
+    chain: &Chain,
+    proxy: &puddle_upstream::ProxyAddr,
+    request: &Request<'_>,
+) {
+    let waiting = chain.connect(request).await.unwrap_err();
+    assert!(
+        matches!(
+            &waiting,
+            ChainError::SignInConsent {
+                declined: false,
+                ..
+            }
+        ),
+        "{waiting}"
+    );
+    assert_eq!(chain.sign_in_questions(), std::slice::from_ref(proxy));
+    chain.answer_sign_in(proxy, true);
+    chain.connect(request).await.unwrap_err();
+}
+
 #[tokio::test]
 async fn the_real_report_shows_the_setup_and_never_a_secret() {
     let (right, rule, wrong) = (password("right"), password("rule"), password("wrong"));
@@ -114,10 +138,8 @@ async fn the_real_report_shows_the_setup_and_never_a_secret() {
             .with_timeouts(Duration::from_millis(500), Duration::from_millis(400)),
     );
     let dest = Destination::new(Scheme::Https, "registry.corp.test", 443);
-    chain
-        .connect(&Request::new(&dest, Form::Tunnel, &[]).name_ok(true))
-        .await
-        .unwrap_err();
+    let request = Request::new(&dest, Form::Tunnel, &[]).name_ok(true);
+    allow_the_sign_in_the_network_asked_for(&chain, &proxy.proxy_addr(), &request).await;
     discovery.report_failure(&puddle_upstream::ProxyAddr::new("static.corp", 3128));
 
     let clock = Arc::new(ManualClock::new(START_MS));

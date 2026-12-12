@@ -208,7 +208,9 @@ function Invoke-Msiexec([string[]]$Arguments, [string]$LogName) {
     $log = Join-Path $LogDir $LogName
     $all = $Arguments + @('/qn', '/norestart', '/l*v', "`"$log`"")
     Step "msiexec $($Arguments -join ' ')  (log: $log)"
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $all -Wait -PassThru
+    Write-Host ("TIMING label=msiexec-{0} wall_ms={1}" -f ($LogName -replace '\.log$', ''), $clock.ElapsedMilliseconds)
     Expect ($p.ExitCode -eq 0) "msiexec $($Arguments -join ' ') exited with $($p.ExitCode); see $log"
 }
 
@@ -509,29 +511,6 @@ function Assert-DoctorGreen($Report, [string]$Source, [bool]$RequireBoot = $fals
     Write-Host "${Source}: ok=$($Report.ok), checks: $(($Report.checks | ForEach-Object { "$($_.id)=$($_.status)" }) -join ', ')"
 }
 
-# $Baseline: the older release being upgraded from. It predates some of today's files (the
-# licence texts), so only the files every release shipped are required of it.
-function Assert-InstalledLayout([switch]$Baseline) {
-    $required = @(
-        'puddle-app.exe', 'puddle.exe',
-        'runtime\msb.exe', 'runtime\libkrunfw.dll', 'runtime\runtime.json', 'runtime\puddle-agent',
-        'runtime\code-server\bin\code-server', 'runtime\code-server\package.json')
-    if (-not $Baseline) { $required += @(
-        'runtime\licenses\NOTICE.txt', 'runtime\licenses\AGPL-3.0.txt',
-        'runtime\licenses\THIRD-PARTY-msb.txt', 'runtime\licenses\THIRD-PARTY-puddle.txt',
-        'runtime\licenses\THIRD-PARTY-ui.txt', 'runtime\licenses\code-server\LICENSE') }
-    foreach ($name in $required) {
-        Expect (Test-Path -LiteralPath (Join-Path $InstallDir $name) -PathType Leaf) "the install has no $name"
-    }
-    $entries = @(Get-UninstallEntries)
-    Expect ($entries.Count -eq 1) "expected one '$ProductName' entry in Add or remove programs, found $($entries.Count)"
-    # An elevated per-user install (a runner's) may register its entry in HKLM; where the files and
-    # the package flag say per user, the hive is only reported.
-    Write-Host "Add or remove programs entry: $($entries[0].Key)"
-    Expect (-not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles $ProductName))) "something was installed under Program Files"
-    $entries[0]
-}
-
 # Puddle's REST API on the running program: $Conn is the connection file's content.
 function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path, $Body = $null, [int]$TimeoutSec = 60) {
     $request = @{
@@ -640,6 +619,7 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
 # parameters and variables above and every function they define is visible to the code below.
 . "$PSScriptRoot/msi-install-test/leftovers.ps1"
 . "$PSScriptRoot/msi-install-test/launch.ps1"
+. "$PSScriptRoot/msi-install-test/layout.ps1"
 . "$PSScriptRoot/msi-install-test/timing.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
@@ -884,6 +864,9 @@ Write-RunnerFacts
 Step 'the Start menu shortcut opens a window on "Welcome to Puddle"'
 Test-ShortcutOpensWelcome
 Assert-InstalledWorks $policy
+Step 'the program unpacks the editor into its data folder'
+$conn = Start-Installed
+try { Wait-EditorUnpacked 'editor-unpack-install' } finally { Stop-Installed }
 
 if ($policy -eq 'run') {
     Step 'the installed program makes a workspace from the stock image, runs a command in it, stops and deletes it'
@@ -964,6 +947,9 @@ if ($UpgradeMsi) {
     $lost = @($dataBefore | Where-Object { $dataAfter -notcontains $_ })
     Expect ($lost.Count -eq 0) "the upgrade removed data files: $($lost -join ', ')"
     Assert-InstalledWorks $policy
+    Step 'the upgraded program has the editor it brought (unpacked again only for another archive)'
+    $conn = Start-Installed
+    try { Wait-EditorUnpacked 'editor-unpack-upgrade' } finally { Stop-Installed }
     $current = $UpgradeMsi
 
     Step 'the lower version does not install over the higher one, and what the higher one holds stays'

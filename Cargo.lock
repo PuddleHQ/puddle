@@ -6946,6 +6946,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zeroize",
+ "zstd 0.14.5",
 ]
 
 [[package]]
@@ -6971,11 +6972,14 @@ dependencies = [
  "puddle-vm-tests",
  "rustls",
  "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "url",
+ "zstd 0.14.5",
 ]
 
 [[package]]
@@ -11740,6 +11744,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "zstd 0.14.5",
 ]
 
 [[package]]

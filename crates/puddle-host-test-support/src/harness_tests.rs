@@ -22,10 +22,10 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::support::{Api, Events, hermetic_options};
 use crate::vm_support::{
     GITHUB_REPOS, HarnessPlatform, all_ended, assert_whole, cache_root, cache_root_in,
-    code_server_release, code_server_release_in, connections, container_fetch, field,
-    github_internet, harness_config, platform_trusting, reached_by_host, run_cases, run_cases_with,
-    split_word, ssh_bridge, through_company_proxy, through_company_proxy_port, web_internet,
-    web_internet_with_github, with_fake_names,
+    code_server_archived_release, code_server_release, code_server_release_in, connections,
+    container_fetch, field, github_internet, harness_config, platform_trusting, reached_by_host,
+    run_cases, run_cases_with, split_word, ssh_bridge, through_company_proxy,
+    through_company_proxy_port, web_internet, web_internet_with_github, with_fake_names,
 };
 
 fn lookup(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
@@ -290,6 +290,40 @@ fn a_code_server_release_is_the_folder_the_variable_names() {
 #[should_panic(expected = "PUDDLE_CODE_SERVER_DIR")]
 fn a_missing_code_server_release_fails_the_test_that_asked() {
     code_server_release_in(None);
+}
+
+#[test]
+fn an_archived_release_names_an_archive_that_unpacks_to_the_release_folder() {
+    use sha2::Digest as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("release");
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::write(folder.join("bin/code-server"), "#!/bin/sh\n").unwrap();
+    std::fs::write(folder.join("package.json"), "{}").unwrap();
+    std::fs::write(folder.join("code-server.json"), r#"{"version": "4.1.0"}"#).unwrap();
+    let out = tmp.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    assert_eq!(code_server_archived_release(&folder, &out), out);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(out.join("code-server.json")).unwrap()).unwrap();
+    assert_eq!(manifest["version"], "4.1.0");
+    let archive = out.join("code-server.tar.zst");
+    assert_eq!(manifest["archive"]["file"], "code-server.tar.zst");
+    assert_eq!(manifest["archive"]["files"], 2);
+    assert_eq!(manifest["archive"]["bytes"], 12);
+    assert_eq!(
+        manifest["archive"]["sha256"],
+        puddle_types::hex_lower(&sha2::Sha256::digest(std::fs::read(&archive).unwrap()))
+    );
+    let mut names: Vec<String> = tar::Archive::new(
+        zstd::stream::read::Decoder::new(std::fs::File::open(&archive).unwrap()).unwrap(),
+    )
+    .entries()
+    .unwrap()
+    .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+    .collect();
+    names.sort();
+    assert_eq!(names, ["bin", "bin/code-server", "package.json"]);
 }
 
 static RAN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());

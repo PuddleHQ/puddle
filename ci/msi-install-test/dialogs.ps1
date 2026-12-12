@@ -23,7 +23,7 @@ public static class PuddleWin {
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   // Every visible top-level window of the processes (or of a MsiDialog class) with its child controls:
-  // each row is "top handle|top class|top title|child handle|child class|child text|child enabled".
+  // each row is "top handle|top class|top title|child handle|child class|child text|child enabled|child visible".
   // Windows Installer draws plain Win32 controls, so this reads them when UI Automation shows none.
   public static string[] DialogControls(uint[] pids) {
     var rows = new List<string>();
@@ -36,7 +36,7 @@ public static class PuddleWin {
       EnumChildWindows(h, (c, l2) => {
         var cc = new StringBuilder(256); GetClassName(c, cc, 256);
         var ct = new StringBuilder(1024); GetWindowText(c, ct, 1024);
-        rows.Add(h.ToInt64() + "|" + cls + "|" + title + "|" + c.ToInt64() + "|" + cc + "|" + ct.ToString().Replace("\r", " ").Replace("\n", " ") + "|" + IsWindowEnabled(c));
+        rows.Add(h.ToInt64() + "|" + cls + "|" + title + "|" + c.ToInt64() + "|" + cc + "|" + ct.ToString().Replace("\r", " ").Replace("\n", " ") + "|" + IsWindowEnabled(c) + "|" + IsWindowVisible(c));
         return true;
       }, IntPtr.Zero);
       return true;
@@ -61,9 +61,9 @@ public static class PuddleWin {
 '@
 
 # What the installer's buttons are pressed in, first match wins: a person clicks Install on the first page (the
-# Default setup), Finish at the end, dismisses a message with OK and confirms the uninstall prompt with Yes. Cancel,
+# Default setup) or Update on the update's first page, Finish at the end, dismisses a message with OK and confirms the uninstall prompt with Yes. Cancel,
 # Back and Custom setup are never pressed here (a run that wants Custom setup passes its own order).
-$DialogButtonOrder = @('^&?Install$', '^&?Remove$', '^&?Next\b', '^&?Finish$', '^&?OK$', '^&?Close$', '^&?Yes$')
+$DialogButtonOrder = @('^&?Install$', '^&?Update$', '^&?Remove$', '^&?Next\b', '^&?Finish$', '^&?OK$', '^&?Close$', '^&?Yes$')
 # The order of a run that takes the Custom setup path: that button first, then Install on its page.
 $CustomSetupButtonOrder = @('^&?Custom setup$') + $DialogButtonOrder
 
@@ -100,7 +100,9 @@ function Get-InstallerDialogs {
 function Get-InstallerDialogsWin32 {
     $ids = [uint32[]]@(Get-Process -Name msiexec -ErrorAction SilentlyContinue | ForEach-Object Id)
     $rows = foreach ($r in [PuddleWin]::DialogControls($ids)) {
-        $f = $r -split '\|', 7
+        $f = $r -split '\|', 8
+        # A page holds every variant of its text (Installing, Updating, Removing...) and shows one: read only what is shown.
+        if ($f[7] -ne 'True') { continue }
         [pscustomobject]@{ Top = $f[0]; Title = $f[2]; Handle = [int64]$f[3]; Class = $f[4]; Text = $f[5]; Enabled = ($f[6] -eq 'True') }
     }
     foreach ($g in @($rows) | Group-Object Top) {
@@ -223,6 +225,40 @@ function Find-WizardProblems($Dialogs, [string]$Flow) {
     foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Installing Puddle' })) {
         if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Installing page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
     }
+}
+
+# What is wrong with the pages of an update over an installed Puddle (PuddleUpdateDlg in main.wxs): the first page
+# offers Update and no Install or Custom setup, names both versions, no folder page appears, and the progress and
+# last pages say updating and updated, not installing and installed.
+function Find-UpdateProblems($Dialogs, [string]$From, [string]$To) {
+    $all = @($Dialogs)
+    $first = @(Skip-PreparingDialogs $all) | Select-Object -First 1
+    $names = if ($first) { @($first.Buttons | ForEach-Object { $_.Name }) } else { @() }
+    if (-not ($names -match '^&?Update$') -or ($names -match '^&?(Install|Custom setup)$')) {
+        "the update's first page does not offer Update alone; its buttons: $($names -join ', ')"
+    }
+    $versions = "From version $From to version $To."
+    if (-not ($all | Where-Object { ($_.Texts -contains 'Update Puddle') -and ($_.Texts -contains $versions) })) { "no page is titled 'Update Puddle' with '$versions'" }
+    foreach ($d in $all) {
+        $text = $d.Texts -join ' '
+        if ($text -match 'Install Puddle in this folder|Custom setup|Destination Folder') { "the update shows a folder page: $text" }
+        if ($text -match 'Installing Puddle|Puddle is installed') { "the update shows an install page: $text" }
+    }
+    if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Puddle was updated' })) { "no page says 'Puddle was updated'" }
+    foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Updating Puddle' })) {
+        if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Updating page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
+    }
+}
+
+# The update a person makes by opening the newer MSI: its own pages, Update to Finish. The finish page's launch
+# box is switched off on the command line: the test's own first launch must be the one that shows the
+# "updated" banner.
+function Update-WithUi([string]$Package, [string]$LogName, [string]$From, [string]$To) {
+    $ui = Invoke-MsiexecWithUi @('/i', "`"$Package`"", 'PUDDLE_LAUNCH_AFTER_UPDATE=""') $LogName 600
+    Expect ($ui.Code -eq 0) "msiexec /i (the update) exited with $($ui.Code); see $($ui.Log)"
+    $problems = @(Find-DialogProblems $ui.Dialogs) + @(Find-UpdateProblems $ui.Dialogs $From $To)
+    Expect ($problems.Count -eq 0) "the update's dialogs: $($problems -join '; ')"
+    Write-Host ("updated through {0} dialogs in {1:N0} s" -f $ui.Dialogs.Count, $ui.Seconds)
 }
 
 function Test-RefusalShown($Dialogs) {

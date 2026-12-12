@@ -156,7 +156,7 @@ function Find-PlaceholderRows($Rows) {
 $ActionsWithText = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts',
     'WriteRegistryValues', 'RemoveRegistryValues', 'RegisterUser', 'RegisterProduct', 'PublishProduct', 'PublishFeatures', 'UnpublishFeatures',
     'RemoveExistingProducts', 'ProcessComponents', 'FindRelatedProducts', 'AppSearch', 'MigrateFeatureStates', 'RollbackCleanup',
-    'InstallAdminPackage')
+    'InstallAdminPackage', 'InstallValidate')
 
 # The actions that handle one item at a time and carry a template for the Show details line.
 $ActionsWithTemplate = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts')
@@ -172,6 +172,18 @@ function Find-InstallerTextProblems($Rows) {
         if ($row -and "$($row.Template)" -notmatch '[A-Za-z]{3,}.*\[[0-9]+\]') { "$action has no template with plain words round a field (the Show details line would be empty)" }
     }
     foreach ($raw in Find-PlaceholderRows $Rows) { "raw placeholder: $raw" }
+}
+
+# The package's ProductVersion, the version an update page names.
+function Get-PackageVersion([string]$Path) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @((Resolve-Path $Path).Path, 0))
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $row = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    $version = $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, @(1))
+    $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $version
 }
 
 # Every row of the MSI's ActionText table as Action, Description, Template.
@@ -712,7 +724,7 @@ if ($SelfTest) {
     Check 'the progress page gets no button (Cancel is never pressed)' ($null -eq (Select-DialogButton @((Btn '&Back' $false), (Btn '&Next >' $false), (Btn 'Cancel'))))
     $first = Dlg 'Puddle Setup' @('Install Puddle', 'Puddle runs your coding agents') @((Btn '&Install'), (Btn '&Custom setup'), (Btn 'Cancel'))
     $customPage = Dlg 'Puddle Setup' @('Custom setup', 'Install Puddle in this folder:') @((Btn '&Back'), (Btn '&Install'), (Btn 'Cancel'))
-    $copying = Dlg 'Puddle Setup' @("Copying Puddle's files. This takes about a minute.")
+    $copying = Dlg 'Puddle Setup' @("Copying Puddle's files")
     $done = Dlg 'Puddle Setup' @('Puddle is installed', 'The setup log is saved here:', 'C:\Temp\MSI1.LOG') @((Btn 'Open the &log'), (Btn '&Finish'))
     $pages = @($first, $copying, $done)
     Check 'a plain installer run has no dialog problem' (@(Find-DialogProblems $pages).Count -eq 0)
@@ -737,6 +749,15 @@ if ($SelfTest) {
     Check 'a dialog with no text is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @()))) -join ';') -match 'shows no text')
     Check 'the installer own script-generation line is not a raw placeholder' (@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('Generating script operations for action: [1]')))).Count -eq 0)
     Check 'a raw placeholder in a dialog is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('File: [1],  Directory: [9]')))) -join ';') -match 'raw placeholder')
+    Check 'the update page gets Update' ((Select-DialogButton @((Btn '&Update'), (Btn 'Cancel'))).Name -eq '&Update')
+    $updateFirst = Dlg 'Puddle Setup' @('Update Puddle', 'From version 0.2.1 to version 0.3.0.', 'Puddle stays in its folder.') @((Btn '&Update'), (Btn 'Cancel'))
+    $updating = Dlg 'Puddle Setup' @('Updating Puddle', "Checking Puddle's folder") @((Btn 'Show &details'), (Btn 'Cancel'))
+    $updated = Dlg 'Puddle Setup' @('Puddle was updated', 'The setup log is saved here:') @((Btn '&Finish'))
+    Check 'an update with its own pages passes the update check' (@(Find-UpdateProblems @($prepare, $updateFirst, $updating, $updated) '0.2.1' '0.3.0').Count -eq 0)
+    Check 'an update that shows the install pages is named' ((@(Find-UpdateProblems $pages '0.2.1' '0.3.0') -join ';') -match 'does not offer Update alone')
+    Check 'an update page with the wrong versions is named' ((@(Find-UpdateProblems @($updateFirst, $updating, $updated) '0.2.0' '0.3.0') -join ';') -match "From version 0.2.0 to version 0.3.0")
+    Check 'an update that shows the folder page is named' ((@(Find-UpdateProblems @($updateFirst, $customPage, $updated) '0.2.1' '0.3.0') -join ';') -match 'folder page')
+    Check 'an update that ends on Puddle is installed is named' ((@(Find-UpdateProblems @($updateFirst, $updating, $done) '0.2.1' '0.3.0') -join ';') -match 'install page')
     $timed = Read-StartTimings '2026-12-11T10:00:00.1Z  INFO puddle_host: workspace start timings workspace=ab12cd34 restarted_in_place=true look_ms=12 boot_ms=3400 settle_ms=800 total_ms=4212'
     Check 'a start timings line gives its four times and the restart flag' (($timed.look_ms + $timed.boot_ms + $timed.settle_ms + $timed.total_ms + $timed.restarted_in_place) -eq '123400800' + '4212true')
     Check 'a line without the times gives no field and no error' ((Read-StartTimings 'INFO other line').Count -eq 0)
@@ -831,8 +852,9 @@ foreach ($path in @($Msi, $UpgradeMsi) | Where-Object { $_ }) {
     $rows = @(Get-ActionTextRows $path)
     $problems = @(Find-InstallerTextProblems $rows)
     Expect ($problems.Count -eq 0) "$path does not say what it does in plain words on the Installing page: $($problems -join '; ')"
+    # No duration: the copy takes 12 to 23 s, and an update spends its long wait in InstallValidate, which has its own line.
     $copy = @($rows | Where-Object { $_.Action -eq 'InstallFiles' })
-    Expect ($copy.Count -eq 1 -and $copy[0].Description -match "^Copying Puddle's files") "$path : InstallFiles says '$($copy.Description)', not the plain text"
+    Expect ($copy.Count -eq 1 -and $copy[0].Description -eq "Copying Puddle's files") "$path : InstallFiles says '$($copy.Description)', not the plain text"
 }
 
 if ($BaselineMsi) {

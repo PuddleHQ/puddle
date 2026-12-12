@@ -638,6 +638,10 @@ mod ext_probe {
 import os, sys, time, ctypes
 pid, hb, out, sig = int(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
 libc = ctypes.CDLL(None, use_errno=True)
+libc.mmap.restype = ctypes.c_void_p
+libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
+libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+PAGE = os.sysconf('SC_PAGE_SIZE')
 t0 = time.monotonic()
 def rd(p):
     try:
@@ -648,13 +652,45 @@ def beat():
         with open(hb, 'rb') as f: return f.read(8)
     except Exception: return b''
 o = open(out, 'w', buffering=1)
-o.write('sampler up\n')
-last, seen, stalls, k, nextat = beat(), time.monotonic(), 0, 0, 0
+exe = os.readlink('/proc/%d/exe' % pid)
+size = os.path.getsize(exe)
+fd = os.open(exe, os.O_RDONLY)
+base = libc.mmap(None, size, 1, 1, fd, 0)
+npages = (size + PAGE - 1) // PAGE
+def resident():
+    v = ctypes.create_string_buffer(npages)
+    libc.mincore(base, size, v)
+    return bytes(b & 1 for b in v.raw)
+def cg():
+    path = rd('/proc/%d/cgroup' % pid).split('::')[-1]
+    d = '/sys/fs/cgroup' + path
+    st = dict(l.split() for l in rd(d + '/memory.stat').split('\n') if ' ' in l)
+    mi = dict((l.split(':')[0], l.split()[1]) for l in rd('/proc/meminfo').split('\n') if ':' in l)
+    return 'cgroup=%s memory.max=%s memory.high=%s memory.current=%s cg_file=%s cg_active_file=%s cg_inactive_file=%s cg_workingset_refault_file=%s | MemTotal=%s MemFree=%s MemAvailable=%s Cached=%s Dirty=%s Writeback=%s Active(file)=%s Inactive(file)=%s' % (
+        path, rd(d + '/memory.max'), rd(d + '/memory.high'), rd(d + '/memory.current'), st.get('file'), st.get('active_file'), st.get('inactive_file'), st.get('workingset_refault_file'),
+        mi.get('MemTotal'), mi.get('MemFree'), mi.get('MemAvailable'), mi.get('Cached'), mi.get('Dirty'), mi.get('Writeback'), mi.get('Active(file)'), mi.get('Inactive(file)'))
+def maps():
+    m = []
+    for l in rd('/proc/%d/maps' % pid).split('\n'):
+        f = l.split()
+        if len(f) >= 6 and f[5] == exe:
+            a, b = (int(x, 16) for x in f[0].split('-'))
+            m.append((a, b, int(f[2], 16)))
+    return m
+first = resident()
+o.write('sampler up: exe %s, %d MiB, resident at load start %d of %d pages\n' % (exe, size >> 20, sum(first), npages))
+o.write('memory at load start: %s\n' % cg())
+snaps = [(0.0, first)]
+last, seen, stalls, k, nextat, nextsnap = beat(), time.monotonic(), 0, 0, 0, time.monotonic() + 1
 while os.path.exists('/proc/%d' % pid):
     time.sleep(0.02)
     now = time.monotonic(); b = beat()
+    if now > nextsnap and not k:
+        snaps.append((now - t0, resident())); snaps = snaps[:1] + snaps[-3:]; nextsnap = now + 1
     if b != last:
-        if k: o.write('stall#%d ended after about %d ms silent\n' % (stalls, (now - seen) * 1000))
+        if k:
+            r = resident()
+            o.write('stall#%d ended after about %d ms silent; resident now %d pages\n' % (stalls, (now - seen) * 1000, sum(r)))
         last, seen, k = b, now, 0
         continue
     silent = (now - seen) * 1000
@@ -662,6 +698,10 @@ while os.path.exists('/proc/%d' % pid):
     if k == 0: stalls += 1
     k += 1; nextat = now + 0.4
     o.write('=== stall#%d sample#%d: silent %d ms, sampler clock %.3f s, loadavg [%s] io [%s] cpu [%s]\n' % (stalls, k, silent, now - t0, rd('/proc/loadavg'), rd('/proc/pressure/io').split('\n')[0], rd('/proc/pressure/cpu').split('\n')[0]))
+    o.write('  memory: %s\n' % cg())
+    r = resident()
+    o.write('  exe resident now %d pages; snapshots: %s\n' % (sum(r), ', '.join('%.1fs:%d' % (t, sum(x)) for t, x in snaps)))
+    mp = maps()
     for tid in sorted(int(t) for t in os.listdir('/proc/%d/task' % pid)):
         b = '/proc/%d/task/%d' % (pid, tid)
         comm = rd(b + '/comm'); st = rd(b + '/stat')
@@ -669,12 +709,21 @@ while os.path.exists('/proc/%d' % pid):
         worker = comm.startswith('tokio-r')
         if not worker and state not in ('D', 'R'): continue
         sc = rd(b + '/syscall').split()
-        o.write('  tid=%d comm=%s state=%s wchan=%s syscall=%s pc=%s\n' % (tid, comm, state, rd(b + '/wchan'), sc[0] if sc else '?', sc[-1] if len(sc) > 2 else '-'))
+        pc = sc[-1] if len(sc) > 2 else '-'
+        page = ''
+        if pc.startswith('0x'):
+            v = int(pc, 16)
+            for a, e, off in mp:
+                if a <= v < e:
+                    i = (v - a + off) // PAGE
+                    page = ' exe_page=%d resident_now=%d at_start=%d in_snapshots=%s' % (i, r[i], first[i], ''.join(str(x[i]) for _, x in snaps))
+        o.write('  tid=%d comm=%s state=%s wchan=%s syscall=%s pc=%s%s\n' % (tid, comm, state, rd(b + '/wchan'), sc[0] if sc else '?', pc, page))
         ks = rd(b + '/stack')
-        if ks and ks != '?' and state != 'R':
-            for line in ks.split('\n')[:12]: o.write('    k ' + line + '\n')
-        if worker:
+        if ks and ks != '?' and state == 'D':
+            for line in ks.split('\n')[:6]: o.write('    k ' + line + '\n')
+        if worker and state == 'D':
             libc.syscall(234, pid, tid, sig)
+o.write('memory at the end: %s\n' % cg())
 o.write('sampler done\n')
 "#;
 

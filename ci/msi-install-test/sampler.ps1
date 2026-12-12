@@ -107,7 +107,7 @@ function Get-Sample($Previous, [datetime]$Started) {
     $lines = @('{0} elapsed_s={1:0} cpu_pct={2} mem_free_mb={3:0} mem_total_mb={4:0} commit_free_mb={5:0} commit_total_mb={6:0} {7} procs={8} phase={9}' -f
         [DateTime]::UtcNow.ToString('HH:mm:ss'), ([DateTime]::UtcNow - $Started).TotalSeconds, $cpu, ($os.FreePhysicalMemory / 1KB),
         ($os.TotalVisibleMemorySize / 1KB), ($os.FreeVirtualMemory / 1KB), ($os.TotalVirtualMemorySize / 1KB), $drives, $procs.Count, $phase)
-    $busy = @($procs | Sort-Object { $delta[[int]$_.ProcessId] } -Descending | Select-Object -First 4)
+    $busy = @($procs | Where-Object { $_.ProcessId -ne 0 } | Sort-Object { $delta[[int]$_.ProcessId] } -Descending | Select-Object -First 4)
     $named = @($procs | Where-Object { $WatchedNames -contains [IO.Path]::GetFileNameWithoutExtension($_.Name) })
     foreach ($p in @($named + ($busy | Where-Object { $named -notcontains $_ }))) { $lines += Format-Process $p $delta[[int]$p.ProcessId] }
     $windows = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)[$($_.Id)]: $($_.MainWindowTitle)" })

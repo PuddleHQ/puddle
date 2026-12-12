@@ -13,6 +13,7 @@ mod backup;
 mod catalogue;
 mod clock;
 mod covers;
+mod damaged;
 mod engine;
 mod environment;
 mod error;

@@ -52,7 +52,7 @@
 
 <StepHeading
   title="Look"
-  lead="Optional. Each applies at once, and you can change them any time in Settings, where you can also pick your own colours."
+  lead="Applies at once. Settings has custom colours."
 />
 
 <div class="status" aria-live="polite">
@@ -73,7 +73,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
     </label>
   {/each}
@@ -92,7 +91,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
       <span class="swatches" aria-hidden="true">
         {#each option.swatch as [light, dark] (light + dark)}
@@ -117,7 +115,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
     </label>
   {/each}
@@ -129,11 +126,6 @@
 </div>
 
 <style>
-  .desc {
-    display: block;
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-  }
   .status {
     min-height: 1.5rem;
   }

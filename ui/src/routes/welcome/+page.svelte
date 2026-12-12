@@ -20,13 +20,8 @@
 
 <StepHeading title="Welcome to Puddle" />
 <p class="body">
-  Your code runs in a small virtual machine per workspace. Nothing leaves it
-  unless you allow the host, and every connection is logged.
-</p>
-<p class="body">
-  The next steps take about a minute: a check of this computer, certificates,
-  how you want to connect, which hosts Puddle decrypts, and your first
-  workspace.
+  Each workspace is a small VM. Nothing leaves it unless you allow the host.
+  Every connection is logged.
 </p>
 <div class="actions">
   <button
@@ -37,7 +32,7 @@
   >
     Skip setup
   </button>
-  <a class="btn primary" href={around("welcome").next}>Get started</a>
+  <a class="btn primary" href={around("welcome").next}>Continue</a>
 </div>
 <ConfirmDialog
   bind:open={asking}
@@ -48,7 +43,6 @@
   onConfirm={() => void skip()}
 />
 <p class="import">
-  Moving from another computer?
   <a class="btn" href={`${WELCOME_ROOT}/import`}>Import a backup</a>
 </p>
 

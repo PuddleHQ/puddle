@@ -164,7 +164,11 @@ test("shows every page with Puddle's defaults, no CSP violations", async ({
   await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
     "code_server",
   );
-  await expect(page.getByText(/Open VSX/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Extensions come from Open VSX, not Microsoft's Marketplace.",
+    ),
+  ).toBeVisible();
   await staysEmpty(page, csp);
 });
 

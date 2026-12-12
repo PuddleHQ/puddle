@@ -48,7 +48,7 @@ export function trustNote(press: {
 
 /** What the step is for, in one place the page shows above the lines. */
 export const PURPOSE =
-  "Some apps in your workspaces serve a web page over HTTPS, and Puddle forwards that page to your own browser at https://localhost. Puddle makes one certificate for localhost so your browser opens those pages without a warning. Nothing else needs it.";
+  "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.";
 
 /** The expert text behind the page's "More details" toggle: why, what is trusted, how to undo it, what skipping costs. */
 export const MORE_DETAILS: readonly string[] = [
@@ -111,7 +111,7 @@ export function devCertificateLine(status: DevCertificate | undefined): Line {
       return {
         tone: "skipped",
         title: "Development certificate: not checked yet",
-        text: "Puddle hasn't looked at whether your browser trusts its localhost certificate.",
+        text: "",
         impact:
           "Until it is trusted, your browser warns on workspace apps at https://localhost.",
       };
@@ -144,7 +144,7 @@ export function rootsLine(
     return {
       tone: "skipped",
       title: "Company certificates: not read yet",
-      text: "Puddle has not read this computer's certificate stores yet.",
+      text: "",
     };
   }
   if (roots.unreadable_stores.length > 0) {

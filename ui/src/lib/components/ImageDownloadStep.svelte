@@ -40,8 +40,7 @@
     </p>
   {:else}
     <p class="line">
-      The first workspace downloads its image once, which can take a few
-      minutes.
+      The first workspace downloads its image once (a few minutes).
     </p>
     {#if d.state === "failed"}
       <p class="line failed" role="alert">
@@ -52,10 +51,6 @@
     <button type="button" class="btn" onclick={() => void store.begin()}>
       Download the image
     </button>
-    <p class="muted note">
-      This fetches the image from its registry; nothing downloads until you
-      click.
-    </p>
   {/if}
   {#if store.problem}
     <p class="line failed" role="alert">{store.problem}</p>
@@ -69,15 +64,11 @@
     gap: var(--space-2);
     margin: 0;
   }
-  .line,
-  .note {
+  .line {
     margin: 0;
   }
   .muted {
     color: var(--color-text-muted);
-  }
-  .note {
-    font-size: var(--text-sm);
   }
   .failed {
     color: var(--color-danger);

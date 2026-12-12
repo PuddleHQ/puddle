@@ -243,9 +243,11 @@ test("a fresh install is led through every step and then opens on the workspaces
   await goOn(page, "Look");
 
   // Done: says where settings live, then opens the workspace list.
-  await expect(heading(page, "You're all set")).toBeVisible();
-  await expect(page.getByText(/Feedback is very welcome/)).toBeVisible();
-  await goOn(page, "You're all set");
+  await expect(heading(page, "Setup done")).toBeVisible();
+  await expect(
+    page.getByText("Feedback: issues of PuddleHQ/puddle on GitHub."),
+  ).toBeVisible();
+  await goOn(page, "Setup done");
   await expect(page).toHaveURL(/\/workspaces$/);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
@@ -266,7 +268,7 @@ test("the Done step downloads the workspace image only when asked and shows it r
 }) => {
   await freshInstall(page, backend);
   await page.goto("/welcome/done");
-  await expect(heading(page, "You're all set")).toBeVisible();
+  await expect(heading(page, "Setup done")).toBeVisible();
   const imageState = async () =>
     (
       (await (
@@ -438,7 +440,7 @@ for (const [how, end] of [
     "finishing it on the last step",
     async (page: Page) => {
       await page.goto("/welcome/done");
-      await goOn(page, "You're all set");
+      await goOn(page, "Setup done");
     },
   ],
   [
@@ -514,7 +516,11 @@ test("Trust it now shows a no and a failure in words, and ends the offer after a
   ).toBeVisible();
   const trust = page.getByRole("button", { name: "Trust it now" });
   // The reason for the question and what Windows will ask are on the page before the press.
-  await expect(page.getByText(/Nothing else needs it/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+    ),
+  ).toBeVisible();
   await page.getByText("More details", { exact: true }).click();
   await expect(page.getByText(/Manage user certificates/)).toBeVisible();
   await page.getByText("Remediation", { exact: true }).click();
@@ -684,6 +690,6 @@ test("the blocked system check and the form dialog pass the accessibility scan",
   await expectNoAxeViolations(page);
 
   await page.goto("/welcome/done");
-  await expect(heading(page, "You're all set")).toBeVisible();
+  await expect(heading(page, "Setup done")).toBeVisible();
   await expectNoAxeViolations(page);
 });

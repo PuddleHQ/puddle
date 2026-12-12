@@ -5929,6 +5929,269 @@
         }
       }
     },
+    "/api/proxy-sign-in-questions": {
+      "get": {
+        "tags": [
+          "network"
+        ],
+        "summary": "The proxies the network announced (WPAD) that asked for a sign-in and wait for the user's\nanswer, and the answers kept. Until a proxy is allowed nothing identifying the user is sent to\nit, and a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`). A\nproxy named by the settings or policy, or inside the machine's own DNS suffix, is never asked\nabout.",
+        "operationId": "list_proxy_sign_in_questions",
+        "responses": {
+          "200": {
+            "description": "the waiting proxies and the answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proxy-sign-in-questions/{host}": {
+      "put": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Answers \"sign in to the proxy `host` with your Windows account?\" for every port of the host.\nThe answer is kept in the settings and used at once: allowed, the next connection signs in;\ndenied, connections through it stay refused and it is not asked about again.",
+        "operationId": "answer_proxy_sign_in",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "description": "the proxy host (a port is ignored)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxySignInAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "kept; the questions and answers now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "not a proxy host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Removes the answer for the proxy host `host`: its next sign-in asks again. One with no answer\nis fine.",
+        "operationId": "forget_proxy_sign_in",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "description": "the proxy host (a port is ignored)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "removed; the questions and answers now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "not a proxy host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/proxy-sign-ins": {
       "get": {
         "tags": [
@@ -20105,6 +20368,41 @@
           },
           {
             "type": "object",
+            "description": "A proxy the network announced asked for a sign-in, and Puddle waits for the user to allow\nsigning in to it with their own account: a new entry in `GET /api/proxy-sign-in-questions`.\nSent once per proxy host until it is answered. Global: it goes to the owner's streams.",
+            "required": [
+              "host",
+              "type"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "description": "The proxy host, lower case, without the port (the answer covers every port)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "proxy_sign_in_asked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An answer to a proxy sign-in question was given or removed. Carries no data: refetch\n`GET /api/proxy-sign-in-questions`. Global: it goes to the owner's streams.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "proxy_sign_in_answers_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The list of background problems changed (something Puddle does on its own failed, or the\ncause went away). Carries no data: refetch `GET /api/problems`. Global: every\nsubscriber gets it (each refetches what it may see).",
             "required": [
               "type"
@@ -22697,6 +22995,46 @@
         },
         "additionalProperties": false
       },
+      "ProxySignInAnswerRequest": {
+        "type": "object",
+        "description": "The user's answer for one proxy host.",
+        "required": [
+          "allow"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "Sign in to it with the user's own account (`true`) or never (`false`)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProxySignInAnswerView": {
+        "type": "object",
+        "description": "One answer to \"sign in to the proxy with your Windows account?\".",
+        "required": [
+          "host",
+          "allow",
+          "at"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "Signing in is allowed; `false` means denied."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the user answered, in milliseconds since the epoch.",
+            "minimum": 0
+          },
+          "host": {
+            "type": "string",
+            "description": "The proxy host, lower case, without the port: the answer covers every port."
+          }
+        },
+        "additionalProperties": false
+      },
       "ProxySignInList": {
         "type": "object",
         "description": "The proxies Puddle holds a sign-in for.",
@@ -22710,6 +23048,30 @@
               "$ref": "#/components/schemas/StoredSignIn"
             },
             "description": "Sorted by proxy."
+          }
+        }
+      },
+      "ProxySignInQuestions": {
+        "type": "object",
+        "description": "The proxies the network announced that wait for the user's answer, and the answers kept.",
+        "required": [
+          "waiting",
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxySignInAnswerView"
+            },
+            "description": "The answers kept, sorted by host."
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Proxy hosts that asked for a sign-in and have no answer yet, sorted. Until one is answered,\na connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`)."
           }
         }
       },

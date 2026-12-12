@@ -284,6 +284,16 @@ impl Notifier {
                 detail,
                 ..
             } => self.progress(now, prefs, in_front, workspace, *step, detail.as_deref()),
+            // A proxy that waits for the user before Puddle signs in to it as them: nothing gets
+            // through it until then, so it is a question like a request, under the same switch.
+            Event::ProxySignInAsked { host } if allowed(prefs, Kind::Requests, in_front) => {
+                vec![Notice {
+                    title: format!("Sign in to the proxy {}?", clean(host)),
+                    body: "With your Windows account. Open the inbox to allow or deny.".to_owned(),
+                    request: None,
+                    workspace: None,
+                }]
+            }
             Event::DiskSpaceChanged { level, free_mib } => {
                 // Told apart from `allowed`: the level is remembered even while the switch is off,
                 // so turning it on later does not announce a state that was there all along.

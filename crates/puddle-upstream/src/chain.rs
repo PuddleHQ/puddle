@@ -415,10 +415,24 @@ impl Chain {
         self.consent.waiting()
     }
 
-    /// The user's answer to "sign in to this proxy as you?" for a proxy the network announced,
-    /// kept for every port of its host until the process ends.
-    pub fn answer_sign_in(&self, proxy: &ProxyAddr, allow: bool) {
-        self.consent.answer(proxy, allow);
+    /// The user's answer to "sign in to this proxy as you?" for the proxy host `host` the network
+    /// announced, kept for every port of the host until the process ends or
+    /// [`Chain::forget_sign_in`]. The host keeps the answers and gives them again at start.
+    pub fn answer_sign_in(&self, host: &str, allow: bool) {
+        self.consent.answer(host, allow);
+    }
+
+    /// Takes back the answer for the proxy host `host` (the user removed it), so its next sign-in
+    /// asks again.
+    pub fn forget_sign_in(&self, host: &str) {
+        self.consent.forget(host);
+    }
+
+    /// A receiver of the proxies whose host began to wait for the user's answer: one notice per
+    /// host until it is answered. [`Chain::sign_in_questions`] lists the same proxies.
+    #[must_use]
+    pub fn sign_in_asks(&self) -> tokio::sync::broadcast::Receiver<ProxyAddr> {
+        self.consent.asks()
     }
 
     /// The stand-in for the system resolver, if one was given.
@@ -710,8 +724,12 @@ impl Chain {
                 why,
             })
         };
+        // A Basic header remembered from a sign-in the user has since taken back is not sent.
         let memo = self.memo(proxy);
-        let mut header = memo.as_ref().and_then(Memo::basic_header);
+        let mut header = memo
+            .as_ref()
+            .filter(|_| permit == Permit::Allowed)
+            .and_then(Memo::basic_header);
         *used = header.as_deref().and_then(scheme_word);
         let mut session = None;
         if header.is_none() && permit == Permit::Allowed {

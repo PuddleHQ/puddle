@@ -510,6 +510,7 @@ impl<R: Runtime + Clone> Host<R> {
                         &mut background.restore,
                         &mut background.network_events,
                         &mut background.sign_in_failures,
+                        &mut background.sign_in_asks,
                         &mut background.git_changes,
                         &mut background.sign_in_notices,
                         &mut background.editor_updates,

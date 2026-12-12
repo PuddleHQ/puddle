@@ -109,7 +109,10 @@ pub use network_health::{
 pub use orphans::{OrphanVolumeList, OrphanVolumeView, RestoreOrphanRequest};
 pub use ports::{PortEntry, PortForwardRequest, WorkspacePorts};
 pub use presence::{ClientKind, PresenceReport};
-pub use proxy_sign_in::{ProxySignInList, ProxySignInRequest, StoredSignIn};
+pub use proxy_sign_in::{
+    ProxySignInAnswerRequest, ProxySignInAnswerView, ProxySignInList, ProxySignInQuestions,
+    ProxySignInRequest, StoredSignIn,
+};
 pub use repos::{
     AccountProfile, AccountProfileRequest, RepoListState, RepoListing, RepoNote, RepoNoteCode,
     RepoProblem, RepoProblemCode, RepoRefreshRequest, RepoRole, RepoSource, RepoSources, RepoView,

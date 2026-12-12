@@ -61,7 +61,7 @@ pub use learned::{LearnedService, NoLearned};
 pub use network_health::FakeNetworkHealth;
 pub use network_health::{
     HostNetworkHealth, NetworkHealthError, NetworkHealthService, NoNetworkHealth, PullProxyState,
-    forward_network_changes, forward_proxy_sign_in_failures,
+    forward_network_changes, forward_proxy_sign_in_asks, forward_proxy_sign_in_failures,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use ports::FakePorts;

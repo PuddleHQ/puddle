@@ -474,7 +474,9 @@ describe("CreateWorkspaceForm", () => {
       "4",
     ]);
     expect(slider.getAttribute("aria-valuetext")).toBe("4 CPUs");
-    expect(screen.getByText(/This computer has 12\./)).toBeInTheDocument();
+    expect(
+      screen.getByText("Of 12. JetBrains Gateway needs at least 4."),
+    ).toBeInTheDocument();
     expect(slider.parentElement?.querySelector("output")).toHaveTextContent(
       "4",
     );

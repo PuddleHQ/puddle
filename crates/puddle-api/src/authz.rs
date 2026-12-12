@@ -412,6 +412,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions"
             | "/api/interception"
             | "/api/interception/learned-limits"
             | "/api/interception/never-decrypt"
@@ -425,6 +426,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents/{kind}"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions/{host}"
             | "/api/app-icons/custom"
             | "/api/interception"
             | "/api/interception/learned-limits"
@@ -432,7 +434,12 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/audit/retention"
             | "/api/auth/methods",
         )
-        | ("DELETE", "/api/app-icons/custom" | "/api/proxy-sign-ins/{proxy}")
+        | (
+            "DELETE",
+            "/api/app-icons/custom"
+            | "/api/proxy-sign-ins/{proxy}"
+            | "/api/proxy-sign-in-questions/{host}",
+        )
         | (
             "POST",
             "/api/dev-certificate/trust"
@@ -528,10 +535,10 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         }
         ("POST", "/api/rules" | "/api/request-rules") => (A::ChangeRules, T::Own),
         ("POST", "/api/rules/{id}/undo") => (A::DecideRequests, T::Rule),
+        ("GET", "/api/rules/{id}/covers") => (A::ReadRules, T::Rule),
         ("DELETE" | "PUT", "/api/rules/{id}")
-        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled") => {
-            (A::ChangeRules, T::Rule)
-        }
+        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled")
+        | ("POST", "/api/rules/{id}/absorb") => (A::ChangeRules, T::Rule),
         ("DELETE", "/api/request-rules/{id}") | ("PUT", "/api/request-rules/{id}/enabled") => {
             (A::ChangeRules, T::RequestRule)
         }

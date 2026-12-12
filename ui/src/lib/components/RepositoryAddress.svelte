@@ -30,8 +30,7 @@
     /** The refusal to show now, or `null`. */
     error?: string | null;
     /**
-     * What the field accepts, shown while there is no refusal and no shorthand to expand. An
-     * address in `backticks` shows as code, which breaks anywhere so it never pushes the page wide.
+     * What the field accepts, shown while there is no refusal and no shorthand to expand.
      */
     hint: string;
     /** Whether the "Choose from your repositories" search shows. */
@@ -48,11 +47,6 @@
     "url" in resolved && resolved.url !== value.trim()
       ? `Will clone ${resolved.url}`
       : null,
-  );
-  const hintParts = $derived(
-    (willClone ?? hint)
-      .split(/`([^`]+)`/)
-      .map((text, i) => ({ text, code: i % 2 === 1 })),
   );
 </script>
 
@@ -77,9 +71,7 @@
       <p class="error" id="{id}-error" role="alert">{error}</p>
     {:else}
       <p class="hint" id="{id}-hint" aria-live="polite">
-        {#each hintParts as part, i (i)}{#if part.code}<code>
-              {part.text}
-            </code>{:else}{part.text}{/if}{/each}
+        {willClone ?? hint}
       </p>
     {/if}
   </div>
@@ -108,10 +100,6 @@
   }
   .hint {
     color: var(--color-text-muted);
-  }
-  .hint code {
-    font: inherit;
-    overflow-wrap: anywhere;
   }
   .error {
     color: var(--color-danger);

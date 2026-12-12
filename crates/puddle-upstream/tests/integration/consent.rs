@@ -118,14 +118,14 @@ async fn a_discovered_proxy_outside_the_dns_suffix_gets_no_token_before_the_answ
 async fn a_discovered_proxy_gets_the_token_once_the_user_said_yes_and_never_after_no() {
     let proxy = FakeProxy::start(Behaviour::Open).await;
     let chain = chain_over(&Found::Wpad, &proxy, Arc::new(PreemptiveNegotiate));
-    chain.answer_sign_in(&proxy.proxy_addr(), true);
+    chain.answer_sign_in(proxy.proxy_addr().host(), true);
     connect(&chain, &proxy).await.unwrap();
     assert_eq!(tokens(&proxy), [Some("Negotiate tok".to_owned())]);
     assert_eq!(chain.sign_in_questions(), Vec::<ProxyAddr>::new());
 
     let other = FakeProxy::start(Behaviour::Open).await;
     let chain = chain_over(&Found::Wpad, &other, Arc::new(PreemptiveNegotiate));
-    chain.answer_sign_in(&other.proxy_addr(), false);
+    chain.answer_sign_in(other.proxy_addr().host(), false);
     connect(&chain, &other).await.unwrap();
     assert_eq!(tokens(&other), [None]);
 }
@@ -160,12 +160,50 @@ async fn a_discovered_proxy_that_asks_for_a_sign_in_waits_for_the_answer() {
     );
     assert_eq!(chain.sign_in_questions(), [proxy.proxy_addr()]);
 
-    chain.answer_sign_in(&proxy.proxy_addr(), false);
+    chain.answer_sign_in(proxy.proxy_addr().host(), false);
     assert!(matches!(
         connect(&chain, &proxy).await.unwrap_err(),
         ChainError::SignInConsent { declined: true, .. }
     ));
 
-    chain.answer_sign_in(&proxy.proxy_addr(), true);
+    chain.answer_sign_in(proxy.proxy_addr().host(), true);
     connect(&chain, &proxy).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_again() {
+    let secret = fixture::password("secret");
+    let proxy = FakeProxy::start(Behaviour::Basic {
+        user: "u".into(),
+        password: secret.clone(),
+    })
+    .await;
+    let auth: Arc<dyn ProxyAuth> = Arc::new(AuthList::new().with(Arc::new(
+        BasicAuth::new().with_default(Credentials::new("u", &secret)),
+    )));
+    let chain = chain_over(&Found::Wpad, &proxy, auth);
+    let mut asks = chain.sign_in_asks();
+    connect(&chain, &proxy).await.unwrap_err();
+    // flake-ok: connect announces the waiting proxy before it returns the refusal
+    assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
+
+    chain.answer_sign_in(proxy.proxy_addr().host(), true);
+    connect(&chain, &proxy).await.unwrap();
+    assert!(
+        // flake-ok: connect announces the waiting proxy before it returns the refusal
+        asks.try_recv().is_err(),
+        "an answered proxy is not asked about"
+    );
+
+    chain.forget_sign_in(proxy.proxy_addr().host());
+    assert!(matches!(
+        connect(&chain, &proxy).await.unwrap_err(),
+        ChainError::SignInConsent {
+            declined: false,
+            ..
+        }
+    ));
+    // flake-ok: connect announces the waiting proxy before it returns the refusal
+    assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
+    assert_eq!(chain.sign_in_questions(), [proxy.proxy_addr()]);
 }

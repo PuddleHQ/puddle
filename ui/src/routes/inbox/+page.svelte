@@ -9,6 +9,7 @@
   import DecisionFlow from "#lib/components/DecisionFlow.svelte";
   import InboxShortcuts from "#lib/components/InboxShortcuts.svelte";
   import RequestRow from "#lib/components/RequestRow.svelte";
+  import ProxySignInAsks from "#lib/components/ProxySignInAsks.svelte";
   import SshAgentAsks from "#lib/components/SshAgentAsks.svelte";
   import Toast from "#lib/components/Toast.svelte";
   import { decidedSentence, expiryPhrase } from "#lib/decision/decided.ts";
@@ -31,6 +32,7 @@
     pending,
     slices,
   } from "#lib/stores/pending.svelte.ts";
+  import { proxySignInQuestions } from "#lib/stores/proxy-sign-in-questions.svelte.ts";
   import { ruleSets } from "#lib/stores/rule-sets.svelte.ts";
   import {
     sshAgentAsks,
@@ -111,6 +113,7 @@
     const stop = pending.start();
     const stopSets = ruleSets.start();
     const stopAsks = sshAgentAsks.start();
+    const stopProxyAsks = proxySignInQuestions.start();
     // The requests name workspaces by id; the page says their names, so it needs the list on a
     // first load too, not only after the Workspaces page has read it.
     const stopWorkspaces = workspaces.start();
@@ -121,6 +124,7 @@
       stop();
       stopSets();
       stopAsks();
+      stopProxyAsks();
       stopWorkspaces();
       clearInterval(clock);
     };
@@ -189,6 +193,11 @@
 
   async function answerAsk(ask: SshAgentAsk, answer: SshAgentAnswer) {
     const result = await sshAgentAsks.answer(ask, answer);
+    if (!result.ok) toasts.push(result.message, { tone: "error", ms: 8000 });
+  }
+
+  async function answerProxy(host: string, allow: boolean) {
+    const result = await proxySignInQuestions.answer(host, allow);
     if (!result.ok) toasts.push(result.message, { tone: "error", ms: 8000 });
   }
 
@@ -338,7 +347,7 @@
   <p class="muted">Loading requests&hellip;</p>
 {:else if pending.status === "failed"}
   <LoadNotice what="the requests" message={pending.loadError} />
-{:else if pending.groups.length === 0 && sshAgentAsks.asks.length === 0}
+{:else if pending.groups.length === 0 && sshAgentAsks.asks.length === 0 && proxySignInQuestions.waiting.length === 0}
   <section class="empty">
     <h2>All quiet</h2>
     <p>Nothing is waiting. New requests from your workspaces appear here.</p>
@@ -426,6 +435,12 @@
 
 <!-- Below the rows, never above: a section that appears above them would push every row down
      under the pointer, and a guest chooses when it appears. -->
+{#if proxySignInQuestions.waiting.length > 0}
+  <ProxySignInAsks
+    hosts={proxySignInQuestions.waiting}
+    onAnswer={answerProxy}
+  />
+{/if}
 {#if sshAgentAsks.asks.length > 0}
   <SshAgentAsks asks={sshAgentAsks.asks} {now} onAnswer={answerAsk} />
 {/if}

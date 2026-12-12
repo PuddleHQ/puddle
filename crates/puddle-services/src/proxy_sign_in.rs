@@ -7,7 +7,7 @@
 //! returns a password.
 
 #[cfg(any(test, feature = "testing"))]
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(any(test, feature = "testing"))]
 use std::sync::{Mutex, PoisonError};
 
@@ -51,6 +51,17 @@ pub trait ProxySignInService: Send + Sync {
     /// # Errors
     /// [`ProxySignInError::Store`] when the store failed.
     fn remove(&self, proxy: &ProxyAddr) -> Result<(), ProxySignInError>;
+
+    /// The proxy hosts the network announced that asked for a sign-in and wait for the user's
+    /// answer before anything identifying the user is sent to them; sorted.
+    fn questions(&self) -> Vec<String>;
+
+    /// Takes the user's answer for the proxy host `host` into use at once (the caller keeps it in
+    /// the settings).
+    fn answer(&self, host: &str, allow: bool);
+
+    /// Takes the answer for `host` back: its next sign-in asks again.
+    fn forget(&self, host: &str);
 }
 
 /// The service when none is wired in: nothing is stored and nothing can be.
@@ -69,6 +80,14 @@ impl ProxySignInService for NoProxySignIns {
     fn remove(&self, _: &ProxyAddr) -> Result<(), ProxySignInError> {
         Err(unavailable())
     }
+
+    fn questions(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn answer(&self, _: &str, _: bool) {}
+
+    fn forget(&self, _: &str) {}
 }
 
 fn unavailable() -> ProxySignInError {
@@ -82,6 +101,8 @@ fn unavailable() -> ProxySignInError {
 pub struct FakeProxySignIns {
     state: Mutex<BTreeMap<ProxyAddr, (String, String)>>,
     failing: Mutex<bool>,
+    /// Hosts waiting for an answer, and the answers taken into use.
+    questions: Mutex<(BTreeSet<String>, BTreeMap<String, bool>)>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -112,6 +133,27 @@ impl FakeProxySignIns {
             .unwrap_or_else(PoisonError::into_inner)
             .get(proxy)
             .map(|(_, password)| password.clone())
+    }
+
+    /// Makes `host` wait for an answer, as a proxy the network announced does when it asks for
+    /// a sign-in.
+    pub fn ask(&self, host: &str) {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .insert(host.to_ascii_lowercase());
+    }
+
+    /// The answer in use for `host`, for a test that checks it reached the proxy chain.
+    #[must_use]
+    pub fn answer_in_use(&self, host: &str) -> Option<bool> {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .get(host)
+            .copied()
     }
 
     fn store_down(&self) -> bool {
@@ -159,6 +201,31 @@ impl ProxySignInService for FakeProxySignIns {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(proxy);
         Ok(())
+    }
+
+    fn questions(&self) -> Vec<String> {
+        let questions = self
+            .questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        questions.0.iter().cloned().collect()
+    }
+
+    fn answer(&self, host: &str, allow: bool) {
+        let mut questions = self
+            .questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        questions.0.remove(host);
+        questions.1.insert(host.to_owned(), allow);
+    }
+
+    fn forget(&self, host: &str) {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .remove(host);
     }
 }
 

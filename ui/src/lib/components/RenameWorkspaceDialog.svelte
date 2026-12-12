@@ -59,7 +59,7 @@
 <FormDialog
   bind:open
   title="Rename workspace"
-  description="Only the name Puddle shows changes. The workspace keeps running, and its rules, settings and disk stay as they are."
+  description="Display name only. The id, rules and disk stay."
 >
   <form onsubmit={submit} novalidate>
     <div class="field">
@@ -75,14 +75,10 @@
           refusal = null;
         }}
         aria-invalid={shown ? "true" : undefined}
-        aria-describedby={shown ? `${id}-error` : `${id}-hint`}
+        aria-describedby={shown ? `${id}-error` : undefined}
       />
       {#if shown}
         <p class="error" id="{id}-error" role="alert">{shown}</p>
-      {:else}
-        <p class="hint" id="{id}-hint">
-          The new name shows everywhere, and in the prompt of new terminals.
-        </p>
       {/if}
     </div>
     <div class="actions">

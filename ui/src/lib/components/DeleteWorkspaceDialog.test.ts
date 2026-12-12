@@ -71,8 +71,8 @@ describe("what the dialog says about the disk", () => {
   it("says there is nothing to lose when the disk is already gone", async () => {
     open({ check: cleanCheck("web", { volume_missing: true }) });
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Its disk is already gone");
-    expect(dialog).toHaveTextContent("nothing is lost");
+    expect(dialog).toHaveTextContent("The disk is already gone.");
+    expect(dialog).toHaveTextContent("Nothing is lost.");
     expect(
       screen.getByRole("checkbox", { name: "Delete web" }),
     ).toBeInTheDocument();

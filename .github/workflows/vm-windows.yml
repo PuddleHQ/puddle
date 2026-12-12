@@ -220,7 +220,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        partition: [1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: whp
@@ -314,15 +314,23 @@ jobs:
           # under the steps that follow.
           log="$RUNNER_TEMP/vm-tests.log"
           : > "$log"
-          PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+          PROBE_DEFENDER=off PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             cargo-nextest nextest run --profile vm \
             --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \
             --archive-file "$(cygpath -m "$RUNNER_TEMP")/bundle/vm-tests.tar.zst" \
             --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx" --workspace-remap . \
-            "${part[@]}" > "$log" 2>&1 &
+            -E "test(vm_perf_records_cost_probe_prints_figures)" --no-capture > "$log" 2>&1 &
           nextest=$!
           tail -n +1 -f --pid="$nextest" "$log" || true
           wait "$nextest"
+          # PROBE: second pass with Defender's real-time scanning on (ci/defender-on.ps1)
+          pwsh -NoProfile -File ci/defender-on.ps1 || echo "defender-on failed"
+          PROBE_DEFENDER=on PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}b" \
+            cargo-nextest nextest run --profile vm \
+            --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \
+            --archive-file "$(cygpath -m "$RUNNER_TEMP")/bundle/vm-tests.tar.zst" \
+            --extract-to "$(cygpath -m "$RUNNER_TEMP")/vmx" --workspace-remap . \
+            -E "test(vm_perf_records_cost_probe_prints_figures)" --no-capture 2>&1 | tee -a "$log" || true
       - name: memory and processes after a failed or stopped run
         if: ${{ (failure() || cancelled()) && steps.whp.outputs.ok == 'true' }}
         # Best effort: a starved runner must not cost the upload after it.
@@ -395,7 +403,7 @@ jobs:
   vscode:
     name: vm-windows desktop VS Code (nightly)
     needs: [build, agent]
-    if: ${{ needs.build.outputs.run == 'true' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && !inputs.microsoft_editor_only }}
+    if: ${{ false }}
     permissions:
       contents: read
       actions: write
@@ -550,7 +558,7 @@ jobs:
   microsoft-editor:
     name: vm-windows Microsoft editor window (nightly)
     needs: [build, agent]
-    if: ${{ needs.build.outputs.run == 'true' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && !inputs.vscode_only }}
+    if: ${{ false }}
     permissions:
       contents: read
       actions: write

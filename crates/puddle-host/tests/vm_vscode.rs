@@ -501,6 +501,24 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await;
     }
 
+    /// Remote-SSH downloads its server in the guest, and Puddle allows neither download host by
+    /// itself (rules spec R-41): this workspace gets the two rules a user's Allow of each Inbox
+    /// request makes, before the attach. A refused download leaves the window showing the
+    /// folder with no server behind it; the Inbox walk and its purpose text for these two
+    /// hosts are the Microsoft editor e2e's.
+    async fn allow_server_download(api: &Api, name: &str) {
+        for host in SERVER_DOWNLOAD {
+            let rule = api
+                .post(
+                    "/api/rules",
+                    &json!({"scope": {"type": "workspace", "workspace": name}, "pattern": host, "effect": "allow"})
+                        .to_string(),
+                )
+                .await;
+            assert_eq!(rule.status, 201, "{}", rule.body);
+        }
+    }
+
     async fn boot() -> Story {
         let release = VsCodeRelease::from_env().expect("PUDDLE_VSCODE_DIR: ci/fetch-vscode.sh");
         let modules = PathBuf::from(
@@ -557,21 +575,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             )
             .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
-        // Remote-SSH downloads its server in the guest, and Puddle allows neither download host by
-        // itself (rules spec R-41): this workspace gets the two rules a user's Allow of each Inbox
-        // request makes, before the attach. A refused download leaves the window showing the
-        // folder with no server behind it; the Inbox walk and its purpose text for these two
-        // hosts are the Microsoft editor e2e's.
-        for host in SERVER_DOWNLOAD {
-            let rule = api
-                .post(
-                    "/api/rules",
-                    &json!({"scope": {"type": "workspace", "workspace": name}, "pattern": host, "effect": "allow"})
-                        .to_string(),
-                )
-                .await;
-            assert_eq!(rule.status, 201, "{}", rule.body);
-        }
+        allow_server_download(&api, &name).await;
         let attach = api
             .post(
                 &format!("/api/workspaces/{name}/attach"),

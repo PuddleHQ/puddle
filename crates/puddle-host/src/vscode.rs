@@ -55,7 +55,8 @@ impl VsCodeLauncher {
     }
 
     /// Starts `code` outside Puddle's kill-on-close job, so VS Code outlives Puddle. When a job
-    /// that is not Puddle's refuses the breakaway (access denied), it starts inside it instead.
+    /// that is not Puddle's refuses the breakaway (access denied; any other refusal of the start
+    /// fails the same way again and is reported), it starts inside it instead.
     fn spawn(&self, target: &DesktopTarget) -> std::io::Result<tokio::process::Child> {
         let start = |outside_job: bool| {
             let std_command = if outside_job {
@@ -72,7 +73,7 @@ impl VsCodeLauncher {
             command.spawn()
         };
         match start(true) {
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 tracing::warn!(error = %e, "a job forbids breakaway: starting VS Code inside it");
                 start(false)
             }

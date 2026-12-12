@@ -147,9 +147,12 @@
   }
 
   // A wildcard decided here may cover rules made earlier (R-72): the rule and what it covers.
-  let covering = $state<Pick<Rule, "id" | "pattern" | "pattern_kind"> | null>(
-    null,
-  );
+  // Set before the question opens; the dialog is closed until then.
+  let covering = $state<Pick<Rule, "id" | "pattern" | "pattern_kind">>({
+    id: 0,
+    pattern: "",
+    pattern_kind: "exact",
+  });
   let covered = $state.raw<CoveredRule[]>([]);
   let coveredOpen = $state(false);
 
@@ -167,7 +170,6 @@
 
   async function removeCovered(ids: number[]): Promise<string | null> {
     const rule = covering;
-    if (!rule) return null;
     const result = await rules.absorb(rule.id, ids);
     if (!result.ok) return result.message;
     toasts.push(

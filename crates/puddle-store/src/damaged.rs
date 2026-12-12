@@ -68,7 +68,9 @@ fn newest_backup(db: &Path) -> Option<PathBuf> {
 
 /// `path` with its modification time, when it is a file.
 fn stamped(path: PathBuf) -> Option<(SystemTime, PathBuf)> {
-    let meta = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file)?;
+    let meta = std::fs::metadata(&path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)?;
     Some((meta.modified().ok()?, path))
 }
 
@@ -76,7 +78,7 @@ fn stamped(path: PathBuf) -> Option<(SystemTime, PathBuf)> {
 pub(crate) fn describe(path: &Path, backup: Option<&Path>, detail: &str) -> String {
     let newest = backup.map_or_else(
         || {
-            "Puddle knows of no backup of it; use a folder made by `puddle backup` if you have one"
+            "Puddle knows of no backup of it; use a backup folder you made earlier if you have one"
                 .to_owned()
         },
         |backup| format!("The newest backup Puddle knows of is {}", backup.display()),

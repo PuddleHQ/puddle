@@ -168,7 +168,7 @@ fn the_text_names_the_file_the_damage_the_backup_and_the_way_back() {
     );
     let none = describe(Path::new("/data/puddle.db"), None, "x");
     assert!(
-        none.contains("Puddle knows of no backup of it; use a folder made by `puddle backup`"),
+        none.contains("Puddle knows of no backup of it; use a backup folder you made earlier"),
         "{none}"
     );
 }

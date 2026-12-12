@@ -625,6 +625,7 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
 . "$PSScriptRoot/msi-install-test/uninstall.ps1"
+. "$PSScriptRoot/msi-install-test/uninstall-edges.ps1"
 
 if ($SelfTest) {
     $failures = 0
@@ -980,4 +981,5 @@ Write-Host "left behind on purpose: $(($added | ForEach-Object { $_ -replace '^\
 Write-Host "gone from the machine since the start (not Puddle's): $($removed.Count)"
 if ($policy -eq 'run') { Test-UninstallKeepsData $current $PlantFootprint }
 Test-UninstallRunningApp $current $policy
+Test-UninstallEdges $current
 Step 'ok'

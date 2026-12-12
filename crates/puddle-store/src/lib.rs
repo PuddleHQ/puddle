@@ -12,6 +12,7 @@ mod audit;
 mod backup;
 mod catalogue;
 mod clock;
+mod damaged;
 mod engine;
 mod environment;
 mod error;

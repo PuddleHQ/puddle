@@ -314,6 +314,7 @@ impl Notifier {
             WorkspaceStep::PreparingVolume
             | WorkspaceStep::PullingImage
             | WorkspaceStep::UnpackingImage
+            | WorkspaceStep::PreparingEditor
             | WorkspaceStep::Starting => {
                 self.begun.entry(workspace.clone()).or_insert(now);
             }

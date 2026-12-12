@@ -80,6 +80,7 @@ import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { credential, identity } from "#lib/testing/fake-identities.ts";
 import {
   checkout,
+  cleanCheck,
   entryOf,
   listing,
   workspace,
@@ -102,6 +103,7 @@ beforeEach(() => {
   api.bodies = [];
   api.down = false;
   api.checkouts = {};
+  api.check = null;
   api.refuse.clear();
   idApi.identities = [
     identity(1, {
@@ -680,6 +682,96 @@ describe("identities and empty states", () => {
     );
     expect(
       section().getByText("No repository is listed for this workspace."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("unsaved work in a running workspace", () => {
+  const found = (
+    dir: string,
+    uncommitted: { items: string[]; more: number },
+    unpushed: { items: string[]; more: number },
+  ) => ({
+    dir,
+    clean: uncommitted.items.length + unpushed.items.length === 0,
+    uncommitted,
+    unpushed,
+    stashes: { items: [], more: 0 },
+  });
+  const none = { items: [], more: 0 };
+  const checks = () =>
+    api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check");
+
+  it("says a clean checkout holds nothing unsaved", async () => {
+    api.check = cleanCheck("w-dev", { repos: [found("api", none, none)] });
+    await mount();
+    expect(await section().findByText("Nothing unsaved")).toBeInTheDocument();
+  });
+
+  it("counts the files not committed, the listing's overflow included", async () => {
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [found("api", { items: [" M a", "?? b"], more: 3 }, none)],
+    });
+    await mount();
+    expect(
+      await section().findByText("5 files not committed"),
+    ).toBeInTheDocument();
+  });
+
+  it("counts the commits not pushed, and both counts together", async () => {
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [
+        found(
+          "api",
+          { items: ["?? b"], more: 0 },
+          { items: ["abc1 One"], more: 1 },
+        ),
+      ],
+    });
+    await mount();
+    expect(
+      await section().findByText("1 file not committed, 2 commits not pushed"),
+    ).toBeInTheDocument();
+  });
+
+  it("asks once when it opens and again only on Refresh", async () => {
+    api.check = cleanCheck("w-dev", { repos: [found("api", none, none)] });
+    await mount();
+    await section().findByText("Nothing unsaved");
+    expect(checks()).toHaveLength(1);
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [found("api", { items: ["?? n"], more: 0 }, none)],
+    });
+    await fireEvent.click(section().getByRole("button", { name: "Refresh" }));
+    expect(
+      await section().findByText("1 file not committed"),
+    ).toBeInTheDocument();
+    expect(checks()).toHaveLength(2);
+  });
+
+  it("does not ask of a stopped workspace and says to start it", async () => {
+    await mount(
+      { status: "stopped" },
+      listing([checkout("api", { entry: own })]),
+    );
+    expect(
+      section().getByText("Start it to check for unsaved work."),
+    ).toBeInTheDocument();
+    expect(section().getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(checks()).toHaveLength(0);
+  });
+
+  it("says when the check could not run", async () => {
+    api.refuse.set("GET /api/workspaces/{id}/delete-check", {
+      status: 500,
+      message: "the guest did not answer",
+    });
+    await mount();
+    expect(
+      await section().findByText(/could not check for unsaved work/),
     ).toBeInTheDocument();
   });
 });

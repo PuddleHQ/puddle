@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import AddRepositoryDialog from "./AddRepositoryDialog.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ManageCheckoutDialog from "./ManageCheckoutDialog.svelte";
@@ -11,6 +11,7 @@
   } from "#lib/stores/checkouts.svelte.ts";
   import { identities } from "#lib/stores/identities.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { UnsavedWorkStore } from "#lib/stores/unsaved-work.svelte.ts";
   import { WorkspaceGitStore } from "#lib/stores/workspace-git.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import {
@@ -21,6 +22,7 @@
     remoteDiffers,
     servingIdentity,
     stoppedWords,
+    unsavedWords,
     unreadableLabel,
     type ListEntry,
   } from "#lib/workspaces/checkouts.ts";
@@ -34,6 +36,7 @@
 
   const store = new CheckoutsStore();
   const git = new WorkspaceGitStore();
+  const unsaved = new UnsavedWorkStore();
   const wid = $derived(workspace.id);
 
   onMount(() => identities.start());
@@ -46,6 +49,12 @@
 
   const listing = $derived(store.listing);
   const running = $derived(workspace.status === "running");
+  // The unsaved-work check runs when the page opens and again on Refresh, never on a timer.
+  $effect(() => {
+    const id = wid;
+    if (id && running) untrack(() => void unsaved.refresh(id));
+    else untrack(() => unsaved.clear());
+  });
   const entries = $derived(workspace.repositories);
   const missing = $derived(missingEntries(entries, listing));
   const addOff = $derived(addProblem(workspace));
@@ -81,6 +90,8 @@
       null
     );
   }
+
+  const unsavedOf = (directory: string) => unsaved.byDirectory[directory];
 
   async function focusHeading() {
     await tick();
@@ -176,6 +187,14 @@
     <button
       type="button"
       class="btn"
+      disabled={!running || unsaved.status === "checking"}
+      onclick={() => void unsaved.refresh(wid)}
+    >
+      Refresh
+    </button>
+    <button
+      type="button"
+      class="btn"
       disabled={addOff !== null}
       aria-describedby={addOff ? "repos-add-reason" : undefined}
       onclick={() => (addOpen = true)}
@@ -194,6 +213,15 @@
     </p>
   {/if}
   {#if problem}<p class="error" role="alert">{problem}</p>{/if}
+  {#if !running}
+    <p class="hint">Start it to check for unsaved work.</p>
+  {:else if unsaved.status === "checking" && Object.keys(unsaved.byDirectory).length === 0}
+    <p class="hint" role="status">Checking for unsaved work&hellip;</p>
+  {:else if unsaved.problem}
+    <p class="error" role="alert">
+      Puddle could not check for unsaved work: {unsaved.problem}
+    </p>
+  {/if}
 
   {#if store.status === "loading" && listing === null}
     <p class="hint">Reading the checkouts&hellip;</p>
@@ -239,7 +267,14 @@
             {/if}
             {#if checkout.unreadable === null}
               <span class="meta">{branchLabel(checkout)}</span>
-              {#if checkout.dirty}<span class="meta warn">changes</span>{/if}
+              {#if unsavedOf(checkout.directory) !== undefined}
+                {@const words = unsavedWords(unsavedOf(checkout.directory)!)}
+                <span class="meta" class:warn={words !== null}>
+                  {words ?? "Nothing unsaved"}
+                </span>
+              {:else if checkout.dirty}
+                <span class="meta warn">changes</span>
+              {/if}
               {#if checkout.remote_url}
                 <span class="meta mono url" title={checkout.remote_url}>
                   {checkout.remote_url}

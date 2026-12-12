@@ -117,8 +117,22 @@ fn pin_lines_are_checked() {
     );
 }
 
+/// The archive in `out`, unpacked into `to` as plain tar entries; their names, sorted.
+fn unpack_archive(out: &Path, to: &Path) -> Vec<String> {
+    let file = std::fs::File::open(out.join(ARCHIVE)).unwrap();
+    let mut archive = tar::Archive::new(zstd::stream::read::Decoder::new(file).unwrap());
+    std::fs::create_dir_all(to).unwrap();
+    let mut names = Vec::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        names.push(entry.path().unwrap().to_string_lossy().into_owned());
+        entry.unpack_in(to).unwrap();
+    }
+    names
+}
+
 #[test]
-fn builds_the_folder_with_its_notices_and_leaves_command_shims_out() {
+fn builds_one_archive_of_the_patched_folder_with_its_notices_and_leaves_command_shims_out() {
     let dir = tempfile::tempdir().unwrap();
     let (source, pin) = make(dir.path(), "9.9.9", &["node_modules/.bin/semver"]);
     let out = dir.path().join("bundle");
@@ -126,16 +140,50 @@ fn builds_the_folder_with_its_notices_and_leaves_command_shims_out() {
     let manifest = assemble(&source, &pin, &patch(), &out, Some(&licences)).unwrap();
     assert_eq!(manifest.files, 6);
     assert_eq!(manifest.patch, patch().sha256);
+    assert_eq!(manifest.skipped_links, 1);
+    let mut listed: Vec<String> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, ["code-server.json", ARCHIVE]);
+    assert!(!dir.path().join("bundle.partial").exists());
+    let tree = dir.path().join("unpacked");
+    let names = unpack_archive(&out, &tree);
+    let files = [
+        "LICENSE",
+        "PUDDLE-NOTICE.txt",
+        "ThirdPartyNotices.txt",
+        "bin/code-server",
+        "lib/node",
+        "lib/vscode/out/server-main.js",
+        "package.json",
+    ];
+    let mut regular: Vec<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|n| tree.join(n).is_file())
+        .collect();
+    regular.sort_unstable();
+    assert_eq!(regular, files);
     assert_eq!(
-        std::fs::read_to_string(out.join(SERVER)).unwrap(),
+        manifest.archive,
+        Archive {
+            file: ARCHIVE.to_owned(),
+            sha256: sha256_file(&out.join(ARCHIVE)).unwrap(),
+            files: files.len(),
+            bytes: files
+                .iter()
+                .map(|f| std::fs::metadata(tree.join(f)).unwrap().len())
+                .sum(),
+        }
+    );
+    // Patched before it was packed.
+    assert_eq!(
+        std::fs::read_to_string(tree.join(SERVER)).unwrap(),
         "a;dispose(){q.clear();stop()}\n"
     );
-    assert_eq!(manifest.skipped_links, 1);
-    assert!(out.join("lib/node").is_file() && out.join("bin/code-server").is_file());
-    assert!(!out.join("node_modules/.bin/semver").exists());
-    assert!(!out.join(".download").exists());
-    assert!(!dir.path().join("bundle.partial").exists());
-    let note = std::fs::read_to_string(out.join("PUDDLE-NOTICE.txt")).unwrap();
+    let note = std::fs::read_to_string(tree.join("PUDDLE-NOTICE.txt")).unwrap();
     assert!(
         note.contains(&pin.sha256)
             && note.contains("MIT licence")
@@ -145,6 +193,7 @@ fn builds_the_folder_with_its_notices_and_leaves_command_shims_out() {
     );
     let json = std::fs::read_to_string(out.join("code-server.json")).unwrap();
     assert!(json.contains("\"version\": \"9.9.9\"") && json.contains(&pin.sha256));
+    assert!(json.contains(&manifest.archive.sha256), "{json}");
     assert!(
         json.contains(&format!("\"patch\": \"{}\"", patch().sha256)),
         "{json}"
@@ -157,10 +206,25 @@ fn builds_the_folder_with_its_notices_and_leaves_command_shims_out() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &str| std::fs::metadata(out.join(p)).unwrap().permissions().mode() & 0o777;
+        let mode = |p: &str| {
+            std::fs::metadata(tree.join(p))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
         assert_eq!(mode("lib/node"), 0o755);
         assert_eq!(mode("LICENSE"), 0o644);
     }
+}
+
+#[test]
+fn the_same_release_packs_to_the_same_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, pin) = make(dir.path(), "9.9.9", &[]);
+    let first = assemble(&source, &pin, &patch(), &dir.path().join("a"), None).unwrap();
+    let second = assemble(&source, &pin, &patch(), &dir.path().join("b"), None).unwrap();
+    assert_eq!(first.archive.sha256, second.archive.sha256);
 }
 
 #[test]

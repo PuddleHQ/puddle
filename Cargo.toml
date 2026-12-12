@@ -184,11 +184,12 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # added there count), the system roots and extra roots elsewhere.
 rustls-platform-verifier = "0.7"
 tar = { version = "0.4", default-features = false }
-# Unpacks the bundled code-server release (cargo xtask code-server); already in the tree.
+# Unpacks the upstream code-server release (cargo xtask code-server); already in the tree.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Encoded answers of a terminated connection are decoded so the proxy can find real secret values
 # in them: gzip and deflate through flate2 above, Brotli (pure Rust) and zstd (already in the tree
-# through microsandbox's async-compression).
+# through microsandbox's async-compression). Also packs the bundled code-server folder into one
+# archive (cargo xtask code-server) that the host unpacks.
 brotli-decompressor = { version = "6.2", default-features = false, features = ["std"] }
 # Test-only Brotli encoder (pure Rust) to build a Brotli bomb in the answer tests.
 brotli = { version = "9", default-features = false, features = ["std"] }
@@ -344,4 +345,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.memchr]
+opt-level = 3
+
+# `cargo xtask code-server` packs about 700 MB with zstd in a dev build (build-msi.sh), and the host's
+# tests unpack archives with it. Unoptimised, the C library packs several times slower.
+[profile.dev.package.zstd-sys]
 opt-level = 3

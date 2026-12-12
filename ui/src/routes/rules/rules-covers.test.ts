@@ -111,6 +111,20 @@ describe("a rule that covers other rules", () => {
     );
   });
 
+  it("says why the removal failed, keeps the dialog open and the rules in place", async () => {
+    api.covers.set(api.nextId, [{ rule: api.rules[0]!, cover: "redundant" }]);
+    await add("*.example.com");
+    const dialog = await screen.findByRole("alertdialog");
+    api.down = true;
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Puddle's service isn't answering.",
+    );
+    expect(hosts()).toContain("a.example.com");
+  });
+
   it("asks nothing when every covered rule only stays", async () => {
     api.covers.set(api.nextId, [{ rule: api.rules[1]!, cover: "stays" }]);
     await add("*.example.com");

@@ -43,17 +43,11 @@
   }
 </script>
 
-<StepHeading
-  title="System check"
-  lead="Puddle checks what it needs on this computer. Nothing here needs administrator rights."
-/>
+<StepHeading title="System check" lead="No administrator rights needed." />
 
 <div class="status" aria-live="polite">
   {#if notStarted}
-    <p class="muted">
-      The check starts a small test machine and a few tools. On some computers a
-      window may flash open for a moment while it runs.
-    </p>
+    <p class="muted">Starts a test VM. A window may flash open.</p>
   {:else if running}
     <p class="muted">
       Checking this computer. This takes a few seconds&hellip;
@@ -165,7 +159,7 @@
 {#if !fromSettings && (notStarted || running)}
   <p class="muted" id="continue-hint">
     {notStarted
-      ? "Press Start system check first. Continue unlocks when the check finishes."
+      ? "Run the check to continue."
       : "Continue unlocks when the check finishes."}
   </p>
 {/if}

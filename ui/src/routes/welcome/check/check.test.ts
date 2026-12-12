@@ -76,7 +76,9 @@ describe("system check step", () => {
       name: "System check",
     });
     expect(document.activeElement).toBe(heading);
-    expect(screen.getByText(/window may flash open/)).toBeVisible();
+    expect(
+      screen.getByText("Starts a test VM. A window may flash open."),
+    ).toBeVisible();
     await Promise.resolve();
     expect(runs()).toBe(0);
     expect(screen.queryByRole("list", { name: "Checks" })).toBeNull();
@@ -84,9 +86,7 @@ describe("system check step", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Continue" }),
-    ).toHaveAccessibleDescription(
-      "Press Start system check first. Continue unlocks when the check finishes.",
-    );
+    ).toHaveAccessibleDescription("Run the check to continue.");
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     await fireEvent.click(
       screen.getByRole("button", { name: "Start system check" }),

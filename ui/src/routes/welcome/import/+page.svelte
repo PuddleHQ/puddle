@@ -51,7 +51,7 @@
 
 <StepHeading
   title="Import a backup"
-  lead="Bring your rules, settings, workspaces and Git identities from a backup file made by Puddle."
+  lead="Restores rules, settings, the workspace list and Git identities from a Puddle backup. Nothing changes until you confirm."
 />
 
 <input
@@ -71,11 +71,6 @@
     is {safetyCopyTime(waiting)}.
   </p>
 {:else}
-  <p class="body">
-    Nothing is changed until you confirm. The checks of this computer, the
-    certificates and the connection to a Git host still run afterwards.
-  </p>
-
   {#if problem}
     <p class="error" role="alert" data-testid="import-problem">
       This file cannot be imported: {problem}
@@ -127,7 +122,6 @@
 {/if}
 
 <style>
-  .body,
   p {
     margin: 0;
   }

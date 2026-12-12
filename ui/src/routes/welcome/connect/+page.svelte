@@ -86,7 +86,7 @@
 
 <StepHeading
   title="How do you want to connect?"
-  lead="You can change both choices later in Settings. Each is saved as soon as you make it."
+  lead="Saved at once. Change later in Settings."
 />
 
 <div class="status" aria-live="polite">
@@ -106,7 +106,6 @@
   {@const view = store.view}
   <fieldset class="card">
     <legend>Isolated VS Code</legend>
-    <p class="muted">Optional: it needs nothing installed on this computer.</p>
     <label class="choice">
       <input
         type="radio"
@@ -164,8 +163,7 @@
       <span>
         <b>{DIRECT_SSH_DEFAULT_LABEL}</b>
         <span class="desc">
-          {DIRECT_SSH_HINT} Off by default; each workspace can set its own switch
-          later.
+          {DIRECT_SSH_HINT} Each workspace has its own switch.
         </span>
       </span>
     </label>

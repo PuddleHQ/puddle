@@ -27,9 +27,11 @@ pub use guest::{
     DEV_CERT_DIR, DEV_CERT_PATH, DEV_KEY_PATH, DEV_STEP_PATH, DEV_STEP_SH, DEV_SYSTEM_CA_PATH,
     GuestDevCert, dotnet_ssl_cert_dir,
 };
-pub use manager::{DevCertError, DevCertManager, DevCertReport, DevCertStatus, FOLDER, LEAF_FILE};
+pub use manager::{
+    DevCertError, DevCertManager, DevCertReport, DevCertStatus, FOLDER, LEAF_FILE, RETIRED_FILE,
+};
 pub use material::{DevCertMaterial, PrivateKey};
-pub use trust::{DevCertTrust, TrustError, TrustOutcome, Unsupported};
+pub use trust::{DevCertTrust, TrustError, TrustOutcome, Unsupported, UntrustOutcome};
 
 #[cfg(windows)]
 pub use crate::platform::WindowsTrust;

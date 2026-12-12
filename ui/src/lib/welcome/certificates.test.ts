@@ -142,8 +142,9 @@ describe("the development certificate line", () => {
   });
 
   it("explains the purpose and the Windows question in advance", () => {
-    expect(PURPOSE).toMatch(/forwards that page.*https:\/\/localhost/);
-    expect(PURPOSE).toMatch(/Nothing else needs it/);
+    expect(PURPOSE).toBe(
+      "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+    );
     const all = MORE_DETAILS.join(" ");
     expect(all).toMatch(/Security Warning that names the certificate/);
     expect(all).toMatch(/your Windows user only/);
@@ -156,7 +157,7 @@ describe("the development certificate line", () => {
       const line = devCertificateLine(status);
       expect(line.tone).toBe("skipped");
       expect(line.title).toBe("Development certificate: not checked yet");
-      expect(line.text).toMatch(/hasn't looked/);
+      expect(line.text).toBe("");
       expect(line.impact).toMatch(/browser warns/);
     }
   });

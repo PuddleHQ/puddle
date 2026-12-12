@@ -75,7 +75,7 @@
         <span class="text" data-testid="memory-text">{memory.label}</span>
       {:else}
         <span class="text muted" data-testid="memory-text">
-          {usage ? "Waiting for the guest to report it" : "Not available"}
+          {usage ? "Waiting" : "Not available"}
         </span>
       {/if}
     </li>
@@ -99,8 +99,7 @@
       <span class="text" data-testid="volume-text">
         {diskLabel(workspace)}
         <span class="muted">
-          (what the image takes on this computer: it only drops after Reclaim
-          space)
+          (on this computer; drops after Reclaim space)
         </span>
       </span>
     </li>

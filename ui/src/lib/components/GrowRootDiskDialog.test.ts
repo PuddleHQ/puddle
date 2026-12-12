@@ -32,7 +32,7 @@ describe("the grow root disk dialog", () => {
     const input = await field();
     expect(input).toHaveValue("20");
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Puddle restarts it; nothing saved to disk is lost",
+      "Grows live when it can, otherwise the workspace restarts. Nothing on disk is lost.",
     );
     expect(screen.getByRole("dialog")).toHaveTextContent("now 10 GiB");
     await fireEvent.input(input, { target: { value: "32" } });

@@ -67,7 +67,7 @@ mod story {
         Attached, BROWSER_MODULES_VAR, Node, VsCodeLaunch, VsCodeRelease, VsCodeWindow,
         local_terminal_probe,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use crate::support::{Api, Events, ended, named_id_options};
     use crate::vm_support::{VmHost, guest, start_vm_host_config};
@@ -76,9 +76,17 @@ mod story {
     /// and nothing else.
     const CANARY: &str = "gho_PuddleCanaryNotARealToken0000000000";
 
-    /// How long VS Code gets to attach, and to attach again after a reload: the first start downloads
-    /// nothing in the guest (the host uploads its server) but unpacks and starts it.
+    /// How long VS Code gets to attach, and to attach again after a reload: the first start
+    /// downloads the server in the guest (Remote-SSH uploads only its command line tool, which
+    /// fetches the server), unpacks and starts it.
     const UP: Duration = Duration::from_secs(240);
+
+    /// The hosts Remote-SSH downloads its server from in the guest: the update service, which
+    /// redirects to the download host.
+    const SERVER_DOWNLOAD: [&str; 2] = [
+        "update.code.visualstudio.com",
+        "vscode.download.prss.microsoft.com",
+    ];
 
     /// How long a guest-side effect gets to show (the most `eventually` allows).
     const SHOWS: Duration = Duration::from_secs(100);
@@ -493,6 +501,24 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await;
     }
 
+    /// Remote-SSH downloads its server in the guest, and Puddle allows neither download host by
+    /// itself (rules spec R-41): this workspace gets the two rules a user's Allow of each Inbox
+    /// request makes, before the attach. A refused download leaves the window showing the
+    /// folder with no server behind it; the Inbox walk and its purpose text for these two
+    /// hosts are the Microsoft editor e2e's.
+    async fn allow_server_download(api: &Api, name: &str) {
+        for host in SERVER_DOWNLOAD {
+            let rule = api
+                .post(
+                    "/api/rules",
+                    &json!({"scope": {"type": "workspace", "workspace": name}, "pattern": host, "effect": "allow"})
+                        .to_string(),
+                )
+                .await;
+            assert_eq!(rule.status, 201, "{}", rule.body);
+        }
+    }
+
     async fn boot() -> Story {
         let release = VsCodeRelease::from_env().expect("PUDDLE_VSCODE_DIR: ci/fetch-vscode.sh");
         let modules = PathBuf::from(
@@ -549,6 +575,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             )
             .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
+        allow_server_download(&api, &name).await;
         let attach = api
             .post(
                 &format!("/api/workspaces/{name}/attach"),
@@ -612,6 +639,25 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .unwrap();
         assert!(up.remote.contains("SSH:"), "{up:?}");
+        // The two rules decided the server download: neither host waits in the Inbox. The server
+        // also asks for `main.vscode-cdn.net` once it runs (it did before Puddle stopped allowing
+        // editor hosts too); the attach does not need it, so it may wait unanswered.
+        let pending = s
+            .api
+            .get(&format!("/api/pending?workspace={}", s.name))
+            .await
+            .json();
+        let waiting: Vec<&Value> = pending["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["state"] == "requested")
+            .filter(|r| SERVER_DOWNLOAD.iter().any(|h| r["host"] == *h))
+            .collect();
+        assert!(
+            waiting.is_empty(),
+            "a server download host waits in the Inbox despite its rule: {waiting:?}"
+        );
         for folder in ["api", "web"] {
             assert!(
                 up.folders.iter().any(|f| f == folder),

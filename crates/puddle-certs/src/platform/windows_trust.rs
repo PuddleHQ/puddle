@@ -17,11 +17,11 @@ use windows_sys::Win32::Security::Cryptography::{
     CERT_CONTEXT, CERT_STORE_ADD_USE_EXISTING, CERT_STORE_OPEN_EXISTING_FLAG,
     CERT_STORE_PROV_SYSTEM_W, CERT_STORE_READONLY_FLAG, CERT_SYSTEM_STORE_CURRENT_USER,
     CertAddCertificateContextToStore, CertCloseStore, CertCreateCertificateContext,
-    CertEnumCertificatesInStore, CertFreeCertificateContext, CertOpenStore, HCERTSTORE,
-    X509_ASN_ENCODING,
+    CertDeleteCertificateFromStore, CertEnumCertificatesInStore, CertFreeCertificateContext,
+    CertOpenStore, HCERTSTORE, X509_ASN_ENCODING,
 };
 
-use crate::devcert::{DevCertTrust, TrustError, TrustOutcome};
+use crate::devcert::{DevCertTrust, TrustError, TrustOutcome, UntrustOutcome};
 
 /// [`DevCertTrust`] over the current user's Windows certificate stores.
 #[derive(Debug, Default, Clone, Copy)]
@@ -148,6 +148,40 @@ impl Store {
         }
     }
 
+    /// Removes the certificate equal to `der` (one that is not there counts as removed). In the
+    /// user's `Root` store Windows confirms with the user first; a "No" is [`UntrustOutcome::Declined`].
+    #[expect(unsafe_code, reason = "CryptoAPI certificate removal")]
+    fn remove(&self, der: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        let mut previous: *const CERT_CONTEXT = ptr::null();
+        loop {
+            // SAFETY: `self.0` is an open writable store; `previous` is null or the context the
+            // last call returned, which this call frees (the enumeration's contract).
+            let next = unsafe { CertEnumCertificatesInStore(self.0, previous) };
+            if next.is_null() {
+                return Ok(UntrustOutcome::Removed);
+            }
+            previous = next;
+            if CertContext(next).der() != der {
+                continue;
+            }
+            // SAFETY: `next` is a live context of this store; the call frees it whether or not
+            // it succeeds, and the enumeration goes no further.
+            let deleted = unsafe { CertDeleteCertificateFromStore(next) };
+            // SAFETY: no preconditions; reads the last error before anything else can change it.
+            let code = unsafe { GetLastError() };
+            return if deleted != 0 {
+                Ok(UntrustOutcome::Removed)
+            } else if code == ERROR_CANCELLED {
+                Ok(UntrustOutcome::Declined)
+            } else {
+                Err(failed(
+                    "removing the certificate from the trusted roots",
+                    code,
+                ))
+            };
+        }
+    }
+
     fn contains(&self, der: &[u8]) -> bool {
         let mut found = false;
         self.each(|cert| {
@@ -196,6 +230,11 @@ impl DevCertTrust for WindowsTrust {
         let roots = open("Root", true)?
             .ok_or_else(|| TrustError::Failed("the trusted roots store is unavailable".into()))?;
         roots.add(cert_der)
+    }
+
+    fn untrust(&self, cert_der: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        // Not there at all (a store nothing was ever added to) is already removed.
+        open("Root", true)?.map_or(Ok(UntrustOutcome::Removed), |roots| roots.remove(cert_der))
     }
 }
 

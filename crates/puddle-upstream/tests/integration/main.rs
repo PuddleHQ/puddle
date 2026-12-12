@@ -3,6 +3,7 @@
 
 mod chain;
 mod connect_first;
+mod consent;
 mod discovery;
 mod health;
 mod proxy_edges;

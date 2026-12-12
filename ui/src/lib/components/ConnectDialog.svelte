@@ -41,17 +41,12 @@
   } = $props();
 </script>
 
-<FormDialog
-  bind:open
-  title="Connect to {workspace.name}"
-  description="Choose how to open this workspace."
->
+<FormDialog bind:open title="Connect to {workspace.name}">
   <div class="connect">
     <section aria-labelledby="connect-browser-h">
       <h3 id="connect-browser-h">Isolated VS Code</h3>
       <p class="desc" id="connect-browser-desc">
-        Opens a Puddle window with VS Code running inside the workspace, so it
-        stays isolated from this computer. It is not your own VS Code.
+        VS Code inside the workspace, in a Puddle window. Not your own VS Code.
         {#if server}{serverNote(server)}{/if}
         <a
           href="/settings/editor-server#set-server"

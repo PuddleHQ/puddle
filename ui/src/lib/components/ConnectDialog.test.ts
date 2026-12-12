@@ -63,18 +63,18 @@ describe("the Connect dialog", () => {
   it("names the server the browser editor uses, when known", async () => {
     open({}, "microsoft");
     await screen.findByRole("dialog");
-    expect(
-      screen.getByText(/downloaded by Puddle from Microsoft/),
-    ).toBeVisible();
+    expect(document.getElementById("connect-browser-desc")).toHaveTextContent(
+      "Downloaded from Microsoft.",
+    );
   });
 
   it("says nothing about a server before it is known", async () => {
     open({}, null);
     await screen.findByRole("dialog");
     expect(
-      screen.queryByText(/downloaded by Puddle from Microsoft/),
-    ).toBeNull();
-    expect(screen.getByText(/It is not your own VS Code/)).toBeVisible();
+      document.getElementById("connect-browser-desc"),
+    ).not.toHaveTextContent("Downloaded from Microsoft.");
+    expect(screen.getByText(/Not your own VS Code/)).toBeVisible();
   });
 
   it("says why the browser editor cannot be installed, and still lets the user try", async () => {

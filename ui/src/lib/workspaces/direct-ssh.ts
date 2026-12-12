@@ -10,7 +10,7 @@ export const DIRECT_SSH_DEFAULT_LABEL = `${DIRECT_SSH_LABEL} by default`;
 
 /** What the switch opens up, in the words of someone who has not met SSH. */
 export const DIRECT_SSH_HINT =
-  "Lets desktop VS Code, JetBrains and any other SSH client on this computer connect to the workspace. " +
+  "For desktop VS Code, JetBrains and other SSH clients. " +
   "Puddle allows none of their hosts by itself: the first connection asks you to approve the editor's server download in the Inbox.";
 
 /** The trust text: said once, when the switch is turned on. */

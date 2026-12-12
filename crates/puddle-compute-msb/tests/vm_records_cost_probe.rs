@@ -9,6 +9,7 @@
     clippy::unwrap_used,
     clippy::print_stdout,
     clippy::print_stderr,
+    unsafe_code,
     reason = "probe"
 )]
 #![cfg(windows)]

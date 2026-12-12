@@ -61,10 +61,10 @@ fn an_answer_is_kept_per_host_and_ends_the_wait() {
     );
     consent.wait_for(&a);
     assert_eq!(consent.waiting(), std::slice::from_ref(&a));
-    consent.answer(&b, false);
+    consent.answer(b.host(), false);
     assert_eq!(consent.waiting(), Vec::<ProxyAddr>::new());
     assert_eq!(consent.permit(&a, false, Vec::new), Permit::Declined);
-    consent.answer(&a, true);
+    consent.answer(a.host(), true);
     assert_eq!(consent.permit(&b, false, Vec::new), Permit::Allowed);
     assert_eq!(consent.permit(&b, true, Vec::new), Permit::Allowed);
 }
@@ -83,7 +83,7 @@ fn a_host_is_announced_once_when_it_begins_to_wait() {
     assert_eq!(asks.try_recv(), Ok(a.clone()));
     assert_eq!(asks.try_recv(), Ok(other));
     assert!(asks.try_recv().is_err(), "another port of a waiting host is not news");
-    consent.answer(&a, true);
+    consent.answer(a.host(), true);
     consent.forget("wpad-proxy.test");
     assert_eq!(consent.permit(&b, false, Vec::new), Permit::Ask);
     consent.wait_for(&b);
@@ -95,9 +95,11 @@ fn forgetting_one_host_keeps_the_others() {
     let consent = SignInConsent::default();
     let a = ProxyAddr::new("wpad-proxy.test", 3128);
     let other = ProxyAddr::new("other-proxy.test", 3128);
-    consent.answer(&a, false);
-    consent.answer(&other, true);
-    consent.forget("wpad-proxy.test");
+    consent.answer(a.host(), false);
+    consent.answer(other.host(), true);
+    consent.forget("WPAD-Proxy.test");
     assert_eq!(consent.permit(&a, false, Vec::new), Permit::Ask);
     assert_eq!(consent.permit(&other, false, Vec::new), Permit::Allowed);
+    consent.answer("WPAD-Proxy.test", true);
+    assert_eq!(consent.permit(&a, false, Vec::new), Permit::Allowed, "hosts are kept in lower case");
 }

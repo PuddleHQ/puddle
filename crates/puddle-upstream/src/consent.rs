@@ -104,19 +104,20 @@ impl SignInConsent {
         self.answers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(host);
+            .remove(&host.to_ascii_lowercase());
     }
 
-    /// Keeps the user's answer for every port of `proxy`'s host and stops waiting for it.
-    pub(crate) fn answer(&self, proxy: &ProxyAddr, allow: bool) {
-        self.answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(proxy.host().to_owned(), allow);
+    /// Keeps the user's answer for every port of the proxy host `host` and stops waiting for it.
+    pub(crate) fn answer(&self, host: &str, allow: bool) {
+        let host = host.to_ascii_lowercase();
         self.waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|p| p.host() != proxy.host());
+            .retain(|p| p.host() != host);
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(host, allow);
     }
 
     /// The proxies that met a sign-in and have no answer yet.

@@ -801,3 +801,23 @@ fn the_user_an_audit_event_is_for_is_never_sent() {
         r#"{"type":"audit_appended","id":7}"#
     );
 }
+
+#[test]
+fn proxy_sign_in_question_events_have_fixed_shapes_and_no_workspace() {
+    for (event, json) in [
+        (
+            Event::ProxySignInAsked {
+                host: "wpad-proxy.test".into(),
+            },
+            r#"{"type":"proxy_sign_in_asked","host":"wpad-proxy.test"}"#,
+        ),
+        (
+            Event::ProxySignInAnswersChanged {},
+            r#"{"type":"proxy_sign_in_answers_changed"}"#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&event).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+        assert_eq!(event.workspace(), None);
+    }
+}

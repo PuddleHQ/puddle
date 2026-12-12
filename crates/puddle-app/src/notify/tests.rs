@@ -687,3 +687,24 @@ fn each_workspace_has_its_own_start_clock_and_only_an_end_asks_for_a_name() {
         Some(&name("demo"))
     );
 }
+
+#[test]
+fn a_proxy_that_waits_for_the_sign_in_answer_asks_under_the_request_switch() {
+    let t0 = Instant::now();
+    let ask = Event::ProxySignInAsked {
+        host: "wpad-proxy.test\u{202e}".into(),
+    };
+    assert_eq!(
+        Notifier::default().handle(t0, &prefs(), false, &ask),
+        [Notice {
+            title: "Sign in to the proxy wpad-proxy.test??".to_owned(),
+            body: "With your Windows account. Open the inbox to allow or deny.".to_owned(),
+            request: None,
+            workspace: None,
+        }]
+    );
+    let mut off = prefs();
+    off.notifications = Some(false);
+    assert_eq!(Notifier::default().handle(t0, &off, false, &ask), NONE);
+    assert_eq!(Notifier::default().handle(t0, &prefs(), true, &ask), NONE);
+}

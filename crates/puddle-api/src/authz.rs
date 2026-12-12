@@ -412,6 +412,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions"
             | "/api/interception"
             | "/api/interception/learned-limits"
             | "/api/interception/never-decrypt"
@@ -425,6 +426,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents/{kind}"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions/{host}"
             | "/api/app-icons/custom"
             | "/api/interception"
             | "/api/interception/learned-limits"
@@ -432,7 +434,12 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/audit/retention"
             | "/api/auth/methods",
         )
-        | ("DELETE", "/api/app-icons/custom" | "/api/proxy-sign-ins/{proxy}")
+        | (
+            "DELETE",
+            "/api/app-icons/custom"
+            | "/api/proxy-sign-ins/{proxy}"
+            | "/api/proxy-sign-in-questions/{host}",
+        )
         | (
             "POST",
             "/api/dev-certificate/trust"

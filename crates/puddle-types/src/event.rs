@@ -432,6 +432,16 @@ pub enum Event {
         #[cfg_attr(feature = "openapi", schema(required = true))]
         scheme: Option<String>,
     },
+    /// A proxy the network announced asked for a sign-in, and Puddle waits for the user to allow
+    /// signing in to it with their own account: a new entry in `GET /api/proxy-sign-in-questions`.
+    /// Sent once per proxy host until it is answered. Global: it goes to the owner's streams.
+    ProxySignInAsked {
+        /// The proxy host, lower case, without the port (the answer covers every port).
+        host: String,
+    },
+    /// An answer to a proxy sign-in question was given or removed. Carries no data: refetch
+    /// `GET /api/proxy-sign-in-questions`. Global: it goes to the owner's streams.
+    ProxySignInAnswersChanged {},
     /// The list of background problems changed (something Puddle does on its own failed, or the
     /// cause went away). Carries no data: refetch `GET /api/problems`. Global: every
     /// subscriber gets it (each refetches what it may see).
@@ -781,6 +791,8 @@ impl Event {
             | Self::AuditAppended { .. }
             | Self::NetworkChanged { .. }
             | Self::ProxySignInFailed { .. }
+            | Self::ProxySignInAsked { .. }
+            | Self::ProxySignInAnswersChanged {}
             | Self::ProblemsChanged {}
             | Self::DiskSpaceChanged { .. } => None,
         }

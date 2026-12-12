@@ -265,6 +265,28 @@ pub fn forward_proxy_sign_in_failures(chain: &Chain, sink: Arc<dyn EventSink>) -
     })
 }
 
+/// Sends [`Event::ProxySignInAsked`] whenever a proxy the network announced begins to wait for
+/// the user's answer to signing in to it, until it is dropped. Spawns on the current tokio
+/// runtime.
+pub fn forward_proxy_sign_in_asks(chain: &Chain, sink: Arc<dyn EventSink>) -> JoinHandle<()> {
+    let mut asks = chain.sign_in_asks();
+    tokio::spawn(async move {
+        loop {
+            match asks.recv().await {
+                Ok(proxy) => sink.emit(Event::ProxySignInAsked {
+                    host: proxy.host().to_owned(),
+                }),
+                // A slow receiver missed some: the list behind `GET /api/proxy-sign-in-questions`
+                // still has them, so say that it changed.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    sink.emit(Event::ProxySignInAnswersChanged {});
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    })
+}
+
 fn millis(time: std::time::SystemTime) -> u64 {
     time.duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))

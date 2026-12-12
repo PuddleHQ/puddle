@@ -242,6 +242,13 @@ jobs:
           ci/fetch-msb.sh "$(cygpath -u "$RUNNER_TEMP")/msb"
           echo "PUDDLE_VM_RUNTIME_DIR=$dir\\msb" >> "$GITHUB_ENV"
           echo "PUDDLE_VM_ROOT=$dir\\pvm" >> "$GITHUB_ENV"
+          # T-3545 scratch only (never merged): the fork candidate's msb.exe + libkrunfw.dll from fork run 48960871266.
+          rt="$(cygpath -u "$RUNNER_TEMP")"
+          GH_TOKEN=${{ github.token }} gh run download 48960871266 -R PuddleHQ/microsandbox -n msb-windows-x86_64 -D "$rt/msb-candidate"
+          cp "$rt/msb-candidate/msb-windows-x86_64.exe" "$rt/msb/msb.exe"
+          cp "$rt/msb-candidate/libkrunfw-windows-x86_64.dll" "$rt/msb/libkrunfw.dll"
+          echo "msb candidate: $("$rt/msb/msb.exe" --version) from fork run 48960871266"
+          sha256sum "$rt/msb/msb.exe" "$rt/msb/libkrunfw.dll"
       # The browser editor's server, mounted read-only into the guests that the host tests start. Its executable
       # bits must survive the runner's file system for the editor test (vm_host_runs_the_editor_server_*).
       - name: code-server (pinned release; download, verify)
@@ -426,6 +433,13 @@ jobs:
           ci/fetch-msb.sh "$(cygpath -u "$RUNNER_TEMP")/msb"
           echo "PUDDLE_VM_RUNTIME_DIR=$dir\\msb" >> "$GITHUB_ENV"
           echo "PUDDLE_VM_ROOT=$dir\\pvm" >> "$GITHUB_ENV"
+          # T-3545 scratch only (never merged): the fork candidate's msb.exe + libkrunfw.dll from fork run 48960871266.
+          rt="$(cygpath -u "$RUNNER_TEMP")"
+          GH_TOKEN=${{ github.token }} gh run download 48960871266 -R PuddleHQ/microsandbox -n msb-windows-x86_64 -D "$rt/msb-candidate"
+          cp "$rt/msb-candidate/msb-windows-x86_64.exe" "$rt/msb/msb.exe"
+          cp "$rt/msb-candidate/libkrunfw-windows-x86_64.dll" "$rt/msb/libkrunfw.dll"
+          echo "msb candidate: $("$rt/msb/msb.exe" --version) from fork run 48960871266"
+          sha256sum "$rt/msb/msb.exe" "$rt/msb/libkrunfw.dll"
       # Microsoft allows no public mirror: a cache keyed on the pin carries the job through an outage of its download
       # hosts once one run got the files (the script still checks each cached copy against the pin).
       - name: VS Code download cache (keyed on the pin)

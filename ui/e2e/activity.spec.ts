@@ -6,7 +6,13 @@ import { readFileSync } from "node:fs";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { slowdown } from "./cpu-throttle.ts";
 import { type Backend, expect, test } from "./fixture";
-import { axeStops, RECONNECT_WAIT_MS, watchCsp, staysEmpty } from "./support";
+import {
+  axeStops,
+  RECONNECT_WAIT_MS,
+  watchCsp,
+  staysEmpty,
+  watchPage,
+} from "./support";
 
 test.beforeEach(async ({ backend }) => {
   await backend.control.reset("lived-in");
@@ -621,6 +627,11 @@ test.describe("a long log", () => {
   // the bar grows by the same factor, as the inbox bars do; without it a scroll that meets the
   // target exactly (50 ms of work, 200 ms throttled) fails a bar that is meant to have room.
   const LONG_TASK_BAR_MS = LONG_TASK_TARGET_MS * 4 * slowdown();
+  // One scroll of 1 000 rows takes a few seconds (13 to 20 s for the whole test in CI, the 100 000
+  // records included). Past this the page is stuck, not slow: the scroll ends with what holds it
+  // instead of running into the test's own limit (a page whose timers all stopped once hung there
+  // for the full 10 minutes and said nothing).
+  const SCROLL_LIMIT_MS = 60_000 * slowdown();
 
   test(`${RECORDS.toLocaleString()} records: scrolling 1 000 rows draws a bounded window and blocks nothing`, async ({
     page,
@@ -629,11 +640,13 @@ test.describe("a long log", () => {
     test.setTimeout(600_000);
     await backend.control.step({ do: "history", count: RECORDS });
     await openActivity(page, backend, "?range=all");
+    // Before the scroll: a page that is already stuck can no longer be set up to say why.
+    const watch = await watchPage(page);
     const target = 36 * 1000;
     // The whole scroll is one call in the page, and only the tasks from its start count. The page
     // load is not the scroll, and a test step per scroll would run Playwright's own work on the
     // page's main thread (finding the element, the trace's DOM snapshot), counted as the page's.
-    const scroll = () =>
+    const scrolling = () =>
       region(page).evaluate(async (el, goal) => {
         const measured =
           PerformanceObserver.supportedEntryTypes.includes("longtask");
@@ -643,13 +656,18 @@ test.describe("a long log", () => {
         });
         if (measured) observer.observe({ type: "longtask" });
         const frame = () => new Promise((done) => requestAnimationFrame(done));
+        // Where the scroll got to, for the readout of a scroll that does not end.
+        const progress = { steps: 0, waited: 0 };
+        Object.assign(el, { progress });
         while (el.scrollTop < goal) {
           el.scrollTop = Math.min(el.scrollTop + 36 * 20, goal);
+          progress.steps += 1;
           await frame();
           // Reached the end of what is loaded: the next page comes, then the scroll goes on.
           let waited = 0;
           while (el.scrollHeight - el.clientHeight <= el.scrollTop) {
             waited += 1;
+            progress.waited += 1;
             if (waited > 2_000) throw new Error("the next page did not come");
             await frame();
           }
@@ -659,6 +677,32 @@ test.describe("a long log", () => {
         observer.disconnect();
         return { top: el.scrollTop, long, measured };
       }, target);
+    const scroll = async () => {
+      const done = scrolling();
+      const outcome = await Promise.race([
+        done.then((result) => ({ result })),
+        new Promise<null>((stop) =>
+          setTimeout(() => stop(null), SCROLL_LIMIT_MS),
+        ),
+      ]);
+      if (outcome !== null) return outcome.result;
+      done.catch(() => undefined);
+      const holds = await watch.readout(() => {
+        const el = document.querySelector<HTMLElement>(
+          '[aria-label="Activity records"]',
+        );
+        return {
+          scrollTop: el?.scrollTop,
+          scrollable: el ? el.scrollHeight - el.clientHeight : null,
+          rows: document.querySelectorAll("tbody tr.row").length,
+          count: document.querySelector("p.count")?.textContent,
+          progress: (el as { progress?: unknown } | null)?.progress,
+        };
+      });
+      throw new Error(
+        `scrolling ${target / 36} rows did not end within ${SCROLL_LIMIT_MS / 1000} s: ${holds}`,
+      );
+    };
     // A task's length is wall-clock time, so a host with every core busy stretches a task that costs
     // 30 ms of CPU to several hundred (the scheduler takes the thread away mid-task). A scroll that
     // blocks the page does it on every attempt, a starved one on some: the bar is held by the best of

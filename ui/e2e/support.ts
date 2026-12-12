@@ -700,3 +700,86 @@ export function smallTargets(
     [TARGETS, within, ignore] as const,
   );
 }
+
+/** How long the page has to answer one question of a `watchPage` readout. */
+const ANSWER_MS = 2_000;
+
+/** The promise's value, or `null` when it has none within `ms` (a late rejection is dropped). */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  promise.catch(() => undefined);
+  return Promise.race([
+    promise,
+    new Promise<null>((done) => setTimeout(() => done(null), ms)),
+  ]);
+}
+
+/** What `watchPage` tells about a page that stopped going on. */
+export interface PageWatch {
+  /** Whether the page answers and, if not, the stack its main thread runs; if so, whether its timers and frames fire and what `describe` reads. */
+  readout(describe: () => unknown): Promise<string>;
+}
+
+/**
+ * Watches a page so that a step that runs out of time can say what holds it. Call it while the
+ * page still runs: on Chromium it enables the debugger now, because a main thread that never
+ * returns can still be paused but no longer takes the command that enables the debugger. Changes
+ * nothing the page does; a clock installed with `page.clock` runs the timers and frames it checks.
+ */
+export async function watchPage(page: Page): Promise<PageWatch> {
+  const browser =
+    page.context().browser()?.browserType().name() ?? "this browser";
+  const cdp =
+    browser === "chromium" ? await page.context().newCDPSession(page) : null;
+  await cdp?.send("Debugger.enable");
+  return {
+    async readout(describe) {
+      const read = await within(page.evaluate(describe), ANSWER_MS);
+      if (read === null) {
+        if (cdp === null)
+          return `the page does not answer within ${ANSWER_MS} ms (${browser} has no debugger to say what it runs)`;
+        const paused = new Promise<
+          { functionName: string; url: string; line: number; column: number }[]
+        >((done) =>
+          cdp.once("Debugger.paused", (payload) =>
+            done(
+              payload.callFrames.map((f) => ({
+                functionName: f.functionName,
+                url: f.url,
+                line: f.location.lineNumber + 1,
+                column: (f.location.columnNumber ?? 0) + 1,
+              })),
+            ),
+          ),
+        );
+        await cdp.send("Debugger.pause");
+        const frames = await within(paused, ANSWER_MS);
+        if (frames === null)
+          return `the page does not answer within ${ANSWER_MS} ms, and its main thread did not pause either (the renderer itself is stuck)`;
+        await cdp.send("Debugger.resume");
+        const stack = frames
+          .slice(0, 12)
+          .map(
+            (f) =>
+              `${f.functionName || "(anonymous)"} ${f.url}:${f.line}:${f.column}`,
+          )
+          .join("\n    ");
+        return `the page does not answer within ${ANSWER_MS} ms; its main thread is running:\n    ${stack}`;
+      }
+      const timer = await within(
+        page.evaluate(
+          () => new Promise((done) => setTimeout(() => done(true), 0)),
+        ),
+        ANSWER_MS,
+      );
+      const frame = await within(
+        page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => done(true))),
+        ),
+        ANSWER_MS,
+      );
+      const fired = (ok: unknown) =>
+        ok === true ? "fires" : `does not fire within ${ANSWER_MS} ms`;
+      return `the page answers; setTimeout(0) ${fired(timer)}; requestAnimationFrame ${fired(frame)}; it reads ${JSON.stringify(read)}`;
+    },
+  };
+}

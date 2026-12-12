@@ -88,9 +88,7 @@
       {#if shown}
         <p class="error" id="{id}-error" role="alert">{shown}</p>
       {:else}
-        <p class="hint" id="{id}-hint">
-          A root disk only grows.
-        </p>
+        <p class="hint" id="{id}-hint">A root disk only grows.</p>
       {/if}
     </div>
     <div class="actions">

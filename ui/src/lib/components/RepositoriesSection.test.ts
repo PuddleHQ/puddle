@@ -649,9 +649,7 @@ describe("identities and empty states", () => {
         name: "Add an identity",
       }),
     ).toHaveAttribute("href", "/workspaces/w-dev/git");
-    expect(
-      section().getByText(/Public only\./),
-    ).toBeInTheDocument();
+    expect(section().getByText(/Public only\./)).toBeInTheDocument();
     expect(section().queryByText(/No identity covers/)).toBeNull();
   });
 

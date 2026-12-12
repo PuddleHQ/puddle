@@ -208,19 +208,27 @@ async function connectFromTheMainWindow(name = NAME) {
   try {
     const clicked = (script) => main.evaluate(`(() => { ${script} })()`, true);
     await clicked(`document.querySelector('nav[aria-label="Main"] a[href="/workspaces"]')?.click(); return true;`);
+    // The row shows Connect disabled until the service's record of the started workspace offers it
+    // (a status change empties the row's actions until the list is read again), and a click on a
+    // disabled button does nothing: press it once it is enabled, as a person would.
     await until(
-      "the Connect button of the workspace",
-      () => main.evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}')`),
+      "the Connect button of the workspace to be enabled, and pressed",
+      () => clicked(`const b = [...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}'); if (!b || b.disabled) return false; b.click(); return true;`),
       60_000,
       500,
     );
-    await clicked(`[...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}').click(); return true;`);
     await until(
       "the Connect step's browser button",
       () => main.evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Open isolated VS Code')`),
       30_000,
       300,
-    );
+    ).catch(async (err) => {
+      const shows = await main
+        .evaluate(`[...document.querySelectorAll('button, [role=dialog], [role=status]')].map((e) => e.tagName + (e.disabled ? '(disabled)' : '') + ': ' + e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 80))`)
+        .catch((e) => `(not read: ${e.message})`);
+      await picture(main, `connect-${name}-no-step`);
+      throw new Error(`${err.message}; the main window shows ${JSON.stringify(shows)}`);
+    });
     await clicked(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open isolated VS Code').click(); return true;`);
   } finally {
     main.close();

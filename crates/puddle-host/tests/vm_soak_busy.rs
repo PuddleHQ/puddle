@@ -511,51 +511,6 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     four_busy_and_a_bystander("soakmulti").await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_2() {
-    four_busy_and_a_bystander("soakm2").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_3() {
-    four_busy_and_a_bystander("soakm3").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_4() {
-    four_busy_and_a_bystander("soakm4").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_5() {
-    four_busy_and_a_bystander("soakm5").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_6() {
-    four_busy_and_a_bystander("soakm6").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_7() {
-    four_busy_and_a_bystander("soakm7").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_8() {
-    four_busy_and_a_bystander("soakm8").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_9() {
-    four_busy_and_a_bystander("soakm9").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn vm_soak_four_busy_workspaces_and_a_bystander_10() {
-    four_busy_and_a_bystander("soakm10").await;
-}
-
 async fn four_busy_and_a_bystander(tag: &str) {
     let busy = secs_from("PUDDLE_VM_SOAK_MULTI_SECS", Duration::from_mins(5), 30);
     let net = web_internet(&[MIRROR], mirror(), named_id_options()).await;

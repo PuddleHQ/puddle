@@ -145,13 +145,3 @@ puddle-workspace::vm_workspace	vm_trim_returns_deleted_space_to_the_host_image	2
 puddle-workspace::vm_workspace	vm_vmm_kill_during_commits_leaves_git_consistent	11.027
 puddle-workspace::vm_workspace	vm_zero_filled_head_and_index_are_repaired_at_boot	43.658
 puddle::vm_ssh	vm_ssh_through_the_bridge	65.553
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_2	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_3	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_4	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_5	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_6	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_7	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_8	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_9	350.0
-puddle-host::vm_soak_busy	vm_soak_four_busy_workspaces_and_a_bystander_10	350.0

@@ -276,12 +276,13 @@ pub fn forward_proxy_sign_in_asks(chain: &Chain, sink: Arc<dyn EventSink>) -> Jo
                 Ok(proxy) => sink.emit(Event::ProxySignInAsked {
                     host: proxy.host().to_owned(),
                 }),
-                // A slow receiver missed some: the list behind `GET /api/proxy-sign-in-questions`
-                // still has them, so say that it changed.
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    sink.emit(Event::ProxySignInAnswersChanged {});
+                // Notices dropped for a slow receiver are still in the list the screens read; only
+                // a chain that is gone ends the forwarder.
+                Err(err) => {
+                    if matches!(err, tokio::sync::broadcast::error::RecvError::Closed) {
+                        return;
+                    }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
             }
         }
     })

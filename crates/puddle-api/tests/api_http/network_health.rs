@@ -9,7 +9,7 @@ use puddle_certs::{CorporateRoots, SOURCES, StoreSnapshot};
 use puddle_services::{
     network_health::FakeNetworkHealth, network_health::HostNetworkHealth,
     network_health::PullProxyState, network_health::forward_network_changes,
-    network_health::forward_proxy_sign_in_failures,
+    network_health::forward_proxy_sign_in_asks, network_health::forward_proxy_sign_in_failures,
 };
 use puddle_store::ManualClock;
 use puddle_types::fixture::{assert_absent, canary, password};
@@ -515,6 +515,18 @@ async fn the_sign_in_failure_forwarder_ends_with_the_chain_it_listens_to() {
     let discovery = Discovery::new(FakeOs::new(ProxyConfig::default()), Config::default());
     let chain = Chain::new(discovery, Arc::new(puddle_upstream::NoAuth));
     let forwarder = forward_proxy_sign_in_failures(&chain, Arc::new(puddle_types::NullSink));
+    drop(chain);
+    tokio::time::timeout(Duration::from_secs(2), forwarder)
+        .await
+        .expect("the forwarder stops when the chain is gone")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_sign_in_question_forwarder_ends_with_the_chain_it_listens_to() {
+    let discovery = Discovery::new(FakeOs::new(ProxyConfig::default()), Config::default());
+    let chain = Chain::new(discovery, Arc::new(puddle_upstream::NoAuth));
+    let forwarder = forward_proxy_sign_in_asks(&chain, Arc::new(puddle_types::NullSink));
     drop(chain);
     tokio::time::timeout(Duration::from_secs(2), forwarder)
         .await

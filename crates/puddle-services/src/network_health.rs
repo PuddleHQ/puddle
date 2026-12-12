@@ -269,21 +269,19 @@ pub fn forward_proxy_sign_in_failures(chain: &Chain, sink: Arc<dyn EventSink>) -
 /// the user's answer to signing in to it, until it is dropped. Spawns on the current tokio
 /// runtime.
 pub fn forward_proxy_sign_in_asks(chain: &Chain, sink: Arc<dyn EventSink>) -> JoinHandle<()> {
+    use tokio::sync::broadcast::error::RecvError;
     let mut asks = chain.sign_in_asks();
     tokio::spawn(async move {
-        loop {
-            match asks.recv().await {
-                Ok(proxy) => sink.emit(Event::ProxySignInAsked {
+        // Notices dropped for a slow receiver are still in the list the screens read; only a
+        // chain that is gone ends the forwarder.
+        let mut next = asks.recv().await;
+        while !matches!(next, Err(RecvError::Closed)) {
+            if let Ok(proxy) = &next {
+                sink.emit(Event::ProxySignInAsked {
                     host: proxy.host().to_owned(),
-                }),
-                // Notices dropped for a slow receiver are still in the list the screens read; only
-                // a chain that is gone ends the forwarder.
-                Err(err) => {
-                    if matches!(err, tokio::sync::broadcast::error::RecvError::Closed) {
-                        return;
-                    }
-                }
+                });
             }
+            next = asks.recv().await;
         }
     })
 }

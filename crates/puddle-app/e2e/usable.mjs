@@ -553,31 +553,57 @@ const describeToasts = (list) => list.map((t) => `"${t.title}" / "${t.body}"`).j
 /** A regular expression that matches `text` literally (JavaScript and .NET read it the same). */
 const literally = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The first run's System check: "Copy report" puts the report, as JSON, on the Windows clipboard. */
+/**
+ * The first run's System check: "Copy report" puts the report, as JSON, on the Windows clipboard.
+ *
+ * The page writes with `navigator.clipboard.writeText`, which the browser refuses while the page's document has no focus
+ * (the Invoke of a UI Automation click does not give it one). One CI run saw the page say "The browser didn't let Puddle
+ * copy" with the placeholder still on the clipboard: a refused write, not a late read. So each attempt puts the keyboard
+ * focus on the button first, waits (bounded) for the clipboard to leave the placeholder, and a refusal is retried through
+ * the same steps; every refusal is noted with the clipboard's owner and the window state, so a repeat names its cause.
+ */
 async function copyTheReport() {
-  const placeholder = `not the report ${Date.now()}`;
-  try {
+  const name = "Copy report puts the system check's report, as JSON, on the Windows clipboard";
+  const copy = WALK.find((step) => step.afterStart).afterStart;
+  const attempts = 3;
+  const refusals = [];
+  /** One press of the button; the text on the clipboard when the page said it copied, else why not. */
+  async function attempt(n) {
+    const placeholder = `not the report ${Date.now()}-${n}`;
     desktop("clipboard-set", placeholder);
     mainWindow("front");
-    const copy = WALK.find((step) => step.afterStart).afterStart;
+    await uia.call({ action: "focus", ...control(copy) }).catch(() => undefined);
     await uia.click(copy.name, control(copy), 120_000);
     const said = await uia
       .waitFor("what the page says about the copy", { window: MAIN, nameRegex: "^(Report copied\\.|The browser didn't let Puddle copy)" }, 20_000)
       .catch(() => undefined);
-    const text = JSON.parse(desktop("clipboard-get"));
+    const refused = said?.name?.startsWith("The browser didn't") ?? false;
+    const read = () => JSON.parse(desktop("clipboard-get"));
+    // A write the page reports as done reaches the clipboard within moments; a refusal leaves it alone, so it is read once.
+    const text = refused ? read() : await until("the clipboard to change", () => (read() !== placeholder ? { now: read() } : false), 10_000, 250).then((r) => r.now, read);
     let report;
     try {
       report = JSON.parse(text);
     } catch {
       report = undefined;
     }
-    check(
-      "Copy report puts the system check's report, as JSON, on the Windows clipboard",
-      report?.schema_version !== undefined && Array.isArray(report.checks) && report.checks.length > 0,
-      `the page said "${said?.name ?? "nothing"}"; the clipboard holds ${text === placeholder ? "what it held before" : JSON.stringify(text.slice(0, 160))}`,
-    );
+    const ok = report?.schema_version !== undefined && Array.isArray(report.checks) && report.checks.length > 0;
+    const what = `the page said "${said?.name ?? "nothing"}"; the clipboard holds ${text === placeholder ? "what it held before" : JSON.stringify(text.slice(0, 160))}`;
+    return { ok, what: `${what}; ${desktop("clipboard-owner")}; main window ${desktop("window", String(app.pid), MAIN_TITLE, "state")}` };
+  }
+  try {
+    for (let n = 1; n <= attempts; n++) {
+      const result = await attempt(n);
+      if (result.ok) {
+        for (const [i, why] of refusals.entries()) console.log(`note attempt ${i + 1} of the Copy report press failed first: ${why}`);
+        check(name, true, `attempt ${n} of ${attempts}: ${result.what}`);
+        return;
+      }
+      refusals.push(result.what);
+    }
+    check(name, false, refusals.map((why, i) => `attempt ${i + 1}: ${why}`).join(" | "));
   } catch (err) {
-    check("Copy report puts the system check's report, as JSON, on the Windows clipboard", false, err.message);
+    check(name, false, `${err.message}${refusals.length ? ` | earlier: ${refusals.join(" | ")}` : ""}`);
   }
 }
 

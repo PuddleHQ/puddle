@@ -67,6 +67,7 @@ mod restore;
 mod rule_sets;
 mod rules;
 pub(crate) mod settings;
+mod settings_audit;
 mod shell_init;
 mod ssh_agent;
 mod start_folder;

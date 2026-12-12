@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.44.0"
+    "version": "0.45.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -27034,7 +27034,8 @@
           "ssh_agent_refused",
           "ssh_agent_answered",
           "audit_retention_changed",
-          "audit_pruned"
+          "audit_pruned",
+          "settings_changed"
         ]
       },
       "WorkspaceOpOutcome": {

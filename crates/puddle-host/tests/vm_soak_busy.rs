@@ -492,6 +492,7 @@ fn start_lag_probe(
             while on.load(std::sync::atomic::Ordering::Relaxed) {
                 let from = Instant::now();
                 tokio::time::sleep(Duration::from_millis(50)).await;
+                ext_probe::beat();
                 let late = from.elapsed().as_secs_f64() * 1000.0 - 50.0;
                 if late > worst.1 {
                     worst = (
@@ -554,6 +555,7 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
 
     let clock = Instant::now();
     let (witness_on, witness) = start_witness(clock);
+    let ext = ext_probe::start();
     let (lag_on, lag) = start_lag_probe(clock);
 
     // The bystander's API, asked twice a second while the others work.
@@ -587,6 +589,7 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     eprintln!("REPORT host RSS peak {} MiB", peak_rss >> 20);
     witness_on.store(false, std::sync::atomic::Ordering::Relaxed);
     lag_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    ext_probe::finish(ext);
     let (lag_at, lag_ms) = lag.await.unwrap();
     let mut slowest: Vec<_> = samples.iter().map(|s| (s.took_ms, s.at_ms)).collect();
     slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -613,4 +616,255 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
 
     let down = vm.host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
+}
+
+/// REPRO (scratch branch only): a sampler in ANOTHER process (python as root) that watches a
+/// heartbeat the soak's own lag probe writes to /dev/shm; when the beat stops for 300 ms it reads
+/// each thread's state, wchan, syscall and kernel stack, and signals each runtime worker, whose
+/// handler appends its user stack (raw addresses) to a file. Nothing of it runs in this process
+/// until a stall, and the addresses are symbolized with nm only after the load.
+#[allow(unsafe_code, unreachable_pub, clippy::all, clippy::pedantic, clippy::nursery)]
+mod ext_probe {
+    use std::ffi::c_void;
+    use std::os::unix::fs::FileExt;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicI32, AtomicU64, Ordering::Relaxed};
+
+    static HB: OnceLock<std::fs::File> = OnceLock::new();
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    static BT_FD: AtomicI32 = AtomicI32::new(-1);
+
+    const SAMPLER: &str = r#"
+import os, sys, time, ctypes
+pid, hb, out, sig = int(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
+libc = ctypes.CDLL(None, use_errno=True)
+t0 = time.monotonic()
+def rd(p):
+    try:
+        with open(p) as f: return f.read().strip()
+    except Exception as e: return '?'
+def beat():
+    try:
+        with open(hb, 'rb') as f: return f.read(8)
+    except Exception: return b''
+o = open(out, 'w', buffering=1)
+o.write('sampler up\n')
+last, seen, stalls, k, nextat = beat(), time.monotonic(), 0, 0, 0
+while os.path.exists('/proc/%d' % pid):
+    time.sleep(0.02)
+    now = time.monotonic(); b = beat()
+    if b != last:
+        if k: o.write('stall#%d ended after about %d ms silent\n' % (stalls, (now - seen) * 1000))
+        last, seen, k = b, now, 0
+        continue
+    silent = (now - seen) * 1000
+    if silent < 300 or k >= 4 or now < nextat or stalls > 6: continue
+    if k == 0: stalls += 1
+    k += 1; nextat = now + 0.4
+    o.write('=== stall#%d sample#%d: silent %d ms, sampler clock %.3f s, loadavg [%s] io [%s] cpu [%s]\n' % (stalls, k, silent, now - t0, rd('/proc/loadavg'), rd('/proc/pressure/io').split('\n')[0], rd('/proc/pressure/cpu').split('\n')[0]))
+    for tid in sorted(int(t) for t in os.listdir('/proc/%d/task' % pid)):
+        b = '/proc/%d/task/%d' % (pid, tid)
+        comm = rd(b + '/comm'); st = rd(b + '/stat')
+        state = st.rsplit(')', 1)[-1].split()[0] if ')' in st else '?'
+        worker = comm.startswith('tokio-r')
+        if not worker and state not in ('D', 'R'): continue
+        sc = rd(b + '/syscall').split()
+        o.write('  tid=%d comm=%s state=%s wchan=%s syscall=%s pc=%s\n' % (tid, comm, state, rd(b + '/wchan'), sc[0] if sc else '?', sc[-1] if len(sc) > 2 else '-'))
+        ks = rd(b + '/stack')
+        if ks and ks != '?' and state != 'R':
+            for line in ks.split('\n')[:12]: o.write('    k ' + line + '\n')
+        if worker:
+            libc.syscall(234, pid, tid, sig)
+o.write('sampler done\n')
+"#;
+
+    fn signo() -> libc::c_int {
+        libc::SIGRTMIN() + 4
+    }
+
+    extern "C" fn on_signal(_: libc::c_int) {
+        let mut buf = [std::ptr::null_mut::<c_void>(); 64];
+        // SAFETY: glibc's backtrace into a stack buffer; write(2) is async-signal-safe.
+        let n = unsafe { libc::backtrace(buf.as_mut_ptr(), 64) };
+        let fd = BT_FD.load(Relaxed);
+        if fd < 0 || n <= 0 {
+            return;
+        }
+        let mut line = [0u8; 64 * 17 + 32];
+        let mut at = 0;
+        let tid = unsafe { libc::syscall(libc::SYS_gettid) } as u64;
+        for b in b"bt tid=" {
+            line[at] = *b;
+            at += 1;
+        }
+        at = hex(&mut line, at, tid);
+        for p in &buf[..n as usize] {
+            line[at] = b' ';
+            at += 1;
+            at = hex(&mut line, at, *p as u64);
+        }
+        line[at] = b'\n';
+        at += 1;
+        unsafe { libc::write(fd, line.as_ptr().cast(), at) };
+    }
+
+    fn hex(out: &mut [u8], mut at: usize, v: u64) -> usize {
+        let digits = b"0123456789abcdef";
+        let mut started = false;
+        for i in (0..16).rev() {
+            let d = ((v >> (i * 4)) & 0xf) as usize;
+            if d != 0 || started || i == 0 {
+                started = true;
+                out[at] = digits[d];
+                at += 1;
+            }
+        }
+        at
+    }
+
+    pub struct Ext {
+        child: Option<std::process::Child>,
+        out: String,
+        bt: String,
+    }
+
+    /// The lag probe's beat: an 8-byte write to a tmpfs file, no allocation.
+    pub fn beat() {
+        if let Some(f) = HB.get() {
+            let n = COUNT.fetch_add(1, Relaxed) + 1;
+            let _ = f.write_at(&n.to_le_bytes(), 0);
+        }
+    }
+
+    pub fn start() -> Ext {
+        let pid = std::process::id();
+        let hb = format!("/dev/shm/soak-hb-{pid}");
+        let out = format!("/dev/shm/soak-sampler-{pid}.txt");
+        let bt = format!("/dev/shm/soak-bt-{pid}.txt");
+        let _ = HB.set(std::fs::File::create(&hb).expect("the heartbeat file"));
+        let btf = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&bt)
+            .expect("the stack file");
+        use std::os::fd::IntoRawFd;
+        BT_FD.store(btf.into_raw_fd(), Relaxed);
+        // SAFETY: a handler for a real-time signal nothing else uses; the warm-up makes glibc
+        // load its unwinder here, not inside the handler.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as usize;
+            sa.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(signo(), &sa, std::ptr::null_mut());
+            let mut warm = [std::ptr::null_mut::<c_void>(); 4];
+            libc::backtrace(warm.as_mut_ptr(), 4);
+        }
+        let child = std::process::Command::new("sudo")
+            .args(["-n", "python3", "-I", "-c", SAMPLER])
+            .arg(pid.to_string())
+            .arg(&hb)
+            .arg(&out)
+            .arg(signo().to_string())
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| eprintln!("REPRO sampler did not start: {e}"))
+            .ok();
+        Ext { child, out, bt }
+    }
+
+    pub fn finish(mut ext: Ext) {
+        if let Some(c) = ext.child.as_mut() {
+            let _ = std::process::Command::new("sudo")
+                .args(["-n", "kill", &c.id().to_string()])
+                .status();
+            let _ = c.wait();
+        }
+        let sampled = std::fs::read_to_string(&ext.out).unwrap_or_default();
+        eprintln!("REPRO sampler output:\n{sampled}");
+        let bt = std::fs::read_to_string(&ext.bt).unwrap_or_default();
+        if bt.is_empty() {
+            return;
+        }
+        let syms = Symbols::load();
+        for line in bt.lines() {
+            let mut it = line.split(' ');
+            let _ = it.next();
+            let tid = it.next().unwrap_or("");
+            let mut out = format!("REPRO user stack {tid}:\n");
+            let mut last = String::new();
+            for a in it.skip(2) {
+                let name = syms.name(u64::from_str_radix(a, 16).unwrap_or(0));
+                if name != last {
+                    out.push_str(&format!("      {name}\n"));
+                    last = name;
+                }
+            }
+            eprintln!("{out}");
+        }
+    }
+
+    struct Symbols {
+        bias: u64,
+        syms: Vec<(u64, String)>,
+        maps: Vec<(u64, u64, String)>,
+    }
+
+    impl Symbols {
+        fn load() -> Self {
+            let exe = std::env::current_exe().unwrap_or_default();
+            let exe_s = exe.to_string_lossy().to_string();
+            let mut maps = Vec::new();
+            let mut first_exe = None;
+            for line in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines() {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                if f.len() < 6 {
+                    continue;
+                }
+                let mut r = f[0].split('-');
+                let a = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let b = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let path = f[5..].join(" ");
+                if path == exe_s && first_exe.is_none() {
+                    first_exe = Some(a);
+                }
+                maps.push((a, b, path));
+            }
+            let mut syms = Vec::new();
+            if let Ok(out) = std::process::Command::new("nm").args(["--defined-only", "-C"]).arg(&exe).output() {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    let mut it = line.splitn(3, ' ');
+                    let (Some(a), Some(t), Some(n)) = (it.next(), it.next(), it.next()) else {
+                        continue;
+                    };
+                    if matches!(t, "t" | "T" | "W" | "w" | "i") {
+                        if let Ok(a) = u64::from_str_radix(a, 16) {
+                            syms.push((a, n.to_owned()));
+                        }
+                    }
+                }
+            }
+            syms.sort_by_key(|s| s.0);
+            Self { bias: first_exe.unwrap_or(0), syms, maps }
+        }
+
+        fn name(&self, ip: u64) -> String {
+            let ip = ip.saturating_sub(1);
+            let in_exe = ip.wrapping_sub(self.bias);
+            if let Some(i) = self.syms.partition_point(|s| s.0 <= in_exe).checked_sub(1) {
+                let (a, n) = &self.syms[i];
+                if in_exe - a < 1 << 22 {
+                    let mut n = n.clone();
+                    n.truncate(200);
+                    return n;
+                }
+            }
+            for (a, b, p) in &self.maps {
+                if ip >= *a && ip < *b {
+                    return format!("{}+{:#x}", p.rsplit('/').next().unwrap_or(p), ip - a);
+                }
+            }
+            format!("{ip:#x}")
+        }
+    }
 }

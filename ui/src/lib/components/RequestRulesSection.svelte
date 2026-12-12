@@ -216,7 +216,7 @@
     />
     {#if !editable}
       <p class="muted note">
-        Change or delete a rule on the <a href="/rules">Rules page</a>.
+        <a href="/rules">Edit on Rules</a>.
       </p>
     {/if}
   {/if}

@@ -1188,6 +1188,17 @@ try {
   const none = await api("GET", "/api/workspaces");
   check("the refused create made no workspace", none.json?.workspaces?.length === 0, none.body.slice(0, 200));
 
+  // The browser a link opens against Puddle's Quit: first, before the create form, so a flaky create
+  // cannot hide it (the direct run only: no workspace is needed).
+  if (!company) {
+    await browserSurvivesQuit({ desktop, check, note, conn: () => conn, debugPort: DEBUG_PORT }).catch((err) => check("the browser after a Quit ran to the end", false, String(err?.message ?? err)));
+    // The phase left the app quit: start it again, with its window driver.
+    uia?.close();
+    launchApp();
+    await connectToApp();
+    uia = await Uia.start(app.pid);
+  }
+
   // Company mode: the PAC's proxy is not named in the settings alone (Windows' automatic detection is
   // on as well) and is outside the machine's DNS suffix, so Puddle asks before it signs in to it with
   // the Windows account, and the image pull waits for that answer. Start the pull, see the question,
@@ -1368,14 +1379,6 @@ try {
       }),
     );
     await phase("the tray's Quit", () => quitFromTheTray(id));
-    await phase("the browser after a Quit", async () => {
-      await browserSurvivesQuit({ desktop, check, note, conn: () => conn, debugPort: DEBUG_PORT });
-      // The phase left the app quit: start it again for the clean-up below.
-      uia?.close();
-      uia = undefined;
-      launchApp();
-      await connectToApp();
-    });
   }
 
   // Stop and delete, as the user does at the end.

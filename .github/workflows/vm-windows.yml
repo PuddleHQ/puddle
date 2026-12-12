@@ -325,6 +325,7 @@ jobs:
           wait "$nextest"
           # PROBE: second pass with Defender's real-time scanning on (ci/defender-on.ps1)
           pwsh -NoProfile -File ci/defender-on.ps1 || echo "defender-on failed"
+          mkdir -p "$RUNNER_TEMP/vmx2"
           PROBE_DEFENDER=on PUDDLE_VM_PREFIX="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}b" \
             cargo-nextest nextest run --profile vm \
             --tool-config-file "vm-deadline:$(cygpath -m "$RUNNER_TEMP")/vm-deadline.toml" \

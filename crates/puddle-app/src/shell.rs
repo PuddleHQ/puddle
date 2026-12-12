@@ -486,9 +486,6 @@ fn open_in_order<R: Runtime>(
 /// job and would die when the old process ends, so the job lets go first. `stop` has
 /// already run or runs next at exit; a VM it misses is stopped by the next start's reconcile.
 fn restart_outside_job<R: Runtime>(app: &AppHandle<R>) {
-    if let Err(e) = puddle_lifecycle::job::release_kill_on_close() {
-        tracing::warn!(error = %e, "restart: kill-on-close stays; the new instance may not survive");
-    }
     app.request_restart();
 }
 

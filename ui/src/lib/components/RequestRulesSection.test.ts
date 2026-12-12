@@ -70,17 +70,21 @@ describe("on the Rules screen", () => {
   it("says what a rule does and that it only refuses", async () => {
     await mount();
     const region = screen.getByRole("region", { name: "Method and path" });
-    expect(region).toHaveTextContent("only refuses");
-    expect(region).toHaveTextContent("never opens a host");
-    expect(region).toHaveTextContent("decrypts the host");
-    expect(region).toHaveTextContent("next connection");
+    expect(region).toHaveTextContent(
+      "Refuses methods and paths on a host a workspace may reach, such as DELETE on /repos/**.",
+    );
+    expect(region).toHaveTextContent(
+      "The host is decrypted while the rule exists.",
+    );
+    expect(region).toHaveTextContent("Applies to new connections.");
+    expect(region).toHaveTextContent(
+      "It guards against mistakes, not evasion.",
+    );
   });
 
   it("shows an empty state that says what a rule is for", async () => {
     await mount();
-    expect(
-      screen.getByText(/No rules on method and path yet/),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No method and path rules.")).toBeInTheDocument();
   });
 
   it("says it is loading, and that it could not read the rules", async () => {

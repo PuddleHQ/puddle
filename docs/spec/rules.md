@@ -395,6 +395,13 @@ readable as JSONL (one record per line).
   the old days) and `audit_pruned` (an operator ran `puddle audit prune`, actor `cli`; `detail`
   gives the days and the number of records deleted; written even when none was). The sweeper's own
   deletes stay `audit_trimmed`.
+  A saved settings change writes one `settings_changed` record (actor `api`, the workspace for a
+  workspace's own settings): `detail` names each setting that changed with its new value and its old
+  one (`Private networks on (was off)`; a list says what was added and removed). A path or free text
+  (the SSH agent endpoint, editor key bindings, settings and extensions) says only `changed`. A save
+  that changed nothing, and the window's own upkeep (last seen version, list order, first run),
+  write nothing. The settings screens, the consent answers, the decrypt switch with its
+  never-decrypt lists and the pass-through limits all write it.
   A create or a delete is written whether it worked or not; a start or a stop only when it failed (a
   start that worked shows in the workspace's state); a rename when it worked, or when the workspace
   list could not be saved; the identity and repository changes, a new order of the identities
@@ -667,8 +674,10 @@ rule's own precedence does.
   to an own `*.example.com` deny at 7; an own allow of any pattern at 1 beats a built-in block at
   0; an own deny of `*.jdx.dev` beats System managed's `mise.jdx.dev`
   (5 over 0); an own deny of `.example.com` and an own exact allow of `a.example.com` at the same
-  precedence: the allow wins by specificity (R-6), and R-63 warns; the same two with the deny at 7:
-  the deny wins. A group's own switches and a request's workspace never change a rule's precedence.
+  precedence overlap with opposite effects, so R-64 refuses the save that creates the second one
+  (specificity is no factor: the user raises one rule's precedence to say which wins); the same two
+  with the deny at 7: the deny wins. R-6's order applies among same-precedence rules that do not
+  conflict, such as two allows. A group's own switches and a request's workspace never change a rule's precedence.
   A rule on method and path (§8) is a deny that narrows a host: it is checked after the host's
   decision, as R-50 says, and takes part in the same order. It refuses a request that a host rule
   allowed when its precedence is equal to or higher than the allowing rule's precedence (at equal

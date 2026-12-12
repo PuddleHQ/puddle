@@ -82,7 +82,7 @@ test("a built-in set ships off, and switches for one workspace", async ({
   await expect(
     github.getByRole("switch", { name: "On for every workspace" }),
   ).not.toBeChecked();
-  await expect(github).toContainText("Off (built-in sets ship off)");
+  await expect(github).toContainText("Off");
   await github.getByText(/^Per workspace/).click();
   const demo = github.getByRole("group", { name: "GitHub in demo" });
   await demo.getByRole("button", { name: "On", exact: true }).click();
@@ -143,7 +143,7 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   await expect(
     mise.getByRole("switch", { name: "On for every workspace" }),
   ).not.toBeChecked();
-  await expect(mise).toContainText("Off (built-in sets ship off)");
+  await expect(mise).toContainText("Off");
   await expect(mise).toContainText("nodejs.org");
 
   const put = await saveGlobalSettings(request, backend.token, {

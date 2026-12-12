@@ -368,6 +368,10 @@ const WORKSPACE_OPS: Record<
     done: "Activity log pruned by hand",
     failed: "Pruning the activity log failed",
   },
+  settings_changed: {
+    done: "Settings changed",
+    failed: "Changing the settings failed",
+  },
   git_repaired: {
     done: "Git repaired after a crash",
     failed: "Repairing git after a crash failed",

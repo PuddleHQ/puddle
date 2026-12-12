@@ -41,6 +41,16 @@ export function isPortsEvent(event: unknown, id: string): boolean {
   );
 }
 
+/** The workspace a `workspace_ports_changed` event names, or `null` for any other event. */
+export function asPortsChanged(event: unknown): string | null {
+  if (typeof event !== "object" || event === null) return null;
+  const e = event as Record<string, unknown>;
+  return e["type"] === "workspace_ports_changed" &&
+    typeof e["workspace"] === "string"
+    ? e["workspace"]
+    : null;
+}
+
 export type PortListening = Extract<
   components["schemas"]["Event"],
   { type: "workspace_port_listening" }

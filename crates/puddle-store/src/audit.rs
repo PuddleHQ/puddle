@@ -368,6 +368,9 @@ pub enum WorkspaceOpKind {
     /// Records older than the retention were deleted on request (`puddle audit prune`); `detail`
     /// says for how many days the log was kept and how many records went.
     AuditPruned,
+    /// A saved settings change; `detail` names each setting that changed with its new and old
+    /// value (never a secret, a path or free text: those say only `changed`).
+    SettingsChanged,
 }
 
 /// How a workspace operation ended.

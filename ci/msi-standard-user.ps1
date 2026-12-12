@@ -21,7 +21,10 @@
 param(
     [Parameter(Mandatory)][string]$BaselineMsi,
     [Parameter(Mandatory)][string]$UpgradeMsi,
-    [Parameter(Mandatory)][string]$LogDir
+    [Parameter(Mandatory)][string]$LogDir,
+    # Negative self-test (ci/msi-standard-user-negative.ps1): skip the standard user's own install and install the
+    # older version per machine (ALLUSERS=1) while elevated, so the run must stop at the registration check.
+    [switch]$PerMachineBaseline
 )
 $ErrorActionPreference = 'Stop'
 
@@ -134,17 +137,21 @@ function Assert-UnelevatedRemoval([string]$Text) {
     }
 }
 
-$user = New-TestUser 'puddle-std-'
-Assert-StandardUser $user
-Invoke-AsStandardUser $user @('/i', "`"$baseline`"") 'standard-user-baseline-install' | Out-Null
-Assert-PerUserRegistration $user 'after the standard user installed the older version'
-Assert-UnelevatedRemoval (Invoke-AsStandardUser $user @('/i', "`"$upgrade`"") 'standard-user-upgrade')
-Invoke-AsStandardUser $user @('/x', "`"$upgrade`"") 'standard-user-uninstall' | Out-Null
-Write-Host "update as a standard user: install, upgrade (old version removed without elevation) and uninstall passed"
+if (-not $PerMachineBaseline) {
+    $user = New-TestUser 'puddle-std-'
+    Assert-StandardUser $user
+    Invoke-AsStandardUser $user @('/i', "`"$baseline`"") 'standard-user-baseline-install' | Out-Null
+    Assert-PerUserRegistration $user 'after the standard user installed the older version'
+    Assert-UnelevatedRemoval (Invoke-AsStandardUser $user @('/i', "`"$upgrade`"") 'standard-user-upgrade')
+    Invoke-AsStandardUser $user @('/x', "`"$upgrade`"") 'standard-user-uninstall' | Out-Null
+    Write-Host "update as a standard user: install, upgrade (old version removed without elevation) and uninstall passed"
+}
 
 $user = New-TestUser 'puddle-abr-'
 Add-LocalGroupMember -Group Administrators -Member $user
-Invoke-Elevated $user @('/i', "`"$baseline`"") 'elevated-baseline-install'
+$baselineArguments = @('/i', "`"$baseline`"")
+if ($PerMachineBaseline) { $baselineArguments += 'ALLUSERS=1' }
+Invoke-Elevated $user $baselineArguments 'elevated-baseline-install'
 Assert-PerUserRegistration $user 'after the elevated install of the older version'
 Remove-LocalGroupMember -Group Administrators -Member $user
 Assert-StandardUser $user

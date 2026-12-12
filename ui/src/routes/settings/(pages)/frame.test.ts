@@ -118,32 +118,28 @@ describe("the list of pages", () => {
 });
 
 describe("the kind of the open page", () => {
-  it("opens each page with one sentence naming who its settings reach", async () => {
+  it("opens the defaults and rules pages with their scope and the app pages with none", async () => {
     location.path = "/settings/appearance";
     await open([Appearance]);
-    expect(
-      screen.getByText(/About Puddle on this computer\. No workspace sees/),
-    ).toBeInTheDocument();
+    expect(document.querySelector(".kind")).toBeNull();
     cleanup();
     location.path = "/settings/editor";
     await open([Editor]);
     expect(
-      screen.getByText(/Starting values for workspaces you create/),
+      screen.getByText("New workspaces only. Existing ones keep their values."),
     ).toBeInTheDocument();
     cleanup();
     location.path = "/settings/git";
     await open([Git]);
     expect(
-      screen.getByText(
-        /Apply to every workspace, including the ones that exist/,
-      ),
+      screen.getByText("Every workspace, running ones included."),
     ).toBeInTheDocument();
   });
 
   it("shows no sentence on a path that is no page", async () => {
     location.path = "/settings/nowhere";
     await open([Appearance]);
-    expect(screen.queryByText(/About Puddle on this computer/)).toBeNull();
+    expect(document.querySelector(".kind")).toBeNull();
   });
 });
 

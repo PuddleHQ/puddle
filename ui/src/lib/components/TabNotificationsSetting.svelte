@@ -27,14 +27,12 @@
 <SettingRow
   id="set-tab-notify"
   label="Notifications in this browser"
-  desc="A notification in this browser when a workspace asks for access."
   how="Only one of your open Puddle pages is told: the one you used in the last two minutes, or all of them when you used none. Clicking it opens the request. Needs the browser's permission, and an address the browser trusts (https:// or localhost)."
 >
   <input
     id="set-tab-notify"
     type="checkbox"
     role="switch"
-    aria-describedby="set-tab-notify-desc"
     checked={tabNotifications.active}
     onchange={(e) => void change(e.currentTarget)}
   />

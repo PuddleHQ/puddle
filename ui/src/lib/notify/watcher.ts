@@ -84,6 +84,7 @@ export class NoticeWatcher {
     this.#environment = new EnvironmentNotices(
       this.#notifier,
       () => globalSettings.view?.ui.notify_port_listening ?? true,
+      this.#api,
     );
     this.#learned = new LearnedNotices(this.#notifier, this.#api);
     this.#problems = new ProblemNotices(this.#notifier, this.#api);

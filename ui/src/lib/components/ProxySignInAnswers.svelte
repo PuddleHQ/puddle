@@ -21,12 +21,9 @@
   }
 </script>
 
-{#if store.status === "failed"}
-  <div role="alert">
-    <p class="muted">Couldn't read the Windows sign-in answers.</p>
-    {#if store.reason}<p class="error">{store.reason}</p>{/if}
-  </div>
-{:else if store.status === "ready" && store.answers.length > 0}
+<!-- Nothing while there is no answer to show: a read that failed says so on the page's other
+     sections, which read the same service. -->
+{#if store.status === "ready" && store.answers.length > 0}
   <h3>Windows sign-in</h3>
   <p class="desc">Removing an answer asks again at the next sign-in.</p>
   <ul class="list" aria-label="Windows sign-in answers">

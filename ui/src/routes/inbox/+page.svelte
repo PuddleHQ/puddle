@@ -436,7 +436,10 @@
 <!-- Below the rows, never above: a section that appears above them would push every row down
      under the pointer, and a guest chooses when it appears. -->
 {#if proxySignInQuestions.waiting.length > 0}
-  <ProxySignInAsks hosts={proxySignInQuestions.waiting} onAnswer={answerProxy} />
+  <ProxySignInAsks
+    hosts={proxySignInQuestions.waiting}
+    onAnswer={answerProxy}
+  />
 {/if}
 {#if sshAgentAsks.asks.length > 0}
   <SshAgentAsks asks={sshAgentAsks.asks} {now} onAnswer={answerAsk} />

@@ -71,7 +71,9 @@ describe("the proxy sign-in question", () => {
     render(InboxPage);
     const region = await section();
     await fireEvent.click(
-      within(region).getByRole("button", { name: "Allow signing in to a.test" }),
+      within(region).getByRole("button", {
+        name: "Allow signing in to a.test",
+      }),
     );
     await fireEvent.click(
       within(region).getByRole("button", { name: "Deny signing in to b.test" }),

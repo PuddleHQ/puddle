@@ -37,7 +37,9 @@ test("a waiting proxy is asked about in the inbox and counts in the badge, and A
   );
   await expectNoAxeViolations(page, "inbox with a proxy sign-in question");
 
-  await item.getByRole("button", { name: "Allow signing in to wpad-proxy.test" }).click();
+  await item
+    .getByRole("button", { name: "Allow signing in to wpad-proxy.test" })
+    .click();
   await expect(item).toHaveCount(0);
 
   await page.goto("/settings/network");
@@ -62,7 +64,9 @@ test("a question that comes while the inbox is open appears without a reload, an
   ).toBeVisible();
   await ask(backend, "late-proxy.test");
   const item = question(page, "late-proxy.test");
-  await item.getByRole("button", { name: "Deny signing in to late-proxy.test" }).click();
+  await item
+    .getByRole("button", { name: "Deny signing in to late-proxy.test" })
+    .click();
   await expect(item).toHaveCount(0);
   await page.goto("/settings/network");
   const answers = page.getByRole("list", { name: "Windows sign-in answers" });

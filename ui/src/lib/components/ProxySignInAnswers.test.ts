@@ -35,33 +35,33 @@ describe("ProxySignInAnswers", () => {
     ];
     render(ProxySignInAnswers, { store });
     const shown = await list();
-    expect(shown).toHaveTextContent("a.testAllowed");
-    expect(shown).toHaveTextContent("b.testDenied");
+    expect(shown).toHaveTextContent("a.test Allowed");
+    expect(shown).toHaveTextContent("b.test Denied");
     await fireEvent.click(
-      within(shown).getByRole("button", { name: "Remove the answer for a.test" }),
+      within(shown).getByRole("button", {
+        name: "Remove the answer for a.test",
+      }),
     );
-    await vi.waitFor(() =>
-      expect(shown).not.toHaveTextContent("a.test"),
-    );
+    await vi.waitFor(() => expect(shown).not.toHaveTextContent("a.test"));
     expect(api.calls).toContain("DELETE a.test");
   });
 
   it("shows nothing while no answer is kept, and the first one as it comes", async () => {
     render(ProxySignInAnswers, { store });
     await vi.waitFor(() => expect(store.status).toBe("ready"));
-    expect(screen.queryByRole("heading", { name: "Windows sign-in" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Windows sign-in" }),
+    ).toBeNull();
     api.answers = [{ host: "a.test", allow: true, at: 1 }];
     source.emit({ type: "proxy_sign_in_answers_changed" });
     expect(await list()).toHaveTextContent("a.test");
   });
 
-  it("says when the answers cannot be read or one cannot be removed", async () => {
+  it("shows nothing when the answers cannot be read, and says when one cannot be removed", async () => {
     api.down = true;
     const view = render(ProxySignInAnswers, { store });
-    expect(
-      await screen.findByText("Couldn't read the Windows sign-in answers."),
-    ).toBeTruthy();
-    expect(screen.getByText("Puddle's service isn't answering.")).toBeTruthy();
+    await vi.waitFor(() => expect(store.status).toBe("failed"));
+    expect(view.container.textContent?.trim()).toBe("");
     view.unmount();
 
     api.down = false;
@@ -70,7 +70,9 @@ describe("ProxySignInAnswers", () => {
     const shown = await list();
     api.nextStatus = 409;
     await fireEvent.click(
-      within(shown).getByRole("button", { name: "Remove the answer for a.test" }),
+      within(shown).getByRole("button", {
+        name: "Remove the answer for a.test",
+      }),
     );
     expect(
       await screen.findByText(

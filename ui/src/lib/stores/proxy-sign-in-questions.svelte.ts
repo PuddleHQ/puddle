@@ -15,7 +15,10 @@ export type Status = "loading" | "ready" | "failed";
 
 type StoreApi = Pick<ApiClient, "GET" | "PUT" | "DELETE">;
 
-const EVENTS = new Set(["proxy_sign_in_asked", "proxy_sign_in_answers_changed"]);
+const EVENTS = new Set([
+  "proxy_sign_in_asked",
+  "proxy_sign_in_answers_changed",
+]);
 
 /** Whether `event` changes what `GET /api/proxy-sign-in-questions` answers. */
 export const isProxySignInEvent = (event: unknown): boolean =>
@@ -113,7 +116,10 @@ export class ProxySignInQuestionsStore {
     try {
       const { data, error, response } = await send();
       if (!data) {
-        return { ok: false, message: `${failed} ${readFailure(error, response)}` };
+        return {
+          ok: false,
+          message: `${failed} ${readFailure(error, response)}`,
+        };
       }
       ++this.#ticket;
       this.#set(data);

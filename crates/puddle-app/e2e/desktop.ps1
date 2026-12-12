@@ -12,7 +12,7 @@
 #   desktop.ps1 suspend <name>...                    freezes the running processes of those names (their sockets stay open, nothing answers)
 #   desktop.ps1 resume <name>...                     lets them run again
 #   desktop.ps1 tray-quit                            the tray icon's "Quit Puddle": prints "quit chosen", or "no tray icon" (exit 1)
-#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j> [hold]  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise); with [hold] (a path prefix) the menu stays open until the file <hold>.go exists, and <hold>.open says it is open
+#   desktop.ps1 tray-entry <title> <entry> <n> <i> <j> [hold]  an entry of a workspace's submenu in the tray menu (<n> workspaces listed, this one the <i>th, the entry the <j>th, from 0): prints "entry chosen" (exit 1 otherwise); with [hold] (a path prefix) the menu stays open until the file <hold>.go exists, and <hold>.open says it is open; on stderr, what the open popups list before the hold and when the entry is chosen
 # Windows PowerShell 5.1, ASCII only. No process is started, no WMI.
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,33 @@ public static class Shell {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, int e);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint item, StringBuilder s, int n, uint flags);
+  [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr m, uint item, uint flags);
+  // The entries of every open popup menu (class #32768), each popup in brackets: a * marks the highlighted entry,
+  // a > one that opens a submenu, --- a separator. Read through the menu handle (MN_GETHMENU), which works across
+  // processes where Automation lists nothing.
+  public static string Popups() {
+    var all = new List<string>();
+    EnumWindows((h, l) => {
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() != "#32768" || !IsWindowVisible(h)) return true;
+      IntPtr m;
+      if (SendMessageTimeout(h, 0x01E1, IntPtr.Zero, IntPtr.Zero, 2, 1000, out m) == IntPtr.Zero || m == IntPtr.Zero) { all.Add("[no menu handle]"); return true; }
+      var items = new List<string>();
+      for (uint i = 0; i < (uint)Math.Max(0, GetMenuItemCount(m)); i++) {
+        uint state = GetMenuState(m, i, 0x400);
+        var t = new StringBuilder(256); GetMenuString(m, i, t, 256, 0x400);
+        if ((state & 0x800) != 0) { items.Add("---"); continue; }
+        items.Add(((state & 0x80) != 0 ? "*" : "") + t.ToString() + ((state & 0x10) != 0 ? " >" : ""));
+      }
+      all.Add("[" + string.Join(" | ", items) + "]");
+      return true;
+    }, IntPtr.Zero);
+    return all.Count == 0 ? "none open" : string.Join(" ", all);
+  }
   // The process's top-level windows whose title matches, visible ones first.
   public static List<IntPtr> Find(uint pid, string pattern) {
     var shown = new List<IntPtr>(); var hidden = new List<IntPtr>();
@@ -58,11 +85,15 @@ public static class Shell {
 '@
 
 # With a hold prefix: says the tray menu is open (<hold>.open) and waits up to 90 s for <hold>.go, so the caller can
-# change the workspace under the open menu; the menu then shows a state that is no longer true.
+# change the workspace under the open menu; the menu then shows a state that is no longer true. It looks every 20 ms:
+# the caller's change is one the menu learns of at its next re-read, and the entry must be chosen before that.
+# The open popups' entries go to stderr before the hold and once it ends.
 function Hold-Menu([string]$hold) {
   if (-not $hold) { return }
+  [Console]::Error.WriteLine("popups before the hold: $([Shell]::Popups())")
   Set-Content -Path "$hold.open" -Value 'open'
-  for ($i = 0; $i -lt 360 -and -not (Test-Path "$hold.go"); $i++) { Start-Sleep -Milliseconds 250 }
+  for ($i = 0; $i -lt 4500 -and -not (Test-Path "$hold.go"); $i++) { Start-Sleep -Milliseconds 20 }
+  [Console]::Error.WriteLine("popups when the entry is chosen: $([Shell]::Popups())")
 }
 
 function Window-State([IntPtr]$h) {

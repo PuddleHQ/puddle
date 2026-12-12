@@ -475,3 +475,123 @@ async fn vm_perf_keepalive_msb_timer_probe_prints_figures() {
         let _ = (host_1ms, child_1ms);
     }
 }
+
+/// The guest's timer facts: kernel tick, clocksource, timer event device, and what a short sleep costs in the guest.
+const GUEST_TIMER_DIAG: &str = r#"
+echo "DIAG uname $(uname -r)"
+echo "DIAG cmdline $(cat /proc/cmdline)"
+echo "DIAG clocksource $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) available=$(cat /sys/devices/system/clocksource/clocksource0/available_clocksource)"
+(zcat /proc/config.gz 2>/dev/null || cat /boot/config-$(uname -r) 2>/dev/null) | grep -E '^CONFIG_(HZ|HZ_[0-9]+|NO_HZ[A-Z_]*|HIGH_RES_TIMERS|PREEMPT[A-Z_]*|VIRTIO_VSOCKETS[A-Z_]*|HYPERV[A-Z_]*|KVM_GUEST|PARAVIRT[A-Z_]*)=' | sed 's/^/DIAG config /'
+grep -m6 -E 'resolution|Clock Event Device|event_handler|max_delta_ns' /proc/timer_list 2>/dev/null | sed 's/^/DIAG timer_list /'
+loc() { awk '/^ *LOC:/ {s=0; for (i=2;i<=NF;i++) if ($i ~ /^[0-9]+$/) s+=$i; print s}' /proc/interrupts; }
+a=$(loc); sleep 1; b=$(loc); echo "DIAG idle_local_timer_irqs_per_s $((b-a))"
+grep -E 'virtio|vsock' /proc/interrupts | sed 's/^/DIAG irq /'
+t0=$(date +%s%N); for i in $(seq 200); do true; done; t1=$(date +%s%N)
+for i in $(seq 200); do sleep 0.001; done; t2=$(date +%s%N)
+echo "DIAG guest_loop_true_us $(( (t1-t0)/200000 )) guest_sleep_1ms_us $(( (t2-t1)/200 / 1000 ))"
+exit 0
+"#;
+
+/// Requests per phase of the hop probe.
+const HOP_REQUESTS: usize = 300;
+
+/// Percentile `q` (0..1) of a sorted slice.
+fn percentile(sorted: &[f64], q: f64) -> f64 {
+    if sorted.is_empty() {
+        return f64::NAN;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "probe arithmetic on small counts"
+    )]
+    let at = ((sorted.len() - 1) as f64 * q).round() as usize;
+    sorted[at]
+}
+
+/// A measurement, no bar: where a kept-alive request's time goes on this platform. The host-side server answers
+/// `/delay/<us>` after a spin of `us` microseconds and stamps each request (head in, reply out) on the host's
+/// monotonic clock; curl in the guest times each request. Per phase: the guest's time per request, the server's
+/// own time, and the host-side gap between a reply leaving the server and the next request reaching it (everything
+/// outside the server: host proxy, the vsock route, msb, the guest). The server delay sweeps past 10 ms at the
+/// default system timer and at 1 ms: a wait that polls every 10 ms shows as steps of about 10 ms; an
+/// event-driven path shows the delay plus a constant. Prints `hop probe:` lines.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_perf_keepalive_hop_probe_prints_figures() {
+    let rig = rig("perfhop", 1).await;
+    let diag = guest_within(&rig.runtime, &rig.sandbox, GUEST_TIMER_DIAG, GUEST_DEADLINE).await;
+    for line in diag.lines().filter(|l| l.starts_with("DIAG ")) {
+        eprintln!("hop probe: guest {line}");
+    }
+    for one_ms in [false, true] {
+        #[cfg(windows)]
+        if one_ms {
+            timer::begin(1);
+        }
+        #[cfg(windows)]
+        let (_, _, system_timer) = timer::resolution_ms();
+        #[cfg(not(windows))]
+        let system_timer = f64::NAN;
+        for delay_ms in [0u64, 2, 4, 6, 8, 10, 12, 16, 20, 24] {
+            puddle_vm_tests::DELAY_STAMPS.lock().unwrap().clear();
+            let url = format!("http://{BULK_HOST}/delay/{}", delay_ms * 1000);
+            let output = guest_within(
+                &rig.runtime,
+                &rig.sandbox,
+                &keepalive::script(&url, HOP_REQUESTS, Route::EnvProxyTunnel, MAX_TRANSFER_SECS),
+                GUEST_DEADLINE,
+            )
+            .await;
+            let requests = keepalive::parse_requests(&output).expect("curl's lines parse");
+            let mut guest: Vec<f64> = requests
+                .iter()
+                .skip(1)
+                .map(|r| r.seconds * 1000.0)
+                .collect();
+            guest.sort_by(f64::total_cmp);
+            let report = keepalive::Report::new(HOP_REQUESTS, requests);
+            let stamps = puddle_vm_tests::DELAY_STAMPS.lock().unwrap().clone();
+            let mut server: Vec<f64> = stamps
+                .iter()
+                .skip(1)
+                .map(|(a, w)| w.duration_since(*a).as_secs_f64() * 1000.0)
+                .collect();
+            server.sort_by(f64::total_cmp);
+            let mut outside: Vec<f64> = stamps
+                .windows(2)
+                .skip(1)
+                .map(|p| p[1].0.duration_since(p[0].1).as_secs_f64() * 1000.0)
+                .collect();
+            outside.sort_by(f64::total_cmp);
+            let mean = |v: &[f64]| {
+                #[expect(clippy::cast_precision_loss, reason = "probe arithmetic")]
+                let n = v.len() as f64;
+                v.iter().sum::<f64>() / n
+            };
+            eprintln!(
+                "hop probe: timer={} system_timer_ms={system_timer:.3} delay_ms={delay_ms} \
+                 guest_per_request_ms mean={:.3} p10={:.3} p50={:.3} p90={:.3} max={:.3} | \
+                 host_server_ms mean={:.3} | host_outside_server_ms mean={:.3} p10={:.3} p50={:.3} p90={:.3} n={} | {}",
+                if one_ms { "1ms" } else { "default" },
+                mean(&guest),
+                percentile(&guest, 0.1),
+                percentile(&guest, 0.5),
+                percentile(&guest, 0.9),
+                percentile(&guest, 1.0),
+                mean(&server),
+                mean(&outside),
+                percentile(&outside, 0.1),
+                percentile(&outside, 0.5),
+                percentile(&outside, 0.9),
+                outside.len(),
+                report.summary()
+            );
+            assert_eq!(report.problems(), Vec::<String>::new());
+        }
+        #[cfg(windows)]
+        if one_ms {
+            timer::end(1);
+        }
+    }
+}

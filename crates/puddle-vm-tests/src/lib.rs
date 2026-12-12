@@ -71,7 +71,7 @@ pub use browser::{
     BROWSER_MODULES_VAR, BrowserClient, BrowserCookie, BrowserSession, NODE_VAR, Node, NodeOutput,
     PageId, PageOutcome, PageRequest,
 };
-pub use bulk::{BulkHost, STALL_AFTER_BYTES};
+pub use bulk::{BulkHost, DELAY_STAMPS, STALL_AFTER_BYTES};
 pub use env::{Settings, VmEnv, cache_key, create_from_registry, registry_of, test_owner, within};
 pub use error::HarnessError;
 pub use flush_trace::{FlushTrace, Flushes, flushes_between};

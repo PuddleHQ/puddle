@@ -42,7 +42,14 @@ enum Ask {
     Gate(u64),
     Stall(u64),
     Keepalive(u64),
+    /// Probe: a 16-byte kept-alive answer after a spin of `n` microseconds, with host stamps.
+    Delay(u64),
 }
+
+/// Probe stamps of `/delay/` requests: (head complete, reply written), on the host's monotonic clock
+/// (`QueryPerformanceCounter` on Windows).
+pub static DELAY_STAMPS: std::sync::Mutex<Vec<(std::time::Instant, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Reads `GET /gate/<n>`, `GET /stall/<n>` or `GET /keepalive/<n>` from the head of a request.
 fn parse_ask(head: &str) -> Option<Ask> {
@@ -58,6 +65,7 @@ fn parse_ask(head: &str) -> Option<Ask> {
         "gate" => Some(Ask::Gate(n)),
         "stall" => Some(Ask::Stall(n)),
         "keepalive" => Some(Ask::Keepalive(n)),
+        "delay" => Some(Ask::Delay(n)),
         _ => None,
     }
 }
@@ -148,6 +156,26 @@ async fn answer(mut tcp: TcpStream, gate: &Barrier, served: &AtomicUsize) -> std
                 tcp.write_all(&reply).await?;
                 served.fetch_add(1, Ordering::SeqCst);
                 // The next request starts after this head; a client that does not pipeline leaves nothing.
+                head.drain(..end);
+            }
+            Ask::Delay(us) => {
+                let arrived = std::time::Instant::now();
+                let until = arrived + std::time::Duration::from_micros(us);
+                // A spin, not a timer sleep: the host's timer granularity is what is being measured.
+                tokio::task::spawn_blocking(move || {
+                    while std::time::Instant::now() < until {
+                        std::hint::spin_loop();
+                    }
+                })
+                .await
+                .ok();
+                let mut reply = reply_head(16, "keep-alive").into_bytes();
+                reply.resize(reply.len() + 16, 0);
+                tcp.write_all(&reply).await?;
+                let written = std::time::Instant::now();
+                if let Ok(mut stamps) = DELAY_STAMPS.lock() {
+                    stamps.push((arrived, written));
+                }
                 head.drain(..end);
             }
             Ask::Gate(n) => return answer_gate(tcp, n, gate, served).await,

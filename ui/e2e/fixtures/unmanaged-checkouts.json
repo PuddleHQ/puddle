@@ -14,6 +14,16 @@
       "status": "running",
       "ago_ms": 1209600000,
       "disk_used_mib": 6144,
+      "unsaved": {
+        "repos": [
+          {
+            "dir": "api",
+            "uncommitted": [" M src/main.rs", "?? notes.md"],
+            "unpushed": ["3f2a9c1 Add the endpoint"]
+          },
+          { "dir": "no-remote" }
+        ]
+      },
       "git": {
         "identities": ["Work"],
         "repos": [

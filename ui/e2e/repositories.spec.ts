@@ -25,6 +25,34 @@ test.beforeEach(async ({ backend }) => {
   await backend.control.reset("unmanaged-checkouts");
 });
 
+test.describe("unsaved work on the Git tab", () => {
+  test("shows what each checkout holds, checks again on Refresh, and waits for a stopped workspace", async ({
+    page,
+    backend,
+  }) => {
+    await open(page, backend);
+    await expect(rowOf(page, "api")).toContainText(
+      "2 files not committed, 1 commit not pushed",
+    );
+    // The listing of checkouts the check did not name carries no unsaved words.
+    await expect(rowOf(page, "scratch")).not.toContainText("not committed");
+    await expect(
+      section(page).getByRole("button", {
+        name: "Refresh",
+      }),
+    ).toBeEnabled();
+    await page.goto("/workspaces/parked/git");
+    await expect(
+      section(page).getByText("Start it to check for unsaved work."),
+    ).toBeVisible();
+    await expect(
+      section(page).getByRole("button", {
+        name: "Refresh",
+      }),
+    ).toBeDisabled();
+  });
+});
+
 test.describe("the Overview and the Git tab", () => {
   test("the Overview holds things in motion, and every repository action is on the Git tab", async ({
     page,
@@ -70,7 +98,9 @@ test.describe("the checkouts on the disk", () => {
     await expect(section(page)).toBeVisible();
     const api = rowOf(page, "api");
     await expect(api).toContainText("On the list");
-    await expect(api).toContainText("changes");
+    await expect(api).toContainText(
+      "2 files not committed, 1 commit not pushed",
+    );
     await expect(api).toContainText("main");
     await expect(
       api.getByRole("link", { name: "Work", exact: true }),
@@ -82,6 +112,7 @@ test.describe("the checkouts on the disk", () => {
       "its remote is an SSH address",
     );
     await expect(rowOf(page, "no-remote")).toContainText("no remote");
+    await expect(rowOf(page, "no-remote")).toContainText("Nothing unsaved");
     await expect(rowOf(page, "broken")).toContainText("dubious ownership");
     await expect(
       rowOf(page, "over-ssh").getByRole("button", { name: /Manage/ }),

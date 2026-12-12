@@ -685,7 +685,7 @@ mod stall_probe {
     }
 
     impl Symbols {
-        fn load() -> Self {
+        fn load(with_nm: bool) -> Self {
             let exe = std::env::current_exe().unwrap_or_default();
             let exe_s = exe.to_string_lossy().to_string();
             let maps_text = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
@@ -705,11 +705,20 @@ mod stall_probe {
                 }
                 maps.push((a, b, path));
             }
-            let pie = std::fs::read(&exe)
-                .ok()
-                .is_some_and(|b| b.len() > 17 && b[16] == 3);
+            // Only the ELF header: reading the whole binary would put it in the page cache.
+            let pie = {
+                use std::io::Read;
+                let mut head = [0u8; 18];
+                std::fs::File::open(&exe)
+                    .and_then(|mut f| f.read_exact(&mut head))
+                    .is_ok()
+                    && head[16] == 3
+            };
             let bias = if pie { first_exe.unwrap_or(0) } else { 0 };
             let mut syms = Vec::new();
+            if !with_nm {
+                return Self { bias, syms, maps };
+            }
             if let Ok(out) = std::process::Command::new("nm")
                 .args(["--defined-only", "-C"])
                 .arg(&exe)
@@ -763,7 +772,7 @@ mod stall_probe {
             .to_owned()
     }
 
-    fn sample(syms: &Symbols, label: &str) {
+    fn sample(label: &str) -> String {
         let pid = std::process::id() as i32;
         let mut out = String::new();
         out.push_str(&format!(
@@ -773,8 +782,7 @@ mod stall_probe {
             read("/proc/pressure/io").lines().next().unwrap_or("")
         ));
         let Ok(dir) = std::fs::read_dir("/proc/self/task") else {
-            eprintln!("{out}");
-            return;
+            return out;
         };
         let mut tids: Vec<i32> = dir
             .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
@@ -790,7 +798,7 @@ mod stall_probe {
                 .and_then(|r| r.split_whitespace().next())
                 .unwrap_or("?")
                 .to_owned();
-            let worker = comm.starts_with("tokio-runtime");
+            let worker = comm.starts_with("tokio-r");
             if !worker && state != "D" && state != "R" {
                 continue;
             }
@@ -824,16 +832,41 @@ mod stall_probe {
                 "    stack (handler ran {} ms after the signal):\n",
                 sent.elapsed().as_millis()
             ));
-            let mut last = String::new();
             for ip in frames.iter().skip(2) {
-                let name = syms.name(*ip);
+                out.push_str(&format!("      @{ip:x}\n"));
+            }
+        }
+        out
+    }
+
+    /// `text` with each `@<hex>` frame line replaced by its symbol, repeats folded.
+    fn symbolize(syms: &Symbols, text: &str) -> String {
+        let mut out = String::new();
+        let mut last = String::new();
+        for line in text.lines() {
+            if let Some(hex) = line.trim().strip_prefix('@') {
+                let name = syms.name(u64::from_str_radix(hex, 16).unwrap_or(0));
                 if name != last {
                     out.push_str(&format!("      {name}\n"));
                     last = name;
                 }
+            } else {
+                out.push_str(line);
+                out.push('\n');
+                last.clear();
             }
         }
-        eprintln!("{out}");
+        out
+    }
+
+    /// The process's major page faults so far (`/proc/self/stat` field 12).
+    fn major_faults() -> u64 {
+        read("/proc/self/stat")
+            .rsplit(')')
+            .next()
+            .and_then(|r| r.split_whitespace().nth(9))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 
     pub fn start(clock: Instant) -> Probe {
@@ -865,7 +898,10 @@ mod stall_probe {
             std::thread::Builder::new()
                 .name("stall-probe".into())
                 .spawn(move || {
-                    let syms = Symbols::load();
+                    let _ = Symbols::load(false);
+                    let mut taken: Vec<String> = Vec::new();
+                    let faults_at_start = major_faults();
+                    let mut faults = faults_at_start;
                     let mut stalls = 0;
                     let mut in_stall: Option<(u64, u32)> = None;
                     let mut prev = Instant::now();
@@ -877,19 +913,28 @@ mod stall_probe {
                         if own_late > 150 {
                             eprintln!("REPRO stall probe thread itself woke {own_late} ms after a 20 ms sleep at {now} ms");
                         }
+                        let f = major_faults();
+                        if f.saturating_sub(faults) >= 5 {
+                            eprintln!("REPRO {} major page faults in {own_late} ms at {now} ms", f - faults);
+                        }
+                        faults = f;
                         let lag = now.saturating_sub(LAST_TICK_MS.load(SeqCst));
                         match in_stall {
                             None if lag > 150 => {
                                 stalls += 1;
                                 in_stall = Some((now - lag, 1));
                                 if stalls <= 8 {
-                                    sample(&syms, &format!("stall#{stalls} sample#1 at {now} ms, runtime silent {lag} ms"));
+                                    let s = sample(&format!("stall#{stalls} sample#1 at {now} ms, runtime silent {lag} ms"));
+                                    eprintln!("{s}");
+                                    taken.push(s);
                                 }
                             }
                             Some((from, k)) if lag > 150 + 400 * u64::from(k) && k < 5 => {
                                 in_stall = Some((from, k + 1));
                                 if stalls <= 8 {
-                                    sample(&syms, &format!("stall#{stalls} sample#{} at {now} ms, runtime silent {lag} ms", k + 1));
+                                    let s = sample(&format!("stall#{stalls} sample#{} at {now} ms, runtime silent {lag} ms", k + 1));
+                                    eprintln!("{s}");
+                                    taken.push(s);
                                 }
                             }
                             Some((from, _)) if lag < 60 => {
@@ -900,6 +945,16 @@ mod stall_probe {
                         }
                         // A sample takes time of its own: the next sleep is measured from here.
                         prev = Instant::now();
+                    }
+                    eprintln!(
+                        "REPRO major page faults during the load: {}",
+                        major_faults().saturating_sub(faults_at_start)
+                    );
+                    if !taken.is_empty() {
+                        let syms = Symbols::load(true);
+                        for s in &taken {
+                            eprintln!("REPRO symbolized:\n{}", symbolize(&syms, s));
+                        }
                     }
                 })
                 .expect("the stall probe thread starts")

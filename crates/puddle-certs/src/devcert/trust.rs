@@ -12,6 +12,16 @@ pub enum TrustOutcome {
     Declined,
 }
 
+/// What came of removing a certificate from the trusted roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UntrustOutcome {
+    /// It is gone now (or was not there).
+    Removed,
+    /// The user answered "No" to the system's confirmation; it is still trusted.
+    Declined,
+}
+
 /// Why a host operation failed. Messages carry OS error codes, never key material.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -47,6 +57,15 @@ pub trait DevCertTrust: Send + Sync {
     ///
     /// Anything but the user declining (that is [`TrustOutcome::Declined`]).
     fn trust(&self, cert_der: &[u8]) -> Result<TrustOutcome, TrustError>;
+
+    /// Removes `cert_der` from the current user's trusted roots (a leaf Puddle replaced, or
+    /// uninstalls). The system may confirm with the user; a certificate that is not there counts
+    /// as removed.
+    ///
+    /// # Errors
+    ///
+    /// Anything but the user declining (that is [`UntrustOutcome::Declined`]).
+    fn untrust(&self, cert_der: &[u8]) -> Result<UntrustOutcome, TrustError>;
 }
 
 /// The host without an implementation: every call says so.
@@ -61,6 +80,9 @@ impl DevCertTrust for Unsupported {
         Err(TrustError::Unsupported)
     }
     fn trust(&self, _cert_der: &[u8]) -> Result<TrustOutcome, TrustError> {
+        Err(TrustError::Unsupported)
+    }
+    fn untrust(&self, _cert_der: &[u8]) -> Result<UntrustOutcome, TrustError> {
         Err(TrustError::Unsupported)
     }
 }

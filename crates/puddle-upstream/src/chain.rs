@@ -35,8 +35,10 @@ use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 
 use crate::auth::{AuthSession, AuthStep, ProxyAuth};
-use crate::discovery::Discovery;
+use crate::consent::{Permit, SignInConsent, machine_suffixes};
+use crate::discovery::{Discovery, RouteSource};
 use crate::hop::{Destination, Hop, ProxyAddr};
+use crate::network::{NetworkOs, system_network};
 use crate::reroute::RouteWatch;
 use crate::signin::{SignIn, SignInLog, SignInOutcome};
 use crate::wire::{self, MAX_DRAIN, ResponseHead};
@@ -223,6 +225,15 @@ pub enum ChainError {
         /// What went wrong. Never contains a credential.
         why: String,
     },
+    /// The network announced this proxy (WPAD) and it is outside the machine's DNS suffixes, so
+    /// nothing was sent to sign in until the user answers ([`Chain::answer_sign_in`]).
+    #[error("proxy {proxy} was announced by the network: {}", if *.declined { "signing in to it was declined" } else { "waiting for the user to allow signing in to it" })]
+    SignInConsent {
+        /// The proxy.
+        proxy: ProxyAddr,
+        /// The user already said no.
+        declined: bool,
+    },
 }
 
 fn join(tried: &[(Hop, String)]) -> String {
@@ -320,6 +331,9 @@ pub struct Chain {
     sign_in_log: SignInLog,
     /// The epoch `auth` was last told about.
     auth_epoch: AtomicU64,
+    consent: SignInConsent,
+    /// Where the machine's own DNS suffixes are read, for [`SignInConsent`].
+    network: Arc<dyn NetworkOs>,
 }
 
 impl Chain {
@@ -344,6 +358,8 @@ impl Chain {
             memo: Mutex::default(),
             sign_in_log: SignInLog::default(),
             auth_epoch: AtomicU64::new(0),
+            consent: SignInConsent::default(),
+            network: system_network(),
         })
     }
 
@@ -365,7 +381,44 @@ impl Chain {
             memo: Mutex::default(),
             sign_in_log: SignInLog::default(),
             auth_epoch: AtomicU64::new(0),
+            consent: SignInConsent::default(),
+            network: system_network(),
         })
+    }
+
+    /// Like [`Chain::with_config`] with `network` in place of the system's for the DNS suffixes
+    /// that make a discovered proxy trusted (see [`Chain::answer_sign_in`]).
+    #[must_use]
+    pub fn with_network(
+        discovery: Arc<Discovery>,
+        auth: Arc<dyn ProxyAuth>,
+        config: ChainConfig,
+        network: Arc<dyn NetworkOs>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            discovery,
+            auth,
+            config,
+            lookup: None,
+            memo: Mutex::default(),
+            sign_in_log: SignInLog::default(),
+            auth_epoch: AtomicU64::new(0),
+            consent: SignInConsent::default(),
+            network,
+        })
+    }
+
+    /// The proxies the network announced that met a sign-in and wait for the user's answer. Until
+    /// [`Chain::answer_sign_in`] says yes, nothing identifying the user is sent to them.
+    #[must_use]
+    pub fn sign_in_questions(&self) -> Vec<ProxyAddr> {
+        self.consent.waiting()
+    }
+
+    /// The user's answer to "sign in to this proxy as you?" for a proxy the network announced,
+    /// kept for every port of its host until the process ends.
+    pub fn answer_sign_in(&self, proxy: &ProxyAddr, allow: bool) {
+        self.consent.answer(proxy, allow);
     }
 
     /// The stand-in for the system resolver, if one was given.
@@ -429,6 +482,10 @@ impl Chain {
             // What the sign-in learned about each proxy belongs to the network it learned it on.
             self.auth.network_changed();
         }
+        // WPAD answers come from whatever network the machine is on; the other sources are the
+        // user's or the administrator's own.
+        let named_by_settings =
+            decision.source != RouteSource::Pac || !self.discovery.pac_is_discovered();
         let mut tried = Vec::new();
         let mut slow = 0_usize;
         for hop in decision.route.hops() {
@@ -445,7 +502,7 @@ impl Chain {
                         tried.push((hop.clone(), why));
                     }
                 },
-                Hop::Proxy(proxy) => match self.via(proxy, request).await {
+                Hop::Proxy(proxy) => match self.via(proxy, request, named_by_settings).await {
                     Ok(connected) => {
                         return Ok(Connected {
                             epoch: decision.epoch,
@@ -485,7 +542,18 @@ impl Chain {
         })
     }
 
-    async fn via(&self, proxy: &ProxyAddr, request: &Request<'_>) -> Result<Connected, HopError> {
+    async fn via(
+        &self,
+        proxy: &ProxyAddr,
+        request: &Request<'_>,
+        named_by_settings: bool,
+    ) -> Result<Connected, HopError> {
+        let permit = self.consent.permit(proxy, named_by_settings, || {
+            self.network
+                .read()
+                .map(|snapshot| machine_suffixes(&snapshot))
+                .unwrap_or_default()
+        });
         let targets: Vec<String> = if request.name_ok {
             vec![authority(
                 request.destination.host(),
@@ -506,7 +574,7 @@ impl Chain {
         }
         let mut last = HopError::Skip("nothing to try".into());
         for target in targets {
-            match self.exchange(proxy, request.form, &target).await {
+            match self.exchange(proxy, request.form, &target, permit).await {
                 Ok(connected) => return Ok(connected),
                 // The proxy could not reach this address: the next checked one may work. A name
                 // is one target, so this is the end for it.
@@ -600,10 +668,11 @@ impl Chain {
         proxy: &ProxyAddr,
         form: Form,
         authority: &str,
+        permit: Permit,
     ) -> Result<Connected, HopError> {
         let mut scheme = None;
         let result = self
-            .exchange_rounds(proxy, form, authority, &mut scheme)
+            .exchange_rounds(proxy, form, authority, permit, &mut scheme)
             .await;
         let outcome = match &result {
             Ok(_) if scheme.is_some() => Some((SignInOutcome::SignedIn, None)),
@@ -632,6 +701,7 @@ impl Chain {
         proxy: &ProxyAddr,
         form: Form,
         authority: &str,
+        permit: Permit,
         used: &mut Option<String>,
     ) -> Result<Connected, HopError> {
         let failed = |why: String| {
@@ -643,23 +713,11 @@ impl Chain {
         let memo = self.memo(proxy);
         let mut header = memo.as_ref().and_then(Memo::basic_header);
         *used = header.as_deref().and_then(scheme_word);
-        let mut session: Option<Box<dyn AuthSession>> = None;
-        let mut preemptive = false;
-        if header.is_none()
-            && let Some(mut started) = self
-                .auth
-                .begin(proxy, &[])
-                .map_err(|e| failed(e.to_string()))?
-        {
-            // A scheme that signs in without being asked (Kerberos): the first leg has no challenge.
-            if let AuthStep::Authorization(value) =
-                started.step(None).map_err(|e| failed(e.to_string()))?
-            {
-                adopt(used, &mut header, value);
-            }
-            session = Some(started);
-            preemptive = true;
+        let mut session = None;
+        if header.is_none() && permit == Permit::Allowed {
+            session = self.start_preemptive(proxy, used, &mut header)?;
         }
+        let mut preemptive = session.is_some();
         let mut stream = self.dial(proxy).await?;
         if form == Form::Absolute
             && header.is_none()
@@ -692,6 +750,15 @@ impl Chain {
             // preemptive session when nothing else can answer, and when the 407 answers its token
             // with one of its own (NTLM's challenge): a new session has sent nothing yet, so the
             // Windows security package refuses that token (`SEC_E_UNSUPPORTED_FUNCTION`).
+            if permit != Permit::Allowed {
+                if permit == Permit::Ask {
+                    self.consent.wait_for(proxy);
+                }
+                return Err(HopError::Final(ChainError::SignInConsent {
+                    proxy: proxy.clone(),
+                    declined: permit == Permit::Declined,
+                }));
+            }
             let restart = session.is_none() || (preemptive && !answers_a_token(&challenges));
             preemptive = false;
             if restart {
@@ -740,6 +807,35 @@ impl Chain {
                 stream = self.dial(proxy).await?;
             }
         }
+    }
+
+    /// A scheme that signs in without being asked (Kerberos): the first leg has no challenge, and
+    /// the token goes with the first request.
+    fn start_preemptive(
+        &self,
+        proxy: &ProxyAddr,
+        used: &mut Option<String>,
+        header: &mut Option<String>,
+    ) -> Result<Option<Box<dyn AuthSession>>, HopError> {
+        let failed = |why: String| {
+            HopError::Final(ChainError::AuthFailed {
+                proxy: proxy.clone(),
+                why,
+            })
+        };
+        let Some(mut started) = self
+            .auth
+            .begin(proxy, &[])
+            .map_err(|e| failed(e.to_string()))?
+        else {
+            return Ok(None);
+        };
+        if let AuthStep::Authorization(value) =
+            started.step(None).map_err(|e| failed(e.to_string()))?
+        {
+            adopt(used, header, value);
+        }
+        Ok(Some(started))
     }
 
     /// One request and its response head, within the head timeout.

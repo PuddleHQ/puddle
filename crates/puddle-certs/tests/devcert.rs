@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime};
 
 use puddle_certs::devcert::leaf::{self, ASPNET_MARKER_OID, DNS_NAMES, IP_ADDRESSES};
 use puddle_certs::devcert::{
-    DevCertError, DevCertManager, DevCertStatus, DevCertTrust, LEAF_FILE, PrivateKey, TrustError,
-    TrustOutcome, Unsupported,
+    DevCertError, DevCertManager, DevCertStatus, DevCertTrust, LEAF_FILE, PrivateKey, RETIRED_FILE,
+    TrustError, TrustOutcome, Unsupported, UntrustOutcome,
 };
 use rcgen::{
     BasicConstraints, CertificateParams, CustomExtension, DistinguishedName, DnType, IsCa, KeyPair,
@@ -93,6 +93,7 @@ struct FakeTrust {
     trusted: Mutex<Vec<Vec<u8>>>,
     answer: Mutex<Result<TrustOutcome, TrustError>>,
     trust_calls: Mutex<Vec<Vec<u8>>>,
+    untrust_answer: Mutex<Result<UntrustOutcome, TrustError>>,
 }
 
 impl FakeTrust {
@@ -101,7 +102,17 @@ impl FakeTrust {
             trusted: Mutex::new(Vec::new()),
             answer: Mutex::new(Ok(TrustOutcome::Trusted)),
             trust_calls: Mutex::new(Vec::new()),
+            untrust_answer: Mutex::new(Ok(UntrustOutcome::Removed)),
         }
+    }
+
+    fn removal_answering(self, answer: Result<UntrustOutcome, TrustError>) -> Self {
+        *self.untrust_answer.lock().unwrap() = answer;
+        self
+    }
+
+    fn is_trusted_now(&self, der: &[u8]) -> bool {
+        self.trusted.lock().unwrap().iter().any(|t| t == der)
     }
 
     fn answering(self, answer: Result<TrustOutcome, TrustError>) -> Self {
@@ -124,6 +135,14 @@ impl DevCertTrust for &FakeTrust {
         let answer = self.answer.lock().unwrap().clone();
         if answer == Ok(TrustOutcome::Trusted) {
             self.trusted.lock().unwrap().push(cert_der.to_vec());
+        }
+        answer
+    }
+
+    fn untrust(&self, cert_der: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        let answer = self.untrust_answer.lock().unwrap().clone();
+        if answer == Ok(UntrustOutcome::Removed) {
+            self.trusted.lock().unwrap().retain(|t| t != cert_der);
         }
         answer
     }
@@ -453,6 +472,193 @@ fn a_leaf_file_others_can_read_is_replaced_never_used() {
     assert_eq!(mode & 0o777, 0o600);
 }
 
+/// The old leaf's certificate, as the user's trusted roots hold it.
+fn trusted_leaf(m: &DevCertManager<&FakeTrust>) -> Vec<u8> {
+    m.ensure(now()).unwrap().material.cert_der().to_vec()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leaked_leaf_is_taken_out_of_the_trusted_roots_when_it_is_replaced() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let leaked = trusted_leaf(&m);
+    assert!(fake.is_trusted_now(&leaked));
+    fs::set_permissions(leaf_path(&dir), fs::Permissions::from_mode(0o644)).unwrap();
+
+    let second = m.ensure(now()).unwrap();
+    assert_eq!(second.status, DevCertStatus::Trusted);
+    assert_eq!(second.detail, None);
+    assert!(
+        !fake.is_trusted_now(&leaked),
+        "the leaked leaf stays trusted"
+    );
+    assert!(fake.is_trusted_now(second.material.cert_der()));
+    assert!(
+        !leaf_path(&dir).with_file_name(RETIRED_FILE).exists(),
+        "nothing is left to remove"
+    );
+}
+
+#[test]
+fn an_expiring_leaf_is_taken_out_of_the_trusted_roots_when_it_is_renewed() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let old = trusted_leaf(&m);
+    let later = now() + DAY * 340;
+    let renewed = m.ensure(later).unwrap();
+    assert_ne!(renewed.material.cert_der(), old);
+    assert!(!fake.is_trusted_now(&old));
+    assert!(fake.is_trusted_now(renewed.material.cert_der()));
+}
+
+#[test]
+fn a_start_that_may_not_ask_lists_the_old_leaf_and_the_next_ensure_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let old = trusted_leaf(&m);
+    let later = now() + DAY * 340;
+
+    let prepared = m.prepare(later).unwrap();
+    assert_ne!(prepared.material.cert_der(), old);
+    assert!(fake.is_trusted_now(&old), "prepare never asks the user");
+    assert!(leaf_path(&dir).with_file_name(RETIRED_FILE).exists());
+
+    m.ensure(later).unwrap();
+    assert!(!fake.is_trusted_now(&old));
+}
+
+#[test]
+fn a_declined_removal_is_reported_and_retried_at_the_next_ensure() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new().removal_answering(Ok(UntrustOutcome::Declined));
+    let m = manager(&dir, &fake);
+    let old = trusted_leaf(&m);
+    let later = now() + DAY * 340;
+
+    let report = m.ensure(later).unwrap();
+    assert_eq!(
+        report.status,
+        DevCertStatus::Trusted,
+        "the new leaf is fine"
+    );
+    assert!(report.detail.unwrap().contains("declined"));
+    assert!(fake.is_trusted_now(&old));
+
+    *fake.untrust_answer.lock().unwrap() = Ok(UntrustOutcome::Removed);
+    assert_eq!(m.ensure(later).unwrap().detail, None);
+    assert!(!fake.is_trusted_now(&old));
+}
+
+#[test]
+fn a_failing_or_unsupported_removal_keeps_the_old_leaf_listed_and_never_blocks_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new().removal_answering(Err(TrustError::Failed("os error 0x5".into())));
+    let m = manager(&dir, &fake);
+    let old = trusted_leaf(&m);
+    let later = now() + DAY * 340;
+
+    let report = m.ensure(later).unwrap();
+    assert_eq!(report.status, DevCertStatus::Trusted);
+    assert!(report.detail.unwrap().contains("os error 0x5"));
+    assert!(fake.is_trusted_now(&old));
+    assert!(leaf_path(&dir).with_file_name(RETIRED_FILE).exists());
+
+    // A host that cannot remove at all says nothing more and keeps the entry for later.
+    *fake.untrust_answer.lock().unwrap() = Err(TrustError::Unsupported);
+    assert_eq!(m.ensure(later).unwrap().detail, None);
+    assert!(leaf_path(&dir).with_file_name(RETIRED_FILE).exists());
+
+    *fake.untrust_answer.lock().unwrap() = Ok(UntrustOutcome::Removed);
+    assert_eq!(m.ensure(later).unwrap().detail, None);
+    assert!(!fake.is_trusted_now(&old));
+}
+
+#[test]
+fn a_list_that_cannot_be_written_is_reported_by_withdraw_and_leaves_the_leaf_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let der = trusted_leaf(&m);
+    // A folder where the list's file belongs: nothing can be written there.
+    fs::create_dir(leaf_path(&dir).with_file_name(RETIRED_FILE)).unwrap();
+
+    assert!(m.withdraw().is_some());
+    assert!(fake.is_trusted_now(&der), "nothing was removed");
+    assert!(leaf_path(&dir).exists(), "the leaf file is kept with it");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leaf_file_that_cannot_be_deleted_is_reported_by_withdraw() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let der = trusted_leaf(&m);
+    let folder = leaf_path(&dir).parent().unwrap().to_owned();
+    // The certificate is already listed, so only the file's deletion is left, in a folder that
+    // may be read but not changed.
+    let listed = pem::encode(&pem::Pem::new("CERTIFICATE", der));
+    puddle_fs::private::write_atomic(&folder.join(RETIRED_FILE), listed.as_bytes()).unwrap();
+    // flake-ok: the mode of a folder; no executable is written here, so no fork can hold one open.
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let refused = fs::File::create(folder.join("probe")).is_err();
+
+    let reported = m.withdraw();
+    // flake-ok: the folder's mode again (see above).
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    if refused {
+        assert!(reported.unwrap().contains(LEAF_FILE));
+    }
+}
+
+#[test]
+fn only_a_certificate_of_the_shape_puddle_makes_is_ever_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    // A leaf file holding somebody's CA certificate, as an old or foreign file might.
+    let ca = Spec {
+        ca: true,
+        ..Spec::good()
+    }
+    .build();
+    fake.trusted.lock().unwrap().push(ca.clone());
+    let body = format!(
+        "{}{}",
+        pem::encode(&pem::Pem::new("CERTIFICATE", ca.clone())),
+        PrivateKey::from_pkcs8_der(b"junk".to_vec())
+            .to_pem()
+            .as_str()
+    );
+    puddle_fs::private::write_atomic(&leaf_path(&dir), body.as_bytes()).unwrap();
+    manager(&dir, &fake).ensure(now()).unwrap();
+    assert!(fake.is_trusted_now(&ca), "a foreign certificate stays");
+}
+
+#[test]
+fn withdrawing_removes_the_leaf_from_the_roots_and_its_file_and_says_what_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTrust::new();
+    let m = manager(&dir, &fake);
+    let leaf_der = trusted_leaf(&m);
+    assert_eq!(m.withdraw(), None);
+    assert!(!fake.is_trusted_now(&leaf_der));
+    assert!(!leaf_path(&dir).exists());
+    assert_eq!(m.withdraw(), None, "nothing left is not an error");
+
+    let declined = FakeTrust::new().removal_answering(Ok(UntrustOutcome::Declined));
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir, &declined);
+    let stays = trusted_leaf(&m);
+    assert!(m.withdraw().unwrap().contains("declined"));
+    assert!(declined.is_trusted_now(&stays));
+}
+
 // ---- what trust can end in ----------------------------------------------------------------------
 
 #[test]
@@ -664,6 +870,9 @@ impl DevCertTrust for Scripted {
     fn trust(&self, _: &[u8]) -> Result<TrustOutcome, TrustError> {
         self.trust.clone()
     }
+    fn untrust(&self, _: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        Ok(UntrustOutcome::Removed)
+    }
 }
 
 #[test]
@@ -726,6 +935,7 @@ fn the_host_without_trust_says_so_for_every_call_and_the_material_converts_to_pe
     assert!(!Unsupported.is_supported());
     assert_eq!(Unsupported.is_trusted(b"c"), Err(TrustError::Unsupported));
     assert_eq!(Unsupported.trust(b"c"), Err(TrustError::Unsupported));
+    assert_eq!(Unsupported.untrust(b"c"), Err(TrustError::Unsupported));
 
     let dir = tempfile::tempdir().unwrap();
     let report = DevCertManager::new(dir.path(), Unsupported)

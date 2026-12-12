@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Who Puddle signs in to with the identity of the logged-on user.
+//!
+//! A proxy named by the settings (static proxy list, Puddle's own setting, `HTTP(S)_PROXY`, a PAC
+//! script address typed in or set by policy) was chosen by the user or the administrator, and is
+//! signed in to without asking. A proxy the network announced (WPAD, which Windows tries by
+//! default) may belong to anyone on that network, and a sign-in with the user's identity to it is
+//! the classic way an NTLM response is captured. Such a proxy is signed in to unasked only when its
+//! name is inside a DNS suffix the machine itself holds; for any other the user is asked once and
+//! the answer is kept per proxy host.
+//!
+//! This module is the policy and the memory of the answers. The question itself is the host's:
+//! [`Chain::sign_in_questions`](crate::Chain::sign_in_questions) lists what waits for an answer and
+//! [`Chain::answer_sign_in`](crate::Chain::answer_sign_in) takes it.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, PoisonError};
+
+use crate::hop::ProxyAddr;
+use crate::network::NetworkSnapshot;
+
+/// What may be sent to a proxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Permit {
+    /// Sign in as the user.
+    Allowed,
+    /// Nothing is sent until the user answers.
+    Ask,
+    /// The user said no.
+    Declined,
+}
+
+/// The answers given so far and the proxies that wait for one.
+#[derive(Debug, Default)]
+pub(crate) struct SignInConsent {
+    /// Per proxy host (the port does not change who runs it).
+    answers: Mutex<HashMap<String, bool>>,
+    waiting: Mutex<BTreeSet<ProxyAddr>>,
+}
+
+impl SignInConsent {
+    /// What may be sent to `proxy`. `named_by_settings`: the route came from a source the user or
+    /// the administrator set. `network` is read only when it matters.
+    pub(crate) fn permit(
+        &self,
+        proxy: &ProxyAddr,
+        named_by_settings: bool,
+        suffixes: impl FnOnce() -> Vec<String>,
+    ) -> Permit {
+        if named_by_settings || inside_suffix(proxy.host(), &suffixes()) {
+            return Permit::Allowed;
+        }
+        let answer = self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(proxy.host())
+            .copied();
+        match answer {
+            Some(true) => Permit::Allowed,
+            Some(false) => Permit::Declined,
+            None => Permit::Ask,
+        }
+    }
+
+    /// `proxy` asked to be signed in to and has no answer: the host should ask the user.
+    pub(crate) fn wait_for(&self, proxy: &ProxyAddr) {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(proxy.clone());
+    }
+
+    /// Keeps the user's answer for every port of `proxy`'s host and stops waiting for it.
+    pub(crate) fn answer(&self, proxy: &ProxyAddr, allow: bool) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(proxy.host().to_owned(), allow);
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|p| p.host() != proxy.host());
+    }
+
+    /// The proxies that met a sign-in and have no answer yet.
+    pub(crate) fn waiting(&self) -> Vec<ProxyAddr> {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+}
+
+/// The DNS suffixes the machine holds for itself: its primary suffix, the search list (as group
+/// policy sets it) and the name-resolution policy namespaces. A connection-specific suffix is not
+/// one of them: the network the machine is on hands it out, and that is the party this policy
+/// does not trust.
+pub(crate) fn machine_suffixes(snapshot: &NetworkSnapshot) -> Vec<String> {
+    snapshot
+        .dns_namespaces
+        .iter()
+        .map(|n| {
+            n.trim()
+                .trim_start_matches("*.")
+                .trim_matches('.')
+                .to_ascii_lowercase()
+        })
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// `host` is a name under one of `suffixes` (lower case, no dots at the ends). A short name and an
+/// address are under none.
+pub(crate) fn inside_suffix(host: &str, suffixes: &[String]) -> bool {
+    let host = host.trim_end_matches('.');
+    suffixes.iter().any(|suffix| {
+        host.strip_suffix(suffix.as_str())
+            .is_some_and(|rest| rest.len() > 1 && rest.ends_with('.'))
+    })
+}
+
+#[cfg(test)]
+mod tests;

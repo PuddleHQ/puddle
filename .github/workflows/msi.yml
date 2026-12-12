@@ -523,7 +523,8 @@ jobs:
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
           ./ci/msi-crash-files.ps1 -Collect $logs
       # The steps above run as the runner's account, an administrator whose every msiexec is already elevated, so
-      # they cannot see an update that asks for administrator rights; this one makes the same update as a standard user.
+      # they cannot see an update that asks for administrator rights; this one makes the same update as a standard user,
+      # once after a standard user's install and once after an elevated install (temporary administrator rights).
       - name: the same update as a standard user (no administrator rights)
         if: ${{ !cancelled() && steps.next-msi.outcome == 'success' }}
         shell: pwsh

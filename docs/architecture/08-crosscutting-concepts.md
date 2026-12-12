@@ -103,11 +103,13 @@ A client gets the token in one of two ways.
   calls `ConnectionInfo::write`. The write goes through `puddle_fs::private::write_atomic`, which
   creates a random-named temporary file owner-only, syncs it and renames it into place. Owner-only
   means `0600` on Unix and a protected access list with one entry for the current user on Windows.
-  The reader refuses a file that others can read. Nothing deletes the file at quit. The next start
+  The reader refuses a file that others can read. A clean quit deletes the file once the API has
+  stopped (`ServedHandle::shutdown` in `crates/puddle-host/src/host/serve.rs`), in the desktop app and
+  in `puddle serve`. A crash or a kill skips that step and leaves the file behind. The next start
   overwrites it, and a backup leaves it out. Its readers are developer tools, namely the UI's
   `npm run dev` proxy and the end-to-end and soak test programs. The `puddle` command line does not
   read it. The data folder has the same owner-only protection, `0700` or a protected entry for the
-  current user on Windows, so other local accounts cannot read the file. After a quit the file holds
+  current user on Windows, so other local accounts cannot read the file. A file left by a crash holds
   a dead token, because each start generates a new one. Code that runs as the same user is out of
   scope in the [threat model](threat-model.md#1-scope-assets-and-attackers), and it can read the token from process memory anyway.
 

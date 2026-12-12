@@ -205,8 +205,10 @@ describe("connect step", () => {
     await open();
     const card = screen.getByRole("group", { name: "Direct SSH attach" });
     expect(screen.queryByRole("group", { name: "Desktop VS Code" })).toBeNull();
-    expect(card).toHaveTextContent("JetBrains and any other SSH client");
-    expect(card).toHaveTextContent("each workspace can set its own switch");
+    expect(card).toHaveTextContent(
+      "For desktop VS Code, JetBrains and other SSH clients.",
+    );
+    expect(card).toHaveTextContent("Each workspace has its own switch.");
     expect(card).not.toHaveTextContent("for new workspaces");
   });
 

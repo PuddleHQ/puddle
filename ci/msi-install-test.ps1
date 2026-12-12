@@ -78,7 +78,7 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$ProductName"
 # uninstaller leaves these on purpose: they are the user's data and settings.
 $DataDir = Join-Path $env:LOCALAPPDATA 'puddle'
 $AllowedLeftovers = @('puddle', 'be.tijsvankampen.puddle')
-function Step([string]$Message) { Write-Host "==> $Message" }
+function Step([string]$Message) { Write-Host "==> $Message"; if ($env:MSI_PHASE_FILE) { "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $Message" | Add-Content -LiteralPath $env:MSI_PHASE_FILE } }
 function Fail([string]$Message) { throw "msi-install-test: $Message" }
 function Expect([bool]$Condition, [string]$Message) { if (-not $Condition) { Fail $Message } }
 

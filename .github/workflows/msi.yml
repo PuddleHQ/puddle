@@ -180,7 +180,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install-test helpers (self-test)
         shell: pwsh
-        run: ./ci/msi-install-test.ps1 -SelfTest
+        run: |
+          ./ci/msi-install-test.ps1 -SelfTest
+          ./ci/msi-install-test/sampler.ps1 -SelfTest
       - name: anything new since the last green run?
         id: changed
         shell: bash
@@ -387,14 +389,28 @@ jobs:
         if: steps.built-msi.outcome == 'success' && inputs.defender == 'on'
         shell: pwsh
         run: ./ci/defender-on.ps1
+      # This job lost its runner 4 times on 2026-12-12 (the job ends 45 min after its start with "The hosted runner
+      # lost communication", the log is lost), each time within about a minute of the start of the step below. The
+      # sampler writes the phase, memory, disk, CPU, whether GitHub's hosts answer and the processes every 10 s and
+      # keeps the newest of them as the msi-install-sampler-* artifact (uploaded every 30 s while the job runs), so
+      # the next loss shows the phase and state it happened in; at 25 min it ends the test's stuck children itself.
+      - name: the sampler that outlives a lost runner (ci/msi-install-test/sampler.ps1)
+        if: steps.built-msi.outcome == 'success'
+        uses: ./.github/actions/msi-sampler
+        env:
+          MSI_PHASE_FILE: ${{ runner.temp }}\msi-logs\phase.txt
+        with:
+          out-dir: ${{ runner.temp }}\msi-logs
+          watchdog-minutes: 25
       - name: install, start, boot a workspace, upgrade, uninstall
         if: steps.built-msi.outcome == 'success'
         shell: pwsh
-        # A healthy run takes 4 to 17 minutes. Past 40 the step fails by its own name with the installer
+        # A healthy run takes 7 to 18 minutes. Past 30 the step fails by its own name with the installer
         # logs uploaded, not by the job limit or by hand, which reads as a hang.
-        timeout-minutes: 40
+        timeout-minutes: 30
         env:
           PLANT_FOOTPRINT: ${{ inputs.plant_footprint }}
+          MSI_PHASE_FILE: ${{ runner.temp }}\msi-logs\phase.txt
         run: |
           $first = Get-ChildItem "$env:RUNNER_TEMP\msi" -Filter *.msi | Select-Object -First 1
           $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1

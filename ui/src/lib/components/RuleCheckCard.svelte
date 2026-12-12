@@ -30,13 +30,8 @@
 <section class="check" aria-labelledby="{id}-title">
   <h2 id="{id}-title">Would this be allowed?</h2>
   <p class="hint">
-    Ask the rules about an address. Nothing is requested and nothing is
-    recorded. Only the host counts: rules ignore the port and the path. Local
-    addresses and Puddle's own endpoints are refused before any rule, and the
-    answer says so; add the port to check Puddle's endpoints. When a rule allows
-    a name, Puddle looks it up from this computer and says if it resolves only
-    to local addresses. Another network or a later DNS change can answer
-    differently.
+    Only the host counts. Nothing is requested or recorded. Local addresses and
+    Puddle's endpoints are refused before any rule.
   </p>
   <form onsubmit={check}>
     <div class="field">

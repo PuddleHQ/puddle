@@ -166,7 +166,7 @@
   title={editing ? "Edit rule" : "Add a rule"}
   description={editing
     ? "Change what this rule decides. The change applies to the next request and closes any waiting request the rule now decides."
-    : "Rules decide what a workspace may reach. A new rule applies to the next request and closes any waiting request it decides."}
+    : "Applies to the next request and closes the waiting requests it decides."}
 >
   <form onsubmit={submit} novalidate>
     <div class="field">

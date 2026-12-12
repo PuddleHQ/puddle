@@ -87,8 +87,12 @@ test.describe("the list", () => {
     backend,
   }) => {
     await openRules(page, backend);
-    await expect(section(page)).toContainText("only refuses");
-    await expect(section(page)).toContainText("decrypts the host");
+    await expect(section(page)).toContainText(
+      "Refuses methods and paths on a host a workspace may reach, such as DELETE on /repos/**.",
+    );
+    await expect(section(page)).toContainText(
+      "The host is decrypted while the rule exists.",
+    );
     const global = rowFor(page, "api.example.com");
     await expect(global).toContainText("DELETE");
     await expect(global).toContainText("/repos/**");
@@ -151,9 +155,7 @@ test.describe("the list", () => {
     await backend.installClock(page);
     await backend.signIn(page);
     await page.goto("/rules");
-    await expect(section(page)).toContainText(
-      "No rules on method and path yet",
-    );
+    await expect(section(page)).toContainText("No method and path rules.");
     await expect(section(page).getByRole("table")).toHaveCount(0);
   });
 
@@ -423,9 +425,7 @@ test.describe("deleting", () => {
         .click();
       await expect(rowFor(page, host)).toHaveCount(0);
     }
-    await expect(section(page)).toContainText(
-      "No rules on method and path yet",
-    );
+    await expect(section(page)).toContainText("No method and path rules.");
     await expect(
       section(page).getByRole("heading", { name: "Method and path" }),
     ).toBeFocused();
@@ -580,9 +580,7 @@ test.describe("accessibility", () => {
       await backend.control.reset("empty");
       await backend.signIn(page);
       await page.goto("/rules");
-      await expect(section(page)).toContainText(
-        "No rules on method and path yet",
-      );
+      await expect(section(page)).toContainText("No method and path rules.");
       await expectNoAxeViolations(page, "empty");
       await staysEmpty(page, csp);
     });

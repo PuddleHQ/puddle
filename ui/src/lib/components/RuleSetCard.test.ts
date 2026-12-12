@@ -72,8 +72,11 @@ describe("a built-in set", () => {
       screen.getByRole("switch", { name: "On for every workspace" }),
     ).not.toBeChecked();
     expect(
-      screen.getByText("Off (built-in sets ship off)"),
-    ).toBeInTheDocument();
+      screen
+        .getByRole("switch", { name: "On for every workspace" })
+        .closest(".row")
+        ?.querySelector(".muted"),
+    ).toHaveTextContent(/^Off$/);
     expect(screen.getByText("1 entry")).toBeInTheDocument();
     expect(screen.getByText("main host")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();

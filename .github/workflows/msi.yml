@@ -89,6 +89,7 @@ on:
       - crates/puddle-app/wix/**
       - crates/puddle-app/build.rs
       - crates/puddle-app/e2e/usable.mjs
+      - crates/puddle-app/e2e/restart-after-restore.mjs
       - crates/puddle-app/e2e/terminal-render.mjs
       - crates/puddle-app/e2e/broken-page.mjs
       - crates/puddle-app/e2e/cdp.mjs

@@ -148,7 +148,11 @@ describe("the screen", () => {
     expect(screen.getByLabelText("Sound")).not.toBeChecked();
     expect(screen.getByLabelText("Zoom shortcuts")).toBeChecked();
     expect(screen.getByLabelText("Server")).toHaveValue("code_server");
-    expect(screen.getByText(/Open VSX/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Extensions come from Open VSX, not Microsoft's Marketplace.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("links to the network health details and the app errors", async () => {

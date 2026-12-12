@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-use puddle_certs::devcert::{TrustError, TrustOutcome};
+use puddle_certs::devcert::{TrustError, TrustOutcome, UntrustOutcome};
 use puddle_store::ManualClock;
 
 use super::*;
@@ -27,6 +27,9 @@ impl DevCertTrust for Empty {
     }
     fn trust(&self, _: &[u8]) -> Result<TrustOutcome, TrustError> {
         Ok(TrustOutcome::Declined)
+    }
+    fn untrust(&self, _: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        Ok(UntrustOutcome::Removed)
     }
 }
 
@@ -118,6 +121,9 @@ impl DevCertTrust for &Answering {
         }
         self.answer.clone()
     }
+    fn untrust(&self, _: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        Ok(UntrustOutcome::Removed)
+    }
 }
 
 fn trusting(answering: &Answering) -> (tempfile::TempDir, HostDevCert<&Answering>) {
@@ -155,6 +161,9 @@ impl DevCertTrust for &Open {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.entered.send(()).unwrap();
         Ok(self.answer.lock().unwrap().recv().unwrap())
+    }
+    fn untrust(&self, _: &[u8]) -> Result<UntrustOutcome, TrustError> {
+        Ok(UntrustOutcome::Removed)
     }
 }
 

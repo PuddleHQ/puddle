@@ -24,10 +24,7 @@
   }
 </script>
 
-<StepHeading
-  title="You're all set"
-  lead="Puddle is ready. Start your first workspace now, or later from Workspaces."
-/>
+<StepHeading title="Setup done" />
 
 <ul class="where">
   <li>
@@ -40,10 +37,7 @@
 
 <ImageDownloadStep />
 
-<p class="body">
-  Feedback is very welcome. Tell us what is unclear or missing in the issues of
-  PuddleHQ/puddle on GitHub.
-</p>
+<p class="body">Feedback: issues of PuddleHQ/puddle on GitHub.</p>
 
 <div class="actions start">
   <button

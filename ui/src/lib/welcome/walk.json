@@ -7,7 +7,7 @@
       "heading": "Welcome to Puddle",
       "continue": {
         "role": "link",
-        "name": "Get started"
+        "name": "Continue"
       }
     },
     {
@@ -66,7 +66,7 @@
     {
       "id": "done",
       "href": "/welcome/done",
-      "heading": "You're all set",
+      "heading": "Setup done",
       "continue": {
         "role": "button",
         "name": "Open Puddle"

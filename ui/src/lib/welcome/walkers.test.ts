@@ -31,7 +31,7 @@ describe("the installed-app walk", () => {
       .filter((line) => !/^\s*(\/\/|\/?\*)/.test(line))
       .join("\n");
     for (const words of [
-      "Get started",
+      "Continue",
       "Start system check",
       "Copy report",
       "Which hosts should Puddle decrypt?",

@@ -22,16 +22,11 @@ export const MODE_NAMES: Record<Mode, string> = {
 /** What the mode costs: shown wherever the mode is chosen or in force. */
 export const MODE_WARNINGS: Record<Mode, string> = {
   all:
-    "Rules on method and path work on every host. A tool with its own " +
-    "trust store (a Java program, say) fails on first contact with a host " +
-    "until Puddle learns it.",
+    "Method and path rules work on every host. A tool with its own " +
+    "trust store fails on first contact with each host.",
   all_except_curated:
-    "Rules on method and path work on every host except a list of hosts " +
-    "known to break, which Puddle passes through. A tool that still " +
-    "doesn't trust Puddle's certificate fails once for that host.",
-  known_only:
-    "This limits the proxy: a rule on any host Puddle has no reason to " +
-    "read can only allow or deny the whole host.",
+    "As above, except a list of hosts known to break, which pass through.",
+  known_only: "On other hosts a rule can only allow or deny the whole host.",
 };
 
 /** What the first-run step preselects and skipping the setup takes. */

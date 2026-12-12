@@ -49,9 +49,8 @@ export const microsoftChosenToast = (telemetry: boolean): string =>
   "when they ask. You can go back to code-server in Settings.";
 
 export const CODE_SERVER_NOTE =
-  "Some extensions may not be listed: it is not Microsoft's official VS Code, so it uses the Open VSX registry instead of Microsoft's Marketplace.";
-export const MICROSOFT_NOTE =
-  "Microsoft's VS Code server, downloaded by Puddle from Microsoft.";
+  "Extensions come from Open VSX, not Microsoft's Marketplace.";
+export const MICROSOFT_NOTE = "Downloaded from Microsoft.";
 
 export const serverNote = (server: ServerChoice): string =>
   server === "microsoft" ? MICROSOFT_NOTE : CODE_SERVER_NOTE;

@@ -10,7 +10,7 @@
 # (the token a JavaScript action gets; the job keeps `contents: read`) and deletes the one before, so
 # the run keeps one msi-install-sampler-* artifact, the newest the machine could send.
 # At $WatchdogMin it writes the full process table and ends the test's stuck children (msiexec, msb,
-# puddle), so a hung test fails by itself with its logs; whether each one died is logged.
+# the Puddle programs), so a hung test fails by itself with its logs; whether each one died is logged.
 # The runner ends every process a step started when the step ends, so -Detach starts the sampler as a scheduled
 # task (outside the step's processes) with the settings in -SettingsFile (the token, the results URL, the phase
 # file: a JSON file the sampler deletes once read, never in the uploaded log folder).
@@ -71,12 +71,15 @@ function Send-Artifact([string]$Name, [string]$Zip) {
     $headers = @{ Authorization = "Bearer $env:ACTIONS_RUNTIME_TOKEN" }
     $service = [Uri]::new([Uri]$env:ACTIONS_RESULTS_URL, '/twirp/github.actions.results.api.v1.ArtifactService/')
     $common = @{ Method = 'Post'; Headers = $headers; ContentType = 'application/json'; TimeoutSec = 30 }
+    # fetch-ok: the job's own results service; the sampler's loop tries again every 30 s
     $made = Invoke-RestMethod @common -Uri "$($service)CreateArtifact" -Body (@{
             workflowRunBackendId = $ids.Run; workflowJobRunBackendId = $ids.Job; name = $Name; version = 4 } | ConvertTo-Json)
     $url = if ($made.signedUploadUrl) { $made.signedUploadUrl } else { $made.signed_upload_url }
     if (-not $url) { throw "CreateArtifact gave no upload URL: $($made | ConvertTo-Json -Compress)" }
+    # fetch-ok: the signed upload URL CreateArtifact gave; the sampler's loop tries again every 30 s
     Invoke-RestMethod -Method Put -Uri $url -InFile $Zip -ContentType 'application/zip' -TimeoutSec 60 -Headers @{ 'x-ms-blob-type' = 'BlockBlob' } | Out-Null
     $hash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    # fetch-ok: the job's own results service; the sampler's loop tries again every 30 s
     $done = Invoke-RestMethod @common -Uri "$($service)FinalizeArtifact" -Body (@{
             workflowRunBackendId = $ids.Run; workflowJobRunBackendId = $ids.Job; name = $Name
             size = "$((Get-Item -LiteralPath $Zip).Length)"; hash = "sha256:$hash" } | ConvertTo-Json)
@@ -87,6 +90,7 @@ function Send-Artifact([string]$Name, [string]$Zip) {
 function Remove-Artifact([string]$Name) {
     $ids = Get-BackendIds $env:ACTIONS_RUNTIME_TOKEN
     $service = [Uri]::new([Uri]$env:ACTIONS_RESULTS_URL, '/twirp/github.actions.results.api.v1.ArtifactService/')
+    # fetch-ok: the job's own results service; a snapshot left undeleted is only one more artifact
     Invoke-RestMethod -Method Post -Uri "$($service)DeleteArtifact" -Headers @{ Authorization = "Bearer $env:ACTIONS_RUNTIME_TOKEN" } -ContentType 'application/json' -TimeoutSec 30 -Body (@{
             workflowRunBackendId = $ids.Run; workflowJobRunBackendId = $ids.Job; name = $Name } | ConvertTo-Json) | Out-Null
 }

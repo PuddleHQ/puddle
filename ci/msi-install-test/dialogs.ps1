@@ -199,6 +199,13 @@ function Skip-PreparingDialogs($Dialogs) {
     @($Dialogs) | Where-Object { ($_.Texts -join ' ') -notmatch 'prepares to guide you|^Preparing to install' }
 }
 
+# Whether a page shows one of these titles as a whole label. A title found inside a longer text is not the
+# page: the Updating page's status line "Saving the location of Puddle's folder" once read "Saving where Puddle
+# is installed" (WriteRegistryValues in main.wxs), and a substring match took it for the "Puddle is installed" page.
+function Test-PageTitled($Dialog, [string[]]$Titles) {
+    [bool](@($Dialog.Texts | ForEach-Object { "$_".Trim() }) | Where-Object { $Titles -contains $_ })
+}
+
 # What is wrong with the pages of the installer's own wizard (crates/puddle-app/wix/main.wxs): the first page
 # offers Install and Custom setup, the Custom setup path shows its page, WixUI's folder and ready pages never
 # appear (Default setup has three pages), and the last page says Puddle is installed. $Flow is 'default' or 'custom'.
@@ -213,16 +220,16 @@ function Find-WizardProblems($Dialogs, [string]$Flow) {
     if (-not ($names -match '^&?Install$') -or -not ($names -match '^&?Custom setup$')) {
         "the first page does not offer Install and Custom setup; its buttons: $($names -join ', ')"
     }
-    if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Install Puddle' })) { "no page is titled 'Install Puddle'" }
-    $custom = @($all | Where-Object { ($_.Texts -join ' ') -match 'Install Puddle in this folder' -or ($_.Texts -join ' ') -match 'Custom setup' -and ($_.Buttons | Where-Object { $_.Name -match '^&?Back$' }) })
+    if (-not ($all | Where-Object { Test-PageTitled $_ 'Install Puddle' })) { "no page is titled 'Install Puddle'" }
+    $custom = @($all | Where-Object { Test-PageTitled $_ @('Custom setup', 'Install Puddle in this folder:') })
     if ($Flow -eq 'custom' -and $custom.Count -eq 0) { 'the Custom setup path never showed its page (folder and options)' }
     if ($Flow -eq 'default' -and $all.Count -gt 0 -and $custom.Count -gt 0) { 'the Default setup showed the Custom setup page' }
     foreach ($d in $all) {
         if (($d.Texts -join ' ') -match 'Destination Folder|Ready to install') { "WixUI's own page '$(($d.Texts -join ' '))' is shown; the wizard has its own pages" }
     }
-    if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' })) { "no page says 'Puddle is installed'" }
+    if (-not ($all | Where-Object { Test-PageTitled $_ 'Puddle is installed' })) { "no page says 'Puddle is installed'" }
     # The Installing page has the Show details button (a sampler may miss the page, so only a page it read is judged).
-    foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Installing Puddle' })) {
+    foreach ($d in @($all | Where-Object { Test-PageTitled $_ 'Installing Puddle' })) {
         if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Installing page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
     }
 }
@@ -241,11 +248,11 @@ function Find-UpdateProblems($Dialogs, [string]$From, [string]$To) {
     if (-not ($all | Where-Object { ($_.Texts -contains 'Update Puddle') -and ($_.Texts -contains $versions) })) { "no page is titled 'Update Puddle' with '$versions'" }
     foreach ($d in $all) {
         $text = $d.Texts -join ' '
-        if ($text -match 'Install Puddle in this folder|Custom setup|Destination Folder') { "the update shows a folder page: $text" }
-        if ($text -match 'Installing Puddle|Puddle is installed') { "the update shows an install page: $text" }
+        if (Test-PageTitled $d @('Custom setup', 'Install Puddle in this folder:', 'Destination Folder')) { "the update shows a folder page: $text" }
+        if (Test-PageTitled $d @('Install Puddle', 'Installing Puddle', 'Puddle is installed')) { "the update shows an install page: $text" }
     }
-    if (-not ($all | Where-Object { ($_.Texts -join ' ') -match 'Puddle was updated' })) { "no page says 'Puddle was updated'" }
-    foreach ($d in @($all | Where-Object { ($_.Texts -join ' ') -match 'Updating Puddle' })) {
+    if (-not ($all | Where-Object { Test-PageTitled $_ 'Puddle was updated' })) { "no page says 'Puddle was updated'" }
+    foreach ($d in @($all | Where-Object { Test-PageTitled $_ 'Updating Puddle' })) {
         if (-not ($d.Buttons | Where-Object { $_.Name -match '^&?(Show|Hide) &?details$' })) { "the Updating page has no Show details button; its buttons: $(($d.Buttons | ForEach-Object { $_.Name }) -join ', ')" }
     }
 }
@@ -301,7 +308,7 @@ function Test-CustomSetupAndLog([string]$Package) {
     $temp = [System.IO.Path]::GetFullPath($env:TEMP)
     $logs = @(Get-ChildItem -LiteralPath $temp -Filter 'MSI*.LOG' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-5) } | Sort-Object LastWriteTime)
     Expect ($logs.Count -ge 1) "the run, started without /l, left no MSI*.LOG in $temp (the package's MsiLogging)"
-    $finish = @($ui.Dialogs | Where-Object { ($_.Texts -join ' ') -match 'Puddle is installed' }) | Select-Object -Last 1
+    $finish = @($ui.Dialogs | Where-Object { Test-PageTitled $_ 'Puddle is installed' }) | Select-Object -Last 1
     $named = @(Find-NamedLogs $logs ($finish.Texts -join ' '))
     Expect ($named.Count -ge 1) "the finish page does not name the setup log; it reads: $($finish.Texts -join ' / '); logs found: $(($logs | ForEach-Object FullName) -join ', ')"
     Expect (@($finish.Buttons | Where-Object { $_.Name -match 'Open the &?log' }).Count -eq 1) "the finish page has no 'Open the log' button; its buttons: $(($finish.Buttons | ForEach-Object Name) -join ', ')"

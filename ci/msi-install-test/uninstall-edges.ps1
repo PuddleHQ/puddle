@@ -20,6 +20,11 @@ function New-FailingUninstallCopy([string]$Package, [string]$Path) {
     Invoke-MsiSql $db "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('PuddleTestFail', 1058, 'TARGETDIR', '[SystemFolder]cmd.exe /c exit 1')"
     Invoke-MsiSql $db "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES ('PuddleTestFail', 'REMOVE=""ALL"" AND PUDDLE_TEST_FAIL=""1""', 6000)"
     $db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null) | Out-Null
+    # The file stays open until the COM objects are collected, and msiexec then cannot open it (exit 1619).
+    $db = $null
+    $installer = $null
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
 }
 
 # TL-6: an uninstall that fails (a Cancel rolls back the same way) leaves Puddle installed, so its start-at-sign-in

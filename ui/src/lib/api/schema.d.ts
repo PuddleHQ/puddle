@@ -1221,6 +1221,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/proxy-sign-in-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The proxies the network announced (WPAD) that asked for a sign-in and wait for the user's
+         *     answer, and the answers kept. Until a proxy is allowed nothing identifying the user is sent to
+         *     it, and a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`). A
+         *     proxy named by the settings or policy, or inside the machine's own DNS suffix, is never asked
+         *     about.
+         */
+        get: operations["list_proxy_sign_in_questions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proxy-sign-in-questions/{host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answers "sign in to the proxy `host` with your Windows account?" for every port of the host.
+         *     The answer is kept in the settings and used at once: allowed, the next connection signs in;
+         *     denied, connections through it stay refused and it is not asked about again.
+         */
+        put: operations["answer_proxy_sign_in"];
+        post?: never;
+        /**
+         * Removes the answer for the proxy host `host`: its next sign-in asks again. One with no answer
+         *     is fine.
+         */
+        delete: operations["forget_proxy_sign_in"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proxy-sign-ins": {
         parameters: {
             query?: never;
@@ -4812,6 +4860,14 @@ export interface components {
             /** @enum {string} */
             type: "proxy_sign_in_failed";
         } | {
+            /** @description The proxy host, lower case, without the port (the answer covers every port). */
+            host: string;
+            /** @enum {string} */
+            type: "proxy_sign_in_asked";
+        } | {
+            /** @enum {string} */
+            type: "proxy_sign_in_answers_changed";
+        } | {
             /** @enum {string} */
             type: "problems_changed";
         } | {
@@ -6034,10 +6090,37 @@ export interface components {
             /** @description Why the system settings, or a part of them, could not be read; `null` when they could. */
             settings_error: string | null;
         };
+        /** @description The user's answer for one proxy host. */
+        ProxySignInAnswerRequest: {
+            /** @description Sign in to it with the user's own account (`true`) or never (`false`). */
+            allow: boolean;
+        };
+        /** @description One answer to "sign in to the proxy with your Windows account?". */
+        ProxySignInAnswerView: {
+            /** @description Signing in is allowed; `false` means denied. */
+            allow: boolean;
+            /**
+             * Format: int64
+             * @description When the user answered, in milliseconds since the epoch.
+             */
+            at: number;
+            /** @description The proxy host, lower case, without the port: the answer covers every port. */
+            host: string;
+        };
         /** @description The proxies Puddle holds a sign-in for. */
         ProxySignInList: {
             /** @description Sorted by proxy. */
             sign_ins: components["schemas"]["StoredSignIn"][];
+        };
+        /** @description The proxies the network announced that wait for the user's answer, and the answers kept. */
+        ProxySignInQuestions: {
+            /** @description The answers kept, sorted by host. */
+            answers: components["schemas"]["ProxySignInAnswerView"][];
+            /**
+             * @description Proxy hosts that asked for a sign-in and have no answer yet, sorted. Until one is answered,
+             *     a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`).
+             */
+            waiting: string[];
         };
         /** @description Stores or replaces the sign-in for one proxy. */
         ProxySignInRequest: {
@@ -13134,6 +13217,229 @@ export interface operations {
             };
             /** @description Host is not the API's own address */
             421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_proxy_sign_in_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the waiting proxies and the answers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    answer_proxy_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the proxy host (a port is ignored) */
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxySignInAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description kept; the questions and answers now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description not a proxy host */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    forget_proxy_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the proxy host (a port is ignored) */
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description removed; the questions and answers now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description not a proxy host */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

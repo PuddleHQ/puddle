@@ -63,14 +63,16 @@ describe("the start folder setting", () => {
     mount({ start_folder: "api/services/web" });
     expect(field()).toHaveValue("api/services/web");
     expect(
-      screen.getByText(/land in \/workspace\/api\/services\/web,/),
+      screen.getByText("Terminals and editor: /workspace/api/services/web."),
     ).toBeInTheDocument();
   });
 
   it("names the one repository's folder when nothing is set", () => {
     mount();
     expect(
-      screen.getByText(/land in \/workspace\/dev, the one repository,/),
+      screen.getByText(
+        "Terminals: /workspace/dev. Editor: the workspace root.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -82,7 +84,7 @@ describe("the start folder setting", () => {
   it("names the workspace root when nothing is set and there is no one repository", () => {
     mount({ repositories: [] });
     expect(
-      screen.getByText(/land in the workspace root, \/workspace,/),
+      screen.getByText("Terminals and editor: /workspace."),
     ).toBeInTheDocument();
   });
 

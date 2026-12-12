@@ -4,15 +4,17 @@
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use windows_sys::Win32::System::JobObjects::{
-    JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 
 use super::sys::Job;
 use crate::LifecycleError;
 
-/// The job's limits. Breakaway is not allowed, so nothing Puddle starts can leave the job.
-/// Later hardening adds its limits here.
-const LIMITS: JOB_OBJECT_LIMIT = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+/// The job's limits. A child leaves the job only when it is started with
+/// `CREATE_BREAKAWAY_FROM_JOB` (`puddle_process::command_outside_job`, for the programs the user
+/// asked Puddle to open); the VM processes are never started that way, so they stay in it. There
+/// is no silent breakaway. Later hardening adds its limits here.
+const LIMITS: JOB_OBJECT_LIMIT = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
 
 /// The job, once created. Never dropped: closing the last handle kills this process too.
 static JOB: OnceLock<Job> = OnceLock::new();

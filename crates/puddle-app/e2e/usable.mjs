@@ -81,6 +81,7 @@ import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal
 import { breakThePage } from "./broken-page.mjs";
 import { apiCall } from "./api-call.mjs";
 import { restartAfterRestore } from "./restart-after-restore.mjs";
+import { browserSurvivesQuit } from "./browser-survives-quit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -1367,6 +1368,14 @@ try {
       }),
     );
     await phase("the tray's Quit", () => quitFromTheTray(id));
+    await phase("the browser after a Quit", async () => {
+      await browserSurvivesQuit({ desktop, check, note, conn: () => conn, debugPort: DEBUG_PORT });
+      // The phase left the app quit: start it again for the clean-up below.
+      uia?.close();
+      uia = undefined;
+      launchApp();
+      await connectToApp();
+    });
   }
 
   // Stop and delete, as the user does at the end.

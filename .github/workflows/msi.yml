@@ -353,7 +353,8 @@ jobs:
         shell: bash
         env:
           MSI_RUN_ID: ${{ inputs.msi_run_id }}
-        run: echo "### The build was skipped: this job tested the MSIs that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### The build was skipped: this job tested the MSIs that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
       - name: the MSI this run built (or the one msi_run_id names)
         id: built-msi
         continue-on-error: true
@@ -478,7 +479,8 @@ jobs:
         shell: bash
         env:
           MSI_RUN_ID: ${{ inputs.msi_run_id }}
-        run: echo "### The build was skipped: this job upgraded to the newer MSI that run $MSI_RUN_ID kept (msi_run_id), not to a build of this commit" >>"$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### The build was skipped: this job upgraded to the newer MSI that run $MSI_RUN_ID kept (msi_run_id), not to a build of this commit" >>"$GITHUB_STEP_SUMMARY"
       - name: the MSI a user upgrades from (this leg's release)
         shell: bash
         env:
@@ -598,7 +600,8 @@ jobs:
         shell: bash
         env:
           MSI_RUN_ID: ${{ inputs.msi_run_id }}
-        run: echo "### The build was skipped: this job tested the MSI that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### The build was skipped: this job tested the MSI that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
       - name: the MSI this run built
         id: built-msi
         if: ${{ steps.whp.outputs.ok == 'true' && inputs.msi_run_id == '' }}

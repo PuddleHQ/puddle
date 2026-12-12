@@ -468,6 +468,54 @@ fn a_start_up_failure_is_recorded_in_the_data_folder_and_named_in_the_message() 
 }
 
 #[test]
+fn a_damaged_database_is_named_with_its_backup_and_the_way_back_in_the_start_up_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("puddle.db");
+    let backup = dir.path().join("puddle.db.pre-v3");
+    std::fs::write(&backup, "an earlier copy").unwrap();
+    std::fs::write(&db, vec![0x42_u8; 4096]).unwrap();
+    let Err(store_err) = puddle_store::Store::open(
+        &db,
+        Arc::new(puddle_store::SystemClock),
+        puddle_store::Limits::default(),
+    ) else {
+        panic!("a file of one repeated byte is not a database");
+    };
+    let err = ShellError::Backend(BackendError::Host(HostError::Store(store_err)));
+    let options = Options {
+        data_dir: Some(dir.path().to_owned()),
+        ..Options::default()
+    };
+    let message = report_startup_failure(&options, &err);
+    let text = std::fs::read_to_string(dir.path().join(crash::STARTUP_ERROR_FILE)).unwrap();
+    for shown in [&message, &text] {
+        assert!(
+            shown.contains(&format!(
+                "the database {} is damaged (file is not a database)",
+                db.display()
+            )),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(&format!(
+                "The newest backup Puddle knows of is {}",
+                backup.display()
+            )),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("\"Restore by hand\" in docs/backup.md"),
+            "{shown}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&db).unwrap(),
+        vec![0x42_u8; 4096],
+        "the file is untouched"
+    );
+}
+
+#[test]
 fn a_start_up_failure_lands_in_the_fallback_folder_when_the_data_folder_cannot_be_written() {
     let dir = tempfile::tempdir().unwrap();
     // a file where the data folder should be: it can be neither locked nor created

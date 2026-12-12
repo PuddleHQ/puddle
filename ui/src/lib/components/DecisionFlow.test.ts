@@ -279,6 +279,24 @@ describe("a wildcard decided in the inbox", () => {
     expect(rulesApi.rules).toEqual([]);
   });
 
+  it("keeps the question open and says why when the removal fails", async () => {
+    const covered = rule(7, { pattern: "b.example.com" });
+    rulesApi.rules = [covered];
+    rulesApi.coversOfAny = [{ rule: covered, cover: "redundant" }];
+    await allowEverythingUnder();
+    const asked = await screen.findByRole("alertdialog", {
+      name: "*.example.com covers 1 rule",
+    });
+    rulesApi.down = true;
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    expect(await within(asked).findByRole("alert")).toHaveTextContent(
+      "Puddle's service isn't answering.",
+    );
+    expect(rulesApi.rules).toEqual([covered]);
+  });
+
   it("asks nothing when it covers no rule", async () => {
     await allowEverythingUnder();
     await vi.waitFor(() =>

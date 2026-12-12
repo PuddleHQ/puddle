@@ -121,7 +121,10 @@ fn set_executable(file: &std::fs::File, executable: bool) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the unix function, whose permission call can fail"
+)]
 fn set_executable(_file: &std::fs::File, _executable: bool) -> io::Result<()> {
     Ok(())
 }

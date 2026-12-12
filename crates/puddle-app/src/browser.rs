@@ -9,7 +9,6 @@
 //! no job of Puddle's. When that helper cannot start (a foreign job forbids breakaway, or the
 //! program is missing) the opener plugin is used as before. Other systems use the plugin alone.
 
-use std::fmt::Display;
 use std::process::{Command, Stdio};
 
 /// The helper that hands `url` to the shell from outside Puddle's job.
@@ -25,11 +24,8 @@ fn handler(url: &str) -> Command {
 ///
 /// # Errors
 ///
-/// What `fallback` reported, as text.
-pub fn open<E: Display>(
-    url: &str,
-    fallback: impl FnOnce(&str) -> Result<(), E>,
-) -> Result<(), String> {
+/// What `fallback` reported.
+pub fn open<E>(url: &str, fallback: impl FnOnce(&str) -> Result<(), E>) -> Result<(), E> {
     // Other systems have no job: the opener plugin alone opens the address.
     #[cfg(windows)]
     let helper = Some(handler(url));
@@ -38,11 +34,11 @@ pub fn open<E: Display>(
     open_with(helper, url, fallback)
 }
 
-fn open_with<E: Display>(
+fn open_with<E>(
     helper: Option<Command>,
     url: &str,
     fallback: impl FnOnce(&str) -> Result<(), E>,
-) -> Result<(), String> {
+) -> Result<(), E> {
     if let Some(mut helper) = helper {
         helper
             .stdin(Stdio::null())
@@ -53,7 +49,7 @@ fn open_with<E: Display>(
             Err(err) => tracing::warn!(%err, "the browser helper did not start: using the opener"),
         }
     }
-    fallback(url).map_err(|err| err.to_string())
+    fallback(url)
 }
 
 #[cfg(test)]

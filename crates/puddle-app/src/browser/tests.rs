@@ -51,7 +51,7 @@ fn no_helper_hands_the_address_to_the_fallback_and_its_failure_comes_back() {
     let seen = RefCell::new(Vec::new());
     assert_eq!(
         open_with(None, URL, recording(&seen, Err("no browser"))),
-        Err("no browser".to_owned())
+        Err("no browser")
     );
     assert_eq!(*seen.borrow(), [URL]);
 }

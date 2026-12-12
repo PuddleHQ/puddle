@@ -211,12 +211,19 @@ async function connectFromTheMainWindow(name = NAME) {
     // The row shows Connect disabled until the service's record of the started workspace offers it
     // (a status change empties the row's actions until the list is read again), and a click on a
     // disabled button does nothing: press it once it is enabled, as a person would.
+    let disabledSeen = 0;
+    const t0 = Date.now();
     await until(
       "the Connect button of the workspace to be enabled, and pressed",
-      () => clicked(`const b = [...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}'); if (!b || b.disabled) return false; b.click(); return true;`),
+      async () => {
+        const seen = await clicked(`const b = [...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}'); if (!b) return 'absent'; if (b.disabled) return 'disabled'; b.click(); return 'pressed';`);
+        if (seen === "disabled") disabledSeen += 1;
+        return seen === "pressed";
+      },
       60_000,
       500,
     );
+    note(`${name}: Connect pressed after ${Date.now() - t0} ms; seen disabled first ${disabledSeen} time(s)`);
     await until(
       "the Connect step's browser button",
       () => main.evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Open isolated VS Code')`),

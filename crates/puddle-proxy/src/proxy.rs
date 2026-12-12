@@ -55,7 +55,7 @@ pub use config::ProxyConfig;
 pub(crate) use forward::{connect_first, tunnel};
 pub(crate) use plan::Seen;
 pub(crate) use plan::is_git_ssh_name;
-pub(crate) use refusal::{Refusal, refuse};
+pub(crate) use refusal::{Refusal, drain, refuse};
 use relay::relay;
 
 /// How long the rule check waits for a name to resolve before it answers without the lookup.
@@ -713,14 +713,14 @@ async fn serve(handler: &WorkspaceHandler, stream: GuestStream) {
         Ok(head) => head,
         Err(None) => return,
         Err(Some(refusal)) => {
-            handler.refuse_head(reader.get_mut(), &refusal).await;
+            Box::pin(handler.refuse_head_and_drain(&mut reader, &refusal)).await;
             return;
         }
     };
     let (target, path, _) = match parse_request(&head) {
         Ok(parsed) => parsed,
         Err(refusal) => {
-            handler.refuse_head(reader.get_mut(), &refusal).await;
+            Box::pin(handler.refuse_head_and_drain(&mut reader, &refusal)).await;
             return;
         }
     };
@@ -939,6 +939,13 @@ fn target_of(host: &str, port: u16) -> Option<Target> {
 }
 
 impl WorkspaceHandler {
+    /// [`Self::refuse_head`] on the guest's stream, then reads out what the guest still sends
+    /// (see [`drain`]).
+    async fn refuse_head_and_drain(&self, reader: &mut GuestReader, refusal: &Refusal) {
+        self.refuse_head(reader.get_mut(), refusal).await;
+        drain(reader).await;
+    }
+
     /// Answers a head that never became a request and records the refusal against where it was
     /// going, as `bad_request` unless the refusal has its own code. A refusal that names no
     /// target (a timeout, a head with no readable request line) has no host to record against.

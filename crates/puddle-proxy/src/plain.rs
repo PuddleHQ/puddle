@@ -33,7 +33,7 @@ use crate::http::{Body, Head};
 use crate::lookahead::{Lookahead, ReadAhead};
 use crate::proxy::audit::AuditGuard;
 use crate::proxy::{
-    ClientReader, Proxy, ProxyConfig, Refusal, Seen, WorkspaceHandler, admit, parse_request,
+    ClientReader, Proxy, ProxyConfig, Refusal, Seen, WorkspaceHandler, admit, drain, parse_request,
     read_request, refuse, refuse_by_request_rule, refuse_not_running,
 };
 use crate::request_target::Target;
@@ -263,6 +263,7 @@ where
         Err(Some(refusal)) => refusal,
     };
     handler.refuse_head(writer, &refusal).await;
+    drain(reader).await;
     None
 }
 

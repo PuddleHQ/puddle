@@ -75,15 +75,15 @@ puddle-compute-msb-test-support = { path = "crates/puddle-compute-msb-test-suppo
 # required even without guest networking: without it the SDK's launch config lacks `sandbox_slot`
 # and a release msb refuses it ("missing field `sandbox_slot`"). `ssh` for the in-process
 # SSH server.
-microsandbox = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.5", default-features = false, features = ["local", "net", "ssh"] }
+microsandbox = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.6", default-features = false, features = ["local", "net", "ssh"] }
 # The SDK's image crate: the SDK has no public "pull without creating" call.
-microsandbox-image = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.5", default-features = false }
+microsandbox-image = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.6", default-features = false }
 # The registry client msb pulls with: the pull error is matched on its typed variants (a refused connect); the same release msb pins.
 oci-client = { version = "0.18", default-features = false }
 # Builds a real connect failure for the pull error tests; the same release oci-client pulls in.
 reqwest = { version = "0.13", default-features = false }
 # Only for building the SDK's boot error in tests.
-microsandbox-runtime = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.5", default-features = false }
+microsandbox-runtime = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.4-puddle.6", default-features = false }
 object = { version = "0.41", default-features = false }
 serde = { version = "1.0.228", default-features = false, features = ["std", "derive"] }
 serde_json = "1.0.149"

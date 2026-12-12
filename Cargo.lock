@@ -4480,8 +4480,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "age",
  "anyhow",
@@ -4540,8 +4540,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-agent-client"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "bytes",
  "ciborium",
@@ -4560,8 +4560,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-control-client"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "microsandbox-protocol",
  "microsandbox-protocol-client",
@@ -4576,8 +4576,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-db"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "async-trait",
  "libc",
@@ -4594,8 +4594,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-filesystem"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "bincode",
  "cap-primitives",
@@ -4618,8 +4618,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-image"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "async-compression",
  "blake3",
@@ -4651,8 +4651,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-metrics"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "chrono",
  "libc",
@@ -4662,8 +4662,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-migration"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "microsandbox-db",
  "sea-orm-migration",
@@ -4672,8 +4672,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-network"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "hex",
  "hickory-proto",
@@ -4693,8 +4693,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "bytes",
  "chrono",
@@ -4711,8 +4711,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol-client"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "microsandbox-protocol",
  "serde",
@@ -4723,8 +4723,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-runtime"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "age",
  "base64 0.23.1",
@@ -4759,8 +4759,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "chrono",
  "hex",
@@ -4777,8 +4777,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types-macros"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4787,8 +4787,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-utils"
-version = "0.8.4-puddle.5"
-source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.5#01ebb9bb45ba9b5db278d4775853793252e7d4ee"
+version = "0.8.4-puddle.6"
+source = "git+https://github.com/PuddleHQ/microsandbox?tag=v0.8.4-puddle.6#38034964a041be432cf73184ec0b906d9fa990fb"
 dependencies = [
  "dirs",
  "libc",

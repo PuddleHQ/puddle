@@ -27235,6 +27235,7 @@
           "pulling_image",
           "unpacking_image",
           "cloning",
+          "preparing_editor",
           "starting",
           "waiting_for_agent",
           "syncing",

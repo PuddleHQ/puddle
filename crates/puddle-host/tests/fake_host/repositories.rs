@@ -1362,3 +1362,48 @@ async fn each_workspaces_checkout_listing_comes_from_its_own_sandbox() {
     );
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_workspaces_delete_check_names_the_checkouts_the_listing_names() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "adds").await;
+    let added = add_and_wait(
+        &api,
+        &mut events,
+        "adds",
+        json!({"kind": "clone", "url": WEB}),
+    )
+    .await;
+    assert_eq!(added.status, 202, "{}", added.body);
+    rig.guest.dirty.store(true, Ordering::SeqCst);
+    rig.guest.unpushed.store(true, Ordering::SeqCst);
+
+    let listed = checkouts_of(&api, "adds").await;
+    let listed: Vec<_> = listed["checkouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["directory"].as_str().unwrap().to_owned())
+        .collect();
+    let check = api.get("/api/workspaces/adds/delete-check").await.json();
+    let repos = check["repos"].as_array().unwrap();
+    let checked: Vec<_> = repos
+        .iter()
+        .map(|r| r["dir"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(checked, listed, "{check}");
+    // The unsaved work is the first checkout's; the other is clean.
+    assert_eq!(repos[0]["uncommitted"]["items"], json!(["?? notes.txt"]));
+    assert_eq!(repos[0]["unpushed"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(repos[1]["clean"], true, "{check}");
+    // The check ran in the running workspace's own sandbox: no maintenance one was made.
+    assert!(
+        !rig.guest.commands().iter().any(|c| c.starts_with("m--")),
+        "{:?}",
+        rig.guest.commands()
+    );
+    host.shutdown().await;
+}

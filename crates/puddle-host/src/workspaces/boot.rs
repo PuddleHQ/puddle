@@ -83,7 +83,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 return Err(self.abort_attachment(attachment, reason).await);
             }
         };
-        // The guests mount the code-server folder, which the host copies in the background.
+        // The guests mount the code-server folder, which the host unpacks in the background.
+        if inner.kit.code_server_preparing() {
+            self.progress(name, WorkspaceStep::PreparingEditor, None);
+        }
         if let Err(e) = inner.kit.code_server_ready().await {
             inner.injection.end(name).await;
             route.shutdown().await;

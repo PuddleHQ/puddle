@@ -45,10 +45,10 @@ run "findings, issue open" 0 "$tmp/report.md" 2 "$open"
 grep -q '^issue edit 7 --body-file ' "$tmp/gh.log" || fail "edit: $(cat "$tmp/gh.log")"
 if grep -q 'issue create' "$tmp/gh.log"; then fail "an open issue got a second one"; fi
 
-run "clean, issue open" 0 "$tmp/report.md" 0 "$open"
+run "exit 0 with replay conflicts listed, issue open" 0 "$tmp/report.md" 0 "$open"
 grep -q '^issue close 7 --comment ' "$tmp/gh.log" || fail "close: $(cat "$tmp/gh.log")"
 
-run "clean, no issue" 0 "$tmp/report.md" 0 '[]'
+run "exit 0 with replay conflicts listed, no issue" 0 "$tmp/report.md" 0 '[]'
 [ ! -s "$tmp/gh.log" ] || fail "clean with no issue wrote: $(cat "$tmp/gh.log")"
 
 run "crash" 1 "$tmp/report.md" 1 "$open"

@@ -133,5 +133,5 @@ export const SETS_INTRO =
   "Groups of allow rules switched as one. Your rules decide first.";
 
 export const SYSTEM_INTRO =
-  "Puddle allows these hosts because of choices you made, and only while you keep them. Your own rules decide first: add a deny rule to block one. " +
+  "Allowed by your settings while they hold. Your rules decide first. " +
   "No editor or SSH client is on this list: their downloads and extensions wait for your approval in the Inbox.";

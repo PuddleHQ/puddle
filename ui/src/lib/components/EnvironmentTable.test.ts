@@ -120,15 +120,11 @@ describe("the environment table", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("says a workspace with nothing has no variables of its own and none reach it", async () => {
+  it("says a workspace with nothing has no variables", async () => {
     api.global = [];
     api.own["w-web"] = [];
     await show();
-    expect(
-      screen.getByText(
-        "This workspace has no variables of its own, and no global ones reach it.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No variables.")).toBeInTheDocument();
   });
 
   it("says it could not read the variables", async () => {
@@ -166,9 +162,7 @@ describe("adding and editing", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // A plain variable in a global list needs no restart note.
-    expect(
-      screen.queryByText(/Plain variables apply at the next start/),
-    ).toBeNull();
+    expect(screen.queryByText(/Variables apply at the next start/)).toBeNull();
   });
 
   it("tells a running workspace that a plain variable applies at its next start", async () => {
@@ -182,7 +176,7 @@ describe("adding and editing", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(row("MODE")).toHaveTextContent("prod"));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "MODE: Plain variables apply at the next start of a running workspace",
+      "MODE: Variables apply at the next start.",
     );
   });
 
@@ -194,7 +188,7 @@ describe("adding and editing", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
-        "TOKEN: A secret's hosts and value apply at once, with no restart.",
+        "TOKEN: Secrets apply at once.",
       ),
     );
     expect(api.secretValues["TOKEN"]).toBeUndefined();

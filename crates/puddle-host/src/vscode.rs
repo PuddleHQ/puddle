@@ -54,14 +54,35 @@ impl VsCodeLauncher {
         self
     }
 
+    /// Starts `code` outside Puddle's kill-on-close job, so VS Code outlives Puddle. When a job
+    /// that is not Puddle's refuses the breakaway (access denied; any other refusal of the start
+    /// fails the same way again and is reported), it starts inside it instead.
+    fn spawn(&self, target: &DesktopTarget) -> std::io::Result<tokio::process::Child> {
+        let start = |outside_job: bool| {
+            let std_command = if outside_job {
+                puddle_process::command_outside_job(&self.program)
+            } else {
+                puddle_process::command(&self.program)
+            };
+            let mut command = tokio::process::Command::from(std_command);
+            command
+                .args(arguments(target))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            command.spawn()
+        };
+        match start(true) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                tracing::warn!(error = %e, "a job forbids breakaway: starting VS Code inside it");
+                start(false)
+            }
+            started => started,
+        }
+    }
+
     async fn run(&self, target: &DesktopTarget) -> Result<(), LaunchError> {
-        let mut command = tokio::process::Command::from(puddle_process::command(&self.program));
-        command
-            .args(arguments(target))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        let child = command.spawn().map_err(|e| {
+        let child = self.spawn(target).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 LaunchError::new(format!(
                     "VS Code's `{}` command was not found. Install VS Code and its shell \

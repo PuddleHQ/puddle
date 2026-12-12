@@ -152,9 +152,7 @@ describe("the table", () => {
   it("says when nothing listens", async () => {
     api.ports["w-web"] = { running: true, ports: [] };
     render(Page);
-    expect(
-      await screen.findByText(/Nothing listens in the workspace/),
-    ).toBeTruthy();
+    expect(await screen.findByText("No ports.")).toBeTruthy();
     cleanup();
     api.ports["w-web"] = { running: false, ports: [] };
     render(Page);

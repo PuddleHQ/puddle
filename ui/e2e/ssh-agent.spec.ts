@@ -151,7 +151,7 @@ test.describe("the switch on the workspace's tab", () => {
     await expect(
       page.getByRole("heading", { level: 2, name: "SSH agent" }),
     ).toBeVisible();
-    await expect(page.getByText("Off for every host.")).toBeVisible();
+    await expect(page.getByText("No hosts.")).toBeVisible();
     await expectNoAxeViolations(page, "ssh agent tab, off");
     await page.getByLabel("Host").fill("Build.Example.com");
     await page.getByRole("button", { name: "Turn on" }).click();
@@ -163,7 +163,7 @@ test.describe("the switch on the workspace's tab", () => {
         name: "Turn off the SSH agent for build.example.com",
       })
       .click();
-    await expect(page.getByText("Off for every host.")).toBeVisible();
+    await expect(page.getByText("No hosts.")).toBeVisible();
   });
 
   test("a key that is not a fingerprint is refused before anything is sent", async ({
@@ -181,7 +181,7 @@ test.describe("the switch on the workspace's tab", () => {
     await expect(page.getByRole("alert")).toContainText(
       "is not a SHA-256 key fingerprint",
     );
-    await expect(page.getByText("Off for every host.")).toBeVisible();
+    await expect(page.getByText("No hosts.")).toBeVisible();
     await staysEmpty(page, async () => writes());
   });
 
@@ -203,7 +203,7 @@ test.describe("the switch on the workspace's tab", () => {
         name: "Turn off the SSH agent for build.example.com",
       })
       .click();
-    await expect(page.getByText("Off for every host.")).toBeVisible();
+    await expect(page.getByText("No hosts.")).toBeVisible();
     await page.goto("/inbox");
     await expect(
       page.getByRole("heading", { level: 1, name: "Inbox" }),

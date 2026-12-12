@@ -492,6 +492,10 @@ fn start_lag_probe(
             while on.load(std::sync::atomic::Ordering::Relaxed) {
                 let from = Instant::now();
                 tokio::time::sleep(Duration::from_millis(50)).await;
+                stall_probe::LAST_TICK_MS.store(
+                    clock.elapsed().as_millis() as u64,
+                    std::sync::atomic::Ordering::SeqCst,
+                );
                 let late = from.elapsed().as_secs_f64() * 1000.0 - 50.0;
                 if late > worst.1 {
                     worst = (
@@ -652,7 +656,9 @@ mod stall_probe {
     const FRAMES: usize = 64;
     static mut BUF: [*mut c_void; FRAMES] = [std::ptr::null_mut(); FRAMES];
     static TAKEN: AtomicI32 = AtomicI32::new(-1);
-    static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
+    /// Set by the soak's own lag probe at each wake: no task of the probe's own runs on the
+    /// runtime, so the probe does not change how the runtime's workers park.
+    pub static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
 
     extern "C" fn on_signal(_: libc::c_int) {
         // SAFETY: only the signalled thread writes BUF; the watchdog reads it after TAKEN is set.
@@ -882,16 +888,6 @@ mod stall_probe {
             libc::backtrace(warm.as_mut_ptr(), 4);
         }
         let on = Arc::new(AtomicBool::new(true));
-        {
-            let on = on.clone();
-            tokio::spawn(async move {
-                // flake-ok: ticks until told to stop
-                while on.load(SeqCst) {
-                    LAST_TICK_MS.store(clock.elapsed().as_millis() as u64, SeqCst);
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            });
-        }
         LAST_TICK_MS.store(clock.elapsed().as_millis() as u64, SeqCst);
         let thread = {
             let on = on.clone();
@@ -920,7 +916,7 @@ mod stall_probe {
                         faults = f;
                         let lag = now.saturating_sub(LAST_TICK_MS.load(SeqCst));
                         match in_stall {
-                            None if lag > 150 => {
+                            None if lag > 250 => {
                                 stalls += 1;
                                 in_stall = Some((now - lag, 1));
                                 if stalls <= 8 {
@@ -929,7 +925,7 @@ mod stall_probe {
                                     taken.push(s);
                                 }
                             }
-                            Some((from, k)) if lag > 150 + 400 * u64::from(k) && k < 5 => {
+                            Some((from, k)) if lag > 250 + 400 * u64::from(k) && k < 5 => {
                                 in_stall = Some((from, k + 1));
                                 if stalls <= 8 {
                                     let s = sample(&format!("stall#{stalls} sample#{} at {now} ms, runtime silent {lag} ms", k + 1));
@@ -937,7 +933,7 @@ mod stall_probe {
                                     taken.push(s);
                                 }
                             }
-                            Some((from, _)) if lag < 60 => {
+                            Some((from, _)) if lag < 120 => {
                                 eprintln!("REPRO stall#{stalls} ended: silent from {from} ms to about {now} ms");
                                 in_stall = None;
                             }

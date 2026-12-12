@@ -385,64 +385,22 @@ impl std::fmt::Debug for Store {
     }
 }
 
-/// REPRO (scratch branch only): a store lock guard that logs a long wait and a long hold with
-/// the call site and the thread.
-pub(crate) struct Held<'a, T> {
-    guard: MutexGuard<'a, T>,
-    at: &'static std::panic::Location<'static>,
-    since: std::time::Instant,
-}
-
-impl<T> std::ops::Deref for Held<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.guard
-    }
-}
-
-impl<T> std::ops::DerefMut for Held<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.guard
-    }
-}
-
-impl<T> Drop for Held<'_, T> {
-    fn drop(&mut self) {
-        let held = self.since.elapsed();
-        if held > Duration::from_millis(100) {
-            let thread = std::thread::current();
-            tracing::warn!(held_ms = held.as_millis() as u64, at = %self.at, thread = thread.name().unwrap_or("?"), "REPRO store lock held long");
-        }
-    }
-}
-
-#[track_caller]
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Held<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic while holding the lock can't leave SQLite half-written (the transaction rolls
     // back on drop), and the other guarded state is counters, so carry on.
-    let at = std::panic::Location::caller();
-    let from = std::time::Instant::now();
-    let guard = mutex.lock().unwrap_or_else(PoisonError::into_inner);
-    let waited = from.elapsed();
-    if waited > Duration::from_millis(100) {
-        let thread = std::thread::current();
-        tracing::warn!(waited_ms = waited.as_millis() as u64, at = %at, thread = thread.name().unwrap_or("?"), "REPRO store lock waited long");
-    }
-    Held { guard, at, since: std::time::Instant::now() }
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Store {
     /// The connection the audit list and search read through: the read-only one for a file store,
     /// the only one for an in-memory store.
-    #[track_caller]
-    pub(crate) fn audit_read(&self) -> Held<'_, Connection> {
+    pub(crate) fn audit_read(&self) -> MutexGuard<'_, Connection> {
         lock(self.audit_reader.as_ref().unwrap_or(&self.conn))
     }
 
     /// The connection request-path lookups read through: the read-only one for a file store,
     /// the only one for an in-memory store.
-    #[track_caller]
-    pub(crate) fn lookup_read(&self) -> Held<'_, Connection> {
+    pub(crate) fn lookup_read(&self) -> MutexGuard<'_, Connection> {
         lock(self.lookup_reader.as_ref().unwrap_or(&self.conn))
     }
 }

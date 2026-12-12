@@ -208,19 +208,34 @@ async function connectFromTheMainWindow(name = NAME) {
   try {
     const clicked = (script) => main.evaluate(`(() => { ${script} })()`, true);
     await clicked(`document.querySelector('nav[aria-label="Main"] a[href="/workspaces"]')?.click(); return true;`);
+    // A status change empties the row's actions until the list is read again, so Connect can be
+    // disabled for a moment after a start, and a click on a disabled button does nothing: press it
+    // once it is enabled, as a person would, and say whether it was ever seen disabled.
+    let disabledSeen = 0;
+    const t0 = Date.now();
     await until(
-      "the Connect button of the workspace",
-      () => main.evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}')`),
+      "the Connect button of the workspace to be enabled, and pressed",
+      async () => {
+        const seen = await clicked(`const b = [...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}'); if (!b) return 'absent'; if (b.disabled) return 'disabled'; b.click(); return 'pressed';`);
+        if (seen === "disabled") disabledSeen += 1;
+        return seen === "pressed";
+      },
       60_000,
       500,
     );
-    await clicked(`[...document.querySelectorAll('button')].find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === 'Connect to ${name}').click(); return true;`);
+    note(`${name}: Connect pressed after ${Date.now() - t0} ms; seen disabled first ${disabledSeen} time(s)`);
     await until(
       "the Connect step's browser button",
       () => main.evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Open isolated VS Code')`),
       30_000,
       300,
-    );
+    ).catch(async (err) => {
+      const shows = await main
+        .evaluate(`[...document.querySelectorAll('button, [role=dialog], [role=status]')].map((e) => e.tagName + (e.disabled ? '(disabled)' : '') + ': ' + e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 80))`)
+        .catch((e) => `(not read: ${e.message})`);
+      await picture(main, `connect-${name}-no-step`);
+      throw new Error(`${err.message}; the main window shows ${JSON.stringify(shows)}`);
+    });
     await clicked(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open isolated VS Code').click(); return true;`);
   } finally {
     main.close();

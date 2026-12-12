@@ -19,19 +19,19 @@ export type PageId =
 export type GroupId = "app" | "new" | "all";
 
 export const GROUPS: Readonly<
-  Record<GroupId, { heading: string; note: string }>
+  Record<GroupId, { heading: string; note: string | null }>
 > = {
   app: {
     heading: "Puddle",
-    note: "About Puddle on this computer. No workspace sees these.",
+    note: null,
   },
   new: {
     heading: "Defaults for new workspaces",
-    note: "Starting values for workspaces you create from now on. A workspace can change its own; existing workspaces are not touched.",
+    note: "New workspaces only. Existing ones keep their values.",
   },
   all: {
     heading: "Rules for all workspaces",
-    note: "Apply to every workspace, including the ones that exist and are running.",
+    note: "Every workspace, running ones included.",
   },
 };
 
@@ -216,13 +216,13 @@ export const SETTINGS: readonly SettingEntry[] = [
   entry(
     "this-computer",
     "set-disk-warn",
-    "Warn when free space is under (GB)",
+    "Warn when free space is under (GiB)",
     "drive disk space",
   ),
   entry(
     "this-computer",
     "set-disk-fail",
-    "Fail when free space is under (GB)",
+    "Fail when free space is under (GiB)",
     "drive disk space",
   ),
   entry(

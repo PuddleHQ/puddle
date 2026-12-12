@@ -22,8 +22,7 @@
 
 <div class="backup">
   <p class="desc">
-    Saves your rules, settings, workspace list, Git identities and activity log
-    in one file, as they are right now. Puddle keeps running while it works.
+    One file: rules, settings, workspace list, Git identities, activity log.
   </p>
   <div class="actions">
     <button
@@ -47,10 +46,8 @@
     </p>
   {/if}
   <p class="desc">
-    The file holds no token, password or key, and not your workspaces' disks:
-    after you use it on a new computer you enter secrets again and recreate
-    workspaces whose disk is not there. It still names your hosts and
-    workspaces, so keep it as private as Puddle's data folder.
+    No secrets and no workspace disks are in it. It names your hosts and
+    workspaces: keep it private.
   </p>
 </div>
 

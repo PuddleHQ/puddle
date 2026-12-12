@@ -20,7 +20,11 @@ afterEach(() => {
 describe("BackupCard", () => {
   it("says what the file holds and does not hold before anything is pressed", () => {
     render(BackupCard);
-    expect(screen.getByText(/holds no token, password or key/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No secrets and no workspace disks are in it. It names your hosts and workspaces: keep it private.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
     expect(backup.run).not.toHaveBeenCalled();
   });

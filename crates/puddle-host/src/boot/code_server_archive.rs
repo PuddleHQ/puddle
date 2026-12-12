@@ -103,9 +103,7 @@ struct Pending {
 
 /// Writes `data` to `target` in one call, after its folder exists.
 fn write_file(target: &Path, data: &[u8], executable: bool) -> io::Result<()> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    std::fs::create_dir_all(target.parent().unwrap_or(target))?;
     let mut out = std::fs::File::create(target)?;
     out.write_all(data)?;
     set_executable(&out, executable)
@@ -154,9 +152,6 @@ fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io:
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .recv();
                     let Ok(job) = next else { break };
-                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                        continue;
-                    }
                     if let Err(e) = write_file(&job.target, &job.data, job.executable) {
                         stop.store(true, std::sync::atomic::Ordering::Relaxed);
                         failed
@@ -233,9 +228,8 @@ fn read_entries(
                         data,
                         executable,
                     };
-                    if send.send(job).is_err() {
-                        return Err(io::Error::other("the editor's file writers ended early"));
-                    }
+                    // The writers end only when `send` is dropped, so the send cannot fail.
+                    let _ = send.send(job);
                 } else {
                     std::fs::create_dir_all(target.parent().unwrap_or(to))?;
                     let mut out = std::fs::File::create(&target)?;

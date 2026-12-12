@@ -153,11 +153,7 @@
       {#if identity}
         Identity: <a href="/identities/{identity.id}">{identity.label}</a>
       {:else}
-        No identity needed for a public repository. For a private one, <a
-          href={tabHref(workspace.id, "git")}
-        >
-          add an identity on the Git tab
-        </a>
+        Public only. <a href={tabHref(workspace.id, "git")}>Add an identity</a>
       {/if}
     </span>
   {/if}

@@ -71,8 +71,7 @@
       </AlertDialog.Title>
       <AlertDialog.Description class="confirm-detail">
         {#if check.volume_missing}
-          This removes the workspace from Puddle. Its disk is already gone, so
-          there is nothing left to lose.
+          The disk is already gone. Nothing is lost.
         {:else}
           This removes the workspace and everything on its disk. It can't be
           undone.

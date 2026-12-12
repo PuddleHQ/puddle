@@ -68,3 +68,36 @@ fn an_answer_is_kept_per_host_and_ends_the_wait() {
     assert_eq!(consent.permit(&b, false, Vec::new), Permit::Allowed);
     assert_eq!(consent.permit(&b, true, Vec::new), Permit::Allowed);
 }
+
+#[test]
+fn a_host_is_announced_once_when_it_begins_to_wait() {
+    let consent = SignInConsent::default();
+    let mut asks = consent.asks();
+    let a = ProxyAddr::new("wpad-proxy.test", 3128);
+    let b = ProxyAddr::new("wpad-proxy.test", 8080);
+    let other = ProxyAddr::new("other-proxy.test", 3128);
+    consent.wait_for(&a);
+    consent.wait_for(&a);
+    consent.wait_for(&b);
+    consent.wait_for(&other);
+    assert_eq!(asks.try_recv(), Ok(a.clone()));
+    assert_eq!(asks.try_recv(), Ok(other));
+    assert!(asks.try_recv().is_err(), "another port of a waiting host is not news");
+    consent.answer(&a, true);
+    consent.forget("wpad-proxy.test");
+    assert_eq!(consent.permit(&b, false, Vec::new), Permit::Ask);
+    consent.wait_for(&b);
+    assert_eq!(asks.try_recv(), Ok(b), "a forgotten host asks again");
+}
+
+#[test]
+fn forgetting_one_host_keeps_the_others() {
+    let consent = SignInConsent::default();
+    let a = ProxyAddr::new("wpad-proxy.test", 3128);
+    let other = ProxyAddr::new("other-proxy.test", 3128);
+    consent.answer(&a, false);
+    consent.answer(&other, true);
+    consent.forget("wpad-proxy.test");
+    assert_eq!(consent.permit(&a, false, Vec::new), Permit::Ask);
+    assert_eq!(consent.permit(&other, false, Vec::new), Permit::Allowed);
+}

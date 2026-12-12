@@ -421,6 +421,19 @@ impl Chain {
         self.consent.answer(proxy, allow);
     }
 
+    /// Takes back the answer for the proxy host `host` (the user removed it), so its next sign-in
+    /// asks again.
+    pub fn forget_sign_in(&self, host: &str) {
+        self.consent.forget(host);
+    }
+
+    /// A receiver of the proxies whose host began to wait for the user's answer: one notice per
+    /// host until it is answered. [`Chain::sign_in_questions`] lists the same proxies.
+    #[must_use]
+    pub fn sign_in_asks(&self) -> tokio::sync::broadcast::Receiver<ProxyAddr> {
+        self.consent.asks()
+    }
+
     /// The stand-in for the system resolver, if one was given.
     #[must_use]
     pub fn host_lookup(&self) -> Option<&HostLookup> {
@@ -710,8 +723,12 @@ impl Chain {
                 why,
             })
         };
+        // A Basic header remembered from a sign-in the user has since taken back is not sent.
         let memo = self.memo(proxy);
-        let mut header = memo.as_ref().and_then(Memo::basic_header);
+        let mut header = memo
+            .as_ref()
+            .filter(|_| permit == Permit::Allowed)
+            .and_then(Memo::basic_header);
         *used = header.as_deref().and_then(scheme_word);
         let mut session = None;
         if header.is_none() && permit == Permit::Allowed {

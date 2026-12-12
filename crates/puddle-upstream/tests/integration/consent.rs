@@ -169,3 +169,34 @@ async fn a_discovered_proxy_that_asks_for_a_sign_in_waits_for_the_answer() {
     chain.answer_sign_in(&proxy.proxy_addr(), true);
     connect(&chain, &proxy).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_again() {
+    let secret = fixture::password("secret");
+    let proxy = FakeProxy::start(Behaviour::Basic {
+        user: "u".into(),
+        password: secret.clone(),
+    })
+    .await;
+    let auth: Arc<dyn ProxyAuth> = Arc::new(
+        AuthList::new().with(Arc::new(
+            BasicAuth::new().with_default(Credentials::new("u", &secret)),
+        )),
+    );
+    let chain = chain_over(&Found::Wpad, &proxy, auth);
+    let mut asks = chain.sign_in_asks();
+    connect(&chain, &proxy).await.unwrap_err();
+    assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
+
+    chain.answer_sign_in(&proxy.proxy_addr(), true);
+    connect(&chain, &proxy).await.unwrap();
+    assert!(asks.try_recv().is_err(), "an answered proxy is not asked about");
+
+    chain.forget_sign_in(proxy.proxy_addr().host());
+    assert!(matches!(
+        connect(&chain, &proxy).await.unwrap_err(),
+        ChainError::SignInConsent { declined: false, .. }
+    ));
+    assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
+    assert_eq!(chain.sign_in_questions(), [proxy.proxy_addr()]);
+}

@@ -6,7 +6,6 @@
   import { settleFocus } from "#lib/focus.ts";
   import {
     REQUEST_RULES_INTRO,
-    REQUEST_RULES_NOTE,
     methodsLabel,
     requestRuleName,
     requestRulesView,
@@ -150,7 +149,6 @@
       </h2>
       {#if editable}
         <p class="sub">{REQUEST_RULES_INTRO}</p>
-        <p class="sub">{REQUEST_RULES_NOTE}</p>
       {/if}
     </div>
     {#if editable}
@@ -189,9 +187,7 @@
   {:else if shown.length === 0}
     <p class="muted" class:pad={!editable}>
       {#if editable}
-        No rules on method and path yet. A rule here refuses, for example,
-        <span class="mono">DELETE</span> on <span class="mono">/repos/**</span> at
-        a host that a workspace may otherwise reach.
+        No method and path rules.
       {:else}
         No rule on method and path applies to {workspace === undefined
           ? ""

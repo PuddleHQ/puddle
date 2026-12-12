@@ -82,7 +82,11 @@ test.describe("the list", () => {
     backend,
   }) => {
     await openRules(page, backend, SEEDED_EXPIRY_HEAD_ROOM);
-    await expect(page.getByText(/most specific rule wins/i)).toBeVisible();
+    await expect(
+      page.getByText(
+        "Most specific wins: exact host over pattern, then workspace over every workspace, then deny over allow. Rule sets only fill gaps.",
+      ),
+    ).toBeVisible();
     const global = rowFor(page, "registry.npmjs.org");
     await expect(global).toContainText("Allow");
     await expect(global).toContainText("Every workspace");

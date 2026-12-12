@@ -208,9 +208,9 @@ async function connectFromTheMainWindow(name = NAME) {
   try {
     const clicked = (script) => main.evaluate(`(() => { ${script} })()`, true);
     await clicked(`document.querySelector('nav[aria-label="Main"] a[href="/workspaces"]')?.click(); return true;`);
-    // The row shows Connect disabled until the service's record of the started workspace offers it
-    // (a status change empties the row's actions until the list is read again), and a click on a
-    // disabled button does nothing: press it once it is enabled, as a person would.
+    // A status change empties the row's actions until the list is read again, so Connect can be
+    // disabled for a moment after a start, and a click on a disabled button does nothing: press it
+    // once it is enabled, as a person would, and say whether it was ever seen disabled.
     let disabledSeen = 0;
     const t0 = Date.now();
     await until(

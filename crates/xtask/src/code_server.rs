@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `cargo xtask code-server`: the bundled browser editor server, a pinned code-server release
-//! unpacked into a folder the host mounts read-only into every guest.
+//! packed into one archive that the host unpacks into the folder it mounts read-only into every
+//! guest.
 //!
 //! The release is the upstream `linux-amd64` tarball (it carries its own `node`). It is fetched
 //! from GitHub, checked against the SHA-256 in `ci/code-server.sha256` and unpacked into a
 //! staging folder. The changes listed in `ci/code-server-patch.txt` are applied to it (the same
-//! list `ci/patch-code-server.sh` applies for the VM tests), and it is moved to the output only
-//! when every check passed:
+//! list `ci/patch-code-server.sh` applies for the VM tests), the patched folder is packed into
+//! one archive, and the output is moved into place only when every check passed:
 //!
 //! ```text
-//! <out>/bin/code-server, lib/node, out/, node_modules/ ...   the release, as published
-//! <out>/LICENSE, ThirdPartyNotices.txt                       its licence (MIT) and notices
-//! <out>/PUDDLE-NOTICE.txt                                    what it is and where it came from
-//! <out>/code-server.json                                     version, asset, SHA-256, counts, patch
+//! <out>/code-server.tar.zst   the patched folder: bin/code-server, lib/node, out/, node_modules/,
+//!                             LICENSE, ThirdPartyNotices.txt, PUDDLE-NOTICE.txt ...
+//! <out>/code-server.json      version, asset, SHA-256, counts, patch, and the archive's
+//!                             SHA-256, file count and unpacked size
 //! ```
+//!
+//! One archive instead of about 5900 files keeps the Windows installer fast: Windows Installer
+//! and the virus scanner pay per file, at every install and update.
 //!
 //! The tarball's only symbolic links are the command shims in `node_modules/.bin`, which nothing
 //! at run time uses; they are left out so the folder unpacks the same on Windows, where a link
@@ -29,6 +33,13 @@ use sha2::{Digest, Sha256};
 use tar::EntryType;
 
 use crate::checksums::sha256_file;
+
+/// The archive's file name in the output folder; the host looks for the same name.
+pub const ARCHIVE: &str = "code-server.tar.zst";
+
+/// The zstd level: 10 packs the folder to about 198 MB in about 40 s on one core; 3 gives 225 MB,
+/// 19 takes minutes. Unpacking is about as fast at every level.
+const ARCHIVE_LEVEL: i32 = 10;
 use crate::error::{Result, XtaskError};
 
 /// The pin list, relative to the workspace root.
@@ -284,6 +295,21 @@ pub struct Manifest {
     pub skipped_links: usize,
     /// The SHA-256 of the patch list applied ([`PATCH_FILE`]).
     pub patch: String,
+    /// The archive the folder is packed in.
+    pub archive: Archive,
+}
+
+/// What the host needs to know of the archive before and after unpacking it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Archive {
+    /// Its file name beside `code-server.json` ([`ARCHIVE`]).
+    pub file: String,
+    /// Its SHA-256, lowercase hex: the host unpacks again only when this changes.
+    pub sha256: String,
+    /// Regular files it holds.
+    pub files: usize,
+    /// Their total size in bytes, for the host's free space check.
+    pub bytes: u64,
 }
 
 /// What unpacking found.
@@ -462,7 +488,7 @@ pub fn assemble(
         std::fs::remove_dir_all(&staging)
             .map_err(|e| XtaskError::io(format!("removing {}", staging.display()), e))?;
     }
-    let built = build(source, pin, patch, &staging);
+    let built = build(source, pin, patch, &staging, licences);
     match built {
         Ok(manifest) => {
             if out.exists() {
@@ -472,9 +498,6 @@ pub fn assemble(
             std::fs::rename(&staging, out).map_err(|e| {
                 XtaskError::io(format!("moving {} into place", staging.display()), e)
             })?;
-            if let Some(dir) = licences {
-                copy_notices(out, &dir.join("code-server"))?;
-            }
             Ok(manifest)
         }
         Err(e) => {
@@ -494,14 +517,75 @@ fn copy_notices(bundle: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Packs `dir` into a zstd tar at `to`: names sorted, times, owners and modes made uniform
+/// (executable or not), so the same folder gives the same archive.
+fn pack(dir: &Path, to: &Path) -> Result<Archive> {
+    let file = std::fs::File::create(to)
+        .map_err(|e| XtaskError::io(format!("creating {}", to.display()), e))?;
+    let what = |e| XtaskError::io(format!("writing {}", to.display()), e);
+    let encoder = zstd::stream::write::Encoder::new(file, ARCHIVE_LEVEL).map_err(what)?;
+    let mut builder = tar::Builder::new(encoder);
+    builder.mode(tar::HeaderMode::Deterministic);
+    let mut out = Archive {
+        file: ARCHIVE.to_owned(),
+        sha256: String::new(),
+        files: 0,
+        bytes: 0,
+    };
+    let mut pending = vec![(dir.to_path_buf(), String::new())];
+    while let Some((folder, prefix)) = pending.pop() {
+        let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(&folder)
+            .map_err(|e| XtaskError::io(format!("reading {}", folder.display()), e))?
+            .collect::<std::io::Result<_>>()
+            .map_err(|e| XtaskError::io(format!("reading {}", folder.display()), e))?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        // Folders are pushed in reverse so they come out in name order.
+        let mut folders = Vec::new();
+        for entry in entries {
+            let name = format!(
+                "{prefix}{}",
+                entry.file_name().to_str().ok_or_else(|| XtaskError::parse(
+                    "the code-server folder",
+                    format!("a name that is not UTF-8 in {}", folder.display())
+                ))?
+            );
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|e| XtaskError::io(format!("reading {}", path.display()), e))?;
+            if kind.is_dir() {
+                builder.append_dir(&name, &path).map_err(what)?;
+                folders.push((path, format!("{name}/")));
+            } else {
+                out.bytes += entry
+                    .metadata()
+                    .map_err(|e| XtaskError::io(format!("reading {}", path.display()), e))?
+                    .len();
+                out.files += 1;
+                builder.append_path_with_name(&path, &name).map_err(what)?;
+            }
+        }
+        pending.extend(folders.into_iter().rev());
+    }
+    builder
+        .into_inner()
+        .and_then(zstd::stream::write::Encoder::finish)
+        .and_then(|f| f.sync_all())
+        .map_err(what)?;
+    out.sha256 = sha256_file(to)?;
+    Ok(out)
+}
+
 fn build(
     source: &dyn CodeServerSource,
     pin: &Pin,
     list: &Patch,
     staging: &Path,
+    licences: Option<&Path>,
 ) -> Result<Manifest> {
     let downloads = staging.join(".download");
     mkdir(&downloads)?;
+    let tree = staging.join("tree");
     let tarball = source.fetch(&pin.version, &pin.asset, &downloads)?;
     let actual = sha256_file(&tarball)?;
     if actual != pin.sha256 {
@@ -512,25 +596,37 @@ fn build(
             actual,
         });
     }
-    let unpacked = unpack(&tarball, staging)?;
+    let unpacked = unpack(&tarball, &tree)?;
     std::fs::remove_dir_all(&downloads)
         .map_err(|e| XtaskError::io(format!("removing {}", downloads.display()), e))?;
     for required in REQUIRED.into_iter().chain(NOTICE_FILES) {
-        if !staging.join(required).is_file() {
+        if !tree.join(required).is_file() {
             return Err(XtaskError::parse(
                 pin.asset.as_str(),
                 format!("the release has no {required}"),
             ));
         }
     }
-    let found = package_version(staging)?;
+    let found = package_version(&tree)?;
     if found != pin.version {
         return Err(XtaskError::Version {
             expected: pin.version.clone(),
             found,
         });
     }
-    apply_patch(staging, list)?;
+    // Patched before packing: the archive holds the folder as the guests run it.
+    apply_patch(&tree, list)?;
+    let write = |path: PathBuf, content: String| {
+        std::fs::write(&path, content)
+            .map_err(|e| XtaskError::io(format!("writing {}", path.display()), e))
+    };
+    write(tree.join("PUDDLE-NOTICE.txt"), notice(pin, list))?;
+    let archive = pack(&tree, &staging.join(ARCHIVE))?;
+    if let Some(dir) = licences {
+        copy_notices(&tree, &dir.join("code-server"))?;
+    }
+    std::fs::remove_dir_all(&tree)
+        .map_err(|e| XtaskError::io(format!("removing {}", tree.display()), e))?;
     let manifest = Manifest {
         version: pin.version.clone(),
         asset: pin.asset.clone(),
@@ -538,16 +634,11 @@ fn build(
         files: unpacked.files,
         skipped_links: unpacked.skipped_links,
         patch: list.sha256.clone(),
+        archive,
     };
-    let write = |name: &str, content: String| {
-        let path = staging.join(name);
-        std::fs::write(&path, content)
-            .map_err(|e| XtaskError::io(format!("writing {}", path.display()), e))
-    };
-    write("PUDDLE-NOTICE.txt", notice(pin, list))?;
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| XtaskError::parse("code-server.json", e))?;
-    write("code-server.json", format!("{json}\n"))?;
+    write(staging.join("code-server.json"), format!("{json}\n"))?;
     Ok(manifest)
 }
 

@@ -30,8 +30,8 @@
 //      every request and reloads, so the window shows the browser's error page);
 //  12. the tray's workspace submenu on the running workspace: Stop stops it, Start runs it again and Open editor
 //      opens one more editor window (chosen with a real right click on the tray icon);
-//  13. a tray entry that fails (Stop chosen from a menu that was opened before the workspace began stopping)
-//      shows exactly one Windows notification, "Could not stop <name>", that says the workspace is busy;
+//  13. a tray entry that fails (Start on the stopped workspace, chosen while a reclaim of its disk keeps it busy)
+//      shows exactly one Windows notification, "Could not start <name>", that says the workspace is busy;
 //  14. a confirmed restore (a backup uploaded and applied through the API) restarts the app: the new
 //      puddle-app process outlives the old one and shows its main window (restart-after-restore.mjs);
 //  15. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
@@ -982,53 +982,92 @@ async function trayWorkspaceEntries(id) {
 }
 
 /**
- * A tray entry that fails shows a notification. The tray menu is opened on the running workspace's Stop (the
- * menu is held open: desktop.ps1 tray-entry with a hold prefix), the workspace is stopped through the API while it
- * stays open, and then the held entry is chosen: the menu still says "running", the service refuses with "busy
- * (stopping)", and the tray must say so in one notification. The workspace runs again at the end, as the next
- * phase wants it.
+ * A tray entry that fails shows a notification. The menu follows each status change within milliseconds (an event
+ * re-lists it, and the open popup loses the entry), so an entry the service refuses can only be met while the
+ * workspace is busy in a way the menu learns of at its 10 s re-read alone: a reclaim of a stopped workspace's disk
+ * (busy "reclaiming" for the seconds its maintenance VM runs; the status stays "stopped", so no status event). The
+ * menu is opened on the stopped workspace's Start and held open (desktop.ps1 tray-entry with a hold prefix), the
+ * reclaim is asked through the API, and the held Start is chosen at once: the service refuses with "busy
+ * (reclaiming)", and the tray must say so in one notification. A re-read that falls between the reclaim and the
+ * choice re-lists the menu first (the app's log says when) and leaves no Start to choose; only then is the round
+ * tried once more. The workspace runs again at the end, as the next phase wants it.
  */
 async function trayEntryThatFails(id) {
   const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  const settled = (want) => async () => {
+    const w = await status();
+    return w?.status === want && !w.busy ? w : false;
+  };
   await idle(id);
+  await api("POST", `/api/workspaces/${id}/stop`);
+  const stopped = await until("the workspace to be stopped", settled("stopped"), 180_000, 2000).catch(async () => await status());
+  check("the workspace is stopped through the API before the tray menu opens", stopped?.status === "stopped", `status ${stopped?.status}, busy ${stopped?.busy}`);
+  if (stopped?.status !== "stopped") return;
+
+  let round = await startDuringAReclaim(id);
+  if (round.relisted.length > 0) {
+    note(`the tray menu was re-listed between the reclaim and the choice (at ${round.relisted.join(", ")}): its 10 s re-read; once more`);
+    round = await startDuringAReclaim(id);
+  }
+  const { said, reclaim, before, from, relisted } = round;
+  check("a reclaim of the stopped workspace is asked through the API while the tray menu is open", reclaim?.status === 202, `${reclaim?.status} ${reclaim?.body.slice(0, 200)}`);
+  check("the held Start entry is chosen before the tray menu learns of the reclaim", said.includes("entry chosen") && relisted.length === 0, `re-listed: ${relisted.join(", ") || "no"}; ${said.slice(0, 600)}`);
+
+  const failed = await until("a notification for the refused Start", () => newSince(before, toasts()).filter((t) => t.title.startsWith("Could not")).length > 0, 60_000, 1500).catch(() => false);
+  await sleep(5000);
+  const all = toasts();
+  const told = newSince(before, all).filter((t) => t.title.startsWith("Could not"));
+  check("a tray entry that fails makes exactly one notification", failed && told.length === 1, `${told.length}: ${describeToasts(newSince(before, all))}`);
+  check("it names the workspace and the action", told[0]?.title === `Could not start ${WORKSPACE}`, told[0]?.title);
+  check("it says the workspace is busy", /is busy \(reclaiming\)/.test(told[0]?.body ?? ""), told[0]?.body);
+  if (told.length !== 1) {
+    note(`desktop.ps1 said: ${said}`);
+    note(`the Action Center holds: ${describeToasts(all)}`);
+    const lines = appLog.slice(from).split("\n").filter((l) => /puddle_app::(tray|tray_workspaces|notify)|reclaim/.test(l));
+    note(`the app's tray, notify and reclaim lines since the menu opened:\n${lines.join("\n") || "none"}`);
+  }
+
+  await until("the reclaim to end", settled("stopped"), 180_000, 2000).catch(() => {});
+  await api("POST", `/api/workspaces/${id}/start`);
+  const running = await until("the workspace to run again", settled("running"), 300_000, 2000).catch(async () => await status());
+  check("the workspace runs again after the refused Start", running?.status === "running", `status ${running?.status}, busy ${running?.busy}`);
+}
+
+/**
+ * One round of trayEntryThatFails: the menu held open on the stopped workspace's Start, a reclaim asked, the held
+ * Start chosen. `relisted` holds the times the app's log says the tray menu was re-listed between the reclaim and
+ * the choice (none when the menu still offered Start).
+ */
+async function startDuringAReclaim(id) {
+  await idle(id);
+  // The menu follows the stop within a moment; the wait lets it settle on "stopped".
   await sleep(5000);
   clearToasts();
   const before = toasts();
+  const from = appLog.length;
   const hold = join(tmpdir(), `puddle-tray-hold-${Date.now()}`);
-  const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", desktopScript, "tray-entry", `${WORKSPACE} - running`, "Stop", "1", "0", "2", hold], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", desktopScript, "tray-entry", `${WORKSPACE} - stopped`, "Start", "1", "0", "1", hold], { stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   child.stdout.on("data", (d) => (said += d));
   child.stderr.on("data", (d) => (said += d));
   const ended = new Promise((resolve) => child.on("close", resolve));
-  const open = await until("the tray menu to be open on the workspace's Stop", () => existsSync(`${hold}.open`), 90_000, 500).catch(() => false);
+  const open = await until("the tray menu to be open on the workspace's Start", () => existsSync(`${hold}.open`), 90_000, 200).catch(() => false);
   if (!open) {
     child.kill();
-    check("the tray menu opens on the running workspace's Stop", false, said.slice(0, 400));
-    return;
+    await ended;
+    return { said, reclaim: undefined, before, from, relisted: [] };
   }
-  const stop = await api("POST", `/api/workspaces/${id}/stop`);
-  check("the workspace is stopped through the API while the tray menu is open", [200, 202].includes(stop.status), `${stop.status} ${stop.body.slice(0, 200)}`);
+  const asked = Date.now();
+  const reclaim = await api("POST", `/api/workspaces/${id}/reclaim`);
   writeFileSync(`${hold}.go`, "go");
   await ended;
-  check("the held Stop entry is chosen", said.includes("entry chosen"), said.slice(0, 400));
-
-  const failed = await until("a notification for the refused Stop", () => newSince(before, toasts()).filter((t) => t.title.startsWith("Could not")).length > 0, 60_000, 1500).catch(() => false);
-  await sleep(5000);
-  const told = newSince(before, toasts()).filter((t) => t.title.startsWith("Could not"));
-  check("a tray entry that fails makes exactly one notification", failed && told.length === 1, `${told.length}: ${describeToasts(newSince(before, toasts()))}`);
-  check("it names the workspace and the action", told[0]?.title === `Could not stop ${WORKSPACE}`, told[0]?.title);
-  check("it says the workspace is busy", /is busy \(stopping\)/.test(told[0]?.body ?? ""), told[0]?.body);
-
-  await until("the workspace to be stopped", async () => {
-    const w = await status();
-    return w?.status === "stopped" && !w.busy ? w : false;
-  }, 180_000, 2000).catch(() => {});
-  await api("POST", `/api/workspaces/${id}/start`);
-  const running = await until("the workspace to run again", async () => {
-    const w = await status();
-    return w?.status === "running" && !w.busy ? w : false;
-  }, 300_000, 2000).catch(async () => await status());
-  check("the workspace runs again after the refused Stop", running?.status === "running", `status ${running?.status}, busy ${running?.busy}`);
+  const chosen = Date.now();
+  // The app's log lines arrive through a pipe: give the ones written before the choice a moment to come in.
+  await sleep(1000);
+  const relisted = [...appLog.slice(from).matchAll(/^(\S+Z)\s+INFO puddle_app::tray: the tray menu lists workspaces/gm)]
+    .map((m) => m[1])
+    .filter((at) => Date.parse(at) >= asked && Date.parse(at) <= chosen);
+  return { said, reclaim, before, from, relisted };
 }
 
 // ---- the run ---------------------------------------------------------------------------------------

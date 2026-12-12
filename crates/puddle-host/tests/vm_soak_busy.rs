@@ -919,7 +919,7 @@ mod stall_probe {
                         std::thread::sleep(Duration::from_millis(20));
                         let own_late = prev.elapsed().as_millis() as u64;
                         let now = clock.elapsed().as_millis() as u64;
-                        if own_late > 300 {
+                        if own_late > 150 {
                             eprintln!("REPRO stall probe thread itself woke {own_late} ms after a 20 ms sleep at {now} ms");
                         }
                         let lag = now.saturating_sub(LAST_TICK_MS.load(SeqCst));

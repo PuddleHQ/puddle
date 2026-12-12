@@ -243,6 +243,14 @@ pub(super) fn backup_path(db: &Path, version: u32) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The start of the file name of every upgrade copy of `db` (`<file>.pre-v`), before the version.
+pub(crate) fn backup_name_prefix(db: &Path) -> String {
+    format!(
+        "{}.pre-v",
+        db.file_name().unwrap_or_default().to_string_lossy()
+    )
+}
+
 /// A half-made copy nobody has written to for this long belongs to a process that died (a live
 /// `VACUUM INTO` keeps growing its file).
 pub(super) const STALE_PARTIAL: std::time::Duration = std::time::Duration::from_secs(3600);

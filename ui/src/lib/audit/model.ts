@@ -692,6 +692,15 @@ export function describe(record: AuditRecord): RowView {
         detail,
       };
     }
+    case "rules_absorbed":
+      return {
+        ts: record.ts,
+        workspace: record.rule.workspace_id,
+        type,
+        destination: record.rule.pattern,
+        outcome: null,
+        detail: `${ruleLabel(record.rule)}, by ${record.actor}, removed ${record.removed.map((r) => r.pattern).join(", ")}`,
+      };
     case "request_rule_created":
     case "request_rule_deleted": {
       const detail =

@@ -316,6 +316,7 @@ impl From<StoreError> for ApiError {
             | StoreError::IdentityLabelTaken(_)
             | StoreError::IdentityAttached { .. }
             | StoreError::RepoListed(_)
+            | StoreError::NotRedundant(_)
                         | StoreError::SetupDone
             | StoreError::OwnerKept => {
                 Self::new(StatusCode::CONFLICT, ErrorCode::Conflict, err.to_string())
@@ -327,6 +328,7 @@ impl From<StoreError> for ApiError {
             | StoreError::ExactAllowOnly(_)
             | StoreError::ExpiryNotInFuture
             | StoreError::PrecedenceOutOfRange(_)
+            | StoreError::TooManyAbsorbed(_)
             | StoreError::NotSwitchable
             | StoreError::RuleSetName(_)
             | StoreError::IdentityInvalid(_)

@@ -1617,6 +1617,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/{id}/absorb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Removes covered rules this rule makes redundant (`cover` is `redundant`), in one change with
+         *     one `rules_absorbed` record. Refused whole when any id is not such a rule now.
+         */
+        post: operations["absorb_rules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{id}/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rules this rule covers: switched on, unexpired, of the same scope, and every host they
+         *     match it matches too. Each says whether removing it would change an answer. Reads only.
+         */
+        get: operations["rule_covers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/{id}/enabled": {
         parameters: {
             query?: never;
@@ -2794,6 +2834,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What an absorb removed. */
+        AbsorbOutcome: {
+            /** @description The rules removed. */
+            removed: components["schemas"]["Rule"][];
+            /** @description The covering rule. */
+            rule: components["schemas"]["Rule"];
+        };
+        /** @description `POST /api/rules/{id}/absorb`: the covered rules to remove. */
+        AbsorbRequest: {
+            /** @description Ids of rules the rule makes redundant (`cover` is `redundant`), at most 64. */
+            ids: number[];
+        };
         /**
          * @description The accent colour that marks a workspace.
          * @enum {string}
@@ -3068,6 +3120,16 @@ export interface components {
              *     computer: an editor would open on the host's screen, not on the asker's.
              */
             opened: boolean;
+        };
+        /** @description A rule a `rules_absorbed` record removed. */
+        AuditAbsorbedRule: {
+            /**
+             * Format: int64
+             * @description Row id.
+             */
+            id: number;
+            /** @description `example.com` or `.example.com`. */
+            pattern: string;
         };
         /** @description One audit record with its position in the log. */
         AuditEntry: {
@@ -3402,6 +3464,20 @@ export interface components {
             ts: number;
             /** @enum {string} */
             type: "rule_deleted";
+        } | {
+            /** @description Who removed them. */
+            actor: components["schemas"]["Actor"];
+            /** @description The rules removed; each had the covering rule's scope and effect. */
+            removed: components["schemas"]["AuditAbsorbedRule"][];
+            /** @description The covering rule. */
+            rule: components["schemas"]["AuditRule"];
+            /**
+             * Format: int64
+             * @description Epoch ms.
+             */
+            ts: number;
+            /** @enum {string} */
+            type: "rules_absorbed";
         } | {
             /** @description The rule. */
             rule: components["schemas"]["AuditRule"];
@@ -3743,7 +3819,7 @@ export interface components {
          * @description The record types, for the `type` filter.
          * @enum {string}
          */
-        AuditType: "connection" | "pending_created" | "pending_decided" | "pending_expired" | "pending_suppressed" | "rule_created" | "rule_updated" | "rule_switched" | "rule_deleted" | "rule_expired" | "request_rule_created" | "request_rule_deleted" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_switched" | "rule_set_changed" | "system_managed_changed" | "workspace_op" | "audit_trimmed";
+        AuditType: "connection" | "pending_created" | "pending_decided" | "pending_expired" | "pending_suppressed" | "rule_created" | "rule_updated" | "rule_switched" | "rule_deleted" | "rules_absorbed" | "rule_expired" | "request_rule_created" | "request_rule_deleted" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_switched" | "rule_set_changed" | "system_managed_changed" | "workspace_op" | "audit_trimmed";
         /**
          * @description Whether this Puddle can be signed in to, and how. Anyone who can reach the address may read
          *     it; it holds no name.
@@ -3969,6 +4045,18 @@ export interface components {
             telemetry: components["schemas"]["Consent"];
             /** @description Microsoft's VS Code server and its licence terms. */
             vscode_server: components["schemas"]["Consent"];
+        };
+        /**
+         * @description What a covered rule does next to the rule that covers it.
+         * @enum {string}
+         */
+        CoverOutcome: "redundant" | "needed" | "stays" | "overridden";
+        /** @description A rule the rule covers. */
+        CoveredRule: {
+            /** @description What it does next to the covering rule. */
+            cover: components["schemas"]["CoverOutcome"];
+            /** @description The covered rule. */
+            rule: components["schemas"]["Rule"];
         };
         /** @description The newest crash or failed start the user has not been told about. */
         CrashNotice: {
@@ -6681,6 +6769,11 @@ export interface components {
             target: string;
             /** @description The workspace whose rules and switched-on sets answer. */
             workspace: string;
+        };
+        /** @description The switched-on, unexpired rules of the same scope whose every host the rule matches too. */
+        RuleCovers: {
+            /** @description The covered rules, oldest first. Empty for a rule that is off or expired. */
+            covers: components["schemas"]["CoveredRule"][];
         };
         /** @description What decided: a rule of the user's, or an entry of a rule set. */
         RuleDecider: {
@@ -15003,6 +15096,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    absorb_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description rule id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsorbRequest"];
+            };
+        };
+        responses: {
+            /** @description the rules removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsorbOutcome"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description an id is not a rule this rule makes redundant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description more than 64 ids */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rule_covers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description rule id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the covered rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCovers"];
                 };
             };
             /** @description missing or wrong bearer token */

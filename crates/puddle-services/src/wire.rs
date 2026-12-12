@@ -42,6 +42,7 @@ mod repository_hosts;
 mod request_rules;
 mod restore;
 mod rule_check;
+mod rule_covers;
 mod rule_sets;
 mod rules;
 mod settings_view;
@@ -64,7 +65,7 @@ pub use audit::{
     ConnectionDecision, ConnectionOrigin, ConnectionOutcome, ConnectionProtocol, GitOperation,
     PendingExpiryReason, RuleDeleteReason, RuleSwitchKind, WorkspaceOpKind, WorkspaceOpOutcome,
 };
-pub use audit_record::AuditRecord;
+pub use audit_record::{AuditAbsorbedRule, AuditRecord};
 pub use auth::{
     AuthStatus, ChangePasswordRequest, DeviceList, DeviceView, InviteRequest,
     PasswordSignInRequest, SessionGrant, SetupRequest, SignInMethodKind, SignInMethodRequest,
@@ -125,6 +126,7 @@ pub use restore::{
     RestoreWorkspace, SafetyCopy, SafetyCopyList,
 };
 pub use rule_check::{RuleBlock, RuleCheck, RuleCheckRequest, RuleDecider, RuleVerdict};
+pub use rule_covers::{AbsorbOutcome, AbsorbRequest, CoverOutcome, CoveredRule, RuleCovers};
 pub use rule_sets::{
     NewRuleSetRequest, RuleSetEntry, RuleSetEntryPage, RuleSetEntrySwitchRequest, RuleSetKind,
     RuleSetList, RuleSetOverride, RuleSetSwitchRequest, RuleSetSwitched, RuleSetUpdateRequest,

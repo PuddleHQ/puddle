@@ -279,6 +279,39 @@ test.describe("deciding", () => {
       });
   });
 
+  test("a suffix rule offers to remove the rules of the workspace it covers", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    // The request makes "shop" a workspace of the user, so a rule may name it.
+    await ask(backend, "shop", "a.cover.example.com");
+    const made = await request.post("/api/rules", {
+      headers: auth(backend),
+      data: {
+        scope: { type: "workspace", workspace: "shop" },
+        pattern: "old.example.com",
+        effect: "allow",
+      },
+    });
+    expect(made.status()).toBe(201);
+    await openInbox(page, backend);
+    const dialog = await openOptions(rowFor(page, "a.cover.example.com"), page);
+    await dialog
+      .getByRole("radio", { name: /^Everything under example\.com/ })
+      .check();
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    const asked = page.getByRole("alertdialog", {
+      name: "*.example.com covers 1 rule",
+    });
+    await expect(asked).toContainText("old.example.com");
+    await asked.getByRole("button", { name: "Remove 1 rule" }).click();
+    await expect(asked).toHaveCount(0);
+    await expect
+      .poll(async () => (await rules(request, backend)).map((r) => r.pattern))
+      .toEqual(["*.example.com"]);
+  });
+
   test("a duration sets an expiry", async ({ page, request, backend }) => {
     await ask(backend, "shop", "duration.example.com");
     await openInbox(page, backend);

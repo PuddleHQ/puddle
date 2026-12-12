@@ -430,8 +430,14 @@ impl Store {
     /// Opens (creating if needed) the database at `path` and migrates it.
     ///
     /// # Errors
-    /// [`StoreError`] if the file can't be opened, is from a newer Puddle, or holds invalid rows.
+    /// [`StoreError`] if the file can't be opened, is from a newer Puddle, or holds invalid rows;
+    /// [`StoreError::DatabaseDamaged`] when SQLite finds the file corrupt or not a database (the
+    /// file is left as it was).
     pub fn open(path: &Path, clock: Arc<dyn Clock>, limits: Limits) -> Result<Self, StoreError> {
+        Self::open_file(path, clock, limits).map_err(|err| crate::damaged::classify(path, err))
+    }
+
+    fn open_file(path: &Path, clock: Arc<dyn Clock>, limits: Limits) -> Result<Self, StoreError> {
         schema::remove_stale_partial_copies(path);
         let conn = Connection::open(path)?;
         // A new file frees its pages in small steps (`Store::shrink_audit_file`); the mode cannot

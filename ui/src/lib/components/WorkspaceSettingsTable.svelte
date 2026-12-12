@@ -638,10 +638,6 @@
                   value={settings.effective.accent.value}
                   onchange={saveAccent}
                 />
-                <p class="hint">
-                  Marks this workspace in the list, on its page, in its
-                  terminals and on its requests. Applies at once.
-                </p>
               </td>
             </tr>
             <tr>

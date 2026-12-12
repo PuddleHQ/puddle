@@ -104,7 +104,7 @@
   <p class="muted">
     {workspace === null
       ? "No variable is set for every workspace."
-      : "This workspace has no variables of its own, and no global ones reach it."}
+      : "No variables."}
   </p>
 {:else}
   <div class="wrap">

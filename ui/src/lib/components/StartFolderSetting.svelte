@@ -119,8 +119,8 @@
     stored !== ""
       ? `/workspace/${stored}`
       : only
-        ? `/workspace/${only.directory}, the one repository`
-        : "the workspace root, /workspace",
+        ? `/workspace/${only.directory}`
+        : "/workspace",
   );
 </script>
 
@@ -169,9 +169,11 @@
     {/if}
   </div>
   <p class="desc">
-    New terminals land in {where}, and the editor opens {stored === ""
-      ? "the workspace root"
-      : "it"}.
+    {#if stored === "" && only}
+      Terminals: {where}. Editor: the workspace root.
+    {:else}
+      Terminals and editor: {where}.
+    {/if}
   </p>
 </section>
 

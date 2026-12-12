@@ -234,3 +234,65 @@ fn the_archive_entry_of_code_server_json_is_read_and_checked() {
         .to_string();
     assert!(err.contains("code-server.json: archive"), "{err}");
 }
+
+/// What `listing` finds below `dir`, each file with its content.
+fn contents(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    listing(dir)
+        .into_iter()
+        .map(|name| {
+            let data = std::fs::read(dir.join(&name)).unwrap();
+            (name, data)
+        })
+        .collect()
+}
+
+#[test]
+fn every_writer_count_unpacks_the_same_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("many.tar.zst");
+    // Many small files in nested folders, so several writers create folders and files at once;
+    // one file is larger than the queued limit and is written by the reading thread.
+    let big = "b".repeat(usize::try_from(QUEUED_FILE_MAX).unwrap() + 1);
+    let names: Vec<(String, String)> = (0..300)
+        .map(|i| {
+            (
+                format!("d{}/e{}/f{i}.js", i % 7, i % 3),
+                format!("content {i}"),
+            )
+        })
+        .chain([("lib/big.bin".to_owned(), big)])
+        .collect();
+    let files: Vec<(&str, &str, u32)> = names
+        .iter()
+        .map(|(n, c)| (n.as_str(), c.as_str(), 0o644))
+        .collect();
+    let archive = pack(&path, &files);
+    assert_eq!(archive.files, 301);
+
+    let mut expected = names
+        .iter()
+        .map(|(n, c)| (n.clone(), c.clone().into_bytes()))
+        .collect::<Vec<_>>();
+    expected.sort();
+    for threads in [1, 2, 8] {
+        let to = tmp.path().join(format!("out{threads}"));
+        unpack_with(&path, &archive, &to, threads).unwrap();
+        assert_eq!(contents(&to), expected, "{threads} writer threads");
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_written_fails_the_unpack_with_its_own_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("clash.tar.zst");
+    // `a` is a file, so `a/b` has no folder to go into.
+    let archive = pack(&path, &[("a", "x", 0o644), ("a/b", "y", 0o644)]);
+    for threads in [1, 4] {
+        let to = tmp.path().join(format!("out{threads}"));
+        let err = unpack_with(&path, &archive, &to, threads).unwrap_err();
+        assert!(
+            !err.to_string().contains("is damaged"),
+            "{threads} writer threads: {err}"
+        );
+    }
+}

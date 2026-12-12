@@ -472,6 +472,30 @@ async function firstRunToCreateForm() {
   }
 }
 
+/**
+ * Whether the program has unpacked the editor into its data folder: the folder's marker holds the
+ * install's code-server.json (crates/puddle-host/src/boot.rs). The detail tells how far it is when it
+ * is not.
+ */
+function editorUnpack() {
+  const folder = join(dataDir, "guest-share", "puddle", "code-server");
+  const marker = join(folder, ".puddle-installed");
+  const manifest = readFileSync(join(installDir, "runtime", "code-server", "code-server.json"), "utf8");
+  const done = existsSync(marker) && readFileSync(marker, "utf8") === manifest;
+  const log = (() => {
+    try {
+      return readFileSync(join(dataDir, "logs", "puddle.log"), "utf8").split(/\r?\n/);
+    } catch {
+      return [];
+    }
+  })();
+  const line = (text) => (log.findLast((l) => l.includes(text)) ?? "no such line in the log").slice(0, 200);
+  const detail = done
+    ? line("code-server installed for the guests")
+    : `the folder is not complete (partial folder ${existsSync(`${folder}.partial`) ? "exists" : "absent"}); ${line("installing code-server for the guests")}`;
+  return { done, detail };
+}
+
 /** Fills the New workspace form as a person does and presses Create. */
 async function createFromTheForm() {
   // The empty list shows the whole New workspace form under the page's heading.
@@ -1105,7 +1129,16 @@ try {
   check("the refused create made no workspace", none.json?.workspaces?.length === 0, none.body.slice(0, 200));
 
   // 2. The real create, through the window: the first-run steps, then the New workspace form.
+  const walkStarted = Date.now();
   await step("the first-run steps lead to the first workspace's form", firstRunToCreateForm);
+  // The program unpacks the editor from its start, while the first-run steps are on screen, so the
+  // first create has nothing left to wait for.
+  const editor = editorUnpack();
+  check(
+    "the editor is unpacked before the first create (it starts with the program, behind the first-run steps)",
+    editor.done,
+    `${editor.detail}; the first-run steps took ${Math.round((Date.now() - walkStarted) / 1000)} s`,
+  );
   const created = await step("the New workspace form is filled and sent", createFromTheForm);
   const id = created.id;
   note(`workspace ${WORKSPACE} has the id ${id}`);

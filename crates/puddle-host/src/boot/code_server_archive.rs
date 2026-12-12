@@ -7,7 +7,7 @@
 //! `code-server.json`, whose text is the marker of a complete folder, so an unchanged archive is
 //! never unpacked again and the archive is hashed only while it is unpacked.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write as _};
 use std::path::{Component, Path};
 
 use serde::Deserialize;
@@ -82,18 +82,116 @@ impl<R: Read> Read for Hashing<R> {
     }
 }
 
+/// Files up to this size are read whole and handed to a writer thread; a larger one is streamed
+/// by the thread that reads the archive, so the files waiting for a writer stay a few MiB.
+const QUEUED_FILE_MAX: u64 = 2 * 1024 * 1024;
+
+/// How many threads write files: with the virus scanner on, each written file costs a scan that
+/// a single writer waits for, one file after the other.
+fn writer_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(4, std::num::NonZero::get)
+        .clamp(2, 8)
+}
+
+/// A small file read from the archive and waiting for a writer.
+struct Pending {
+    target: std::path::PathBuf,
+    data: Vec<u8>,
+    executable: bool,
+}
+
+/// Writes `data` to `target` in one call, after its folder exists.
+fn write_file(target: &Path, data: &[u8], executable: bool) -> io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut out = std::fs::File::create(target)?;
+    out.write_all(data)?;
+    set_executable(&out, executable)
+}
+
+#[cfg(unix)]
+fn set_executable(file: &std::fs::File, executable: bool) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    if executable {
+        file.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
+fn set_executable(_file: &std::fs::File, _executable: bool) -> io::Result<()> {
+    Ok(())
+}
+
 /// Unpacks `archive` (the file at `path`) into `to`, which must not exist. Only folders and
 /// regular files below `to` are accepted; the file count and the SHA-256 must be the ones
 /// `code-server.json` lists, else the archive is damaged and the error says so (the caller
 /// removes `to`).
 pub(super) fn unpack(path: &Path, archive: &Archive, to: &Path) -> io::Result<()> {
+    unpack_with(path, archive, to, writer_threads())
+}
+
+/// [`unpack`] with `threads` writing files. One thread reads and decompresses the archive in
+/// order; small files go to the writers, so the files are created at the same time.
+fn unpack_with(path: &Path, archive: &Archive, to: &Path, threads: usize) -> io::Result<()> {
+    std::fs::create_dir(to)?;
+    let (send, receive) = std::sync::mpsc::sync_channel::<Pending>(threads.max(1) * 2);
+    let receive = std::sync::Mutex::new(receive);
+    let failed = std::sync::Mutex::new(None::<io::Error>);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let read = std::thread::scope(|scope| {
+        for _ in 0..threads.max(1) {
+            scope.spawn(|| {
+                loop {
+                    let next = receive
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recv();
+                    let Ok(job) = next else { break };
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        continue;
+                    }
+                    if let Err(e) = write_file(&job.target, &job.data, job.executable) {
+                        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                        failed
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .get_or_insert(e);
+                    }
+                }
+            });
+        }
+        let read = read_entries(path, archive, to, &send, &stop);
+        drop(send);
+        read
+    });
+    let failed = failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match (failed, read) {
+        (Some(write), _) => Err(write),
+        (None, read) => read,
+    }
+}
+
+/// The reading half of [`unpack_with`]: every entry in order, folders made here, small files sent
+/// on, large ones written here; ends early once `stop` is set (a writer failed).
+fn read_entries(
+    path: &Path,
+    archive: &Archive,
+    to: &Path,
+    send: &std::sync::mpsc::SyncSender<Pending>,
+    stop: &std::sync::atomic::AtomicBool,
+) -> io::Result<()> {
     let damaged = |why: String| {
         io::Error::other(format!(
             "the editor's archive {} is damaged: {why}",
             path.display()
         ))
     };
-    std::fs::create_dir(to)?;
     let file = std::fs::File::open(path)?;
     let hashing = Hashing {
         inner: file,
@@ -103,6 +201,9 @@ pub(super) fn unpack(path: &Path, archive: &Archive, to: &Path) -> io::Result<()
     let mut tar = tar::Archive::new(decoder);
     let mut files = 0_usize;
     for entry in tar.entries().map_err(|e| damaged(e.to_string()))? {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
         let mut entry = entry.map_err(|e| damaged(e.to_string()))?;
         let name = entry
             .path()
@@ -117,14 +218,27 @@ pub(super) fn unpack(path: &Path, archive: &Archive, to: &Path) -> io::Result<()
         match entry.header().entry_type() {
             tar::EntryType::Directory => std::fs::create_dir_all(&target)?,
             tar::EntryType::Regular | tar::EntryType::Continuous => {
-                std::fs::create_dir_all(target.parent().unwrap_or(to))?;
-                let mut out = std::fs::File::create(&target)?;
-                io::copy(&mut entry, &mut out)
-                    .map_err(|e| damaged(format!("{}: {e}", name.display())))?;
-                #[cfg(unix)]
-                if entry.header().mode().is_ok_and(|m| m & 0o111 != 0) {
-                    use std::os::unix::fs::PermissionsExt as _;
-                    out.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+                let executable = entry.header().mode().is_ok_and(|m| m & 0o111 != 0);
+                let size = entry.header().size().map_err(|e| damaged(e.to_string()))?;
+                if size <= QUEUED_FILE_MAX {
+                    let mut data = Vec::with_capacity(usize::try_from(size).unwrap_or_default());
+                    entry
+                        .read_to_end(&mut data)
+                        .map_err(|e| damaged(format!("{}: {e}", name.display())))?;
+                    let job = Pending {
+                        target,
+                        data,
+                        executable,
+                    };
+                    if send.send(job).is_err() {
+                        return Err(io::Error::other("the editor's file writers ended early"));
+                    }
+                } else {
+                    std::fs::create_dir_all(target.parent().unwrap_or(to))?;
+                    let mut out = std::fs::File::create(&target)?;
+                    io::copy(&mut entry, &mut out)
+                        .map_err(|e| damaged(format!("{}: {e}", name.display())))?;
+                    set_executable(&out, executable)?;
                 }
                 files += 1;
             }

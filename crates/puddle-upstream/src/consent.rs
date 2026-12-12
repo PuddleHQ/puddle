@@ -16,6 +16,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
 
+use tokio::sync::broadcast;
+
 use crate::hop::ProxyAddr;
 use crate::network::NetworkSnapshot;
 
@@ -30,12 +32,27 @@ pub(crate) enum Permit {
     Declined,
 }
 
+/// How many new questions a slow receiver of [`SignInConsent::asks`] may fall behind by.
+const ASKS: usize = 16;
+
 /// The answers given so far and the proxies that wait for one.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct SignInConsent {
     /// Per proxy host (the port does not change who runs it).
     answers: Mutex<HashMap<String, bool>>,
     waiting: Mutex<BTreeSet<ProxyAddr>>,
+    /// A proxy whose host began to wait for an answer.
+    asks: broadcast::Sender<ProxyAddr>,
+}
+
+impl Default for SignInConsent {
+    fn default() -> Self {
+        Self {
+            answers: Mutex::default(),
+            waiting: Mutex::default(),
+            asks: broadcast::channel(ASKS).0,
+        }
+    }
 }
 
 impl SignInConsent {
@@ -64,23 +81,43 @@ impl SignInConsent {
     }
 
     /// `proxy` asked to be signed in to and has no answer: the host should ask the user.
+    /// The first port of a host to wait is announced on [`SignInConsent::asks`]; another port of
+    /// the same host, or the same proxy again, is not.
     pub(crate) fn wait_for(&self, proxy: &ProxyAddr) {
-        self.waiting
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(proxy.clone());
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let new_host = !waiting.iter().any(|p| p.host() == proxy.host());
+        waiting.insert(proxy.clone());
+        drop(waiting);
+        if new_host {
+            // No receiver is fine: the question still waits in the list.
+            let _ = self.asks.send(proxy.clone());
+        }
     }
 
-    /// Keeps the user's answer for every port of `proxy`'s host and stops waiting for it.
-    pub(crate) fn answer(&self, proxy: &ProxyAddr, allow: bool) {
+    /// A receiver of the proxies whose host began to wait for an answer.
+    pub(crate) fn asks(&self) -> broadcast::Receiver<ProxyAddr> {
+        self.asks.subscribe()
+    }
+
+    /// Forgets the answer for `host`, so its next sign-in asks again.
+    pub(crate) fn forget(&self, host: &str) {
         self.answers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(proxy.host().to_owned(), allow);
+            .remove(&host.to_ascii_lowercase());
+    }
+
+    /// Keeps the user's answer for every port of the proxy host `host` and stops waiting for it.
+    pub(crate) fn answer(&self, host: &str, allow: bool) {
+        let host = host.to_ascii_lowercase();
         self.waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|p| p.host() != proxy.host());
+            .retain(|p| p.host() != host);
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(host, allow);
     }
 
     /// The proxies that met a sign-in and have no answer yet.

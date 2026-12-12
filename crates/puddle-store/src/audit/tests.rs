@@ -109,6 +109,15 @@ fn every_record() -> Vec<AuditRecord> {
             reason: RuleDeleteReason::WorkspaceDeleted,
             actor: ActorWire::System,
         },
+        AuditRecord::RulesAbsorbed {
+            ts: 9,
+            rule: rule_wire(),
+            removed: vec![AbsorbedRuleWire {
+                id: 4,
+                pattern: "a.example.com".into(),
+            }],
+            actor: ActorWire::Ui,
+        },
         AuditRecord::RuleExpired {
             ts: 9,
             rule: rule_wire(),
@@ -860,7 +869,11 @@ type Row = (i64, String, Option<String>, Option<String>, Option<String>);
 fn migration_backfills_host_outcome_and_search_text_as_the_code_derives_them() {
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::schema::migrate_up_to(&mut conn, 1).unwrap();
-    let mut records = every_record();
+    // A `rules_absorbed` record is only ever written after the backfill, with its columns.
+    let mut records: Vec<AuditRecord> = every_record()
+        .into_iter()
+        .filter(|r| r.kind() != "rules_absorbed")
+        .collect();
     // Upper-case text in every searched field, and empty or missing ones.
     let mut shouting = ConnectionRecord::from_event(9, &event());
     shouting.host = Some("API.Example.COM".into());

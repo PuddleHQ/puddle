@@ -79,7 +79,9 @@ test("is a tab of the workspace page and shows identities, switches and the tabl
     }),
   ).not.toBeChecked();
   await expect(
-    page.getByText("Opening the workspace in desktop VS Code is different"),
+    page.getByText(
+      "Credentials never enter the workspace: Puddle adds them to Git requests on the way out. Desktop VS Code is different: code in the workspace can read the editor's secrets, a signed-in GitHub token included.",
+    ),
   ).toBeVisible();
   await staysEmpty(page, csp);
 });
@@ -114,9 +116,7 @@ test("a toggle and a switch are saved at once and survive a reload", async ({
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
   ).toBeChecked();
   await expect(
-    page.getByText(
-      /A fetch is allowed only from a repository whose Pull box is ticked/,
-    ),
+    page.getByText("Off: fetch from any repository the credential can read."),
   ).toBeVisible();
 });
 
@@ -422,7 +422,6 @@ test("the default for the two switches is inherited by new workspaces and overri
   await expect(
     page.getByRole("button", { name: /Use the default again/ }),
   ).toHaveCount(0);
-  await expect(page.getByText(/It follows the default/)).toHaveCount(2);
   await page.goto("/settings/git");
   const pullDefault = page.getByRole("switch", {
     name: "Only pull from allowed repositories",

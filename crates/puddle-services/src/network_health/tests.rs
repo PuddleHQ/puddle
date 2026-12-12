@@ -355,3 +355,47 @@ async fn a_network_change_is_forwarded_and_the_forwarder_ends_with_its_discovery
         vec![Event::NetworkChanged { epoch: before + 1 }]
     );
 }
+
+#[tokio::test]
+async fn a_proxy_that_waits_for_the_sign_in_answer_is_forwarded_by_host_until_the_chain_is_gone() {
+    use puddle_upstream::{
+        BasicAuth, Behaviour, ChainConfig, Credentials, FakeProxy, Form, Request,
+    };
+    let secret = puddle_types::fixture::password("right");
+    let proxy = FakeProxy::start(Behaviour::Basic {
+        user: "svc".into(),
+        password: secret.clone(),
+    })
+    .await;
+    // Found by auto-detect: the network's word, so the chain asks before it signs in.
+    let os = FakeOs::new(ProxyConfig {
+        auto_detect: true,
+        ..ProxyConfig::default()
+    });
+    let hop = Hop::Proxy(proxy.proxy_addr());
+    os.set_pac(move |_| Ok(vec![hop.clone()]));
+    let chain = Chain::with_config(
+        Discovery::new(os, Config::default()),
+        Arc::new(BasicAuth::new().with_default(Credentials::new("svc", &secret))),
+        ChainConfig::default()
+            .with_timeouts(Duration::from_millis(500), Duration::from_millis(400)),
+    );
+    let sink = Arc::new(puddle_types::CollectingSink::default());
+    let forwarder = forward_proxy_sign_in_asks(&chain, sink.clone());
+    let dest = Destination::new(Scheme::Https, "registry.corp.test", 443);
+    chain
+        .connect(&Request::new(&dest, Form::Tunnel, &[]).name_ok(true))
+        .await
+        .unwrap_err();
+    drop(chain);
+    tokio::time::timeout(Duration::from_secs(5), forwarder)
+        .await
+        .expect("the forwarder stops when the chain is gone")
+        .unwrap();
+    assert_eq!(
+        sink.events(),
+        vec![Event::ProxySignInAsked {
+            host: proxy.proxy_addr().host().to_owned(),
+        }]
+    );
+}

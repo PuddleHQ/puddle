@@ -94,10 +94,10 @@ describe("the table", () => {
     render(Page);
     await table();
     expect(
-      screen.getByText(/Plain variables apply at the next start/),
-    ).toHaveTextContent("its home folder and installed packages stay");
-    expect(screen.getByText(/apply at once, with no restart/)).toBeTruthy();
-    expect(document.body.textContent).toContain("never enters the workspace");
+      screen.getByText(/Variables apply at the next start, secrets at once\./),
+    ).toHaveTextContent(
+      "Variables apply at the next start, secrets at once. A secret stays in this computer's credential store: the workspace gets a stand-in, and Puddle swaps in the value on requests to the hosts you name.",
+    );
   });
 
   it("says both kinds are read at the start of a stopped workspace", async () => {
@@ -134,7 +134,7 @@ describe("the table", () => {
     url.id = "w-docs";
     api.global = [];
     render(Page);
-    expect(await screen.findByText(/no global ones reach it/)).toBeTruthy();
+    expect(await screen.findByText("No variables.")).toBeTruthy();
     cleanup();
     api.down = true;
     render(Page);
@@ -159,7 +159,7 @@ describe("adding", () => {
     expect(api.bodies.at(-1)).toEqual({ kind: "plain", value: "debug" });
     expect(toasts.items.at(-1)?.message).toBe("Saved LOG_LEVEL.");
     expect(screen.getByRole("status", { name: "" }).textContent).toContain(
-      "LOG_LEVEL: Plain variables apply at the next start",
+      "LOG_LEVEL: Variables apply at the next start.",
     );
   });
 
@@ -238,7 +238,7 @@ describe("adding", () => {
     });
     expect(document.body.textContent).not.toContain("npm_abc123");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "NPM_TOKEN: A secret's hosts and value apply at once",
+      "NPM_TOKEN: Secrets apply at once.",
     );
   });
 

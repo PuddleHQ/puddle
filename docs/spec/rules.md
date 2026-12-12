@@ -764,6 +764,19 @@ rule's own precedence does.
   `rule_updated` record with the actor (R-66); an edit that changes nothing writes nothing. The
   same checks as for a new rule apply (public suffix, expiry in the future, a workspace or group
   that is the user's), and a rule is edited only by the user it belongs to.
+- **R-72 A rule can absorb the rules it makes redundant.** After a rule is added or edited,
+  `GET /api/rules/{id}/covers` lists the switched-on, unexpired rules of the same scope (equal
+  scope: every workspace, the same workspace, or the same group) whose every host the rule
+  matches too, each with a `cover`: `redundant` (same effect, and removing it changes no answer:
+  it does not outlive the rule, and no rule of the other effect that can match one of its hosts
+  ranks between the two by R-60), `needed` (same effect, but removing it would change an answer),
+  `stays` (other effect, ranks above the rule) or `overridden` (other effect, the rule ranks above
+  it). `POST /api/rules/{id}/absorb` deletes the chosen `redundant` rules, at most 64, in one
+  transaction with one `rules_absorbed` record (the covering rule, each removed rule's id and
+  pattern, the actor); an id that is not `redundant` now refuses the whole call (409). A rule of
+  the other effect is never removed this way. Removing an exact allow under a suffix allow can
+  still send a name that resolves to a local address to the Inbox (R-14): the result is stricter,
+  never wider.
 - **R-66 What is recorded.** `rule_switched` (R-65), `rule_updated` (a rule edited in place:
   the fields that changed, including precedence, with the actor) and
   `rules_imported` (the group, the counts, the skipped conflicts). They use the actors of §1.

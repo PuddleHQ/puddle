@@ -13,11 +13,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = await vi.hoisted(async () => {
   const m = await import("#lib/testing/fake-inbox.ts");
   const sets = await import("#lib/testing/fake-rule-sets.ts");
+  const rules = await import("#lib/testing/fake-rules.ts");
   return {
     inbox: new m.FakeInbox(),
     setsApi: new sets.FakeRuleSets(),
+    rulesApi: new rules.FakeRules(),
+    rule: rules.rule,
     source: new m.FakeSource(),
     request: m.request,
+  };
+});
+
+vi.mock("#lib/stores/rules.svelte.ts", async (original) => {
+  const mod = await original<typeof import("#lib/stores/rules.svelte.ts")>();
+  return {
+    ...mod,
+    rulesStore: new mod.RulesStore({
+      api: h.rulesApi as never,
+      source: h.source,
+      pollMs: 60_000,
+    }),
   };
 });
 
@@ -56,7 +71,7 @@ import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { mine } from "#lib/testing/fake-rule-sets.ts";
 import InboxPage from "../../routes/inbox/+page.svelte";
 
-const { inbox, setsApi, request } = h;
+const { inbox, setsApi, request, rulesApi, rule } = h;
 
 beforeEach(() => {
   inbox.open = [];
@@ -66,6 +81,10 @@ beforeEach(() => {
   pending.decided = [];
   pending.status = "loading";
   setsApi.sets = [];
+  rulesApi.calls = [];
+  rulesApi.bodies = [];
+  rulesApi.covers.clear();
+  rulesApi.coversOfAny = [];
   globalSettings.view = null;
   for (const t of [...toasts.items]) toasts.dismiss(t.id);
 });
@@ -218,5 +237,71 @@ describe("a request that needs an exact allow", () => {
     expect(
       within(dialog).getByRole("radio", { name: /Into rule set Client X/ }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a wildcard decided in the inbox", () => {
+  async function allowEverythingUnder() {
+    inbox.add(request(1, { host: "a.example.com" }), "example.com");
+    render(InboxPage);
+    await screen.findByRole("heading", { name: "example.com" });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More choices for a\.example\.com/ }),
+    );
+    const dialog = await screen.findByRole("dialog", { hidden: true });
+    if (dialog.parentElement) dialog.parentElement.style.visibility = "visible";
+    await fireEvent.click(
+      within(dialog).getByRole("radio", { name: /^Everything under/ }),
+    );
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: /Allow/ }),
+    );
+    await vi.waitFor(() => expect(inbox.rules).toHaveLength(1));
+    return inbox.rules[0]!.id;
+  }
+
+  it("offers to remove the rules it makes redundant", async () => {
+    const covered = rule(7, { pattern: "b.example.com" });
+    rulesApi.rules = [covered];
+    // Whatever id the new rule gets, it covers rule 7.
+    rulesApi.coversOfAny = [{ rule: covered, cover: "redundant" }];
+    await allowEverythingUnder();
+    const asked = await screen.findByRole("alertdialog", {
+      name: "*.example.com covers 1 rule",
+    });
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    await vi.waitFor(() =>
+      expect(rulesApi.calls).toContain("POST /api/rules/{id}/absorb"),
+    );
+    expect(rulesApi.bodies.at(-1)).toEqual({ ids: [7] });
+    expect(rulesApi.rules).toEqual([]);
+  });
+
+  it("keeps the question open and says why when the removal fails", async () => {
+    const covered = rule(7, { pattern: "b.example.com" });
+    rulesApi.rules = [covered];
+    rulesApi.coversOfAny = [{ rule: covered, cover: "redundant" }];
+    await allowEverythingUnder();
+    const asked = await screen.findByRole("alertdialog", {
+      name: "*.example.com covers 1 rule",
+    });
+    rulesApi.down = true;
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    expect(await within(asked).findByRole("alert")).toHaveTextContent(
+      "Puddle's service isn't answering.",
+    );
+    expect(rulesApi.rules).toEqual([covered]);
+  });
+
+  it("asks nothing when it covers no rule", async () => {
+    await allowEverythingUnder();
+    await vi.waitFor(() =>
+      expect(rulesApi.calls).toContain("GET /api/rules/{id}/covers"),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

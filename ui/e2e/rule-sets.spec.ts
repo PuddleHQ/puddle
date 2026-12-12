@@ -67,7 +67,7 @@ test("System managed allows no editor host, and says so", async ({
   await expect(system).toContainText("No editor or SSH client is on this list");
   await expect(system).not.toContainText("open-vsx.org");
   await expect(system).not.toContainText("marketplace.visualstudio.com");
-  await expect(system).toContainText("add a deny rule to block one");
+  await expect(system).toContainText("Your rules decide first.");
   await expectNoAxeViolations(page, "rules with sets");
   await staysEmpty(page, csp);
 });

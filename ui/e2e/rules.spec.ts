@@ -495,6 +495,103 @@ test.describe("adding", () => {
   });
 });
 
+test.describe("a wildcard that covers other rules", () => {
+  async function addViaApi(
+    request: APIRequestContext,
+    backend: Backend,
+    pattern: string,
+    effect: "allow" | "deny",
+  ): Promise<number> {
+    const response = await request.post("/api/rules", {
+      headers: auth(backend),
+      data: {
+        scope: { type: "workspace", workspace: "web-shop" },
+        pattern,
+        effect,
+      },
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as Rule).id;
+  }
+
+  test("adding one offers to remove the rules that decide the same way; a deny stays", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    // lived-in holds api.example.com (allow, web-shop).
+    await openRules(page, backend);
+    await addViaApi(request, backend, "cdn.a.example.com", "allow");
+    await addViaApi(request, backend, "tracker.example.com", "deny");
+    await expect(rowFor(page, "tracker.example.com")).toHaveCount(1);
+    await page.getByRole("button", { name: "Add rule" }).first().click();
+    const form = page.getByRole("dialog", { name: "Add a rule" });
+    await form.getByLabel("Host").fill("*.example.com");
+    await form
+      .getByLabel("Workspace", { exact: true })
+      .selectOption({ label: "web-shop" });
+    await form.getByRole("button", { name: "Add rule" }).click();
+    const asked = page.getByRole("alertdialog", {
+      name: "*.example.com covers 3 rules",
+    });
+    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("api.example.com");
+    await expect(asked).toContainText("cdn.a.example.com");
+    await expect(asked).toContainText(
+      "tracker.example.com: stays denied; it ranks above this rule.",
+    );
+    await expectNoAxeViolations(page, "covered rules");
+    await asked.getByRole("button", { name: "Remove 2 rules" }).click();
+    await expect(asked).toHaveCount(0);
+    await expect(toasts(page)).toContainText(
+      "Removed 2 rules covered by *.example.com.",
+    );
+    await expect(rowFor(page, "api.example.com")).toHaveCount(0);
+    await expect(rowFor(page, "cdn.a.example.com")).toHaveCount(0);
+    await expect(rowFor(page, "tracker.example.com")).toHaveCount(1);
+    const mine = new Set([
+      "api.example.com",
+      "cdn.a.example.com",
+      "tracker.example.com",
+      "*.example.com",
+    ]);
+    const left = (await rules(request, backend))
+      .map((r) => r.pattern)
+      .filter((p) => mine.has(p))
+      .sort();
+    expect(left).toEqual(["*.example.com", "tracker.example.com"]);
+  });
+
+  test("an edit into a wildcard asks too, and Keep them keeps every rule", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openRules(page, backend);
+    await addViaApi(request, backend, "x.example.org", "allow");
+    await addViaApi(request, backend, "*.y.example.org", "allow");
+    await expect(rowFor(page, "*.y.example.org")).toHaveCount(1);
+    await pickFromRowMenu(rowFor(page, "x.example.org"), /^Edit rule/);
+    const form = page.getByRole("dialog", { name: "Edit rule" });
+    await form.getByLabel("Host").fill("*.example.org");
+    await form.getByRole("button", { name: "Save rule" }).click();
+    const asked = page.getByRole("alertdialog", {
+      name: "*.example.org covers 1 rule",
+    });
+    await expect(asked).toContainText("*.y.example.org");
+    await asked.getByRole("button", { name: "Keep them" }).click();
+    await expect(asked).toHaveCount(0);
+    await expect(rowFor(page, "*.y.example.org")).toHaveCount(1);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "*.y.example.org",
+        ),
+      )
+      .toBe(true);
+  });
+});
+
 test.describe("editing a rule in place", () => {
   async function addRule(page: Page, host: string): Promise<Locator> {
     await page.getByRole("button", { name: "Add rule" }).first().click();

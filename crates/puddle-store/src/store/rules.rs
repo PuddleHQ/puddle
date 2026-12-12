@@ -4,7 +4,8 @@
 use puddle_types::{Decision, Event, Host, RuleId, SuffixAllows, UserSetId, WorkspaceId};
 use rusqlite::{Transaction, params};
 
-use crate::audit::{ActorWire, AuditRecord, RuleSwitchKind, RuleWire};
+use crate::audit::{AbsorbedRuleWire, ActorWire, AuditRecord, RuleSwitchKind, RuleWire};
+use crate::covers::{self, Cover, Covered, MAX_ABSORBED};
 use crate::engine::Hit;
 use crate::error::StoreError;
 use crate::pattern::Pattern;
@@ -121,6 +122,75 @@ impl Store {
         })?;
         tracing::info!(rule = %id, "rule deleted");
         Ok(rule)
+    }
+
+    /// The live rules of its user that rule `id` covers, each with what it does next to it
+    /// (R-72). Reads only.
+    ///
+    /// # Errors
+    /// [`StoreError::UnknownRule`].
+    pub fn rule_covers(&self, id: RuleId) -> Result<(Rule, Vec<Covered>), StoreError> {
+        let index = self.snapshot();
+        covers_of(index.rules(), id, self.clock.now_ms())
+    }
+
+    /// Deletes the rules `ids` that rule `id` makes redundant, in one transaction with one
+    /// `rules_absorbed` record (R-72). Returns the covering rule and the removed rules; nothing
+    /// is removed when `ids` is empty.
+    ///
+    /// # Errors
+    /// [`StoreError::UnknownRule`] for `id`, [`StoreError::NotRedundant`] for an id that is not
+    /// a redundant rule of it now (nothing is removed then), [`StoreError::TooManyAbsorbed`], or
+    /// a database error.
+    pub fn absorb_rules(
+        &self,
+        id: RuleId,
+        ids: &[RuleId],
+        actor: Actor,
+    ) -> Result<(Rule, Vec<Rule>), StoreError> {
+        if ids.len() > MAX_ABSORBED {
+            return Err(StoreError::TooManyAbsorbed(ids.len()));
+        }
+        let (rule, removed) = self.change(|tx, now, fx| {
+            // The index changes only inside `change`, so it is the committed rules as of this
+            // transaction: the check and the delete cannot be split by another writer.
+            let index = self.snapshot();
+            let (rule, covered) = covers_of(index.rules(), id, now)?;
+            let mut removed: Vec<Rule> = Vec::new();
+            for wanted in ids {
+                if removed.iter().any(|r| r.id == *wanted) {
+                    continue;
+                }
+                let found = covered
+                    .iter()
+                    .find(|c| c.rule.id == *wanted && c.cover == Cover::Redundant)
+                    .ok_or(StoreError::NotRedundant(*wanted))?;
+                removed.push(found.rule.clone());
+            }
+            if removed.is_empty() {
+                return Ok((rule, removed));
+            }
+            for gone in &removed {
+                tx.execute("DELETE FROM rules WHERE id = ?1", [gone.id.get()])?;
+            }
+            let record = AuditRecord::RulesAbsorbed {
+                ts: now,
+                rule: RuleWire::from(&rule),
+                removed: removed
+                    .iter()
+                    .map(|r| AbsorbedRuleWire {
+                        id: r.id.get(),
+                        pattern: r.pattern.to_string(),
+                    })
+                    .collect(),
+                actor: ActorWire::from(actor),
+            };
+            append_for(tx, &record, rule.user)?;
+            fx.push(Event::RulesChanged {});
+            Ok((rule, removed))
+        })?;
+        tracing::info!(rule = %id, removed = removed.len(), "covered rules removed");
+        Ok((rule, removed))
     }
 
     /// Takes back a decision made in the inbox: deletes the rule and puts the requests it closed
@@ -347,4 +417,18 @@ fn insert_and_close(
     close_decided_rows(tx, &rule, None, decider, now, fx)?;
     fx.push(Event::RulesChanged {});
     Ok(rule)
+}
+
+/// Rule `id` among `rules` and what it covers among the rules of its user.
+fn covers_of(rules: &[Rule], id: RuleId, now: u64) -> Result<(Rule, Vec<Covered>), StoreError> {
+    let rule = rules
+        .iter()
+        .find(|r| r.id == id)
+        .ok_or(StoreError::UnknownRule(id))?;
+    let own: Vec<Rule> = rules
+        .iter()
+        .filter(|r| r.user == rule.user)
+        .cloned()
+        .collect();
+    Ok((rule.clone(), covers::covered(rule, &own, now)))
 }

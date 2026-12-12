@@ -81,7 +81,7 @@ test.describe("environment", () => {
     await expect(rows.nth(3)).toContainText("EDITOR");
     await expect(rows.nth(3)).toContainText("Every workspace");
     await expect(
-      page.getByText(/Plain variables apply at the next start/),
+      page.getByText("Variables apply at the next start, secrets at once."),
     ).toBeVisible();
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("npm-seed-value");
@@ -103,7 +103,7 @@ test.describe("environment", () => {
     await expect(table(page)).toContainText("LOG_LEVEL");
     await expect(page.getByText("Saved LOG_LEVEL.")).toBeVisible();
     await expect(
-      page.getByText("LOG_LEVEL: Plain variables apply at the next start"),
+      page.getByText("LOG_LEVEL: Variables apply at the next start."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Add variable or secret" }).click();

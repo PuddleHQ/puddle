@@ -333,7 +333,7 @@ describe("for one workspace", () => {
       within(region).getByRole("link", { name: "All method and path rules" }),
     ).toHaveAttribute("href", "/rules");
     expect(
-      within(region).getByRole("link", { name: "Rules page" }),
+      within(region).getByRole("link", { name: "Edit on Rules" }),
     ).toHaveAttribute("href", "/rules");
   });
 

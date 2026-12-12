@@ -120,8 +120,7 @@
   <div>
     <h1 tabindex="-1" bind:this={heading}>Identities</h1>
     <p class="sub">
-      Who commits and signs in: a commit author plus the credentials Puddle adds
-      to Git requests. The secrets never enter a workspace.
+      A commit author plus credentials. The secrets never enter a workspace.
     </p>
   </div>
   <div class="acts">
@@ -143,11 +142,7 @@
 {:else if store.identities.length === 0}
   <section class="empty">
     <h2>No identities yet</h2>
-    <p>
-      Add one to commit under your name in a workspace and to let it clone and
-      push private repositories. Without one, a workspace can still read public
-      repositories.
-    </p>
+    <p>Without one, a workspace reads public repositories only.</p>
   </section>
 {:else}
   <!-- Seven columns do not fit a phone: the table scrolls inside its own frame, which a key reaches. -->
@@ -268,11 +263,7 @@
 {/if}
 
 <p class="muted settings-link">
-  Whether new workspaces may push to or pull from any repository is set in <a
-    href="/settings/git"
-  >
-    Settings, Git
-  </a>.
+  Push and pull limits: <a href="/settings/git">Settings, Git</a>.
 </p>
 
 <IdentityDialog

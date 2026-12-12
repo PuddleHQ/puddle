@@ -221,9 +221,8 @@
   <section aria-labelledby="{fid}-ids">
     <h2 id="{fid}-ids">Identities</h2>
     <p class="muted">
-      Git requests from this workspace use the credential of the identity that
-      covers the repository's owner. When a repository's remotes match several
-      identities, the first one here is the commit author.
+      The identity that covers a repository's owner signs its requests. The
+      first match is the commit author.
     </p>
     {#if !noIdentity}
       {#each unreadable as { entry, parsed } (entry.directory)}
@@ -360,12 +359,10 @@
           Only push to allowed repositories
         </label>
         <p class="muted">
-          {git.only_push_listed
-            ? "A push is allowed only to a repository whose Push box is ticked. This checks Git pushes only: a token in the workspace can still change a repository through the GitHub API. Turning this off lets the workspace push to any repository its credential can write to, which is less safe."
-            : "Off: a push may go to any repository the credential can write to, and the Push boxes change nothing."}
-          {#if git.push_from === "default"}
-            It follows the default for new workspaces.
-          {:else}
+          Git pushes only: a token in the workspace can still change a
+          repository through the GitHub API. Off: push to any repository the
+          credential can write to.
+          {#if git.push_from !== "default"}
             <button
               type="button"
               class="btn"
@@ -392,12 +389,8 @@
           Only pull from allowed repositories
         </label>
         <p class="muted">
-          {git.only_pull_listed
-            ? "A fetch is allowed only from a repository whose Pull box is ticked."
-            : "Off: a fetch may go to any repository the credential can read, and the Pull boxes change nothing."}
-          {#if git.pull_from === "default"}
-            It follows the default for new workspaces.
-          {:else}
+          Off: fetch from any repository the credential can read.
+          {#if git.pull_from !== "default"}
             <button
               type="button"
               class="btn"
@@ -416,9 +409,7 @@
 
     {#if git.repos.length === 0}
       <p class="muted">
-        No repository is listed.{git.only_push_listed
-          ? " With Only push to allowed repositories on, nothing can be pushed."
-          : ""}
+        No repositories{git.only_push_listed ? ": nothing can be pushed." : "."}
       </p>
     {:else}
       <div class="wrap">
@@ -495,7 +486,7 @@
         label="Add a repository"
         identities={identities.identities}
         error={repoProblem}
-        hint="The list holds for Git over HTTPS and over SSH to GitHub, GitLab, Bitbucket and Azure DevOps. An address like `git@github.com:owner/repo.git` is listed as the same repository as its HTTPS address; owner/repo means GitHub."
+        hint="HTTPS URL, owner/repo (GitHub) or an SSH address. SSH and HTTPS addresses of one repository are one entry."
         oninput={() => {
           repoProblem = null;
           clearPushBlock();
@@ -532,20 +523,12 @@
         {pushBlockText(newPushBlock)}
       </p>
     {/if}
-    <p class="muted note">
-      With Clone immediately on, Puddle clones the repository into the running
-      workspace now and lists it. Off, it only lists the repository, so Git may
-      use it; the code is not fetched.
-    </p>
   </section>
 
   <p class="muted note">
-    Credentials stay on this computer: Puddle adds them to Git requests (over
-    HTTPS, or over SSH to a Git host Puddle serves) as they leave the workspace,
-    and the workspace never holds them. Opening the workspace in desktop VS Code
-    is different: code in it can then read the editor's own secrets, including a
-    signed-in GitHub token, so only attach workspaces you trust. Isolated VS
-    Code keeps the workspace isolated.
+    Credentials never enter the workspace: Puddle adds them to Git requests on
+    the way out. Desktop VS Code is different: code in the workspace can read
+    the editor's secrets, a signed-in GitHub token included.
   </p>
 {:else if store.status === "failed"}
   <p class="muted">Couldn't read the Git settings yet. Trying again.</p>

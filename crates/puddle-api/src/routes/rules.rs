@@ -17,8 +17,9 @@ use puddle_services::block_check::BlockCheck;
 use puddle_services::error::ApiErrorBody;
 use puddle_services::error::{ApiError, blocking};
 use puddle_services::wire::{
-    NewRuleRequest, PatternKind, Rule, RuleBlock, RuleCheck, RuleCheckRequest, RuleDecider,
-    RuleEnabledRequest, RuleExpiryRequest, RuleList, RuleVerdict, UndoOutcome, UpdateRuleRequest,
+    AbsorbOutcome, AbsorbRequest, NewRuleRequest, PatternKind, Rule, RuleBlock, RuleCheck,
+    RuleCheckRequest, RuleCovers, RuleDecider, RuleEnabledRequest, RuleExpiryRequest, RuleList,
+    RuleVerdict, UndoOutcome, UpdateRuleRequest,
 };
 
 /// The host and the port, if any, a typed address names: a URL, or a host with a port.
@@ -301,6 +302,63 @@ pub(crate) async fn delete_rule(
     })
     .await?;
     Ok(Json(Rule::from_store(rule)?))
+}
+
+/// The rules this rule covers: switched on, unexpired, of the same scope, and every host they
+/// match it matches too. Each says whether removing it would change an answer. Reads only.
+#[utoipa::path(
+    get,
+    path = "/api/rules/{id}/covers",
+    tag = "rules",
+    params(("id" = i64, Path, description = "rule id")),
+    responses(
+        (status = OK, description = "the covered rules", body = RuleCovers),
+        (status = NOT_FOUND, description = "no such rule", body = ApiErrorBody)
+    )
+)]
+pub(crate) async fn rule_covers(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<RuleCovers>, ApiError> {
+    let (_, covered) =
+        blocking(move || Ok(state.store.rule_covers(RuleId::from_stored(id))?)).await?;
+    Ok(Json(RuleCovers::from_store(covered)?))
+}
+
+/// Removes covered rules this rule makes redundant (`cover` is `redundant`), in one change with
+/// one `rules_absorbed` record. Refused whole when any id is not such a rule now.
+#[utoipa::path(
+    post,
+    path = "/api/rules/{id}/absorb",
+    tag = "rules",
+    params(("id" = i64, Path, description = "rule id")),
+    request_body = AbsorbRequest,
+    responses(
+        (status = OK, description = "the rules removed", body = AbsorbOutcome),
+        (status = NOT_FOUND, description = "no such rule", body = ApiErrorBody),
+        (status = CONFLICT, description = "an id is not a rule this rule makes redundant", body = ApiErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "more than 64 ids", body = ApiErrorBody)
+    )
+)]
+pub(crate) async fn absorb_rules(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    crate::extract::Json(body): crate::extract::Json<AbsorbRequest>,
+) -> Result<Json<AbsorbOutcome>, ApiError> {
+    let ids: Vec<RuleId> = body.ids.into_iter().map(RuleId::from_stored).collect();
+    let (rule, removed) = blocking(move || {
+        Ok(state
+            .store
+            .absorb_rules(RuleId::from_stored(id), &ids, Actor::Api)?)
+    })
+    .await?;
+    Ok(Json(AbsorbOutcome {
+        rule: Rule::from_store(rule)?,
+        removed: removed
+            .into_iter()
+            .map(Rule::from_store)
+            .collect::<Result<_, _>>()?,
+    }))
 }
 
 /// Takes back a decision made from the inbox: deletes the rule and puts the requests it closed

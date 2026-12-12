@@ -295,6 +295,7 @@ impl Egress {
             ),
             None => Chain::new(discovery.clone(), Arc::new(auth)),
         };
+        crate::proxy_sign_ins::replay_answers(&chain, settings.as_ref());
         let upstream = Upstream::new(chain.clone());
         let access_settings = settings.clone();
         let guard = NetPolicy::new(Arc::new(move |workspace: &WorkspaceId| {

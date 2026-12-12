@@ -351,6 +351,7 @@ pub(super) struct Serving {
     pub(super) watching: Option<Watching>,
     pub(super) network_events: AbortOnDrop,
     pub(super) sign_in_failures: AbortOnDrop,
+    pub(super) sign_in_asks: AbortOnDrop,
     pub(super) flavours: Arc<Flavours>,
     pub(super) front: Front,
     pub(super) front_guests: Arc<dyn puddle_front::Guests>,
@@ -380,6 +381,7 @@ pub(super) fn serve_background(
     let network_events = AbortOnDrop::forwarding(&outbound.egress.discovery, shared.events);
     let sign_in_failures =
         AbortOnDrop::forwarding_sign_in_failures(&outbound.egress.chain, shared.events);
+    let sign_in_asks = AbortOnDrop::forwarding_sign_in_asks(&outbound.egress.chain, shared.events);
     // The browser editor's front: a listener on this computer's loopback that reaches each
     // running workspace's editor through its agent link, so a window can open it by origin.
     let flavours = Arc::new(Flavours::default());
@@ -397,6 +399,7 @@ pub(super) fn serve_background(
         watching,
         network_events,
         sign_in_failures,
+        sign_in_asks,
         flavours,
         front,
         front_guests,

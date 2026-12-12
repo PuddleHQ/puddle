@@ -47,6 +47,7 @@ mod rule_sets;
 #[cfg(windows)]
 mod second_user;
 mod settings;
+mod settings_audit;
 mod shell_init;
 mod sign_in;
 mod ssh_agent;

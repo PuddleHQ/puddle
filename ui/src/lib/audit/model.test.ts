@@ -818,6 +818,7 @@ describe("a record as a row", () => {
       "git_repaired",
       "audit_retention_changed",
       "audit_pruned",
+      "settings_changed",
     ]) {
       expect(op({ op: kind }).detail).toMatch(/^[A-Z][a-z ]+, by api$/);
     }
@@ -853,6 +854,26 @@ describe("a record as a row", () => {
       detail:
         "Making the root disk bigger failed: root disk not grown from 10240 MiB to 20480 MiB: no room, by api",
     });
+  });
+  it("words a settings change with each setting, its new value and its old one", () => {
+    const op = (fields: Record<string, unknown>) =>
+      row({
+        type: "workspace_op",
+        ts: 5,
+        workspace_id: null,
+        op: "settings_changed",
+        outcome: "succeeded",
+        actor: "api",
+        detail: "Private networks on (was off); Direct SSH changed",
+        ...fields,
+      } as AuditRecord);
+    expect(op({})).toMatchObject({
+      workspace: null,
+      outcome: { label: "Succeeded", tone: "allow" },
+      detail:
+        "Settings changed: Private networks on (was off); Direct SSH changed, by api",
+    });
+    expect(op({ workspace_id: "shop" }).workspace).toBe("shop");
   });
   it("filters on the workspace operation type and its two outcomes", () => {
     const filter = {

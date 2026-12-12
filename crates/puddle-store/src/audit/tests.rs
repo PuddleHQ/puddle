@@ -824,6 +824,23 @@ fn a_workspace_op_line_round_trips_and_one_without_a_detail_reads() {
 }
 
 #[test]
+fn a_settings_change_line_keeps_its_detail_and_is_named_settings_changed() {
+    let record = AuditRecord::WorkspaceOp {
+        ts: 7,
+        op: WorkspaceOpKind::SettingsChanged,
+        workspace_id: Some("acme".into()),
+        outcome: WorkspaceOpOutcome::Succeeded,
+        actor: ActorWire::Api,
+        detail: Some("Private networks on (was off)".into()),
+    };
+    let line = record.to_line().unwrap();
+    let value: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["op"], "settings_changed");
+    assert_eq!(value["detail"], "Private networks on (was off)");
+    assert_eq!(serde_json::from_str::<AuditRecord>(&line).unwrap(), record);
+}
+
+#[test]
 fn host_and_outcome_per_record_kind() {
     let mut denied = pending_wire();
     denied.state = PendingState::Denied;

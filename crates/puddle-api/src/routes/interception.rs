@@ -14,6 +14,7 @@ use puddle_types::{CURATED_PASS_THROUGH, Host, HostPattern, InterceptionMode, Wo
 use crate::authz::{self, Action, Principal, ResourceRef};
 use crate::extract::Path;
 use crate::routes::AppState;
+use crate::routes::settings_audit::{Change, on_off, record_changes};
 use crate::routes::workspaces::owned;
 use puddle_services::error::ApiErrorBody;
 use puddle_services::error::{ApiError, blocking};
@@ -54,6 +55,10 @@ pub(super) fn pattern(raw: &str) -> Result<HostPattern, ApiError> {
     };
     HostPattern::parse_normalised(&stored)
         .map_err(|e| ApiError::invalid(format!("{raw:?} is not a host pattern: {e}")))
+}
+
+fn names(patterns: &[HostPattern]) -> Vec<String> {
+    patterns.iter().map(ToString::to_string).collect()
 }
 
 fn patterns(raw: &[String]) -> Result<Vec<HostPattern>, ApiError> {
@@ -155,11 +160,34 @@ pub(crate) async fn put_interception(
     let name = owned(&state, principal, &id).await?.id().clone();
     let never = body.never_decrypt.as_deref().map(patterns).transpose()?;
     blocking(move || {
+        let before = state.store.workspace_interception(&name)?;
         state.store.patch_workspace_interception(
             &name,
             body.mode.map(WorkspaceMode::own),
             never.as_deref(),
         )?;
+        let after = state.store.workspace_interception(&name)?;
+        let mode = |own: Option<InterceptionMode>| {
+            own.map_or("follow the global setting", InterceptionMode::as_str)
+        };
+        let changes: Vec<Change> = [
+            (before.mode != after.mode).then(|| {
+                Change::value(
+                    "Decrypt hosts",
+                    Some(mode(before.mode)),
+                    Some(mode(after.mode)),
+                )
+            }),
+            Change::names(
+                "Never decrypt",
+                &names(&before.never_decrypt),
+                &names(&after.never_decrypt),
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        record_changes(&state.store, principal.user, Some(&name), &changes);
         view(&state, &name)
     })
     .await
@@ -190,14 +218,33 @@ pub(crate) async fn get_interception_settings(
 )]
 pub(crate) async fn put_interception_settings(
     State(state): State<AppState>,
+    principal: Principal,
     crate::extract::Json(body): crate::extract::Json<InterceptionSettingsRequest>,
 ) -> Result<Json<InterceptionSettingsView>, ApiError> {
     blocking(move || {
+        let before = state.store.interception_settings()?;
         state.store.patch_interception_settings(
             body.mode,
             body.learn_from_rejections,
             body.notice_seen,
         )?;
+        let after = state.store.interception_settings()?;
+        let mut changes = Vec::new();
+        if before.effective_mode() != after.effective_mode() {
+            changes.push(Change::value(
+                "Decrypt hosts",
+                Some(before.effective_mode().as_str()),
+                Some(after.effective_mode().as_str()),
+            ));
+        }
+        if before.learn_from_rejections != after.learn_from_rejections {
+            changes.push(Change::value(
+                "Learn from rejections",
+                Some(on_off(before.learn_from_rejections)),
+                Some(on_off(after.learn_from_rejections)),
+            ));
+        }
+        record_changes(&state.store, principal.user, None, &changes);
         settings_view(&state)
     })
     .await
@@ -234,12 +281,19 @@ pub(crate) async fn get_global_never_decrypt(
 )]
 pub(crate) async fn put_global_never_decrypt(
     State(state): State<AppState>,
+    principal: Principal,
     crate::extract::Json(body): crate::extract::Json<GlobalNeverDecrypt>,
 ) -> Result<Json<GlobalNeverDecrypt>, ApiError> {
     let never = patterns(&body.never_decrypt)?;
     let never_decrypt = blocking(move || {
+        let before = state.store.global_never_decrypt()?;
         state.store.set_global_never_decrypt(&never)?;
-        Ok(state.store.global_never_decrypt()?)
+        let after = state.store.global_never_decrypt()?;
+        let changes: Vec<Change> = Change::names("Never decrypt", &names(&before), &names(&after))
+            .into_iter()
+            .collect();
+        record_changes(&state.store, principal.user, None, &changes);
+        Ok(after)
     })
     .await?;
     Ok(Json(GlobalNeverDecrypt {
@@ -450,6 +504,7 @@ fn limits(state: &AppState) -> Result<LearnedLimits, ApiError> {
 )]
 pub(crate) async fn put_learned_limits(
     State(state): State<AppState>,
+    principal: Principal,
     crate::extract::Json(body): crate::extract::Json<LearnedLimits>,
 ) -> Result<Json<LearnedLimits>, ApiError> {
     if !(MIN_TTL_SECS..=MAX_TTL_SECS).contains(&body.ttl_secs) {
@@ -465,12 +520,29 @@ pub(crate) async fn put_learned_limits(
         )));
     }
     blocking(move || {
+        let before = state.store.learned_limits()?;
         state
             .store
             .set_learned_limits(puddle_store::LearnedLimits {
                 ttl_secs: body.ttl_secs,
                 cap: body.cap,
             })?;
+        let mut changes = Vec::new();
+        if before.ttl_secs != body.ttl_secs {
+            changes.push(Change::value(
+                "Pass-through time (seconds)",
+                Some(&before.ttl_secs.to_string()),
+                Some(&body.ttl_secs.to_string()),
+            ));
+        }
+        if before.cap != body.cap {
+            changes.push(Change::value(
+                "Pass-through hosts kept",
+                Some(&before.cap.to_string()),
+                Some(&body.cap.to_string()),
+            ));
+        }
+        record_changes(&state.store, principal.user, None, &changes);
         limits(&state)
     })
     .await

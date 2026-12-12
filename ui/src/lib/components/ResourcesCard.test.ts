@@ -60,12 +60,12 @@ describe("ResourcesCard", () => {
     // The live figure is the guest's, of the disk's configured size (not the guest's 8100).
     expect(text("root-text")).toBe("2 GiB of 8 GiB used");
     expect(screen.getAllByRole("progressbar")).toHaveLength(4);
-    expect(text("volume-text")).toMatch(/only drops after Reclaim\s+space/);
+    expect(text("volume-text")).toContain("(on this computer; drops after Reclaim space)");
   });
 
   it("waits for the guest when memory is not reported yet", async () => {
     await show("running", { ...base, memory: null });
-    expect(text("memory-text")).toBe("Waiting for the guest to report it");
+    expect(text("memory-text")).toBe("Waiting");
   });
 
   it("says not available for a missing CPU figure and shows the last root disk figure while the guest has not reported", async () => {

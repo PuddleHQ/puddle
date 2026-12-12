@@ -646,11 +646,11 @@ describe("identities and empty states", () => {
     await mount();
     expect(
       await section().findByRole("link", {
-        name: "add an identity on the Git tab",
+        name: "Add an identity",
       }),
     ).toHaveAttribute("href", "/workspaces/w-dev/git");
     expect(
-      section().getByText(/No identity needed for a public repository/),
+      section().getByText(/Public only\./),
     ).toBeInTheDocument();
     expect(section().queryByText(/No identity covers/)).toBeNull();
   });

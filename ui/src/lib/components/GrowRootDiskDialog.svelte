@@ -63,8 +63,8 @@
   bind:open
   title="Make the root disk of {workspace.name} bigger"
   description={running
-    ? "The root disk holds the home directory, tool caches and installed packages. The workspace has the room at once when it can, otherwise Puddle restarts it; nothing saved to disk is lost."
-    : "The root disk holds the home directory, tool caches and installed packages. The workspace has the room when it starts next."}
+    ? "Grows live when it can, otherwise the workspace restarts. Nothing on disk is lost."
+    : "The workspace has the room when it starts next."}
 >
   <form onsubmit={submit} novalidate>
     <div class="field">
@@ -89,8 +89,7 @@
         <p class="error" id="{id}-error" role="alert">{shown}</p>
       {:else}
         <p class="hint" id="{id}-hint">
-          A root disk only grows, and keeps its size when it is reset. Puddle
-          refuses a size this computer has no room for.
+          A root disk only grows.
         </p>
       {/if}
     </div>

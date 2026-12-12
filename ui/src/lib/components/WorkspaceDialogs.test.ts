@@ -68,7 +68,7 @@ describe("WorkspaceDialogs", () => {
     });
     const field = within(dialog).getByRole("textbox", { name: "Name" });
     expect(field).toHaveValue("demo");
-    expect(dialog).toHaveTextContent("The new name shows everywhere");
+    expect(dialog).toHaveTextContent("Display name only. The id, rules and disk stay.");
     expect(dialog).not.toHaveTextContent("w-demo");
     await fireEvent.input(field, { target: { value: "handbook" } });
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(

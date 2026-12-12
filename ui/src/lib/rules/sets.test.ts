@@ -29,7 +29,7 @@ describe("where a set is on (R-37)", () => {
   });
 
   it("says the every-workspace state and where it comes from", () => {
-    expect(globalState(builtIn("x"))).toBe("Off (built-in sets ship off)");
+    expect(globalState(builtIn("x"))).toBe("Off");
     expect(globalState(mine(1))).toBe(
       "On for every workspace (new sets start on)",
     );

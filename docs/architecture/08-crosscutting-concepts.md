@@ -213,9 +213,15 @@ log. It shows the user what each workspace reached and what changed the rules. I
 - pending requests created, decided, expired or suppressed;
 - rule and rule set changes, and changes to the system-managed hosts;
 - workspace operations: create, delete, rename, start, stop, identity, repository and SSH agent
-  events, and retention changes and prunes.
+  events, and retention changes and prunes;
+- settings changes: one `settings_changed` record per save that changed something. It names each
+  setting with its new and old value, and for a path or free text (the SSH agent endpoint, editor
+  key bindings, settings and extensions) only that it changed. The settings screens, the consent
+  answers, the decrypt switch, its never-decrypt lists and the pass-through limits write it
+  (`crates/puddle-api/src/routes/settings_audit.rs`). A workspace's start folder, shell init and
+  variables, and the app icon image are not settings in this sense and write nothing.
 
-Settings changes are not audited. User management writes to a separate `admin_audit` table.
+User management writes to a separate `admin_audit` table.
 
 **What is never recorded.** No field can hold a header, a body, a query string or a credential
 value. Credential fields carry kinds and ids only. Each record is one JSON line made in one place

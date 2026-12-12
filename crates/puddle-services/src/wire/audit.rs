@@ -536,6 +536,8 @@ pub enum WorkspaceOpKind {
     AuditRetentionChanged,
     /// Records older than the retention were deleted on request, with `puddle audit prune`.
     AuditPruned,
+    /// A saved settings change (the detail names each setting with its new and old value).
+    SettingsChanged,
 }
 
 impl From<store::WorkspaceOpKind> for WorkspaceOpKind {
@@ -564,6 +566,7 @@ impl From<store::WorkspaceOpKind> for WorkspaceOpKind {
             K::SshAgentAnswered => Self::SshAgentAnswered,
             K::AuditRetentionChanged => Self::AuditRetentionChanged,
             K::AuditPruned => Self::AuditPruned,
+            K::SettingsChanged => Self::SettingsChanged,
         }
     }
 }

@@ -378,9 +378,7 @@
 <div class="head">
   <div>
     <h1 tabindex="-1" bind:this={heading}>Rules</h1>
-    <p class="sub">
-      What each workspace may reach. Anything without a rule waits in the Inbox.
-    </p>
+    <p class="sub">A request without a rule waits in the Inbox.</p>
     <p class="sub" id="precedence">{PRECEDENCE}</p>
   </div>
   <button

@@ -20,13 +20,13 @@ export function isOn(set: RuleSet, workspace: string | null): boolean {
   return set.global ?? set.default_on;
 }
 
-/** "On for every workspace", "Off (built-in sets ship off)": the every-workspace state in words. */
+/** "On for every workspace", "Off": the every-workspace state in words. */
 export function globalState(set: RuleSet): string {
   if (set.global !== null) {
     return set.global ? "On for every workspace" : "Off for every workspace";
   }
   if (set.default_on) return "On for every workspace (new sets start on)";
-  return "Off (built-in sets ship off)";
+  return "Off";
 }
 
 /** The System managed hosts that apply to `workspace`. */
@@ -130,7 +130,7 @@ export function setNameError(name: string): string | null {
 }
 
 export const SETS_INTRO =
-  "Named groups of rules you switch on or off as one, for every workspace or for one. A set never opens what your own rules close: your rules decide first, and a set's allow only fills the gaps.";
+  "Groups of allow rules switched as one. Your rules decide first.";
 
 export const SYSTEM_INTRO =
   "Allowed by your settings while they hold. Your rules decide first. " +

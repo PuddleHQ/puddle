@@ -244,10 +244,14 @@ describe("method and path rules", () => {
     const region = await screen.findByRole("region", {
       name: "Method and path",
     });
-    expect(region).toHaveTextContent("only refuses");
-    expect(region).toHaveTextContent("decrypts the host");
+    expect(region).toHaveTextContent(
+      "Refuses methods and paths on a host a workspace may reach, such as DELETE on /repos/**.",
+    );
+    expect(region).toHaveTextContent(
+      "The host is decrypted while the rule exists.",
+    );
     expect(
-      await within(region).findByText(/No rules on method and path yet/),
+      await within(region).findByText("No method and path rules."),
     ).toBeInTheDocument();
   });
 
@@ -325,7 +329,7 @@ describe("method and path rules", () => {
       expect(requestApi.calls).toContain("DELETE /api/request-rules/{id} 1"),
     );
     expect(
-      await within(section()).findByText(/No rules on method and path yet/),
+      await within(section()).findByText("No method and path rules."),
     ).toBeInTheDocument();
   });
 

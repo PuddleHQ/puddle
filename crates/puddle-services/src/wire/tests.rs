@@ -1010,6 +1010,7 @@ fn the_ssh_agent_audit_kinds_reach_the_wire_under_their_own_names() {
             "audit_retention_changed",
         ),
         (store::WorkspaceOpKind::AuditPruned, "audit_pruned"),
+        (store::WorkspaceOpKind::SettingsChanged, "settings_changed"),
     ] {
         assert_eq!(
             serde_json::to_value(WorkspaceOpKind::from(from)).unwrap(),

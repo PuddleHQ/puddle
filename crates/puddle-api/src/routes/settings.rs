@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::authz::Principal;
 use crate::extract::Path;
 use crate::routes::AppState;
+use crate::routes::settings_audit::{document_changes, record_changes};
 use crate::settings::SettingsRepo;
 use puddle_services::error::ApiErrorBody;
 use puddle_services::error::{ApiError, ErrorCode, blocking};
@@ -157,6 +158,7 @@ pub(crate) async fn get_global(
 )]
 pub(crate) async fn put_global(
     State(state): State<AppState>,
+    principal: Principal,
     crate::extract::Json(body): crate::extract::Json<GlobalSettingsRequest>,
 ) -> Result<Json<GlobalSettingsView>, ApiError> {
     let workspaces = state.workspaces.clone();
@@ -168,6 +170,7 @@ pub(crate) async fn put_global(
         if !body.matches(&loaded.settings) {
             return Err(ApiError::settings_changed());
         }
+        let before = loaded.settings.to_document()?;
         body.apply_to(&mut loaded.settings)?;
         check_cpus_within(
             loaded.settings.workspace_defaults.cpus,
@@ -191,7 +194,14 @@ pub(crate) async fn put_global(
                 "ui.app_icon: give Puddle an image before choosing your own icon",
             ));
         }
-        repo.save_global(loaded.settings.to_document()?)?;
+        let after = loaded.settings.to_document()?;
+        repo.save_global(after.clone())?;
+        record_changes(
+            &state.store,
+            principal.user,
+            None,
+            &document_changes(&before, &after),
+        );
         Ok(loaded)
     })
     .await?;
@@ -292,6 +302,7 @@ pub(crate) async fn put_workspace_settings(
             return Err(ApiError::settings_changed());
         }
         let before = loaded.settings.overrides.clone();
+        let before_document = loaded.settings.to_document()?;
         body.overrides.apply_to(&mut loaded.settings.overrides)?;
         refuse_local_reach_change(principal, &before, &loaded.settings.overrides)?;
         check_cpus_within(
@@ -302,7 +313,14 @@ pub(crate) async fn put_workspace_settings(
         loaded.settings.tools.mise = body.tools.mise;
         loaded.settings.tools.repo_code = body.tools.repo_code;
         loaded.settings.ports.auto_forward = body.ports.auto_forward;
-        repo.save_workspace(&workspace, loaded.settings.to_document()?)?;
+        let after = loaded.settings.to_document()?;
+        repo.save_workspace(&workspace, after.clone())?;
+        record_changes(
+            &state.store,
+            principal.user,
+            Some(&workspace),
+            &document_changes(&before_document, &after),
+        );
         tracing::info!(%workspace, "workspace settings changed");
         Ok(WorkspaceSettingsView::new(
             workspace,
@@ -357,6 +375,7 @@ pub(crate) async fn get_consents(
 )]
 pub(crate) async fn put_consent(
     State(state): State<AppState>,
+    principal: Principal,
     Path(kind): Path<ConsentKind>,
     crate::extract::Json(body): crate::extract::Json<ConsentRequest>,
 ) -> Result<Json<Consents>, ApiError> {
@@ -366,13 +385,21 @@ pub(crate) async fn put_consent(
     let consents = blocking(move || {
         let repo = state.settings.as_ref();
         let mut loaded = load_global(repo)?;
+        let before = loaded.settings.to_document()?;
         loaded.settings.consents.set(kind.into(), consent);
         if loaded.settings.vscode_server.server() == puddle_settings::ServerChoice::Microsoft
             && !loaded.settings.microsoft_consented()
         {
             loaded.settings.vscode_server.server = Some(puddle_settings::ServerChoice::CodeServer);
         }
-        repo.save_global(loaded.settings.to_document()?)?;
+        let after = loaded.settings.to_document()?;
+        repo.save_global(after.clone())?;
+        record_changes(
+            &state.store,
+            principal.user,
+            None,
+            &document_changes(&before, &after),
+        );
         Ok(Consents::from(&loaded.settings.consents))
     })
     .await?;

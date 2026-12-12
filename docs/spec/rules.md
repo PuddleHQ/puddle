@@ -395,6 +395,13 @@ readable as JSONL (one record per line).
   the old days) and `audit_pruned` (an operator ran `puddle audit prune`, actor `cli`; `detail`
   gives the days and the number of records deleted; written even when none was). The sweeper's own
   deletes stay `audit_trimmed`.
+  A saved settings change writes one `settings_changed` record (actor `api`, the workspace for a
+  workspace's own settings): `detail` names each setting that changed with its new value and its old
+  one (`Private networks on (was off)`; a list says what was added and removed). A path or free text
+  (the SSH agent endpoint, editor key bindings, settings and extensions) says only `changed`. A save
+  that changed nothing, and the window's own upkeep (last seen version, list order, first run),
+  write nothing. The settings screens, the consent answers, the decrypt switch with its
+  never-decrypt lists and the pass-through limits all write it.
   A create or a delete is written whether it worked or not; a start or a stop only when it failed (a
   start that worked shows in the workspace's state); a rename when it worked, or when the workspace
   list could not be saved; the identity and repository changes, a new order of the identities

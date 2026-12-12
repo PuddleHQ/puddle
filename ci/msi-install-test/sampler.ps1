@@ -11,7 +11,10 @@
 # At $WatchdogMin it writes the full process table, uploads it, and ends the test's stuck children
 # (msiexec, msb, puddle), so the step fails with its logs instead of reaching the step limit, whose
 # cancel is what lost the runner; whether each one died is logged.
-# Usage: pwsh ci/msi-install-test/sampler.ps1 -OutDir <dir>      (detached; ends with the job)
+# The runner ends every process a step started when the step ends, so -Detach starts the sampler as a scheduled
+# task (outside the step's processes) with the settings in -SettingsFile (the token, the results URL, the phase
+# file: a JSON file the sampler deletes once read, never in the uploaded log folder).
+# Usage: pwsh ci/msi-install-test/sampler.ps1 -Detach -SettingsFile <json> -OutDir <dir>   (returns at once)
 #        pwsh ci/msi-install-test/sampler.ps1 -SelfTest           (the helpers' own checks)
 param(
     [string]$OutDir = $(if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'msi-logs' } else { $env:TEMP }),
@@ -19,10 +22,36 @@ param(
     [int]$UploadAfterMin = 12,
     [int]$WatchdogMin = 25,
     [string]$ArtifactPrefix = 'msi-install-sampler',
+    [string]$SettingsFile = '',
+    [switch]$Detach,
     [switch]$SelfTest
 )
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+
+if ($Detach) {
+    $ErrorActionPreference = 'Stop'
+    $log = Join-Path $OutDir 'sampler.log'
+    $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$PSCommandPath`" -OutDir `"$OutDir`" -WatchdogMin $WatchdogMin -SettingsFile `"$SettingsFile`""
+    $action = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $arguments
+    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 2) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName 'msi-install-sampler' -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+    Start-ScheduledTask -TaskName 'msi-install-sampler'
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path -LiteralPath $log) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    $info = Get-ScheduledTaskInfo -TaskName 'msi-install-sampler'
+    Write-Host "msi-sampler: scheduled task $((Get-ScheduledTask -TaskName 'msi-install-sampler').State), last result $($info.LastTaskResult)"
+    if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -TotalCount 1 } else { Write-Host '::warning::msi-sampler: no sampler.log 30 s after the start' }
+    return
+}
+
+# The settings -Detach handed over: environment variables for this process, and the file is gone once read.
+if ($SettingsFile -and (Test-Path -LiteralPath $SettingsFile)) {
+    $given = Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json
+    [IO.File]::Delete($SettingsFile)
+    foreach ($property in $given.PSObject.Properties) { [Environment]::SetEnvironmentVariable($property.Name, "$($property.Value)") }
+}
 
 # The workflow-run and job ids the results service wants, from the runtime token's 'Actions.Results:<run>:<job>' scope.
 function Get-BackendIds([string]$Token) {

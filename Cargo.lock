@@ -6580,6 +6580,7 @@ dependencies = [
  "puddle-lifecycle",
  "puddle-log",
  "puddle-no-dump",
+ "puddle-process",
  "puddle-runtime",
  "puddle-secrets",
  "puddle-services",

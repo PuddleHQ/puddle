@@ -508,9 +508,58 @@ fn start_lag_probe(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_soak_four_busy_workspaces_and_a_bystander() {
+    four_busy_and_a_bystander("soakmulti").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_2() {
+    four_busy_and_a_bystander("soakm2").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_3() {
+    four_busy_and_a_bystander("soakm3").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_4() {
+    four_busy_and_a_bystander("soakm4").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_5() {
+    four_busy_and_a_bystander("soakm5").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_6() {
+    four_busy_and_a_bystander("soakm6").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_7() {
+    four_busy_and_a_bystander("soakm7").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_8() {
+    four_busy_and_a_bystander("soakm8").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_9() {
+    four_busy_and_a_bystander("soakm9").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vm_soak_four_busy_workspaces_and_a_bystander_10() {
+    four_busy_and_a_bystander("soakm10").await;
+}
+
+async fn four_busy_and_a_bystander(tag: &str) {
     let busy = secs_from("PUDDLE_VM_SOAK_MULTI_SECS", Duration::from_mins(5), 30);
     let net = web_internet(&[MIRROR], mirror(), named_id_options()).await;
-    let vm = start_vm_host_platform("soakmulti", net.options.clone(), &net.platform, |_| {}).await;
+    let vm = start_vm_host_platform(tag, net.options.clone(), &net.platform, |_| {}).await;
     let api = Api::new(vm.host.url(), vm.host.token());
     let mut workers = Vec::new();
     for n in 1..=4 {
@@ -518,7 +567,7 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
             create_workspace_from(
                 &vm,
                 &api,
-                &format!("work{n}"),
+                &format!("{tag}w{n}"),
                 &[MIRROR],
                 json!({"memory_mib": 1024}),
             )
@@ -526,7 +575,7 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         );
     }
     let bystander =
-        create_workspace_from(&vm, &api, "bystander", &[], json!({"memory_mib": 1024})).await;
+        create_workspace_from(&vm, &api, &format!("{tag}b"), &[], json!({"memory_mib": 1024})).await;
     eprintln!("five workspaces up; host before the load: {}", host_load());
 
     let end = std::time::SystemTime::now()
@@ -553,8 +602,13 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         .collect();
 
     let clock = Instant::now();
+    eprintln!(
+        "REPRO clock zero {}",
+        chrono_free_utc(std::time::SystemTime::now())
+    );
     let (witness_on, witness) = start_witness(clock);
     let (lag_on, lag) = start_lag_probe(clock);
+    let stall = stall_probe::start(clock);
 
     // The bystander's API, asked twice a second while the others work.
     let mut samples = Vec::new();
@@ -566,9 +620,16 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
         let ws = api
             .get(&format!("/api/workspaces/{}", bystander.as_str()))
             .await;
+        let took_ms = from.elapsed().as_secs_f64() * 1000.0;
+        if took_ms > 300.0 {
+            eprintln!(
+                "REPRO slow sample: at_ms={} took_ms={took_ms:.0}",
+                from.duration_since(clock).as_millis()
+            );
+        }
         samples.push(Sample {
             at_ms: i64::try_from(from.duration_since(clock).as_millis()).unwrap_or(i64::MAX),
-            took_ms: from.elapsed().as_secs_f64() * 1000.0,
+            took_ms,
         });
         assert_eq!(ws.status, 200, "{}", ws.body);
         peak_rss = peak_rss.max(resident_bytes(std::process::id()).unwrap_or(0));
@@ -587,6 +648,7 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
     eprintln!("REPORT host RSS peak {} MiB", peak_rss >> 20);
     witness_on.store(false, std::sync::atomic::Ordering::Relaxed);
     lag_on.store(false, std::sync::atomic::Ordering::Relaxed);
+    stall.stop();
     let (lag_at, lag_ms) = lag.await.unwrap();
     let mut slowest: Vec<_> = samples.iter().map(|s| (s.took_ms, s.at_ms)).collect();
     slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -613,4 +675,283 @@ async fn vm_soak_four_busy_workspaces_and_a_bystander() {
 
     let down = vm.host.shutdown().await;
     assert!(down.sandboxes.all_stopped(), "{down:?}");
+}
+
+/// REPRO: `t` as seconds and milliseconds since the epoch, to line up with the log's UTC stamps.
+fn chrono_free_utc(t: std::time::SystemTime) -> String {
+    let d = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    format!("unix {}.{:03} s", d.as_secs(), d.subsec_millis())
+}
+
+/// REPRO (scratch branch only): a watchdog thread that notices when this runtime stops running
+/// tasks for over 300 ms and then samples, per thread, what the kernel says it waits in and the
+/// user stack of every runtime worker (a signal whose handler takes the stack with glibc's
+/// `backtrace`), symbolized with `nm` of this binary.
+#[allow(unsafe_code, unreachable_pub, clippy::all, clippy::pedantic, clippy::nursery)]
+mod stall_probe {
+    use std::ffi::c_void;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
+
+    const FRAMES: usize = 64;
+    static mut BUF: [*mut c_void; FRAMES] = [std::ptr::null_mut(); FRAMES];
+    static TAKEN: AtomicI32 = AtomicI32::new(-1);
+    static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
+
+    extern "C" fn on_signal(_: libc::c_int) {
+        // SAFETY: only the signalled thread writes BUF; the watchdog reads it after TAKEN is set.
+        let n = unsafe { libc::backtrace(std::ptr::addr_of_mut!(BUF).cast(), FRAMES as libc::c_int) };
+        TAKEN.store(n, SeqCst);
+    }
+
+    fn signo() -> libc::c_int {
+        libc::SIGRTMIN() + 4
+    }
+
+    pub struct Probe {
+        on: Arc<AtomicBool>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Probe {
+        pub fn stop(mut self) {
+            self.on.store(false, SeqCst);
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
+    struct Symbols {
+        bias: u64,
+        syms: Vec<(u64, String)>,
+        maps: Vec<(u64, u64, String)>,
+    }
+
+    impl Symbols {
+        fn load() -> Self {
+            let exe = std::env::current_exe().unwrap_or_default();
+            let exe_s = exe.to_string_lossy().to_string();
+            let maps_text = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+            let mut maps = Vec::new();
+            let mut first_exe = None;
+            for line in maps_text.lines() {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                if f.len() < 6 {
+                    continue;
+                }
+                let mut r = f[0].split('-');
+                let a = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let b = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let path = f[5..].join(" ");
+                if path == exe_s && first_exe.is_none() {
+                    first_exe = Some(a);
+                }
+                maps.push((a, b, path));
+            }
+            let pie = std::fs::read(&exe)
+                .ok()
+                .is_some_and(|b| b.len() > 17 && b[16] == 3);
+            let bias = if pie { first_exe.unwrap_or(0) } else { 0 };
+            let mut syms = Vec::new();
+            if let Ok(out) = std::process::Command::new("nm")
+                .args(["--defined-only", "-C"])
+                .arg(&exe)
+                .output()
+            {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    let mut it = line.splitn(3, ' ');
+                    let (Some(a), Some(t), Some(n)) = (it.next(), it.next(), it.next()) else {
+                        continue;
+                    };
+                    if !matches!(t, "t" | "T" | "W" | "w" | "i") {
+                        continue;
+                    }
+                    if let Ok(a) = u64::from_str_radix(a, 16) {
+                        syms.push((a, n.to_owned()));
+                    }
+                }
+            }
+            syms.sort_by_key(|s| s.0);
+            eprintln!(
+                "REPRO stall probe: {} symbols, pie={pie}, bias={bias:#x}, exe={exe_s}",
+                syms.len()
+            );
+            Self { bias, syms, maps }
+        }
+
+        fn name(&self, ip: u64) -> String {
+            let ip = ip.saturating_sub(1);
+            let in_exe = ip.wrapping_sub(self.bias);
+            if let Some(i) = self.syms.partition_point(|s| s.0 <= in_exe).checked_sub(1) {
+                let (a, n) = &self.syms[i];
+                if in_exe - a < 1 << 22 {
+                    let mut n = n.clone();
+                    n.truncate(200);
+                    return n;
+                }
+            }
+            for (a, b, p) in &self.maps {
+                if ip >= *a && ip < *b {
+                    return format!("{}+{:#x}", p.rsplit('/').next().unwrap_or(p), ip - a);
+                }
+            }
+            format!("{ip:#x}")
+        }
+    }
+
+    fn read(path: &str) -> String {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    fn sample(syms: &Symbols, label: &str) {
+        let pid = std::process::id() as i32;
+        let mut out = String::new();
+        out.push_str(&format!(
+            "REPRO {label}: loadavg [{}] cpu-psi [{}] io-psi [{}]\n",
+            read("/proc/loadavg"),
+            read("/proc/pressure/cpu").lines().next().unwrap_or(""),
+            read("/proc/pressure/io").lines().next().unwrap_or("")
+        ));
+        let Ok(dir) = std::fs::read_dir("/proc/self/task") else {
+            eprintln!("{out}");
+            return;
+        };
+        let mut tids: Vec<i32> = dir
+            .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+            .collect();
+        tids.sort_unstable();
+        for tid in tids {
+            let base = format!("/proc/self/task/{tid}");
+            let comm = read(&format!("{base}/comm"));
+            let stat = read(&format!("{base}/stat"));
+            let state = stat
+                .rsplit(')')
+                .next()
+                .and_then(|r| r.split_whitespace().next())
+                .unwrap_or("?")
+                .to_owned();
+            let worker = comm.starts_with("tokio-runtime");
+            if !worker && state != "D" && state != "R" {
+                continue;
+            }
+            let wchan = read(&format!("{base}/wchan"));
+            let syscall = read(&format!("{base}/syscall"));
+            let sc = syscall.split_whitespace().next().unwrap_or("?");
+            out.push_str(&format!(
+                "  tid={tid} comm={comm} state={state} wchan={wchan} syscall={sc}\n"
+            ));
+            if !worker {
+                continue;
+            }
+            TAKEN.store(-1, SeqCst);
+            let sent = Instant::now();
+            // SAFETY: tgkill to a thread of this process with a signal whose handler is installed.
+            unsafe {
+                libc::syscall(libc::SYS_tgkill, pid, tid, signo());
+            }
+            while TAKEN.load(SeqCst) < 0 && sent.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let n = TAKEN.load(SeqCst);
+            if n < 0 {
+                out.push_str("    (no stack within 3 s)\n");
+                continue;
+            }
+            // SAFETY: the handler finished writing BUF before it stored TAKEN.
+            let buf: [*mut c_void; FRAMES] = unsafe { std::ptr::read(std::ptr::addr_of!(BUF)) };
+            let frames: Vec<u64> = buf[..n as usize].iter().map(|p| *p as u64).collect();
+            out.push_str(&format!(
+                "    stack (handler ran {} ms after the signal):\n",
+                sent.elapsed().as_millis()
+            ));
+            let mut last = String::new();
+            for ip in frames.iter().skip(2) {
+                let name = syms.name(*ip);
+                if name != last {
+                    out.push_str(&format!("      {name}\n"));
+                    last = name;
+                }
+            }
+        }
+        eprintln!("{out}");
+    }
+
+    pub fn start(clock: Instant) -> Probe {
+        // SAFETY: installs a handler for a real-time signal nothing else in the test uses; the
+        // warm-up call makes glibc load libgcc_s here and not inside the handler.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as usize;
+            sa.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(signo(), &sa, std::ptr::null_mut());
+            let mut warm = [std::ptr::null_mut::<c_void>(); 4];
+            libc::backtrace(warm.as_mut_ptr(), 4);
+        }
+        let on = Arc::new(AtomicBool::new(true));
+        {
+            let on = on.clone();
+            tokio::spawn(async move {
+                // flake-ok: ticks until told to stop
+                while on.load(SeqCst) {
+                    LAST_TICK_MS.store(clock.elapsed().as_millis() as u64, SeqCst);
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            });
+        }
+        LAST_TICK_MS.store(clock.elapsed().as_millis() as u64, SeqCst);
+        let thread = {
+            let on = on.clone();
+            std::thread::Builder::new()
+                .name("stall-probe".into())
+                .spawn(move || {
+                    let syms = Symbols::load();
+                    let mut stalls = 0;
+                    let mut in_stall: Option<(u64, u32)> = None;
+                    let mut prev = Instant::now();
+                    // flake-ok: watches until told to stop
+                    while on.load(SeqCst) {
+                        std::thread::sleep(Duration::from_millis(20));
+                        let own_late = prev.elapsed().as_millis() as u64;
+                        let now = clock.elapsed().as_millis() as u64;
+                        if own_late > 300 {
+                            eprintln!("REPRO stall probe thread itself woke {own_late} ms after a 20 ms sleep at {now} ms");
+                        }
+                        let lag = now.saturating_sub(LAST_TICK_MS.load(SeqCst));
+                        match in_stall {
+                            None if lag > 300 => {
+                                stalls += 1;
+                                in_stall = Some((now - lag, 1));
+                                if stalls <= 8 {
+                                    sample(&syms, &format!("stall#{stalls} sample#1 at {now} ms, runtime silent {lag} ms"));
+                                }
+                            }
+                            Some((from, k)) if lag > 300 && lag > 300 + 700 * u64::from(k) && k < 4 => {
+                                in_stall = Some((from, k + 1));
+                                if stalls <= 8 {
+                                    sample(&syms, &format!("stall#{stalls} sample#{} at {now} ms, runtime silent {lag} ms", k + 1));
+                                }
+                            }
+                            Some((from, _)) if lag < 100 => {
+                                eprintln!("REPRO stall#{stalls} ended: silent from {from} ms to about {now} ms");
+                                in_stall = None;
+                            }
+                            _ => {}
+                        }
+                        // A sample takes time of its own: the next sleep is measured from here.
+                        prev = Instant::now();
+                    }
+                })
+                .expect("the stall probe thread starts")
+        };
+        Probe {
+            on,
+            thread: Some(thread),
+        }
+    }
 }

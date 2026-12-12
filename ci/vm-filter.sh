@@ -15,6 +15,9 @@ if [ "${1:-}" = vscode ]; then
     exit 0
 fi
 
+# REPRO (scratch branch only): the bystander soak and its copies, nothing else.
+echo 'test(/vm_soak_four_busy_workspaces_and_a_bystander/)'
+exit 0
 case "${GITHUB_EVENT_NAME:-}" in
 schedule | workflow_dispatch)
     echo 'not (test(/(^|::)vm_machine_/) | test(/(^|::)vm_radar_/) | test(/(^|::)vm_vscode_/) | test(/(^|::)vm_nightly_/))'

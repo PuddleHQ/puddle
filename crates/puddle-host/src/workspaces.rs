@@ -239,6 +239,23 @@ struct RuntimeNames {
 struct StateGuard<'a, R: Runtime + Clone> {
     guard: MutexGuard<'a, State>,
     _then: WriteNames<'a, R>,
+    _held: HoldTimer,
+}
+
+/// REPRO (scratch branch only): logs a long hold of the state lock with the site that took it.
+pub(super) struct HoldTimer {
+    pub(super) at: &'static std::panic::Location<'static>,
+    pub(super) since: std::time::Instant,
+}
+
+impl Drop for HoldTimer {
+    fn drop(&mut self) {
+        let held = self.since.elapsed();
+        if held > Duration::from_millis(100) {
+            let thread = std::thread::current();
+            tracing::warn!(held_ms = held.as_millis() as u64, at = %self.at, thread = thread.name().unwrap_or("?"), "REPRO state lock held long");
+        }
+    }
 }
 
 impl<R: Runtime + Clone> Deref for StateGuard<'_, R> {

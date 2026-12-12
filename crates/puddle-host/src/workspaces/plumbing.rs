@@ -206,14 +206,27 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         name_or_id(name.as_ref(), id)
     }
 
+    #[track_caller]
     pub(super) fn state(&self) -> StateGuard<'_, R> {
+        let at = std::panic::Location::caller();
+        let from = std::time::Instant::now();
+        let guard = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let waited = from.elapsed();
+        if waited > Duration::from_millis(100) {
+            let thread = std::thread::current();
+            tracing::warn!(waited_ms = waited.as_millis() as u64, at = %at, thread = thread.name().unwrap_or("?"), "REPRO state lock waited long");
+        }
         StateGuard {
-            guard: self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
+            guard,
             _then: WriteNames(self),
+            _held: super::HoldTimer {
+                at,
+                since: std::time::Instant::now(),
+            },
         }
     }
 

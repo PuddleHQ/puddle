@@ -235,6 +235,7 @@ async fn a_waiting_proxy_is_answered_kept_in_the_settings_and_removed_again() {
         Some(true)
     );
     assert_eq!(
+        // flake-ok: the route emits the event before it sends the reply awaited above
         events.try_recv().unwrap(),
         puddle_types::Event::ProxySignInAnswersChanged {}
     );

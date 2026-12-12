@@ -184,11 +184,13 @@ async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_agai
     let chain = chain_over(&Found::Wpad, &proxy, auth);
     let mut asks = chain.sign_in_asks();
     connect(&chain, &proxy).await.unwrap_err();
+    // flake-ok: connect announces the waiting proxy before it returns the refusal
     assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
 
     chain.answer_sign_in(proxy.proxy_addr().host(), true);
     connect(&chain, &proxy).await.unwrap();
     assert!(
+        // flake-ok: connect announces the waiting proxy before it returns the refusal
         asks.try_recv().is_err(),
         "an answered proxy is not asked about"
     );
@@ -201,6 +203,7 @@ async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_agai
             ..
         }
     ));
+    // flake-ok: connect announces the waiting proxy before it returns the refusal
     assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
     assert_eq!(chain.sign_in_questions(), [proxy.proxy_addr()]);
 }

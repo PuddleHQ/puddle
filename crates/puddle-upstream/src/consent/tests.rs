@@ -80,9 +80,12 @@ fn a_host_is_announced_once_when_it_begins_to_wait() {
     consent.wait_for(&a);
     consent.wait_for(&b);
     consent.wait_for(&other);
+    // flake-ok: wait_for sends on the channel before it returns, on this thread
     assert_eq!(asks.try_recv(), Ok(a.clone()));
+    // flake-ok: wait_for sends on the channel before it returns, on this thread
     assert_eq!(asks.try_recv(), Ok(other));
     assert!(
+        // flake-ok: wait_for sends on the channel before it returns, on this thread
         asks.try_recv().is_err(),
         "another port of a waiting host is not news"
     );
@@ -90,6 +93,7 @@ fn a_host_is_announced_once_when_it_begins_to_wait() {
     consent.forget("wpad-proxy.test");
     assert_eq!(consent.permit(&b, false, Vec::new), Permit::Ask);
     consent.wait_for(&b);
+    // flake-ok: wait_for sends on the channel before it returns, on this thread
     assert_eq!(asks.try_recv(), Ok(b), "a forgotten host asks again");
 }
 

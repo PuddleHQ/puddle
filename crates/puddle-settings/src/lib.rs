@@ -71,7 +71,7 @@ mod resolve;
 mod values;
 mod workspace;
 
-pub use consent::{Consent, ConsentKind, Consents, TermsVersion, UnixMillis};
+pub use consent::{Consent, ConsentKind, Consents, ProxySignInAnswer, TermsVersion, UnixMillis};
 pub use disk_space::{DiskSpaceLimits, FreeGb};
 pub use document::{Loaded, SettingsError};
 pub use editor::{

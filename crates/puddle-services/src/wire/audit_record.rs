@@ -242,6 +242,17 @@ pub enum AuditRecord {
         /// Who deleted it.
         actor: Actor,
     },
+    /// Rules removed because a rule covers them and makes them redundant: one record for all.
+    RulesAbsorbed {
+        /// Epoch ms.
+        ts: u64,
+        /// The covering rule.
+        rule: AuditRule,
+        /// The rules removed; each had the covering rule's scope and effect.
+        removed: Vec<AuditAbsorbedRule>,
+        /// Who removed them.
+        actor: Actor,
+    },
     /// A rule removed after it expired.
     RuleExpired {
         /// Epoch ms.
@@ -543,6 +554,23 @@ impl From<store::AuditRecord> for AuditRecord {
                 reason: reason.into(),
                 actor: actor.into(),
             },
+            R::RulesAbsorbed {
+                ts,
+                rule,
+                removed,
+                actor,
+            } => Self::RulesAbsorbed {
+                ts,
+                rule: rule.into(),
+                removed: removed
+                    .into_iter()
+                    .map(|r| AuditAbsorbedRule {
+                        id: r.id,
+                        pattern: r.pattern,
+                    })
+                    .collect(),
+                actor: actor.into(),
+            },
             R::RuleExpired { ts, rule } => Self::RuleExpired {
                 ts,
                 rule: rule.into(),
@@ -656,3 +684,12 @@ impl From<store::AuditRecord> for AuditRecord {
 
 #[cfg(test)]
 mod tests;
+
+/// A rule a `rules_absorbed` record removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AuditAbsorbedRule {
+    /// Row id.
+    pub id: i64,
+    /// `example.com` or `.example.com`.
+    pub pattern: String,
+}

@@ -81,6 +81,12 @@ pub enum StoreError {
     /// No rule has this id.
     #[error("no rule {0}")]
     UnknownRule(RuleId),
+    /// A rule an absorb named is not one the covering rule makes redundant (any more) (R-72).
+    #[error("rule {0} is not a rule this rule makes redundant; check its covered rules again")]
+    NotRedundant(RuleId),
+    /// An absorb named more rules than one audit record holds (R-72).
+    #[error("remove at most {max} covered rules at once, not {0}", max = crate::covers::MAX_ABSORBED)]
+    TooManyAbsorbed(usize),
     /// The pattern was refused.
     #[error(transparent)]
     Pattern(#[from] PatternError),

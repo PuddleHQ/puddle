@@ -38,3 +38,33 @@ pub struct ProxySignInRequest {
     #[schema(value_type = String, format = Password, write_only)]
     pub password: SecretText,
 }
+
+/// One answer to "sign in to the proxy with your Windows account?".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProxySignInAnswerView {
+    /// The proxy host, lower case, without the port: the answer covers every port.
+    pub host: String,
+    /// Signing in is allowed; `false` means denied.
+    pub allow: bool,
+    /// When the user answered, in milliseconds since the epoch.
+    pub at: u64,
+}
+
+/// The proxies the network announced that wait for the user's answer, and the answers kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ProxySignInQuestions {
+    /// Proxy hosts that asked for a sign-in and have no answer yet, sorted. Until one is answered,
+    /// a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`).
+    pub waiting: Vec<String>,
+    /// The answers kept, sorted by host.
+    pub answers: Vec<ProxySignInAnswerView>,
+}
+
+/// The user's answer for one proxy host.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProxySignInAnswerRequest {
+    /// Sign in to it with the user's own account (`true`) or never (`false`).
+    pub allow: bool,
+}

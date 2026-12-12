@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.43.0"
+    "version": "0.44.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -5929,6 +5929,269 @@
         }
       }
     },
+    "/api/proxy-sign-in-questions": {
+      "get": {
+        "tags": [
+          "network"
+        ],
+        "summary": "The proxies the network announced (WPAD) that asked for a sign-in and wait for the user's\nanswer, and the answers kept. Until a proxy is allowed nothing identifying the user is sent to\nit, and a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`). A\nproxy named by the settings or policy, or inside the machine's own DNS suffix, is never asked\nabout.",
+        "operationId": "list_proxy_sign_in_questions",
+        "responses": {
+          "200": {
+            "description": "the waiting proxies and the answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proxy-sign-in-questions/{host}": {
+      "put": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Answers \"sign in to the proxy `host` with your Windows account?\" for every port of the host.\nThe answer is kept in the settings and used at once: allowed, the next connection signs in;\ndenied, connections through it stay refused and it is not asked about again.",
+        "operationId": "answer_proxy_sign_in",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "description": "the proxy host (a port is ignored)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxySignInAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "kept; the questions and answers now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "not a proxy host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Removes the answer for the proxy host `host`: its next sign-in asks again. One with no answer\nis fine.",
+        "operationId": "forget_proxy_sign_in",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "description": "the proxy host (a port is ignored)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "removed; the questions and answers now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySignInQuestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "written by a newer Puddle (newer_settings), or damaged (settings_unreadable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "not a proxy host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/proxy-sign-ins": {
       "get": {
         "tags": [
@@ -8154,6 +8417,202 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}/absorb": {
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Removes covered rules this rule makes redundant (`cover` is `redundant`), in one change with\none `rules_absorbed` record. Refused whole when any id is not such a rule now.",
+        "operationId": "absorb_rules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "rule id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbsorbRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the rules removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsorbOutcome"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "an id is not a rule this rule makes redundant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Host is not the API's own address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "more than 64 ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Puddle failed; see its log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}/covers": {
+      "get": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "The rules this rule covers: switched on, unexpired, of the same scope, and every host they\nmatch it matches too. Each says whether removing it would change an answer. Reads only.",
+        "operationId": "rule_covers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "rule id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the covered rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleCovers"
                 }
               }
             }
@@ -14984,6 +15443,46 @@
   },
   "components": {
     "schemas": {
+      "AbsorbOutcome": {
+        "type": "object",
+        "description": "What an absorb removed.",
+        "required": [
+          "rule",
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "description": "The rules removed."
+          },
+          "rule": {
+            "$ref": "#/components/schemas/Rule",
+            "description": "The covering rule."
+          }
+        }
+      },
+      "AbsorbRequest": {
+        "type": "object",
+        "description": "`POST /api/rules/{id}/absorb`: the covered rules to remove.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Ids of rules the rule makes redundant (`cover` is `redundant`), at most 64.",
+            "maxItems": 64
+          }
+        },
+        "additionalProperties": false
+      },
       "AccentColour": {
         "type": "string",
         "description": "The accent colour that marks a workspace.",
@@ -15572,6 +16071,25 @@
           "opened": {
             "type": "boolean",
             "description": "Whether Puddle opened an editor itself. Never for a browser signed in from another\ncomputer: an editor would open on the host's screen, not on the asker's."
+          }
+        }
+      },
+      "AuditAbsorbedRule": {
+        "type": "object",
+        "description": "A rule a `rules_absorbed` record removed.",
+        "required": [
+          "id",
+          "pattern"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Row id."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "`example.com` or `.example.com`."
           }
         }
       },
@@ -16323,6 +16841,46 @@
                 "type": "string",
                 "enum": [
                   "rule_deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Rules removed because a rule covers them and makes them redundant: one record for all.",
+            "required": [
+              "ts",
+              "rule",
+              "removed",
+              "actor",
+              "type"
+            ],
+            "properties": {
+              "actor": {
+                "$ref": "#/components/schemas/Actor",
+                "description": "Who removed them."
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AuditAbsorbedRule"
+                },
+                "description": "The rules removed; each had the covering rule's scope and effect."
+              },
+              "rule": {
+                "$ref": "#/components/schemas/AuditRule",
+                "description": "The covering rule."
+              },
+              "ts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Epoch ms.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "rules_absorbed"
                 ]
               }
             }
@@ -17096,6 +17654,7 @@
           "rule_updated",
           "rule_switched",
           "rule_deleted",
+          "rules_absorbed",
           "rule_expired",
           "request_rule_created",
           "request_rule_deleted",
@@ -17612,6 +18171,34 @@
           "vscode_server": {
             "$ref": "#/components/schemas/Consent",
             "description": "Microsoft's VS Code server and its licence terms."
+          }
+        }
+      },
+      "CoverOutcome": {
+        "type": "string",
+        "description": "What a covered rule does next to the rule that covers it.",
+        "enum": [
+          "redundant",
+          "needed",
+          "stays",
+          "overridden"
+        ]
+      },
+      "CoveredRule": {
+        "type": "object",
+        "description": "A rule the rule covers.",
+        "required": [
+          "rule",
+          "cover"
+        ],
+        "properties": {
+          "cover": {
+            "$ref": "#/components/schemas/CoverOutcome",
+            "description": "What it does next to the covering rule."
+          },
+          "rule": {
+            "$ref": "#/components/schemas/Rule",
+            "description": "The covered rule."
           }
         }
       },
@@ -19775,6 +20362,41 @@
                 "type": "string",
                 "enum": [
                   "proxy_sign_in_failed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A proxy the network announced asked for a sign-in, and Puddle waits for the user to allow\nsigning in to it with their own account: a new entry in `GET /api/proxy-sign-in-questions`.\nSent once per proxy host until it is answered. Global: it goes to the owner's streams.",
+            "required": [
+              "host",
+              "type"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "description": "The proxy host, lower case, without the port (the answer covers every port)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "proxy_sign_in_asked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An answer to a proxy sign-in question was given or removed. Carries no data: refetch\n`GET /api/proxy-sign-in-questions`. Global: it goes to the owner's streams.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "proxy_sign_in_answers_changed"
                 ]
               }
             }
@@ -22373,6 +22995,46 @@
         },
         "additionalProperties": false
       },
+      "ProxySignInAnswerRequest": {
+        "type": "object",
+        "description": "The user's answer for one proxy host.",
+        "required": [
+          "allow"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "Sign in to it with the user's own account (`true`) or never (`false`)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProxySignInAnswerView": {
+        "type": "object",
+        "description": "One answer to \"sign in to the proxy with your Windows account?\".",
+        "required": [
+          "host",
+          "allow",
+          "at"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "Signing in is allowed; `false` means denied."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the user answered, in milliseconds since the epoch.",
+            "minimum": 0
+          },
+          "host": {
+            "type": "string",
+            "description": "The proxy host, lower case, without the port: the answer covers every port."
+          }
+        },
+        "additionalProperties": false
+      },
       "ProxySignInList": {
         "type": "object",
         "description": "The proxies Puddle holds a sign-in for.",
@@ -22386,6 +23048,30 @@
               "$ref": "#/components/schemas/StoredSignIn"
             },
             "description": "Sorted by proxy."
+          }
+        }
+      },
+      "ProxySignInQuestions": {
+        "type": "object",
+        "description": "The proxies the network announced that wait for the user's answer, and the answers kept.",
+        "required": [
+          "waiting",
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxySignInAnswerView"
+            },
+            "description": "The answers kept, sorted by host."
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Proxy hosts that asked for a sign-in and have no answer yet, sorted. Until one is answered,\na connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`)."
           }
         }
       },
@@ -23855,6 +24541,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "RuleCovers": {
+        "type": "object",
+        "description": "The switched-on, unexpired rules of the same scope whose every host the rule matches too.",
+        "required": [
+          "covers"
+        ],
+        "properties": {
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredRule"
+            },
+            "description": "The covered rules, oldest first. Empty for a rule that is off or expired."
+          }
+        }
       },
       "RuleDecider": {
         "type": "object",

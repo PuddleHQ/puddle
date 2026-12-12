@@ -766,6 +766,12 @@ pub enum Step {
         #[serde(default)]
         fingerprint: Option<String>,
     },
+    /// A proxy the network announced asks for a sign-in and waits for the user's answer, as the
+    /// host's proxy chain puts it: the question is listed and announced.
+    ProxySignInAsk {
+        /// The proxy host.
+        host: String,
+    },
     /// `count` workspaces-worth of requests to `n0.<domain>` .. `n<count-1>.<domain>`.
     Bulk {
         /// The workspace's name.

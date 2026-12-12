@@ -4,6 +4,7 @@
   import GlobalNeverDecrypt from "#lib/components/GlobalNeverDecrypt.svelte";
   import LearnedLimitsSetting from "#lib/components/LearnedLimitsSetting.svelte";
   import ProxySignIn from "#lib/components/ProxySignIn.svelte";
+  import ProxySignInAnswers from "#lib/components/ProxySignInAnswers.svelte";
   import SettingRow from "#lib/components/SettingRow.svelte";
   import SettingsGroup from "#lib/components/SettingsGroup.svelte";
   import SwitchRow from "#lib/components/SwitchRow.svelte";
@@ -47,6 +48,7 @@
       </a>
     </SettingRow>
     <div id="set-proxy-sign-in"><ProxySignIn /></div>
+    <div id="set-proxy-windows-sign-in"><ProxySignInAnswers /></div>
   </SettingsGroup>
 
   <SettingsGroup

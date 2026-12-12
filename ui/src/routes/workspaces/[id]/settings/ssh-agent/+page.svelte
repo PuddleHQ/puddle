@@ -67,12 +67,12 @@
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">SSH agent</h2>
     <p class="muted">
-      Lets <span class="mono">ssh</span> in this workspace use keys from your SSH
-      agent, per host. Off until you add a host.
+      <span class="mono">ssh</span> in this workspace may use your agent's keys for
+      the hosts below.
     </p>
 
     {#if store.hosts.length === 0}
-      <p class="muted">Off for every host.</p>
+      <p class="muted">No hosts.</p>
     {:else}
       <ul class="hosts">
         {#each store.hosts as entry (entry.host)}
@@ -115,12 +115,7 @@
           autocomplete="off"
           placeholder="build.example.com"
           bind:value={host}
-          aria-describedby="{fid}-host-hint"
         />
-        <p class="hint" id="{fid}-host-hint">
-          The name or address <span class="mono">ssh</span> in the workspace connects
-          to.
-        </p>
       </div>
       <div class="field">
         <label for="{fid}-keys">Only these keys (optional)</label>
@@ -135,8 +130,8 @@
           aria-describedby={problem ? `${fid}-error` : `${fid}-keys-hint`}
           aria-invalid={problem ? "true" : undefined}></textarea>
         <p class="hint" id="{fid}-keys-hint">
-          One fingerprint per line, as <span class="mono">ssh-keygen -l</span> prints
-          them. Leave it empty to allow every key in your agent.
+          One fingerprint per line (<span class="mono">ssh-keygen -l</span>).
+          Empty allows every key.
         </p>
       </div>
       {#if problem}

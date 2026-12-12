@@ -221,11 +221,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(events::events))
         .merge(client_router())
         .routes(routes!(network_health::network_health))
-        .routes(routes!(
-            proxy_sign_in::list_proxy_sign_ins,
-            proxy_sign_in::put_proxy_sign_in
-        ))
-        .routes(routes!(proxy_sign_in::delete_proxy_sign_in))
+        .merge(proxy_sign_in_router())
         .routes(routes!(pending::list_pending))
         .routes(routes!(pending::inbox))
         .routes(routes!(pending::get_pending))
@@ -319,6 +315,21 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
 
 /// What the app's pages report of themselves: their presence and the errors they hit.
 #[inline(never)]
+/// The company proxy's stored sign-ins and the answers to signing in to an announced one.
+fn proxy_sign_in_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            proxy_sign_in::list_proxy_sign_ins,
+            proxy_sign_in::put_proxy_sign_in
+        ))
+        .routes(routes!(proxy_sign_in::delete_proxy_sign_in))
+        .routes(routes!(proxy_sign_in::list_proxy_sign_in_questions))
+        .routes(routes!(
+            proxy_sign_in::answer_proxy_sign_in,
+            proxy_sign_in::forget_proxy_sign_in
+        ))
+}
+
 fn client_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(presence::report))

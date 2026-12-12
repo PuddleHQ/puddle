@@ -106,7 +106,7 @@ async fn allow_the_sign_in_the_network_asked_for(
         "{waiting}"
     );
     assert_eq!(chain.sign_in_questions(), std::slice::from_ref(proxy));
-    chain.answer_sign_in(proxy, true);
+    chain.answer_sign_in(proxy.host(), true);
     chain.connect(request).await.unwrap_err();
 }
 

@@ -116,9 +116,7 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
-    <p class="muted">
-      Ports the workspace listens on. A forward opens on 127.0.0.1 only.
-    </p>
+    <p class="muted">Forwards open on 127.0.0.1 only.</p>
     {#if remote}
       <p class="muted">
         This page is open in a browser on another computer, and a forward opens
@@ -135,9 +133,7 @@
 
     {#if store.ports.length === 0}
       <p class="muted">
-        {store.running
-          ? "Nothing listens in the workspace and no forward is kept."
-          : "No forward is kept."}
+        {store.running ? "No ports." : "No forward is kept."}
       </p>
     {:else}
       <div class="wrap">

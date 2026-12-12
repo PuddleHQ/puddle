@@ -369,7 +369,11 @@ async fn a_proxy_sign_in_ask_step_puts_the_proxy_in_the_questions_until_it_is_an
     let step = run.control("POST", "/control/step", Some(&body)).await;
     assert_eq!(step.status, 204, "{}", step.body);
     let questions = run.get("/api/proxy-sign-in-questions").await.json();
-    assert_eq!(questions["waiting"], json!(["wpad-proxy.test"]), "{questions}");
+    assert_eq!(
+        questions["waiting"],
+        json!(["wpad-proxy.test"]),
+        "{questions}"
+    );
     let allowed = run
         .api(
             "PUT",

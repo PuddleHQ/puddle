@@ -230,7 +230,10 @@ async fn a_waiting_proxy_is_answered_kept_in_the_settings_and_removed_again() {
         allowed.json(),
         json!({"waiting": [], "answers": [{"host": "wpad-proxy.test", "allow": true, "at": START_MS}]})
     );
-    assert_eq!(api.proxy_sign_ins.answer_in_use("wpad-proxy.test"), Some(true));
+    assert_eq!(
+        api.proxy_sign_ins.answer_in_use("wpad-proxy.test"),
+        Some(true)
+    );
     assert_eq!(
         events.try_recv().unwrap(),
         puddle_types::Event::ProxySignInAnswersChanged {}
@@ -249,10 +252,17 @@ async fn a_waiting_proxy_is_answered_kept_in_the_settings_and_removed_again() {
         )
         .await;
     assert_eq!(denied.json()["answers"][0]["allow"], false);
-    assert_eq!(api.proxy_sign_ins.answer_in_use("wpad-proxy.test"), Some(false));
+    assert_eq!(
+        api.proxy_sign_ins.answer_in_use("wpad-proxy.test"),
+        Some(false)
+    );
 
     let removed = api
-        .send("DELETE", "/api/proxy-sign-in-questions/wpad-proxy.test", None)
+        .send(
+            "DELETE",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            None,
+        )
         .await;
     assert_eq!(removed.status, 200, "{}", removed.body);
     assert_eq!(removed.json(), json!({"waiting": [], "answers": []}));
@@ -262,7 +272,11 @@ async fn a_waiting_proxy_is_answered_kept_in_the_settings_and_removed_again() {
 
     // Removing one that has no answer is fine.
     let again = api
-        .send("DELETE", "/api/proxy-sign-in-questions/wpad-proxy.test", None)
+        .send(
+            "DELETE",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            None,
+        )
         .await;
     assert_eq!(again.status, 200, "{}", again.body);
 }

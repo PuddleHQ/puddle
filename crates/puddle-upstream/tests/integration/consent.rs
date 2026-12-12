@@ -178,11 +178,9 @@ async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_agai
         password: secret.clone(),
     })
     .await;
-    let auth: Arc<dyn ProxyAuth> = Arc::new(
-        AuthList::new().with(Arc::new(
-            BasicAuth::new().with_default(Credentials::new("u", &secret)),
-        )),
-    );
+    let auth: Arc<dyn ProxyAuth> = Arc::new(AuthList::new().with(Arc::new(
+        BasicAuth::new().with_default(Credentials::new("u", &secret)),
+    )));
     let chain = chain_over(&Found::Wpad, &proxy, auth);
     let mut asks = chain.sign_in_asks();
     connect(&chain, &proxy).await.unwrap_err();
@@ -190,12 +188,18 @@ async fn a_proxy_that_begins_to_wait_is_announced_and_a_removed_answer_asks_agai
 
     chain.answer_sign_in(proxy.proxy_addr().host(), true);
     connect(&chain, &proxy).await.unwrap();
-    assert!(asks.try_recv().is_err(), "an answered proxy is not asked about");
+    assert!(
+        asks.try_recv().is_err(),
+        "an answered proxy is not asked about"
+    );
 
     chain.forget_sign_in(proxy.proxy_addr().host());
     assert!(matches!(
         connect(&chain, &proxy).await.unwrap_err(),
-        ChainError::SignInConsent { declined: false, .. }
+        ChainError::SignInConsent {
+            declined: false,
+            ..
+        }
     ));
     assert_eq!(asks.try_recv(), Ok(proxy.proxy_addr()));
     assert_eq!(chain.sign_in_questions(), [proxy.proxy_addr()]);

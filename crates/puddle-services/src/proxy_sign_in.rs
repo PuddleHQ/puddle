@@ -204,12 +204,18 @@ impl ProxySignInService for FakeProxySignIns {
     }
 
     fn questions(&self) -> Vec<String> {
-        let questions = self.questions.lock().unwrap_or_else(PoisonError::into_inner);
+        let questions = self
+            .questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         questions.0.iter().cloned().collect()
     }
 
     fn answer(&self, host: &str, allow: bool) {
-        let mut questions = self.questions.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut questions = self
+            .questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         questions.0.remove(host);
         questions.1.insert(host.to_owned(), allow);
     }

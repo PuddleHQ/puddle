@@ -633,7 +633,10 @@ async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_res
         .await;
     assert_eq!(allowed.status, 200, "{}", allowed.body);
     let _ = first.post("/api/repos/refresh", "{}").await;
-    assert!(signed_in(0), "the proxy never saw the sign-in after the yes");
+    assert!(
+        signed_in(0),
+        "the proxy never saw the sign-in after the yes"
+    );
     host.shutdown().await;
     drop(host);
 
@@ -642,7 +645,10 @@ async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_res
     let api = api(&again);
     let before = proxy.seen().len();
     let _ = api.get("/api/repos").await;
-    assert!(signed_in(before), "the kept answer was not used after a restart");
+    assert!(
+        signed_in(before),
+        "the kept answer was not used after a restart"
+    );
     let kept = api.get("/api/proxy-sign-in-questions").await.json();
     assert_eq!(kept["waiting"], json!([]));
     assert_eq!(kept["answers"][0]["host"], json!(host_name));
@@ -655,7 +661,10 @@ async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_res
     assert_eq!(removed.status, 200, "{}", removed.body);
     let before = proxy.seen().len();
     let _ = api.post("/api/repos/refresh", "{}").await;
-    assert!(proxy.seen().len() > before, "the listing made no new request");
+    assert!(
+        proxy.seen().len() > before,
+        "the listing made no new request"
+    );
     assert!(!signed_in(before), "a removed answer still signed in");
     assert_eq!(
         api.get("/api/proxy-sign-in-questions").await.json()["waiting"],

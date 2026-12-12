@@ -82,7 +82,10 @@ fn a_host_is_announced_once_when_it_begins_to_wait() {
     consent.wait_for(&other);
     assert_eq!(asks.try_recv(), Ok(a.clone()));
     assert_eq!(asks.try_recv(), Ok(other));
-    assert!(asks.try_recv().is_err(), "another port of a waiting host is not news");
+    assert!(
+        asks.try_recv().is_err(),
+        "another port of a waiting host is not news"
+    );
     consent.answer(a.host(), true);
     consent.forget("wpad-proxy.test");
     assert_eq!(consent.permit(&b, false, Vec::new), Permit::Ask);
@@ -101,5 +104,9 @@ fn forgetting_one_host_keeps_the_others() {
     assert_eq!(consent.permit(&a, false, Vec::new), Permit::Ask);
     assert_eq!(consent.permit(&other, false, Vec::new), Permit::Allowed);
     consent.answer("WPAD-Proxy.test", true);
-    assert_eq!(consent.permit(&a, false, Vec::new), Permit::Allowed, "hosts are kept in lower case");
+    assert_eq!(
+        consent.permit(&a, false, Vec::new),
+        Permit::Allowed,
+        "hosts are kept in lower case"
+    );
 }

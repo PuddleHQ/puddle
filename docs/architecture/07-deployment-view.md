@@ -119,7 +119,10 @@ code-server travels as one archive because Windows Installer and the virus scann
 install and update: with the tree in the package an update took about 170 s on a machine with Defender on,
 90 s of it spent checking the old files. The host unpacks the archive in the background into
 `code-server.partial` and renames it into place; the archive's SHA-256 in `code-server.json` is the key, so an
-update with the same archive unpacks nothing. A workspace start waits for it and shows "Preparing the editor".
+update with the same archive unpacks nothing. The unpack starts when the program starts, so it runs while the
+first-run steps are on screen; one thread reads the archive and two to eight write the files at once, because the
+scanner charges per written file (about 27 s with Defender on a 4-core runner, 7 s with it off). A workspace start
+that comes sooner waits for it and shows "Preparing the editor".
 The unpacked folder is a cache in the data folder: a plain uninstall keeps it with the data, "remove everything"
 deletes it. A development run's `PUDDLE_CODE_SERVER_DIR` names a plain folder, which is linked or copied as before.
 

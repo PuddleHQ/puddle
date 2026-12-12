@@ -2418,4 +2418,7 @@ fn r72_an_absorb_naming_a_rule_that_is_not_redundant_removes_nothing() {
         before,
         "an empty absorb writes no record"
     );
+    let at_limit = vec![a; puddle_store::MAX_ABSORBED];
+    let (_, removed) = store.absorb_rules(wide, &at_limit, Actor::Ui).unwrap();
+    assert_eq!(removed.len(), 1, "exactly the limit is still allowed");
 }

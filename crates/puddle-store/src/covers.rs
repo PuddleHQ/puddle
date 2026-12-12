@@ -50,7 +50,8 @@ pub(crate) fn covered(by: &Rule, rules: &[Rule], now: u64) -> Vec<Covered> {
         })
         .map(|rule| {
             let cover = if rule.effect != by.effect {
-                if rank(rule) > rank(by) {
+                // Ranks of rules of different effects never tie (the deny bit differs).
+                if rank(rule).cmp(&rank(by)).is_gt() {
                     Cover::Stays
                 } else {
                     Cover::Overridden
@@ -63,8 +64,8 @@ pub(crate) fn covered(by: &Rule, rules: &[Rule], now: u64) -> Vec<Covered> {
                         && other.effect != rule.effect
                         && may_meet(&other.scope, &rule.scope)
                         && overlaps(&other.pattern, &rule.pattern)
-                        && rank(other) > rank(by)
-                        && rank(other) < rank(rule)
+                        && rank(other).cmp(&rank(by)).is_gt()
+                        && rank(other).cmp(&rank(rule)).is_lt()
                 })
             {
                 Cover::Needed

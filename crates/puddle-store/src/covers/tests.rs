@@ -157,18 +157,22 @@ fn r72_a_rule_that_outlives_the_covering_one_is_needed() {
     sooner.expires_at = Some(4_000);
     let mut later = global(4, "c.example.com", Effect::Allow);
     later.expires_at = Some(6_000);
+    let mut same = global(5, "d.example.com", Effect::Allow);
+    same.expires_at = Some(5_000);
     let rules = vec![
         by.clone(),
         global(2, "a.example.com", Effect::Allow),
         sooner,
         later,
+        same,
     ];
     assert_eq!(
         covers(&by, &rules),
         vec![
             (2, Cover::Needed),
             (3, Cover::Redundant),
-            (4, Cover::Needed)
+            (4, Cover::Needed),
+            (5, Cover::Redundant)
         ]
     );
 }

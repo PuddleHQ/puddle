@@ -12,7 +12,7 @@
 # anyway), `node` (the UI chain; no cargo until ui-e2e starts its fixture) and `misc` (secrets, deny,
 # advisories, notices, quality: read-only scans). `mutants` is a rust gate that does not wait on that lock (scripts/mutants.sh
 # builds in its own tree copies), so when the host has spare room (mutants_spare) it gets a fourth stream, `mut`, and runs beside
-# the others: 2335 s of a 5190 s run (T-3482) came off the end of the rust stream that way (T-3530). A gate that needs another gate's output waits for it (gate_needs):
+# the others: 2335 s of a 5190 s run (a large-diff run on 2026-12-02) came off the end of the rust stream that way. A gate that needs another gate's output waits for it (gate_needs):
 # coverage runs the tests against the UI that `ui` builds. Gates keep their order within a stream; a
 # failed gate stops its stream (as `set -e` stopped the old serial run) but not the others, so the
 # first failure is reported with the whole picture and a retry of "the gates after it" covers all.

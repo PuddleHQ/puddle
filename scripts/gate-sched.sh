@@ -10,7 +10,9 @@
 #
 # Streams (gate_stream): `rust` (compiles and tests; one cargo target dir, so these queue on its lock
 # anyway), `node` (the UI chain; no cargo until ui-e2e starts its fixture) and `misc` (secrets, deny,
-# advisories, notices, quality: read-only scans). A gate that needs another gate's output waits for it (gate_needs):
+# advisories, notices, quality: read-only scans). `mutants` is a rust gate that does not wait on that lock (scripts/mutants.sh
+# builds in its own tree copies), so when the host has spare room (mutants_spare) it gets a fourth stream, `mut`, and runs beside
+# the others: 2335 s of a 5190 s run (T-3482) came off the end of the rust stream that way (T-3530). A gate that needs another gate's output waits for it (gate_needs):
 # coverage runs the tests against the UI that `ui` builds. Gates keep their order within a stream; a
 # failed gate stops its stream (as `set -e` stopped the old serial run) but not the others, so the
 # first failure is reported with the whole picture and a retry of "the gates after it" covers all.
@@ -35,6 +37,28 @@ gate_stream() {
     secrets | deny | advisories | notices | quality | hooks) echo misc ;;
     *) echo rust ;;
     esac
+}
+
+# True when mutants may run in a stream of its own: the 5-minute load average is under 60 % of the cores and at least 40 GB are free
+# where the tree copies and builds go (the checkout and TMPDIR). cargo-mutants counts a timeout as a failure, so a loaded host would
+# turn the extra contention into false reds; below the bar the gate keeps its place at the end of the rust stream.
+# CHECK_MUTANTS_PARALLEL=1 or 0 forces the answer (the default, auto, measures). Test hooks: CHECK_LOADAVG_FILE, CHECK_LOAD_CORES,
+# CHECK_MUTANTS_FREE_GB.
+mutants_spare() {
+    case ${CHECK_MUTANTS_PARALLEL:-auto} in
+    1) return 0 ;;
+    0) return 1 ;;
+    esac
+    _ms_cores=${CHECK_LOAD_CORES:-$(nproc 2>/dev/null || echo 1)}
+    _ms_load=$(awk '{print $2}' "${CHECK_LOADAVG_FILE:-/proc/loadavg}" 2>/dev/null)
+    [ -n "$_ms_load" ] || return 1
+    awk -v l="$_ms_load" -v c="$_ms_cores" 'BEGIN { exit !(c > 0 && l + 0 < 0.6 * c) }' || return 1
+    if [ -n "${CHECK_MUTANTS_FREE_GB:-}" ]; then
+        _ms_free=$CHECK_MUTANTS_FREE_GB
+    else
+        _ms_free=$(df -Pk . "${TMPDIR:-/tmp}" 2>/dev/null | awk 'NR > 1 { g = int($4 / 1048576); if (min == "" || g < min) min = g } END { print min }')
+    fi
+    [ -n "$_ms_free" ] && [ "$_ms_free" -ge 40 ] 2>/dev/null
 }
 
 # The gate whose output a gate reads, if any (waited for when both are in the run).
@@ -166,15 +190,19 @@ run_gates() {
         fi
     done
     gate_all=$rest
-    rust_list='' node_list='' misc_list='' streams=0
+    rust_list='' node_list='' misc_list='' mut_list='' streams=0
+    mut_apart=
+    gate_in mutants $rest && mutants_spare && mut_apart=1
     for g in $rest; do
         case $(gate_stream "$g") in
-        rust) rust_list="$rust_list $g" ;;
+        rust)
+            if [ "$g" = mutants ] && [ -n "$mut_apart" ]; then mut_list=" $g"; else rust_list="$rust_list $g"; fi
+            ;;
         node) node_list="$node_list $g" ;;
         misc) misc_list="$misc_list $g" ;;
         esac
     done
-    for l in "$rust_list" "$node_list" "$misc_list"; do
+    for l in "$rust_list" "$node_list" "$misc_list" "$mut_list"; do
         [ -z "$l" ] || streams=$((streams + 1))
     done
     if [ -n "${PUDDLE_CHECK_SERIAL:-}" ] || [ "$streams" -lt 2 ]; then
@@ -188,7 +216,7 @@ run_gates() {
     trap 'gate_cleanup; exit 143' TERM HUP
     before_concurrent $rest
     wall_start=$(date +%s)
-    for s in rust node misc; do
+    for s in rust node misc mut; do
         eval "l=\$${s}_list"
         [ -n "$l" ] || continue
         echo "check: stream $s:$l" >&2

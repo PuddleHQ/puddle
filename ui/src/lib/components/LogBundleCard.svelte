@@ -28,8 +28,7 @@
 
 <div class="bundle">
   <p class="desc">
-    Saves Puddle's recent logs, its version, your computer's type and your
-    settings in one file, to attach when you ask for help.
+    Recent logs, version, computer type and settings in one file.
   </p>
   <div class="actions">
     <button

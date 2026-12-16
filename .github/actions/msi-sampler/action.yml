@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Starts ci/msi-install-test/sampler.ps1 detached, with the runtime token and results URL that only a JavaScript
+# action receives, so the sampler can upload its samples as artifacts while the job runs and they survive a lost
+# runner. The step returns at once; the sampler ends with the job. The job needs no extra permission.
+name: msi-sampler
+description: Sample memory, disk, CPU, processes and the test phase every 10 s and upload them while the job runs
+inputs:
+  out-dir:
+    description: The folder for sampler.log (the msi install job's log folder, uploaded at the job's end too)
+    required: true
+  watchdog-minutes:
+    description: Minutes after which the sampler ends the test's stuck children so the step fails with its logs
+    required: true
+runs:
+  using: node24
+  main: main.js

@@ -67,14 +67,9 @@
   );
 </script>
 
-<SettingRow
-  id="set-palette"
-  label="Colours"
-  desc="Applies over your light or dark theme."
->
+<SettingRow id="set-palette" label="Colours">
   <select
     id="set-palette"
-    aria-describedby="set-palette-desc"
     value={choice}
     onchange={(e) => {
       onchoose(e.currentTarget.value as PaletteChoice);

@@ -126,8 +126,8 @@
   </dl>
   <form onsubmit={submit} novalidate>
     <p class="desc">
-      Puddle deletes records older than this within the hour, and they can't be
-      brought back. Nothing is deleted for the log's size. Built in: 90 days.
+      Older records are deleted within the hour and can't be brought back.
+      Default 90.
     </p>
     {#if pending}<p class="warning deletes" role="status">
         {pending.text}

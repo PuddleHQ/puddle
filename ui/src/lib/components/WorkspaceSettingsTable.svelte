@@ -131,7 +131,6 @@
   interface SettingRow {
     key: string;
     label: string;
-    hint?: string;
     value: string;
     options: Option<string>[];
     source: Source;
@@ -215,12 +214,10 @@
     resolved: { value: boolean; source: Source },
     options: Option<string>[],
     saveValue: (value: boolean | null) => Promise<boolean>,
-    hint?: string,
   ): SettingRow {
     return {
       key,
       label,
-      ...(hint ? { hint } : {}),
       value: onOff(resolved.value),
       options,
       source: resolved.source,
@@ -276,7 +273,6 @@
           {
             key: "memory",
             label: "Memory",
-            hint: "Applies at the next start.",
             value: String(effective.memory.value),
             options: memoryChoices(effective.memory.value),
             source: effective.memory.source,
@@ -294,7 +290,6 @@
           {
             key: "cpus",
             label: "CPUs",
-            hint: "Applies at the next start.",
             value: String(effective.cpus.value),
             options: cpuChoices(settings.maxCpus, effective.cpus.value),
             source: effective.cpus.source,
@@ -321,7 +316,6 @@
             effective.direct_ssh,
             ALLOW_OPTIONS,
             saveDirectSsh,
-            "Lets desktop VS Code, JetBrains and other SSH clients connect.",
           ),
         ],
       },
@@ -333,7 +327,6 @@
           {
             key: "clipboard",
             label: "Pages reading the clipboard",
-            hint: "Whether pages in the editor window may read it.",
             value: effective.clipboard_read.value,
             options: CLIPBOARD_OPTIONS,
             source: effective.clipboard_read.source,
@@ -363,7 +356,6 @@
               note("capture", ok);
               return ok;
             },
-            "Puddle holds the real token; the workspace gets a stand-in. Applies at the next start.",
           ),
           yesNo(
             "foreign-warning",
@@ -372,7 +364,6 @@
             SWITCH_OPTIONS,
             (value) =>
               save({ warn_foreign_credentials: value }, "Credential warning"),
-            "Names the site and kind of token, never the token.",
           ),
         ],
       },
@@ -384,7 +375,6 @@
           {
             key: "ports-auto-forward",
             label: "Forward new ports to this computer on their own",
-            hint: "Off: you get a Forward button instead.",
             value: onOff(settings.ports.auto_forward ?? true),
             options: SWITCH_OPTIONS,
             source:
@@ -401,13 +391,11 @@
         key: "mise" | "repo_code",
         label: string,
         what: string,
-        hint: string,
       ): SettingRow => {
         const own = settings.tools[key] ?? null;
         return {
           key: `tool-${key}`,
           label,
-          hint,
           value: onOff(own ?? true),
           options: SWITCH_OPTIONS,
           source: own === null ? "default" : "workspace",
@@ -425,13 +413,11 @@
             "mise",
             "Manage this workspace's tools with mise",
             "Tools with mise",
-            "Off leaves installed tools as they are.",
           ),
           tool(
             "repo_code",
             "Let mise run the repository's own code",
             "Running repository code",
-            "Off: mise does not trust the repository's mise.toml.",
           ),
         ],
       });
@@ -462,13 +448,13 @@
       {#if saved}<p class="saved">{saved}</p>{/if}
       {#if problem}<p class="error" role="alert">{problem}</p>{/if}
       {#if restartHint}
-        <p>The new memory applies the next time the workspace starts.</p>
+        <p>The new memory applies at the next start.</p>
       {/if}
       {#if cpusHint}
-        <p>The new CPU count applies the next time the workspace starts.</p>
+        <p>The new CPU count applies at the next start.</p>
       {/if}
       {#if captureHint}
-        <p>The new login setting applies the next time the workspace starts.</p>
+        <p>The new login setting applies at the next start.</p>
       {/if}
     </div>
 
@@ -492,19 +478,11 @@
               <tr id="ws-{row.key}" data-setting={row.key}>
                 <th scope="row">
                   <span id="{fid}-{row.key}">{row.label}</span>
-                  {#if row.hint}
-                    <span class="hint" id="{fid}-{row.key}-hint">
-                      {row.hint}
-                    </span>
-                  {/if}
                 </th>
                 <td>
                   <select
                     class="pick"
                     aria-labelledby="{fid}-{row.key}"
-                    aria-describedby={row.hint
-                      ? `${fid}-${row.key}-hint`
-                      : undefined}
                     value={row.value}
                     onchange={(e) => void choose(row, e.currentTarget)}
                   >
@@ -696,17 +674,7 @@
               <th scope="colgroup" colspan="3" id="danger">Danger</th>
             </tr>
             <tr id="ws-delete">
-              <th scope="row">
-                Delete workspace
-                <span class="hint">
-                  {#if workspace.status === "volume_missing"}
-                    The disk is already gone; this removes the workspace from
-                    Puddle.
-                  {:else}
-                    Removes the workspace and its disk.
-                  {/if}
-                </span>
-              </th>
+              <th scope="row"> Delete workspace </th>
               <td colspan="2">
                 <button
                   type="button"

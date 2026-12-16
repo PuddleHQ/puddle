@@ -79,7 +79,7 @@ describe("the environment table", () => {
     await show();
     expect(row("MODE")).toHaveTextContent("dev");
     expect(row("TOKEN")).toHaveTextContent(
-      "Secret Stored in Puddle, never shown. Sent only to api.test, cdn.test and 1 more in the query parameter appid.",
+      "Secret Sent only to api.test, cdn.test and 1 more in the query parameter appid.",
     );
   });
 
@@ -88,9 +88,9 @@ describe("the environment table", () => {
     expect(row("MODE")).toHaveTextContent("web-shop");
     expect(row("EDITOR", "global")).toHaveTextContent("Every workspace");
     expect(row("MODE", "global")).toHaveTextContent(
-      "Hidden here by this workspace's own MODE.",
+      "Overridden by this workspace.",
     );
-    expect(row("EDITOR", "global")).not.toHaveTextContent("Hidden here");
+    expect(row("EDITOR", "global")).not.toHaveTextContent("Overridden");
   });
 
   it("offers only Override on an inherited row, and Edit and Remove on an own one", async () => {
@@ -240,7 +240,9 @@ describe("removing", () => {
     );
     const ask = await screen.findByRole("alertdialog");
     expect(ask).toHaveTextContent("Remove TOKEN?");
-    expect(ask).toHaveTextContent("It can't be shown again");
+    expect(ask).toHaveTextContent(
+      "Its value is deleted and can't be shown again.",
+    );
     await fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(row("TOKEN")).not.toBeNull();

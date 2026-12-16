@@ -43,9 +43,6 @@ test.describe("unsaved work on the Git tab", () => {
     ).toBeEnabled();
     await page.goto("/workspaces/parked/git");
     await expect(
-      section(page).getByText("Start it to check for unsaved work."),
-    ).toBeVisible();
-    await expect(
       section(page).getByRole("button", {
         name: "Refresh",
       }),
@@ -105,9 +102,7 @@ test.describe("the checkouts on the disk", () => {
     await expect(
       api.getByRole("link", { name: "Work", exact: true }),
     ).toBeVisible();
-    await expect(rowOf(page, "scratch")).toContainText(
-      "Not managed by Puddle: works as is",
-    );
+    await expect(rowOf(page, "scratch")).toContainText("Not managed by Puddle");
     await expect(rowOf(page, "over-ssh")).toContainText(
       "its remote is an SSH address",
     );
@@ -235,9 +230,7 @@ test.describe("the checkouts on the disk", () => {
     await expect(dialog).toContainText("the folder and its files stay");
     await dialog.getByRole("button", { name: "Remove from the list" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(rowOf(page, "api")).toContainText(
-      "Not managed by Puddle: works as is",
-    );
+    await expect(rowOf(page, "api")).toContainText("Not managed by Puddle");
   });
 
   test("Add repository clones a new one, refuses a directory that exists, and is off while stopped", async ({

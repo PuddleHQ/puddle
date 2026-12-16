@@ -38,11 +38,7 @@
     <h2 id="ssh-asks-h">SSH agent</h2>
     <span class="chip">{asks.length} waiting</span>
   </div>
-  <p class="sub">
-    A workspace is logging in over SSH with a key from your SSH agent, and its
-    <span class="mono">ssh</span> waits for you. Puddle signs only that login, never
-    anything else.
-  </p>
+  <p class="sub">Puddle signs only the login, never anything else.</p>
   <ul>
     {#each asks as ask (ask.id)}
       <li

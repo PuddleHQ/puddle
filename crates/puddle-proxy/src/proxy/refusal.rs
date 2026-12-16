@@ -3,7 +3,8 @@
 
 use crate::request_target::Target;
 use puddle_types::{ConnectionOutcome, ReasonCode};
-use tokio::io::{AsyncWrite, AsyncWriteExt};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 /// An error response: status, extra headers, a one-line explanation for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,4 +92,19 @@ pub(crate) async fn refuse<S: AsyncWrite + Unpin>(stream: &mut S, refusal: &Refu
     if let Err(err) = sent.await {
         tracing::debug!(error = %err, "guest went away before the refusal was sent");
     }
+}
+
+/// The longest [`drain`] keeps a refused guest's stream open.
+const DRAIN_WITHIN: Duration = Duration::from_secs(30);
+
+/// Reads and discards what the guest still sends after a refusal, until it ends its side or
+/// [`DRAIN_WITHIN`] passes. A stream dropped while the guest is still writing is reset, and the
+/// reset can reach the guest before it has read the refusal (an oversized head is refused after
+/// its first 64 KiB while the guest is still sending megabytes). Nothing is kept: the bytes go
+/// to a sink, so the heap stays flat however much the guest sends.
+pub(crate) async fn drain<R: AsyncRead + Unpin>(reader: &mut R) {
+    // Boxed: the copy's 8 KiB buffer would otherwise sit in every future that awaits a drain.
+    let mut sink = tokio::io::sink();
+    let copy = Box::pin(tokio::io::copy(reader, &mut sink));
+    let _ = tokio::time::timeout(DRAIN_WITHIN, copy).await;
 }

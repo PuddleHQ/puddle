@@ -827,7 +827,7 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
     const dialog = page.getByRole("dialog");
     const size = dialog.getByRole("textbox", { name: /New size in GiB/ });
     await expect(size).toHaveValue("20");
-    await expect(dialog).toContainText("has the room when it starts next");
+    await expect(dialog).toContainText("It can't be made smaller later.");
     await expectNoAxeViolations(page, "grow dialog");
     await size.fill("8");
     await expect(dialog.getByRole("alert")).toContainText(

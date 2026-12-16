@@ -1,6 +1,6 @@
 # 0007: One rule list, with groups and an explicit precedence on every rule
 
-Date: 2026-11-14, amended 2026-11-16 (precedence scale, no migration, overlap rules)
+Date: 2026-11-14, amended 2026-11-16 (precedence scale, no migration, overlap rules) and 2026-12-17 (simple and advanced view, conflict only for a full tie)
 
 Status: accepted
 
@@ -36,7 +36,9 @@ own rules, unless a set's deny is more specific. Three needs do not fit that ord
 4. Puddle shows overlaps and refuses conflicts. Two rules overlap when their host patterns can
    match a common host and their paths can match a common path. At the same precedence, an overlap
    with the same effect is a warning that says which rule decides and why. An overlap with opposite
-   effects is an error, and Puddle does not save the rule that creates it. A rule that a higher rule
+   effects is an error only when nothing ranks the two (a full tie: same precedence, host pattern
+  and scope), and Puddle does not save the rule that creates it; any other overlap with opposite
+  effects is a warning that says which rule wins (amended 2026-12-17, D-423). A rule that a higher rule
    fully covers is marked as covered. The check works on patterns through an index, so it stays
    cheap.
 5. Anything may ship switched off. Principle 2 is reworded. Puddle may ship rules that refuse, as
@@ -61,8 +63,8 @@ rules, and a number gives it one.
   take the default 5, and a decision that changes because of it changes.
 - Rules on method and path rank like the rest. One that blocks still checks after the host
   decision and can only refuse, but a host allow of a higher precedence beats it. At the same
-  precedence a block against a host allow is a conflict, so "allow this host, block `DELETE`"
-  needs the block at a higher precedence.
+  precedence a block against a host allow is a warning and the block wins (amended 2026-12-17,
+  D-423: it used to be a conflict that needed a higher precedence).
 - A conflict is about what could match, not what did. The user chose a broad error on purpose, so
   the overlap check is the cost to watch. The spec requires an index and a bounded incremental
   check, never a recompute of all pairs.

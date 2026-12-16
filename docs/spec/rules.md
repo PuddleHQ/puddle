@@ -646,11 +646,12 @@ the API. *Added 2026-10-08.*
 ### Groups and precedence
 
 *Specified 2026-11-14, amended 2026-11-16 (scale 1 to 9, no migration, precedence ranks rules on
-method and path, any overlap judged). Built in slices. Built: the precedence of every rule and a
+method and path, any overlap judged; 2026-12-17: D-423, the simple and advanced view of R-73, R-64
+narrowed to a full tie, the managed band of R-74). Built in slices. Built: the precedence of every rule and a
 group's default (R-59), the order among rules on hosts (R-60), the switch (R-65), editing in place
 (R-67). Built in part: R-66 records `rule_switched` and `rule_updated`, and `rules_imported` waits
 for the import. Not yet built: ranking a rule on method and path against the host rule that allowed
-the request, and R-61 to R-64, which have no code in the store, the API or the Rules screen.*
+the request, and R-61 to R-64, R-73 and R-74, which have no code in the store, the API or the Rules screen.*
 
 The Rules screen shows rules in **groups** (what the store calls a rule set, R-38): the locked
 *Built in* group with its parts, System managed under it, the groups the user made, and the rules
@@ -674,10 +675,12 @@ rule's own precedence does.
   to an own `*.example.com` deny at 7; an own allow of any pattern at 1 beats a built-in block at
   0; an own deny of `*.jdx.dev` beats System managed's `mise.jdx.dev`
   (5 over 0); an own deny of `.example.com` and an own exact allow of `a.example.com` at the same
-  precedence overlap with opposite effects, so R-64 refuses the save that creates the second one
-  (specificity is no factor: the user raises one rule's precedence to say which wins); the same two
-  with the deny at 7: the deny wins. R-6's order applies among same-precedence rules that do not
-  conflict, such as two allows. A group's own switches and a request's workspace never change a rule's precedence.
+  precedence overlap with opposite effects and are both saved: the allow decides `a.example.com`
+  (R-6 step 1, exact over suffix), the deny decides every other host under `.example.com`, and R-63
+  warns which rule wins where; the same two with the deny at 7: the deny wins everywhere; an own
+  allow and an own deny of the same pattern and scope at the same precedence are a full tie, which
+  R-64 refuses. R-6's order ranks every pair of rules of one precedence; only a full tie is an
+  error. A group's own switches and a request's workspace never change a rule's precedence.
   A rule on method and path (§8) is a deny that narrows a host: it is checked after the host's
   decision, as R-50 says, and takes part in the same order. It refuses a request that a host rule
   allowed when its precedence is equal to or higher than the allowing rule's precedence (at equal
@@ -714,7 +717,17 @@ rule's own precedence does.
   judged; a different precedence is the explicit order and says nothing. Built-in entries (0) take
   no part.
   - Same effect: a **warning** (this includes a duplicate: same pattern, scope and effect).
-  - Opposite effects: an **error** (R-64).
+  - Opposite effects and a full tie (R-64): an **error**.
+  - Opposite effects, any other overlap: a **warning** that says who wins. The order is the one the
+    engine already has (R-60, from R-6): the first of (1) the more specific host pattern, (2) the
+    `workspace` rule over the `global` one, (3) `deny` over `allow` that differs between the two
+    decides, and where the host patterns only partly overlap, the rule that is more specific for a
+    host decides that host. `allow *.example.com` with `deny tracker.example.com` warns "the deny
+    decides `tracker.example.com` (exact beats suffix); the allow decides the other hosts". A rule
+    on method and path that blocks against a host allow of the same precedence also warns: the block
+    wins (R-60, deny at equal precedence). `crates/puddle-store/src/engine.rs` ranks by exactly
+    this key (`Key`: precedence, pattern specificity, scope rank, deny), so the warning only says
+    what the engine does.
 
   How overlap is decided. Host patterns are exact (`a.example.com`, an IP literal) or suffix
   (`.example.com`, R-3; the user may type `*.example.com`, which is stored as the suffix; a pattern
@@ -746,16 +759,21 @@ rule's own precedence does.
   beats `*.example.com`", "decided by workspace scope", "deny wins at equal precedence") and that a
   different precedence makes the order explicit. Giving one of the two another precedence, or
   switching one off, clears it.
-- **R-64 Conflict error.** Two rules that overlap (R-63) at the same precedence with opposite
-  effects are an error, shown in red on both rows. Saving a rule that would create one (adding,
-  editing, importing, moving, or switching it on, R-65) is refused with `409` and the code
-  `rule_conflict`, naming the first other rule: the rule that creates it is not saved, and nothing
-  else is blocked. This includes a rule on method and path against a host allow at the same
-  precedence ("allow this host, block `DELETE`" needs the block at a higher precedence). Switching a
+- **R-64 Conflict error.** Two rules are in a **full tie** when they can match the same request
+  and R-60 cannot rank them: the same precedence, the same host pattern (so the same specificity),
+  the same scope (both `global`, or both for the same workspace; an entry of a group counts as
+  `global`) and opposite effects. A full tie is an error, shown in red on both rows. Saving a rule
+  that would create one (adding, editing, importing, moving, or switching it on, R-65) is refused
+  with `409` and the code `rule_conflict`, naming the first other rule: the rule that creates it
+  is not saved, and nothing else is blocked. Every other overlap of opposite effects is a warning
+  (R-63): R-6 already says who wins, so refusing it would leave a user of the simple view (R-73),
+  who cannot change a precedence, with no way to allow a suffix and deny one host under it. The
+  check reads only the rules, never the view (R-73). The fix of a full tie is another scope,
+  another precedence or removing a rule. Switching a
   group or a built-in entry on is never refused, because a switch is the user's safety control; a
   conflict that arises that way stays shown as an error, and deny wins meanwhile (R-60). A row of
   an import that would conflict is skipped, counted and listed in the preview and the result, and
-  the other rows are imported. The fix is another precedence, another scope, or removing a rule.
+  the other rows are imported.
   Built-in entries never conflict with the user's rules (precedence 0 against 1 to 9); two
   built-in entries that would conflict fail the build (R-36).
 - **R-65 A rule can be switched off.** Every rule and rule on method and path has an `enabled`
@@ -786,6 +804,37 @@ rule's own precedence does.
   the other effect is never removed this way. Removing an exact allow under a suffix allow can
   still send a name that resolves to a local address to the Inbox (R-14): the result is stricter,
   never wider.
+- **R-73 The Rules screen has a simple and an advanced view.** *Added 2026-12-17 (D-423 D).* The
+  view is a per-user setting of the screen, simple by default, switched by an **Advanced** toggle on
+  the Rules page. It decides what the screen shows and what a request from the screen carries,
+  never what a rule says. One engine serves both: there is no second order and no second set of
+  rules.
+  - **Simple** shows no precedence number, no group default and no precedence marker. A new rule is
+    sent with no precedence, so it takes 5 or its group's default (R-59); an edit sends none, so
+    the rule keeps its own (R-67). The order is R-6 alone, and the page says so in one sentence.
+  - **Advanced** adds the precedence column and field, a group's default precedence, and the
+    markers that name a precedence: covered (R-61) and the precedence in an overlap warning (R-63).
+  - **Three guard rails.** (1) The toggle writes no rule and no group: switching never resets a
+    precedence to 5, because that would change answers (a deny at 7 over an allow at 5 would become
+    an allow by specificity). Stored rules and groups are byte for byte the same before and after
+    a toggle in either direction. (2) A rule whose precedence is not 5 and a group whose default is
+    not 5 stay visible in simple view with a **Priority N** marker, and the page shows one line,
+    "N rules use a custom priority", that links to the toggle, so no rule decides traffic by a
+    number the screen hides (principle 3). (3) The server never reads the view: no endpoint, check
+    or default depends on it (R-64 is the same for every client), so the UI, the CLI and the API
+    cannot disagree with the proxy.
+  - The overlap warning and the full-tie error (R-63, R-64) show in both views, worded without a
+    precedence number in simple view.
+  - Not built yet. The shipped build hides the precedence field and column behind a build flag; this
+    requirement replaces the flag with the setting. D-352's "no Precedence column" stays true for
+    the default view and is reversed only behind the toggle.
+- **R-74 A managed policy, if one is built, sits above every user rule.** *Added 2026-12-17
+  (D-423); reserves a place, builds nothing.* No managed (company) policy exists today. If one is
+  built it takes a fixed band above 9 that no rule of a user can reach (a user rule is 1 to 9,
+  `Precedence::new`, and the column is checked in the store; built-in entries sit below, at 0),
+  it is read-only, and it has no per-entry or per-group switch for the user. "A user rule beats a
+  built-in entry" (R-59) is not "a user rule beats everything that is not a user rule".
+  Threat model EG-10 holds the same line.
 - **R-66 What is recorded.** `rule_switched` (R-65), `rule_updated` (a rule edited in place:
   the fields that changed, including precedence, with the actor) and
   `rules_imported` (the group, the counts, the skipped conflicts). They use the actors of §1.

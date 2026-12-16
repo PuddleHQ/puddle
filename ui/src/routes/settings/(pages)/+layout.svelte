@@ -53,9 +53,6 @@
 </script>
 
 <h1 tabindex="-1">Settings</h1>
-<p class="sub">
-  Global values. A workspace can override most of them in its own Settings tab.
-</p>
 
 {#if store.status === "loading" && !store.view}
   <p class="muted">Loading settings&hellip;</p>
@@ -112,7 +109,7 @@
       {/if}
     </div>
     <div class="content">
-      {#if current}
+      {#if current && GROUPS[current.group].note}
         <p class="kind">{GROUPS[current.group].note}</p>
       {/if}
       {@render children()}
@@ -123,12 +120,8 @@
 <Toast />
 
 <style>
-  .sub,
   .muted {
     color: var(--color-text-muted);
-  }
-  .sub {
-    margin: 0 0 var(--space-3);
   }
   .error {
     color: var(--color-danger);

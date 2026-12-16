@@ -167,9 +167,7 @@
   {/if}
 
   <p class="desc">
-    Restoring never changes anything until you confirm. Puddle shows what the
-    file would change, keeps a safety copy of what you have now, and applies the
-    file when it restarts.
+    Shows the changes first, keeps a safety copy, applies at restart.
   </p>
   <div class="actions">
     <input
@@ -262,8 +260,7 @@
 
   <h3>Safety copies</h3>
   <p class="desc">
-    Before a restore changes anything, Puddle saves what you have now. Puddle
-    never deletes one; restoring a safety copy undoes a restore.
+    One per restore. Never deleted. Restoring one undoes that restore.
   </p>
   {#if copiesProblem}
     <p class="error" role="alert">{copiesProblem}</p>

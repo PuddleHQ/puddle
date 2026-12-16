@@ -82,7 +82,7 @@
           id="set-login"
           pref="start_at_login"
           label="Start Puddle when I sign in"
-          desc="Puddle opens in the tray, so requests reach you without a manual start. Off by default."
+          desc="Starts in the tray."
           how="On a desktop with no tray icon it opens minimized. Only the Windows app applies this for now; on other systems the choice is kept but nothing starts yet."
           fallback={false}
         />
@@ -113,7 +113,7 @@
         <SwitchRow
           id="set-zoom"
           label="Zoom shortcuts"
-          desc="Ctrl and plus or minus in workspace windows. Applies to Puddle's windows on this computer."
+          desc="Ctrl + and Ctrl - in workspace windows."
           checked={eff.zoom_hotkeys.value}
           onchange={(next) =>
             saveLayer(
@@ -128,12 +128,12 @@
 
       <SettingsGroup
         title="Disk space"
-        intro="Free room on the drive that holds Puddle's data, in GB of 1024 x 1024 x 1024 bytes."
+        intro="The drive that holds Puddle's data."
       >
         <ValueRow
           id="set-disk-warn"
-          label="Warn when free space is under (GB)"
-          desc="Default {DEFAULT_WARN_FREE_GB}. The check shows a warning and the app says so once."
+          label="Warn when free space is under (GiB)"
+          desc="Default {DEFAULT_WARN_FREE_GB}."
           how="puddle doctor and the app check the room left on the drive against these two lines. They do not measure the size of the disks: a workspace's root disk (16 GiB for a new workspace) and its volume are sparse files that take space only as the workspace writes, so a workspace can still grow past what is left."
           value={String(warnStored)}
           inputmode="numeric"
@@ -143,8 +143,8 @@
         />
         <ValueRow
           id="set-disk-fail"
-          label="Fail when free space is under (GB)"
-          desc="Default {DEFAULT_FAIL_FREE_GB}. The check fails and the app says so once. Never above the warning line."
+          label="Fail when free space is under (GiB)"
+          desc="Default {DEFAULT_FAIL_FREE_GB}. At most the warning value."
           value={String(failStored)}
           inputmode="numeric"
           parse={freeLine(() => warnStored, false)}
@@ -172,7 +172,7 @@
         <SelectRow
           id="set-log-level"
           label="Log detail"
-          desc="How much Puddle writes to its log. Raise it to Debug before you reproduce a problem, then export the log bundle."
+          desc="Use Debug to reproduce a problem."
           how="Takes effect at once, no restart. Debug and Trace never log tokens or passwords, but they are long. A PUDDLE_LOG variable set before Puddle started wins over this."
           value={ui.log_level ?? "info"}
           options={LOG_LEVEL_OPTIONS}
@@ -213,10 +213,8 @@
 
       <SettingsGroup title="Privacy and about" id="set-about">
         <p class="line" id="set-privacy">
-          Puddle sends nothing about you or your use of it: no telemetry, and no
-          update check. Traffic from inside your workspaces (including editor
-          and extension telemetry) goes through your rules like any other
-          request.
+          No telemetry and no update check. Workspace traffic, editor telemetry
+          included, goes through your rules.
         </p>
         <p class="line">
           <b>

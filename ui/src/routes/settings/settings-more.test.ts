@@ -30,9 +30,9 @@ await warmUp();
 
 describe("disk space lines", () => {
   const warn = () =>
-    screen.getByLabelText("Warn when free space is under (GB)");
+    screen.getByLabelText("Warn when free space is under (GiB)");
   const fail = () =>
-    screen.getByLabelText("Fail when free space is under (GB)");
+    screen.getByLabelText("Fail when free space is under (GiB)");
   const type = async (box: HTMLElement, text: string) => {
     await fireEvent.input(box, { target: { value: text } });
     await fireEvent.change(box);
@@ -93,7 +93,7 @@ describe("disk space lines", () => {
     ).toBeVisible();
     expect(
       screen.getByRole("button", {
-        name: "Save Warn when free space is under (GB)",
+        name: "Save Warn when free space is under (GiB)",
       }),
     ).toBeDisabled();
     await type(warn(), "30");
@@ -113,14 +113,14 @@ describe("disk space lines", () => {
     ).toBeVisible();
     expect(
       screen.getByRole("button", {
-        name: "Save Fail when free space is under (GB)",
+        name: "Save Fail when free space is under (GiB)",
       }),
     ).toBeDisabled();
     // The pair is checked against the stored lines: raise the warning line first.
     await type(warn(), "25");
     await fireEvent.click(
       screen.getByRole("button", {
-        name: "Save Warn when free space is under (GB)",
+        name: "Save Warn when free space is under (GiB)",
       }),
     );
     await waitFor(() =>
@@ -137,7 +137,7 @@ describe("disk space lines", () => {
     await type(warn(), "20");
     expect(
       screen.queryByRole("button", {
-        name: "Save Warn when free space is under (GB)",
+        name: "Save Warn when free space is under (GiB)",
       }),
     ).toBeNull();
   });

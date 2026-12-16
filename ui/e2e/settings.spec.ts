@@ -159,7 +159,11 @@ test("shows every page with Puddle's defaults, no CSP violations", async ({
   await expect(
     page.getByLabel("Start Puddle when I sign in"),
   ).not.toBeChecked();
-  await expect(page.getByText(/sends nothing about you/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "No telemetry and no update check. Workspace traffic, editor telemetry included, goes through your rules.",
+    ),
+  ).toBeVisible();
   await page.goto("/settings/editor-server");
   await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
     "code_server",
@@ -594,10 +598,10 @@ test("a typed value's Save is big enough and the page has no axe findings with a
   await page.setViewportSize({ width: 1280, height: 600 });
   await openSettings(page, backend, "this-computer");
   await page
-    .getByLabel("Warn when free space is under (GB)", { exact: true })
+    .getByLabel("Warn when free space is under (GiB)", { exact: true })
     .fill("30");
   const save = page.getByRole("button", {
-    name: "Save Warn when free space is under (GB)",
+    name: "Save Warn when free space is under (GiB)",
   });
   await expect(save).toBeVisible();
   await boxSide(save, "height").toBeGreaterThanOrEqual(24);
@@ -974,10 +978,10 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   request,
 }) => {
   await openSettings(page, backend, "this-computer");
-  const warn = page.getByLabel("Warn when free space is under (GB)", {
+  const warn = page.getByLabel("Warn when free space is under (GiB)", {
     exact: true,
   });
-  const fail = page.getByLabel("Fail when free space is under (GB)", {
+  const fail = page.getByLabel("Fail when free space is under (GiB)", {
     exact: true,
   });
   await expect(warn).toHaveValue("20");
@@ -992,16 +996,16 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: "Save Fail when free space is under (GB)",
+      name: "Save Fail when free space is under (GiB)",
     }),
   ).toBeDisabled();
   await warn.fill("0");
   await expect(page.getByText("Use between 1 and 10000 GB.")).toBeVisible();
 
   await warn.fill("60");
-  await saveField(page, "Warn when free space is under (GB)");
+  await saveField(page, "Warn when free space is under (GiB)");
   await fail.fill("12");
-  await saveField(page, "Fail when free space is under (GB)");
+  await saveField(page, "Fail when free space is under (GiB)");
   await page.goto("/settings/notifications");
   const notice = page.getByLabel(
     "The drive that holds Puddle's data runs low on space",

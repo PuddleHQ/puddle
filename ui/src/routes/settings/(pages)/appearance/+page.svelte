@@ -148,7 +148,6 @@
     <SelectRow
       id="set-theme"
       label="Theme"
-      desc="Follows your system unless you pick one."
       value={theme.choice}
       options={[
         { value: "system", label: "System" },
@@ -160,7 +159,6 @@
     <SelectRow
       id="set-density"
       label="Density"
-      desc="Compact fits more on screen; buttons stay easy to hit."
       value={density.choice}
       options={[
         { value: "comfortable", label: "Comfortable" },
@@ -176,13 +174,7 @@
       onpreview={previewColour}
       onpick={(colour, value) => void chooseColour(colour, value)}
     />
-    <SettingRow
-      id="set-app-icon"
-      label="App icon"
-      desc="On Puddle's window, the taskbar and the tray. The duck is the default."
-      plain
-      stacked
-    >
+    <SettingRow id="set-app-icon" label="App icon" plain stacked>
       <AppIconSettings
         choice={view.ui.app_icon ?? "duck"}
         stored={view.ui.app_icon ?? "duck"}

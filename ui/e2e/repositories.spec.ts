@@ -227,7 +227,9 @@ test.describe("the checkouts on the disk", () => {
       .getByRole("button", { name: "Remove from the list: api" })
       .click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("the folder and its files stay");
+    await expect(dialog).toContainText(
+      "The folder and its files stay in the workspace.",
+    );
     await dialog.getByRole("button", { name: "Remove from the list" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "api")).toContainText("Not managed by Puddle");

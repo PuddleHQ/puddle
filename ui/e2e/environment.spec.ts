@@ -178,9 +178,14 @@ test.describe("environment", () => {
     await open(page, backend, "environment", "Environment");
     await page.getByRole("button", { name: "Edit NPM_TOKEN" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit NPM_TOKEN" });
-    await expect(dialog.getByRole("note")).toContainText(
-      "AWS access keys with SigV4",
-    );
+    await dialog.getByRole("button", { name: "About the swap" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "About the swap" }),
+    ).toContainText("AWS SigV4");
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("dialog", { name: "About the swap" }),
+    ).toHaveCount(0);
     await dialog.getByRole("radio", { name: "In a query parameter" }).check();
     await dialog.getByLabel("Parameter name").fill("access_token");
     await dialog.getByRole("button", { name: "Save" }).click();

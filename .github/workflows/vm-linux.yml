@@ -475,7 +475,7 @@ jobs:
           export PUDDLE_AGENT_BIN="$RUNNER_TEMP/bundle/puddle-agent"
           # cargo-nextest is called directly: through `cargo` it would make rustup install the
           # pinned toolchain here, which an archive run never needs.
-          mkdir -p "$RUNNER_TEMP/vmx"
+          mkdir -p "$RUNNER_TEMP/vmx" "$RUNNER_TEMP/vmx-soak"
           # Which tests run here is ci/vm-filter.sh (vm_machine_*, vm_radar_* and, off the nightly, vm_soak_* and vm_perf_* stay out). Each run gets its
           # own prefix, so its sandbox names and private msb home never meet another run's.
           base="r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -571,7 +571,7 @@ jobs:
             ps -eo pid=,ppid=,rss=,etimes=,comm= --sort=-rss | head -40 | while read -r pid ppid rss age name; do
               exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
               case "$exe" in
-                "$RUNNER_TEMP"/vmx/* | "$RUNNER_TEMP"/msb/*) cmd=$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null || true) ;;
+                "$RUNNER_TEMP"/vmx/* | "$RUNNER_TEMP"/vmx-soak/* | "$RUNNER_TEMP"/msb/*) cmd=$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null || true) ;;
                 *) cmd="$name" ;;
               esac
               printf 'pid %s ppid %s rss %s MiB age %s s: %s\n' "$pid" "$ppid" "$((rss / 1024))" "$age" "$cmd"

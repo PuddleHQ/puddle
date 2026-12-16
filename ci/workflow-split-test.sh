@@ -38,9 +38,11 @@ for f in crates/puddle-workspace/src/workspaces.rs crates/puddle-workspace/src/w
     [ "$n" -le 1000 ] || bad "$f has $n lines (limit 1000): split it"
 done
 
-# Every part is dot-sourced by the main script, and every dot-sourced file exists.
+# Every part is dot-sourced by the main script, and every dot-sourced file exists. The sampler is no part:
+# the msi install job runs it as a process of its own beside the test (.github/actions/msi-sampler).
 for p in "${parts[@]}"; do
     [ -f "$p" ] || continue
+    [ "$p" = ci/msi-install-test/sampler.ps1 ] && continue
     grep -qF ". \"\$PSScriptRoot/msi-install-test/$(basename "$p")\"" "$main" ||
         bad "$main does not dot-source $p"
 done

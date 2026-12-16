@@ -208,7 +208,7 @@ describe("connect step", () => {
     expect(card).toHaveTextContent(
       "For desktop VS Code, JetBrains and other SSH clients.",
     );
-    expect(card).toHaveTextContent("Each workspace has its own switch.");
+    expect(card).not.toHaveTextContent("Each workspace has its own switch.");
     expect(card).not.toHaveTextContent("for new workspaces");
   });
 

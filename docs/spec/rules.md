@@ -646,7 +646,7 @@ the API. *Added 2026-10-08.*
 ### Groups and precedence
 
 *Specified 2026-11-14, amended 2026-11-16 (scale 1 to 9, no migration, precedence ranks rules on
-method and path, any overlap judged; 2026-12-17: D-423, the simple and advanced view of R-73, R-64
+method and path, any overlap judged; 2026-12-17: the simple and advanced view of R-73, R-64
 narrowed to a full tie, the managed band of R-74). Built in slices. Built: the precedence of every rule and a
 group's default (R-59), the order among rules on hosts (R-60), the switch (R-65), editing in place
 (R-67). Built in part: R-66 records `rule_switched` and `rule_updated`, and `rules_imported` waits
@@ -804,7 +804,7 @@ rule's own precedence does.
   the other effect is never removed this way. Removing an exact allow under a suffix allow can
   still send a name that resolves to a local address to the Inbox (R-14): the result is stricter,
   never wider.
-- **R-73 The Rules screen has a simple and an advanced view.** *Added 2026-12-17 (D-423 D).* The
+- **R-73 The Rules screen has a simple and an advanced view.** *Added 2026-12-17.* The
   view is a per-user setting of the screen, simple by default, switched by an **Advanced** toggle on
   the Rules page. It decides what the screen shows and what a request from the screen carries,
   never what a rule says. One engine serves both: there is no second order and no second set of
@@ -826,15 +826,15 @@ rule's own precedence does.
   - The overlap warning and the full-tie error (R-63, R-64) show in both views, worded without a
     precedence number in simple view.
   - Not built yet. The shipped build hides the precedence field and column behind a build flag; this
-    requirement replaces the flag with the setting. D-352's "no Precedence column" stays true for
+    requirement replaces the flag with the setting. The earlier "no Precedence column" rule stays true for
     the default view and is reversed only behind the toggle.
-- **R-74 A managed policy, if one is built, sits above every user rule.** *Added 2026-12-17
-  (D-423); reserves a place, builds nothing.* No managed (company) policy exists today. If one is
+- **R-74 A managed policy, if one is built, sits above every user rule.** *Added 2026-12-17;
+  reserves a place, builds nothing.* No managed (company) policy exists today. If one is
   built it takes a fixed band above 9 that no rule of a user can reach (a user rule is 1 to 9,
   `Precedence::new`, and the column is checked in the store; built-in entries sit below, at 0),
   it is read-only, and it has no per-entry or per-group switch for the user. "A user rule beats a
   built-in entry" (R-59) is not "a user rule beats everything that is not a user rule".
-  Threat model EG-10 holds the same line.
+  The threat model holds the same line.
 - **R-66 What is recorded.** `rule_switched` (R-65), `rule_updated` (a rule edited in place:
   the fields that changed, including precedence, with the actor) and
   `rules_imported` (the group, the counts, the skipped conflicts). They use the actors of §1.

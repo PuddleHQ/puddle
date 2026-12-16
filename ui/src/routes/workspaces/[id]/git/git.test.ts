@@ -393,6 +393,33 @@ describe("the repository table", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the identity order and the API caveat behind an (i)", async () => {
+    await mount();
+    for (const [about, note] of [
+      [
+        "the order of identities",
+        "When several identities cover a repository's owner, the first one signs its requests and is the commit author.",
+      ],
+      [
+        "Only push to allowed repositories",
+        "It checks Git pushes only: a token in the workspace can still change a repository through the GitHub API.",
+      ],
+    ] as const) {
+      expect(screen.queryByText(note)).toBeNull();
+      await fireEvent.click(
+        screen.getByRole("button", { name: `About ${about}` }),
+      );
+      expect(
+        await screen.findByRole("dialog", { name: `About ${about}` }),
+      ).toHaveTextContent(note);
+      await fireEvent.keyDown(
+        screen.getByRole("dialog", { name: `About ${about}` }),
+        { key: "Escape" },
+      );
+      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+    }
+  });
+
   it("changes a toggle at once, and puts it back when the change is refused", async () => {
     await mount();
     const pull = table().getByRole("checkbox", {

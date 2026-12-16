@@ -145,27 +145,38 @@ describe("what the dialog says about the disk", () => {
     expect(uncommitted).toHaveTextContent("in mono-shared");
     expect(uncommitted).toHaveTextContent("?? notes.md");
     expect(dialog).not.toHaveTextContent("mono-api");
-    expect(dialog).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
+    expect(dialog).not.toHaveTextContent("git-ignored");
   });
 
-  it("says the check ignores git-ignored files, for a dirty and a clean report", async () => {
-    open({ check: dirtyCheck("web") });
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
-    cleanup();
-    open({ check: cleanCheck("web") });
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
+  it("says the check skips git-ignored files behind the (i), for a dirty and a clean report", async () => {
+    for (const check of [dirtyCheck("web"), cleanCheck("web")]) {
+      open({ check });
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).not.toHaveTextContent("git-ignored");
+      await fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: "About the unsaved work check",
+        }),
+      );
+      expect(
+        await screen.findByRole("dialog", {
+          name: "About the unsaved work check",
+        }),
+      ).toHaveTextContent("Git-ignored files are not checked.");
+      cleanup();
+    }
   });
 
-  it("leaves the git-ignored note out when the disk is gone and nothing was checked", async () => {
+  it("says once that the disk is gone and leaves the check note out", async () => {
     open({ check: cleanCheck("web", { volume_missing: true }) });
-    await screen.findByRole("alertdialog");
-    expect(screen.queryByRole("note")).toBeNull();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "The disk is already gone. Nothing is lost.",
+    );
+    expect(dialog).not.toHaveTextContent("The volume is already gone");
+    expect(
+      screen.queryByRole("button", { name: "About the unsaved work check" }),
+    ).toBeNull();
   });
 
   it("owns up when it could not check everything, and that nothing was found", async () => {
@@ -225,7 +236,7 @@ describe("a running workspace", () => {
     props();
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
-      "web is running. Deleting stops it first, and everything running in it ends.",
+      "web is running. Deleting stops it first.",
     );
     expect(
       screen.getByRole("button", { name: "Stop and delete workspace" }),

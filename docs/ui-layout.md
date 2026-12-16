@@ -5,8 +5,7 @@ made for a 1280 px window and must hold from 1024 px to 3440 px; the 390 px rule
 (`e2e/narrow.spec.ts`). A wide window gets more on screen, never wider cells, wider cards or longer
 lines.
 
-Status: this page is the design. `Not built yet:` lines name what the code does not do yet; the
-audit that led to it is `work/briefs/T-3592-layout-design.md` in the workspace repository.
+Status: this page is the design. `Not built yet:` lines name what the code does not do yet.
 
 ## The frame
 

@@ -292,11 +292,9 @@ pub fn failure_notice(act: Act, name: &str, reason: &ActError, workspace: &Works
     };
     let body = match reason {
         ActError::Closing => "Puddle is closing.".to_owned(),
-        ActError::NoSuchWorkspace => "This workspace no longer exists.".to_owned(),
+        ActError::NoSuchWorkspace => "It no longer exists.".to_owned(),
         ActError::NotTheService => "Open its page from the Puddle window.".to_owned(),
-        ActError::Service(WorkspaceError::Internal(_)) => {
-            "Something went wrong inside Puddle. The log has the details.".to_owned()
-        }
+        ActError::Service(WorkspaceError::Internal(_)) => "Internal error. See the log.".to_owned(),
         ActError::Service(other) => sentence(&notify::clean(&other.to_string())),
     };
     Notice {

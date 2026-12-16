@@ -374,10 +374,7 @@ fn every_entry_has_its_own_failure_title() {
 fn each_reason_reads_in_plain_words() {
     let body = |reason: ActError| notice_for(Act::Stop, "demo", &reason).body;
     assert_eq!(body(ActError::Closing), "Puddle is closing.");
-    assert_eq!(
-        body(ActError::NoSuchWorkspace),
-        "This workspace no longer exists."
-    );
+    assert_eq!(body(ActError::NoSuchWorkspace), "It no longer exists.");
     assert_eq!(
         body(ActError::NotTheService),
         "Open its page from the Puddle window."
@@ -386,7 +383,7 @@ fn each_reason_reads_in_plain_words() {
         body(ActError::Service(WorkspaceError::Internal(
             "sqlite: disk I/O error at /var/x".to_owned()
         ))),
-        "Something went wrong inside Puddle. The log has the details."
+        "Internal error. See the log."
     );
     assert_eq!(
         body(ActError::Service(WorkspaceError::unavailable(

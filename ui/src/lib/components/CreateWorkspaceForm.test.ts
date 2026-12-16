@@ -477,9 +477,10 @@ describe("CreateWorkspaceForm", () => {
     expect(
       document.getElementById("new-ws-cpus-hint")?.textContent?.trim(),
     ).toBe("Of 12.");
+    await fireEvent.click(screen.getByRole("button", { name: "About CPUs" }));
     expect(
-      screen.getByRole("button", { name: "About CPUs" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("dialog", { name: "About CPUs" }),
+    ).toHaveTextContent("JetBrains Gateway needs at least 4.");
     expect(slider.parentElement?.querySelector("output")).toHaveTextContent(
       "4",
     );

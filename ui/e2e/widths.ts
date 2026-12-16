@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { overflow, settled } from "./support.ts";
 
-/** A small laptop, a common laptop, a desktop monitor, a large monitor and an ultrawide one. */
+/** From a small notebook screen to an ultrawide monitor. */
 export const WIDTHS = [
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },

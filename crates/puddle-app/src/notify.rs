@@ -47,7 +47,7 @@ pub const WORKSPACE_EXTRA: &str = "workspace";
 pub struct Notice {
     /// The first line.
     pub title: String,
-    /// The text under it.
+    /// The text under it; empty when the title says it all.
     pub body: String,
     /// The request a click opens the inbox at; `None` opens the inbox as it is.
     pub request: Option<i64>,
@@ -235,8 +235,7 @@ impl Notifier {
             } if allowed(prefs, Kind::Oom, in_front) => vec![Notice {
                 title: format!("{} ran out of memory", self.shown(workspace)),
                 body: format!(
-                    "A process called \"{}\" was ended. Give the workspace more memory in its \
-                     settings; it applies the next time it starts.",
+                    "\"{}\" was killed. Raise Memory in its settings.",
                     clean(&process.chars().take(MAX_PROCESS_CHARS).collect::<String>())
                 ),
                 request: None,
@@ -256,13 +255,10 @@ impl Notifier {
                     }
                 ),
                 body: match disk {
-                    DiskKind::Root => "Free space in the workspace, or reset its root disk from \
-                                       the workspace page (packages reinstall on the next \
-                                       start, the volume is untouched)."
-                        .to_owned(),
-                    DiskKind::Volume => "Delete what you no longer need in the workspace; the \
-                                         volume cannot grow."
-                        .to_owned(),
+                    DiskKind::Root => {
+                        "Free space or reset the root disk from the workspace page.".to_owned()
+                    }
+                    DiskKind::Volume => "The volume cannot grow.".to_owned(),
                 },
                 request: None,
                 workspace: None,
@@ -272,9 +268,7 @@ impl Notifier {
                 status: WorkspaceStatus::Crashed,
             } if allowed(prefs, Kind::UnexpectedStop, in_front) => vec![Notice {
                 title: format!("{} stopped", self.shown(workspace)),
-                body: "It stopped or crashed without you or Puddle asking it to. Start it again \
-                       from Puddle."
-                    .to_owned(),
+                body: String::new(),
                 request: None,
                 workspace: None,
             }],
@@ -289,7 +283,7 @@ impl Notifier {
             Event::ProxySignInAsked { host } if allowed(prefs, Kind::Requests, in_front) => {
                 vec![Notice {
                     title: format!("Sign in to the proxy {}?", clean(host)),
-                    body: "With your Windows account. Open the inbox to allow or deny.".to_owned(),
+                    body: "With your Windows account.".to_owned(),
                     request: None,
                     workspace: None,
                 }]
@@ -337,17 +331,13 @@ impl Notifier {
                 if slow && allowed(prefs, Kind::WorkspaceReady, in_front) {
                     let shown = self.shown(workspace);
                     let (title, body) = if step == WorkspaceStep::Done {
-                        (
-                            format!("{shown} is ready"),
-                            "It finished starting. Open it from Puddle.".to_owned(),
-                        )
+                        (format!("{shown} is ready"), String::new())
                     } else {
                         (
                             format!("{shown} did not start"),
-                            detail.filter(|d| !d.trim().is_empty()).map_or_else(
-                                || "It failed to start. Open it in Puddle to see why.".to_owned(),
-                                clean,
-                            ),
+                            detail
+                                .filter(|d| !d.trim().is_empty())
+                                .map_or_else(String::new, clean),
                         )
                     };
                     return vec![Notice {
@@ -448,19 +438,13 @@ fn low_disk_space(level: DiskSpaceLevel, free_mib: u64) -> Notice {
     } else {
         format!("{}.{}", tenths / 10, tenths % 10)
     };
-    let (title, advice) = match level {
-        DiskSpaceLevel::Critical => (
-            "Disk space is almost gone",
-            "Free space now: a build or a tool in a workspace can stop halfway when the drive is full.",
-        ),
-        _ => (
-            "Disk space is running low",
-            "Delete workspaces you no longer use and files you do not need before it runs out.",
-        ),
+    let title = match level {
+        DiskSpaceLevel::Critical => "Disk space is almost gone",
+        _ => "Disk space is running low",
     };
     Notice {
         title: title.to_owned(),
-        body: format!("{free} GB are left on the drive that holds Puddle's data. {advice}"),
+        body: format!("{free} GB left on the drive that holds Puddle's data."),
         request: None,
         workspace: None,
     }

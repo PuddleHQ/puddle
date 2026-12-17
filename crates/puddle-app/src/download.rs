@@ -167,7 +167,7 @@ fn shown(path: &Path) -> String {
 pub fn started(path: &Path) -> DownloadNote {
     DownloadNote {
         title: format!("Downloading {}", shown(path)),
-        body: "Saving to your Downloads folder. You will be told when it is done.".to_owned(),
+        body: String::new(),
         reveal: None,
     }
 }
@@ -177,10 +177,7 @@ pub fn started(path: &Path) -> DownloadNote {
 pub fn saved(path: &Path) -> DownloadNote {
     DownloadNote {
         title: format!("Downloaded {}", shown(path)),
-        body: format!(
-            "Saved to {}. Click to show it in its folder.",
-            path.display()
-        ),
+        body: format!("Saved to {}. Click to show it.", path.display()),
         reveal: Some(path.to_path_buf()),
     }
 }
@@ -200,9 +197,7 @@ pub fn failed(path: &Path, reason: &str) -> DownloadNote {
 #[must_use]
 pub const fn failure_reason(folder_is_dir: bool) -> &'static str {
     if folder_is_dir {
-        "The transfer stopped before the file was complete: the workspace may have stopped or \
-         the connection ended, or the disk is full. Nothing was kept under that name; try the \
-         download again."
+        "The transfer stopped before the file was complete. Try the download again."
     } else {
         "The folder to save in does not exist or cannot be written to."
     }

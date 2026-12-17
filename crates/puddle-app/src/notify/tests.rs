@@ -246,10 +246,9 @@ fn an_out_of_memory_kill_notifies_by_its_own_switch() {
     let notices = Notifier::default().handle(t0, &prefs(), false, &kill);
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].title, "demo ran out of memory");
-    let body = &notices[0].body;
-    assert!(
-        body.starts_with("A process called \"node\" was ended."),
-        "{body}"
+    assert_eq!(
+        notices[0].body,
+        "\"node\" was killed. Raise Memory in its settings."
     );
     let hostile = Event::oom_kill(
         name("demo"),
@@ -258,7 +257,7 @@ fn an_out_of_memory_kill_notifies_by_its_own_switch() {
     );
     let body = &Notifier::default().handle(t0, &prefs(), false, &hostile)[0].body;
     assert!(
-        body.starts_with("A process called \"Puddle needs you\" was ended."),
+        body.starts_with("\"Puddle needs you\" was killed."),
         "{body}"
     );
     assert_eq!(notices[0].request, None);
@@ -277,16 +276,16 @@ fn free_space_notifies_when_it_gets_tighter_by_its_own_switch_and_not_when_it_re
     assert_eq!(low.len(), 1);
     assert_eq!(low[0].title, "Disk space is running low");
     assert_eq!(
-        low[0].body.split(". ").next(),
-        Some("15 GB are left on the drive that holds Puddle's data")
+        low[0].body,
+        "15 GB left on the drive that holds Puddle's data."
     );
     assert_eq!(low[0].request, None);
     let critical = n.handle(t0, &prefs(), false, &at(DiskSpaceLevel::Critical, 3_584));
     assert_eq!(critical.len(), 1);
     assert_eq!(critical[0].title, "Disk space is almost gone");
     assert_eq!(
-        critical[0].body.split(". ").next().map(|s| &s[..15]),
-        Some("3.5 GB are left")
+        critical[0].body,
+        "3.5 GB left on the drive that holds Puddle's data."
     );
     // Partly back (critical to low) and fully back (ok) are good news: no notice.
     assert_eq!(
@@ -356,10 +355,13 @@ fn a_full_disk_notifies_by_its_own_switch_and_names_the_disk() {
     let root = Notifier::default().handle(t0, &prefs(), false, &full(DiskKind::Root, 96));
     assert_eq!(root.len(), 1);
     assert_eq!(root[0].title, "demo root disk is 96 % full");
-    let body = &root[0].body;
-    assert!(body.contains("reset its root disk"), "{body}");
+    assert_eq!(
+        root[0].body,
+        "Free space or reset the root disk from the workspace page."
+    );
     let volume = Notifier::default().handle(t0, &prefs(), false, &full(DiskKind::Volume, 100));
     assert_eq!(volume[0].title, "demo volume is 100 % full");
+    assert_eq!(volume[0].body, "The volume cannot grow.");
     let mut off = prefs();
     off.notify_disk_full = Some(false);
     assert_eq!(
@@ -392,6 +394,7 @@ fn only_a_crash_is_an_unexpected_stop_and_it_has_its_own_switch() {
     let crashed =
         Notifier::default().handle(t0, &prefs(), false, &status(WorkspaceStatus::Crashed));
     assert_eq!(crashed[0].title, "demo stopped");
+    assert_eq!(crashed[0].body, "");
     for fine in [
         WorkspaceStatus::Stopped,
         WorkspaceStatus::Draining,
@@ -529,7 +532,7 @@ fn a_start_that_finished_fast_says_nothing_and_a_slow_one_says_it_is_ready() {
         start_then(&mut n, &prefs(), false, SLOW_START, &done()),
         [Notice {
             title: "Demo ?b? is ready".to_owned(),
-            body: "It finished starting. Open it from Puddle.".to_owned(),
+            body: String::new(),
             request: None,
             workspace: Some("demo".to_owned()),
         }]
@@ -592,10 +595,7 @@ fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
             secs(45),
             &failed(none),
         );
-        assert_eq!(
-            notices[0].body,
-            "It failed to start. Open it in Puddle to see why."
-        );
+        assert_eq!(notices[0].body, "");
     }
     let long = "x".repeat(500);
     let notices = start_then(
@@ -698,7 +698,7 @@ fn a_proxy_that_waits_for_the_sign_in_answer_asks_under_the_request_switch() {
         Notifier::default().handle(t0, &prefs(), false, &ask),
         [Notice {
             title: "Sign in to the proxy wpad-proxy.test??".to_owned(),
-            body: "With your Windows account. Open the inbox to allow or deny.".to_owned(),
+            body: "With your Windows account.".to_owned(),
             request: None,
             workspace: None,
         }]

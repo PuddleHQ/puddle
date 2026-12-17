@@ -7,7 +7,8 @@
 #
 # Arms only when ALL hold:
 #   - the PR is open, not a draft, and targets develop;
-#   - every commit on it is authored by dependabot[bot] (a human push to the branch keeps it manual);
+#   - every commit on it is authored by dependabot[bot] (a human push to the branch keeps it manual), except the
+#     one notices commit of ci/dependabot-notices.sh on a ui branch (github-actions[bot], that exact headline);
 #   - the branch is the `auto` group's of the cargo, ui or openapi entry in .github/dependabot.yml (the `major`
 #     groups, github-actions, login-tools and the lab's uv entry stay manual);
 #   - the commit message's `updated-dependencies:` block (the one dependabot/fetch-metadata reads) lists
@@ -32,7 +33,12 @@ case $branch in
 dependabot/cargo/develop/auto-* | dependabot/npm_and_yarn/ui/develop/auto-* | dependabot/npm_and_yarn/crates/puddle-api/openapi/develop/openapi-codegen-auto-*) ;;
 *) skip "branch $branch is not the auto group of a cargo or npm entry" ;;
 esac
-jq -e --arg bot "$bot" '(.commits | length) > 0 and all(.commits[]; (.authors | length) > 0 and all(.authors[]; .login == $bot))' <<<"$info" >/dev/null ||
+notices='chore(ui): regenerate third-party notices for the npm bump'
+case $branch in dependabot/npm_and_yarn/ui/*) ;; *) notices= ;; esac
+jq -e --arg bot "$bot" --arg notices "$notices" '
+    def ours: (.authors | length) > 0 and all(.authors[]; .login == $bot);
+    def notices_commit: $notices != "" and .messageHeadline == $notices and (.authors | length) > 0 and all(.authors[]; .login == "github-actions[bot]");
+    (.commits | length) > 0 and all(.commits[]; ours or notices_commit)' <<<"$info" >/dev/null ||
     skip "a commit on the branch is not authored by $bot"
 
 # The `updated-dependencies:` block of every commit message: "- dependency-name: x" opens an entry, "update-type: y" closes it.

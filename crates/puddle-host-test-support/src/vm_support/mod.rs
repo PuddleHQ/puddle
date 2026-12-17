@@ -298,17 +298,29 @@ pub(crate) fn split_word(value: &str) -> String {
     format!("\"{head}\"\"{tail}\"")
 }
 
-/// What `puddle ssh-bridge <endpoint>` does: relay standard input and output to the endpoint. A test binary that
-/// is its own `ProxyCommand` (the ssh config entry names it as the bridge program) calls this for `ssh-bridge <endpoint>`.
+/// What `puddle ssh-bridge <endpoint>` does: relay standard input and output to the endpoint; for
+/// `ssh-bridge --closed <state>` it says why there is no way in and fails, as the real bridge does. A test binary that
+/// is its own `ProxyCommand` (the ssh config entry names it as the bridge program) calls this with the arguments after `ssh-bridge`.
 #[expect(
     clippy::print_stderr,
     reason = "the bridge's own message to ssh, which shows it"
 )]
-pub fn ssh_bridge(endpoint: Option<&str>) -> std::process::ExitCode {
-    let Some(endpoint) = endpoint else {
+pub fn ssh_bridge(args: &[&str]) -> std::process::ExitCode {
+    let Some(&endpoint) = args.first() else {
         eprintln!("puddle: missing endpoint");
         return std::process::ExitCode::from(2);
     };
+    if endpoint == "--closed" {
+        let Some(closed) = args
+            .get(1)
+            .and_then(|state| puddle_ssh::Closed::from_arg(state))
+        else {
+            eprintln!("puddle: --closed needs a known state");
+            return std::process::ExitCode::from(2);
+        };
+        eprintln!("puddle: {}", closed.message());
+        return std::process::ExitCode::FAILURE;
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -341,7 +353,8 @@ pub fn run_cases(cases: &[(&str, fn())]) -> std::process::ExitCode {
 )]
 pub(crate) fn run_cases_with(args: &[String], cases: &[(&str, fn())]) -> std::process::ExitCode {
     if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return ssh_bridge(args.get(1).map(String::as_str));
+        let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+        return ssh_bridge(&rest);
     }
     if args.iter().any(|a| a == "--list") {
         if !args.iter().any(|a| a == "--ignored") {

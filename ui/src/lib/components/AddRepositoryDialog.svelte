@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { covering, type Identity } from "#lib/identities/model.ts";
+  import type { Identity } from "#lib/identities/model.ts";
   import { previewIdentity } from "#lib/identities/preview.ts";
   import { parseRepoUrl } from "#lib/identities/repo.ts";
   import { matchingUrl, pushBlock, type RepoView } from "#lib/repos/model.ts";
@@ -83,22 +83,15 @@
   const offered = $derived<Identity[]>(
     matchingUrl(identities.identities, address, row.listedBy),
   );
-  const chosenForYou = $derived.by(() => {
-    const parsed = parseRepoUrl(address);
-    if (!parsed.ok || offered.length === 0) return null;
-    const listed = offered.find((i) => i.id === row.listedBy);
-    return (listed ?? covering(offered, parsed.host, parsed.owner))?.id ?? null;
-  });
-  const selected = $derived(row.identity ?? String(chosenForYou ?? ""));
+  const selected = $derived(row.identity ?? "");
   const preview = $derived.by(() => {
     const parsed = parseRepoUrl(address);
-    if (!parsed.ok) return undefined;
     return previewIdentity(
       identities.identities,
       [],
       selected === "" ? null : Number(selected),
-      parsed.host,
-      parsed.owner,
+      parsed.ok ? parsed.host : "",
+      parsed.ok ? parsed.owner : "",
     );
   });
 
@@ -106,7 +99,6 @@
   const urlProblem = $derived.by(() => {
     if (chosen === null)
       return "Enter the repository's address, such as owner/repo or https://github.com/owner/repo.";
-    if ("message" in resolved) return resolved.message;
     const key = sameRepositoryKey(row.url);
     const same = entries.find((e) => sameRepositoryKey(e.url) === key);
     return same
@@ -200,7 +192,6 @@
         preview={() => preview}
         desktop={false}
         onedit={() => (refusal = null)}
-        onfolder={() => {}}
         onremove={() => (chosen = null)}
       />
     {/if}

@@ -44,7 +44,7 @@
     /** A field of the row was changed by the user. */
     onedit: (row: RowDraft) => void;
     /** Choose folder was pressed on a row. */
-    onfolder: (row: RowDraft) => void;
+    onfolder?: (row: RowDraft) => void;
     onremove: (at: number) => void;
     desktop: boolean;
     choosing?: boolean;
@@ -124,7 +124,7 @@
                     class="btn"
                     data-testid="choose-folder"
                     disabled={choosing || disabled}
-                    onclick={() => onfolder(row)}
+                    onclick={() => onfolder?.(row)}
                   >
                     Choose folder
                   </button>

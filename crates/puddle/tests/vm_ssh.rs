@@ -559,13 +559,24 @@ async fn vm_soak_host_pause_5_min() {
     let measured_from = std::time::Instant::now();
     let uptime_before = guest_uptime(&rig).await;
     let pid = env.process_id_of(rig.name.as_str()).await.unwrap();
-    let host_before = host_secs();
+    let freeze_started = std::time::Instant::now();
     let mut frozen = FrozenProcess::freeze(pid).unwrap();
+    // The pause is timed between the freeze call returning and the thaw call starting. Both calls
+    // start a PowerShell and compile a type, which took 32 s together on a loaded runner; that
+    // time is not frozen time, and the guest's gap is the frozen time alone.
+    let frozen_at = std::time::Instant::now();
+    let freeze_call = frozen_at - freeze_started;
     // flake-ok: the pause is the thing under test: a fixed stretch of host time with the VM stopped
     sleep(PAUSE).await;
+    let paused = i64::try_from(frozen_at.elapsed().as_secs()).unwrap();
+    let thaw_started = std::time::Instant::now();
     frozen.thaw().unwrap();
     let host_after = host_secs();
-    let paused = host_after - host_before;
+    eprintln!(
+        "freeze call {:.1} s, thaw call {:.1} s",
+        freeze_call.as_secs_f64(),
+        thaw_started.elapsed().as_secs_f64()
+    );
 
     puddle_test_kit::eventually_async(
         "the guest heartbeat ticks again after the thaw",

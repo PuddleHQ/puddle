@@ -534,7 +534,11 @@ async function allowTheProxySignIn() {
 async function createFromTheForm() {
   // The empty list shows the whole New workspace form under the page's heading.
   await uia.waitFor("the New workspace form", { window: MAIN, localized: "heading", name: "New workspace" });
-  await uia.fill("the repository address", { window: MAIN, role: "edit", nameRegex: "^Git repository \\(HTTPS" }, httpsUrl);
+  // The page is search first: the pasted address offers an "Add <address>" line, and choosing it makes
+  // the repository's row. The checkbox is pressed through UI Automation, which needs no focus.
+  await uia.fill("the search field", { window: MAIN, role: "edit", name: "Search or paste a URL" }, httpsUrl);
+  await uia.click("the Add line of the address", { window: MAIN, role: "checkbox", nameRegex: "^Add " });
+  await uia.waitFor("the repository's row", { window: MAIN, role: "edit", nameRegex: "^Directory of " });
   await uia.fill("the name", { window: MAIN, role: "edit", name: "Name" }, WORKSPACE);
   // Enter in the Name field submits the form. Real key presses go to the foreground window, so a key
   // that a passing window or the app's own redraw swallowed leaves the form as it was (the app then

@@ -6,7 +6,7 @@ ok    Code integrity              memory integrity on; policy limiting which pro
 ok    Bundled runtime             msb 0.7.7-puddle.2 (C:\Users\dev\AppData\Local\Programs\puddle\runtime\msb.exe)
 ok    Runtime starts              msb 0.7.7-puddle.2 (0.0 s)
 ok    Test boot                   a test VM booted and ran a program in 1.1 s
-ok    Disk space                  120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)
+ok    Disk space                  120 GiB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)
 warn  Disk encryption             data drive encrypted (x); swap /dev/dm-1 NOT encrypted
       impact: Secrets Puddle holds in memory can be written to swap, where anyone who gets the
               disk can read them.
@@ -73,7 +73,7 @@ No problems found; 1 warning to know about. (1.2 s)
     {
       "id": "disk_space",
       "status": "ok",
-      "summary": "120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)",
+      "summary": "120 GiB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)",
       "impact": "Leaves room for workspaces to install packages and build without stopping on a full drive."
     },
     {

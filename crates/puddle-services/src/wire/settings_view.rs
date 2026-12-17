@@ -798,12 +798,12 @@ pub struct UiPrefs {
     #[serde(default)]
     #[schema(required = true)]
     pub notify_port_listening: Option<bool>,
-    /// The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
+    /// The free space, in GiB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
     /// app says so; 1 to 10000, default 20.
     #[serde(default)]
     #[schema(required = true, minimum = 1, maximum = 10000)]
     pub disk_warn_free_gb: Option<u32>,
-    /// The free space, in GB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
+    /// The free space, in GiB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
     /// the warning line.
     #[serde(default)]
     #[schema(required = true, minimum = 1, maximum = 10000)]

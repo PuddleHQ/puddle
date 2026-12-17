@@ -68,9 +68,7 @@ describe("WorkspaceDialogs", () => {
     });
     const field = within(dialog).getByRole("textbox", { name: "Name" });
     expect(field).toHaveValue("demo");
-    expect(dialog).toHaveTextContent(
-      "Display name only. The id, rules and disk stay.",
-    );
+    expect(dialog).not.toHaveTextContent("Display name only");
     expect(dialog).not.toHaveTextContent("w-demo");
     await fireEvent.input(field, { target: { value: "handbook" } });
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
@@ -164,7 +162,7 @@ describe("WorkspaceDialogs", () => {
     expect(
       within(dialog).getByRole("button", { name: "Open in VS Code" }),
     ).toBeDisabled();
-    expect(dialog).toHaveTextContent("opens no SSH way in");
+    expect(dialog).not.toHaveTextContent("opens no SSH way in");
     expect(dialog).not.toHaveTextContent("Trusted");
   });
 
@@ -203,7 +201,7 @@ describe("WorkspaceDialogs", () => {
     expect(trust).toHaveTextContent("a trusted workspace");
     expect(trust).toHaveTextContent("signed-in GitHub token");
     expect(trust).toHaveTextContent(
-      "Isolated VS Code keeps the workspace isolated.",
+      "Puddle adds one Include line to the top of ~/.ssh/config and changes nothing else",
     );
     expect(api.calls).not.toContain("PUT /api/settings/workspaces/{workspace}");
     await fireEvent.click(

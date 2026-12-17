@@ -56,11 +56,7 @@
   }
 </script>
 
-<FormDialog
-  bind:open
-  title="Rename workspace"
-  description="Display name only. The id, rules and disk stay."
->
+<FormDialog bind:open title="Rename workspace">
   <form onsubmit={submit} novalidate>
     <div class="field">
       <label for="{id}-name">Name</label>

@@ -118,18 +118,17 @@ EOF
 PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/fam.tsv" FAKE_DELETED="$tmp/deleted" BUDGET_MB=100000 \
     "$here/cache-gc.sh" >"$tmp/out" 2>&1 || bad "family run failed: $(cat "$tmp/out")"
 got=$(sort -n "$tmp/deleted" | tr '\n' ' ')
-# 41, 42: rust-cache families outside the wanted set (43, gates, stays). 44, 47: older apt-debs and codeql-trap entries of
+# 41, 42: rust-cache families outside the wanted set (43, gates, goes too: it is outside the wanted set). 44, 47: older apt-debs and codeql-trap entries of
 # a group on develop (45, 46, 48 stay; 49 is main's own copy and stays, as do main's gateway entry 50 and the release/* copy 57).
 # 52, 55: pull request and task branch copies of a key the trunk holds; 54 is the pull request's own key and stays.
 # 58: a pull request's own npm entry older than an hour goes (54 is fresh and stays; release/* 61 is left to the two-day rule).
 # 59: the older Windows npm entry on develop is its own group, so the newer Linux one (53) does not supersede it.
-[ "$got" = "41 42 44 47 52 55 58 " ] || bad "families: deleted '$got', want '41 42 44 47 52 55 58 '"
+[ "$got" = "41 42 43 44 47 52 55 58 " ] || bad "families: deleted '$got', want '41 42 43 44 47 52 55 58 '"
 
-# The budget: over BUDGET_MB the cheapest-to-rebuild trunk entries go first (mutants, gates, linux, windows); small
+# The budget: over BUDGET_MB the cheapest-to-rebuild trunk entries go first (mutants, linux, windows); small
 # ones (node, playwright) never. The sixth column of the fake list is the size in bytes.
 cat >"$tmp/big.tsv" <<EOF
 21	refs/heads/develop	v0-rust-linux-0123abcd-4567ef01	$now	$now	2000000000
-22	refs/heads/develop	v0-rust-gates-0123abcd-4567ef01	$now	$now	3000000000
 23	refs/heads/develop	v0-rust-mutants-0123abcd-4567ef01	$now	$now	3000000000
 24	refs/heads/develop	v0-rust-windows-0123abcd-4567ef01	$now	$now	3000000000
 25	refs/heads/develop	node-cache-Linux-x64-npm-9	$now	$now	50000000
@@ -140,27 +139,22 @@ budget_run() { # budget -> the deleted ids, sorted
         "$here/cache-gc.sh" >"$tmp/out" 2>&1 || bad "budget run failed: $(cat "$tmp/out")"
     sort -n "$tmp/deleted" | tr '\n' ' '
 }
-got=$(budget_run 9000); [ "$got" = "23 " ] || bad "budget 9000: deleted '$got', want '23 '"
-got=$(budget_run 6000); [ "$got" = "22 23 " ] || bad "budget 6000: deleted '$got', want '22 23 ' (windows survives)"
-got=$(budget_run 4000); [ "$got" = "21 22 23 " ] || bad "budget 4000: deleted '$got', want '21 22 23 '"
+got=$(budget_run 6000); [ "$got" = "23 " ] || bad "budget 6000: deleted '$got', want '23 ' (windows survives)"
+got=$(budget_run 4000); [ "$got" = "21 23 " ] || bad "budget 4000: deleted '$got', want '21 23 '"
 got=$(budget_run 20000); [ -z "$got" ] || bad "budget 20000: deleted '$got', want nothing"
 
-# The default budget leaves room for one more save of the largest entry: an inventory shaped like the real one
-# (gates 3616 MB, rust-linux 2696, rust-stress 1220, rust-macos-doctor 655; 8.2 GB, under the old 9500 MB budget)
-# must end at or under 10000 MB including one more save of the largest entry.
+# The default budget is 9000 MB. The wanted set as measured on 2026-12-17 (linux 2475 MB, windows 2080, mutants 627, other
+# entries 3600 = 8.8 GB) must stay whole: gc once deleted the linux entry on every run because its budget was 6300 MB.
 cat >"$tmp/real.tsv" <<EOF
-31	refs/heads/develop	v0-rust-gates-0123abcd-4567ef01	$now	$now	3616000000
-32	refs/heads/develop	v0-rust-linux-0123abcd-4567ef01	$now	$now	2696000000
-33	refs/heads/develop	v0-rust-stress-0123abcd-4567ef01	$now	$now	1220000000
-34	refs/heads/develop	v0-rust-macos-doctor-0123abcd-4567ef01	$now	$now	655000000
-35	refs/heads/develop	node-cache-Linux-x64-npm-9	$now	$now	50000000
+31	refs/heads/develop	v0-rust-windows-0123abcd-4567ef01	$now	$now	2080000000
+32	refs/heads/develop	v0-rust-linux-0123abcd-4567ef01	$now	$now	2475000000
+33	refs/heads/develop	v0-rust-mutants-0123abcd-4567ef01	$now	$now	627000000
+35	refs/heads/develop	vscode-Windows-$h64a	$now	$now	3600000000
 EOF
 : >"$tmp/deleted"
 PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r FAKE_CACHES="$tmp/real.tsv" FAKE_DELETED="$tmp/deleted" \
     "$here/cache-gc.sh" >"$tmp/out" 2>&1 || bad "default budget run failed: $(cat "$tmp/out")"
-left=$(awk -F'\t' -v d="$(tr '\n' ' ' <"$tmp/deleted")" 'BEGIN { n = split(d, a, " "); for (i = 1; i <= n; i++) gone[a[i]] = 1 }
-    !($1 in gone) { t += $6 } END { print int(t / 1000000) }' "$tmp/real.tsv")
-[ $((left + 3616)) -le 10000 ] || bad "default budget: $left MB left, plus one 3616 MB save passes 10000 MB"
+[ ! -s "$tmp/deleted" ] || bad "default budget: deleted '$(tr '\n' ' ' <"$tmp/deleted")' from an 8.8 GB wanted set"
 
 if [ "$fail" = 0 ]; then
     echo "cache-gc-test: ok"

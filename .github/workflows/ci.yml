@@ -399,21 +399,13 @@ jobs:
         run: ci/free-disk.sh
       - name: Toolchain (from rust-toolchain.toml)
         run: ci/install-toolchain.sh
-      # The same save and drop rules as the `rust` job, for this job's own entry (key `gates`; the drop prefix
-      # must not match the `linux` entry's `v0-rust-linux-`). The queue-tested job looks this entry up by the same key.
-      - name: Free the Rust cache entry the save below replaces (develop only)
-        if: ${{ github.ref == 'refs/heads/develop' }}
-        uses: ./.github/actions/cache-drop
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          prefix: v0-rust-gates-
+      # Restore only: the 3.5 GB entry does not fit next to the `linux` (2.5 GB) and `windows` (2.1 GB) entries under the
+      # 10 GB cap (cache-gc deleted it after every save, and the save refused other entries meanwhile), so nothing saves
+      # it. A leftover one is restored when present, and cache-gc drops it.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: gates
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
-          # A develop run that fails after building still saves what it built, so the next run is warm.
-          cache-on-failure: ${{ github.ref == 'refs/heads/develop' }}
+          save-if: false
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: cargo-deny@0.20.2,typos@1.50.3,shellcheck@0.11.0,cargo-about@0.9.2,cargo-mutants@27.1.0

@@ -27,6 +27,7 @@ use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
 
 use crate::quit_trims::QuitTrims;
+use crate::restore_running::Pending;
 use crate::running_at_quit::RunningAtQuit;
 use crate::{HostError, HostWorkspaces, ProxyPasswords};
 
@@ -74,6 +75,9 @@ pub struct Host<R: Runtime + Clone> {
     quit_trims: QuitTrims,
     /// The workspaces this quit stopped, for the next start to start again when asked to.
     running_at_quit: RunningAtQuit,
+    /// The workspaces of the last quit's list that the restore had not handled yet; a quit now
+    /// keeps them in its own list.
+    restore_pending: Pending,
     /// The untrimmed disks the last quit left, with why; the ones still untrimmed at this quit
     /// stay in the file.
     carried: BTreeMap<WorkspaceId, String>,
@@ -259,7 +263,8 @@ impl<R: Runtime + Clone> Host<R> {
         let served = stop_on_err(served, (&mut watchers, &mut credentials.vault_sweep)).await?;
         tracing::debug!(?steps, url = %served.url, "host start: every step ran");
         // The backend serves: start again what the last clean quit stopped, when the user asked.
-        let (running_at_quit, restore) = restore_at_start(&shared, &service, doctor);
+        let (running_at_quit, restore_pending, restore) =
+            restore_at_start(&shared, &service, doctor);
         let background = Background::new(serving, watchers, credentials.vault_sweep, restore);
 
         Ok(Self {
@@ -270,6 +275,7 @@ impl<R: Runtime + Clone> Host<R> {
             problems,
             quit_trims: reconciled.quit_trims,
             running_at_quit,
+            restore_pending,
             carried: reconciled.carried,
             proxy_passwords: credentials.proxy_passwords,
             proxy: outbound.egress.proxy.clone(),
@@ -446,9 +452,11 @@ impl<R: Runtime + Clone> Host<R> {
         self.quit_trims.save(&untrimmed);
     }
 
-    /// Writes the workspaces this quit stopped, for the next start.
+    /// Writes the workspaces this quit stopped, and those the restore had not started yet, for the
+    /// next start.
     fn save_running_at_quit(&self, report: &ShutdownReport) {
         let mut progress = self.progress();
+        progress.running.extend(self.restore_pending.snapshot());
         progress.running.extend(
             report
                 .sandboxes

@@ -65,7 +65,7 @@ fn the_free_space_lines_default_to_20_and_5_gb_and_a_stored_pair_out_of_order_is
     assert_eq!((limits.warn().gb(), limits.fail().gb()), (8, 8));
 
     let zero = GlobalSettings::from_document(json!({"ui": {"disk_warn_free_gb": 0}}));
-    assert!(zero.is_err(), "a line of 0 GB would never warn");
+    assert!(zero.is_err(), "a line of 0 GiB would never warn");
 }
 
 #[test]

@@ -702,10 +702,18 @@ async function terminalTab(startFolder) {
     await uia.waitFor("the shell's prompt", { window: MAIN, role: "listitem", nameRegex: "[$#]\\s*$" }, 120_000);
   });
   const command = "whoami; pwd; sudo -n true && echo sudo-ok";
-  await step("the command is typed into the terminal", () => {
-    // The keys go to the window in front: make sure that is this one.
-    if (!mainWindow("front").foreground) throw new Error("the main window did not come to the front");
-    return uia.type("the terminal's input", { window: MAIN, role: "edit", nameRegex: `^Terminal \\d+, ${literally(WORKSPACE)}$` }, command, { enter: true });
+  await step("the command is typed into the terminal", async () => {
+    // SendKeys goes to whatever holds the keyboard focus when it fires; msi run 50029483552 lost the whole
+    // command (no echo, the prompt stayed empty). A line that shows no echo holds no keys, so typing it
+    // again cannot double it.
+    const echoed = async () => (await terminalLines()).some((l) => l.includes("whoami; pwd"));
+    for (let attempt = 1; ; attempt++) {
+      // The keys go to the window in front: make sure that is this one.
+      if (!mainWindow("front").foreground) throw new Error("the main window did not come to the front");
+      await uia.type("the terminal's input", { window: MAIN, role: "edit", nameRegex: `^Terminal \\d+, ${literally(WORKSPACE)}$` }, command, { enter: true });
+      if (await until("the typed command to echo in the terminal", echoed, 15_000, 500).then(() => true, () => false)) return;
+      if (attempt >= 3) throw new Error("the typed command never echoed in the terminal after 3 tries");
+    }
   });
   const shows = (text) =>
     uia.waitFor(`the terminal line "${text}"`, { window: MAIN, role: "listitem", nameRegex: `^\\s*${literally(text)}\\s*$` }, 60_000).then(

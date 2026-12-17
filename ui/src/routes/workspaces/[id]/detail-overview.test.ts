@@ -370,7 +370,7 @@ describe("the overview", () => {
     const banner = await screen.findByTestId("disk-warning-root");
     expect(banner).toHaveAttribute("role", "alert");
     expect(banner).toHaveTextContent("Root disk nearly full: 95 % used.");
-    expect(banner).toHaveTextContent("the volume and your work are untouched");
+    expect(banner).not.toHaveTextContent("untouched");
     expect(screen.queryByTestId("disk-warning-volume")).toBeNull();
     cleanup();
     render(Settings);
@@ -449,10 +449,7 @@ describe("the overview", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Reset the root disk of demo?");
     expect(dialog).toHaveTextContent(
-      "packages reinstall and caches rebuild on the next start",
-    );
-    expect(dialog).toHaveTextContent(
-      "The volume, with your repositories and files, is untouched.",
+      "The home directory, tool caches and packages installed outside the volume are lost; packages reinstall on the next start. The volume is untouched.",
     );
     expect(api.calls).not.toContain(
       "POST /api/workspaces/{id}/reset-root-disk",
@@ -566,7 +563,9 @@ describe("the overview", () => {
     render(Overview);
     const banner = await screen.findByTestId("disk-warning-volume");
     expect(banner).toHaveTextContent("Volume nearly full: 97 % used.");
-    expect(banner).toHaveTextContent("cannot grow");
+    expect(banner).toHaveTextContent(
+      "The volume can't grow: delete files in the workspace, then use Reclaim space in Settings.",
+    );
     expect(within(banner).queryByRole("button")).toBeNull();
     cleanup();
     render(Settings);
@@ -730,10 +729,7 @@ describe("the overview", () => {
     cleanup();
     render(Settings);
     expect(
-      await screen.findByText(/this removes the workspace from Puddle/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete workspace…" }),
+      await screen.findByRole("button", { name: "Delete workspace…" }),
     ).toBeEnabled();
   });
 

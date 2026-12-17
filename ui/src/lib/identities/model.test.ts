@@ -6,7 +6,6 @@ import {
   authorFill,
   authorProblem,
   azLoginCommand,
-  azNote,
   azSource,
   canSignIn,
   checkFromLast,
@@ -522,8 +521,6 @@ describe("the Azure CLI source", () => {
     expect(azLoginCommand("contoso.onmicrosoft.com")).toBe(
       "az login --tenant contoso.onmicrosoft.com",
     );
-    expect(azNote(az)).toContain("`az login --tenant contoso.onmicrosoft.com`");
-    expect(azNote(az)).toContain("does not sign in for you");
     expect(canSignIn(az)).toBe(false);
     expect(canSignIn(gh)).toBe(true);
     expect(canSignIn(stored)).toBe(false);

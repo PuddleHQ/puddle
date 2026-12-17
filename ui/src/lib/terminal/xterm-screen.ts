@@ -164,25 +164,18 @@ export class XtermScreen implements Screen {
 
   #onKey(event: KeyboardEvent): boolean {
     if (event.type !== "keydown") return true;
-    const action: KeyAction = keyAction(
-      {
-        key: event.key,
-        ctrlKey: event.ctrlKey,
-        shiftKey: event.shiftKey,
-        altKey: event.altKey,
-        metaKey: event.metaKey,
-        altGraph: event.getModifierState("AltGraph"),
-      },
-      this.term.hasSelection(),
-    );
+    const action: KeyAction = keyAction({
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      metaKey: event.metaKey,
+      altGraph: event.getModifierState("AltGraph"),
+    });
     switch (action) {
       case "copy":
         event.preventDefault();
         this.copy();
-        return false;
-      case "copy-clear":
-        event.preventDefault();
-        if (this.copy()) this.term.clearSelection();
         return false;
       case "paste":
         // The webview's own paste event from this key press feeds the emulator; no clipboard permission.

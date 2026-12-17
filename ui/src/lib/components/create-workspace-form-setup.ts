@@ -77,13 +77,23 @@ export function mountWithLimits(
 export const field = (label: string) =>
   screen.getByLabelText(label) as HTMLInputElement;
 export const submit = () =>
-  screen.getByRole("button", { name: /Create workspace|Creating/ });
+  screen.getByRole("button", { name: /^Create|Creating/ });
 export const type = (label: string, value: string) =>
   fireEvent.input(field(label), { target: { value } });
 
-/** Opens row `n`'s fields in the repository table (the table shows one editor at a time). */
-export async function editRow(n = 1) {
-  const edit = screen.getByRole("button", { name: `Edit repository ${n}` });
-  if (edit.getAttribute("aria-expanded") !== "true")
-    await fireEvent.click(edit);
+/** Adds a repository the way a user does: the address typed into the search field, then Enter. */
+export async function addRepo(address: string) {
+  const search = field("Search or paste a URL");
+  await fireEvent.input(search, { target: { value: address } });
+  await fireEvent.keyDown(search, { key: "Enter" });
 }
+
+export const folderButton = () =>
+  screen.getByRole("button", { name: "From folder…" });
+/** Adds a row that starts from a folder on this computer (a browser tab: its path is typed). */
+export async function addFolderRow() {
+  await fireEvent.click(folderButton());
+}
+/** The directory field of the only repository row. */
+export const directory = () =>
+  screen.getByLabelText(/^Directory of /) as HTMLInputElement;

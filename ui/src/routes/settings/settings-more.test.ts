@@ -60,7 +60,7 @@ describe("disk space lines", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows Puddle's lines of 20 and 5 GB and saves a change on its Save button", async () => {
+  it("shows Puddle's lines of 20 and 5 GiB and saves a change on its Save button", async () => {
     await open();
     expect(warn()).toHaveValue("20");
     expect(fail()).toHaveValue("5");
@@ -72,6 +72,24 @@ describe("disk space lines", () => {
     expect(api.ui.disk_fail_free_gb).toBe(10);
   });
 
+  it("labels the disk lines and describes the check and app-error rows in exact words", async () => {
+    await open();
+    expect(
+      screen.getByText("Warn when free space is under (GiB)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Fail when free space is under (GiB)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Checks virtualization, the hypervisor, the bundled runtime and a tiny test workspace.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Errors in Puddle's pages that no code expected."),
+    ).toBeInTheDocument();
+  });
+
   it("shows what is stored", async () => {
     api.ui.disk_warn_free_gb = 40;
     api.ui.disk_fail_free_gb = 8;
@@ -80,16 +98,16 @@ describe("disk space lines", () => {
     expect(fail()).toHaveValue("8");
   });
 
-  it("refuses an amount that is not a number of GB from 1 to 10000", async () => {
+  it("refuses an amount that is not a number of GiB from 1 to 10000", async () => {
     await open();
     await type(warn(), "0");
     expect(
-      await screen.findByText("Use between 1 and 10000 GB."),
+      await screen.findByText("Use between 1 and 10000 GiB."),
     ).toBeVisible();
     expect(warn()).toHaveAttribute("aria-invalid", "true");
     await type(fail(), "lots");
     expect(
-      await screen.findByText("Enter a whole number of GB."),
+      await screen.findByText("Enter a whole number of GiB."),
     ).toBeVisible();
     expect(
       screen.getByRole("button", {
@@ -108,7 +126,7 @@ describe("disk space lines", () => {
     await type(fail(), "25");
     expect(
       await screen.findByText(
-        "The failure line (25 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
+        "The failure line (25 GiB) cannot be above the warning line (20 GiB). Raise the warning line first, or lower the failure line first.",
       ),
     ).toBeVisible();
     expect(
@@ -490,6 +508,25 @@ describe("Microsoft's server", () => {
 });
 
 describe("the editor defaults", () => {
+  it("words the theme, key bindings and custom settings hints once, with no default appended", async () => {
+    await open();
+    expect(
+      screen.getByText("Empty follows the system colour scheme.", {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("A JSON array like keybindings.json.", { exact: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("A JSON object like settings.json, no comments.", {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("none added");
+    expect(document.body.textContent).not.toContain("Follows the system");
+  });
+
   it("shows them unset, saves each one and sends the group whole", async () => {
     await open();
     expect(screen.getByLabelText("Editor colour theme")).toHaveValue("");

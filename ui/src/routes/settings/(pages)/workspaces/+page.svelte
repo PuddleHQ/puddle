@@ -28,7 +28,6 @@
     <SelectRow
       id="set-memory"
       label="Default memory"
-      desc="New workspaces start with this; a workspace can set its own."
       restart
       value={String(eff.memory.value)}
       options={memorySizes(eff.memory.value).map((s) => ({
@@ -47,7 +46,6 @@
     <SelectRow
       id="set-cpus"
       label="Default CPUs"
-      desc="New workspaces start with this count; a workspace can set its own."
       how={CPUS_NOTE}
       restart
       value={String(eff.cpus.value)}
@@ -92,7 +90,7 @@
     <SelectRow
       id="set-clip"
       label="Clipboard reads by pages"
-      desc="What new workspaces start with. Typing Ctrl+V always works; this is for pages that read the clipboard by themselves. Each workspace can change its own on its Settings tab."
+      desc="For pages that read the clipboard themselves. Ctrl+V always works."
       value={eff.clipboard_read.value}
       options={[
         { value: "ask", label: "Ask once per workspace" },

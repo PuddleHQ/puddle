@@ -7,9 +7,12 @@
 //! would start a machine of its own): the check also reads the free space of the drive that holds
 //! the data, so a failed check or a full drive refuses the start, and every refused workspace gets
 //! one problem line that says why. A workspace deleted since is skipped without a line.
+//!
+//! The ids not handled yet stay in a shared [`Pending`] set, so a quit in the middle of the restore
+//! can write them into its own list and the start after it picks them up again.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use puddle_compute::Runtime;
@@ -43,16 +46,52 @@ fn failed(report: &DoctorReport) -> Option<String> {
     (!found.is_empty()).then(|| format!("the system check fails ({})", found.join("; ")))
 }
 
-/// Starts `ids` one after the other, each once the one before has finished starting.
+/// The workspaces the restore has not finished with: the quit keeps them for the next start.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Pending(Arc<Mutex<BTreeSet<WorkspaceId>>>);
+
+impl Pending {
+    pub(crate) fn new(ids: BTreeSet<WorkspaceId>) -> Self {
+        Self(Arc::new(Mutex::new(ids)))
+    }
+
+    /// The ids still waiting, in order.
+    pub(crate) fn snapshot(&self) -> BTreeSet<WorkspaceId> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn first(&self) -> Option<WorkspaceId> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .first()
+            .cloned()
+    }
+
+    fn done(&self, id: &WorkspaceId) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+}
+
+/// Starts the `pending` ids one after the other, each once the one before has finished starting.
+/// An id leaves `pending` when its workspace is handled, started or refused with a line; one cut
+/// off by the quit stays.
 pub(crate) async fn run<R: Runtime + Clone>(
     workspaces: HostWorkspaces<R>,
     doctor: Arc<dyn DoctorService>,
-    ids: BTreeSet<WorkspaceId>,
+    pending: Pending,
 ) {
-    for id in ids {
+    while let Some(id) = pending.first() {
         if !restore_one(&workspaces, doctor.as_ref(), &id).await {
             return;
         }
+        pending.done(&id);
     }
 }
 

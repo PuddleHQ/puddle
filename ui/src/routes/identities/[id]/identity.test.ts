@@ -172,7 +172,7 @@ describe("one identity", () => {
       stored.getByRole("button", { name: /^Test Pasted token/ }),
     );
     await waitFor(() => expect(stored.getByText("OK")).toBeInTheDocument());
-    expect(stored.getByRole("status")).toHaveTextContent("never shows it");
+    expect(stored.queryByRole("status")).toBeNull();
     // A pasted token has nothing to sign in to.
     expect(stored.queryByRole("button", { name: /Sign in/ })).toBeNull();
   });
@@ -201,9 +201,7 @@ describe("one identity", () => {
     render(Page);
     await screen.findByRole("heading", { level: 1, name: "Work" });
     const row = within(cred(line));
-    expect(row.getByTestId("az-note")).toHaveTextContent(
-      "Install `az`, then run `az login --tenant contoso.onmicrosoft.com` in a terminal",
-    );
+    expect(row.queryByTestId("az-note")).toBeNull();
     await fireEvent.click(row.getByRole("button", { name: /^Test Azure CLI/ }));
     expect(await row.findByTestId("fix-step")).toHaveTextContent(
       "Run `az login --tenant contoso.onmicrosoft.com` in a terminal and finish the sign-in.",
@@ -423,7 +421,9 @@ describe("one identity", () => {
     await screen.findByRole("heading", { level: 1, name: "Work" });
     await fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const confirm = await screen.findByRole("alertdialog");
-    expect(confirm).toHaveTextContent("web-shop will lose it");
+    expect(confirm).toHaveTextContent(
+      "web-shop lose its credentials and author. Its pasted tokens are deleted too.",
+    );
     await fireEvent.click(
       within(confirm).getByRole("button", { name: "Delete Work" }),
     );

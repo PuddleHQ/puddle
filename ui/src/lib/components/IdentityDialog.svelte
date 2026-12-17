@@ -191,7 +191,6 @@
 <FormDialog
   bind:open
   title={mode === "create" ? "Add identity" : "Edit identity"}
-  description="An identity is who commits and signs in: the author Git writes into commits, and the credentials Puddle adds to Git requests as they leave a workspace. The secrets stay on this computer."
 >
   <form id="{id}-form" onsubmit={submit} novalidate>
     <div class="field">
@@ -247,10 +246,7 @@
   <section class="creds" aria-labelledby="{id}-creds">
     <h3 id="{id}-creds">Credentials</h3>
     {#if credentials.length === 0}
-      <p class="hint">
-        None yet. Without one, Git requests from a workspace go out without a
-        sign-in, which works for public repositories.
-      </p>
+      <p class="hint">None yet.</p>
     {:else}
       <ul>
         {#each credentials as credential (describeSource(credential.source))}

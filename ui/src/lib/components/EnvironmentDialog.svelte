@@ -2,19 +2,17 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import {
-    DECRYPT_HOSTS,
     hostsText,
     nameProblem,
     parseHosts,
-    PLACE_HINT,
     placeOf,
-    SECRET_NEVER_IN,
-    SWAP_LIMITS,
+    SWAP_NOTES,
     type EnvSet,
     type EnvVariable,
     type PlaceChoice,
   } from "#lib/environment/model.ts";
   import FormDialog from "./FormDialog.svelte";
+  import InfoTip from "./InfoTip.svelte";
 
   // Adds a variable or a secret, or edits one: a plain variable's value, or a secret's hosts, the
   // place in a request it is swapped in, and (when typed) its new value. A secret's current value is not known here and is never asked back.
@@ -181,14 +179,11 @@
           spellcheck="false"
           bind:value
           oninput={() => (refusal = null)}
-          aria-describedby="{id}-value-hint"
+          aria-describedby={keepsValue ? `${id}-value-hint` : undefined}
         />
-        <p class="hint" id="{id}-value-hint">
-          {keepsValue
-            ? "Leave it empty to keep the value Puddle holds; it is never shown again."
-            : "Written once and never shown again."}
-          {SECRET_NEVER_IN}
-        </p>
+        {#if keepsValue}
+          <p class="hint" id="{id}-value-hint">Empty keeps the stored value.</p>
+        {/if}
       {:else}
         <textarea
           id="{id}-value"
@@ -213,12 +208,15 @@
           oninput={() => (refusal = null)}
           aria-describedby="{id}-hosts-hint"></textarea>
         <p class="hint" id="{id}-hosts-hint">
-          One per line: a name, or *.name for every name below it.
-          {DECRYPT_HOSTS}
+          One per line; *.example.com works.
         </p>
       </div>
-      <fieldset aria-describedby="{id}-place-hint">
-        <legend>Where the tool sends it</legend>
+      <fieldset>
+        <legend>
+          Where the tool sends it <InfoTip about="the swap">
+            {#each SWAP_NOTES as note (note)}<p>{note}</p>{/each}
+          </InfoTip>
+        </legend>
         <label class="choice">
           <input type="radio" bind:group={place} value="header" />
           In a header (most tools)
@@ -247,9 +245,7 @@
           <input type="radio" bind:group={place} value="path" />
           In the path of the URL
         </label>
-        <p class="hint" id="{id}-place-hint">{PLACE_HINT}</p>
       </fieldset>
-      <p class="hint" role="note">{SWAP_LIMITS}</p>
     {/if}
     {#if problem}
       <p class="error" id="{id}-error" role="alert">{problem}</p>

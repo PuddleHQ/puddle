@@ -101,6 +101,36 @@ fn a_proc_stat_line_gives_pid_parent_name_start_and_cpu() {
     );
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+fn a_thread_is_described_by_its_state_wait_function_and_the_file_its_call_reads() {
+    let stat = "42 (mitm (dump) x) D 7 42 42 0 -1";
+    let text = os::describe_thread(
+        "42",
+        stat,
+        "io_schedule\n",
+        "0 0x5 0x7f00 0x400 0 0 0 0x7ffd 0x7f12",
+        |fd| (fd == 5).then(|| "/lab/venv/lib/x.pyc".to_owned()),
+    );
+    assert_eq!(
+        text,
+        "thread 42 state D in kernel function io_schedule syscall 0 (first argument names /lab/venv/lib/x.pyc)"
+    );
+    // Not in a call, nothing to sleep in, and a descriptor that names nothing.
+    assert_eq!(
+        os::describe_thread("1", "1 (x) R 0", "0", "running", |_| None),
+        "thread 1 state R in kernel function none syscall running in user space"
+    );
+    assert_eq!(
+        os::describe_thread("1", "1 (x) S 0", "", "-1 0x0 0x0", |_| None),
+        "thread 1 state S in kernel function none syscall none"
+    );
+    assert_eq!(
+        os::describe_thread("1", "1 (x) S 0", "do_epoll_wait", "232 0x9 0x1", |_| None),
+        "thread 1 state S in kernel function do_epoll_wait syscall 232"
+    );
+}
+
 /// A shell that starts a long child and waits for it: a tree of two.
 fn shell_with_a_child() -> Child {
     let (shell, args, _) = programs::SHELL_WITH_A_CHILD;
@@ -162,6 +192,14 @@ fn a_running_tree_is_read_with_its_child_and_reported() {
     );
     assert!(evidence.contains("a trivial program"), "{evidence}");
     assert!(evidence.contains("to start and end"), "{evidence}");
+    // The shell sleeps waiting for its child: Linux says what each process waits on.
+    #[cfg(target_os = "linux")]
+    assert!(
+        evidence.contains(&format!(
+            "sh pid {pid} waits:\n    thread {pid} state S in kernel function"
+        )),
+        "{evidence}"
+    );
     let (free, total) = os::memory().unwrap();
     assert!(0 < free && free <= total, "{free} of {total}");
     assert!(evidence.contains("free memory: "), "{evidence}");

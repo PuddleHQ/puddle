@@ -12,7 +12,6 @@
   import SignInDialog from "#lib/components/SignInDialog.svelte";
   import Toast from "#lib/components/Toast.svelte";
   import {
-    azNote,
     canSignIn,
     coverageText,
     describeSource,
@@ -159,10 +158,7 @@
   <section aria-labelledby="credentials">
     <h2 id="credentials">Credentials</h2>
     {#if identity.credentials.length === 0}
-      <p class="muted">
-        None. Git requests from this identity's workspaces go out without a
-        sign-in. Edit the identity to add one.
-      </p>
+      <p class="muted">None.</p>
     {:else}
       <ul class="creds">
         {#each identity.credentials as credential (describeSource(credential.source))}
@@ -187,11 +183,6 @@
               <p class="muted">
                 Covers {coverageText(credential.covers, credential.host)}
               </p>
-              {#if credential.source.kind === "az_cli"}
-                <p class="muted" data-testid="az-note">
-                  {azNote(credential.source)}
-                </p>
-              {/if}
               {#if check.state === "problem"}
                 <p class="problem" role="status">{check.message}</p>
                 {#if check.fixStep}
@@ -200,11 +191,6 @@
                     {check.fixStep}
                   </p>
                 {/if}
-              {:else if check.state === "ok"}
-                <p class="muted" role="status">
-                  Puddle can read it. (It checks that a token comes back, and
-                  never shows it.)
-                </p>
               {/if}
               {#if seen}
                 <p class="muted" data-testid="checked">{seen}</p>
@@ -287,8 +273,8 @@
     title="Delete identity"
     summary="Delete {identity.label}?"
     detail={identity.workspaces.length === 0
-      ? "No workspace uses it. Pasted tokens it holds are removed from your operating system's credential store."
-      : `${identity.workspaces.join(", ")} will lose it and go without its credentials and author. Pasted tokens it holds are removed from your operating system's credential store.`}
+      ? "No workspace uses it. Its pasted tokens are deleted too."
+      : `${identity.workspaces.join(", ")} lose its credentials and author. Its pasted tokens are deleted too.`}
     confirmLabel="Delete {identity.label}"
     tone="deny"
     onConfirm={confirmDelete}

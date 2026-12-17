@@ -61,9 +61,7 @@ describe("the settings tab", () => {
     const memory = await open();
     expect(memory.value).toBe("8192");
     expect(within(memory).queryByText(/Use the global/)).toBeNull();
-    expect(
-      screen.getAllByText(/Applies at the next start/)[0],
-    ).toBeInTheDocument();
+    expect(memory).not.toHaveAccessibleDescription();
     expect(screen.getAllByText("Global setting").length).toBeGreaterThan(0);
     // The default is the visible resting value of the control: it carries no pill of its own.
     expect(screen.queryByText("Puddle's default")).toBeNull();
@@ -235,9 +233,7 @@ describe("the settings tab", () => {
     await screen.findByText("Memory saved.");
     expect(api.overrides["w-demo"]?.memory).toBe(16_384);
     expect(
-      await screen.findByText(
-        "The new memory applies the next time the workspace starts.",
-      ),
+      await screen.findByText("The new memory applies at the next start."),
     ).toBeInTheDocument();
     expect(screen.getByText("This workspace")).toBeInTheDocument();
     await fireEvent.click(
@@ -258,14 +254,11 @@ describe("the settings tab", () => {
     const cpus = screen.getByLabelText("CPUs") as HTMLSelectElement;
     expect(cpus.value).toBe("4");
     expect(within(cpus).queryByText(/Use the global/)).toBeNull();
-    expect(
-      screen.getAllByText(/Applies at the next start/)[1],
-    ).toBeInTheDocument();
     await fireEvent.change(cpus, { target: { value: "2" } });
     await screen.findByText("CPUs saved.");
     expect(api.overrides["w-demo"]?.cpus).toBe(2);
     expect(
-      await screen.findByText(/The new CPU count applies the next time/),
+      await screen.findByText("The new CPU count applies at the next start."),
     ).toBeInTheDocument();
     await fireEvent.click(
       screen.getByRole("button", {
@@ -295,7 +288,7 @@ describe("the settings tab", () => {
     const memory = await open();
     await fireEvent.change(memory, { target: { value: "4096" } });
     await screen.findByText("Memory saved.");
-    expect(screen.queryByText(/applies the next time/)).toBeNull();
+    expect(screen.queryByText(/applies at the next start/)).toBeNull();
   });
 
   it("turns direct SSH off or back to the global setting at once, and asks the trust text before on", async () => {

@@ -89,7 +89,7 @@ test("is the second tab of the workspace page and offers a terminal in a running
     "page",
   );
   await start(page);
-  await expect(page.getByText(/No terminal is open/)).toHaveCount(0);
+  await expect(page.getByText("No terminal open.")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Terminal 1" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -150,7 +150,7 @@ test("closing the last terminal leaves the tab empty with a button, and does not
   await open(page, backend);
   await start(page);
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
-  await expect(page.getByText(/No terminal is open/)).toBeVisible();
+  await expect(page.getByText("No terminal open.")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await newTerminal(page).click();
   await expect(page.getByRole("tab", { name: "Terminal 2" })).toBeVisible();
@@ -590,7 +590,7 @@ test("dragging the mouse selects text that Ctrl+Shift+C and the menu's Copy put 
   await expect(screen(page)).toContainText("$ from clipboard");
 });
 
-test("Ctrl+C copies a selection and clears it, Ctrl+V pastes it back", async ({
+test("Ctrl+C with a selection copies nothing: it goes to the shell", async ({
   page,
   backend,
   browserName,
@@ -612,12 +612,13 @@ test("Ctrl+C copies a selection and clears it, Ctrl+V pastes it back", async ({
     steps: 6,
   });
   await page.mouse.up();
+  await page.evaluate(() => navigator.clipboard.writeText("untouched"));
   await page.keyboard.press("Control+C");
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe("red-text");
-  await page.keyboard.press("Control+V");
-  await expect(screen(page)).toContainText("$ red-text");
+  await staysEqual(
+    page,
+    () => page.evaluate(() => navigator.clipboard.readText()),
+    "untouched",
+  );
 });
 
 test("the terminal's colours follow the theme", async ({ page, backend }) => {

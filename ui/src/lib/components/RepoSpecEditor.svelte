@@ -11,8 +11,7 @@
   } from "#lib/workspaces/repo-rows.ts";
   import "#lib/theme/controls.css";
 
-  // The fields that say how one repository is cloned into a workspace: where the code comes from,
-  // its address, the directory, the Git identity and whether the workspace may push. The create
+  // The fields that say how one repository is cloned into a workspace: its address, the directory, the Git identity and whether the workspace may push. The create
   // form opens it for one table row at a time; the Git page's add-repository dialog reuses it.
   // It changes `row` in place and leaves everything about the list (clashes, order, focus) to the
   // owner, which hears of a change through `onedit`.
@@ -24,12 +23,8 @@
     offered,
     selected,
     preview,
-    mayUseFolders,
-    desktop,
-    choosing = false,
     onedit,
     onleave,
-    onfolder,
     onpick,
   }: {
     row: RowDraft;
@@ -45,18 +40,10 @@
     selected: string;
     /** What the host will use for this row, when the address names a repository. */
     preview?: Preview | undefined;
-    /** Whether a checkout on this computer may be the source. */
-    mayUseFolders: boolean;
-    /** Whether the folder dialog exists (the desktop app). */
-    desktop: boolean;
-    /** The folder dialog is open. */
-    choosing?: boolean;
     /** Any field was changed by the user: the owner drops the errors it showed. */
     onedit?: () => void;
     /** The address field was left. */
     onleave?: () => void;
-    /** Choose folder was pressed. */
-    onfolder?: () => void;
     /** A repository was picked from the picker's listing. */
     onpick?: (
       repo: Pick<RepoView, "url" | "archived" | "role">,
@@ -68,87 +55,13 @@
 </script>
 
 <div class="spec">
-  <div class="source" role="radiogroup" aria-label="Where the code comes from">
-    <label>
-      <input
-        type="radio"
-        name={id("source")}
-        value="address"
-        bind:group={row.source}
-        onchange={() => onedit?.()}
-        data-testid="source-address"
-      />
-      Clone from an address
-    </label>
-    {#if mayUseFolders}
-      <label>
-        <input
-          type="radio"
-          name={id("source")}
-          value="folder"
-          bind:group={row.source}
-          onchange={() => onedit?.()}
-          data-testid="source-folder"
-        />
-        From a folder on this computer
-      </label>
-    {/if}
-  </div>
-
-  {#if row.source === "folder"}
-    <div class="field">
-      <label for={id("localPath")}>Folder of the checkout</label>
-      <div class="with-action">
-        <input
-          class="input-fill"
-          id={id("localPath")}
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="/home/you/project or C:\Users\you\project"
-          bind:value={row.localPath}
-          oninput={() => onedit?.()}
-          aria-invalid={errors.localPath ? "true" : undefined}
-          aria-describedby={errors.localPath
-            ? id("localPath-error")
-            : id("localPath-hint")}
-        />
-        {#if desktop}
-          <button
-            type="button"
-            class="btn"
-            data-testid="choose-folder"
-            disabled={choosing}
-            onclick={() => onfolder?.()}
-          >
-            Choose folder
-          </button>
-        {/if}
-      </div>
-      {#if errors.localPath}
-        <p class="error" id={id("localPath-error")} role="alert">
-          {errors.localPath}
-        </p>
-      {:else}
-        <p class="hint" id={id("localPath-hint")}>
-          Commits and branches are copied; uncommitted changes and hooks stay.
-        </p>
-      {/if}
-    </div>
-  {/if}
-
   <RepositoryAddress
     id={id("url")}
     bind:value={row.url}
-    label={row.source === "folder"
-      ? "Git repository (HTTPS, optional)"
-      : "Git repository (HTTPS)"}
+    label="Git repository (HTTPS)"
     {identities}
     error={errors.url ?? null}
-    hint={row.source === "folder"
-      ? "Left empty, the checkout's own origin is used."
-      : "HTTPS URL, owner/repo (GitHub) or an SSH address."}
-    picker={row.source === "address"}
+    hint="HTTPS URL, owner/repo (GitHub) or an SSH address."
     oninput={() => {
       row.listedBy = null;
       row.pushBlock = null;
@@ -269,28 +182,12 @@
   .warn {
     color: var(--color-warning);
   }
-  .boxes,
-  .source {
+  .boxes {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-4);
   }
-  .source label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--control-size);
-  }
-  .with-action {
-    display: flex;
-    gap: var(--space-2);
-    align-items: stretch;
-  }
   .boxes .choice {
     min-height: var(--control-size);
-  }
-  .btn:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 </style>

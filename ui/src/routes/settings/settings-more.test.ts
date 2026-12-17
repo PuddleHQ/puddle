@@ -508,6 +508,25 @@ describe("Microsoft's server", () => {
 });
 
 describe("the editor defaults", () => {
+  it("words the theme, key bindings and custom settings hints once, with no default appended", async () => {
+    await open();
+    expect(
+      screen.getByText("Empty follows the system colour scheme.", {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("A JSON array like keybindings.json.", { exact: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("A JSON object like settings.json, no comments.", {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("none added");
+    expect(document.body.textContent).not.toContain("Follows the system");
+  });
+
   it("shows them unset, saves each one and sends the group whole", async () => {
     await open();
     expect(screen.getByLabelText("Editor colour theme")).toHaveValue("");

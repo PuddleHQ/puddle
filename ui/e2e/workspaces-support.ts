@@ -118,3 +118,20 @@ export async function openDetail(
     page.getByRole("heading", { level: 1, name, exact: true }),
   ).toBeVisible();
 }
+
+/** Types an address into the create form's search field and presses Enter: the repository joins the list. */
+export async function addAddress(
+  scope: Page | Locator,
+  value: string,
+): Promise<void> {
+  const search = scope.getByLabel("Search or paste a URL");
+  await search.fill(value);
+  await search.press("Enter");
+}
+
+/** Opens the create form's folded Options (CPUs, memory, image). */
+export async function openOptions(scope: Page | Locator): Promise<void> {
+  const details = scope.locator("details").filter({ hasText: /^Options/ });
+  if ((await details.getAttribute("open")) === null)
+    await details.locator("summary").click();
+}

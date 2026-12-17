@@ -31,9 +31,12 @@ afterEach(() => {
 });
 
 describe("the New workspace screen", () => {
-  it("shows the resources inline, with no submenu", async () => {
+  it("folds the resources under Options, with no submenu", async () => {
     render(Page);
-    expect(await screen.findByLabelText("Memory (GiB)")).toBeVisible();
+    const memory = await screen.findByLabelText("Memory (GiB)");
+    expect(memory).not.toBeVisible();
+    await fireEvent.click(screen.getByText(/^Options/));
+    expect(memory).toBeVisible();
     expect(screen.getByLabelText("Image")).toBeVisible();
     expect(
       screen.queryByText(/Start folder, image, memory and CPUs/),
@@ -50,9 +53,7 @@ describe("the New workspace screen", () => {
   it("takes the repository from the link", async () => {
     h.search = "?url=https%3A%2F%2Fgithub.com%2Facme%2Fweb";
     render(Page);
-    expect(await screen.findByLabelText("Git repository (HTTPS)")).toHaveValue(
-      "https://github.com/acme/web",
-    );
+    expect(await screen.findByTestId("repo-row")).toHaveTextContent("acme/web");
   });
 
   it("goes back to the list on Cancel", async () => {
@@ -69,12 +70,11 @@ describe("the New workspace screen", () => {
       value: workspace("web"),
     });
     render(Page);
-    await fireEvent.input(
-      await screen.findByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/web" },
-      },
-    );
+    const search = await screen.findByLabelText("Search or paste a URL");
+    await fireEvent.input(search, {
+      target: { value: "https://github.com/acme/web" },
+    });
+    await fireEvent.keyDown(search, { key: "Enter" });
     await fireEvent.click(
       await screen.findByRole("button", { name: "Create workspace" }),
     );
@@ -135,9 +135,11 @@ describe("New workspace like this", () => {
     h.search = "?like=w-api";
     render(Page);
     expect(await screen.findByLabelText("Name")).toHaveValue("api 3");
-    expect(screen.getAllByLabelText("Git repository (HTTPS)")).toHaveLength(1);
-    expect(screen.getByLabelText("Git repository (HTTPS)")).toHaveValue(
-      "https://github.com/acme/api.git",
+    const lines = screen.getAllByTestId("repo-row");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent("acme/api");
+    expect(screen.getByLabelText("Directory of acme/docs")).toHaveValue(
+      "handbook",
     );
     expect(screen.getByLabelText("Image")).toHaveValue("ghcr.io/acme/dev:1");
     expect(screen.getByLabelText("Memory (GiB)")).toHaveValue("6");

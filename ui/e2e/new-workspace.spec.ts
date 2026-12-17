@@ -21,9 +21,7 @@ test.describe("new workspace page", () => {
     await page.goto(
       `/workspaces/new?url=${encodeURIComponent("https://github.com/acme/fresh.git")}`,
     );
-    await expect(page.getByLabel("Git repository (HTTPS)")).toHaveValue(
-      "https://github.com/acme/fresh.git",
-    );
+    await expect(page.getByTestId("repo-row")).toContainText("acme/fresh");
     await expectNoAxeViolations(page, "form opened from a repository");
   });
 });
@@ -60,7 +58,7 @@ test.describe("scratch workspace", () => {
     await expect(page.getByTestId("repo-row")).toHaveCount(0);
     await expect(page.getByLabel("Name")).toHaveValue(/^scratch-\d+$/);
     const name = await page.getByLabel("Name").inputValue();
-    await page.getByRole("button", { name: "Create workspace" }).click();
+    await page.getByRole("button", { name: "Create empty workspace" }).click();
     await expect(page).toHaveURL(/\/workspaces$/);
     const response = await request.get(`/api/workspaces/${name}`, {
       headers: { Authorization: `Bearer ${backend.token}` },
@@ -86,9 +84,7 @@ test.describe("new workspace like an existing one", () => {
       .click();
     await expect(page).toHaveURL(/\/workspaces\/new\?like=/);
     await expect(page.getByLabel("Name")).toHaveValue("docs-site 2");
-    await expect(page.getByLabel("Git repository (HTTPS)")).toHaveValue(
-      "https://github.com/acme/docs-site.git",
-    );
+    await expect(page.getByTestId("repo-row")).toContainText("acme/docs-site");
     await expect(page.getByLabel("Memory (GiB)")).toHaveValue("4");
     await page.getByRole("button", { name: "Create workspace" }).click();
     await expect(page).toHaveURL(/\/workspaces\/(?!new)[^/]+$/);

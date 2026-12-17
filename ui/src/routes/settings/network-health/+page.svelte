@@ -49,9 +49,8 @@
     <p class="crumb"><a href="/settings/network">Settings</a> /</p>
     <h1 bind:this={heading} tabindex="-1">Network health</h1>
     <p class="sub">
-      How Puddle reaches the internet from this computer: the proxy it found,
-      how it signs in, and the company certificates workspaces get. Passwords
-      and tokens are never shown.
+      The proxy found, the sign-in, and the company certificates workspaces get.
+      Passwords and tokens are never shown.
     </p>
   </div>
   <button

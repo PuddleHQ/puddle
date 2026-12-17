@@ -6,9 +6,6 @@
   import {
     EXTENSIONS_DEFAULT,
     FONT_DEFAULT,
-    CUSTOM_SETTINGS_DEFAULT,
-    KEYBINDINGS_DEFAULT,
-    THEME_DEFAULT,
     editorOf,
     extensionsText,
     fontSizeText,
@@ -46,7 +43,7 @@
     <ValueRow
       id="set-editor-theme"
       label="Editor colour theme"
-      desc="The theme's name as the editor lists it. Empty follows the system colour scheme. {THEME_DEFAULT}."
+      desc="Empty follows the system colour scheme."
       how="A workspace can use its own theme on its settings page. The editor keeps any theme you pick inside it: a default is only applied again while you have not changed that setting yourself."
       value={stored.colour_theme ?? ""}
       width="wide"
@@ -83,7 +80,7 @@
     <ValueRow
       id="set-editor-keybindings"
       label="Key bindings"
-      desc="A JSON array of key and command objects, the same shape as the editor's keybindings.json. Empty adds {KEYBINDINGS_DEFAULT.toLowerCase()}."
+      desc="A JSON array like keybindings.json."
       value={stored.keybindings ?? ""}
       mono
       multiline
@@ -95,7 +92,7 @@
     <ValueRow
       id="set-editor-custom-settings"
       label="Custom editor settings"
-      desc="Your own editor settings as a JSON object, the shape of the editor's settings.json without comments, used as defaults for new workspaces. Empty adds {CUSTOM_SETTINGS_DEFAULT.toLowerCase()}."
+      desc="A JSON object like settings.json, no comments."
       how="A setting you change inside a workspace is never overwritten. The theme and font size have their own fields above and are refused here."
       value={stored.settings ?? ""}
       mono

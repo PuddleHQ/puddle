@@ -64,7 +64,7 @@ describe("first-run import", () => {
       expect(svc.apply).toHaveBeenCalledWith(preview.staging_id, "add"),
     );
     expect(await screen.findByTestId("import-waiting")).toHaveTextContent(
-      "Setup continues after the restart",
+      /^\s*Puddle is restarting to apply the file\.\s*$/,
     );
     expect(screen.queryByTestId("import-preview")).toBeNull();
   });

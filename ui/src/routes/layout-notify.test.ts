@@ -174,6 +174,14 @@ describe("the page shell and notifications", () => {
     expect(shown).toEqual([]);
   });
 
+  it("loads the global settings in a browser tab, so the port notice switch holds before Settings is visited", async () => {
+    api.GET.mockClear();
+    render(Layout, { children: (() => {}) as never });
+    await vi.waitFor(() =>
+      expect(api.GET).toHaveBeenCalledWith("/api/settings"),
+    );
+  });
+
   it("says where files go when one is dropped on the page, until it is dismissed", async () => {
     render(Layout, { children: (() => {}) as never });
     await vi.waitFor(() => expect(api.POST).toHaveBeenCalled());

@@ -640,15 +640,15 @@ async fn vm_a_stopped_grow_leaves_no_orphaned_root_image_after_the_next_start() 
     };
     let mut at_most = Vec::new();
     for mib in [8192_u32, 16384] {
+        // Boxed on its own: the SDK's apply future is about 18 KB.
         Box::pin(async {
-            harness
+            let change = harness
                 .record(n.as_str())
                 .await?
                 .modify()
                 .root_disk_size(mib)
-                .next_start()
-                .apply()
-                .await
+                .next_start();
+            Box::pin(change.apply()).await
         })
         .await
         .expect("grow the stopped root");

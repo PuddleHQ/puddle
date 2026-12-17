@@ -1,4 +1,4 @@
-# VM test seconds for ci/vm-partition.sh: <binary id> <test> <median seconds>, from vm-windows merge-queue runs 42233923655 42235623228 42235627666 (2026-11-06).; the browser editor tests (puddle-host::vm_browser_editor, vm_editor_*, puddle-vm-tests::vm_browser_smoke) from vm-windows dispatch 50139152786 (2026-12-17, T-3637).
+# VM test seconds for ci/vm-partition.sh: <binary id> <test> <median seconds>, from vm-windows merge-queue runs 42233923655 42235623228 42235627666 (2026-11-06).; the browser editor tests (puddle-host::vm_browser_editor, vm_editor_*, puddle-vm-tests::vm_browser_smoke) from vm-windows dispatch 50139152786.
 # Written by ci/vm-timings-refresh.sh; a missing or stale file makes the partition jobs fall back to the hash split.
 puddle-boot::vm_boot	an_environ_that_reads_empty_mid_exec_is_not_the_answer	0.042
 puddle-boot::vm_boot	vm_boot_hook_alpine	11.374

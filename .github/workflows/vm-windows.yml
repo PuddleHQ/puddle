@@ -285,7 +285,7 @@ jobs:
           name: vm-windows-agent
           path: ${{ runner.temp }}/bundle
       # The browser client (node and Chromium, crates/puddle-vm-tests/src/browser.rs) is installed only on a
-      # partition that runs a `vm_browser_*` or `vm_soak_browser_*` test (the browser editor tests, T-3637): listing the partition's share tells.
+      # partition that runs a `vm_browser_*` or `vm_soak_browser_*` test (the browser editor tests): listing the partition's share tells.
       # The same check as vm-linux.yml, over this tier's timings.
       - name: does this partition run a browser test?
         id: browser

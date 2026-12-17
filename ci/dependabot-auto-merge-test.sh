@@ -31,11 +31,12 @@ msg() {
     done
     printf '...\n\nSigned-off-by: dependabot[bot] <support@github.com>'
 }
-# pr <branch> <author> <body> [state] [draft] [base]
+# pr <branch> <author> <body> [state] [draft] [base] [extra commit headline] [extra commit author]
 pr() {
-    jq -n --arg b "$1" --arg a "$2" --arg m "$3" --arg s "${4:-OPEN}" --argjson d "${5:-false}" --arg base "${6:-develop}" \
+    jq -n --arg b "$1" --arg a "$2" --arg m "$3" --arg s "${4:-OPEN}" --argjson d "${5:-false}" --arg base "${6:-develop}" --arg xh "${7:-}" --arg xa "${8:-}" \
         '{state: $s, isDraft: $d, baseRefName: $base, headRefName: $b, headRefOid: "abc123",
-          commits: [{messageHeadline: "bump", messageBody: $m, authors: [{login: $a}]}]}'
+          commits: ([{messageHeadline: "bump", messageBody: $m, authors: [{login: $a}]}]
+            + (if $xh == "" then [] else [{messageHeadline: $xh, messageBody: "", authors: [{login: $xa}]}] end))}'
 }
 
 # run <label> <want armed 1|0> <want output fragment> <pr json file>
@@ -79,6 +80,17 @@ pr dependabot/npm_and_yarn/crates/puddle-api/openapi/develop/openapi-codegen-aut
 run "openapi auto group" 1 "arming" "$tmp/a"
 pr $B alice "$(msg tokio:patch)" >"$tmp/a"
 run "human commit" 0 "not authored by" "$tmp/a"
+U=dependabot/npm_and_yarn/ui/develop/auto-abc
+N='chore(ui): regenerate third-party notices for the npm bump'
+ga='github-actions[bot]'
+pr $U "$bot" "$(msg vite:minor)" OPEN false develop "$N" "$ga" >"$tmp/a"
+run "ui branch with the notices bot commit" 1 "arming" "$tmp/a"
+pr $U "$bot" "$(msg vite:minor)" OPEN false develop "fix: something else" "$ga" >"$tmp/a"
+run "ui branch with another bot commit" 0 "not authored by" "$tmp/a"
+pr $U "$bot" "$(msg vite:minor)" OPEN false develop "$N" alice >"$tmp/a"
+run "notices headline from a human" 0 "not authored by" "$tmp/a"
+pr $B "$bot" "$(msg tokio:patch)" OPEN false develop "$N" "$ga" >"$tmp/a"
+run "notices bot commit on a cargo branch" 0 "not authored by" "$tmp/a"
 pr $B "$bot" "$(msg tokio:patch)" OPEN true >"$tmp/a"
 run "draft" 0 "not an open, ready PR" "$tmp/a"
 pr $B "$bot" "$(msg tokio:patch)" MERGED >"$tmp/a"

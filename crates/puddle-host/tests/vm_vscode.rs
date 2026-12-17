@@ -158,6 +158,39 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         }
     }
 
+    /// What this computer holds for Remote-SSH right now: the Code, ssh and node processes with their
+    /// parents, start times and command lines, Remote-SSH's own storage folder (its `data.json` says a
+    /// local server is running) and its install lock files. The reload that ends with the new window
+    /// stuck before it starts ssh (nightly 2026-12-17: "No existing data file" after the same
+    /// window wrote one 14 s earlier) is explained by which of these still exist, and the logs do not say.
+    fn this_computer_state(user_data: &Path) -> String {
+        let storage = user_data
+            .join("User")
+            .join("globalStorage")
+            .join("ms-vscode-remote.remote-ssh");
+        let script = format!(
+            "Get-Date -Format o; \
+             Get-CimInstance Win32_Process -Filter \"Name='Code.exe' or Name='ssh.exe' or Name='node.exe'\" \
+             | Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | Format-List | Out-String -Width 4000; \
+             Get-ChildItem -Recurse -Force -LiteralPath '{}' -ErrorAction SilentlyContinue \
+             | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String -Width 4000; \
+             Get-ChildItem -Force -Path (Join-Path $env:TEMP 'vscode-remote-ssh-*') -ErrorAction SilentlyContinue \
+             | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String -Width 4000",
+            storage.display()
+        );
+        match std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+        {
+            Ok(done) => format!(
+                "{}{}",
+                String::from_utf8_lossy(&done.stdout),
+                String::from_utf8_lossy(&done.stderr)
+            ),
+            Err(error) => format!("powershell did not run: {error}"),
+        }
+    }
+
     /// Runs Reload Window and waits until the window is attached again. When it is not, the picture of
     /// the window, what its dialogs say and the window logs (Remote - SSH's output has the ssh
     /// client's stderr, so it says whether the new window ever started a connection) go into the
@@ -169,6 +202,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         logs: &Path,
         name: &str,
     ) -> Result<Attached, String> {
+        let user_data = logs.parent().unwrap_or(logs);
+        let _ = std::fs::write(
+            out.join(format!("{name}-before-reload-state.txt")),
+            this_computer_state(user_data),
+        );
         match window
             .reload(UP, &out.join(format!("{name}-reload.png")))
             .await
@@ -178,6 +216,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
                 let _ = window
                     .screenshot(&out.join(format!("{name}-after.png")))
                     .await;
+                let _ = std::fs::write(
+                    out.join(format!("{name}-after-state.txt")),
+                    this_computer_state(user_data),
+                );
                 let shows = window_shows(window).await;
                 copy_tree(logs, &out.join(format!("vsc-logs-{name}")));
                 Err(format!(

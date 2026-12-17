@@ -146,7 +146,9 @@ test.describe("the list", () => {
     backend,
   }) => {
     await openActivity(page, backend);
-    await expect(page.getByText("Every connection, decision")).toBeVisible();
+    await expect(
+      page.getByText("Connections, decisions and rule changes"),
+    ).toBeVisible();
     const hosts = await destinations(page);
     // The newest connection of the scenario is the blocked repo.example.org (1.2 s ago in the
     // scenario's minutes), the oldest the github.com one: order follows the log, not the host.

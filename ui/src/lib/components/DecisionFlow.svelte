@@ -432,8 +432,8 @@
     : "Allow for every workspace?"}
   summary={confirmText}
   detail={confirming?.choice.ruleSet
-    ? "The rule set is on for every workspace you have now and any you create later, except where you switched it off. You can undo it right after, or delete the entry on the Rules page."
-    : "This covers every workspace you have now and any you create later. You can undo it right after, or delete the rule on the Rules page."}
+    ? "Every workspace, current and future, except where you switched it off. Undo right after, or delete it on Rules."
+    : "Every workspace, current and future. Undo right after, or delete it on Rules."}
   confirmLabel={confirming?.choice.effect === "deny"
     ? "Deny in every workspace"
     : "Allow in every workspace"}

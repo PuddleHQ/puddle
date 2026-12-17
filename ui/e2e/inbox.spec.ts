@@ -528,9 +528,7 @@ test.describe("what can't be approved, and a burst of new hosts", () => {
     await ask(backend, "shop", "192.168.77.7");
     await openInbox(page, backend);
     const row = rowFor(page, "192.168.77.7");
-    await expect(row).toContainText(
-      "Private networks destinations are switched off",
-    );
+    await expect(row).toContainText("Private networks destinations are off");
     await expect(
       row.getByRole("link", { name: "Private networks" }),
     ).toHaveAttribute("href", "/settings/network#local-destinations");
@@ -1040,9 +1038,7 @@ test.describe("keyboard only", () => {
     await expect(tls.locator("ul.groups li")).toContainText(
       "HTTPS connection to tls.example.com",
     );
-    await expect(tls).toContainText(
-      "For a connection with no path, Puddle saw the address only",
-    );
+    await expect(tls).toContainText("No path: the request was not decrypted.");
   });
 
   test("shortcuts do nothing while a field has focus or a dialog is open", async ({

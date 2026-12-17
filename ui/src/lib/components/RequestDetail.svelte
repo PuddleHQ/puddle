@@ -135,16 +135,12 @@
       {/each}
     </ul>
     {#if list.more > 0}<p class="muted">and {list.more} more</p>{/if}
-    {#if list.groups.some((g) => g.method === null)}
-      <p class="muted">
-        For a connection with no path, Puddle saw the address only: the request
-        was encrypted and Puddle could not read it (the tool did not trust
-        Puddle's certificate, used HTTP/2 only, or went to another port).
-      </p>
-    {/if}
   {/if}
   <p class="muted">
-    Headers, query strings and bodies are never recorded: that is by design.
+    {#if list?.groups.some((g) => g.method === null)}No path: the request was
+      not decrypted.
+    {/if}
+    Headers, query strings and bodies are never recorded.
   </p>
 
   <button

@@ -45,6 +45,8 @@ pub(super) struct Background {
     pub(super) space_watch: AbortOnDrop,
     // Reads the disks' use now and then and warns when one reaches the threshold.
     pub(super) disk_watch: AbortOnDrop,
+    // Warns when the runtime woke a timer over a second late (one blocked worker stalls it all).
+    pub(super) runtime_lag: AbortOnDrop,
     // Starts the workspaces that were running at the last quit, when the user asked for it.
     pub(super) restore: AbortOnDrop,
 }
@@ -71,6 +73,7 @@ impl Background {
             editor_updates: watchers.editor_updates,
             space_watch: watchers.space_watch,
             disk_watch: watchers.disk_watch,
+            runtime_lag: watchers.runtime_lag,
             restore,
         }
     }
@@ -164,6 +167,7 @@ pub(super) struct Watchers {
     pub(super) editor_updates: AbortOnDrop,
     pub(super) space_watch: AbortOnDrop,
     pub(super) disk_watch: AbortOnDrop,
+    pub(super) runtime_lag: AbortOnDrop,
 }
 
 /// Passes `result` through. On an error, ends both sweeps of the failed start and waits until
@@ -212,6 +216,7 @@ pub(super) fn spawn_watchers<R: Runtime + Clone>(
         }),
     ));
     let disk_watch = AbortOnDrop(crate::disk_watch::spawn(service.clone()));
+    let runtime_lag = AbortOnDrop(crate::runtime_lag::spawn());
     Watchers {
         retired_sweep,
         git_changes,
@@ -219,5 +224,6 @@ pub(super) fn spawn_watchers<R: Runtime + Clone>(
         editor_updates,
         space_watch,
         disk_watch,
+        runtime_lag,
     }
 }

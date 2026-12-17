@@ -33,6 +33,7 @@ async fn a_free_runtime_reports_nothing() {
         let seen = seen.clone();
         move |_| *seen.lock().unwrap() += 1
     });
+    // flake-ok: an absence window: the probe ticks about ten times and must report none
     tokio::time::sleep(Duration::from_millis(100)).await;
     probe.abort();
     assert_eq!(*seen.lock().unwrap(), 0);

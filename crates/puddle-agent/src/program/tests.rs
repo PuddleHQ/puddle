@@ -94,6 +94,17 @@ fn a_peer_that_is_in_no_table_has_no_program() {
 }
 
 #[test]
+fn a_closed_connections_time_wait_row_does_not_hide_a_new_one_on_the_same_port() {
+    // The kernel lists a `TIME_WAIT` socket with inode 0 and no owner; a new connection that
+    // reuses its local port is listed too, and either row can come first.
+    let table = format!("{}{}", row("0100007F:A028", 0), row("0100007F:A028", 4242));
+    let proc = Proc::new(&table, "");
+    proc.process(812, 4242, "/usr/bin/curl", "curl");
+    let name = proc.resolver().resolve(peer("127.0.0.1:41000")).unwrap();
+    assert_eq!(name.as_str(), "curl");
+}
+
+#[test]
 fn a_socket_nobody_holds_has_no_program() {
     let proc = Proc::new(&row("0100007F:A028", 4242), "");
     proc.process(7, 1, "/usr/bin/cat", "cat");

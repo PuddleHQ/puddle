@@ -55,7 +55,7 @@
   {#if rows.length > 0}
     <p class="waiting-note" role="status">
       {rows.length}
-      {rows.length === 1 ? "request is" : "requests are"} waiting for {workspace.name}.
+      {rows.length === 1 ? "request is" : "requests are"} waiting.
       <a href={tabHref(workspace.id, "")}>Decide on the Overview</a>
     </p>
   {/if}
@@ -78,9 +78,7 @@
           padded
         />
       {/if}
-      <p class="muted pad">
-        No rule applies to {workspace.name} yet. Requests wait here until you decide.
-      </p>
+      <p class="muted pad">No rules.</p>
     {:else}
       {#if rulesStore.loadError}
         <LoadNotice
@@ -91,9 +89,6 @@
         />
       {/if}
       <RuleTable {rules} sort={DEFAULT_SORT} {now} />
-      <p class="muted note">
-        <a href="/rules">Edit on Rules</a>.
-      </p>
     {/if}
   </section>
 
@@ -141,9 +136,5 @@
   }
   .pad {
     padding: var(--space-4);
-  }
-  .note {
-    padding: var(--space-2) var(--space-4) var(--space-3);
-    font-size: var(--text-sm);
   }
 </style>

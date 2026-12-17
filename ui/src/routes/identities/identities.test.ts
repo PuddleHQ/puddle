@@ -93,10 +93,7 @@ describe("the page order", () => {
         name: "Order (first match is the commit author)",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings, Git" })).toHaveAttribute(
-      "href",
-      "/settings/git",
-    );
+    expect(screen.queryByRole("link", { name: "Settings, Git" })).toBeNull();
   });
 
   it("offers no Test all with nothing to test", async () => {
@@ -178,7 +175,7 @@ describe("the identities list", () => {
     expect(work.getByText("Not tested")).toBeInTheDocument();
     expect(within(row("Personal")).queryByText("Default")).toBeNull();
     expect(
-      within(row("Commits only")).getByText("No credentials: commits only."),
+      within(row("Commits only")).getByText("No credentials"),
     ).toBeInTheDocument();
     expect(work.getByRole("link", { name: "Work" })).toHaveAttribute(
       "href",
@@ -314,7 +311,9 @@ describe("the identities list", () => {
     );
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("Delete Work?");
-    expect(confirm).toHaveTextContent("web-shop will lose it");
+    expect(confirm).toHaveTextContent(
+      "web-shop lose its credentials and author. Its pasted tokens are deleted too.",
+    );
     await fireEvent.click(
       within(confirm).getByRole("button", { name: "Cancel" }),
     );
@@ -437,7 +436,7 @@ describe("the identities list", () => {
     );
     await waitFor(() => expect(lastToast()).toBe("Added Fresh."));
     expect(
-      within(row("Fresh")).getByText("No credentials: commits only."),
+      within(row("Fresh")).getByText("No credentials"),
     ).toBeInTheDocument();
   });
 });

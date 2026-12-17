@@ -51,3 +51,40 @@ fn a_finished_session_is_reported_only_when_asked() {
         "puddle: the SSH endpoint did not answer as Puddle does\n"
     );
 }
+
+#[test]
+fn a_closed_state_is_parsed_and_an_unknown_one_is_refused() {
+    assert_eq!(
+        cli::parse(["ssh-bridge", "--closed", "direct-ssh-off"]),
+        Ok(Command::SshBridgeClosed {
+            closed: Closed::DirectSshOff
+        })
+    );
+    assert_eq!(
+        cli::parse(["ssh-bridge", "--closed", "sleeping"]),
+        Err(UsageError::UnknownArgument("sleeping".into()))
+    );
+    assert!(matches!(
+        cli::parse(["ssh-bridge", "--closed"]),
+        Err(UsageError::MissingArgument(_))
+    ));
+    assert_eq!(
+        cli::parse(["ssh-bridge", "--closed", "not-running", "x"]),
+        Err(UsageError::UnknownArgument("x".into()))
+    );
+}
+
+#[test]
+fn each_closed_state_prints_its_reason_and_fails() {
+    for (closed, text) in [
+        (Closed::DirectSshOff, "direct SSH is off for this workspace"),
+        (Closed::NotRunning, "the workspace is not running"),
+        (Closed::PuddleStopped, "Puddle is not running"),
+    ] {
+        let mut err = Vec::new();
+        assert_eq!(refuse(closed, &mut err), ExitCode::FAILURE);
+        let line = String::from_utf8(err).unwrap();
+        assert!(line.starts_with(&format!("puddle: {text}")), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+}

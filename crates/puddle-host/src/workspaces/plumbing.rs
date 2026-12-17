@@ -10,6 +10,7 @@ use puddle_compute::Runtime;
 use puddle_ports::Ports;
 use puddle_services::{workspaces::Repository, workspaces::WorkspaceRecord};
 use puddle_settings::{WorkspaceSettings, host_cpu_count, resolve, resolve_on_host};
+use puddle_ssh::Closed;
 use puddle_types::{
     CpuCount, Event, EventSink, MemoryMib, WorkspaceId, WorkspaceStatus, WorkspaceStep,
 };
@@ -165,6 +166,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             }),
         };
         service.note_names(&service.state());
+        service.sync_ssh_entries(&service.state());
         service.record_owners()?;
         if interrupted && let Err(e) = service.persist(&service.state()) {
             // Harmless: the entries still say "being created" or "being deleted", so the next
@@ -246,6 +248,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .book
             .save(stored, &state.retired, &state.cleaned)?;
         self.note_names(state);
+        self.sync_ssh_entries(state);
         Ok(())
     }
 
@@ -379,6 +382,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 self.close_ssh(&name, ssh).await;
             }
             route.shutdown().await;
+        }
+        // Whatever entry is left says Puddle is not running.
+        if let Err(reason) = self.inner.ssh.close_all(Closed::PuddleStopped) {
+            tracing::warn!(%reason, "the ssh config could not be marked as Puddle stopped");
         }
     }
 

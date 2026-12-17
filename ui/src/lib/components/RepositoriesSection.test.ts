@@ -158,11 +158,9 @@ describe("the checkouts of a running workspace", () => {
     ).toBeInTheDocument();
   });
 
-  it("marks one that is not managed as working as it is and offers Manage this", async () => {
+  it("marks one that is not managed and offers Manage this", async () => {
     await mount({}, listing([checkout("scratch")]));
-    expect(
-      section().getByText("Not managed by Puddle: works as is"),
-    ).toBeInTheDocument();
+    expect(section().getByText("Not managed by Puddle")).toBeInTheDocument();
     expect(
       section().getByRole("button", { name: "Manage this: scratch" }),
     ).toBeInTheDocument();
@@ -220,7 +218,9 @@ describe("the checkouts of a running workspace", () => {
 
   it("counts the checkouts it does not show", async () => {
     await mount({}, listing([checkout("a")], { more: 3 }));
-    expect(section().getByText(/And 3 more checkouts/)).toBeInTheDocument();
+    expect(
+      section().getByText("3 more checkouts not shown."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -328,7 +328,7 @@ describe("removing and cloning again", () => {
       .findByRole("alertdialog")
       .catch(() => screen.findByRole("dialog"));
     expect(dialog).toHaveTextContent(
-      /the folder and its files stay in the workspace/,
+      "The folder and its files stay in the workspace. You can manage it again later.",
     );
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Remove from the list" }),
@@ -339,9 +339,7 @@ describe("removing and cloning again", () => {
       ),
     );
     await waitFor(() =>
-      expect(toasts.items.at(-1)?.message).toBe(
-        "Removed api from the list. Its files stay in the workspace.",
-      ),
+      expect(toasts.items.at(-1)?.message).toBe("Removed api from the list."),
     );
   });
 
@@ -562,11 +560,8 @@ describe("states without a live listing", () => {
       { status: "stopped" },
       listing([checkout("api", { entry: own })], { running: false }),
     );
-    expect(
-      section().getByText(
-        /The workspace is stopped. This is the last listing./,
-      ),
-    ).toBeInTheDocument();
+    expect(section().getByText(/^Listed /)).toBeInTheDocument();
+    expect(section().queryByText(/This is the last listing/)).toBeNull();
   });
 
   it("shows the list's entries unchecked when a stopped workspace was never listed", async () => {
@@ -617,9 +612,8 @@ describe("states without a live listing", () => {
 
   it("shows the clone in progress", async () => {
     await mount({ busy: "cloning" });
-    expect(
-      section().getByText(/Stop and delete wait until it ends/),
-    ).toBeInTheDocument();
+    expect(section().getByText("Cloning.")).toBeInTheDocument();
+    expect(section().queryByText(/Stop and delete wait/)).toBeNull();
     expect(
       section().getByRole("button", { name: "Add repository" }),
     ).toBeDisabled();
@@ -670,9 +664,7 @@ describe("identities and empty states", () => {
 
   it("says nothing is listed when the disk and the list are both empty", async () => {
     await mount({ repositories: [] }, listing([]));
-    expect(
-      section().getByText("No checkout is on the disk and none is listed."),
-    ).toBeInTheDocument();
+    expect(section().getByText("No repositories.")).toBeInTheDocument();
   });
 
   it("says no repository is listed for a stopped workspace that was never read", async () => {
@@ -680,9 +672,7 @@ describe("identities and empty states", () => {
       { status: "stopped", repositories: [] },
       listing([], { running: false, checked_at: null }),
     );
-    expect(
-      section().getByText("No repository is listed for this workspace."),
-    ).toBeInTheDocument();
+    expect(section().getByText("No repositories.")).toBeInTheDocument();
   });
 });
 
@@ -752,14 +742,12 @@ describe("unsaved work in a running workspace", () => {
     expect(checks()).toHaveLength(2);
   });
 
-  it("does not ask of a stopped workspace and says to start it", async () => {
+  it("does not ask of a stopped workspace", async () => {
     await mount(
       { status: "stopped" },
       listing([checkout("api", { entry: own })]),
     );
-    expect(
-      section().getByText("Start it to check for unsaved work."),
-    ).toBeInTheDocument();
+    expect(section().queryByText(/check for unsaved work/)).toBeNull();
     expect(section().getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(checks()).toHaveLength(0);
   });

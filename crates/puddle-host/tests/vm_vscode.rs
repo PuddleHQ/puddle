@@ -443,19 +443,22 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// delete, and when the file stays held say so and go on: it is a scratch file in a temp dir the
     /// test removes at its end.
     async fn remove_probe(probe: &Path) {
-        let mut last = None;
-        for _ in 0..25 {
-            match std::fs::remove_file(probe) {
-                Ok(()) => return,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-                Err(e) => last = Some(e),
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+        let held = std::panic::AssertUnwindSafe(eventually_async(
+            "the probe file is deleted",
+            Duration::from_secs(5),
+            || async {
+                match std::fs::remove_file(probe) {
+                    Ok(()) => Some(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(()),
+                    Err(_) => None,
+                }
+            },
+        ))
+        .catch_unwind()
+        .await;
+        if held.is_err() {
+            println!("the probe file {} stayed held for 5 s", probe.display());
         }
-        println!(
-            "the probe file {} stayed held after 5 s: {last:?}",
-            probe.display()
-        );
     }
 
     /// The one booted VM and everything the phases share.

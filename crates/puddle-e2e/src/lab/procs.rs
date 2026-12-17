@@ -427,16 +427,16 @@ mod os {
         (ok != 0).then_some((status.ullAvailPhys, status.ullTotalPhys))
     }
 
+    pub(super) fn waiting(_pid: u32) -> Option<String> {
+        None
+    }
+
     /// Every process of the machine (pid, parent, executable name), with the times of those this
     /// user may query.
     #[expect(
         unsafe_code,
         reason = "Win32 FFI: std has no call that lists processes"
     )]
-    pub(super) fn waiting(_pid: u32) -> Option<String> {
-        None
-    }
-
     pub(super) fn snapshot() -> Vec<Proc> {
         // SAFETY: CreateToolhelp32Snapshot takes plain values and returns a new handle or
         // INVALID_HANDLE_VALUE.

@@ -677,10 +677,12 @@ async fn a_client_reading_one_kibibyte_a_second_for_a_minute_is_not_cut_off() {
         "the server's connection was cut"
     );
     // flake-ok: the bar is the other connection's own time (less the kernel's retransmission
-    // backoff after a dropped segment or SYN, 3.0 s twice on a busy runner); a route serialised
-    // behind the slow reader would wait out the minute; 31 ms measured under 16 busy loops.
+    // backoff after a dropped segment or SYN, 3.0 s twice on a busy runner) against [`STALL`],
+    // the bar every other test here uses. A route serialised behind the slow reader would wait
+    // out the minute, twelve times the bar; a starved runtime does not: 31 ms measured under 16
+    // busy loops, 1.88 s at sandbox load 70 to 90 on 40 cores (0 ns of it kernel backoff).
     assert!(
-        slowest_other.own() < Duration::from_secs(1),
+        slowest_other.own() < STALL,
         "another connection waited {:?} of its own ({:?} in all, of it {:?} the kernel's \
          retransmission backoff)",
         slowest_other.own(),

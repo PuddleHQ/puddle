@@ -93,7 +93,7 @@ describe("a move to another workspace under the open page", () => {
       "Memory",
     )) as HTMLSelectElement;
     await fireEvent.change(memory, { target: { value: "16384" } });
-    const hint = "The new memory applies the next time the workspace starts.";
+    const hint = "The new memory applies at the next start.";
     expect(await screen.findByText(hint)).toBeInTheDocument();
     navigate("w-other");
     await screen.findByRole("heading", { name: "other" });

@@ -164,7 +164,16 @@ fn only_a_status_change_or_the_end_of_an_operation_changes_the_list() {
     }));
     assert!(changes_list(&step(WorkspaceStep::Done)));
     assert!(changes_list(&step(WorkspaceStep::Failed)));
-    assert!(!changes_list(&step(WorkspaceStep::Cloning)));
+    // A step of a busy operation does not re-list the menu: it learns of a reclaim, clone or root-disk
+    // operation at its 10 s re-read. The tray phase of `e2e/usable.mjs` relies on the lag to
+    // get a refusal: change both together.
+    for busy in [
+        WorkspaceStep::Cloning,
+        WorkspaceStep::Reclaiming,
+        WorkspaceStep::ResettingRootDisk,
+    ] {
+        assert!(!changes_list(&step(busy)));
+    }
     assert!(!changes_list(&Event::RulesChanged {}));
 }
 

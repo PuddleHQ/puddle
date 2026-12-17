@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# taiki-e/install-action with one more try. The action already retries each download for about ten
+# seconds, which does not outlast a GitHub release-download rate limit (a 403 from github.com releases,
+# seen on vm-linux partition 4, run 50029410756): a failed install waits a minute and runs once more.
+# Needs the repository checked out (local action).
+name: install-tool
+description: Install tools with taiki-e/install-action, retrying once after a minute
+inputs:
+  tool:
+    description: Comma-separated tool@version list, as install-action takes it
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: ${{ inputs.tool }}
+    - if: steps.first.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::install-action failed for ${{ inputs.tool }}; retrying in 60 s"
+        sleep 60
+    - if: steps.first.outcome == 'failure'
+      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: ${{ inputs.tool }}

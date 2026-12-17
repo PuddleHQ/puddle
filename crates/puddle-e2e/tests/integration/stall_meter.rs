@@ -231,8 +231,14 @@ async fn a_reader_that_stops_reading_is_still_a_stall() {
 
 /// Runs `cmd` with `sh -c` and fails the case when it fails.
 fn sh(cmd: &str) {
+    // `iptables` lives in /usr/sbin, which a non-login shell of an unprivileged user (a build slot) leaves off PATH.
+    let path = format!(
+        "{}:/usr/sbin:/sbin",
+        std::env::var("PATH").unwrap_or_default()
+    );
     let ok = Command::new("sh")
         .args(["-c", cmd])
+        .env("PATH", path)
         .status()
         .unwrap()
         .success();

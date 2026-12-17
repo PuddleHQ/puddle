@@ -86,10 +86,15 @@ test.describe("deleting", () => {
     await expect(dialog).toContainText("3f2a9c1 Rewrite the intro");
     await expect(dialog).toContainText("stash@{0}");
     await expect(dialog).toContainText("scratch");
-    await expect(dialog.getByRole("note")).toHaveText(
-      "The unsaved work check ignores git-ignored files.",
-    );
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog
+      .getByRole("button", { name: "About the unsaved work check" })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "About the unsaved work check" }),
+    ).toHaveText("Git-ignored files are not checked.");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     const remove = dialog.getByRole("button", { name: "Delete workspace" });
     await expect(remove).toBeDisabled();
     await dialog
@@ -225,7 +230,9 @@ test.describe("deleting", () => {
     await openDetail(page, backend, "data-tools", "settings");
     await page.getByRole("button", { name: "Delete workspace…" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("found nothing unsaved");
+    await expect(dialog).toContainText(
+      "No uncommitted changes, unpushed commits or stashes.",
+    );
     await expect(
       dialog.getByRole("button", { name: "Delete workspace" }),
     ).toBeDisabled();
@@ -241,9 +248,7 @@ test.describe("deleting", () => {
     await openDetail(page, backend, "web-shop", "settings");
     await page.getByRole("button", { name: "Delete workspace…" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText(
-      "Deleting stops it first, and everything running in it ends.",
-    );
+    await expect(dialog).toContainText("Deleting stops it first.");
     await dialog.getByRole("checkbox").check();
     await dialog
       .getByRole("button", { name: "Stop and delete workspace" })
@@ -631,9 +636,7 @@ test.describe("renaming", () => {
     await rename(page).click();
     const form = dialog(page);
     await expect(form.getByLabel("Name")).toHaveValue("web-shop");
-    await expect(form).toContainText(
-      "Display name only. The id, rules and disk stay.",
-    );
+    await expect(form).not.toContainText("Display name only");
     await form.getByLabel("Name").fill("  Web shop (prod) ");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
@@ -863,7 +866,9 @@ test.describe("the network tab", () => {
       .getByRole("link", { name: "Network" })
       .click();
     await expect(page.locator("li.req")).toHaveCount(0);
-    await expect(page.getByText(/waiting for web-shop/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Decide on the Overview" }),
+    ).toBeVisible();
     const rules = page.getByRole("table", { name: "Rules" });
     await expect(rules).toContainText("registry.npmjs.org"); // for every workspace
     await expect(rules).toContainText("api.example.com");

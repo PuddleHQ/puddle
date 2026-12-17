@@ -192,7 +192,7 @@
         <SettingRow
           id="set-system-check"
           label="System check"
-          desc="Checks virtualization, the hypervisor, the bundled runtime and a test start of a tiny workspace."
+          desc="Checks virtualization, the hypervisor, the bundled runtime and a tiny test workspace."
           plain
         >
           <a class="btn" href="/welcome/check?from=settings">
@@ -202,7 +202,7 @@
         <SettingRow
           id="set-app-errors"
           label="App errors"
-          desc="Errors Puddle's pages hit that no code expected, as Puddle's log has them."
+          desc="Errors in Puddle's pages that no code expected."
           plain
         >
           <a class="btn" href="/settings/app-errors">

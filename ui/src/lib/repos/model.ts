@@ -69,7 +69,7 @@ export function freshness(source: RepoSource, now: number): string {
     case "ok":
       return `${count}, read ${read ?? "just now"}.`;
     case "stale":
-      return `${count} from the last good read${read === null ? "" : `, ${read}`}. The newest read did not work.`;
+      return `${count} from the last good read${read === null ? "" : `, ${read}`}.`;
     case "failed":
       return "Nothing read yet. Refresh tries again.";
     case "unavailable":
@@ -123,8 +123,8 @@ export function pushBlock(
 /** The explanation shown beside a Push box that a block greys out. */
 export function pushBlockText(block: PushBlock): string {
   return block === "archived"
-    ? "This repository is archived on its Git host, so it is read-only and a push cannot succeed."
-    : "Your account can only read this repository, so a push cannot succeed.";
+    ? "Archived on its Git host: read-only."
+    : "Your account can only read it.";
 }
 
 /** Reads a block back from a link's text; anything else is no block. */

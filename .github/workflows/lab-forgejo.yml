@@ -63,7 +63,7 @@ jobs:
       - uses: ./.github/actions/kvm
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      - uses: ./.github/actions/install-tool
         with:
           tool: cargo-nextest@0.9.146
       - name: Forgejo (pinned release; download, verify)
@@ -135,7 +135,7 @@ jobs:
         if: steps.whp.outputs.ok == 'true'
         shell: bash
         run: rustup toolchain install && rustc --version
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      - uses: ./.github/actions/install-tool
         if: steps.whp.outputs.ok == 'true'
         with:
           tool: cargo-nextest@0.9.146

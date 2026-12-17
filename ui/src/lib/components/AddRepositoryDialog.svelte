@@ -118,7 +118,7 @@
     if (entries.some((e) => e.directory === target))
       return `${target} is already on the list. Use another directory.`;
     if (onDisk.includes(target))
-      return `${target} already exists in the workspace. Puddle never clones into a folder that holds anything: use another directory, or use "Manage this" on the checkout that is there.`;
+      return `${target} already exists in the workspace: use another directory, or "Manage this" on that checkout.`;
     return null;
   });
   // A definite refusal shows as it is typed; the half-typed shorthand waits until the field is left.
@@ -174,11 +174,7 @@
   }
 </script>
 
-<FormDialog
-  bind:open
-  title="Add repository"
-  description="Puddle clones it into the running workspace, next to what is already there."
->
+<FormDialog bind:open title="Add repository">
   <form onsubmit={submit} novalidate>
     <RepoSpecEditor
       {row}
@@ -200,18 +196,10 @@
 
     <div class="boxes">
       <label class="choice">
-        <input
-          type="checkbox"
-          bind:checked={pull}
-          aria-describedby="{id}-pull-hint"
-        />
+        <input type="checkbox" bind:checked={pull} />
         Pull
       </label>
     </div>
-    <p class="hint" id="{id}-pull-hint">
-      Pull says whether the workspace may fetch from this repository. You can
-      change it later on its Git tab.
-    </p>
 
     {#if refusal}<p class="error" role="alert">{refusal}</p>{/if}
     <div class="actions">
@@ -234,15 +222,9 @@
 </FormDialog>
 
 <style>
-  .hint,
   .error {
     margin: 0;
     font-size: var(--text-sm);
-  }
-  .hint {
-    color: var(--color-text-muted);
-  }
-  .error {
     color: var(--color-danger);
   }
   .boxes {

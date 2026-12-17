@@ -58,6 +58,7 @@ mod restore;
 mod restore_running;
 mod running_at_quit;
 mod runtime;
+mod runtime_lag;
 mod setting_changes;
 mod settings_read;
 mod shell_init;

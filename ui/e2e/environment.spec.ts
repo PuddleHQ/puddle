@@ -413,7 +413,7 @@ test.describe("ports", () => {
   }) => {
     await open(page, backend, "ports", "Ports");
     await expect(
-      page.getByText(/Ports from 32768 up are not forwarded on their own/),
+      page.getByText("Ports from 32768 up are not forwarded on their own"),
     ).toBeVisible();
     await backend.control.step({
       do: "listening",

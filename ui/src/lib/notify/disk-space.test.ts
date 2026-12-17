@@ -34,7 +34,7 @@ describe("free space on the drive that holds Puddle's data", () => {
         label: "Disk space settings",
       },
     });
-    expect(center.items[0]!.detail).toMatch(/^15 GB are left on the drive/);
+    expect(center.items[0]!.detail).toMatch(/^15 GiB are left on the drive/);
   });
 
   it("replaces the notice when it gets worse and withdraws it when the space is back", () => {
@@ -44,7 +44,7 @@ describe("free space on the drive that holds Puddle's data", () => {
     expect(center.items[0]).toMatchObject({
       title: "Disk space is almost gone.",
     });
-    expect(center.items[0]!.detail).toMatch(/^3\.5 GB are left/);
+    expect(center.items[0]!.detail).toMatch(/^3\.5 GiB are left/);
     expect(notices.handle(changed("ok", 40_960))).toBe(true);
     expect(center.items).toHaveLength(0);
   });

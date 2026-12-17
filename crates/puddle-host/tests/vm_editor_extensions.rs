@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The bundled code-server installs an extension in a fresh workspace once the user approved Open
-//! VSX's two hosts in the Inbox, one approval each (K on Linux KVM): Puddle allows no editor host by
+//! VSX's two hosts in the Inbox, one approval each (K on Linux KVM, W on Windows WHP): Puddle allows no editor host by
 //! itself (rules spec R-41), so the first install waits for the user like any other tool's request,
 //! and the Inbox says what the request is for.
 //!
@@ -10,8 +10,8 @@
 //! third party on purpose: only it can say whether the hosts an install needs are the hosts the
 //! Inbox asks for (the file download is a redirect to a second host).
 //!
-//! Linux only: the pinned code-server release is a Linux build (`PUDDLE_CODE_SERVER_DIR`).
-#![cfg(target_os = "linux")]
+//! The pinned code-server release is a Linux build that runs in the guest, so it runs on Windows WHP too
+//! (`PUDDLE_CODE_SERVER_DIR`).
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] functions fail the test by panicking"

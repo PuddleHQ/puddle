@@ -10,7 +10,7 @@
 #   - on develop/main, every windows-clippy entry (nothing saves one any more: 1.4 GB for a job that light CI skips);
 #     CodeQL's overlay databases (one per language and CodeQL version per run, 5 to 105 MB each) are a group too, so
 #     only the newest per language stays;
-#   - on develop/main, every rust-cache entry of a family outside the wanted set (linux, windows, fuzz, gates, mutants:
+#   - on develop/main, every rust-cache entry of a family outside the wanted set (linux, windows, fuzz, mutants; gates saves none since the budget cannot hold its 3.5 GB:
 #     stress and macos-doctor, saved nightly, held 1.9 GB on 2026-12-10), and the older apt-debs-* and codeql-trap-* entries
 #     of a group (apt-debs keys carry a hash of the workflow files, so every edit left 60 to 138 MB behind);
 #   - on a task branch or pull request ref, an entry whose key develop or main holds too (the run reads the trunk's copy; the
@@ -24,7 +24,7 @@
 #     that one queue entry could read it, and the steps that save on a miss on any ref (npm,
 #     cargo-xwin, the msb build) would otherwise add hundreds of MB per landing.
 # Never touches the cargo-xwin entry on develop (so entries of older cargo-xwin versions stay, about 137 MB each). DRY_RUN=1 lists instead of deleting.
-# Self-test: ci/cache-gc-test.sh. The entries left must fit the budget, 10000 MB minus the largest entry (at least RESERVE_MB, 3700), so one more save of it fits; BUDGET_MB overrides.
+# Self-test: ci/cache-gc-test.sh. The entries left must fit the budget, 9000 MB; BUDGET_MB overrides.
 # Needs GH_TOKEN, GITHUB_REPOSITORY and, to delete, `actions: write`.
 set -euo pipefail
 
@@ -74,7 +74,7 @@ while IFS=$'\t' read -r id ref key size; do
                          and (.key | startswith("node-cache-")) and (.created_at < $hour)) ] ) as $npm
       | ( [ .[] | select(trunk and (.key | startswith("v0-rust-windows-clippy-"))) ] ) as $unsaved
       | ( [ .[] | select(trunk and (.key | startswith("v0-rust-"))
-                         and (.key | test("^v0-rust-(linux|windows|fuzz|gates|mutants)-([A-Za-z0-9_]+-)*[0-9a-f]{8}-[0-9a-f]{8}$") | not)) ] ) as $unwanted
+                         and (.key | test("^v0-rust-(linux|windows|fuzz|mutants)-([A-Za-z0-9_]+-)*[0-9a-f]{8}-[0-9a-f]{8}$") | not)) ] ) as $unwanted
       | ( [ .[] | select(trunk) | .key ] ) as $trunkkeys
       | ( [ .[] | select((trunk | not) and (.ref | startswith("refs/heads/gh-readonly-queue/") | not)
                          and (.ref | startswith("refs/heads/release/") | not)
@@ -87,13 +87,13 @@ while IFS=$'\t' read -r id ref key size; do
 # both a fresh key and the forgejo key). So what is left after the deletions above must fit BUDGET_MB. Over it, drop
 # trunk entries that are cheapest to rebuild first (clippy, mutants, fuzz, gates, linux, windows; oldest use first
 # within a kind; windows last: its cold archive build is 24 to 32 minutes against 10 to 14 for the Linux jobs). Never the small ones whose loss costs a download.
-# The budget is the cap minus the largest entry a workflow saves, so one more save of it still fits: a fixed 9500
-# left 500 MB while one gates save is 3.6 GB (2026-12-03: usage 12.3 GB, saves refused). The largest entry is read from
-# the inventory before the deletions (the gates entry may be the one this run deletes), never below RESERVE_MB
-# (the gates entry's size), so a run that deleted it still reserves its room. BUDGET_MB overrides all of it.
-reserve_mb=${RESERVE_MB:-3700}
+# The budget is BUDGET_MB (default 9000): the cap minus 1 GB of slack. It used to be the cap minus the largest entry any workflow
+# saves (3.5 GB for gates), so that one more save of it fit; with 3.6 GB of node, apt and CodeQL entries around the wanted set
+# (linux 2.5, windows 2.1) that left 6.3 GB, every run deleted the linux or windows entry as "over the budget" and the next
+# develop run saved it again (2026-12-17: total 12.9 GB reported, no rust entry left). The replacement overrun of a rust entry
+# lasts seconds (ci/cache-drop.sh), and a save is only refused while the total is above the cap.
 gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_caches[]' |
-    jq -rs --arg gone "$gone" --arg budget "${BUDGET_MB:-}" --argjson reserve "$reserve_mb" '
+    jq -rs --arg gone "$gone" --arg budget "${BUDGET_MB:-9000}" '
       def rank: if (.key | test("^v0-rust-.*clippy")) then 1
                 elif (.key | test("^v0-rust-mutants")) then 2
                 elif (.key | test("^v0-rust-fuzz")) then 3
@@ -104,9 +104,7 @@ gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_cache
       ($gone | split(" ") | map(select(. != "") | tonumber)) as $g
       | [ .[] | select(.id as $i | $g | index($i) | not) ] as $left
       | ($left | map(.size_in_bytes) | add // 0) as $total
-      | ([ .[] | .size_in_bytes / 1000000 | ceil ] | max // 0 | if . < $reserve then $reserve else . end) as $largest
-      | (if $budget == "" then 10000 - $largest else ($budget | tonumber) end) as $budget_mb
-      | ($budget_mb * 1000000) as $cap
+      | (($budget | tonumber) * 1000000) as $cap
       | if $total <= $cap then empty else
           ( [ $left[] | select((.ref == "refs/heads/develop" or .ref == "refs/heads/main") and (rank != null)) ]
             | sort_by([rank, .last_accessed_at])

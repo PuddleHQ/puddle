@@ -153,10 +153,12 @@ fn time_to_end(program: &str, args: &[&str], bound: Duration) -> String {
 /// program right now: the part of a failed fixture start's message that tells a slow machine
 /// from a slow or stuck fixture. Read it before the child is stopped.
 pub(super) fn stall_evidence(child: &Child) -> String {
-    let tree = describe(&tree(child.id()));
+    let processes = tree(child.id());
+    let tree = describe(&processes);
+    let waits = describe_waits(&processes);
     let memory = describe_memory(os::memory());
     format!(
-        "process tree of the fixture:\n{tree}\n{}\n{memory}",
+        "process tree of the fixture:\n{tree}\n{waits}{}\n{memory}",
         trivial_start()
     )
 }
@@ -254,6 +256,68 @@ mod os {
             Some(kib * 1024)
         };
         Some((field("MemAvailable:")?, field("MemTotal:")?))
+    }
+
+    /// One thread as a line: its state letter, the kernel function it sleeps in, and the system
+    /// call it is in (its number, and for a call whose first argument is a descriptor, the file
+    /// that descriptor names). `syscall` is `/proc/<pid>/task/<tid>/syscall`: `running`, `-1 ...`
+    /// when the thread is not in a call, else `<nr> <arg0> ...` with hexadecimal arguments.
+    pub(super) fn describe_thread(
+        tid: &str,
+        stat: &str,
+        wchan: &str,
+        syscall: &str,
+        fd_target: impl Fn(u64) -> Option<String>,
+    ) -> String {
+        let state = stat
+            .rfind(')')
+            .and_then(|close| stat.get(close + 1..))
+            .and_then(|rest| rest.split_whitespace().next())
+            .unwrap_or("?");
+        let wchan = match wchan.trim() {
+            "" | "0" => "none",
+            w => w,
+        };
+        let mut words = syscall.split_whitespace();
+        let call = match (words.next(), words.next()) {
+            (Some("running"), _) => "running in user space".to_owned(),
+            (Some("-1"), _) | (None, _) => "none".to_owned(),
+            (Some(nr), arg0) => {
+                let file = arg0
+                    .and_then(|a| u64::from_str_radix(a.trim_start_matches("0x"), 16).ok())
+                    .and_then(fd_target)
+                    .map_or_else(String::new, |t| format!(" (first argument names {t})"));
+                format!("{nr}{file}")
+            }
+        };
+        format!("thread {tid} state {state} in kernel function {wchan} syscall {call}")
+    }
+
+    /// What each thread of `pid` waits on, one line per thread, or `None` when the process has
+    /// ended or its files are not readable.
+    pub(super) fn waiting(pid: u32) -> Option<String> {
+        let read = |tid: &str, file: &str| {
+            std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/{file}")).unwrap_or_default()
+        };
+        let lines: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/task"))
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .map(|tid| {
+                describe_thread(
+                    &tid,
+                    &read(&tid, "stat"),
+                    &read(&tid, "wchan"),
+                    &read(&tid, "syscall"),
+                    |fd| {
+                        std::fs::read_link(format!("/proc/{pid}/fd/{fd}"))
+                            .ok()
+                            .map(|p| p.display().to_string())
+                    },
+                )
+            })
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n    "))
     }
 
     pub(super) fn snapshot() -> Vec<Proc> {
@@ -369,6 +433,10 @@ mod os {
         unsafe_code,
         reason = "Win32 FFI: std has no call that lists processes"
     )]
+    pub(super) fn waiting(_pid: u32) -> Option<String> {
+        None
+    }
+
     pub(super) fn snapshot() -> Vec<Proc> {
         // SAFETY: CreateToolhelp32Snapshot takes plain values and returns a new handle or
         // INVALID_HANDLE_VALUE.
@@ -421,6 +489,21 @@ mod os {
     pub(super) fn memory() -> Option<(u64, u64)> {
         None
     }
+
+    pub(super) fn waiting(_pid: u32) -> Option<String> {
+        None
+    }
+}
+
+/// What each process of `tree` waits on (Linux: the state, kernel wait function and system call of
+/// each thread), one block per process; empty where the OS does not say.
+fn describe_waits(tree: &[Proc]) -> String {
+    tree.iter()
+        .filter_map(|p| {
+            let waits = os::waiting(p.pid)?;
+            Some(format!("  {} pid {} waits:\n    {waits}\n", p.name, p.pid))
+        })
+        .collect()
 }
 
 #[cfg(test)]

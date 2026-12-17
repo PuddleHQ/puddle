@@ -13,6 +13,12 @@ pub enum Command {
         /// The workspace's endpoint (named pipe or Unix socket path).
         endpoint: std::path::PathBuf,
     },
+    /// Say why a workspace has no SSH way in and fail (`ProxyCommand` of an entry with no
+    /// endpoint), see [`crate::cmd::ssh_bridge`].
+    SshBridgeClosed {
+        /// The state that closes it.
+        closed: puddle_ssh::Closed,
+    },
     /// Check this machine's prerequisites, see [`crate::cmd::doctor`].
     Doctor(crate::cmd::doctor::DoctorArgs),
     /// Copy the data folder's database, settings and workspace list, see [`crate::cmd::backup`].
@@ -58,11 +64,11 @@ pub enum UsageError {
 
 /// Usage text for `--help` and for usage errors, with the `serve` command (the `serve` feature).
 #[cfg(feature = "serve")]
-pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--no-boot] [--config <path>] [--data-dir <path>] | serve [--config <path>] [--print-config] [--port <n>] [--connection-file <path>] [--data-dir <path>] [--secret-store <store>] [--headless | --no-headless] [--log <filter>] [--remote | --no-remote] [--public-hosts <host,...>] [--workspace-base-domain <domain>] [--listen-interface <ip>] [--listen-port <n>] [--allowed-proxies <ip,...>] [--multi-user | --no-multi-user] | user add|remove|reset [--config <path>] [--data-dir <path>] <name> | user list [--config <path>] [--data-dir <path>] | backup [--config <path>] [--data-dir <path>] <dest> | logs bundle [--output <path>] [--config <path>] [--data-dir <path>] | audit status|prune [--days <n>] [--config <path>] [--data-dir <path>] | secrets status|reset [--yes] [--config <path>] [--data-dir <path>] | secrets migrate --to os|file [--config <path>] [--data-dir <path>] | ssh-bridge <endpoint>]\nserve options and the config file: https://github.com/PuddleHQ/puddle/blob/main/docs/serve.md";
+pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--no-boot] [--config <path>] [--data-dir <path>] | serve [--config <path>] [--print-config] [--port <n>] [--connection-file <path>] [--data-dir <path>] [--secret-store <store>] [--headless | --no-headless] [--log <filter>] [--remote | --no-remote] [--public-hosts <host,...>] [--workspace-base-domain <domain>] [--listen-interface <ip>] [--listen-port <n>] [--allowed-proxies <ip,...>] [--multi-user | --no-multi-user] | user add|remove|reset [--config <path>] [--data-dir <path>] <name> | user list [--config <path>] [--data-dir <path>] | backup [--config <path>] [--data-dir <path>] <dest> | logs bundle [--output <path>] [--config <path>] [--data-dir <path>] | audit status|prune [--days <n>] [--config <path>] [--data-dir <path>] | secrets status|reset [--yes] [--config <path>] [--data-dir <path>] | secrets migrate --to os|file [--config <path>] [--data-dir <path>] | ssh-bridge <endpoint> | ssh-bridge --closed <direct-ssh-off|not-running|puddle-stopped>]\nserve options and the config file: https://github.com/PuddleHQ/puddle/blob/main/docs/serve.md";
 
 /// Usage text for `--help` and for usage errors. The v0.1 build leaves `serve` out.
 #[cfg(not(feature = "serve"))]
-pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--no-boot] [--config <path>] [--data-dir <path>] | user add|remove|reset [--config <path>] [--data-dir <path>] <name> | user list [--config <path>] [--data-dir <path>] | backup [--config <path>] [--data-dir <path>] <dest> | logs bundle [--output <path>] [--config <path>] [--data-dir <path>] | audit status|prune [--days <n>] [--config <path>] [--data-dir <path>] | secrets status|reset [--yes] [--config <path>] [--data-dir <path>] | secrets migrate --to os|file [--config <path>] [--data-dir <path>] | ssh-bridge <endpoint>]";
+pub const USAGE: &str = "usage: puddle [--version | --help | doctor [--json] [--no-boot] [--config <path>] [--data-dir <path>] | user add|remove|reset [--config <path>] [--data-dir <path>] <name> | user list [--config <path>] [--data-dir <path>] | backup [--config <path>] [--data-dir <path>] <dest> | logs bundle [--output <path>] [--config <path>] [--data-dir <path>] | audit status|prune [--days <n>] [--config <path>] [--data-dir <path>] | secrets status|reset [--yes] [--config <path>] [--data-dir <path>] | secrets migrate --to os|file [--config <path>] [--data-dir <path>] | ssh-bridge <endpoint> | ssh-bridge --closed <direct-ssh-off|not-running|puddle-stopped>]";
 
 /// Parse the raw operating-system arguments after the program name.
 ///

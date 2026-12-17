@@ -12,7 +12,7 @@ use puddle_services::{
     workspaces::WorkspaceRecord,
 };
 use puddle_settings::{Effective, ReconnectionGrace, ServerChoice, resolve};
-use puddle_ssh::SshEndpoint;
+use puddle_ssh::{Closed, SshEndpoint};
 use puddle_types::{GuestFile, Problem, SessionUser, WorkspaceId, guest_path};
 
 use crate::op_error::{MissingPart, OpError};
@@ -20,7 +20,7 @@ use crate::settings_read::SettingsReadError;
 use crate::ssh_config::ssh_host;
 use crate::ssh_target::{ReportingTarget, report_no_endpoint};
 
-use super::{GuestLogin, GuestState, HostWorkspaces, problem_key, with_leftovers};
+use super::{GuestLogin, GuestState, HostWorkspaces, State, problem_key, with_leftovers};
 use crate::git_hosts::GitProblem;
 use crate::kubernetes::kubernetes_key;
 use crate::merge_notice::merge_notice_prefix;
@@ -47,6 +47,37 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 tracing::warn!(workspace = %name, %reason, "direct SSH stays off: the settings cannot be read");
                 false
             }
+        }
+    }
+
+    /// Why `name` has no way in when it has no open endpoint: the switch is off, or it is on and
+    /// the workspace is not running.
+    fn closed_reason(&self, name: &WorkspaceId) -> Closed {
+        if self.direct_ssh_allowed(name) {
+            Closed::NotRunning
+        } else {
+            Closed::DirectSshOff
+        }
+    }
+
+    /// Makes Puddle's ssh config hold an entry for every listed workspace: the open ones stay,
+    /// every other one is closed with its reason, and a workspace that is gone loses its entry
+    /// (`ssh` then says why instead of `Could not resolve hostname`, AT-51). Called whenever the
+    /// list is saved, at start and when settings change. Failures are logged: the entry is a
+    /// courtesy, and the problem of AT-50 is about an endpoint that cannot be named.
+    pub(super) fn sync_ssh_entries(&self, state: &State) {
+        let known: Vec<WorkspaceId> = state
+            .slots
+            .values()
+            .filter(|slot| !slot.creating && !slot.deleting)
+            .map(|slot| slot.record.id.clone())
+            .collect();
+        if let Err(reason) = self
+            .inner
+            .ssh
+            .sync_closed(&known, |name| self.closed_reason(name))
+        {
+            tracing::warn!(%reason, "the ssh config entries of the closed workspaces were not written");
         }
     }
 
@@ -366,7 +397,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
     /// stays: the file names an endpoint that is closed.
     pub(super) async fn close_ssh(&self, name: &WorkspaceId, ssh: SshEndpoint) {
         let key = problem_key("ssh", name);
-        match self.inner.ssh.withdraw(name) {
+        match self.inner.ssh.close(name, self.closed_reason(name)) {
             Ok(()) => self.inner.problems.clear(&key),
             Err(reason) => {
                 tracing::warn!(workspace = %name, %reason, "the ssh config still names a closed endpoint");
@@ -379,8 +410,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                         ),
                         format!(
                             "{reason}. The entry points at an endpoint that is now closed, so \
-                             `ssh {}` finds nothing; the file is written again, without the \
-                             entry, whenever any workspace's direct SSH starts or stops, and this \
+                             `ssh {}` does not say why; the file is written again, with the \
+                             entry closed, whenever any workspace's direct SSH starts or stops, and this \
                              note ends when this workspace's direct SSH starts or is turned off.",
                             ssh_host(name)
                         ),
@@ -428,6 +459,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 _ => {}
             }
         }
+        // The stopped workspaces' entries follow the switch too.
+        self.sync_ssh_entries(&self.state());
     }
 
     /// The keeper a boot hands its sandbox to: the lifecycle.

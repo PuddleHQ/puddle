@@ -340,9 +340,13 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
     let api = api(&host);
     let mut events = api.events().await;
     let name = WorkspaceId::new("acme").unwrap();
-    // Off: no entry, and the user's own file is not touched.
+    // Off: a closed entry that says so (AT-51), and the user's own file is not touched.
     create(&api, &mut events, "acme").await;
     assert!(ssh_hosts(&rig).is_empty());
+    assert_eq!(
+        closed_ssh_hosts(&rig),
+        [("puddle-acme".to_owned(), "direct-ssh-off".to_owned())]
+    );
     assert!(!rig.user_ssh_config().exists());
 
     // On: the entry names the endpoint, and the user's file gets its one line.
@@ -356,9 +360,13 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
     let user = std::fs::read_to_string(rig.user_ssh_config()).unwrap();
     assert_eq!(user.lines().next(), Some(include.as_str()), "{user}");
 
-    // Off again: the entry goes with the endpoint, the include line stays (and is not doubled).
+    // Off again: the entry closes with the endpoint, the include line stays (and is not doubled).
     allow_direct_ssh(&api, "acme", false).await;
     assert!(ssh_hosts(&rig).is_empty());
+    assert_eq!(
+        closed_ssh_hosts(&rig),
+        [("puddle-acme".to_owned(), "direct-ssh-off".to_owned())]
+    );
     allow_direct_ssh(&api, "acme", true).await;
     assert_eq!(ssh_hosts(&rig), ["puddle-acme"]);
     assert_eq!(
@@ -366,10 +374,14 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
         user
     );
 
-    // A stop takes the entry out; the next start writes the new endpoint (the name is random per run).
+    // A stop closes the entry; the next start writes the new endpoint (the name is random per run).
     api.post("/api/workspaces/acme/stop", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
     assert!(ssh_hosts(&rig).is_empty());
+    assert_eq!(
+        closed_ssh_hosts(&rig),
+        [("puddle-acme".to_owned(), "not-running".to_owned())]
+    );
     api.post("/api/workspaces/acme/start", "").await;
     events.until(ended("acme"), Duration::from_secs(20)).await;
     let second = host.workspaces().ssh_endpoint(&name).await.unwrap();
@@ -380,9 +392,58 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
             && !entry.contains(&first.display().to_string())
     );
 
-    // Shutting down leaves no entry.
+    // Shutting down leaves an entry that says Puddle is not running.
     host.shutdown().await;
     assert!(ssh_hosts(&rig).is_empty());
+    assert_eq!(
+        closed_ssh_hosts(&rig),
+        [("puddle-acme".to_owned(), "puddle-stopped".to_owned())]
+    );
+}
+
+/// What the user types: with the switch off, `ssh puddle-<id>` runs the entry's `ProxyCommand`
+/// (the bridge, here a stand-in that echoes its arguments) instead of failing to resolve the host.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ssh_to_a_workspace_with_the_switch_off_reaches_the_bridge_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let rig = Rig::named_ids();
+    let bridge = rig.puddle_ssh_config().with_file_name("bridge-stand-in");
+    let mut config = rig.config();
+    std::fs::create_dir_all(bridge.parent().unwrap()).unwrap();
+    std::fs::write(
+        &bridge,
+        "#!/bin/sh\necho \"stand-in bridge: $*\" >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    config.ssh.bridge_program = Some(bridge);
+    let host = rig.start_with(config).await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let run = |args: &[&str]| {
+        std::process::Command::new("ssh")
+            .args(["-F"])
+            .arg(rig.puddle_ssh_config())
+            .args(["-o", "BatchMode=yes"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["puddle-acme", "true"]);
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("stand-in bridge: ssh-bridge --closed direct-ssh-off"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Could not resolve"), "{stderr}");
+    // No session and no endpoint came of it.
+    let name = WorkspaceId::new("acme").unwrap();
+    assert!(host.workspaces().ssh_endpoint(&name).await.is_none());
+    host.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

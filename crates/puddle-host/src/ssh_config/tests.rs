@@ -6,7 +6,7 @@ fn name(n: &str) -> WorkspaceId {
 }
 
 fn entry(endpoint: &str) -> Entry {
-    Entry {
+    Entry::Open {
         endpoint: PathBuf::from(endpoint),
         user: SessionUser::Root,
     }
@@ -27,7 +27,7 @@ fn an_entry_names_the_bridge_the_endpoint_and_only_puddles_key() {
     entries.insert(name("web"), entry("/run/puddle/ep-1"));
     entries.insert(
         name("api"),
-        Entry {
+        Entry::Open {
             endpoint: PathBuf::from("/run/puddle/ep-2"),
             user: SessionUser::Agent,
         },
@@ -60,6 +60,28 @@ fn an_entry_names_the_bridge_the_endpoint_and_only_puddles_key() {
         &text[text.find("Host puddle-api\n").unwrap()..text.find("Host puddle-web\n").unwrap()];
     assert!(api.contains("    User agent\n"), "{api}");
     assert!(!api.contains("User root"), "{api}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_closed_entry_names_only_the_bridge_and_the_reason() {
+    let mut entries = BTreeMap::new();
+    entries.insert(name("web"), Entry::Closed(Closed::DirectSshOff));
+    entries.insert(name("api"), entry("/run/puddle/ep-1"));
+    let text = render(
+        &entries,
+        &context(
+            Path::new("/opt/puddle/puddle"),
+            Path::new("/data/ssh/login_ed25519"),
+            Path::new("/data/ssh/known_hosts"),
+        ),
+    )
+    .unwrap();
+    let web = &text[text.find("Host puddle-web\n").unwrap()..];
+    assert_eq!(
+        web,
+        "Host puddle-web\n    HostName puddle-web\n    ProxyCommand \"/opt/puddle/puddle\" ssh-bridge --closed direct-ssh-off\n"
+    );
 }
 
 /// The Windows shape is checked against a real `ssh.exe` (OpenSSH for Windows 9.5): it runs the
@@ -257,7 +279,7 @@ mod files {
     }
 
     #[test]
-    fn publishing_writes_the_entry_and_one_include_line_and_withdrawing_removes_the_entry() {
+    fn publishing_writes_the_entry_and_one_include_line_and_closing_takes_the_endpoint_out() {
         let dir = tempfile::tempdir().unwrap();
         let (ssh, user) = setup(dir.path(), true);
         assert!(ssh.authorized_key().is_some());
@@ -270,18 +292,18 @@ mod files {
             user_text,
             format!("Include \"{}\"\n", ssh.config_path().display())
         );
-        ssh.withdraw(&name("web")).unwrap();
+        ssh.close(&name("web"), Closed::NotRunning).unwrap();
         assert!(
             !std::fs::read_to_string(ssh.config_path())
                 .unwrap()
-                .contains("Host ")
+                .contains("ssh-bridge \"/run/ep-1\"")
         );
         assert_eq!(std::fs::read_to_string(&user).unwrap(), user_text);
         assert_eq!(ssh.endpoint(&name("web")), None);
     }
 
     #[test]
-    fn a_withdraw_that_cannot_write_says_so_and_the_next_write_drops_the_entry() {
+    fn a_close_that_cannot_write_says_so_and_the_next_write_closes_the_entry() {
         let dir = tempfile::tempdir().unwrap();
         let (ssh, _) = setup(dir.path(), false);
         ssh.publish(&name("web"), Path::new("/run/ep-1"), SessionUser::Root)
@@ -290,7 +312,10 @@ mod files {
         let file = ssh.config_path();
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir_all(file.join("in")).unwrap();
-        let err = ssh.withdraw(&name("web")).unwrap_err().to_string();
+        let err = ssh
+            .close(&name("web"), Closed::NotRunning)
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains("puddle-web") && err.contains("cannot take"),
             "{err}"
@@ -300,15 +325,81 @@ mod files {
         ssh.publish(&name("db"), Path::new("/run/ep-2"), SessionUser::Root)
             .unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("Host puddle-db") && !text.contains("puddle-web"));
+        assert!(text.contains("Host puddle-db") && text.contains("--closed not-running"));
+        assert!(!text.contains("/run/ep-1"));
     }
 
     #[test]
-    fn withdrawing_a_workspace_without_an_entry_writes_nothing() {
+    fn a_closed_workspace_keeps_an_entry_that_says_why() {
         let dir = tempfile::tempdir().unwrap();
         let (ssh, _) = setup(dir.path(), false);
-        ssh.withdraw(&name("web")).unwrap();
+        ssh.publish(&name("web"), Path::new("/run/ep-1"), SessionUser::Root)
+            .unwrap();
+        ssh.close(&name("web"), Closed::NotRunning).unwrap();
+        let text = std::fs::read_to_string(ssh.config_path()).unwrap();
+        assert!(text.contains("Host puddle-web\n"), "{text}");
+        assert!(text.contains("ssh-bridge --closed not-running\n"), "{text}");
+        assert!(
+            !text.contains("/run/ep-1") && !text.contains("IdentityFile"),
+            "{text}"
+        );
+        assert_eq!(ssh.endpoint(&name("web")), None);
+        // The switch going off changes the reason; the same reason writes nothing.
+        ssh.close(&name("web"), Closed::DirectSshOff).unwrap();
+        assert!(
+            std::fs::read_to_string(ssh.config_path())
+                .unwrap()
+                .contains("--closed direct-ssh-off")
+        );
+        std::fs::remove_file(ssh.config_path()).unwrap();
+        ssh.close(&name("web"), Closed::DirectSshOff).unwrap();
         assert!(!ssh.config_path().exists());
+        // A start brings the open entry back.
+        ssh.publish(&name("web"), Path::new("/run/ep-2"), SessionUser::Root)
+            .unwrap();
+        assert_eq!(ssh.endpoint(&name("web")), Some(PathBuf::from("/run/ep-2")));
+    }
+
+    #[test]
+    fn syncing_closes_the_unopened_forgets_the_gone_and_keeps_the_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ssh, _) = setup(dir.path(), false);
+        ssh.publish(&name("run"), Path::new("/run/ep-1"), SessionUser::Root)
+            .unwrap();
+        ssh.close(&name("gone"), Closed::NotRunning).unwrap();
+        let known = [name("run"), name("off"), name("stopped")];
+        let why = |w: &WorkspaceId| {
+            if w == &name("off") {
+                Closed::DirectSshOff
+            } else {
+                Closed::NotRunning
+            }
+        };
+        ssh.sync_closed(&known, why).unwrap();
+        let text = std::fs::read_to_string(ssh.config_path()).unwrap();
+        assert!(text.contains("\"/run/ep-1\""), "{text}");
+        assert!(text.contains("Host puddle-off\n"), "{text}");
+        assert!(text.contains("--closed direct-ssh-off"), "{text}");
+        assert!(text.contains("Host puddle-stopped\n"), "{text}");
+        assert!(!text.contains("puddle-gone"), "{text}");
+        assert_eq!(text.matches("Host puddle-").count(), 3, "{text}");
+        // Nothing changed: nothing is written.
+        std::fs::remove_file(ssh.config_path()).unwrap();
+        ssh.sync_closed(&known, why).unwrap();
+        assert!(!ssh.config_path().exists());
+    }
+
+    #[test]
+    fn quitting_closes_every_entry_with_puddle_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ssh, _) = setup(dir.path(), false);
+        ssh.publish(&name("run"), Path::new("/run/ep-1"), SessionUser::Root)
+            .unwrap();
+        ssh.close(&name("off"), Closed::DirectSshOff).unwrap();
+        ssh.close_all(Closed::PuddleStopped).unwrap();
+        let text = std::fs::read_to_string(ssh.config_path()).unwrap();
+        assert_eq!(text.matches("--closed puddle-stopped").count(), 2, "{text}");
+        assert!(!text.contains("/run/ep-1"), "{text}");
     }
 
     #[test]

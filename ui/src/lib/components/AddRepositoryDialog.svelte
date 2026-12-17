@@ -191,8 +191,6 @@
       {offered}
       {selected}
       {preview}
-      mayUseFolders={false}
-      desktop={false}
       onedit={() => (refusal = null)}
       onleave={() => (urlLeft = true)}
       onpick={picked}

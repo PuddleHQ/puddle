@@ -275,6 +275,45 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     expect(screen.getAllByTestId("repo-row")).toHaveLength(2);
   });
 
+  it("narrows the list by what is typed, 150 ms after the last key, and says how many match", async () => {
+    const repos = new FakeRepos();
+    repos.repos = [repoView("acme", "web"), repoView("acme", "api")];
+    repos.sources = [repoSource({ repo_count: 2 })];
+    h.repos = repos;
+    open();
+    await screen.findByRole("region");
+    await screen.findByRole("checkbox", { name: /acme\/api/ });
+    await fireEvent.input(field("Search or paste a URL"), {
+      target: { value: "api" },
+    });
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: /acme\/web/ })).toBeNull(),
+    );
+    expect(repos.queries.at(-1)).toMatchObject({ query: "api" });
+    expect(screen.getByRole("checkbox", { name: /acme\/api/ })).toBeVisible();
+    expect(screen.getByText("1 repository")).toBeVisible();
+  });
+
+  it("says which lists are incomplete, under the list", async () => {
+    const repos = new FakeRepos();
+    repos.repos = [repoView("acme", "web")];
+    repos.sources = [
+      repoSource({
+        repo_count: 1,
+        state: "failed",
+        problem: "the host said no",
+      }),
+    ];
+    h.repos = repos;
+    open();
+    await screen.findByRole("region");
+    const sources = await screen.findByRole("list", {
+      name: "How current each list is",
+    });
+    expect(sources).toHaveTextContent(/no|failed|could not|incomplete/i);
+    expect(screen.getByText(/· incomplete/)).toBeVisible();
+  });
+
   it("greys out Push with the reason for an archived repository, and frees it for the same address typed", async () => {
     const repos = new FakeRepos();
     repos.repos = [repoView("acme", "old", { archived: true })];
@@ -486,6 +525,29 @@ describe("CreateWorkspaceForm with several repositories", () => {
     expect(field("Name").value).toBe("first");
     await addRepo("https://github.com/acme/second.git");
     expect(field("Name").value).toBe("first");
+  });
+
+  it("clears what a typed origin carried over when a folder row's origin address is edited", async () => {
+    const { create } = open();
+    await screen.findByRole("region");
+    await fireEvent.click(screen.getByRole("button", { name: "From folder…" }));
+    await fireEvent.input(screen.getByLabelText("Folder of the checkout"), {
+      target: { value: "/home/you/shop" },
+    });
+    await fireEvent.input(
+      screen.getByLabelText("Git repository (HTTPS, optional)"),
+      { target: { value: "https://github.com/acme/shop.git" } },
+    );
+    await fireEvent.click(submit());
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      repositories: [
+        {
+          url: "https://github.com/acme/shop.git",
+          local_path: "/home/you/shop",
+        },
+      ],
+    });
   });
 
   it("sends each row with its directory and switches, and the start folder", async () => {

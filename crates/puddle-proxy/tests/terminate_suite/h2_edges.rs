@@ -179,6 +179,66 @@ async fn a_request_the_rules_refuse_leaves_the_http11_connection_for_the_next_st
     );
 }
 
+/// The refused-then-dropped race of the plain connection (an unread body turning the close into a
+/// reset that overtakes the refusal) has no HTTP/2 form: the refusal is a response on one stream
+/// and the connection goes on, so a guest that is still sending its body reads the 403.
+#[tokio::test]
+async fn a_guest_still_sending_its_body_reads_the_refusal_of_its_http2_stream() {
+    const BODY: usize = 4 << 20;
+    let pki = Pki::new();
+    let server = H2Server::recording(&pki, "bound.test", ok("fine")).await;
+    let injector = TestInjector::new(|_| refuse(403, ReasonCode::PushDenied));
+    let rig = RigBuilder::new(&pki)
+        .name("bound.test", server.addr)
+        .injector(injector)
+        .build();
+    let chunk = bytes::Bytes::from(vec![b'x'; 64 * 1024]);
+    for round in 0..100 {
+        let mut guest = rig.guest();
+        let client = guest
+            .tls_with("bound.test:443", None, &[b"h2"], true)
+            .await
+            .unwrap();
+        let (mut send, connection) = h2::client::handshake(client.stream.into_inner())
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let request = http::Request::builder()
+            .method("POST")
+            .uri("https://bound.test/denied")
+            .header("content-length", BODY.to_string())
+            .body(())
+            .unwrap();
+        let (response, mut body) = send.send_request(request, false).unwrap();
+        let mut sent = 0;
+        while sent < BODY {
+            body.reserve_capacity(chunk.len());
+            match std::future::poll_fn(|cx| body.poll_capacity(cx)).await {
+                Some(Ok(granted)) if granted > 0 => {
+                    let take = granted.min(chunk.len()).min(BODY - sent);
+                    let last = sent + take == BODY;
+                    if body.send_data(chunk.slice(..take), last).is_err() {
+                        break;
+                    }
+                    sent += take;
+                }
+                // the stream was reset or answered: stop sending and read the answer
+                _ => break,
+            }
+        }
+        let status = tokio::time::timeout(Duration::from_secs(10), response)
+            .await
+            .unwrap_or_else(|_| panic!("round {round}: no answer"))
+            .unwrap_or_else(|e| panic!("round {round}: {e}"))
+            .status();
+        assert_eq!(status, 403, "round {round}");
+    }
+    assert!(
+        server.recorded().is_empty(),
+        "a refused request never reaches the server"
+    );
+}
+
 #[tokio::test]
 async fn a_request_the_rules_let_through_keeps_the_guests_own_credentials() {
     let pki = Pki::new();

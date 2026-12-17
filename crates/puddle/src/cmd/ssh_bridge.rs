@@ -8,13 +8,16 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use puddle_ssh::Closed;
+
 use crate::cli::{Command, UsageError};
 
-/// Parses the arguments after `ssh-bridge`: exactly one endpoint path.
+/// Parses the arguments after `ssh-bridge`: exactly one endpoint path, or `--closed <state>`.
 ///
 /// # Errors
 ///
-/// [`UsageError::MissingArgument`] without one, [`UsageError::UnknownArgument`] for more.
+/// [`UsageError::MissingArgument`] without one, [`UsageError::UnknownArgument`] for more or for
+/// a state Puddle does not know.
 pub fn parse<I, S>(mut args: I) -> Result<Command, UsageError>
 where
     I: Iterator<Item = S>,
@@ -23,6 +26,17 @@ where
     let endpoint = args
         .next()
         .ok_or(UsageError::MissingArgument("ssh-bridge <endpoint>"))?;
+    if endpoint.as_ref() == "--closed" {
+        let state = args.next().ok_or(UsageError::MissingArgument(
+            "ssh-bridge --closed <direct-ssh-off|not-running|puddle-stopped>",
+        ))?;
+        let closed = Closed::from_arg(state.as_ref())
+            .ok_or_else(|| UsageError::UnknownArgument(state.as_ref().to_owned()))?;
+        if let Some(extra) = args.next() {
+            return Err(UsageError::UnknownArgument(extra.as_ref().to_owned()));
+        }
+        return Ok(Command::SshBridgeClosed { closed });
+    }
     if let Some(extra) = args.next() {
         return Err(UsageError::UnknownArgument(extra.as_ref().to_owned()));
     }
@@ -64,6 +78,19 @@ pub fn run(endpoint: &Path) -> ExitCode {
         std::env::var_os(REPORT_VAR).is_some(),
         &mut std::io::stderr(),
     )
+}
+
+/// Says why `closed` leaves the workspace without a way in, on stderr where `ssh` shows it, and
+/// fails. Nothing is connected to, so no session or allow rule comes of it.
+#[must_use]
+pub fn run_closed(closed: Closed) -> ExitCode {
+    refuse(closed, &mut std::io::stderr())
+}
+
+fn refuse(closed: Closed, err: &mut impl std::io::Write) -> ExitCode {
+    // Nobody is left to tell if stderr is gone.
+    let _ignored = writeln!(err, "puddle: {}", closed.message());
+    ExitCode::FAILURE
 }
 
 /// Turns the relay's result into the exit code, telling `err` how it ended: a failure always, a

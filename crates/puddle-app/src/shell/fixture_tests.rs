@@ -81,6 +81,7 @@ fn quitting_with_an_editor_window_open_asks_its_guest_once_while_the_host_still_
         app.handle(),
         &problems,
         app.state::<Backend>().extension_hosts(),
+        app.state::<Backend>().label(),
     ));
     let demo = WorkspaceId::new("demo").unwrap();
     let editor = tauri::WebviewUrl::External("http://127.0.0.1:1/".parse().unwrap());

@@ -14,6 +14,10 @@ use puddle_services::{owned::OwnedWorkspace, ports::PortsService, ports::PortsSe
 use puddle_store::{PinnedPort, Store};
 use puddle_types::WorkspaceId;
 
+/// How long a new port must keep listening before it is forwarded on its own or announced. The
+/// agent reads the socket tables once a second, so this is about three of its reports.
+pub(crate) const AUTO_FORWARD_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// What a new port gets in each workspace: the workspace's own setting (default on), and nothing
 /// at all while remote serving is on, because the forward would bind on the server's loopback,
 /// shared by every user and every local account, instead of the browser's computer.

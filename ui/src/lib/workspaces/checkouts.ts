@@ -60,10 +60,10 @@ export function missingEntries(
   return entries.filter((e) => listing.missing.includes(e.directory));
 }
 
-/** What a stopped workspace's section says in place of a listing. */
+/** What a stopped workspace's section says in place of a listing: nothing when it has a last one. */
 export function stoppedWords(listing: CheckoutListing | null): string {
   return listing !== null && listing.checked_at !== null
-    ? "The workspace is stopped. This is the last listing."
+    ? ""
     : "Start the workspace to see its checkouts.";
 }
 

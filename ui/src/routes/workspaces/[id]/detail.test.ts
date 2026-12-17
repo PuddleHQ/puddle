@@ -400,7 +400,7 @@ describe("the network tab", () => {
     const note = (await screen.findByText(/request is waiting/)).closest(
       "p",
     ) as HTMLElement;
-    expect(note).toHaveTextContent("1 request is waiting for demo.");
+    expect(note).toHaveTextContent("1 request is waiting.");
     expect(
       within(note).getByRole("link", { name: "Decide on the Overview" }),
     ).toHaveAttribute("href", "/workspaces/w-demo");
@@ -446,7 +446,7 @@ describe("the network tab", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Nothing is waiting for demo.")).toBeNull();
-    expect(screen.queryByText(/No rule applies/)).toBeNull();
+    expect(screen.queryByText("No rules.")).toBeNull();
   });
 
   it("warns above the lists when a refresh failed after rows were read", async () => {
@@ -559,9 +559,7 @@ describe("the network tab", () => {
   it("says so when no rule applies yet", async () => {
     await load();
     render(Network);
-    expect(
-      await screen.findByText(/No rule applies to demo yet/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No rules.")).toBeInTheDocument();
   });
 
   it("shows nothing for a workspace it doesn't know", async () => {

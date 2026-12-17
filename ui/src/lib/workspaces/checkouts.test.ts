@@ -130,9 +130,7 @@ describe("what a stopped workspace says", () => {
     expect(stoppedWords(listing([], { checked_at: null }))).toBe(
       "Start the workspace to see its checkouts.",
     );
-    expect(stoppedWords(listing([]))).toBe(
-      "The workspace is stopped. This is the last listing.",
-    );
+    expect(stoppedWords(listing([]))).toBe("");
   });
 });
 

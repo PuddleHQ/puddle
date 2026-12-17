@@ -49,9 +49,10 @@ pub struct WorkspaceSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WorkspacePorts {
     /// Open a forward on this computer for each port that starts listening in the workspace
-    /// (same number, never below 1024, at most 32 at once); default on. Off leaves the ports to
-    /// the user and raises a notice with a Forward button instead. The host ignores it when
-    /// remote serving is on.
+    /// (same number, from 1024 to 32767, after it has listened for 3 seconds, at most 32 at once);
+    /// default on. Ports from 32768 up are listed but never forwarded on their own. Off leaves the
+    /// ports to the user and raises a notice with a Forward button instead. The host ignores it
+    /// when remote serving is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_forward: Option<bool>,
     #[serde(flatten)]

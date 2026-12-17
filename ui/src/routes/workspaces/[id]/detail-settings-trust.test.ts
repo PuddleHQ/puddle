@@ -80,7 +80,7 @@ describe("the settings tab, logins and certificates", () => {
     expect(api.overrides["w-demo"]?.capture_logins).toBe(false);
     expect(
       await screen.findByText(
-        "The new login setting applies the next time the workspace starts.",
+        "The new login setting applies at the next start.",
       ),
     ).toBeInTheDocument();
     await fireEvent.click(
@@ -345,7 +345,7 @@ describe("the settings tab, logins and certificates", () => {
     ) as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: "on" } });
     await screen.findByText("Login capture saved.");
-    expect(screen.queryByText(/applies the next time/)).toBeNull();
+    expect(screen.queryByText(/applies at the next start/)).toBeNull();
     api.refuse.set("PUT /api/settings/workspaces/{workspace}", {
       status: 422,
       message: "no",

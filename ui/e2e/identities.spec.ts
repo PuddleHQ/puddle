@@ -425,7 +425,7 @@ test("sets the default, moves an identity and deletes one, naming the workspaces
   await row(page, "Work").getByRole("button", { name: "Delete Work" }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText(
-    /(docs-site, web-shop|web-shop, docs-site) will lose it/,
+    /(docs-site, web-shop|web-shop, docs-site) lose its credentials and author/,
   );
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await confirm.getByRole("button", { name: "Delete Work" }).click();

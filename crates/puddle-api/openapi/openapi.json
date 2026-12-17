@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.45.0"
+    "version": "0.46.0"
   },
   "paths": {
     "/api/admin/audit": {
@@ -20033,7 +20033,7 @@
           },
           {
             "type": "object",
-            "description": "A port began to listen in a workspace and Puddle either forwarded it to this computer on\nits own (`host_port` is the number here) or only offers to (`host_port` is `null`: the\nworkspace's setting is off, or its automatic forwards are at the cap). The app raises a\nnotice that names the port; with `null` it carries a Forward button. Ports below 1024 and\nports of a host that never forwards on its own raise nothing.",
+            "description": "A port began to listen in a workspace and Puddle either forwarded it to this computer on\nits own (`host_port` is the number here) or only offers to (`host_port` is `null`: the\nworkspace's setting is off, or its automatic forwards are at the cap). The app raises a\nnotice that names the port; with `null` it carries a Forward button. It comes only after\nthe port has listened for 3 seconds. Ports below 1024, ports from 32768 up (the guest's\nephemeral range: a listener there took the number the kernel gave it) and ports of a host\nthat never forwards on its own raise nothing.",
             "required": [
               "workspace",
               "guest_port",

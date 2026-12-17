@@ -66,11 +66,6 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">SSH agent</h2>
-    <p class="muted">
-      <span class="mono">ssh</span> in this workspace may use your agent's keys for
-      the hosts below.
-    </p>
-
     {#if store.hosts.length === 0}
       <p class="muted">No hosts.</p>
     {:else}
@@ -131,7 +126,6 @@
           aria-invalid={problem ? "true" : undefined}></textarea>
         <p class="hint" id="{fid}-keys-hint">
           One fingerprint per line (<span class="mono">ssh-keygen -l</span>).
-          Empty allows every key.
         </p>
       </div>
       {#if problem}

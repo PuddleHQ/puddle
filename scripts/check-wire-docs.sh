@@ -3,7 +3,7 @@
 # A doc comment on a wire type is copied into the committed API contract (crates/puddle-api/openapi/openapi.json and
 # ui/src/lib/api/schema.d.ts), so editing one without regenerating the contract fails `committed_spec_is_current` after a
 # full test run. This gate fails the diff early and names the fix: a changed `///` or `//!` line in a Rust file that
-# derives ToSchema, with either contract file missing from the diff, says `run cargo xtask openapi`.
+# derives ToSchema, with openapi.json missing from the diff, says `run cargo xtask openapi`.
 # The check is per file, not per type: a doc edit on a non-wire item in a file that also holds wire types is flagged too,
 # and `cargo xtask openapi` then changes nothing, which proves the edit harmless (commit it with the other files as is).
 #   scripts/check-wire-docs.sh              check the diff from the diff base to the working tree
@@ -25,7 +25,9 @@ check() {
     done
     [ -n "$bad" ] || return 0
     local miss=""
-    for f in $spec_json $spec_ts; do
+    # schema.d.ts is not required in the diff: the generator leaves some descriptions out of it (a field or variant of an
+    # inline object), so a doc edit there changes openapi.json only; a stale schema.d.ts fails the "is current" check.
+    for f in $spec_json; do
         grep -qxF "$f" <<<"$changed" || miss="$miss $f"
     done
     [ -n "$miss" ] || return 0
@@ -57,10 +59,11 @@ if [ "${1:-}" = --self-test ]; then
     sed -i 's|Old|New|' crates/a/wire.rs
     out=$(check "$base" 2>&1) && fail "a wire doc edit without the contract was not flagged"
     case $out in *"cargo xtask openapi"*) ;; *) fail "the message does not name the fix" ;; esac
-    echo '{"a":1}' >$spec_json
-    check "$base" 2>/dev/null && fail "one contract file of two passed"
     echo 'y' >$spec_ts
-    check "$base" || fail "a wire doc edit with both contract files was flagged"
+    check "$base" 2>/dev/null && fail "a wire doc edit with only schema.d.ts passed"
+    git checkout -q -- $spec_ts
+    echo '{"a":1}' >$spec_json
+    check "$base" || fail "a wire doc edit with openapi.json was flagged"
     echo "check-wire-docs self-test: ok"
     exit 0
 fi

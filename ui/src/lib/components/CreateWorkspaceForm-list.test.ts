@@ -152,6 +152,19 @@ describe("CreateWorkspaceForm list and rows", () => {
     expect(screen.getAllByTestId("repo-row")).toHaveLength(1);
   });
 
+  it("unchecks a listed repository whose address cannot be read as host, owner and name", async () => {
+    const repos = new FakeRepos();
+    repos.repos = [repoView("acme", "odd", { url: "https://github.com/acme" })];
+    repos.sources = [repoSource({ repo_count: 1 })];
+    h.repos = repos;
+    open();
+    const line = await screen.findByRole("checkbox", { name: /acme\/odd/ });
+    await fireEvent.click(line);
+    expect(screen.getAllByTestId("repo-row")).toHaveLength(1);
+    await fireEvent.click(line);
+    expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
+  });
+
   it("walks up the list with ArrowUp and stays on the first line", async () => {
     const repos = new FakeRepos();
     repos.repos = [repoView("acme", "a"), repoView("acme", "b")];

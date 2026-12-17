@@ -140,7 +140,10 @@ test("an Azure DevOps project with a space is listed and creates a workspace", a
   await expect(row).toBeVisible();
   await expect(row.getByTestId("repo-table-warning")).toHaveCount(0);
   await create(page, "contoso/Shop Floor/scanner").click();
-  await expect(dialog(page).getByLabel("Git repository (HTTPS)")).toHaveValue(
+  await expect(
+    dialog(page).getByTestId("repo-row").locator(".name"),
+  ).toHaveAttribute(
+    "title",
     "https://dev.azure.com/contoso/Shop%20Floor/_git/scanner",
   );
 });
@@ -182,12 +185,16 @@ test("Create a workspace for this opens the form filled in, with the identity th
   await open(page, backend, WORK);
   await create(page, "acme/billing").click();
   const form = dialog(page);
-  await expect(form.getByLabel("Git repository (HTTPS)")).toHaveValue(
+  await expect(form.getByTestId("repo-row").locator(".name")).toHaveAttribute(
+    "title",
     "https://github.com/acme/billing",
   );
   await expect(form.getByLabel("Name")).toHaveValue("billing");
-  const chosen = form.getByLabel("Git identity").locator("option:checked");
-  await expect(chosen).toHaveText("Work (listed this repository)");
+  const chosen = form.getByLabel(/^Git identity of /);
+  await expect(chosen.locator("option:checked")).toHaveText("Auto: Work");
+  await expect(
+    chosen.locator("option", { hasText: "listed this repository" }),
+  ).toHaveText("Work (listed this repository)");
   await expect(
     form.locator('optgroup[label="Cover this repository"]'),
   ).toContainText("Personal");
@@ -211,28 +218,32 @@ test("the create form's picker searches every identity's repositories and fills 
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const form = dialog(page);
+  const search = form.getByLabel("Search or paste a URL");
   await expect(
-    form.getByRole("button", { name: /northwind\/ledger/ }),
+    form.getByRole("checkbox", { name: /northwind\/ledger/ }),
   ).toBeVisible();
-  await form.getByLabel("Search your repositories").fill("tijs-demo dot");
+  await search.fill("tijs-demo dot");
   await expect(
-    form.getByRole("button", { name: /tijs-demo\/docs-site/ }),
+    form.getByRole("checkbox", { name: /tijs-demo\/docs-site/ }),
   ).toHaveCount(0);
-  await form.getByRole("button", { name: /tijs-demo\/dotfiles/ }).click();
-  await expect(form.getByLabel("Git repository (HTTPS)")).toHaveValue(
+  await form.getByRole("checkbox", { name: /tijs-demo\/dotfiles/ }).check();
+  await expect(form.getByTestId("repo-row").locator(".name")).toHaveAttribute(
+    "title",
     "https://github.com/tijs-demo/dotfiles",
   );
-  await expectFocused(page, form.getByLabel("Name"));
   await expect(
-    form.getByLabel("Git identity").locator("option:checked"),
+    form.getByLabel(/^Git identity of /).locator("option:checked"),
   ).toHaveText(/Personal/);
   // A typed address still works, and the identities follow it.
-  await form
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://github.com/acme/web-shop");
+  await search.fill("https://github.com/acme/web-shop");
+  await search.press("Enter");
   await expect(
-    form.getByLabel("Git identity").locator("option:checked"),
-  ).toHaveText("Work");
+    form
+      .getByTestId("repo-row")
+      .nth(1)
+      .getByLabel(/^Git identity of /)
+      .locator("option:checked"),
+  ).toHaveText("Auto: Work");
 });
 
 test("the create form's picker says which lists failed or are limited", async ({
@@ -261,8 +272,8 @@ test("keyboard only: from the repository row to the finished form", async ({
   await create(page, "tijs-demo/dotfiles").focus();
   await page.keyboard.press("Enter");
   const form = dialog(page);
-  await expectFocused(page, form.getByLabel("Git repository (HTTPS)"));
-  await expect(form.getByLabel("Git repository (HTTPS)")).toHaveValue(
+  await expect(form.getByTestId("repo-row").locator(".name")).toHaveAttribute(
+    "title",
     "https://github.com/tijs-demo/dotfiles",
   );
   // Esc doesn't close the screen (it isn't a dialog); Cancel does, and returns to the list.
@@ -271,26 +282,25 @@ test("keyboard only: from the repository row to the finished form", async ({
   await expect(form).toBeHidden();
   await expect(page).toHaveURL(/\/workspaces$/);
 
-  // The picker is open when the form opens.
+  // The list and its search are there when the form opens, with the focus in the search.
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().focus();
   await page.keyboard.press("Enter");
-  const search = form.getByLabel("Search your repositories");
-  await expect(search).toBeVisible();
-  await search.focus();
+  const search = form.getByLabel("Search or paste a URL");
+  await expectFocused(page, search);
   await page.keyboard.type("dotfiles");
-  // The list is read after the picker opens: until it arrives "no docs-site" is true of an empty
-  // list too, and a Tab then leaves the search for the next control. Wait for the match itself.
-  const dotfiles = form.getByRole("button", { name: /tijs-demo\/dotfiles/ });
+  // The list is read after the form opens: wait for the match itself before pressing a key.
+  const dotfiles = form.getByRole("checkbox", { name: /tijs-demo\/dotfiles/ });
   await expect(dotfiles).toBeVisible();
   await expect(
-    form.getByRole("button", { name: /tijs-demo\/docs-site/ }),
+    form.getByRole("checkbox", { name: /tijs-demo\/docs-site/ }),
   ).toHaveCount(0);
-  await page.keyboard.press("Tab");
-  await expectFocused(page, dotfiles);
+  // Enter takes the first line of the list without leaving the field.
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expectFocused(page, form.getByLabel("Name"));
-  await expect(form.getByLabel("Git repository (HTTPS)")).toHaveValue(
+  await expect(dotfiles).toBeChecked();
+  await expect(form.getByTestId("repo-row").locator(".name")).toHaveAttribute(
+    "title",
     "https://github.com/tijs-demo/dotfiles",
   );
 });
@@ -324,12 +334,13 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(`/identities/${WORK}`);
       await create(page, "acme/web-shop").click();
       await expect(
-        dialog(page).getByLabel("Git identity").locator("option:checked"),
+        dialog(page)
+          .getByLabel(/^Git identity of /)
+          .locator("option:checked"),
       ).toHaveText(/Work/);
       await scan(page, "form with identities");
-      await dialog(page).getByText("Choose from your repositories").click();
       await expect(
-        dialog(page).getByRole("button", { name: /northwind\/ledger/ }),
+        dialog(page).getByRole("checkbox", { name: /northwind\/ledger/ }),
       ).toBeVisible();
       await scan(page, "form with the picker open");
       scan.done();

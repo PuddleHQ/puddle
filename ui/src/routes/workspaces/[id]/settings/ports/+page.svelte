@@ -116,6 +116,7 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
+    <p class="muted">Ports from 32768 up are not forwarded on their own.</p>
     {#if remote}
       <p class="muted">
         A forward opens on the computer Puddle runs on, not this one: forward a

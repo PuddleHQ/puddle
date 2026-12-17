@@ -20,6 +20,7 @@ use crate::launcher::AppLauncher;
 use puddle_settings::ClipboardRead;
 use puddle_types::WorkspaceId;
 
+use crate::browser;
 use crate::quit::{Phase, Quit, extension_host_wait, session_ending};
 use crate::sandbox_window::{self, Hooks, NewWindowReport, SandboxWindows, Target, WindowSettings};
 use crate::signals::quit_on_signals;
@@ -278,8 +279,8 @@ pub fn focus_main<R: Runtime>(app: &AppHandle<R>) {
 const LAUNCHES: usize = 3;
 const LAUNCH_PERIOD: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Hands an address to the default browser through the opener plugin; a failure is raised as a
-/// problem the page shows.
+/// Hands an address to the default browser ([`browser::open`]); a failure is raised as a problem the
+/// page shows.
 fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExternal {
     let (app, problems) = (app.clone(), problems.clone());
     let budget = links::Throttle::new(LAUNCHES, LAUNCH_PERIOD);
@@ -289,7 +290,7 @@ fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExter
             return;
         }
         links::open_and_report(&problems, url, |address| {
-            app.opener().open_url(address, None::<&str>)
+            browser::open(address, |a| app.opener().open_url(a, None::<&str>))
         });
     })
 }

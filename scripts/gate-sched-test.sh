@@ -95,6 +95,20 @@ scenario s6 "fmt typos" fmt hooks typos clippy
 mkdir -p "$tmp/s7/spec"
 spec s7 quality "0 6"; spec s7 coverage "60 0"; spec s7 ui "60 0"; spec s7 openapi "0 0"
 CHECK_FAIL_FAST=1 scenario s7 "" quality coverage openapi ui
+# S8 to S11: mutants gets a stream of its own only when the host has room (mutants_spare): load under 60 % of the cores and 40 GB free.
+# S8 idle host: mutants and clippy overlap (rendezvous). S9 busy host (5-minute load 6 on 8 cores): mutants queues behind clippy in the rust stream.
+# S10 idle but short of disk: queues too. S11 forced on (CHECK_MUTANTS_PARALLEL=1) on a busy host: overlaps.
+echo "0.10 1.00 3.00 1/200 1" >"$tmp/load-idle"
+echo "0.10 6.00 3.00 1/200 1" >"$tmp/load-busy"
+for n in s8 s9 s10 s11; do
+    mkdir -p "$tmp/$n/spec"
+    spec $n clippy "1 0"; spec $n mutants "1 0"; spec $n notices "0 0"
+done
+spec s8 clippy "0 0 3"; spec s8 mutants "0 0 3"; spec s8 notices "0 0 3"; spec s11 clippy "0 0 3"; spec s11 mutants "0 0 3"; spec s11 notices "0 0 3"
+CHECK_LOAD_CORES=8 CHECK_LOADAVG_FILE=$tmp/load-idle CHECK_MUTANTS_FREE_GB=100 scenario s8 "" clippy mutants notices
+CHECK_LOAD_CORES=8 CHECK_LOADAVG_FILE=$tmp/load-busy CHECK_MUTANTS_FREE_GB=100 scenario s9 "" clippy mutants notices
+CHECK_LOAD_CORES=8 CHECK_LOADAVG_FILE=$tmp/load-idle CHECK_MUTANTS_FREE_GB=39 scenario s10 "" clippy mutants notices
+CHECK_MUTANTS_PARALLEL=1 CHECK_LOAD_CORES=8 CHECK_LOADAVG_FILE=$tmp/load-busy CHECK_MUTANTS_FREE_GB=1 scenario s11 "" clippy mutants notices
 wait
 
 rc_of() { cat "$tmp/$1/rc"; }
@@ -287,3 +301,14 @@ if [ "$(uname -s)" = Linux ]; then
     [ -s "$d/standalone.calls" ] || fail "diff-coverage-fast (only puddle-app) ended the run: standalone never ran"
 fi
 echo "gate-sched-test: ok"
+
+# S8 to S11
+for n in s8 s9 s10 s11; do [ "$(rc_of $n)" = 0 ] || fail "$n: exit $(rc_of $n)"; done
+grep -q 'stream rust: clippy$' "$tmp/s8/err" || fail "s8: clippy is not alone in the rust stream"
+grep -q 'stream mut: mutants' "$tmp/s8/err" || fail "s8: no mut stream on an idle host"
+for n in s9 s10; do
+    ! grep -q 'stream mut' "$tmp/$n/err" || fail "$n: mutants got its own stream without room"
+    grep -q 'stream rust: clippy mutants' "$tmp/$n/err" || fail "$n: mutants is not queued in the rust stream"
+    [ "$(cat "$tmp/$n/start.mutants")" -ge "$(cat "$tmp/$n/end.clippy")" ] || fail "$n: mutants started before clippy ended"
+done
+grep -q 'stream mut: mutants' "$tmp/s11/err" || fail "s11: forced parallel mutants has no stream"

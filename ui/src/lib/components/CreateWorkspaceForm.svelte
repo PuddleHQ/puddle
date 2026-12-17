@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import AccentPicker from "./AccentPicker.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import { WorkspaceSettings } from "#lib/stores/workspace-settings.svelte.ts";
   import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import { onMount, tick, untrack } from "svelte";
@@ -910,8 +911,14 @@
               id="new-ws-cpus-hint"
               role={errors.cpus ? "alert" : undefined}
             >
-              {errors.cpus ??
-                `Of ${limits.host_cpus}. JetBrains Gateway needs at least 4.`}
+              {#if errors.cpus}
+                {errors.cpus}
+              {:else}
+                Of {limits.host_cpus}.
+                <InfoTip about="CPUs">
+                  <p>JetBrains Gateway needs at least 4.</p>
+                </InfoTip>
+              {/if}
             </p>
           </div>
         {/if}

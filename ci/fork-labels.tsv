@@ -59,6 +59,9 @@ microsandbox	candidate	pick	fix(runtime): unlock transition and lineage guards b
 microsandbox	candidate	pick	test(sdk): wait for the pause-state answer in unit tests	generic test fix (a 250 ms bound expired on a loaded host)
 microsandbox	candidate	pick	test(sdk): accept child markers behind a serial libtest test name	generic test fix (signal tests failed or hung on one CPU)
 microsandbox	candidate	pick	fix(filesystem): report hidden xattrs as absent so ELFs on a mount execute	upstream took the same fix as #2125 (6a2d1958, on upstream main): drop this commit when the fork rebases past it
+microsandbox	candidate	pick	fix(vsock): wait on the Windows named pipe instead of polling it	generic Windows route bug (every guest request waited a fixed 10 ms poll for the host's reply)
+microsandbox	candidate	pick	test(vsock): hostile cases for the Windows named-pipe backend	tests for the named-pipe backend; go upstream with the fix above
+microsandbox	permanent	pick	ci(release): idempotent asset upload in publish-release.sh	the fork's own release script; upstream has no use for it
 microsandbox	permanent	regen	build(deps): libkrun msb_krun-*	the fork's libkrun pin; the fork's release job regenerates it
 microsandbox	permanent	regen	build: version the puddle fork as*	the fork's version commit, regenerated per release
 libkrun	candidate	pick	fix(vsock): forward a guest shutdown only after its buffered bytes	generic vsock bug

@@ -38,14 +38,9 @@ export function verdict(report: DoctorReport): string {
     return `${plural(fails, "problem")} to fix before Puddle can run workspaces${also}.`;
   }
   if (warns > 0) {
-    return `No problems found; ${plural(warns, "warning")} to know about.`;
+    return `No problems found; ${plural(warns, "warning")}.`;
   }
   return "No problems found.";
-}
-
-/** How long the checks took, for the line under the verdict. */
-export function took(report: DoctorReport): string {
-  return `${(report.elapsed_ms / 1000).toFixed(1)} s`;
 }
 
 /** The report as JSON, with its `schema_version`, for a bug report or a support request. */

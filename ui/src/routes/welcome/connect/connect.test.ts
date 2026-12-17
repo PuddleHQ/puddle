@@ -208,7 +208,7 @@ describe("connect step", () => {
     expect(card).toHaveTextContent(
       "The first connection asks you to approve the editor's server download in the Inbox.",
     );
-    expect(card).toHaveTextContent("Each workspace has its own switch.");
+    expect(card).not.toHaveTextContent("Each workspace has its own switch.");
     expect(card).not.toHaveTextContent("for new workspaces");
   });
 

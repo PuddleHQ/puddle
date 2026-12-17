@@ -156,8 +156,8 @@ describe("the workspace list", () => {
       await screen.findByRole("region", { name: "New workspace" }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toBeVisible();
-    expect(screen.getByLabelText("Image")).toBeVisible();
-    expect(screen.getByLabelText("Memory (GiB)")).toBeVisible();
+    expect(screen.getByLabelText("Image")).toBeInTheDocument();
+    expect(screen.getByLabelText("Memory (GiB)")).toBeInTheDocument();
     expect(screen.queryByText("No workspaces yet")).toBeNull();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
     expect(screen.queryByRole("button", { name: "New workspace" })).toBeNull();

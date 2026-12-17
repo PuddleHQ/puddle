@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { workspace } from "#lib/testing/fake-workspaces.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
@@ -32,6 +38,10 @@ vi.mock(
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
 import {
+  addFolderRow,
+  addRepo,
+  directory,
+  folderButton,
   field,
   installReset,
   mount,
@@ -66,10 +76,10 @@ describe("the summary beside the form", () => {
 
   it("follows the name, image, memory and CPUs as they are edited", async () => {
     mountWithLimits({ max_cpus: 8, host_cpus: 16 });
-    expect(summary()).toHaveTextContent("Not named yet");
+    expect(summary()).toHaveTextContent("scratch-1");
     expect(summary()).toHaveTextContent("Default development image");
     expect(summary()).toHaveTextContent("8 GiB");
-    expect(summary()).toHaveTextContent("CPUs 4");
+    expect(summary()).toHaveTextContent("4 CPUs");
     await type("Name", "api work");
     await type("Image", "ghcr.io/acme/dev:1");
     await type("Memory (GiB)", "12");
@@ -79,22 +89,29 @@ describe("the summary beside the form", () => {
     expect(summary()).toHaveTextContent("api work");
     expect(summary()).toHaveTextContent("ghcr.io/acme/dev:1");
     expect(summary()).toHaveTextContent("12 GiB");
-    expect(summary()).toHaveTextContent("CPUs 6");
+    expect(summary()).toHaveTextContent("6 CPUs");
   });
 
   it("names the repositories, or says the disk is empty", async () => {
     mount();
     expect(summary()).toHaveTextContent("Repositories");
-    expect(summary()).toHaveTextContent("No address yet");
-    await type("Git repository (HTTPS)", "https://github.com/acme/api.git");
+    expect(summary()).toHaveTextContent("None: an empty disk");
+    await addRepo("https://github.com/acme/api.git");
     expect(summary()).toHaveTextContent("https://github.com/acme/api.git");
   });
 
-  it("holds nothing to focus, so the tab order stays the form's", () => {
+  it("holds Create, so the button is next to what it will make", () => {
     mount();
     expect(
-      summary().querySelectorAll("a, button, input, select, [tabindex]"),
-    ).toHaveLength(0);
+      within(summary()).getByRole("button", { name: "Create empty workspace" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names Create after what it makes: with a repository, without one", async () => {
+    mount();
+    expect(submit()).toHaveTextContent("Create empty workspace");
+    await addRepo("https://github.com/acme/api.git");
+    expect(submit()).toHaveTextContent(/^Create workspace$/);
   });
 });
 
@@ -160,7 +177,7 @@ describe("CreateWorkspaceForm", () => {
   it("selects the suggested name on focus so typing replaces it, and leaves a typed name alone", async () => {
     mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/shop");
+    await addRepo("https://github.com/acme/shop");
     const name = field("Name");
     expect(name.value).toBe("shop");
     name.focus();
@@ -175,7 +192,7 @@ describe("CreateWorkspaceForm", () => {
   it("keeps the suggested name selected through the mouse-up of the focusing click only", async () => {
     mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/shop");
+    await addRepo("https://github.com/acme/shop");
     const name = field("Name");
     expect(await fireEvent.mouseUp(name)).toBe(true);
     name.focus();
@@ -183,40 +200,22 @@ describe("CreateWorkspaceForm", () => {
     expect(await fireEvent.mouseUp(name)).toBe(true);
   });
 
-  it("is a screen with the repository first", async () => {
+  it("is a screen with the search first, and focus on it when it opens", async () => {
     mount();
     const dialog = await screen.findByRole("region", { name: "New workspace" });
-    const first = dialog.querySelector("input");
-    expect(first).toBe(screen.getByTestId("source-address"));
-    expect(first).toBeChecked();
-    // The list of your repositories comes first, the typed address after it.
-    expect(dialog.querySelectorAll("input")[2]).toBe(
-      field("Search your repositories"),
-    );
-    expect(dialog.querySelectorAll("input")[3]).toBe(
-      field("Git repository (HTTPS)"),
-    );
-  });
-
-  it("puts focus on the address when it opens, not on the source choice", async () => {
-    mount();
-    await screen.findByRole("region", { name: "New workspace" });
+    expect(dialog.querySelector("input")).toBe(field("Search or paste a URL"));
     await vi.waitFor(() =>
-      expect(document.activeElement).toBe(field("Git repository (HTTPS)")),
+      expect(document.activeElement).toBe(field("Search or paste a URL")),
     );
   });
 
   it("starts from a folder on this computer: only the folder is needed, and the origin fills in the address", async () => {
     const { create, onCreated } = mount();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
-    expect(screen.queryByLabelText("Git repository (HTTPS)")).toBeNull();
-    expect(
-      screen.getByText(/uncommitted changes and hooks stay/),
-    ).toBeInTheDocument();
+    await addFolderRow();
     await type("Folder of the checkout", "/home/you/Shop/");
     expect(field("Name").value).toBe("Shop");
-    expect(field("Directory").placeholder).toBe("Shop");
+    expect(directory().placeholder).toBe("Shop");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(create).toHaveBeenCalledWith({
@@ -229,13 +228,13 @@ describe("CreateWorkspaceForm", () => {
     session.mode = "local";
     mount();
     await screen.findByRole("region");
-    expect(screen.getByTestId("source-folder")).toBeInTheDocument();
+    expect(folderButton()).toBeInTheDocument();
     cleanup();
     session.mode = "signed-in";
     session.user = { id: 1, name: "ann", role: "owner" };
     mount();
     await screen.findByRole("region");
-    expect(screen.getByTestId("source-folder")).toBeInTheDocument();
+    expect(folderButton()).toBeInTheDocument();
   });
 
   it("hides the folder source from a signed-in user who is not the owner, and still offers the address", async () => {
@@ -243,15 +242,14 @@ describe("CreateWorkspaceForm", () => {
     session.user = { id: 2, name: "bob", role: "user" };
     mount();
     await screen.findByRole("region");
-    expect(screen.queryByTestId("source-folder")).toBeNull();
-    expect(screen.queryByText(/From a folder on this computer/)).toBeNull();
-    expect(screen.getByTestId("source-address")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "From folder…" })).toBeNull();
+    expect(field("Search or paste a URL")).toBeInTheDocument();
   });
 
   it("offers no folder dialog in a browser", async () => {
     mount();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
+    await addFolderRow();
     expect(screen.queryByTestId("choose-folder")).toBeNull();
   });
 
@@ -264,10 +262,7 @@ describe("CreateWorkspaceForm", () => {
       h.pick.mockResolvedValue("/home/you/Shop");
       mount();
       await screen.findByRole("region");
-      await fireEvent.click(screen.getByTestId("source-folder"));
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Choose folder" }),
-      );
+      await fireEvent.click(folderButton());
       await vi.waitFor(() =>
         expect(field("Folder of the checkout").value).toBe("/home/you/Shop"),
       );
@@ -275,31 +270,38 @@ describe("CreateWorkspaceForm", () => {
       expect(h.pick).toHaveBeenCalledTimes(1);
     });
 
-    it("leaves the typed path alone when the dialog is cancelled", async () => {
-      h.pick.mockResolvedValue(null);
+    it("adds nothing when the dialog is cancelled, and leaves a typed path alone when Choose folder is cancelled", async () => {
+      h.pick.mockResolvedValueOnce("/home/you/typed");
       mount();
       await screen.findByRole("region");
-      await fireEvent.click(screen.getByTestId("source-folder"));
-      await type("Folder of the checkout", "/home/you/typed");
+      await fireEvent.click(folderButton());
+      await vi.waitFor(() =>
+        expect(field("Folder of the checkout").value).toBe("/home/you/typed"),
+      );
+      h.pick.mockResolvedValue(null);
       await fireEvent.click(screen.getByTestId("choose-folder"));
-      await vi.waitFor(() => expect(h.pick).toHaveBeenCalled());
+      await vi.waitFor(() => expect(h.pick).toHaveBeenCalledTimes(2));
       expect(field("Folder of the checkout").value).toBe("/home/you/typed");
       expect(screen.getByTestId("choose-folder")).toBeEnabled();
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Remove repository 1" }),
+      );
+      await fireEvent.click(folderButton());
+      await vi.waitFor(() => expect(h.pick).toHaveBeenCalledTimes(3));
+      expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
     });
 
     it("says so and keeps the typed path when the dialog cannot open", async () => {
       h.pick.mockRejectedValue(new Error("no dialog"));
       mount();
       await screen.findByRole("region");
-      await fireEvent.click(screen.getByTestId("source-folder"));
-      await type("Folder of the checkout", "/home/you/typed");
-      await fireEvent.click(screen.getByTestId("choose-folder"));
+      await fireEvent.click(folderButton());
       await vi.waitFor(() =>
         expect(toasts.items.map((t) => t.message)).toContain(
           "The folder dialog could not open. Type the path instead.",
         ),
       );
-      expect(field("Folder of the checkout").value).toBe("/home/you/typed");
+      expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
     });
   });
 
@@ -312,7 +314,7 @@ describe("CreateWorkspaceForm", () => {
       at: { row: 1, input: "localPath" },
     });
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
+    await addFolderRow();
     await type("Folder of the checkout", "shop");
     await type("Name", "shop");
     await fireEvent.click(submit());
@@ -331,8 +333,10 @@ describe("CreateWorkspaceForm", () => {
       "it has no origin remote",
     );
     // Back to an address: the folder is not sent.
-    await fireEvent.click(screen.getByTestId("source-address"));
-    await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove repository 1" }),
+    );
+    await addRepo("https://github.com/acme/shop.git");
     await fireEvent.click(submit());
     expect(create).toHaveBeenLastCalledWith({
       name: "shop",
@@ -343,7 +347,7 @@ describe("CreateWorkspaceForm", () => {
   it("drops the quotes of a copied Windows path before sending it", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
+    await addFolderRow();
     await type("Folder of the checkout", '"C:\\Users\\you\\shop"');
     await type("Name", "shop");
     await fireEvent.click(submit());
@@ -356,7 +360,7 @@ describe("CreateWorkspaceForm", () => {
   it("refuses the root of a drive on the folder field", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
+    await addFolderRow();
     await type("Folder of the checkout", "C:\\");
     await type("Name", "root");
     await fireEvent.click(submit());
@@ -364,27 +368,10 @@ describe("CreateWorkspaceForm", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("forgets a refusal shown on the folder when the source option changes", async () => {
-    mount();
-    await screen.findByRole("region");
-    await fireEvent.click(screen.getByTestId("source-folder"));
-    await type("Folder of the checkout", "shop");
-    await type("Name", "shop");
-    await fireEvent.click(submit());
-    expect(screen.getByRole("alert")).toHaveTextContent("Give the full path");
-    await fireEvent.click(screen.getByTestId("source-address"));
-    await fireEvent.click(screen.getByTestId("source-folder"));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(field("Folder of the checkout")).not.toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-  });
-
   it("takes any text as the name: spaces, capitals and other scripts go as typed", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
+    await addRepo("https://github.com/acme/shop.git");
     await type("Name", "  Shop API \u00fc (prod)  ");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
@@ -403,7 +390,7 @@ describe("CreateWorkspaceForm", () => {
       },
     } as never);
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
+    await addRepo("https://github.com/acme/shop.git");
     for (const [text, problem] of [
       ["", "Give the workspace a name."],
       ["x".repeat(61), "Use at most 60 characters."],
@@ -420,20 +407,17 @@ describe("CreateWorkspaceForm", () => {
   it("names the workspace after the repository until a name is typed", async () => {
     mount();
     await screen.findByRole("region");
-    await type(
-      "Git repository (HTTPS)",
-      "https://github.com/acme/Ledger_Service.git",
-    );
+    await addRepo("https://github.com/acme/Ledger_Service.git");
     expect(field("Name").value).toBe("Ledger_Service");
     await type("Name", "mine");
-    await type("Git repository (HTTPS)", "https://github.com/acme/other.git");
+    await addRepo("https://github.com/acme/other.git");
     expect(field("Name").value).toBe("mine");
   });
 
   it("sends what was typed, leaving out the image and memory when blank", async () => {
     const { create, onCreated } = mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", " https://github.com/acme/web.git ");
+    await addRepo(" https://github.com/acme/web.git ");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(create).toHaveBeenCalledWith({
@@ -445,7 +429,7 @@ describe("CreateWorkspaceForm", () => {
   it("sends the image and the memory in MiB when given", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await type("Image", " ghcr.io/acme/dev:1 ");
     await type("Memory (GiB)", "3");
     await fireEvent.click(submit());
@@ -465,7 +449,7 @@ describe("CreateWorkspaceForm", () => {
     );
     await screen.findByRole("region");
     expect(source.load).toHaveBeenCalledWith(true);
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     const slider = screen.getByLabelText("CPUs") as HTMLInputElement;
     expect([slider.type, slider.min, slider.max, slider.value]).toEqual([
       "range",
@@ -500,7 +484,7 @@ describe("CreateWorkspaceForm", () => {
   it("stores the default count when the slider is left alone, and a single CPU at the bottom", async () => {
     const { create } = mountWithLimits({ max_cpus: 2, host_cpus: 2 }, 1);
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ cpus: 1 }));
@@ -519,7 +503,7 @@ describe("CreateWorkspaceForm", () => {
       message: "cpus: 12 is more than the most CPUs a workspace may have (8)",
     });
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
     const alert = await screen.findByText(/12 is more than the most CPUs/);
@@ -533,31 +517,31 @@ describe("CreateWorkspaceForm", () => {
   it("checks the fields first and puts focus on the first bad one", async () => {
     const { create } = mount();
     await screen.findByRole("region");
+    await addRepo("https://github.com/acme/web.git");
+    await type("Name", "");
+    await type("Memory (GiB)", "plenty");
     await fireEvent.click(submit());
     expect(screen.getAllByRole("alert")).toHaveLength(2);
-    expect(field("Git repository (HTTPS)")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    expect(field("Git repository (HTTPS)")).toHaveFocus();
+    expect(field("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(field("Name")).toHaveFocus();
+    // The summary lists what to fix, and a click goes to the field.
+    const fix = within(screen.getByRole("list", { name: "To fix" }));
+    await fireEvent.click(fix.getByRole("button", { name: "Memory" }));
+    expect(field("Memory (GiB)")).toHaveFocus();
     expect(create).not.toHaveBeenCalled();
-    await type("Git repository (HTTPS)", "git@git.example.com:acme/web.git");
-    await type("Name", "web");
-    await fireEvent.click(submit());
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Puddle reads SSH addresses of GitHub, GitLab, Bitbucket and Azure DevOps. For another host, use the repository's HTTPS URL.",
-    );
   });
 
   it("takes an SSH address of a Git host, shows its HTTPS address and sends that", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "git@github.com:acme/web.git");
-    await type("Name", "web");
-    expect(screen.queryByRole("alert")).toBeNull();
+    const search = field("Search or paste a URL");
+    await fireEvent.input(search, {
+      target: { value: "git@github.com:acme/web.git" },
+    });
     expect(
-      screen.getByText("Will clone https://github.com/acme/web.git"),
+      screen.getByText("Add https://github.com/acme/web.git"),
     ).toBeInTheDocument();
+    await fireEvent.keyDown(search, { key: "Enter" });
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0]?.[0]).toMatchObject({
@@ -565,21 +549,22 @@ describe("CreateWorkspaceForm", () => {
     });
   });
 
-  describe("the repository field", () => {
-    const repo = () => field("Git repository (HTTPS)");
+  describe("the search field", () => {
+    const search = () => field("Search or paste a URL");
 
     it.each([
       ["sharkdp/fd", "https://github.com/sharkdp/fd"],
       ["github.com/sharkdp/fd", "https://github.com/sharkdp/fd"],
       ["gitlab.com/acme/web", "https://gitlab.com/acme/web"],
     ])(
-      "reads %j as %j, says so under the field and sends that",
+      "reads %j as %j, offers it as a line and sends that",
       async (typed, url) => {
         const { create } = mount();
         await screen.findByRole("region");
-        await type("Git repository (HTTPS)", typed);
-        expect(screen.getByText(`Will clone ${url}`)).toBeInTheDocument();
-        expect(repo()).toHaveAccessibleDescription(`Will clone ${url}`);
+        await fireEvent.input(search(), { target: { value: typed } });
+        expect(screen.getByText(`Add ${url}`)).toBeInTheDocument();
+        await fireEvent.keyDown(search(), { key: "Enter" });
+        expect(search()).toHaveValue("");
         await fireEvent.click(submit());
         await vi.waitFor(() => expect(create).toHaveBeenCalled());
         expect(create.mock.calls[0]?.[0]).toMatchObject({
@@ -588,89 +573,93 @@ describe("CreateWorkspaceForm", () => {
       },
     );
 
-    it("says nothing extra for an address that is already the one cloned", async () => {
+    it("offers no line for an address that is already chosen", async () => {
       mount();
       await screen.findByRole("region");
-      await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
-      expect(screen.queryByText(/^Will clone/)).toBeNull();
+      await addRepo("https://github.com/acme/web.git");
+      await fireEvent.input(search(), {
+        target: { value: "github.com/acme/web" },
+      });
+      expect(screen.queryByText(/^Add /)).toBeNull();
     });
 
     it("refuses an address with credentials at the keystroke, before Create", async () => {
       const { create } = mount();
       await screen.findByRole("region");
-      await type("Git repository (HTTPS)", "https://user:pw@github.com/x/y");
+      await fireEvent.input(search(), {
+        target: { value: "https://user:pw@github.com/x/y" },
+      });
       // No timer, no blur: the message is there as soon as the typing event is handled.
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Remove the user name and password from the URL; Puddle supplies credentials itself.",
       );
-      expect(repo()).toHaveAttribute("aria-invalid", "true");
-      expect(screen.queryByText(/^Will clone/)).toBeNull();
+      expect(search()).toHaveAttribute("aria-invalid", "true");
+      expect(screen.queryByText(/^Add /)).toBeNull();
+      await fireEvent.keyDown(search(), { key: "Enter" });
+      expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
       expect(create).not.toHaveBeenCalled();
     });
 
     it("refuses a bad address while typing, and takes the message away once it is fixed", async () => {
       mount();
       await screen.findByRole("region");
-      await type("Git repository (HTTPS)", "user:pw@github.com/x/y");
+      await fireEvent.input(search(), {
+        target: { value: "user:pw@github.com/x/y" },
+      });
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Remove the user name and password from the URL",
       );
-      await type("Git repository (HTTPS)", "sharkdp/fd");
+      await fireEvent.input(search(), { target: { value: "sharkdp/fd" } });
       expect(screen.queryByRole("alert")).toBeNull();
       expect(
-        screen.getByText("Will clone https://github.com/sharkdp/fd"),
+        screen.getByText("Add https://github.com/sharkdp/fd"),
       ).toBeInTheDocument();
     });
 
-    it("waits for the field to be left before calling a half-typed owner/repo wrong", async () => {
+    it("takes a word that is no address for a search, and says nothing", async () => {
       mount();
       await screen.findByRole("region");
-      await type("Git repository (HTTPS)", "sharkdp");
+      await addRepo("sharkdp");
       expect(screen.queryByRole("alert")).toBeNull();
-      await fireEvent.blur(repo());
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "Give owner/repo for a GitHub repository",
-      );
+      expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
+      expect(search()).toHaveValue("sharkdp");
     });
 
-    it("does not nag about an empty field until Create", async () => {
+    it("does not nag about nothing: an empty workspace is a workspace", async () => {
       mount();
       await screen.findByRole("region");
-      await fireEvent.blur(repo());
+      await fireEvent.keyDown(search(), { key: "Enter" });
       expect(screen.queryByRole("alert")).toBeNull();
-      await fireEvent.click(submit());
-      expect(screen.getAllByRole("alert")[0]).toHaveTextContent(
-        "Enter the repository's address, such as owner/repo or https://github.com/owner/repo.",
-      );
     });
 
     it.each([
-      [
-        "fd",
-        "Give owner/repo for a GitHub repository, or the repository's full address.",
-      ],
       ["http://github.com/x/y", "Use an https:// URL."],
       ["../fd", "The address can't have . or .. as a name in its path."],
       [
         "github.com./acme/web",
         "Leave out the dot at the end of the host name.",
       ],
-    ])(
-      "puts the refusal of %j at the field when it is left",
-      async (typed, message) => {
-        mount();
-        await screen.findByRole("region");
-        await type("Git repository (HTTPS)", typed);
-        await fireEvent.blur(repo());
-        expect(screen.getByRole("alert")).toHaveTextContent(message);
-      },
-    );
+    ])("puts the refusal of %j at the field", async (typed, message) => {
+      mount();
+      await screen.findByRole("region");
+      await addRepo(typed);
+      expect(screen.getByRole("alert")).toHaveTextContent(message);
+      expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
+    });
+
+    it("creates from the search field with Ctrl+Enter", async () => {
+      const { create } = mount();
+      await screen.findByRole("region");
+      await addRepo("acme/web");
+      await fireEvent.keyDown(search(), { key: "Enter", ctrlKey: true });
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    });
   });
 
   it("checks the memory field too", async () => {
     const { create } = mount();
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await type("Memory (GiB)", "plenty");
     await fireEvent.click(submit());
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -682,7 +671,7 @@ describe("CreateWorkspaceForm", () => {
 
   it.each([
     ["name", "Name", "a workspace named web already exists"],
-    ["repo_url", "Git repository (HTTPS)", "use an https:// URL"],
+    ["repo_url", "Directory of acme/web", "use an https:// URL"],
     ["image", "Image", "bad image"],
     ["memory_mib", "Memory (GiB)", "memory is too small"],
   ] as const)(
@@ -690,7 +679,7 @@ describe("CreateWorkspaceForm", () => {
     async (fieldName, label, message) => {
       mount({ ok: false, message, field: fieldName });
       await screen.findByRole("region");
-      await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+      await addRepo("https://github.com/acme/web.git");
       await fireEvent.click(submit());
       await vi.waitFor(() =>
         expect(screen.getByRole("alert")).toHaveTextContent(message),
@@ -703,16 +692,14 @@ describe("CreateWorkspaceForm", () => {
   it("shows any other refusal for the whole form, and keeps what was typed", async () => {
     mount({ ok: false, message: "Puddle's service isn't answering." });
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     await vi.waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Puddle's service isn't answering.",
       ),
     );
-    expect(field("Git repository (HTTPS)").value).toBe(
-      "https://github.com/acme/web.git",
-    );
+    expect(screen.getByTestId("repo-row")).toHaveTextContent("acme/web");
   });
 
   it("can't be submitted twice", async () => {
@@ -721,7 +708,7 @@ describe("CreateWorkspaceForm", () => {
       () => new Promise((resolve) => (finish = resolve)),
     );
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
     await fireEvent.submit(screen.getByRole("region").querySelector("form")!);
@@ -734,7 +721,7 @@ describe("CreateWorkspaceForm", () => {
     let finish!: (r: ActionResult<Workspace>) => void;
     mount(() => new Promise((resolve) => (finish = resolve)));
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     const status = () =>
       screen
         .getAllByRole("status")
@@ -750,20 +737,13 @@ describe("CreateWorkspaceForm", () => {
     let finish!: (r: ActionResult<Workspace>) => void;
     mount(() => new Promise((resolve) => (finish = resolve)));
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Add another repository" }),
-    );
-    // Add opened the second row's fields; the first is a line in the table.
-    await type("Git repository (HTTPS)", "https://github.com/acme/api.git");
+    await addRepo("https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/api.git");
     await fireEvent.click(submit());
     expect(
       screen.getByRole("button", { name: "Remove repository 1" }),
     ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Edit repository 1" }),
-    ).toBeDisabled();
-    expect(field("Git repository (HTTPS)").closest("fieldset")).toBeDisabled();
+    expect(field("Directory of acme/web")).toBeDisabled();
     finish({ ok: false, message: "the service is busy" });
     await vi.waitFor(() =>
       expect(
@@ -794,7 +774,7 @@ describe("CreateWorkspaceForm", () => {
       props: { store: { create }, onCancel, settings: settings() },
     } as never);
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     const cancel = screen.getByRole("button", { name: "Cancel" });
     expect(cancel).toBeDisabled();
@@ -819,9 +799,7 @@ describe("CreateWorkspaceForm", () => {
     } as never);
     await screen.findByRole("region");
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Create workspace" }),
-    ).toBeInTheDocument();
+    expect(submit()).toBeInTheDocument();
   });
 
   describe("an unsent draft", () => {
@@ -909,17 +887,12 @@ describe("CreateWorkspaceForm", () => {
       const first = render(CreateWorkspaceForm, {
         props: { store: { create: vi.fn() }, settings: settings() },
       } as never);
-      await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+      await addRepo("https://github.com/acme/web.git");
       await type("Name", "mine");
       await type("Memory (GiB)", "3");
       first.unmount();
       again();
-      expect(screen.getByTestId("repo-row")).toHaveTextContent(
-        "https://github.com/acme/web.git",
-      );
-      expect(field("Git repository (HTTPS)").value).toBe(
-        "https://github.com/acme/web.git",
-      );
+      expect(screen.getByTestId("repo-row")).toHaveTextContent("acme/web");
       expect(field("Name").value).toBe("mine");
       expect(field("Memory (GiB)").value).toBe("3");
     });
@@ -937,15 +910,9 @@ describe("CreateWorkspaceForm", () => {
           prefill: { url: "https://github.com/acme/api.git", identity: null },
         },
       } as never);
-      expect(screen.getByTestId("repo-row")).toHaveTextContent(
-        "https://github.com/acme/api.git",
-      );
-      expect(field("Git repository (HTTPS)").value).toBe(
-        "https://github.com/acme/api.git",
-      );
-      // The focus the screen takes on opening stays on the row the repository made.
+      expect(screen.getByTestId("repo-row")).toHaveTextContent("acme/api");
       await vi.waitFor(() =>
-        expect(document.activeElement).toBe(field("Git repository (HTTPS)")),
+        expect(document.activeElement).toBe(field("Search or paste a URL")),
       );
     });
   });
@@ -961,9 +928,7 @@ describe("CreateWorkspaceForm", () => {
       prefill: { url: "https://github.com/acme/web.git", identity: null },
     } as never);
     await vi.waitFor(() =>
-      expect(screen.getByTestId("repo-row")).toHaveTextContent(
-        "https://github.com/acme/web.git",
-      ),
+      expect(screen.getByTestId("repo-row")).toHaveTextContent("acme/web"),
     );
   });
   it("says so when a repository handed in while it is open replaces what was typed", async () => {
@@ -995,7 +960,7 @@ describe("CreateWorkspaceForm", () => {
       }),
     });
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(toasts.items).toHaveLength(1));
     const toast = toasts.items[0]!;
@@ -1014,7 +979,7 @@ describe("CreateWorkspaceForm", () => {
       }),
     });
     await screen.findByRole("region");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addRepo("https://github.com/acme/web.git");
     await fireEvent.click(submit());
     await vi.waitFor(() => expect(covered.onCreated).toHaveBeenCalled());
     expect(toasts.items).toHaveLength(0);
@@ -1032,7 +997,7 @@ describe("opened empty (a scratch workspace)", () => {
       },
     } as never);
     expect(screen.queryAllByTestId("repo-row")).toHaveLength(0);
-    expect(screen.getByText(/No repository: an empty disk/)).toBeVisible();
+    expect(screen.getByText(/No repository: empty disk/)).toBeVisible();
     expect(field("Name")).toHaveValue("scratch-2");
   });
 

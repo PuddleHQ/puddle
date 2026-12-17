@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { axeStops, watchCsp, staysEmpty, staysEqual } from "./support";
+import { addAddress } from "./workspaces-support";
 
 async function open(page: Page, backend: Backend, workspace = "web-shop") {
   await backend.control.reset("git-identities");
@@ -267,9 +268,7 @@ test("creating from the form for a repository nobody covers warns with the defau
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://gitlab.example.com/team/tooling.git");
+  await addAddress(dialog, "https://gitlab.example.com/team/tooling.git");
   // The form says what the repository will get before anything is created.
   await expect(dialog).toContainText(
     "No identity covers team on gitlab.example.com, so Puddle uses the default, Work.",
@@ -308,12 +307,12 @@ test("creating for a repository an identity covers says nothing and attaches tha
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
   // Personal covers the rest of github.com; Work (the default) covers only acme.
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://github.com/someone-else/notes.git");
-  await expect(dialog).toContainText(
-    "Uses Personal: it covers someone-else on github.com.",
-  );
+  await addAddress(dialog, "https://github.com/someone-else/notes.git");
+  await expect(
+    dialog
+      .getByLabel("Git identity of someone-else/notes")
+      .locator("option:checked"),
+  ).toHaveText("Auto: Personal");
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(dialog).toHaveCount(0);
   // The workspace is listed, and no warning came with it.

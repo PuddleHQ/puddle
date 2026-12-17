@@ -18,6 +18,7 @@ import {
   staysEmpty,
 } from "./support";
 import {
+  addAddress,
   auth,
   card,
   installReset,
@@ -566,8 +567,12 @@ test.describe("keyboard only", () => {
     await page.getByRole("button", { name: "New workspace" }).first().focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("region", { name: "New workspace" });
-    await expect(dialog.getByLabel("Git repository (HTTPS)")).toBeFocused();
+    await expect(dialog.getByLabel("Search or paste a URL")).toBeFocused();
     await page.keyboard.type("https://github.com/acme/keys.git");
+    // Enter in the search field adds the repository to the list; Create is the button after the rows.
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByTestId("repo-row")).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Create workspace" }).focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
     const created = card(page, "keys");
@@ -658,8 +663,8 @@ test.describe("accessibility", () => {
           .first()
           .click();
         const create = page.getByRole("region", { name: "New workspace" });
-        await create.getByRole("button", { name: "Create workspace" }).click();
-        await expect(create.getByRole("alert")).toHaveCount(2);
+        await addAddress(create, "git@git.example.com:acme/web-shop.git");
+        await expect(create.getByRole("alert")).toHaveCount(1);
         await scan(page, "create with errors");
         await create.getByRole("button", { name: "Cancel" }).click();
 

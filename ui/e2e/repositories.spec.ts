@@ -243,24 +243,27 @@ test.describe("the checkouts on the disk", () => {
     await section(page).getByRole("button", { name: "Add repository" }).click();
     const dialog = page.getByRole("dialog");
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/scratch");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog.getByRole("alert")).toContainText(
       "scratch already exists in the workspace",
     );
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/web.git");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "web")).toBeVisible();
 
     await section(page).getByRole("button", { name: "Add repository" }).click();
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/guides.git");
-    await dialog.getByLabel("Directory").fill("handbook");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
+    await dialog.getByLabel("Directory of acme/guides").fill("handbook");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "handbook")).toBeVisible();

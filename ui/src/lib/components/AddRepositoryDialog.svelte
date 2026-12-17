@@ -9,22 +9,22 @@
     type IdentitiesStore,
   } from "#lib/stores/identities.svelte.ts";
   import type { AddRepository } from "#lib/stores/checkouts.svelte.ts";
-  import {
-    isIncompleteAddress,
-    resolveRepoAddress,
-  } from "#lib/workspaces/model.ts";
+  import { resolveRepoAddress } from "#lib/workspaces/model.ts";
   import {
     directoryFor,
     directoryProblem,
     newRow,
     sameRepositoryKey,
+    type RowDraft,
   } from "#lib/workspaces/repo-rows.ts";
   import type { HostCheck } from "#lib/workspaces/hosts.ts";
+  import { tick } from "svelte";
   import FormDialog from "./FormDialog.svelte";
   import RepositoryHostsNotice from "./RepositoryHostsNotice.svelte";
-  import RepoSpecEditor from "./RepoSpecEditor.svelte";
+  import RepoList from "./RepoList.svelte";
+  import ChosenRepos from "./ChosenRepos.svelte";
 
-  // "Add repository": one row of the create form (the shared repository editor), for a running workspace. The checks are the
+  // "Add repository": the create form's repository list and its chosen row, for a running workspace. The checks are the
   // create form's, plus the two a running workspace adds: the directory may not exist on the disk
   // yet, and the repository may not already be on the list. `onSubmit` returns the service's
   // refusal as text, or `null` when the clone started (the dialog then closes).
@@ -52,11 +52,12 @@
   let hostBlocked = $state(false);
 
   const id = $props.id();
-  let row = $state(newRow(0));
+  /** The chosen repository, or `null` until one is picked or typed. */
+  let chosen = $state<RowDraft | null>(null);
+  const blank = newRow(0);
+  const row = $derived(chosen ?? blank);
   let pull = $state(true);
   let touched = $state(false);
-  /** The address field was left: its refusal shows before Clone is pressed. */
-  let urlLeft = $state(false);
   let refusal = $state<string | null>(null);
   let busy = $state(false);
 
@@ -67,10 +68,9 @@
     if (open && !wasOpen) {
       opening += 1;
       busy = false;
-      row = newRow(0);
+      chosen = null;
       pull = true;
       touched = false;
-      urlLeft = false;
       refusal = null;
       void identities.ensureLoaded();
     }
@@ -104,6 +104,8 @@
 
   const target = $derived(directoryFor(row));
   const urlProblem = $derived.by(() => {
+    if (chosen === null)
+      return "Enter the repository's address, such as owner/repo or https://github.com/owner/repo.";
     if ("message" in resolved) return resolved.message;
     const key = sameRepositoryKey(row.url);
     const same = entries.find((e) => sameRepositoryKey(e.url) === key);
@@ -121,26 +123,24 @@
       return `${target} already exists in the workspace: use another directory, or "Manage this" on that checkout.`;
     return null;
   });
-  // A definite refusal shows as it is typed; the half-typed shorthand waits until the field is left.
-  const shownUrl = $derived(
-    touched ||
-      (row.url.trim() !== "" &&
-        (urlLeft || !(urlProblem && isIncompleteAddress(urlProblem))))
-      ? urlProblem
-      : null,
-  );
+  const shownUrl = $derived(chosen === null && !touched ? null : urlProblem);
   const shownDirectory = $derived(touched ? directoryError : null);
+  const chosenKeys = $derived(
+    new Set(chosen ? [sameRepositoryKey(chosen.url) ?? ""] : []),
+  );
 
-  function picked(
+  async function pick(
     repo: Pick<RepoView, "url" | "archived" | "role">,
     by: number | null,
   ) {
-    row.url = repo.url;
-    row.listedBy = by;
-    row.pushBlock = pushBlock(repo);
-    if (row.pushBlock) row.push = false;
-    row.identity = null;
-    document.getElementById(`${id}-directory`)?.focus();
+    const next = newRow(0, repo.url);
+    next.listedBy = by;
+    next.pushBlock = pushBlock(repo);
+    if (next.pushBlock) next.push = false;
+    chosen = next;
+    refusal = null;
+    await tick();
+    document.getElementById(`${id}-r0-directory`)?.focus();
   }
 
   async function submit(event: SubmitEvent) {
@@ -148,7 +148,7 @@
     touched = true;
     if (urlProblem || directoryError) {
       document
-        .getElementById(urlProblem ? `${id}-url` : `${id}-directory`)
+        .getElementById(urlProblem ? "new-ws-search" : `${id}-r0-directory`)
         ?.focus();
       return;
     }
@@ -176,21 +176,34 @@
 
 <FormDialog bind:open title="Add repository">
   <form onsubmit={submit} novalidate>
-    <RepoSpecEditor
-      {row}
-      idBase={id}
-      errors={{
-        ...(shownUrl ? { url: shownUrl } : {}),
-        ...(shownDirectory ? { directory: shownDirectory } : {}),
-      }}
+    <RepoList
       identities={identities.identities}
-      {offered}
-      {selected}
-      {preview}
-      onedit={() => (refusal = null)}
-      onleave={() => (urlLeft = true)}
-      onpick={picked}
+      chosen={chosenKeys}
+      onpick={pick}
+      onadd={(url) => pick({ url, archived: false, role: "unknown" }, null)}
+      onunpick={() => (chosen = null)}
     />
+    {#if shownUrl && chosen === null}
+      <p class="error" role="alert">{shownUrl}</p>
+    {/if}
+    {#if chosen}
+      <ChosenRepos
+        rows={[chosen]}
+        idBase="{id}-r"
+        problems={() => ({
+          ...(shownUrl ? { url: shownUrl } : {}),
+          ...(shownDirectory ? { directory: shownDirectory } : {}),
+        })}
+        identities={identities.identities}
+        offered={() => offered}
+        shownIdentity={(r) => r.identity ?? ""}
+        preview={() => preview}
+        desktop={false}
+        onedit={() => (refusal = null)}
+        onfolder={() => {}}
+        onremove={() => (chosen = null)}
+      />
+    {/if}
 
     <div class="boxes">
       <label class="choice">

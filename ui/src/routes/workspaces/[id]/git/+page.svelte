@@ -12,11 +12,12 @@
   import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
   import InfoTip from "#lib/components/InfoTip.svelte";
   import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
-  import RepositoryAddress from "#lib/components/RepositoryAddress.svelte";
+  import RepoList from "#lib/components/RepoList.svelte";
   import {
     pushBlock,
     pushBlockText,
     type PushBlock,
+    type RepoView,
   } from "#lib/repos/model.ts";
   import { identities } from "#lib/stores/identities.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
@@ -26,6 +27,7 @@
   } from "#lib/stores/workspace-git.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { resolveRepoAddress } from "#lib/workspaces/model.ts";
+  import { sameRepositoryKey } from "#lib/workspaces/repo-rows.ts";
   import "#lib/theme/controls.css";
 
   const id = $derived(page.params["id"] ?? "");
@@ -165,6 +167,20 @@
     toasts.push(`Removed ${repoName(row)} from the list.`);
     await tick();
     repoHeading?.focus();
+  }
+
+  const willClone = $derived.by(() => {
+    const resolved = resolveRepoAddress(repoUrl);
+    return "url" in resolved && resolved.url !== repoUrl.trim()
+      ? `Will clone ${resolved.url}`
+      : null;
+  });
+
+  function pick(repo: Pick<RepoView, "url" | "archived" | "role">) {
+    repoUrl = repo.url;
+    repoProblem = null;
+    newPushBlock = pushBlock(repo);
+    if (newPushBlock) newPush = false;
   }
 
   async function addRepo(event: SubmitEvent) {
@@ -480,24 +496,44 @@
     {/if}
 
     <form class="add" onsubmit={addRepo} novalidate>
-      <RepositoryAddress
-        id="{fid}-url"
-        bind:value={repoUrl}
-        label="Add a repository"
+      <RepoList
         identities={identities.identities}
-        error={repoProblem}
-        hint="HTTPS URL, owner/repo (GitHub) or an SSH address."
-        oninput={() => {
-          repoProblem = null;
+        chosen={new Set([sameRepositoryKey(repoUrl) ?? ""])}
+        onpick={pick}
+        onadd={(url) => pick({ url, archived: false, role: "unknown" })}
+        onunpick={() => {
+          repoUrl = "";
           clearPushBlock();
         }}
-        onPick={(repo) => {
-          repoUrl = repo.url;
-          repoProblem = null;
-          newPushBlock = pushBlock(repo);
-          if (newPushBlock) newPush = false;
-        }}
       />
+      <div class="field">
+        <label for="{fid}-url">Add a repository</label>
+        <input
+          id="{fid}-url"
+          type="text"
+          inputmode="url"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="https://github.com/you/project.git"
+          bind:value={repoUrl}
+          oninput={() => {
+            repoProblem = null;
+            clearPushBlock();
+          }}
+          aria-invalid={repoProblem ? "true" : undefined}
+          aria-describedby={repoProblem
+            ? `${fid}-url-error`
+            : `${fid}-url-hint`}
+        />
+        {#if repoProblem}
+          <p class="error" id="{fid}-url-error" role="alert">{repoProblem}</p>
+        {:else}
+          <p class="muted note" id="{fid}-url-hint" aria-live="polite">
+            {willClone ?? "HTTPS URL, owner/repo (GitHub) or an SSH address."}
+          </p>
+        {/if}
+      </div>
       <div class="add-row">
         <label class="choice">
           <input type="checkbox" bind:checked={newPull} />Pull

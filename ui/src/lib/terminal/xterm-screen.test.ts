@@ -263,7 +263,7 @@ describe("keys", () => {
     expect(sent).toEqual([]);
   });
 
-  it("copies and clears the selection on Ctrl+C, and interrupts without one", async () => {
+  it("interrupts on Ctrl+C, with or without a selection", async () => {
     const { screen } = make();
     const sent: string[] = [];
     screen.onInput((t) => sent.push(t));
@@ -280,11 +280,11 @@ describe("keys", () => {
       screen.write(new TextEncoder().encode("abc"), done),
     );
     screen.selectAll();
-    const copy = press(screen, { key: "c", ctrlKey: true, keyCode: 67 });
-    expect(copy.defaultPrevented).toBe(true);
-    expect(exec).toHaveBeenCalledWith("copy");
-    expect(screen.hasSelection()).toBe(false);
-    expect(sent).toEqual(["\u0003"]);
+    const again = press(screen, { key: "c", ctrlKey: true, keyCode: 67 });
+    expect(again.defaultPrevented).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+    expect(screen.hasSelection()).toBe(true);
+    expect(sent).toEqual(["\u0003", "\u0003"]);
   });
 
   it("leaves Ctrl+V to the paste event instead of sending a literal-next byte", () => {

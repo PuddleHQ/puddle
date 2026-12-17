@@ -13,10 +13,8 @@ export interface KeyLike {
 }
 
 export type KeyAction =
-  /** Copy the selection: Ctrl+Shift+C. */
+  /** Copy the selection: Ctrl+Shift+C. Plain Ctrl+C always reaches the shell, with or without a selection. */
   | "copy"
-  /** Ctrl+C with text selected: copy it and clear the selection (Windows Terminal); with none, Ctrl+C is the shell's. */
-  | "copy-clear"
   /**
    * Paste: Ctrl+V and Ctrl+Shift+V everywhere, and Shift+Insert only where the webview raises a paste event
    * (Windows). WebKitGTK on Linux raises none for Shift+Insert and shows its own paste prompt.
@@ -36,10 +34,9 @@ export type KeyAction =
   /** To the shell, nothing else to do. */
   | "shell";
 
-export function keyAction(k: KeyLike, hasSelection = false): KeyAction {
+export function keyAction(k: KeyLike): KeyAction {
   const key = k.key.toLowerCase();
   const plainCtrl = k.ctrlKey && !k.shiftKey && !k.altKey && !k.metaKey;
-  if (plainCtrl && key === "c" && hasSelection) return "copy-clear";
   if (plainCtrl && key === "v") return "paste";
   if (k.ctrlKey && k.shiftKey && !k.altKey && key === "c") return "copy";
   if (k.ctrlKey && k.shiftKey && !k.altKey && key === "v") return "paste";

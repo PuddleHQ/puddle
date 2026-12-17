@@ -152,7 +152,7 @@ jobs:
           cargo nextest archive $VM_CRATES --profile vm --locked --test 'vm_*' --archive-file "$RUNNER_TEMP/bundle/vm-tests.tar.zst"
           # The bystander soak judges how fast the host answers while four guests load the disk. Built for tests, the host is
           # a binary of hundreds of MB with no optimisation: the guests' writes push its code out of the page cache, and one
-          # runtime worker that pages a cold request path back in holds up the whole runtime for 1 to 2 s (T-3539). Users run
+          # runtime worker that pages a cold request path back in holds up the whole runtime for 1 to 2 s. Users run
           # the release build, so the soak measures that: the test runs from this archive, the release profile.
           if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             cargo nextest archive -p puddle-host --profile vm --locked --release --test vm_soak_busy \

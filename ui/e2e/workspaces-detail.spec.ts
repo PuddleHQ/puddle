@@ -866,7 +866,9 @@ test.describe("the network tab", () => {
       .getByRole("link", { name: "Network" })
       .click();
     await expect(page.locator("li.req")).toHaveCount(0);
-    await expect(page.getByText(/waiting for web-shop/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Decide on the Overview" }),
+    ).toBeVisible();
     const rules = page.getByRole("table", { name: "Rules" });
     await expect(rules).toContainText("registry.npmjs.org"); // for every workspace
     await expect(rules).toContainText("api.example.com");

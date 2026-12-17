@@ -128,7 +128,7 @@
             <td class="value">
               {#if row.kind === "secret"}
                 <span class="meta">Secret</span>
-                Stored in Puddle, never shown. Sent only to
+                Sent only to
                 <span class="mono">
                   {hostsSummary(row.hosts)}
                 </span>{placeSummary(row.place)}.
@@ -136,9 +136,7 @@
                 <span class="mono">{row.value}</span>
               {/if}
               {#if row.overridden}
-                <span class="muted">
-                  Hidden here by this workspace's own {row.name}.
-                </span>
+                <span class="muted"> Overridden by this workspace. </span>
               {/if}
             </td>
             <td>
@@ -204,8 +202,7 @@
         Remove {removing?.name}?
       </AlertDialog.Title>
       <AlertDialog.Description class="confirm-detail">
-        Puddle deletes the value from this computer's credential store. It can't
-        be shown again, so you would have to type it in again to use the secret.
+        Its value is deleted and can't be shown again.
       </AlertDialog.Description>
       <div class="confirm-actions">
         <AlertDialog.Cancel class="btn">Cancel</AlertDialog.Cancel>

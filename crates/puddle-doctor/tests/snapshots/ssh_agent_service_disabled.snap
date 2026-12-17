@@ -6,7 +6,7 @@ ok    Code integrity              memory integrity on; policy limiting which pro
 ok    Bundled runtime             msb 0.7.7-puddle.2 (C:\Users\dev\AppData\Local\Programs\puddle\runtime\msb.exe)
 ok    Runtime starts              msb 0.7.7-puddle.2 (0.0 s)
 ok    Test boot                   a test VM booted and ran a program in 1.1 s
-ok    Disk space                  120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)
+ok    Disk space                  120 GiB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)
 ok    Disk encryption             data drive encrypted (BitLocker); swap /dev/dm-1 encrypted (BitLocker)
 info  SSH agent                   no agent answers on \\.\pipe\openssh-ssh-agent: SSH to servers other than Git hosts gets no key from Puddle; start your agent or name its pipe in the settings
       impact: Programs in a workspace can't use your SSH keys for servers other than Git hosts.
@@ -71,7 +71,7 @@ No problems found. (1.2 s)
     {
       "id": "disk_space",
       "status": "ok",
-      "summary": "120 GB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)",
+      "summary": "120 GiB free on the drive that holds Puddle's data (/home/dev/.local/share/puddle)",
       "impact": "Leaves room for workspaces to install packages and build without stopping on a full drive."
     },
     {

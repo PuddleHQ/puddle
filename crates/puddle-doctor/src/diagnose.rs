@@ -92,10 +92,10 @@ impl Default for Options {
     }
 }
 
-/// Puddle's default warning line for free disk space: 20 GB (the settings default is the same).
+/// Puddle's default warning line for free disk space: 20 GiB (the settings default is the same).
 pub const DEFAULT_DISK_WARN_BELOW: u64 = 20 * GIB;
 
-/// Puddle's default failure line for free disk space: 5 GB (the settings default is the same).
+/// Puddle's default failure line for free disk space: 5 GiB (the settings default is the same).
 pub const DEFAULT_DISK_FAIL_BELOW: u64 = 5 * GIB;
 
 /// How long the operating system's credential store gets to take the probe write. A locked keyring
@@ -458,7 +458,7 @@ plain terminal outside a CI runner or IDE.",
 
 // ---- disk space ----
 
-/// `bytes` in GB (1024 x 1024 x 1024 bytes, as Windows and `df -h` count), with a decimal only
+/// `bytes` in GiB (1024 x 1024 x 1024 bytes, as Windows and `df -h` count), with a decimal only
 /// when it is not zero.
 fn gb(bytes: u64) -> String {
     let tenths = u128::from(bytes) * 10 / u128::from(GIB);
@@ -496,7 +496,7 @@ fn disk_space(facts: &DiskFacts, options: &Options) -> Check {
                     id,
                     Status::Fail,
                     format!(
-                        "only {free} GB free {place}, under the {} GB line",
+                        "only {free} GiB free {place}, under the {} GiB line",
                         gb(options.disk_fail_below)
                     ),
                 )
@@ -510,7 +510,7 @@ use and files you do not need. The line is the setting \"Fail when free space is
                     id,
                     Status::Warn,
                     format!(
-                        "{free} GB free {place}, under the {} GB line",
+                        "{free} GiB free {place}, under the {} GiB line",
                         gb(options.disk_warn_below)
                     ),
                 )
@@ -520,7 +520,7 @@ use and files you do not need. The line is the setting \"Fail when free space is
 The line is the setting \"Warn when free space is under\" in Settings."
                 ))
             } else {
-                Check::new(id, Status::Ok, format!("{free} GB free {place}"))
+                Check::new(id, Status::Ok, format!("{free} GiB free {place}"))
             }
         }
     }

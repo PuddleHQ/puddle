@@ -78,11 +78,6 @@ test("is a tab of the workspace page and shows identities, switches and the tabl
       name: "Push github.com/acme/design-tokens",
     }),
   ).not.toBeChecked();
-  await expect(
-    page.getByText(
-      "Credentials never enter the workspace: Puddle adds them to Git requests on the way out. Desktop VS Code is different: code in the workspace can read the editor's secrets, a signed-in GitHub token included.",
-    ),
-  ).toBeVisible();
   await staysEmpty(page, csp);
 });
 
@@ -115,9 +110,6 @@ test("a toggle and a switch are saved at once and survive a reload", async ({
   await expect(
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
   ).toBeChecked();
-  await expect(
-    page.getByText("Off: fetch from any repository the credential can read."),
-  ).toBeVisible();
 });
 
 test("adds a repository by its address and removes one", async ({
@@ -557,9 +549,7 @@ test("with no identity anywhere the tab says one line, offers one button, and sh
     expect(gone.ok()).toBe(true);
   }
   await page.goto("/workspaces/data-tools/git");
-  await expect(
-    page.getByText("This workspace can read public repositories only."),
-  ).toBeVisible();
+  await expect(page.getByText("No identities yet.")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Create an identity" }),
   ).toHaveAttribute("href", "/identities");

@@ -70,7 +70,7 @@
   bind:open
   title="Manage {directory}"
   {returnFocusTo}
-  description="Puddle adds this checkout to the workspace's list. Nothing in the checkout changes: its files, branches and remotes stay as they are."
+  description="Nothing in the checkout changes."
 >
   <form onsubmit={submit} novalidate>
     <p class="address">
@@ -97,10 +97,6 @@
       <label class="choice">
         <input type="checkbox" bind:checked={push} /> Push
       </label>
-      <p class="hint">
-        Fetches and pushes are allowed or refused by these boxes when the
-        workspace's "only listed" switches are on.
-      </p>
     </fieldset>
     {#if refusal}<p class="error" role="alert">{refusal}</p>{/if}
     <div class="actions">

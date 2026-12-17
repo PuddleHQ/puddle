@@ -110,12 +110,13 @@ pub fn refused(url: &Url) -> Problem {
 }
 
 /// The problem for an editor window ("New Window") that could not be built. It names the
-/// workspace and the reason, not the address: the link was the editor's own and fine.
+/// workspace (by `name`, what the user calls it) and the reason, not the address: the link was
+/// the editor's own and fine.
 #[must_use]
-pub fn window_failed(workspace: &WorkspaceId, reason: &str) -> Problem {
+pub fn window_failed(workspace: &WorkspaceId, name: &str, reason: &str) -> Problem {
     Problem::new(
         format!("{WINDOW_KEY}:{workspace}"),
-        format!("Puddle could not open another editor window for {workspace}"),
+        format!("Could not open another editor window for {name}"),
         format!("{reason}. Try New Window again."),
     )
     .about(workspace.clone())
@@ -127,8 +128,13 @@ pub fn window_opened(problems: &Problems, workspace: &WorkspaceId) {
 }
 
 /// Raises the notice for a window that could not be built.
-pub fn report_window_failed(problems: &Problems, workspace: &WorkspaceId, reason: &str) {
-    let problem = window_failed(workspace, reason);
+pub fn report_window_failed(
+    problems: &Problems,
+    workspace: &WorkspaceId,
+    name: &str,
+    reason: &str,
+) {
+    let problem = window_failed(workspace, name, reason);
     problems.clear(&problem.key);
     problems.raise(problem);
 }

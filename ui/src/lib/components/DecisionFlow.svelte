@@ -37,7 +37,11 @@
     rulesStore as defaultRules,
     type RulesStore,
   } from "#lib/stores/rules.svelte.ts";
-  import { worthAsking, type CoveredRule } from "#lib/rules/covers.ts";
+  import {
+    redundant,
+    worthAsking,
+    type CoveredRule,
+  } from "#lib/rules/covers.ts";
   import type { Rule } from "#lib/rules/model.ts";
 
   // Everything that happens when someone decides a request, wherever the list is drawn: the
@@ -155,6 +159,10 @@
   });
   let covered = $state.raw<CoveredRule[]>([]);
   let coveredOpen = $state(false);
+  // Set while the question is about a whole group decision (R-72): its title, and which rule of the
+  // batch covers each listed rule (an absorb call names one covering rule).
+  let coveredTitle = $state<string | undefined>(undefined);
+  let coveredBy: { by: number; id: number }[] = [];
 
   async function askAboutCovered(d: Decided) {
     const found = await rules.covers(d.ruleId);
@@ -165,15 +173,62 @@
       pattern_kind: d.patternKind,
     };
     covered = found;
+    coveredTitle = undefined;
+    coveredBy = [];
+    coveredOpen = true;
+  }
+
+  /**
+   * One question for a whole group decision: what the suffix rules it made cover, together. The
+   * rules the batch made itself are never offered (a wider one covers a narrower one made a step
+   * earlier), and a rule two of them cover is listed once.
+   */
+  async function askAboutBatch(done: readonly Decided[]) {
+    const made = new Set(done.map((d) => d.ruleId));
+    const found: CoveredRule[] = [];
+    const by: { by: number; id: number }[] = [];
+    for (const d of done.filter((x) => x.patternKind === "suffix")) {
+      for (const c of (await rules.covers(d.ruleId)) ?? []) {
+        if (made.has(c.rule.id) || found.some((f) => f.rule.id === c.rule.id)) {
+          continue;
+        }
+        found.push(c);
+        by.push({ by: d.ruleId, id: c.rule.id });
+      }
+    }
+    const k = redundant(found).length;
+    if (!worthAsking(found)) return;
+    covering = { id: 0, pattern: "", pattern_kind: "exact" };
+    covered = found;
+    coveredBy = by;
+    coveredTitle =
+      k > 0
+        ? `Also remove ${k} ${k === 1 ? "rule" : "rules"} ${done.length === 1 ? "that this rule covers" : "that these rules cover"}?`
+        : "These rules now override rules of the other effect";
     coveredOpen = true;
   }
 
   async function removeCovered(ids: number[]): Promise<string | null> {
     const rule = covering;
+    if (coveredTitle !== undefined) return removeCoveredByBatch(ids);
     const result = await rules.absorb(rule.id, ids);
     if (!result.ok) return result.message;
     toasts.push(
       `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by ${patternLabel(rule)}.`,
+    );
+    return null;
+  }
+
+  async function removeCoveredByBatch(ids: number[]): Promise<string | null> {
+    for (const by of new Set(coveredBy.map((c) => c.by))) {
+      const own = coveredBy
+        .filter((c) => c.by === by && ids.includes(c.id))
+        .map((c) => c.id);
+      const result = await rules.absorb(by, own);
+      if (!result.ok) return result.message;
+    }
+    toasts.push(
+      `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by the new rules.`,
     );
     return null;
   }
@@ -277,6 +332,7 @@
       );
     }
     await settleFocus(null);
+    if (done.length > 0) await askAboutBatch(done);
   }
 
   /** Takes a whole group decision back, newest rule first. */
@@ -390,6 +446,7 @@
 <CoveredRulesDialog
   bind:open={coveredOpen}
   rule={covering}
+  title={coveredTitle}
   covers={covered}
   onRemove={removeCovered}
 />

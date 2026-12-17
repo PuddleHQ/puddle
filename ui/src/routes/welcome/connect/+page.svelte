@@ -5,7 +5,6 @@
   import MicrosoftServerDialog from "#lib/components/MicrosoftServerDialog.svelte";
   import {
     CODE_SERVER_NOTE,
-    MICROSOFT_NOTE,
     needsMicrosoftConsent,
     serverOf,
     type ServerChoice,
@@ -84,10 +83,7 @@
   }
 </script>
 
-<StepHeading
-  title="How do you want to connect?"
-  lead="Saved at once. Change later in Settings."
-/>
+<StepHeading title="How do you want to connect?" />
 
 <div class="status" aria-live="polite">
   {#if saved}<p class="saved">{saved}</p>{/if}
@@ -131,9 +127,6 @@
       />
       <span>
         <b>Microsoft's VS Code server (downloaded)</b>
-        <span class="desc">
-          {MICROSOFT_NOTE} You accept Microsoft's licence terms.
-        </span>
       </span>
     </label>
   </fieldset>
@@ -162,9 +155,7 @@
       />
       <span>
         <b>{DIRECT_SSH_DEFAULT_LABEL}</b>
-        <span class="desc">
-          {DIRECT_SSH_HINT} Each workspace has its own switch.
-        </span>
+        <span class="desc">{DIRECT_SSH_HINT}</span>
       </span>
     </label>
   </fieldset>

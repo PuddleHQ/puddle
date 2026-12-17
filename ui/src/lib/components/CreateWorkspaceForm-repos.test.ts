@@ -305,11 +305,11 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     expect(push).toBeDisabled();
     expect(push).not.toBeChecked();
     expect(
-      screen.getByText(/archived on its Git host, so it is read-only/),
+      screen.getByText(/Archived on its Git host: read-only/),
     ).toBeInTheDocument();
     await type("Git repository (HTTPS)", "https://github.com/acme/web");
     expect(screen.getByLabelText("Push")).toBeEnabled();
-    expect(screen.queryByText(/archived on its Git host/)).toBeNull();
+    expect(screen.queryByText(/Archived on its Git host/)).toBeNull();
   });
 
   it("greys out Push on a restored draft for an archived repository, with the reason a live pick gives", async () => {
@@ -341,13 +341,11 @@ describe("CreateWorkspaceForm identities and repositories", () => {
     );
     expect(screen.getByLabelText("Push")).not.toBeChecked();
     expect(
-      screen.getByText(/archived on its Git host, so it is read-only/),
+      screen.getByText(/Archived on its Git host: read-only/),
     ).toBeInTheDocument();
     await editRow(2);
     expect(screen.getByLabelText("Push")).toBeDisabled();
-    expect(
-      screen.getByText(/can only read this repository/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/can only read it\./)).toBeInTheDocument();
     // An address that does not parse names no repository, so nothing blocks its push.
     await editRow(3);
     expect(screen.getByLabelText("Push")).toBeEnabled();
@@ -364,9 +362,7 @@ describe("CreateWorkspaceForm identities and repositories", () => {
       await screen.findByRole("button", { name: /acme\/docs/ }),
     );
     expect(screen.getByLabelText("Push")).toBeDisabled();
-    expect(
-      screen.getByText(/can only read this repository/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/can only read it\./)).toBeInTheDocument();
   });
 
   it("greys out Push for a repository handed in as archived and sends the block with the create", async () => {

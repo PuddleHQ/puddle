@@ -85,10 +85,14 @@ fn workspace(name: &str) -> WorkspaceId {
 
 #[test]
 fn a_failed_window_names_the_workspace_and_the_reason_not_a_link() {
-    let p = window_failed(&workspace("demo"), "the webview refused the label");
+    let p = window_failed(
+        &workspace("demo"),
+        "Shop API",
+        "the webview refused the label",
+    );
     assert_eq!(p.key, "app:window:demo");
     assert_eq!(p.workspace, Some(workspace("demo")));
-    assert!(p.title.contains("demo"), "{}", p.title);
+    assert_eq!(p.title, "Could not open another editor window for Shop API");
     assert!(!p.title.contains("link"), "{}", p.title);
     assert_eq!(
         p.detail,
@@ -99,9 +103,9 @@ fn a_failed_window_names_the_workspace_and_the_reason_not_a_link() {
 #[test]
 fn a_failed_window_is_listed_once_per_workspace_and_a_new_window_withdraws_it() {
     let (_, problems) = problems();
-    report_window_failed(&problems, &workspace("demo"), "first");
-    report_window_failed(&problems, &workspace("demo"), "second");
-    report_window_failed(&problems, &workspace("other"), "x");
+    report_window_failed(&problems, &workspace("demo"), "demo", "first");
+    report_window_failed(&problems, &workspace("demo"), "demo", "second");
+    report_window_failed(&problems, &workspace("other"), "other", "x");
     let listed = problems.list();
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().any(|p| p.detail.starts_with("second.")));

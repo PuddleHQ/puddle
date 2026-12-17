@@ -41,15 +41,11 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(page.locator('[data-setting="memory"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveCount(0);
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
-      page.getByText(
-        "The new memory applies the next time the workspace starts.",
-      ),
+      page.getByText("The new memory applies at the next start."),
     ).toBeVisible();
     await expect(
       page.locator('[data-setting="memory"] .meta', {
@@ -97,9 +93,7 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveCount(0);
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);
@@ -109,7 +103,7 @@ test.describe("the settings tab", () => {
     await page.keyboard.press(up ? "ArrowDown" : "ArrowUp");
     await expect(page.getByText("CPUs saved.")).toBeVisible();
     await expect(
-      page.getByText(/The new CPU count applies the next time/),
+      page.getByText("The new CPU count applies at the next start."),
     ).toBeVisible();
     const url = "/api/settings/workspaces/web-shop";
     const read = async () =>

@@ -11,12 +11,15 @@
   let {
     open = $bindable(false),
     rule,
+    title,
     covers,
     onRemove,
   }: {
     open?: boolean;
     /** The rule just saved. */
     rule: Pick<Rule, "pattern" | "pattern_kind"> | null;
+    /** Replaces "<rule> covers N rules", for a question about several rules at once. */
+    title?: string | undefined;
     covers: readonly CoveredRule[];
     /** Removes the rules; returns why it failed, or `null`. */
     onRemove: (ids: number[]) => Promise<string | null>;
@@ -63,7 +66,8 @@
       }}
     >
       <AlertDialog.Title class="confirm-title">
-        {rule ? patternLabel(rule) : ""} covers {count(covers.length)}
+        {title ??
+          `${rule ? patternLabel(rule) : ""} covers ${count(covers.length)}`}
       </AlertDialog.Title>
       <AlertDialog.Description class="confirm-body">
         {#if removable.length > 0}

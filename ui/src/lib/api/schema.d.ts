@@ -7735,13 +7735,13 @@ export interface components {
             density: components["schemas"]["DensityChoice"] | null;
             /**
              * Format: int32
-             * @description The free space, in GB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
+             * @description The free space, in GiB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
              *     the warning line.
              */
             disk_fail_free_gb: number | null;
             /**
              * Format: int32
-             * @description The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
+             * @description The free space, in GiB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
              *     app says so; 1 to 10000, default 20.
              */
             disk_warn_free_gb: number | null;

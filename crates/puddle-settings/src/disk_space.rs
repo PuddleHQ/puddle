@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// An amount of free disk space in whole GB of 1024 x 1024 x 1024 bytes (the unit Windows and most
-/// Linux tools show as GB).
+/// An amount of free disk space in whole GiB of 1024 x 1024 x 1024 bytes (the unit Windows and most
+/// Linux tools show as GiB).
 ///
 /// ```
 /// use puddle_settings::FreeGb;
@@ -20,13 +20,13 @@ const GIB: u64 = 1024 * 1024 * 1024;
 pub struct FreeGb(u32);
 
 impl FreeGb {
-    /// Smallest accepted line: 1 GB. Zero would never warn.
+    /// Smallest accepted line: 1 GiB. Zero would never warn.
     pub const MIN: Self = Self(1);
-    /// Largest accepted line: 10 000 GB.
+    /// Largest accepted line: 10 000 GiB.
     pub const MAX: Self = Self(10_000);
-    /// Puddle's default for the warning line: 20 GB.
+    /// Puddle's default for the warning line: 20 GiB.
     pub const DEFAULT_WARN: Self = Self(20);
-    /// Puddle's default for the failure line: 5 GB.
+    /// Puddle's default for the failure line: 5 GiB.
     pub const DEFAULT_FAIL: Self = Self(5);
 
     /// Checks `gb` and wraps it.
@@ -40,13 +40,13 @@ impl FreeGb {
         } else {
             Err(ValidationError::new(
                 "free disk space",
-                &format!("{gb} GB"),
-                format_args!("must be between {} and {} GB", Self::MIN.0, Self::MAX.0),
+                &format!("{gb} GiB"),
+                format_args!("must be between {} and {} GiB", Self::MIN.0, Self::MAX.0),
             ))
         }
     }
 
-    /// The amount in GB.
+    /// The amount in GiB.
     #[must_use]
     pub fn gb(self) -> u32 {
         self.0
@@ -102,9 +102,9 @@ impl DiskSpaceLimits {
         if fail > warn {
             return Err(ValidationError::new(
                 "free disk space",
-                &format!("{} GB", fail.gb()),
+                &format!("{} GiB", fail.gb()),
                 format_args!(
-                    "the failure line must not be above the warning line ({} GB)",
+                    "the failure line must not be above the warning line ({} GiB)",
                     warn.gb()
                 ),
             ));

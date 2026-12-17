@@ -325,10 +325,10 @@ pub struct UiPrefs {
     /// notice only: the port stays on the workspace's Ports tab.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_port_listening: Option<bool>,
-    /// The free space, in GB, under which `puddle doctor` warns and the app says so; default 20.
+    /// The free space, in GiB, under which `puddle doctor` warns and the app says so; default 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_warn_free_gb: Option<FreeGb>,
-    /// The free space, in GB, under which `puddle doctor` fails; default 5. Never above the
+    /// The free space, in GiB, under which `puddle doctor` fails; default 5. Never above the
     /// warning line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_fail_free_gb: Option<FreeGb>,

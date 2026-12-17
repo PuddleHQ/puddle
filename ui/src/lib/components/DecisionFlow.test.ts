@@ -85,10 +85,14 @@ beforeEach(() => {
   rulesApi.bodies = [];
   rulesApi.covers.clear();
   rulesApi.coversOfAny = [];
+  rulesApi.down = false;
   globalSettings.view = null;
   for (const t of [...toasts.items]) toasts.dismiss(t.id);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** The settings as the API would send them, with the confirmation switch set (or left unset). */
 function settingsWith(confirm: boolean | null) {
@@ -299,6 +303,143 @@ describe("a wildcard decided in the inbox", () => {
 
   it("asks nothing when it covers no rule", async () => {
     await allowEverythingUnder();
+    await vi.waitFor(() =>
+      expect(rulesApi.calls).toContain("GET /api/rules/{id}/covers"),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("an Allow all that makes suffix rules", () => {
+  async function allowAll() {
+    inbox.add(request(1, { host: "a.sub.example.com" }), "example.com");
+    inbox.add(request(2, { host: "b.sub.example.com" }), "example.com");
+    render(InboxPage);
+    await fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Allow all 2 requests for example.com",
+      }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    await fireEvent.click(
+      within(confirm).getByRole("button", { name: "Allow all" }),
+    );
+    await vi.waitFor(() => expect(inbox.rules).toHaveLength(1));
+    return inbox.rules[0]!.id;
+  }
+
+  // The group confirm is still closing when the question opens: find the question by its title.
+  async function askedDialog(title: string) {
+    const heading = await screen.findByText(title);
+    return heading.closest<HTMLElement>("[role=alertdialog]")!;
+  }
+
+  it("asks once about the rules the batch covers and removes them together", async () => {
+    const covered = rule(7, { pattern: "old.sub.example.com" });
+    rulesApi.rules = [covered];
+    rulesApi.coversOfAny = [{ rule: covered, cover: "redundant" }];
+    const made = await allowAll();
+    const asked = await askedDialog(
+      "Also remove 1 rule that this rule covers?",
+    );
+    expect(asked).toHaveTextContent("old.sub.example.com");
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    await vi.waitFor(() =>
+      expect(rulesApi.calls).toContain("POST /api/rules/{id}/absorb"),
+    );
+    expect(rulesApi.bodies.at(-1)).toEqual({ ids: [7] });
+    expect(made).toBeGreaterThan(0);
+    expect(rulesApi.rules).toEqual([]);
+  });
+
+  it("keeps the rules and says why when the removal fails", async () => {
+    const covered = rule(7, { pattern: "old.sub.example.com" });
+    rulesApi.rules = [covered];
+    rulesApi.coversOfAny = [{ rule: covered, cover: "redundant" }];
+    await allowAll();
+    const asked = await askedDialog(
+      "Also remove 1 rule that this rule covers?",
+    );
+    rulesApi.down = true;
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 1 rule" }),
+    );
+    expect(await within(asked).findByRole("alert")).toHaveTextContent(
+      "Puddle's service isn't answering.",
+    );
+    expect(rulesApi.rules).toEqual([covered]);
+  });
+
+  it("lists a rule two of the batch's rules cover once, and never offers the batch's own rules", async () => {
+    const covered = rule(7, { pattern: "old.sub.example.com" });
+    const older = rule(8, { pattern: "older.sub.example.com" });
+    rulesApi.rules = [covered, older];
+    // Every rule the batch made covers rule 7 and the other rules of the batch.
+    vi.spyOn(rulesApi.covers, "get").mockImplementation((id) => [
+      { rule: covered, cover: "redundant" },
+      { rule: older, cover: "redundant" },
+      ...inbox.rules
+        .filter((r) => r.id !== id)
+        .map((r) => ({ rule: rule(r.id), cover: "redundant" as const })),
+    ]);
+    inbox.add(request(1, { host: "a.sub.example.com" }), "example.com");
+    inbox.add(request(2, { host: "b.sub.example.com" }), "example.com");
+    inbox.add(request(3, { host: "a.other.example.com" }), "example.com");
+    inbox.add(request(4, { host: "b.other.example.com" }), "example.com");
+    inbox.add(request(5, { host: "lone.example.com" }), "example.com");
+    render(InboxPage);
+    await fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Allow all 5 requests for example.com",
+      }),
+    );
+    await fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Allow all",
+      }),
+    );
+    await vi.waitFor(() => expect(inbox.rules).toHaveLength(3));
+    const asked = await askedDialog(
+      "Also remove 2 rules that these rules cover?",
+    );
+    expect(asked).toHaveTextContent("old.sub.example.com");
+    await fireEvent.click(
+      within(asked).getByRole("button", { name: "Remove 2 rules" }),
+    );
+    await vi.waitFor(() => expect(rulesApi.rules).toEqual([]));
+    expect(rulesApi.calls.filter((c) => c.includes("absorb"))).toHaveLength(1);
+  });
+
+  it("says so when the batch only overrides rules of the other effect", async () => {
+    rulesApi.coversOfAny = [
+      {
+        rule: rule(7, { effect: "deny", pattern: "x.sub.example.com" }),
+        cover: "overridden",
+      },
+    ];
+    await allowAll();
+    const asked = await askedDialog(
+      "These rules now override rules of the other effect",
+    );
+    expect(asked).toHaveTextContent("x.sub.example.com");
+    expect(within(asked).queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+
+  it("asks nothing when the covered rules can't be read", async () => {
+    vi.spyOn(rulesApi.covers, "get").mockImplementation(() => {
+      throw new TypeError("down");
+    });
+    await allowAll();
+    await vi.waitFor(() =>
+      expect(rulesApi.calls).toContain("GET /api/rules/{id}/covers"),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks nothing when the batch covers no rule", async () => {
+    await allowAll();
     await vi.waitFor(() =>
       expect(rulesApi.calls).toContain("GET /api/rules/{id}/covers"),
     );

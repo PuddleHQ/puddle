@@ -23,13 +23,14 @@ use puddle_host_test_support::vm_support;
 use std::time::Duration;
 
 use puddle_compute::{ExecRequest, Runtime as _, Sandbox as _};
+#[cfg(unix)]
 use puddle_e2e::lab::{Squid, SquidOptions};
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 use support::{Api, ended, named_id_options};
-use vm_support::{
-    VmHost, guest, guest_live, guest_within, start_vm_host_config, through_company_proxy_port,
-};
+#[cfg(unix)]
+use vm_support::through_company_proxy_port;
+use vm_support::{VmHost, guest, guest_live, guest_within, start_vm_host_config};
 
 /// A small extension that is on Open VSX.
 const EXTENSION: &str = "EditorConfig.EditorConfig";
@@ -349,6 +350,7 @@ async fn vm_editor_installs_an_extension_from_open_vsx_after_one_approval_per_ho
 /// the workspace's user in a login shell: a wheel from `PyPI` into a virtual environment, then a
 /// build from source (the sdist, and the build backend it fetches into its isolated build
 /// environment).
+#[cfg(unix)]
 const PIP_AND_A_BUILD: &str = r#"
 set -e
 python3 -m venv ~/venv
@@ -363,6 +365,8 @@ python3 -m venv ~/venv
 /// extension install from Open VSX all reach their hosts, and Squid's own access log is the
 /// witness that every one of them went through it. The tools reach live third parties (`PyPI`,
 /// Open VSX), so this is a radar: an outage there fails it, a per-pull-request job skips it.
+// Squid (the lab's proxy) is Unix-only, and this radar test runs in no VM tier (ci/vm-filter.sh).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_radar_company_squid_carries_pip_a_build_and_an_open_vsx_install() {
     let Some(squid) = Squid::start(&SquidOptions::open(&[80, 443]).live()) else {

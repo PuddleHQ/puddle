@@ -65,6 +65,11 @@ updates:
       # this once all three accept 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # vitest 5.1.2 cannot read the bytes of a jsdom 31.3.0 Blob (the generated bindings moved and the impl
+      # symbol is gone), so every test that sends a File through Request fails. Drop this once a vitest
+      # release handles it.
+      - dependency-name: "jsdom"
+        versions: [">=31.3.0"]
   - package-ecosystem: npm
     directory: /crates/puddle-api/openapi
     target-branch: develop

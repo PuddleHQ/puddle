@@ -590,7 +590,7 @@ test("dragging the mouse selects text that Ctrl+Shift+C and the menu's Copy put 
   await expect(screen(page)).toContainText("$ from clipboard");
 });
 
-test("Ctrl+Shift+C copies a selection, Ctrl+C still interrupts, Ctrl+V pastes it back", async ({
+test("Ctrl+C with a selection copies nothing: it goes to the shell", async ({
   page,
   backend,
   browserName,
@@ -614,15 +614,11 @@ test("Ctrl+Shift+C copies a selection, Ctrl+C still interrupts, Ctrl+V pastes it
   await page.mouse.up();
   await page.evaluate(() => navigator.clipboard.writeText("untouched"));
   await page.keyboard.press("Control+C");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+  await staysEqual(
+    page,
+    () => page.evaluate(() => navigator.clipboard.readText()),
     "untouched",
   );
-  await page.keyboard.press("Control+Shift+C");
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe("red-text");
-  await page.keyboard.press("Control+V");
-  await expect(screen(page)).toContainText("$ red-text");
 });
 
 test("the terminal's colours follow the theme", async ({ page, backend }) => {

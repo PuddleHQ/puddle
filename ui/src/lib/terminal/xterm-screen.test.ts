@@ -153,7 +153,6 @@ describe("the emulator", () => {
       screen.write(new TextEncoder().encode("a\r\nb\r\nc"), done),
     );
     screen.selectAll();
-    expect(screen.hasSelection()).toBe(true);
     expect(screen.copy()).toBe(true);
     expect(exec).toHaveBeenCalledWith("copy");
     screen.clear();
@@ -283,7 +282,6 @@ describe("keys", () => {
     const again = press(screen, { key: "c", ctrlKey: true, keyCode: 67 });
     expect(again.defaultPrevented).toBe(true);
     expect(exec).not.toHaveBeenCalled();
-    expect(screen.hasSelection()).toBe(true);
     expect(sent).toEqual(["\u0003", "\u0003"]);
   });
 

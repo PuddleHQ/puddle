@@ -16,11 +16,21 @@ describe("word budget verdict", () => {
     expect(verdict("/rules", 100, { "/rules": 100 })).toBeUndefined();
   });
 
-  it("allows the larger of 10 percent and 5 words", () => {
+  it("allows the larger of 10 percent and 5 words above a budget of 10", () => {
     expect(limitFor(20)).toBe(25);
     expect(limitFor(200)).toBe(220);
     expect(verdict("/rules", 220, { "/rules": 200 })).toBeUndefined();
     expect(verdict("/rules", 25, { "/rules": 20 })).toBeUndefined();
+  });
+
+  it("allows a near-empty page 2 words, and a 0-word page none", () => {
+    expect(limitFor(10)).toBe(12);
+    expect(limitFor(11)).toBe(16);
+    expect(limitFor(0)).toBe(0);
+    expect(verdict("/welcome", 3, { "/welcome": 0 })).toContain("/welcome");
+    expect(verdict("/welcome", 0, { "/welcome": 0 })).toBeUndefined();
+    expect(verdict("/identities", 12, { "/identities": 10 })).toBeUndefined();
+    expect(verdict("/identities", 13, { "/identities": 10 })).toContain("13");
   });
 
   it("fails a page over its budget, naming the page, both numbers and the copy rules", () => {

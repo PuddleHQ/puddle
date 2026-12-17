@@ -29,8 +29,8 @@ use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 use support::{Api, ended, named_id_options};
 #[cfg(unix)]
-use vm_support::through_company_proxy_port;
-use vm_support::{VmHost, guest, guest_live, guest_within, start_vm_host_config};
+use vm_support::{guest_within, through_company_proxy_port};
+use vm_support::{VmHost, guest, guest_live, start_vm_host_config};
 
 /// A small extension that is on Open VSX.
 const EXTENSION: &str = "EditorConfig.EditorConfig";

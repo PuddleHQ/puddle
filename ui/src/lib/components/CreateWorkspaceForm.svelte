@@ -422,7 +422,6 @@
   const desktop = inDesktopApp();
   let choosing = $state(false);
   async function addFolder() {
-    if (full) return;
     if (!desktop) {
       const row = fresh();
       row.source = "folder";

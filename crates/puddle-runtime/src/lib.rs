@@ -57,7 +57,4 @@ pub use version::{
     RuntimeVersion, VersionRefusal, VersionStatus, check_version,
 };
 
-#[cfg(all(feature = "dev-override", not(debug_assertions)))]
-compile_error!(
-    "the `dev-override` feature is for development builds only; release builds must refuse a runtime of another version"
-);
+mod release_guard;

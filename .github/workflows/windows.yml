@@ -243,12 +243,12 @@ jobs:
         if: needs.test-build.outputs.run == 'true'
         with:
           tool: cargo-nextest@0.9.146
-      # One test (puddle-runtime's dev_override) runs `cargo check --offline` on the workspace, so the
-      # pinned toolchain and the downloaded crates must be here although nothing is compiled by the job itself.
-      - name: Toolchain and crate sources (for the one test that runs cargo)
+      # One test (puddle-runtime's dev_override) runs `rustc` on one dependency-free file, so the pinned
+      # toolchain must be here although nothing is compiled by the job itself.
+      - name: Toolchain (for the one test that runs rustc)
         if: needs.test-build.outputs.run == 'true'
         shell: bash
-        run: rustup toolchain install && ci/cargo-fetch.sh
+        run: rustup toolchain install
       # The corporate-lab fixtures (crates/puddle-e2e/src/lab) run mitmproxy as the NTLM proxy and the
       # TLS interceptor; pinned with hashes in ci/lab/requirements.txt (Dependabot's uv entry bumps it).
       - name: mitmproxy for the corporate-lab fixtures
@@ -322,7 +322,7 @@ jobs:
           PUDDLE_HANG_DUMP_DIR: ${{ runner.temp }}\hang-dumps
         # The archive is unpacked into the checkout, where the build job's test binaries had their paths
         # (cargo bakes the workspace and binary paths into them). cargo-nextest runs directly, so the
-        # rustup proxy never sets RUSTUP_TOOLCHAIN for the tests; the one that runs cargo (dev_override)
+        # rustup proxy never sets RUSTUP_TOOLCHAIN for the tests; the one that runs rustc (dev_override)
         # then synced the runner's `stable` and failed on its rust-src component. Pin it from
         # rust-toolchain.toml, as `cargo nextest` through the proxy did.
         run: |

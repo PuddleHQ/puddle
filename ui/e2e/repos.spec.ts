@@ -290,7 +290,9 @@ test("keyboard only: from the repository row to the finished form", async ({
   await expectFocused(page, search);
   await page.keyboard.type("dotfiles");
   // The list is read after the form opens: wait for the match itself before pressing a key.
-  const dotfiles = form.getByRole("checkbox", { name: /tijs-demo\/dotfiles/ });
+  const dotfiles = form.getByRole("checkbox", {
+    name: /^tijs-demo\/dotfiles/,
+  });
   await expect(dotfiles).toBeVisible();
   await expect(
     form.getByRole("checkbox", { name: /tijs-demo\/docs-site/ }),

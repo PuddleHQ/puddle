@@ -304,7 +304,9 @@ test.describe("the list of repositories", () => {
     await expect(dialog).toContainText("No repository: empty disk");
     await expect(searchOf(page)).toBeFocused();
     await dialog.getByLabel("Name").fill("scratch");
-    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    await dialog
+      .getByRole("button", { name: "Create empty workspace" })
+      .click();
     await expect(dialog).toHaveCount(0);
     await expect(card(page, "scratch")).toContainText("No repository");
     await staysEqual(
@@ -532,7 +534,7 @@ test.describe("the host note", () => {
     // like acme/api included (it is github.com), always has a host to check, so only an empty row
     // 1 lets the note go when row 2 does, whatever the screen's width: a host dropped from a list
     // that stays wrapped in as many lines would move nothing, and prove nothing.
-    await page.setViewportSize({ width: 1280, height: 640 });
+    await page.setViewportSize({ width: 1280, height: 420 });
     await openList(page, backend);
     const dialog = await openCreate(page);
     await addAddr(page, DOCS);

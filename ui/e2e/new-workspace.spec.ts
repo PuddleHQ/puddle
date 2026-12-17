@@ -58,7 +58,7 @@ test.describe("scratch workspace", () => {
     await expect(page.getByTestId("repo-row")).toHaveCount(0);
     await expect(page.getByLabel("Name")).toHaveValue(/^scratch-\d+$/);
     const name = await page.getByLabel("Name").inputValue();
-    await page.getByRole("button", { name: "Create workspace" }).click();
+    await page.getByRole("button", { name: "Create empty workspace" }).click();
     await expect(page).toHaveURL(/\/workspaces$/);
     const response = await request.get(`/api/workspaces/${name}`, {
       headers: { Authorization: `Bearer ${backend.token}` },

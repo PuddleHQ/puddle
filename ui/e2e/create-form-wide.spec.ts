@@ -22,14 +22,17 @@ for (const width of [1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
       const form = page
         .getByRole("region", { name: "New workspace" })
         .locator("form .main");
+      // The grid of the two columns: the form element itself spans the page, the grid stops growing.
       const whole = page
         .getByRole("region", { name: "New workspace" })
-        .locator("form");
+        .locator("form .layout");
       const summary = page.getByRole("complementary", {
         name: "What will be created",
       });
       await expect(summary).toBeVisible();
-      const create = page.getByRole("button", { name: "Create workspace" });
+      const create = page.getByRole("button", {
+        name: "Create empty workspace",
+      });
       await expect
         .poll(async () => {
           const f = (await form.boundingBox())!;
@@ -42,7 +45,7 @@ for (const width of [1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
                 s.x >= f.x + f.width &&
                 Math.abs(s.y - f.y) < 200 &&
                 s.y < c.y
-            : s.y >= f.y + f.height - 1 && c.y < s.y;
+            : s.y >= f.y + f.height - 1 && c.y >= s.y;
         })
         .toBe(true);
       await page.getByLabel("Name", { exact: true }).fill("wide one");

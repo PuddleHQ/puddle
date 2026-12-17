@@ -74,6 +74,17 @@ describe("CreateWorkspaceForm list and rows", () => {
     ).toBeVisible();
   });
 
+  it("never sends a typed password to the list search, nor repeats it", async () => {
+    const repos = new FakeRepos();
+    h.repos = repos;
+    open();
+    await screen.findByText("No repository yet.");
+    await type("Search or paste a URL", "https://user:s3cret@github.com/x/y");
+    await new Promise((done) => setTimeout(done, 400));
+    expect(JSON.stringify(repos.queries)).not.toContain("s3cret");
+    expect(document.body).not.toHaveTextContent("s3cret");
+  });
+
   it("says it is reading the lists while they load", async () => {
     const repos = new FakeRepos();
     repos.hold();

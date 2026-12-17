@@ -21,7 +21,10 @@ test.describe("the create page at 1280x800", () => {
     await line.click();
     await expect(page.getByTestId("repo-row")).toHaveCount(1);
     await page.getByRole("button", { name: "Create workspace" }).click();
-    await expect(page).toHaveURL(/\/workspaces\/ledger$/);
+    await expect(page).toHaveURL(/\/workspaces$/);
+    await expect(
+      page.getByRole("article", { name: "ledger", exact: true }),
+    ).toBeVisible();
   });
 
   test("the search field has the focus, the list is one line per repository, six lines show without scrolling the page, and Create is on screen", async ({
@@ -45,7 +48,7 @@ test.describe("the create page at 1280x800", () => {
     expect(lines.length).toBeGreaterThanOrEqual(6);
     for (const one of lines) expect(one.height).toBeLessThan(48);
     const create = await page
-      .getByRole("button", { name: "Create workspace" })
+      .getByRole("button", { name: "Create empty workspace" })
       .boundingBox();
     expect(create!.y + create!.height).toBeLessThanOrEqual(800);
     expect(Math.max(...lines.map((l) => l.bottom))).toBeLessThanOrEqual(800);

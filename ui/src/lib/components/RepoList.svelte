@@ -62,6 +62,8 @@
     active = 0;
     clearTimeout(typing);
     typing = setTimeout(() => {
+      // A password in a typed address stays out of the request and out of "No match for ...".
+      if (typedProblem !== null) return;
       void store.load({ query: search.trim(), limit: LIMIT }, true);
     }, 150);
   }

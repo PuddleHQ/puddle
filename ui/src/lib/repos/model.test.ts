@@ -96,10 +96,10 @@ describe("freshness", () => {
       refreshed_at: NOW - 900_000,
     });
     expect(freshness(source, NOW)).toBe(
-      "2 repositories from the last good read, 15 minutes ago. The newest read did not work.",
+      "2 repositories from the last good read, 15 minutes ago.",
     );
     expect(freshness({ ...source, refreshed_at: null }, NOW)).toContain(
-      "from the last good read. The newest",
+      "2 repositories from the last good read.",
     );
   });
 

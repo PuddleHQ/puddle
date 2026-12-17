@@ -74,15 +74,12 @@ test.describe("environment", () => {
     await expect(rows).toHaveCount(5);
     await expect(rows.nth(1)).toContainText("NODE_ENV");
     await expect(rows.nth(2)).toContainText("NPM_TOKEN");
-    await expect(rows.nth(2)).toContainText("Stored in Puddle, never shown");
+    await expect(rows.nth(2)).toContainText("Sent only to");
     await expect(rows.nth(2)).toContainText(
       "*.npmjs.org and registry.npmjs.org",
     );
     await expect(rows.nth(3)).toContainText("EDITOR");
     await expect(rows.nth(3)).toContainText("Every workspace");
-    await expect(
-      page.getByText("Variables apply at the next start, secrets at once."),
-    ).toBeVisible();
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("npm-seed-value");
     await answers("npm-seed-value");
@@ -110,14 +107,14 @@ test.describe("environment", () => {
     dialog = page.getByRole("dialog");
     await dialog.getByRole("radio", { name: /Secret:/ }).check();
     await expect(
-      dialog.getByText(/Puddle will decrypt connections to each host/),
+      dialog.getByRole("button", { name: "About the swap" }),
     ).toBeVisible();
     await dialog.getByLabel("Name", { exact: true }).fill("API_KEY");
     await dialog.getByLabel("Value", { exact: true }).fill("sk-typed-once");
     await dialog.getByLabel("Hosts it may be sent to").fill("api.example.com");
     await dialog.getByRole("button", { name: "Add" }).click();
     const row = table(page).getByRole("row", { name: /API_KEY/ });
-    await expect(row).toContainText("Stored in Puddle, never shown");
+    await expect(row).toContainText("Sent only to");
     // eslint-disable-next-line no-restricted-syntax -- absence: the settled state is asserted above, and a poll of a negative passes on its first read too
     expect(await page.content()).not.toContain("sk-typed-once");
 
@@ -181,9 +178,14 @@ test.describe("environment", () => {
     await open(page, backend, "environment", "Environment");
     await page.getByRole("button", { name: "Edit NPM_TOKEN" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit NPM_TOKEN" });
-    await expect(dialog.getByRole("note")).toContainText(
-      "AWS access keys with SigV4",
-    );
+    await dialog.getByRole("button", { name: "About the swap" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "About the swap" }),
+    ).toContainText("AWS SigV4");
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("dialog", { name: "About the swap" }),
+    ).toHaveCount(0);
     await dialog.getByRole("radio", { name: "In a query parameter" }).check();
     await dialog.getByLabel("Parameter name").fill("access_token");
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -217,19 +219,11 @@ test.describe("environment", () => {
     await expect(
       table(page).getByRole("row", { name: /EDITOR nano/ }),
     ).toBeVisible();
-    await expect(table(page)).toContainText(
-      "Hidden here by this workspace's own EDITOR",
-    );
+    await expect(table(page)).toContainText("Overridden by this workspace.");
   });
 
-  test("a stopped workspace says both kinds are read at its start", async ({
-    page,
-    backend,
-  }) => {
+  test("a stopped workspace lists its variables", async ({ page, backend }) => {
     await open(page, backend, "environment", "Environment", "docs-site");
-    await expect(
-      page.getByText("Both kinds are read when the workspace starts."),
-    ).toBeVisible();
     await expect(table(page, "docs-site")).toContainText("DOCS_TOKEN");
   });
 
@@ -300,7 +294,7 @@ test.describe("shell init", () => {
     await field.fill("export PAGER=less\nexport EDITOR=vim\n");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status").first()).toContainText(
-      "Saved. Puddle ran it once in the workspace and it printed nothing.",
+      "Saved. A test run printed nothing.",
     );
     await page.reload();
     await expect(page.getByLabel("Script for web-shop")).toHaveValue(

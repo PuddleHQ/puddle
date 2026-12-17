@@ -74,12 +74,13 @@ impl MsbRuntime {
             .sdk(record.connect())
             .await
             .map_err(|e| map_naming("connect to", name.as_str(), e))?;
-        Ok(MsbSandbox::new(
-            self.clone(),
-            name.clone(),
-            sdk,
-            self.boot_id(record).await?,
-        ))
+        // The host keeps this borrowed handle (the lifecycle manager owns the booting one), so it
+        // is the one a start timings line asks for the guest's boot split.
+        Ok(
+            MsbSandbox::new(self.clone(), name.clone(), sdk, self.boot_id(record).await?)
+                .with_guest_boot()
+                .await,
+        )
     }
 
     /// The root-disk grow of one sandbox record, through msb.

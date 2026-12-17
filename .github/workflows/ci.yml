@@ -121,7 +121,7 @@ jobs:
     needs: [scope, queue-tested]
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.scope.outputs.ci_rust != 'false' && needs.queue-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45 # 13 of 35 develop runs were cut at 30 min with green tests (slow runner, steps 1.5x longer)
     # `actions: write` is for the cancel-group step (a merge queue failure) and the cache-drop step, which frees the superseded Rust entry on a develop push
     # (ci/cache-drop.sh; a pull request, a queue branch or a fork never deletes anything).
     permissions:

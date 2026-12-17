@@ -524,6 +524,7 @@ impl<R: Runtime + Clone> Host<R> {
                         &mut background.editor_updates,
                         &mut background.space_watch,
                         &mut background.disk_watch,
+                        &mut background.runtime_lag,
                     ] {
                         task.stop().await;
                     }

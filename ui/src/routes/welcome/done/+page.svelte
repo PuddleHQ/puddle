@@ -26,14 +26,7 @@
 
 <StepHeading title="Setup done" />
 
-<ul class="where">
-  <li>
-    <b>Settings</b> holds every choice you made here: the editor, how Puddle reads
-    HTTPS traffic, the look, and the system check.
-  </li>
-  <li><b>Rules</b> decide what a workspace may reach.</li>
-  <li><b>Inbox</b> shows what is waiting for your answer.</li>
-</ul>
+<p class="body">Change any of this in Settings.</p>
 
 <ImageDownloadStep />
 
@@ -73,18 +66,9 @@
 </div>
 
 <style>
-  .body,
-  .where {
+  .body {
     margin: 0;
     color: var(--color-text-muted);
-  }
-  .where {
-    padding-left: var(--space-4);
-    display: grid;
-    gap: var(--space-1);
-  }
-  .where b {
-    color: var(--color-text);
   }
   .actions {
     display: flex;

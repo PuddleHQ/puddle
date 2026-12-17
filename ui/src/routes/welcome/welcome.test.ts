@@ -622,12 +622,12 @@ describe("look step", () => {
 });
 
 describe("done step", () => {
-  it("says where settings live and that feedback is welcome, and goes back to the look step", () => {
+  it("points to Settings and says that feedback is welcome, and goes back to the look step", () => {
     render(Done);
     expect(
       screen.getByRole("heading", { level: 1, name: "Setup done" }),
     ).toHaveFocus();
-    expect(screen.getByText(/holds every choice you made here/)).toBeVisible();
+    expect(screen.getByText("Change any of this in Settings.")).toBeVisible();
     expect(
       screen.getByText("Feedback: issues of PuddleHQ/puddle on GitHub."),
     ).toBeVisible();

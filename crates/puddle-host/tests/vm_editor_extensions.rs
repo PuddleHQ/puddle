@@ -28,9 +28,9 @@ use puddle_e2e::lab::{Squid, SquidOptions};
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 use support::{Api, ended, named_id_options};
+use vm_support::{VmHost, guest, guest_live, start_vm_host_config};
 #[cfg(unix)]
 use vm_support::{guest_within, through_company_proxy_port};
-use vm_support::{VmHost, guest, guest_live, start_vm_host_config};
 
 /// A small extension that is on Open VSX.
 const EXTENSION: &str = "EditorConfig.EditorConfig";

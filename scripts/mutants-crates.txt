@@ -14,7 +14,7 @@ puddle-netpolicy
 puddle-inject
 puddle-types
 puddle-ca
-puddle-store    # whole-crate sweep 100 min at --jobs 1 (831 mutants)
+puddle-store shards=12  # 1801 mutants (a whole-crate job passed its 5 h limit on 2026-12-17; 831 took 100 min); 12 shards of about 150
 puddle-ssh-agent  # whole-crate sweep 2 min at --jobs 1 (58 mutants); Windows `ask_pipe` excluded in .cargo/mutants.toml
 puddle-ssh      # whole-crate sweep 6 min at --jobs 1 (76 mutants)
 puddle-fs       # Linux only: 3 min (69 mutants); Windows-only code is excluded in .cargo/mutants.toml

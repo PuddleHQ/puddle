@@ -80,6 +80,13 @@ describe("CreateWorkspaceForm list and rows", () => {
     h.repos = repos;
     open();
     expect(await screen.findByText("Reading lists…")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "Still asking your Git hosts…",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeVisible();
     repos.release();
   });
 

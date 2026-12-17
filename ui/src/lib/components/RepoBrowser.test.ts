@@ -100,7 +100,7 @@ describe("RepoBrowser", () => {
     api.sources = [repoSource()];
     await show();
     expect(await screen.findByTestId("repo-empty")).toHaveTextContent(
-      "reaches no repository",
+      "No repositories. Expected some?",
     );
     expect(screen.queryByRole("table")).toBeNull();
   });

@@ -100,7 +100,7 @@ describe("a browser on another computer", () => {
     expect(screen.queryByRole("button", { name: /^Forward/ })).toBeNull();
     expect(screen.queryByLabelText(/Port on this computer/)).toBeNull();
     expect(screen.queryByText("Forward another port")).toBeNull();
-    expect(screen.getByText(/another computer/)).toBeTruthy();
+    expect(screen.getByText(/Puddle's desktop window/)).toBeTruthy();
     expect(
       within(await rowOf(5432)).getByRole("button", {
         name: "Stop forwarding 5432",
@@ -129,7 +129,7 @@ describe("the table", () => {
     expect(
       within(await rowOf(5432)).getByLabelText(/Keep the forward of 5432/),
     ).not.toBeChecked();
-    expect(screen.getByText(/127\.0\.0\.1 only/)).toBeTruthy();
+    expect(screen.queryByText(/127\.0\.0\.1 only/)).toBeNull();
   });
 
   it("says a stopped workspace's kept forward is not open, with its problem, and offers no forward", async () => {
@@ -139,7 +139,9 @@ describe("the table", () => {
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     expect(row).toHaveTextContent("Kept for 127.0.0.1:4000, not open");
     expect(row).toHaveTextContent("in use by node");
-    expect(screen.getByRole("status")).toHaveTextContent("docs is not running");
+    expect(
+      screen.getByText("Start the workspace to forward a port."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
     expect(
       within(row).getByLabelText(/Keep the forward of 4000/),

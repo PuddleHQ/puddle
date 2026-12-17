@@ -167,7 +167,9 @@ export async function inspectContextMenu(port) {
     // focused cannot read the clipboard ("Document is not focused"); a user's window is focused, so emulate that.
     await page.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     await page.send("Page.bringToFront").catch(() => {});
-    await page.evaluate(`window.addEventListener("contextmenu", (e) => { window.__nativeMenuPrevented = e.defaultPrevented; });`);
+    await page.evaluate(`window.addEventListener("contextmenu", (e) => { window.__nativeMenuPrevented = e.defaultPrevented; });
+      window.__copyEvents = [];
+      window.addEventListener("copy", (e) => { window.__copyEvents.push({ target: e.target?.className || e.target?.tagName, defaultPrevented: e.defaultPrevented, data: e.clipboardData?.getData("text/plain") ?? null }); });`);
     let state = await read();
     if (!state.word) throw new Error("the colour sample is not on screen");
     // Select the word with a drag, as the rendering check does.
@@ -186,11 +188,18 @@ export async function inspectContextMenu(port) {
       note("Copy is enabled while a word is selected", Boolean(copy && !copy.disabled), JSON.stringify(copy));
       note("the webview's own menu is suppressed (the app's menu stands in)", state.nativePrevented === true, `contextmenu defaultPrevented: ${state.nativePrevented}`);
       if (copy && !copy.disabled) await click(copy.x, copy.y);
+      // The page writes the clipboard through the browser process, which opens the Windows clipboard a moment after
+      // the copy event; Chromium gives up after a few 20 ms tries and drops the write if another program holds it open
+      // (the first Get-Clipboard ran right after the click and the run kept the sentinel to the end). So wait for
+      // the page's own copy event, then leave the clipboard alone for a second before the first read.
+      const fired = await until("the page's copy event", async () => ((await page.evaluate("window.__copyEvents")).length > 0 ? true : false), 5000, 200).catch(() => false);
+      if (fired) await new Promise((r) => setTimeout(r, 1500));
       const copied = await until("Copy to reach the Windows clipboard", () => {
         const text = windowsClipboard();
         return text !== "clipboard-was-not-written" ? { text } : false;
       }, 5000, 300).catch(() => ({ text: windowsClipboard() }));
-      note("Copy puts the selected word on the Windows clipboard", copied.text === "COLOR-RED", JSON.stringify(copied.text));
+      dump.steps.push({ copyEvents: await page.evaluate("window.__copyEvents").catch(() => null), menuAfterClick: (await read().catch(() => ({}))).menu });
+      note("Copy puts the selected word on the Windows clipboard", copied.text === "COLOR-RED", JSON.stringify(copied.text) + (copied.text === "COLOR-RED" ? "" : `; page copy events: ${JSON.stringify(dump.steps.at(-1)?.copyEvents)}, menu still open: ${dump.steps.at(-1)?.menuAfterClick}`));
     } catch (err) {
       note("right-click Copy works", false, String(err?.message ?? err));
     }

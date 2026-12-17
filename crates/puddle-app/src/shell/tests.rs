@@ -422,14 +422,11 @@ fn a_failed_new_window_reaches_the_pages_problem_list_and_a_later_one_withdraws_
             .collect::<Vec<_>>()
     };
     report(&demo, Err("the window system said no"));
-    let mut listed = window_problems();
-    for _ in 0..100 {
-        if !listed.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        listed = window_problems();
-    }
+    let listed = puddle_test_kit::eventually_blocking(
+        "the failed window is listed",
+        std::time::Duration::from_secs(5),
+        || Some(window_problems()).filter(|listed| !listed.is_empty()),
+    );
     assert_eq!(listed.len(), 1);
     assert!(listed[0].title.contains("Shop API"), "{}", listed[0].title);
     assert!(listed[0].detail.contains("the window system said no"));

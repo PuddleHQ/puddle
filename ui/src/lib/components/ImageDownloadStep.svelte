@@ -35,9 +35,7 @@
       Cancel
     </button>
   {:else if d.state === "ready"}
-    <p class="line" role="status">
-      The workspace image is downloaded.
-    </p>
+    <p class="line" role="status">The workspace image is downloaded.</p>
   {:else}
     <p class="line">
       The first workspace downloads its image once (a few minutes).

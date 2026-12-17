@@ -112,9 +112,9 @@ describe("adding a secret", () => {
     expect(valueBox().type).toBe("password");
     expect(hostsBox()).toBeInTheDocument();
     expect(
-      screen.getByText("Written once and never shown again.", { exact: false }),
+      screen.getByRole("button", { name: "About the swap" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent("How the swap works");
+    expect(screen.queryByText(/Empty keeps the stored value/)).toBeNull();
   });
 
   it("needs a host", async () => {
@@ -227,7 +227,7 @@ describe("editing", () => {
     });
     expect(valueBox()).toHaveValue("");
     expect(
-      screen.getByText(/Leave it empty to keep the value Puddle holds/),
+      screen.getByText("Empty keeps the stored value."),
     ).toBeInTheDocument();
     expect(hostsBox().value).toBe("a.test\nb.test");
     expect(screen.getByLabelText("Parameter name")).toHaveValue("appid");

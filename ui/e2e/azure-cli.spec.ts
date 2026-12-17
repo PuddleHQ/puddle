@@ -28,12 +28,6 @@ test("a credential that reads the Azure CLI says what to do and offers no sign-i
   ).toBeVisible();
   const azure = page.locator(`[data-credential="${LINE}"]`);
   await expect(azure).toContainText("Azure CLI · contoso.onmicrosoft.com");
-  await expect(azure.getByTestId("az-note")).toContainText(
-    "does not sign in for you",
-  );
-  await expect(azure.getByTestId("az-note")).toContainText(
-    "az login --tenant contoso.onmicrosoft.com",
-  );
   await azure.getByRole("button", { name: /^Test / }).click();
   await expect(azure).toContainText("not signed in");
   await expect(azure.getByTestId("fix-step")).toContainText(STEP);

@@ -147,7 +147,7 @@
     error={errors.url ?? null}
     hint={row.source === "folder"
       ? "Left empty, the checkout's own origin is used."
-      : "An HTTPS URL, owner/repo, or an SSH address."}
+      : "HTTPS URL, owner/repo (GitHub) or an SSH address."}
     picker={row.source === "address"}
     oninput={() => {
       row.listedBy = null;

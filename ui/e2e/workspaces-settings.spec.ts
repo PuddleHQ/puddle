@@ -41,15 +41,11 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(page.locator('[data-setting="memory"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveCount(0);
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
-      page.getByText(
-        "The new memory applies the next time the workspace starts.",
-      ),
+      page.getByText("The new memory applies at the next start."),
     ).toBeVisible();
     await expect(
       page.locator('[data-setting="memory"] .meta', {
@@ -97,9 +93,7 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveCount(0);
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);
@@ -109,7 +103,7 @@ test.describe("the settings tab", () => {
     await page.keyboard.press(up ? "ArrowDown" : "ArrowUp");
     await expect(page.getByText("CPUs saved.")).toBeVisible();
     await expect(
-      page.getByText(/The new CPU count applies the next time/),
+      page.getByText("The new CPU count applies at the next start."),
     ).toBeVisible();
     const url = "/api/settings/workspaces/web-shop";
     const read = async () =>
@@ -607,6 +601,10 @@ test.describe("keyboard only", () => {
     const confirm = page.getByRole("alertdialog");
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(
+      confirm.getByRole("button", { name: "About the unsaved work check" }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(confirm.getByRole("checkbox")).toBeFocused();
     await page.keyboard.press("Space");
     await expect(confirm.getByRole("checkbox")).toBeChecked();
@@ -805,7 +803,9 @@ test.describe("a workspace whose volume is gone", () => {
       .click();
     await page.getByRole("button", { name: "Delete workspace…" }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("nothing is lost");
+    await expect(confirm).toContainText(
+      "The disk is already gone. Nothing is lost.",
+    );
     await expectNoAxeViolations(page, "delete dialog");
     await confirm.getByRole("checkbox", { name: "Delete lost-disk" }).check();
     await confirm.getByRole("button", { name: "Delete workspace" }).click();
@@ -827,7 +827,7 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
     const dialog = page.getByRole("dialog");
     const size = dialog.getByRole("textbox", { name: /New size in GiB/ });
     await expect(size).toHaveValue("20");
-    await expect(dialog).toContainText("has the room when it starts next");
+    await expect(dialog).toContainText("It can't be made smaller later.");
     await expectNoAxeViolations(page, "grow dialog");
     await size.fill("8");
     await expect(dialog.getByRole("alert")).toContainText(
@@ -905,11 +905,11 @@ test.describe("a workspace whose disk is nearly full", () => {
     await openDetail(page, backend, "full-root");
     const root = page.getByTestId("disk-warning-root");
     await expect(root).toContainText("Root disk nearly full");
-    await expect(root).toContainText("volume and your work are untouched");
+    await expect(root).not.toContainText("untouched");
     await expectNoAxeViolations(page, "disk warning");
     await root.getByRole("button", { name: /Reset root disk/ }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("The volume, with your repositories");
+    await expect(confirm).toContainText("The volume is untouched.");
     await expectNoAxeViolations(page, "reset dialog");
     await confirm.getByRole("button", { name: "Reset root disk" }).click();
     await expect(page.getByTestId("disk-warning-root")).toHaveCount(0);

@@ -19,10 +19,6 @@
 </script>
 
 <StepHeading title="Welcome to Puddle" />
-<p class="body">
-  Each workspace is a small VM. Nothing leaves it unless you allow the host.
-  Every connection is logged.
-</p>
 <div class="actions">
   <button
     type="button"
@@ -37,8 +33,7 @@
 <ConfirmDialog
   bind:open={asking}
   title="Skip setup?"
-  summary="Skip the rest of the setup?"
-  detail="Puddle takes its recommended setting for reading HTTPS traffic. Everything else stays as it is, and you can change any of it later in Settings, where the system check can also be run again."
+  summary="Puddle takes its recommended setting for reading HTTPS traffic."
   confirmLabel="Skip setup"
   onConfirm={() => void skip()}
 />
@@ -47,9 +42,6 @@
 </p>
 
 <style>
-  .body {
-    margin: 0;
-  }
   .import {
     margin: 0;
     font-size: var(--text-sm);

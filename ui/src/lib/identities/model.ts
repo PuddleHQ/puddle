@@ -137,8 +137,7 @@ export function signedOutCheck(source: Source): Check {
 }
 
 /** What to do about a pasted token a Git host refused: there is no sign-in for it, only a new token. */
-export const STORED_FIX_STEP =
-  "Edit this identity and paste a new token (one that can reach the repositories it covers).";
+export const STORED_FIX_STEP = "Edit this identity and paste a new token.";
 
 /** Whether the line a sign-in notice carries names a pasted token (`SourceSpec::describe`). */
 export const isStoredLine = (line: string): boolean =>
@@ -147,11 +146,6 @@ export const isStoredLine = (line: string): boolean =>
 /** Whether Puddle can start a sign-in for a source: not for a pasted token, not for the Azure CLI. */
 export function canSignIn(source: Source): boolean {
   return source.kind !== "stored" && source.kind !== "az_cli";
-}
-
-/** The Azure CLI note every `az_cli` credential carries: what Puddle does and what the user does. */
-export function azNote(source: Extract<Source, { kind: "az_cli" }>): string {
-  return `Puddle reads the token from the Azure CLI and does not sign in for you. Install \`az\`, then run \`${azLoginCommand(source.tenant)}\` in a terminal.`;
 }
 
 const TENANT = /^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)*$/;

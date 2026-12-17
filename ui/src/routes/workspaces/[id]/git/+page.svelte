@@ -10,6 +10,7 @@
     type Identity,
   } from "#lib/identities/model.ts";
   import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
+  import InfoTip from "#lib/components/InfoTip.svelte";
   import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
   import RepositoryAddress from "#lib/components/RepositoryAddress.svelte";
   import {
@@ -219,11 +220,14 @@
 
 {#if git && workspace}
   <section aria-labelledby="{fid}-ids">
-    <h2 id="{fid}-ids">Identities</h2>
-    <p class="muted">
-      The identity that covers a repository's owner signs its requests. The
-      first match is the commit author.
-    </p>
+    <h2 id="{fid}-ids">
+      Identities <InfoTip about="the order of identities">
+        <p>
+          When several identities cover a repository's owner, the first one
+          signs its requests and is the commit author.
+        </p>
+      </InfoTip>
+    </h2>
     {#if !noIdentity}
       {#each unreadable as { entry, parsed } (entry.directory)}
         <p class="warn" role="status">
@@ -234,22 +238,18 @@
       {#each uncovered as { entry, parsed } (entry.directory)}
         <p class="warn" role="status">
           No identity here covers {parsed.host}/{parsed.owner}, so a private
-          clone or push of {entry.directory} will fail. Add one that covers it, or
-          give an identity on the
-          <a href="/identities">Identities page</a> that coverage.
+          clone or push of {entry.directory} fails. Add one that does, or widen one
+          on the <a href="/identities">Identities page</a>.
         </p>
       {/each}
     {/if}
     {#if noIdentity}
       <p class="none">
-        This workspace can read public repositories only.
+        No identities yet.
         <a class="btn" href="/identities">Create an identity</a>
       </p>
     {:else if git.identities.length === 0}
-      <p class="muted">
-        No identity is on this workspace. Git requests go out without a sign-in,
-        which works for public repositories only.
-      </p>
+      <p class="muted">No identity is on this workspace.</p>
     {:else}
       <ol class="ids" aria-label="Identities of {workspace.name}, in order">
         {#each git.identities as identity, index (identity.id)}
@@ -358,11 +358,14 @@
           />
           Only push to allowed repositories
         </label>
-        <p class="muted">
-          Git pushes only: a token in the workspace can still change a
-          repository through the GitHub API. Off: push to any repository the
-          credential can write to.
-          {#if git.push_from !== "default"}
+        <InfoTip about="Only push to allowed repositories">
+          <p>
+            It checks Git pushes only: a token in the workspace can still change
+            a repository through the GitHub API.
+          </p>
+        </InfoTip>
+        {#if git.push_from !== "default"}
+          <p class="muted">
             <button
               type="button"
               class="btn"
@@ -371,8 +374,8 @@
             >
               Use the default again
             </button>
-          {/if}
-        </p>
+          </p>
+        {/if}
       </div>
       <div class="switch">
         <label>
@@ -388,9 +391,8 @@
           />
           Only pull from allowed repositories
         </label>
-        <p class="muted">
-          Off: fetch from any repository the credential can read.
-          {#if git.pull_from !== "default"}
+        {#if git.pull_from !== "default"}
+          <p class="muted">
             <button
               type="button"
               class="btn"
@@ -399,8 +401,8 @@
             >
               Use the default again
             </button>
-          {/if}
-        </p>
+          </p>
+        {/if}
       </div>
     </div>
     {#if switchProblem}
@@ -408,9 +410,7 @@
     {/if}
 
     {#if git.repos.length === 0}
-      <p class="muted">
-        No repositories{git.only_push_listed ? ": nothing can be pushed." : "."}
-      </p>
+      <p class="muted">No repositories.</p>
     {:else}
       <div class="wrap">
         <table aria-label="Repositories of {workspace.name}">
@@ -486,7 +486,7 @@
         label="Add a repository"
         identities={identities.identities}
         error={repoProblem}
-        hint="HTTPS URL, owner/repo (GitHub) or an SSH address. SSH and HTTPS addresses of one repository are one entry."
+        hint="HTTPS URL, owner/repo (GitHub) or an SSH address."
         oninput={() => {
           repoProblem = null;
           clearPushBlock();
@@ -524,12 +524,6 @@
       </p>
     {/if}
   </section>
-
-  <p class="muted note">
-    Credentials never enter the workspace: Puddle adds them to Git requests on
-    the way out. Desktop VS Code is different: code in the workspace can read
-    the editor's secrets, a signed-in GitHub token included.
-  </p>
 {:else if store.status === "failed"}
   <p class="muted">Couldn't read the Git settings yet. Trying again.</p>
 {:else}

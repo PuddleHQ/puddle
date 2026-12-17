@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Puddle's ssh config: a file of its own with one host entry per workspace that has direct SSH
-//! on and a live endpoint, and the single `Include` line that pulls it into the user's own
-//! `~/.ssh/config`.
+//! Puddle's ssh config: a file of its own with one host entry per workspace, and the single
+//! `Include` line that pulls it into the user's own `~/.ssh/config`.
 //!
-//! Puddle rewrites only its own file, whole, from what is live in this process: an entry is there
-//! while the workspace's endpoint is, so a stale entry never outlives a crash (the file is
+//! A workspace with direct SSH on and a live endpoint has an open entry (the login, the key and a
+//! `ProxyCommand` that relays to the endpoint). Any other workspace Puddle knows has a closed
+//! entry: only a `ProxyCommand` that prints why there is no way in (the switch is off, the
+//! workspace is stopped, Puddle has quit) and fails, so `ssh` says that instead of `Could not
+//! resolve hostname`. A closed entry connects to nothing, so it opens no session and no allow rule.
+//!
+//! Puddle rewrites only its own file, whole, from what is live in this process: an open entry is
+//! there while the workspace's endpoint is, so a stale one never outlives a crash (the file is
 //! emptied when the host starts). The user's own file is touched for the one `Include` line
 //! and nothing else, and only once an entry is about to be written, which is after the user
 //! turned direct SSH on and saw what that trusts.
@@ -19,6 +24,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use puddle_ssh::Closed;
 use puddle_types::{SessionUser, WorkspaceId};
 
 use crate::ssh_login::{LoginKey, SSH_DIR};
@@ -98,11 +104,16 @@ pub(crate) enum SshConfigError {
     Io(#[from] io::Error),
 }
 
-/// One workspace's entry: the endpoint `ssh` reaches it through and the guest user it logs in as.
+/// One workspace's entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Entry {
-    endpoint: PathBuf,
-    user: SessionUser,
+enum Entry {
+    /// The endpoint `ssh` reaches the workspace through and the guest user it logs in as.
+    Open {
+        endpoint: PathBuf,
+        user: SessionUser,
+    },
+    /// No way in, and why.
+    Closed(Closed),
 }
 
 /// Where the ssh pieces of the host come from.
@@ -206,7 +217,7 @@ impl SshSetup {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let before = entries.insert(
             workspace.clone(),
-            Entry {
+            Entry::Open {
                 endpoint: endpoint.to_path_buf(),
                 user,
             },
@@ -219,7 +230,10 @@ impl SshSetup {
         // A sandbox made anew has a new endpoint and a new host key, and a key left over would stop
         // `ssh` from connecting. The same endpoint is the same sandbox: its key stays, so every
         // later attach is checked against it.
-        let endpoint_changed = before.as_ref().map(|e| e.endpoint.as_path()) != Some(endpoint);
+        let endpoint_changed = match &before {
+            Some(Entry::Open { endpoint: old, .. }) => old != endpoint,
+            _ => true,
+        };
         // The pinned key goes only with a write that can take the new endpoint: a write that
         // fails puts it back, so `ssh` never trusts whatever answers next.
         let mut forgotten_key = None;
@@ -260,28 +274,75 @@ impl SshSetup {
         self.include()
     }
 
-    /// Takes `workspace`'s entry out of the file. Nothing is written when it had none.
+    /// Makes `workspace`'s entry a closed one that says `why`: the endpoint it named is going away
+    /// or never opened. Nothing is written when it says that already. The host key stays
+    /// pinned for the next endpoint to be compared with (a new endpoint forgets it).
     ///
     /// # Errors
     ///
-    /// Why the file could not be rewritten: the entry is then still in it, naming an endpoint that
-    /// is about to close, and the caller says so. The entry is out of the live set either way, so
-    /// the next write of the file (any workspace's) drops it.
-    pub(crate) fn withdraw(&self, workspace: &WorkspaceId) -> Result<(), SshConfigError> {
+    /// Why the file could not be rewritten: the entry may then still name an endpoint that is
+    /// about to close, and the caller says so. The live set holds the closed entry either way, so
+    /// the next write of the file (any workspace's) puts it right.
+    pub(crate) fn close(&self, workspace: &WorkspaceId, why: Closed) -> Result<(), SshConfigError> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if entries.remove(workspace).is_none() {
+        if entries.get(workspace) == Some(&Entry::Closed(why)) {
             return Ok(());
         }
-        if let Err(e) = self.write_config(&entries) {
-            return Err(SshConfigError::Withdraw {
-                host: ssh_host(workspace),
+        entries.insert(workspace.clone(), Entry::Closed(why));
+        self.write_closed(&entries, &ssh_host(workspace))
+    }
+
+    /// Writes the file after entries were closed; `host` names what the failure is about.
+    fn write_closed(
+        &self,
+        entries: &BTreeMap<WorkspaceId, Entry>,
+        host: &str,
+    ) -> Result<(), SshConfigError> {
+        self.write_config(entries)
+            .map_err(|e| SshConfigError::Withdraw {
+                host: host.to_owned(),
                 path: self.config_path(),
                 source: Box::new(e),
-            });
+            })
+    }
+
+    /// Makes every entry a closed one that says `why` (Puddle is quitting).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    pub(crate) fn close_all(&self, why: Closed) -> Result<(), SshConfigError> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        for entry in entries.values_mut() {
+            *entry = Entry::Closed(why);
         }
-        // best-effort removal of a file that may not exist
-        let _ = std::fs::remove_file(self.known_hosts(workspace));
-        Ok(())
+        self.write_closed(&entries, "the workspaces")
+    }
+
+    /// Closes the entry of every workspace in `known` that has no open one, for `why(workspace)`,
+    /// takes out the entries of workspaces not in `known`, and writes the file once. Open entries
+    /// stay. Nothing is written when nothing changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    pub(crate) fn sync_closed(
+        &self,
+        known: &[WorkspaceId],
+        why: impl Fn(&WorkspaceId) -> Closed,
+    ) -> Result<(), SshConfigError> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = entries.clone();
+        entries.retain(|w, _| known.contains(w));
+        for workspace in known {
+            if !matches!(entries.get(workspace), Some(Entry::Open { .. })) {
+                entries.insert(workspace.clone(), Entry::Closed(why(workspace)));
+            }
+        }
+        if *entries == before {
+            return Ok(());
+        }
+        self.write_closed(&entries, "the workspaces")
     }
 
     /// The endpoint `workspace`'s entry names now.
@@ -291,7 +352,10 @@ impl SshSetup {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(workspace)
-            .map(|e| e.endpoint.clone())
+            .and_then(|e| match e {
+                Entry::Open { endpoint, .. } => Some(endpoint.clone()),
+                Entry::Closed(_) => None,
+            })
     }
 
     fn write_config(&self, entries: &BTreeMap<WorkspaceId, Entry>) -> Result<(), SshConfigError> {
@@ -341,8 +405,23 @@ fn render(
     context: &Context<'_>,
 ) -> Result<String, SshConfigError> {
     let mut text = HEADER.to_owned();
-    for (workspace, Entry { endpoint, user }) in entries {
+    for (workspace, entry) in entries {
         let host = ssh_host(workspace);
+        let (endpoint, user) = match entry {
+            Entry::Open { endpoint, user } => (endpoint, user),
+            Entry::Closed(why) => {
+                let bridge = word(context.bridge)?;
+                // writing into a `String` cannot fail
+                let _ = write!(
+                    text,
+                    "\nHost {host}\n\
+                     \x20   HostName {host}\n\
+                     \x20   ProxyCommand {bridge} ssh-bridge --closed {}\n",
+                    why.arg()
+                );
+                continue;
+            }
+        };
         let identity = quoted(context.identity)?;
         let known_hosts = quoted(&context.known_hosts_dir.join(workspace.as_str()))?;
         let proxy = proxy_command(context.bridge, endpoint)?;
@@ -403,13 +482,15 @@ fn quoted(path: &Path) -> Result<String, SshConfigError> {
 /// `"<bridge>" ssh-bridge "<endpoint>"`: the rest of the line is the command, which the shell
 /// (or `cmd` on Windows) reads, so the endpoint keeps its backslashes (`\\.\pipe\...`).
 fn proxy_command(bridge: &Path, endpoint: &Path) -> Result<String, SshConfigError> {
-    let word = |p: &Path| -> Result<String, SshConfigError> {
-        let text = p
-            .to_str()
-            .ok_or_else(|| SshConfigError::NotUtf8(p.to_owned()))?;
-        Ok(format!("\"{}\"", checked(text)?))
-    };
     Ok(format!("{} ssh-bridge {}", word(bridge)?, word(endpoint)?))
+}
+
+/// `p` as a double-quoted word of a `ProxyCommand`.
+fn word(p: &Path) -> Result<String, SshConfigError> {
+    let text = p
+        .to_str()
+        .ok_or_else(|| SshConfigError::NotUtf8(p.to_owned()))?;
+    Ok(format!("\"{}\"", checked(text)?))
 }
 
 /// The UTF-8 byte order mark that some Windows editors put at the start of a text file.

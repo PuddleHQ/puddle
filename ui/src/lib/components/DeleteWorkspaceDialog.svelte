@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { AlertDialog } from "bits-ui";
+  import InfoTip from "./InfoTip.svelte";
   import { losses, type DeleteCheck } from "#lib/workspaces/model.ts";
   import { removedText, type Removed } from "#lib/workspaces/removed.ts";
   import "#lib/theme/controls.css";
@@ -46,6 +47,12 @@
   });
 </script>
 
+{#snippet ignored()}
+  <InfoTip about="the unsaved work check">
+    <p>Git-ignored files are not checked.</p>
+  </InfoTip>
+{/snippet}
+
 <AlertDialog.Root
   bind:open
   onOpenChange={(next) => {
@@ -80,8 +87,7 @@
 
       {#if stopsFirst}
         <p class="info" role="note">
-          {name} is running. Deleting stops it first, and everything running in it
-          ends.
+          {name} is running. Deleting stops it first.
         </p>
       {/if}
 
@@ -89,25 +95,16 @@
         <p class="notice" role="alert">{error}</p>
       {/if}
 
-      {#if !check.volume_missing}
-        <p class="info" role="note">
-          The unsaved work check ignores git-ignored files.
-        </p>
-      {/if}
-
       {#if check.volume_missing}
-        <p class="clean">
-          The volume is already gone, so there was nothing to check and nothing
-          is lost.
-        </p>
+        <!-- The description already says the disk is gone. -->
       {:else if check.clean && check.errors.length === 0}
         <p class="clean">
-          Puddle found nothing unsaved: no uncommitted changes, unpushed commits
-          or stashes.
+          No uncommitted changes, unpushed commits or stashes.
+          {@render ignored()}
         </p>
       {:else}
         <section aria-labelledby="loss-heading">
-          <h3 id="loss-heading">You would lose</h3>
+          <h3 id="loss-heading">You would lose {@render ignored()}</h3>
           {#if lines.length === 0}
             <p class="clean">
               Nothing was found, but not everything could be checked.

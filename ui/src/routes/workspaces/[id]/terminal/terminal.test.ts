@@ -219,7 +219,7 @@ describe("opening and closing", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(newTerminal()).toHaveFocus();
     // Closing the last one leaves the tab empty with a button; it does not open another at once.
-    expect(screen.getByText(/No terminal is open/)).toBeInTheDocument();
+    expect(screen.getByText("No terminal open.")).toBeInTheDocument();
   });
 
   it("moves between sub-tabs with the arrow keys, Home and End", async () => {

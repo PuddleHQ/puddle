@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The create form on wide and narrow windows: the form column stops growing past a readable width
-// (T-3592), the "What will be created" summary beside it when there is room and under it when
+//, the "What will be created" summary beside it when there is room and under it when
 // there is not, no horizontal scroll, and the tab order the visual order.
 import { expect, test } from "./fixture";
 import { expectNoAxeViolations, overflow } from "./support";

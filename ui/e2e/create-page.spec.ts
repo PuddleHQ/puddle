@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The create page as one page (D-425 A, T-3569) on the fixture backend, scenario `repo-lists`: the
+// The create page as one page on the fixture backend, scenario `repo-lists`: the
 // repository list is the first thing on it, one repository with the defaults costs two clicks, six
 // lines of the list show at 1280x800, and a 2560 px window does not stretch the form.
 import { expect, test } from "./fixture";

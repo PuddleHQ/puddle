@@ -428,6 +428,21 @@ jobs:
             Write-Host "the planted breakage '$env:PLANT_FOOTPRINT' failed the install test, as it must: $_"
           }
           if (-not $failed) { throw "the planted breakage '$env:PLANT_FOOTPRINT' did not fail the install test" }
+      # msb's machine process crashed at a workspace stop in 1 of 40 runs (2026-12-12, run 48976979526): the test's
+      # leftover check found Windows' own minidump in %LOCALAPPDATA%\CrashDumps, and the job ended with the dump,
+      # the exception code and the stack unread. The dump stays where Windows puts it (the leftover check must keep
+      # seeing it, so no -Arm here, which would move it); this step copies it next to the logs and prints the
+      # Application Error record (exception code, faulting module, offset) and cdb's faulting stack into the job log.
+      - name: what a faulting msb or program left (the dump, the exception code, the stack)
+        if: ${{ !cancelled() && steps.built-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'msi-logs'
+          $dumps = Join-Path $logs 'dumps'
+          New-Item -ItemType Directory -Force -Path $dumps | Out-Null
+          Get-ChildItem "$env:LOCALAPPDATA\CrashDumps" -Filter *.dmp -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dumps }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload the installer logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

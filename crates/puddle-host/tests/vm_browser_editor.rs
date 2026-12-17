@@ -2466,6 +2466,46 @@ async fn search_extensions(shell: &ShellStandIn, workspace: &str, text: &str) {
     shell.type_text(workspace, text).await;
 }
 
+/// How long one search may take to list its extension before it is typed again.
+const SEARCH_ROUND: Duration = Duration::from_secs(30);
+
+/// Waits for the Extensions view to list the extension in `row`, typing the search for `id` again
+/// when a round passes with no such row. One search can come back empty although its request was
+/// allowed and nothing else waits (vm-linux run 49938474692: "No extensions found." for 240 s, with
+/// Open VSX allowed once at the second search and no other request after it); a new search asks
+/// again. Each repeat prints what the view showed, so a cause in the product stays visible. The
+/// last wait is the plain one, which fails with the page's state.
+async fn search_until_listed(
+    shell: &ShellStandIn,
+    workspace: &str,
+    page: PageId,
+    id: &str,
+    row: &str,
+) {
+    let wanted = serde_json::to_string(row).unwrap();
+    let rows = "[...document.querySelectorAll('.extensions-list .monaco-list-row')]";
+    let listed = format!("{rows}.some(r => r.textContent.includes({wanted}))");
+    let shown = "(document.querySelector('.part.sidebar')?.innerText || '').slice(0, 600)";
+    for round in 1..=3 {
+        let request = PageRequest::new("", &listed)
+            .result(shown)
+            .budget(SEARCH_ROUND);
+        // Bound first: a guard held in the `match` head would still be held in the Err arm, and
+        // typing the search locks the browser again.
+        let outcome = shell.browser.lock().await.wait(page, &request).await;
+        match outcome {
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(%id, round, error = %e, "the search listed no row in this round; typing it again");
+                search_extensions(shell, workspace, id).await;
+            }
+        }
+    }
+    shell
+        .rows_with(page, ".extensions-list .monaco-list-row", row)
+        .await;
+}
+
 /// Where an install stands: the extension is in the editor's folder, or a host waits in the Inbox.
 enum Install {
     Done(String),
@@ -2534,9 +2574,7 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
             approved.extend(approve_open_vsx(api, waiting).await);
             search_extensions(shell, name, id).await;
         }
-        shell
-            .rows_with(page, ".extensions-list .monaco-list-row", row)
-            .await;
+        search_until_listed(shell, name, page, id, row).await;
         // Nothing is downloaded until the dialog is answered. An install click the editor ignored
         // is repeated. On first use the editor reads the extension's manifest from Open VSX's file
         // host before it asks, and that read waits in the Inbox: the user allows it and clicks

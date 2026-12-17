@@ -28,6 +28,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# The line the installer service writes when it starts an elevated install. The end-of-log property summary
+# ("Property(S): MsiRunningElevated = 1") is not used: the client and the service both write the log, and in a
+# 22 MB log their last writes can interleave and lose the summary (run 50117915745: an elevated install, no summary).
+$ElevatedLine = "PROPERTY CHANGE: Adding MsiRunningElevated property. Its value is '1'."
+
 function Fail([string]$Message) { Write-Host "::error title=update as a standard user::$Message"; throw $Message }
 
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
@@ -100,7 +105,7 @@ function Invoke-AsStandardUser([string]$User, [string[]]$Arguments, [string]$Nam
         Fail "msiexec $($Arguments -join ' ') as a standard user exited with $($p.ExitCode): $why"
     }
     if ($text -notmatch "with user privileges") { Fail "$Name.log has no 'with user privileges' line: Windows Installer did not run it as the user" }
-    foreach ($bad in 'with elevated privileges', 'MsiRunningElevated = 1', 'MSI_LUA: Elevation required') {
+    foreach ($bad in 'with elevated privileges', 'MsiRunningElevated = 1', $ElevatedLine, 'MSI_LUA: Elevation required') {
         if ($text.Contains($bad)) { Fail "$Name.log says '$bad': the run asked for administrator rights" }
     }
     $text
@@ -126,7 +131,7 @@ function Invoke-Elevated([string]$User, [string[]]$Arguments, [string]$Name) {
     }
     if ($code -ne 0) { Fail "msiexec $($Arguments -join ' ') elevated exited with $code" }
     $text = Get-Content -LiteralPath $log -Raw -Encoding Unicode
-    if (-not $text.Contains('MsiRunningElevated = 1')) { Fail "$Name.log has no 'MsiRunningElevated = 1': the install was not elevated, so this scenario tested nothing" }
+    if (-not $text.Contains($ElevatedLine)) { Fail "$Name.log has no '$ElevatedLine': the install was not elevated, so this scenario tested nothing" }
 }
 
 function Assert-UnelevatedRemoval([string]$Text) {

@@ -18,6 +18,7 @@ import {
   staysEmpty,
 } from "./support";
 import {
+  addAddress,
   auth,
   card,
   installReset,
@@ -41,15 +42,11 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(page.locator('[data-setting="memory"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveCount(0);
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
-      page.getByText(
-        "The new memory applies the next time the workspace starts.",
-      ),
+      page.getByText("The new memory applies at the next start."),
     ).toBeVisible();
     await expect(
       page.locator('[data-setting="memory"] .meta', {
@@ -97,9 +94,7 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveText(
-      "Applies at the next start.",
-    );
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveCount(0);
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);
@@ -109,7 +104,7 @@ test.describe("the settings tab", () => {
     await page.keyboard.press(up ? "ArrowDown" : "ArrowUp");
     await expect(page.getByText("CPUs saved.")).toBeVisible();
     await expect(
-      page.getByText(/The new CPU count applies the next time/),
+      page.getByText("The new CPU count applies at the next start."),
     ).toBeVisible();
     const url = "/api/settings/workspaces/web-shop";
     const read = async () =>
@@ -572,8 +567,12 @@ test.describe("keyboard only", () => {
     await page.getByRole("button", { name: "New workspace" }).first().focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("region", { name: "New workspace" });
-    await expect(dialog.getByLabel("Git repository (HTTPS)")).toBeFocused();
+    await expect(dialog.getByLabel("Search or paste a URL")).toBeFocused();
     await page.keyboard.type("https://github.com/acme/keys.git");
+    // Enter in the search field adds the repository to the list; Create is the button after the rows.
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByTestId("repo-row")).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Create workspace" }).focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
     const created = card(page, "keys");
@@ -664,8 +663,8 @@ test.describe("accessibility", () => {
           .first()
           .click();
         const create = page.getByRole("region", { name: "New workspace" });
-        await create.getByRole("button", { name: "Create workspace" }).click();
-        await expect(create.getByRole("alert")).toHaveCount(2);
+        await addAddress(create, "git@git.example.com:acme/web-shop.git");
+        await expect(create.getByRole("alert")).toHaveCount(1);
         await scan(page, "create with errors");
         await create.getByRole("button", { name: "Cancel" }).click();
 

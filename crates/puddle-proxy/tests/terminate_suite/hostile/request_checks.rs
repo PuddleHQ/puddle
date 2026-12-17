@@ -397,6 +397,9 @@ async fn a_request_puddle_refuses_on_its_own_is_recorded_blocked_with_a_reason()
         let answer = client.response("GET").await;
         assert_eq!(answer.status, *status, "{code}");
         assert_eq!(answer.header("x-puddle-blocked"), Some(code.as_str()));
+        // The proxy records the refusal once the guest has closed: it reads out what the guest
+        // still sends after a refusal.
+        client.close().await;
         let events = rig.events(round + 1).await;
         let event = &events[round];
         assert_eq!(event.decision, ConnectionDecision::Blocked, "{code}");

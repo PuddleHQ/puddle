@@ -418,6 +418,9 @@ async fn refused_pulls_are_recorded_and_unauthorised_ones_are_not() {
     let mut body = String::new();
     stream.read_to_string(&mut body).await.unwrap();
     assert!(body.contains("no such name"), "{body}");
+    // The proxy records the pull once the client has closed (it reads out what the client still
+    // sends after a refusal).
+    drop(stream);
     let events = log.wait_for(2, Duration::from_secs(5)).await;
     assert_eq!(events.len(), 2, "{events:?}");
     assert!(events.iter().all(|e| e.origin == ConnectionOrigin::Puddle));
@@ -785,4 +788,33 @@ async fn a_plain_request_the_proxy_cannot_frame_is_refused_before_anything_is_co
         heads.lock().unwrap().is_empty(),
         "nothing reached the registry"
     );
+}
+
+/// A client that sends a large body with a request the proxy refuses (no credentials) and reads
+/// only afterwards still gets the `407`: a socket closed with unread bytes is reset, and the
+/// reset can reach the client before the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_upload_is_answered_even_when_the_client_reads_only_after_sending_it() {
+    let endpoints = PuddleEndpoints::new();
+    let (route, _good) = pull_proxy(&endpoints, Some(LOCAL));
+    let body = vec![b'a'; 64 * 1024];
+    for round in 0..100 {
+        let mut s = tokio::net::TcpStream::connect(route.local_addr())
+            .await
+            .unwrap();
+        let head = "POST http://registry.test/v2/ HTTP/1.1\r\nHost: registry.test\r\nContent-Length: 4194304\r\n\r\n";
+        s.write_all(head.as_bytes()).await.unwrap();
+        for _ in 0..64 {
+            if s.write_all(&body).await.is_err() {
+                break;
+            }
+        }
+        let mut raw = Vec::new();
+        let ended = s.read_to_end(&mut raw).await;
+        let text = String::from_utf8_lossy(&raw);
+        assert!(
+            ended.is_ok() && text.starts_with("HTTP/1.1 407 "),
+            "round {round}: read {ended:?}, got {text:?}"
+        );
+    }
 }

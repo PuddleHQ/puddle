@@ -972,7 +972,7 @@ test.describe("Microsoft's VS Code server", () => {
   });
 });
 
-test("the disk space lines start at 20 and 5 GB, are checked before saving and survive a reload", async ({
+test("the disk space lines start at 20 and 5 GiB, are checked before saving and survive a reload", async ({
   page,
   backend,
   request,
@@ -991,7 +991,7 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   await fail.fill("30");
   await expect(
     page.getByText(
-      "The failure line (30 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
+      "The failure line (30 GiB) cannot be above the warning line (20 GiB). Raise the warning line first, or lower the failure line first.",
     ),
   ).toBeVisible();
   await expect(
@@ -1000,7 +1000,7 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
     }),
   ).toBeDisabled();
   await warn.fill("0");
-  await expect(page.getByText("Use between 1 and 10000 GB.")).toBeVisible();
+  await expect(page.getByText("Use between 1 and 10000 GiB.")).toBeVisible();
 
   await warn.fill("60");
   await saveField(page, "Warn when free space is under (GiB)");

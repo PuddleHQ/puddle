@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { axeStops, watchCsp, staysEmpty, staysEqual } from "./support";
+import { addAddress } from "./workspaces-support";
 
 async function open(page: Page, backend: Backend, workspace = "web-shop") {
   await backend.control.reset("git-identities");
@@ -78,11 +79,6 @@ test("is a tab of the workspace page and shows identities, switches and the tabl
       name: "Push github.com/acme/design-tokens",
     }),
   ).not.toBeChecked();
-  await expect(
-    page.getByText(
-      "Credentials never enter the workspace: Puddle adds them to Git requests on the way out. Desktop VS Code is different: code in the workspace can read the editor's secrets, a signed-in GitHub token included.",
-    ),
-  ).toBeVisible();
   await staysEmpty(page, csp);
 });
 
@@ -115,9 +111,6 @@ test("a toggle and a switch are saved at once and survive a reload", async ({
   await expect(
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
   ).toBeChecked();
-  await expect(
-    page.getByText("Off: fetch from any repository the credential can read."),
-  ).toBeVisible();
 });
 
 test("adds a repository by its address and removes one", async ({
@@ -275,9 +268,7 @@ test("creating from the form for a repository nobody covers warns with the defau
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://gitlab.example.com/team/tooling.git");
+  await addAddress(dialog, "https://gitlab.example.com/team/tooling.git");
   // The form says what the repository will get before anything is created.
   await expect(dialog).toContainText(
     "No identity covers team on gitlab.example.com, so Puddle uses the default, Work.",
@@ -316,12 +307,12 @@ test("creating for a repository an identity covers says nothing and attaches tha
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
   // Personal covers the rest of github.com; Work (the default) covers only acme.
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://github.com/someone-else/notes.git");
-  await expect(dialog).toContainText(
-    "Uses Personal: it covers someone-else on github.com.",
-  );
+  await addAddress(dialog, "https://github.com/someone-else/notes.git");
+  await expect(
+    dialog
+      .getByLabel("Git identity of someone-else/notes")
+      .locator("option:checked"),
+  ).toHaveText("Auto: Personal");
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(dialog).toHaveCount(0);
   // The workspace is listed, and no warning came with it.
@@ -557,9 +548,7 @@ test("with no identity anywhere the tab says one line, offers one button, and sh
     expect(gone.ok()).toBe(true);
   }
   await page.goto("/workspaces/data-tools/git");
-  await expect(
-    page.getByText("This workspace can read public repositories only."),
-  ).toBeVisible();
+  await expect(page.getByText("No identities yet.")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Create an identity" }),
   ).toHaveAttribute("href", "/identities");

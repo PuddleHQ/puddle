@@ -46,7 +46,7 @@
     <section aria-labelledby="connect-browser-h">
       <h3 id="connect-browser-h">Isolated VS Code</h3>
       <p class="desc" id="connect-browser-desc">
-        {#if server}{serverNote(server)}{/if}
+        {#if server}{serverNote(server) ?? ""}{/if}
         <a
           href="/settings/editor-server#set-server"
           onclick={() => (open = false)}

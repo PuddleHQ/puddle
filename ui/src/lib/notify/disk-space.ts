@@ -26,7 +26,7 @@ export class DiskSpaceNotices {
       return true;
     }
     if (!this.#enabled()) return true;
-    const left = `${gbFromMib(event.free_mib)} GB are left on the drive that holds Puddle's data.`;
+    const left = `${gbFromMib(event.free_mib)} GiB are left on the drive that holds Puddle's data.`;
     this.#notifier.notify({
       key: KEY,
       tone: "warning",

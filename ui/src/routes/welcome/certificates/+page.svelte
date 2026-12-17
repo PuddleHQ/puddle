@@ -58,9 +58,7 @@
           <div class="toggles">
             {#if line.impact}
               <details>
-                <summary>
-                  {line.tone === "ok" ? "Why it matters" : "Impact"}
-                </summary>
+                <summary>Impact</summary>
                 <p>{line.impact}</p>
               </details>
             {/if}
@@ -92,11 +90,8 @@
 </div>
 <details class="more-details">
   <summary>More details</summary>
-  {#each MORE_DETAILS as paragraph (paragraph)}
-    <p>{paragraph}</p>
-  {/each}
+  <p>{MORE_DETAILS}</p>
 </details>
-<p class="more">Later: Settings &rsaquo; Network health.</p>
 
 <div class="actions">
   <a class="btn" href={around("certificates").back}>Back</a>
@@ -152,8 +147,7 @@
     font-size: var(--text-sm);
   }
   .text,
-  .note,
-  .more {
+  .note {
     color: var(--color-text-muted);
   }
   .actions {

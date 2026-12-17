@@ -15,6 +15,7 @@ import {
   staysFalse,
 } from "./support";
 import {
+  addAddress,
   auth,
   card,
   installReset,
@@ -728,9 +729,7 @@ test.describe("renaming", () => {
     await openList(page, backend);
     await page.getByRole("button", { name: "New workspace" }).first().click();
     const create = page.getByRole("region", { name: "New workspace" });
-    await create
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/shop.git");
+    await addAddress(create, "https://github.com/acme/shop.git");
     await create.getByLabel("Name").fill("Shop API \u00fc");
     await create.getByRole("button", { name: "Create workspace" }).click();
     await expect(create).toHaveCount(0);
@@ -784,9 +783,7 @@ test.describe("renaming", () => {
     await backend.control.step({ do: "hold_workspaces" });
     await page.getByRole("button", { name: "New workspace" }).first().click();
     const create = page.getByRole("region", { name: "New workspace" });
-    await create
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/slow.git");
+    await addAddress(create, "https://github.com/acme/slow.git");
     await create.getByRole("button", { name: "Create workspace" }).click();
     await expect(card(page, "slow")).toContainText("Creating");
     await nameLink(card(page, "slow"), "slow").click();
@@ -866,7 +863,9 @@ test.describe("the network tab", () => {
       .getByRole("link", { name: "Network" })
       .click();
     await expect(page.locator("li.req")).toHaveCount(0);
-    await expect(page.getByText(/waiting for web-shop/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Decide on the Overview" }),
+    ).toBeVisible();
     const rules = page.getByRole("table", { name: "Rules" });
     await expect(rules).toContainText("registry.npmjs.org"); // for every workspace
     await expect(rules).toContainText("api.example.com");

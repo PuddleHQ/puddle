@@ -57,10 +57,7 @@
 {:else if store.status === "ready"}
   <form onsubmit={submit}>
     <p class="desc">
-      When a tool refuses Puddle's certificate for a host, Puddle leaves that
-      host alone for a while and keeps at most this many such hosts per
-      workspace (the oldest goes first). Built in: 720 minutes (12 hours) and
-      1024 hosts.
+      Defaults: 720 minutes, 1024 hosts. The oldest host goes first.
     </p>
     <div class="row">
       <div class="form-field">

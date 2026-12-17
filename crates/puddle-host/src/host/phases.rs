@@ -35,6 +35,7 @@ use crate::ports::{HostPorts, StorePins};
 use crate::proxy_sign_ins::HostProxySignIns;
 use crate::quit_trims::QuitTrims;
 use crate::restore::DataFolderRestore;
+use crate::restore_running::Pending;
 use crate::running_at_quit::RunningAtQuit;
 use crate::ssh_config::SshSetup;
 use crate::state_files::{FileSettings, WorkspaceBook};
@@ -167,7 +168,8 @@ pub(super) fn build_outbound(
     .with_auto_forward(Arc::new(crate::ports::AutoForwardSettings::new(
         settings.clone(),
         config.api.remote.is_some(),
-    )));
+    )))
+    .with_settle(crate::ports::AUTO_FORWARD_SETTLE);
     // Who `ssh -T` greets: read from the store, named once the repository reader exists.
     let ssh_accounts = Arc::new(crate::ssh_accounts::SshAccounts::new(store.clone()));
     let mut egress_parts = EgressParts::new(
@@ -518,12 +520,13 @@ pub(super) fn machine_doctor(
 /// Starts again what the last clean quit stopped, when the user asked for it: takes the quit's list
 /// (which deletes the file whatever the setting says) and runs the restore on a task of its own.
 /// Settings that cannot be read count as off, with the reason in the log. Returns the file, for
-/// the quit to write, and the task.
+/// the quit to write, the workspaces the restore has still to start (the quit keeps them), and the
+/// task.
 pub(super) fn restore_at_start<R: Runtime + Clone>(
     shared: &Shared<'_>,
     service: &HostWorkspaces<R>,
     doctor: Arc<dyn puddle_services::doctor::DoctorService>,
-) -> (RunningAtQuit, AbortOnDrop) {
+) -> (RunningAtQuit, Pending, AbortOnDrop) {
     let file = RunningAtQuit::new(shared.config.paths.running_at_quit());
     let running = file.take();
     let wanted = match crate::settings_read::global(shared.settings.as_ref()) {
@@ -533,12 +536,13 @@ pub(super) fn restore_at_start<R: Runtime + Clone>(
             false
         }
     };
+    let pending = Pending::new(if wanted { running } else { BTreeSet::new() });
     let restore = crate::restore_running::run(
         service.clone(),
         shared.options.restore_doctor.clone().unwrap_or(doctor),
-        if wanted { running } else { BTreeSet::new() },
+        pending.clone(),
     );
-    (file, AbortOnDrop(tokio::spawn(restore)))
+    (file, pending, AbortOnDrop(tokio::spawn(restore)))
 }
 
 /// The services the API serves, wired to the host's stores and workspaces.

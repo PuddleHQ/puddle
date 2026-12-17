@@ -140,9 +140,7 @@
       problem = result.message;
       return;
     }
-    toasts.push(
-      `Removed ${gone.directory} from the list. Its files stay in the workspace.`,
-    );
+    toasts.push(`Removed ${gone.directory} from the list.`);
     await focusHeading();
   }
 
@@ -209,15 +207,13 @@
     <p class="hint" role="status">
       {operationLabel(workspace.busy)}{progress?.detail
         ? `: ${progress.detail}`
-        : ""}. Stop and delete wait until it ends.
+        : ""}.
     </p>
   {/if}
   {#if problem}<p class="error" role="alert">{problem}</p>{/if}
-  {#if !running}
-    <p class="hint">Start it to check for unsaved work.</p>
-  {:else if unsaved.status === "checking" && Object.keys(unsaved.byDirectory).length === 0}
+  {#if running && unsaved.status === "checking" && Object.keys(unsaved.byDirectory).length === 0}
     <p class="hint" role="status">Checking for unsaved work&hellip;</p>
-  {:else if unsaved.problem}
+  {:else if running && unsaved.problem}
     <p class="error" role="alert">
       Puddle could not check for unsaved work: {unsaved.problem}
     </p>
@@ -251,7 +247,7 @@
 
   {#if listing && !unchecked}
     {#if listing.checkouts.length === 0 && missing.length === 0}
-      <p class="hint">No checkout is on the disk and none is listed.</p>
+      <p class="hint">No repositories.</p>
     {/if}
     <ul class="rows" aria-label="Checkouts of {workspace.name}">
       {#each listing.checkouts as checkout (checkout.directory)}
@@ -263,7 +259,7 @@
             {#if entry}
               <span class="meta">On the list</span>
             {:else}
-              <span class="meta">Not managed by Puddle: works as is</span>
+              <span class="meta">Not managed by Puddle</span>
             {/if}
             {#if checkout.unreadable === null}
               <span class="meta">{branchLabel(checkout)}</span>
@@ -340,8 +336,7 @@
     {/if}
     {#if listing.more > 0}
       <p class="hint">
-        And {listing.more} more {listing.more === 1 ? "checkout" : "checkouts"}
-        that {listing.more === 1 ? "is" : "are"} not shown here.
+        {listing.more} more {listing.more === 1 ? "checkout" : "checkouts"} not shown.
       </p>
     {/if}
   {:else if store.status !== "loading" && entries.length > 0}
@@ -359,7 +354,7 @@
       {/each}
     </ul>
   {:else if store.status !== "loading" && listing}
-    <p class="hint">No repository is listed for this workspace.</p>
+    <p class="hint">No repositories.</p>
   {/if}
 </section>
 
@@ -391,8 +386,7 @@
 <ConfirmDialog
   bind:open={removeOpen}
   title="Remove {removing.directory} from the list?"
-  summary="Puddle stops managing it: the folder and its files stay in the workspace."
-  detail="The checkout keeps working with plain Git. Its Git settings and identities stay as they are, and you can manage it again later."
+  summary="The folder and its files stay in the workspace. You can manage it again later."
   confirmLabel="Remove from the list"
   onConfirm={() => void remove()}
 />

@@ -55,8 +55,8 @@
   </div>
 {:else if store.status === "ready"}
   <p class="desc">
-    For a proxy that asks for a user name and password. Puddle tries your
-    Windows account first. The password stays in the credential store.
+    Tried after your Windows account. The password stays in the credential
+    store.
   </p>
   {#if store.signIns.length > 0}
     <ul class="list" aria-label="Stored proxy sign-ins">

@@ -39,7 +39,7 @@ mod shared;
 use crate::http::{self, HeadError};
 use crate::lookahead::{Lookahead, ReadAhead};
 use crate::opened::Opened;
-use crate::proxy::{ProxyConfig, Refusal, refuse};
+use crate::proxy::{ProxyConfig, Refusal, drain, refuse};
 use crate::upstream::connect_out;
 use everything::{everything_first, split_connect};
 use h1::Conn;
@@ -189,6 +189,7 @@ where
                 scrubbed: Arc::default(),
                 unknown_tokens: Arc::new(AnswerReport::of(&cx)),
                 first: true,
+                guest_sending: true,
             };
             conn.outcome
                 .attach_notes(Arc::clone(&conn.scrubbed), Arc::clone(&conn.unknown_tokens));

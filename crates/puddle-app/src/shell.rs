@@ -15,7 +15,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::autostart::{self, LoginEntry};
-use crate::backend::{Backend, BackendError, EndExtensionHosts, Source};
+use crate::backend::{Backend, BackendError, EndExtensionHosts, Source, WorkspaceLabel};
 use crate::launcher::AppLauncher;
 use puddle_settings::ClipboardRead;
 use puddle_types::WorkspaceId;
@@ -310,12 +310,20 @@ fn refuser(problems: &Arc<Problems>) -> Refused {
 }
 
 /// Tells the page how a request for another editor window ended.
-fn window_reporter(problems: &Arc<Problems>) -> NewWindowReport {
+fn window_reporter(problems: &Arc<Problems>, label: WorkspaceLabel) -> NewWindowReport {
     let problems = problems.clone();
     Arc::new(
         move |workspace: &WorkspaceId, end: Result<(), &str>| match end {
             Ok(()) => links::window_opened(&problems, workspace),
-            Err(reason) => links::report_window_failed(&problems, workspace, reason),
+            Err(reason) => {
+                let (problems, label) = (problems.clone(), label.clone());
+                let (workspace, reason) = (workspace.clone(), reason.to_owned());
+                tauri::async_runtime::spawn(async move {
+                    let name = label(workspace.clone()).await;
+                    let name = name.as_deref().unwrap_or(workspace.as_str());
+                    links::report_window_failed(&problems, &workspace, name, &reason);
+                });
+            }
         },
     )
 }
@@ -390,6 +398,7 @@ where
             app,
             backend.problems(),
             backend.extension_hosts(),
+            backend.label(),
         ));
         launcher.install(windows.clone());
         app.manage(windows);
@@ -414,11 +423,12 @@ fn sandbox_hooks<R: Runtime>(
     app: &AppHandle<R>,
     problems: &Arc<Problems>,
     extension_hosts: EndExtensionHosts,
+    label: WorkspaceLabel,
 ) -> Hooks {
     Hooks {
         open_external: opener(app, problems),
         refused: refuser(problems),
-        new_window: window_reporter(problems),
+        new_window: window_reporter(problems, label),
         last_closed: ends_extension_hosts(extension_hosts),
         download: download_notifier(app),
     }

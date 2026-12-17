@@ -35,7 +35,6 @@
     <SettingRow
       id="set-identities"
       label="Git and credentials"
-      desc="The Git name and email, and the credentials Puddle adds to requests, are kept as identities."
       how="The secret of a credential never enters a workspace."
       plain
     >
@@ -48,7 +47,7 @@
       desc={defaults === null
         ? "Reading the current setting."
         : defaults.only_push_listed
-          ? "New workspaces may push only to a repository whose Push box is ticked on their Git tab. This checks Git pushes only: a token in the workspace can still change a repository through the GitHub API."
+          ? "Git pushes only: a token in the workspace can still change a repository through the GitHub API."
           : "Off: a push may go to any repository the credential can write to. Each workspace can change this on its Git tab."}
       checked={defaults?.only_push_listed ?? false}
       disabled={defaults === null}

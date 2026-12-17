@@ -102,3 +102,42 @@ test("20 storage accounts of one provider are denied as 20 exact rules, never a 
   expect(made).toHaveLength(20);
   expect(made.every((r) => r.pattern_kind === "exact")).toBe(true);
 });
+
+test("an Allow all that makes a suffix rule asks once to remove the rules it covers", async ({
+  page,
+  request,
+  backend,
+}) => {
+  const hosts = ["a.cover.example.com", "b.cover.example.com"];
+  await openBurst(backend, page, hosts);
+  for (const pattern of ["old.cover.example.com", "older.cover.example.com"]) {
+    const made = await request.post("/api/rules", {
+      headers: { Authorization: `Bearer ${backend.token}` },
+      data: {
+        scope: { type: "workspace", workspace: "shop" },
+        pattern,
+        effect: "allow",
+      },
+    });
+    expect(made.status()).toBe(201);
+  }
+  await page
+    .getByRole("button", { name: "Allow all 2 requests for example.com" })
+    .click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Allow all" })
+    .click();
+  const asked = page.getByRole("alertdialog", {
+    name: "Also remove 2 rules that this rule covers?",
+  });
+  await expect(asked).toContainText("old.cover.example.com");
+  await expect(asked).toContainText("older.cover.example.com");
+  await asked.getByRole("button", { name: "Remove 2 rules" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      (await storedRules(request, backend)).map((r) => r.pattern),
+    )
+    .toEqual(["*.cover.example.com"]);
+});

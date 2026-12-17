@@ -154,8 +154,5 @@ export const fontSizeText = (px: number | null): string =>
   px === null ? "" : String(px);
 
 /** What the effective values say in words, for a hint when the box is empty. */
-export const THEME_DEFAULT = "Follows the system colour scheme";
 export const FONT_DEFAULT = "The editor's own size";
 export const EXTENSIONS_DEFAULT = "None";
-export const KEYBINDINGS_DEFAULT = "None added";
-export const CUSTOM_SETTINGS_DEFAULT = "None added";

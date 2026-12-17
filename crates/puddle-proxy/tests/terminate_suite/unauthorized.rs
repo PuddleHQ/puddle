@@ -113,6 +113,22 @@ async fn a_401_for_a_request_with_an_added_credential_becomes_the_injectors_refu
     );
 }
 
+/// The whole body was read before the refusal, so the guest is not writing and the proxy does
+/// not wait for it to close before it records the connection.
+#[tokio::test]
+async fn a_refusal_after_a_fully_read_body_is_recorded_without_waiting_for_the_guest_to_close() {
+    let (_server, rig, _) = h1_rig(Box::new(injected_and_watched)).await;
+    let mut guest = rig.guest();
+    let mut client = guest.tls("bound.test:443", None).await.unwrap();
+    client
+        .send(b"POST /acme/web.git/info/refs HTTP/1.1\r\nHost: bound.test\r\nContent-Length: 5\r\n\r\nhello")
+        .await;
+    assert_eq!(client.response("POST").await.status, 403);
+    let events = rig.events(1).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    client.close().await;
+}
+
 #[tokio::test]
 async fn a_request_the_server_accepts_is_not_touched_by_the_401_watch() {
     let (_server, rig, _injector) = h1_rig(Box::new(injected_and_watched)).await;

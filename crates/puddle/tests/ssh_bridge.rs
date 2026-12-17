@@ -47,6 +47,53 @@ fn a_missing_endpoint_fails_with_a_message_on_stderr() {
     );
 }
 
+#[test]
+fn a_closed_state_prints_its_reason_and_fails_without_connecting() {
+    for (state, text) in [
+        ("direct-ssh-off", "direct SSH is off for this workspace"),
+        ("not-running", "the workspace is not running"),
+        ("puddle-stopped", "Puddle is not running"),
+    ] {
+        let out = puddle(&["ssh-bridge", "--closed", state]);
+        assert_eq!(out.status.code(), Some(1), "{state}");
+        assert_eq!(out.stdout, b"");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.starts_with(&format!("puddle: {text}")), "{stderr}");
+    }
+    let out = puddle(&["ssh-bridge", "--closed", "asleep"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+/// What a user sees: `ssh` runs the closed entry's `ProxyCommand` and shows its reason, not
+/// `Could not resolve hostname`.
+#[cfg(unix)]
+#[test]
+fn ssh_through_a_closed_entry_shows_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("ssh_config");
+    std::fs::write(
+        &config,
+        format!(
+            "Host puddle-acme\n  HostName puddle-acme\n  ProxyCommand \"{}\" ssh-bridge --closed direct-ssh-off\n",
+            env!("CARGO_BIN_EXE_puddle")
+        ),
+    )
+    .unwrap();
+    let out = Command::new("ssh")
+        .args(["-F"])
+        .arg(&config)
+        .args(["-o", "BatchMode=yes", "puddle-acme", "true"])
+        .output()
+        .expect("ssh runs");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("puddle: direct SSH is off for this workspace: turn it on in its Settings"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Could not resolve"), "{stderr}");
+}
+
 #[cfg(unix)]
 #[expect(
     clippy::unwrap_used,

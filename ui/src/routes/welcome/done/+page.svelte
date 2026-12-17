@@ -30,14 +30,12 @@
 
 <ImageDownloadStep />
 
-<p class="body">Feedback: issues of PuddleHQ/puddle on GitHub.</p>
-
 <div class="actions start">
   <button
     type="button"
     class="btn primary"
     disabled={leaving}
-    title="A workspace with an empty disk and no repository, ready at once"
+    title="Empty disk, no repository"
     onclick={() => void scratch()}
   >
     Scratch workspace

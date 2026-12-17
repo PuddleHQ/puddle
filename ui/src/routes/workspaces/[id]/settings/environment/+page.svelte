@@ -2,7 +2,6 @@
 <script lang="ts">
   import { page } from "$app/state";
   import EnvironmentTable from "#lib/components/EnvironmentTable.svelte";
-  import { APPLY_NOTE, SECRET_NEVER_IN } from "#lib/environment/model.ts";
   import { EnvironmentStore } from "#lib/stores/environment.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { isDown } from "#lib/workspaces/model.ts";
@@ -22,19 +21,6 @@
 {#if workspace}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Environment</h2>
-    <!-- prettier-ignore -->
-    <p class="muted">
-      This workspace's variables override the global ones
-      (<a href="/settings#s-env">Settings</a>).
-    </p>
-    <p class="muted">
-      {#if isDown(workspace.status)}
-        Both kinds are read when the workspace starts.
-      {:else}
-        {APPLY_NOTE}
-      {/if}
-      {SECRET_NEVER_IN}
-    </p>
     <EnvironmentTable
       {store}
       label="Environment of {workspace.name}"

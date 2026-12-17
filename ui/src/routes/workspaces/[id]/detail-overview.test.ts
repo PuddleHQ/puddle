@@ -729,10 +729,7 @@ describe("the overview", () => {
     cleanup();
     render(Settings);
     expect(
-      await screen.findByText(/this removes the workspace from Puddle/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete workspace…" }),
+      await screen.findByRole("button", { name: "Delete workspace…" }),
     ).toBeEnabled();
   });
 

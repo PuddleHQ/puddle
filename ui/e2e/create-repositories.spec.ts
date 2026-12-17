@@ -524,19 +524,21 @@ test.describe("a clone that fails", () => {
 });
 
 test.describe("the host note", () => {
-  test("no row moves when the note under the buttons loses a line", async ({
+  test("no row moves when the note under the rows loses a line", async ({
     page,
     backend,
   }) => {
     // A short window and three rows keep the screen scrolled, as it is on a small screen; the note's
-    // answer (it goes once the last host is gone) comes 300 ms after the change, while the press
-    // that removes a row is still under way. Row 1 stays empty: a typed address, a shorthand
-    // like acme/api included (it is github.com), always has a host to check, so only an empty row
-    // 1 lets the note go when row 2 does, whatever the screen's width: a host dropped from a list
-    // that stays wrapped in as many lines would move nothing, and prove nothing.
+    // answer (it goes once the last host is gone) comes after the change, while the press that
+    // removes a row is still under way. Row 1 is a folder with no origin typed: a typed address,
+    // a shorthand like acme/api included (it is github.com), always has a host to check, so only a
+    // folder row 1 lets the note go when row 2 does, whatever the screen's width: a host dropped
+    // from a list that stays wrapped in as many lines would move nothing, and prove nothing.
     await page.setViewportSize({ width: 1280, height: 420 });
     await openList(page, backend);
     const dialog = await openCreate(page);
+    await dialog.getByRole("button", { name: "From folder…" }).click();
+    await expect(lineOf(page, 1)).toBeVisible();
     await addAddr(page, DOCS);
     await addAddr(page, "https://codeberg.org/acme/tools.git");
     await expect(dialog.getByTestId("hosts-new")).toContainText("codeberg.org");
@@ -557,17 +559,21 @@ test.describe("the host note", () => {
     await toEnd();
     await expect.poll(scrolls).toBe(true);
 
-    await remove(2).click();
-    await expect(lineOf(page, 2)).toHaveCount(0);
+    await remove(3).click();
+    await expect(lineOf(page, 3)).toHaveCount(0);
     await expect(dialog.getByTestId("hosts-new")).not.toContainText(
       "codeberg.org",
     );
     await expect(dialog.getByTestId("hosts-new")).toContainText("gitlab.com");
     await toEnd();
     await expect.poll(() => remove(1).boundingBox()).not.toBeNull();
+    await remove(2).click();
+    await expect(lineOf(page, 2)).toHaveCount(0);
+    await toEnd();
+    await expect.poll(() => remove(1).boundingBox()).not.toBeNull();
     const before = await remove(1).boundingBox();
-    // The note under the rows settles: the row above it does not move.
-    await expect(dialog.getByTestId("hosts-new")).toContainText("gitlab.com");
+    // The answer for the shorter list arrives: the note is gone.
+    await expect(dialog.getByTestId("hosts-new")).toHaveCount(0);
     await expect.poll(() => remove(1).boundingBox()).toEqual(before);
   });
 });
@@ -653,6 +659,11 @@ test.describe("a checkout on this computer", () => {
       await dialog.getByRole("button", { name: "From folder…" }).click();
       const folder = lineOf(page, 1).getByLabel("Folder of the checkout");
       await expect(folder).toBeVisible();
+      // The origin is left empty: the host reads it from the checkout, the form does not.
+      const origin = lineOf(page, 1).getByLabel(
+        "Git repository (HTTPS, optional)",
+      );
+      await expect(origin).toHaveValue("");
       await expectNoAxeViolations(page, "the create form with a folder");
 
       await folder.fill(plain);

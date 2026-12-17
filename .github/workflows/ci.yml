@@ -121,7 +121,7 @@ jobs:
     needs: [scope, queue-tested]
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.scope.outputs.ci_rust != 'false' && needs.queue-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45 # 35 develop runs: 19-26 min fast runner, 30-35 slow (steps 1.5x longer); 13 cut at 30, tests green
     # `actions: write` is for the cancel-group step (a merge queue failure) and the cache-drop step, which frees the superseded Rust entry on a develop push
     # (ci/cache-drop.sh; a pull request, a queue branch or a fork never deletes anything).
     permissions:
@@ -604,7 +604,7 @@ jobs:
         uses: ./.github/actions/cancel-group
 
   # The msvc cross-check, in its own job: its 12 to 14 minute CRT download on a cargo-xwin cache miss runs next to the
-  # Rust job instead of inside its 30 minutes. No Rust cache of its own (the 10 GB cap has no room), so it builds
+  # Rust job instead of inside its 45 minutes. No Rust cache of its own (the 10 GB cap has no room), so it builds
   # the check target cold every time. Only a push to develop saves the cargo-xwin entry: a pull request or a queue
   # run that saved it stored a copy no other ref can read, and the next run missed again (31 of 86 runs missed).
   msvc:

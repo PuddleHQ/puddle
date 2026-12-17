@@ -1090,7 +1090,7 @@ page templates, columns and cards with a maximum width, and a stated cut or wrap
 the app did not write. The designs hold from 1024 px to 3440 px.
 
 The helper words of each page are budgeted: `ui/e2e/word-budget.spec.ts` (Chromium, in `ui-e2e`) fails a page whose hint and
-description words pass its entry in `ui/e2e/word-budget.json` by more than 10 percent or 5 words, the larger, and a page
+description words pass its entry in `ui/e2e/word-budget.json` by more than 10 percent or 5 words, the larger (2 words, or none at a budget of 0, for a budget of 10 or fewer), and a page
 with no entry; lower a budget by editing the file after a cut.
 
 | Gate | What |

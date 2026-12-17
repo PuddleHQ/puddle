@@ -4,12 +4,20 @@
 // page's fixture scenario. `word-budget.spec.ts` measures; this file decides, so the decision is
 // tested without a browser (`scripts/word-budget.test.ts`).
 
-/** A page may exceed its budget by this share of the budget or by `SLACK_WORDS`, the larger. */
+/**
+ * A page may exceed its budget by this share of the budget or by `SLACK_WORDS`, the larger. A page
+ * budgeted `SMALL_BUDGET` words or fewer gets `SMALL_SLACK_WORDS` instead (none at a budget of 0),
+ * so a near-empty page cannot take a whole new hint line unnoticed.
+ */
 export const SLACK_SHARE = 0.1;
 export const SLACK_WORDS = 5;
+export const SMALL_BUDGET = 10;
+export const SMALL_SLACK_WORDS = 2;
 
 /** The most helper words a page may show with `budget` in the file. */
 export function limitFor(budget: number): number {
+  if (budget === 0) return 0;
+  if (budget <= SMALL_BUDGET) return budget + SMALL_SLACK_WORDS;
   return budget + Math.max(Math.floor(budget * SLACK_SHARE), SLACK_WORDS);
 }
 

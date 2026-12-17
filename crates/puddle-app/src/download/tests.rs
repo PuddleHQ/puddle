@@ -76,14 +76,21 @@ fn the_notices_name_the_file_and_the_path() {
     let path = path.as_path();
     let start = started(path);
     assert_eq!(start.title, "Downloading report (1).pdf");
+    assert_eq!(start.body, "");
     assert_eq!(start.reveal, None);
     let done = saved(path);
     assert_eq!(done.title, "Downloaded report (1).pdf");
-    assert!(done.body.contains(&format!("Saved to {}.", path.display())));
+    assert_eq!(
+        done.body,
+        format!("Saved to {}. Click to show it.", path.display())
+    );
     assert_eq!(done.reveal.as_deref(), Some(path));
     let bad = failed(path, failure_reason(true));
     assert_eq!(bad.title, "Could not download report (1).pdf");
-    assert!(bad.body.contains("disk is full"));
+    assert_eq!(
+        bad.body,
+        "The transfer stopped before the file was complete. Try the download again."
+    );
     assert_eq!(bad.reveal, None);
     assert!(failure_reason(false).contains("does not exist"));
 }

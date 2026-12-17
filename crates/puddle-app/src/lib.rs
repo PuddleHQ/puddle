@@ -37,6 +37,7 @@ mod accelerators;
 pub mod autostart;
 pub mod backend;
 pub mod badge;
+pub mod browser;
 pub mod crash;
 pub mod desktop;
 pub mod download;

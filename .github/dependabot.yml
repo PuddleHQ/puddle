@@ -25,6 +25,11 @@ updates:
       # The microsandbox crates are our fork (PuddleHQ/microsandbox), released by hand as
       # `v<upstream>-puddle.<n>` tags. Dependabot sorts those tags and proposed .3 over .5.
       - dependency-name: "microsandbox*"
+      # puddle-app pins windows to 0.62: webview2-com 0.39.1 (latest) is built on windows-core 0.62, and a
+      # second windows version breaks its types (#2413: windows 0.101 failed clippy on windows-msvc with
+      # type mismatches in webview_environment.rs). Drop this once a webview2-com release moves to a newer windows.
+      - dependency-name: "windows"
+        versions: [">0.62"]
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop

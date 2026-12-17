@@ -81,6 +81,7 @@ import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal
 import { breakThePage } from "./broken-page.mjs";
 import { apiCall } from "./api-call.mjs";
 import { restartAfterRestore } from "./restart-after-restore.mjs";
+import { browserSurvivesQuit } from "./browser-survives-quit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -1186,6 +1187,17 @@ try {
   check("an SSH remote is refused with the explicit message", ssh.status >= 400 && ssh.status < 500 && /for another host, use the repository.s HTTPS U/.test(ssh.body), `${ssh.status} ${ssh.body.slice(0, 200)}`);
   const none = await api("GET", "/api/workspaces");
   check("the refused create made no workspace", none.json?.workspaces?.length === 0, none.body.slice(0, 200));
+
+  // The browser a link opens against Puddle's Quit: first, before the create form, so a flaky create
+  // cannot hide it (the direct run only: no workspace is needed).
+  if (!company) {
+    await browserSurvivesQuit({ desktop, check, note, conn: () => conn, debugPort: DEBUG_PORT }).catch((err) => check("the browser after a Quit ran to the end", false, String(err?.message ?? err)));
+    // The phase left the app quit: start it again, with its window driver.
+    uia?.close();
+    launchApp();
+    await connectToApp();
+    uia = await Uia.start(app.pid);
+  }
 
   // Company mode: the PAC's proxy is not named in the settings alone (Windows' automatic detection is
   // on as well) and is outside the machine's DNS suffix, so Puddle asks before it signs in to it with

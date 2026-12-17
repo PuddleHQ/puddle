@@ -164,7 +164,16 @@ fn only_a_status_change_or_the_end_of_an_operation_changes_the_list() {
     }));
     assert!(changes_list(&step(WorkspaceStep::Done)));
     assert!(changes_list(&step(WorkspaceStep::Failed)));
-    assert!(!changes_list(&step(WorkspaceStep::Cloning)));
+    // A step of a busy operation does not re-list the menu: it learns of a reclaim, clone or root-disk
+    // operation at its 10 s re-read. The tray phase of `e2e/usable.mjs` relies on the lag to
+    // get a refusal: change both together.
+    for busy in [
+        WorkspaceStep::Cloning,
+        WorkspaceStep::Reclaiming,
+        WorkspaceStep::ResettingRootDisk,
+    ] {
+        assert!(!changes_list(&step(busy)));
+    }
     assert!(!changes_list(&Event::RulesChanged {}));
 }
 
@@ -374,10 +383,7 @@ fn every_entry_has_its_own_failure_title() {
 fn each_reason_reads_in_plain_words() {
     let body = |reason: ActError| notice_for(Act::Stop, "demo", &reason).body;
     assert_eq!(body(ActError::Closing), "Puddle is closing.");
-    assert_eq!(
-        body(ActError::NoSuchWorkspace),
-        "This workspace no longer exists."
-    );
+    assert_eq!(body(ActError::NoSuchWorkspace), "It no longer exists.");
     assert_eq!(
         body(ActError::NotTheService),
         "Open its page from the Puddle window."
@@ -386,7 +392,7 @@ fn each_reason_reads_in_plain_words() {
         body(ActError::Service(WorkspaceError::Internal(
             "sqlite: disk I/O error at /var/x".to_owned()
         ))),
-        "Something went wrong inside Puddle. The log has the details."
+        "Internal error. See the log."
     );
     assert_eq!(
         body(ActError::Service(WorkspaceError::unavailable(

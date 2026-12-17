@@ -700,7 +700,7 @@ describe("adding a repository", () => {
     h.lists.repos = [repoView("acme", "old", { archived: true })];
     await mount();
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/old/ }),
+      await screen.findByRole("checkbox", { name: /acme\/old/ }),
     );
     const push = screen.getByLabelText("Push");
     expect(push).toBeDisabled();
@@ -739,13 +739,28 @@ describe("adding a repository", () => {
     h.lists.sources = before;
   });
 
+  it("fills the address from a pasted URL, and empties it when the picked line is unchecked", async () => {
+    await mount();
+    const search = screen.getByLabelText("Search or paste a URL");
+    await fireEvent.input(search, {
+      target: { value: "https://github.com/acme/keys" },
+    });
+    await fireEvent.keyDown(search, { key: "Enter" });
+    expect(url_()).toHaveValue("https://github.com/acme/keys");
+    const line = await screen.findByRole("checkbox", { name: /acme\/billing/ });
+    await fireEvent.click(line);
+    expect(url_()).toHaveValue("https://github.com/acme/billing");
+    await fireEvent.click(line);
+    expect(url_()).toHaveValue("");
+  });
+
   it("fills the address from the repository picked in the search", async () => {
     await mount();
     await fireEvent.input(url_(), { target: { value: "nonsense" } });
     await add();
     expect(screen.getByRole("alert")).toBeInTheDocument();
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/billing/ }),
+      await screen.findByRole("checkbox", { name: /acme\/billing/ }),
     );
     expect(url_()).toHaveValue("https://github.com/acme/billing");
     expect(screen.queryByRole("alert")).toBeNull();

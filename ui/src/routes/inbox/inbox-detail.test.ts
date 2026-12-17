@@ -138,9 +138,7 @@ describe("the Inbox row detail", () => {
     expect(
       await within(detail).findByText(/HTTPS connection to/),
     ).toBeVisible();
-    expect(detail).toHaveTextContent(
-      "Puddle saw the address only: the request was encrypted and Puddle could not read it",
-    );
+    expect(detail).toHaveTextContent("No path: the request was not decrypted.");
   });
 
   it("shows the raw record only behind its toggle", async () => {
@@ -223,7 +221,7 @@ describe("the Inbox row detail", () => {
     await fireEvent.click(chevron("192.168.1.5"));
     const detail = await panel("192.168.1.5");
     expect(detail).toHaveTextContent(
-      "Private networks destinations are switched off, so it can't be approved yet.",
+      "Private networks destinations are off, so it can't be approved.",
     );
   });
 });

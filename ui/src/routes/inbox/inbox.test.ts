@@ -139,12 +139,13 @@ describe("the inbox page", () => {
     expect(screen.getAllByRole("listitem").length).toBeGreaterThan(0);
   });
 
-  it("says a request stays until the user decides, and what the tool is told meanwhile", async () => {
+  it("says no rule decided these, and that the tool is told to wait", async () => {
     seed();
     await ready();
     const sub = document.querySelector(".sub");
-    expect(sub).toHaveTextContent(/stays here until you decide/);
-    expect(sub).toHaveTextContent(/waiting for approval/);
+    expect(sub).toHaveTextContent(
+      "No rule decided these. The tool that asked is told to wait and can retry.",
+    );
     expect(sub).not.toHaveTextContent(/workspace waits/);
   });
 
@@ -193,7 +194,7 @@ describe("the inbox page", () => {
     inbox.add(request(1, { host: "a.one.test" }), "one.test");
     const view = render(InboxPage);
     expect(await screen.findByTestId("allowed-today")).toHaveTextContent(
-      "214 requests allowed by rules today.",
+      "214 allowed by rules today",
     );
     view.unmount();
     reset();

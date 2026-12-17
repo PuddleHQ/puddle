@@ -211,7 +211,7 @@ describe("local destinations", () => {
   it("names the switched-off toggle, links to it, and offers only Deny", async () => {
     await local(false);
     await vi.waitFor(() =>
-      expect(screen.getByText(/can't be approved yet/)).toBeInTheDocument(),
+      expect(screen.getByText(/can't be approved/)).toBeInTheDocument(),
     );
     expect(
       screen.getByRole("link", { name: "Private networks" }),
@@ -223,7 +223,7 @@ describe("local destinations", () => {
   it("A explains instead of allowing, and Enter opens nothing", async () => {
     await local(false);
     await vi.waitFor(() =>
-      expect(screen.getByText(/can't be approved yet/)).toBeInTheDocument(),
+      expect(screen.getByText(/can't be approved/)).toBeInTheDocument(),
     );
     await press("a");
     expect(
@@ -237,7 +237,7 @@ describe("local destinations", () => {
   it("D still denies it", async () => {
     await local(false);
     await vi.waitFor(() =>
-      expect(screen.getByText(/can't be approved yet/)).toBeInTheDocument(),
+      expect(screen.getByText(/can't be approved/)).toBeInTheDocument(),
     );
     await press("d");
     await vi.waitFor(() =>
@@ -251,7 +251,7 @@ describe("local destinations", () => {
   it("Shift+A explains instead of opening a menu, and Shift+D still opens Deny's duration menu", async () => {
     await local(false);
     await vi.waitFor(() =>
-      expect(screen.getByText(/can't be approved yet/)).toBeInTheDocument(),
+      expect(screen.getByText(/can't be approved/)).toBeInTheDocument(),
     );
     await fireEvent.keyDown(document.body, { key: "A", shiftKey: true });
     expect(

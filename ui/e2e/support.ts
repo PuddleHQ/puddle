@@ -376,6 +376,35 @@ export async function settled(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Elements inside `column` whose right edge is past the column's own right edge, as strings naming
+ * each element and the overshoot in px; empty when the column holds all of its content. A sidebar
+ * whose grid track grows to its widest child (a search box, a long label) spills over the page
+ * beside it without widening the page, which `overflow` does not see. Hover fills and the current
+ * link's highlight are the boxes of the links themselves, so they are covered by the links' edges.
+ */
+export async function spillsPast(column: Locator): Promise<string[]> {
+  return column.evaluate((root) => {
+    const edge = root.getBoundingClientRect().right;
+    const spills: string[] = [];
+    for (const el of root.querySelectorAll("*")) {
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.right > edge + 0.5 && spills.length < 8) {
+        const cls =
+          typeof el.className === "string" && el.className
+            ? `.${el.className.trim().split(/\s+/).join(".")}`
+            : "";
+        const label = (el.textContent ?? "").trim().slice(0, 20);
+        spills.push(
+          `${el.tagName.toLowerCase()}${cls} "${label}" is ${Math.round((box.right - edge) * 10) / 10} px past the column`,
+        );
+      }
+    }
+    return spills;
+  });
+}
+
 /** The page's overflow in px, and the elements whose right edge is past the window. */
 export async function overflow(
   page: Page,

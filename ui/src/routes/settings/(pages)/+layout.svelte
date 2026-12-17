@@ -70,6 +70,7 @@
   <div class="layout">
     <div class="side">
       <input
+        class="input-wide"
         type="search"
         aria-label="Search settings"
         placeholder="Search settings"
@@ -136,11 +137,13 @@
     position: sticky;
     top: var(--space-4);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
   }
   nav,
   .results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     margin: 0;
     padding: 0;

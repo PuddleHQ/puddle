@@ -281,7 +281,7 @@ mod os {
         let mut words = syscall.split_whitespace();
         let call = match (words.next(), words.next()) {
             (Some("running"), _) => "running in user space".to_owned(),
-            (Some("-1"), _) | (None, _) => "none".to_owned(),
+            (Some("-1") | None, _) => "none".to_owned(),
             (Some(nr), arg0) => {
                 let file = arg0
                     .and_then(|a| u64::from_str_radix(a.trim_start_matches("0x"), 16).ok())

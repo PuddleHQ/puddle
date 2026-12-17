@@ -268,12 +268,20 @@ fn the_container_fetch_script_names_the_network_url_and_what_it_prints() {
 #[test]
 fn the_helper_modes_of_a_vm_test_program() {
     assert_eq!(
-        format!("{:?}", ssh_bridge(None)),
+        format!("{:?}", ssh_bridge(&[])),
         format!("{:?}", std::process::ExitCode::from(2))
     );
     assert_eq!(
-        format!("{:?}", ssh_bridge(Some("/no/such/endpoint"))),
+        format!("{:?}", ssh_bridge(&["/no/such/endpoint"])),
         format!("{:?}", std::process::ExitCode::FAILURE)
+    );
+    assert_eq!(
+        format!("{:?}", ssh_bridge(&["--closed", "not-running"])),
+        format!("{:?}", std::process::ExitCode::FAILURE)
+    );
+    assert_eq!(
+        format!("{:?}", ssh_bridge(&["--closed", "nonsense"])),
+        format!("{:?}", std::process::ExitCode::from(2))
     );
 }
 

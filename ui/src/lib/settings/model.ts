@@ -50,10 +50,10 @@ export const microsoftChosenToast = (telemetry: boolean): string =>
 
 export const CODE_SERVER_NOTE =
   "Extensions come from Open VSX, not Microsoft's Marketplace.";
-export const MICROSOFT_NOTE = "Downloaded from Microsoft.";
 
-export const serverNote = (server: ServerChoice): string =>
-  server === "microsoft" ? MICROSOFT_NOTE : CODE_SERVER_NOTE;
+/** The server's name already says what Microsoft's server is: only code-server has a note. */
+export const serverNote = (server: ServerChoice): string | null =>
+  server === "microsoft" ? null : CODE_SERVER_NOTE;
 
 /** Whether choosing Microsoft's server must first show the popup: no consent for these exact terms. */
 export function needsMicrosoftConsent(consent: Consent): boolean {

@@ -36,7 +36,7 @@
     </button>
   {:else if d.state === "ready"}
     <p class="line" role="status">
-      The workspace image is downloaded. Your first workspace starts faster.
+      The workspace image is downloaded.
     </p>
   {:else}
     <p class="line">

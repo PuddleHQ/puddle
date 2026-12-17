@@ -63,7 +63,7 @@ describe("notices name a workspace by its display name and key it by its id", ()
       "/workspaces/w-a",
       "/workspaces/w-b",
     ]);
-    expect(center.items[0]?.title).toBe("Shop: the root disk is 96 % full.");
+    expect(center.items[0]?.title).toBe("Shop root disk is 96 % full");
   });
 
   it("falls back to the id for a workspace that is no longer listed", () => {

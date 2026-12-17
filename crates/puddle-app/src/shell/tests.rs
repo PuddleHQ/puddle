@@ -136,12 +136,17 @@ fn wait_for(asked: &Arc<Mutex<Vec<String>>>, count: usize) -> Vec<String> {
     )
 }
 
+/// A workspace label lookup that knows no workspace: the id stands in.
+fn no_label() -> WorkspaceLabel {
+    Arc::new(|_| Box::pin(async { None }))
+}
+
 #[test]
 fn the_last_window_closing_asks_the_guest_to_end_the_extension_hosts_and_is_no_problem() {
     let app = tauri::test::mock_app();
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let (ends, asked) = recording_ends();
-    let hooks = sandbox_hooks(app.handle(), &problems, ends);
+    let hooks = sandbox_hooks(app.handle(), &problems, ends, no_label());
     (hooks.last_closed)(&WorkspaceId::new("demo").unwrap());
     // A workspace that has stopped has nothing to end: not the user's concern either.
     (hooks.last_closed)(&WorkspaceId::new("stopped").unwrap());
@@ -177,7 +182,7 @@ fn closing_a_popup_asks_nothing_and_the_last_window_asks_once() {
     let app = tauri::test::mock_app();
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let (ends, asked) = recording_ends();
-    let windows = SandboxWindows::new(sandbox_hooks(app.handle(), &problems, ends));
+    let windows = SandboxWindows::new(sandbox_hooks(app.handle(), &problems, ends, no_label()));
     let data = tempfile::tempdir().unwrap();
     let demo = WorkspaceId::new("demo").unwrap();
     let target = Target {
@@ -407,7 +412,8 @@ fn the_probe_window_logs_each_of_its_links_and_events() {
 fn a_failed_new_window_reaches_the_pages_problem_list_and_a_later_one_withdraws_it() {
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let demo = WorkspaceId::new("demo").unwrap();
-    let report = window_reporter(&problems);
+    let label: WorkspaceLabel = Arc::new(|_| Box::pin(async { Some("Shop API".to_owned()) }));
+    let report = window_reporter(&problems, label);
     let window_problems = || {
         problems
             .list()
@@ -416,9 +422,16 @@ fn a_failed_new_window_reaches_the_pages_problem_list_and_a_later_one_withdraws_
             .collect::<Vec<_>>()
     };
     report(&demo, Err("the window system said no"));
-    let listed = window_problems();
+    let mut listed = window_problems();
+    for _ in 0..100 {
+        if !listed.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        listed = window_problems();
+    }
     assert_eq!(listed.len(), 1);
-    assert!(listed[0].title.contains("demo"));
+    assert!(listed[0].title.contains("Shop API"), "{}", listed[0].title);
     assert!(listed[0].detail.contains("the window system said no"));
     report(&demo, Ok(()));
     assert_eq!(window_problems(), []);

@@ -5,6 +5,7 @@ import { workspace } from "#lib/testing/fake-workspaces.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import CreateWorkspaceForm from "./CreateWorkspaceForm.svelte";
 import {
+  addRepo,
   installReset,
   settings,
   submit,
@@ -62,7 +63,7 @@ function mountWith(applyAccent?: (id: string, c: never) => Promise<boolean>) {
 
 async function fill() {
   await screen.findByRole("region");
-  await type("Git repository (HTTPS)", "https://github.com/acme/shop.git");
+  await addRepo("https://github.com/acme/shop.git");
   await type("Name", "shop");
 }
 

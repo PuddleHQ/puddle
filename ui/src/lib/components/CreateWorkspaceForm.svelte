@@ -5,7 +5,8 @@
   import type { AccentColour } from "#lib/theme/workspace-colours.ts";
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import RepoSpecEditor from "./RepoSpecEditor.svelte";
+  import RepoList from "./RepoList.svelte";
+  import ChosenRepos from "./ChosenRepos.svelte";
   import RepositoryHostsNotice from "./RepositoryHostsNotice.svelte";
   import { allowedNotice, type HostCheck } from "#lib/workspaces/hosts.ts";
   import { covering, type Identity } from "#lib/identities/model.ts";
@@ -52,7 +53,6 @@
     nameProblem,
     parseMemoryGib,
     formatMib,
-    isIncompleteAddress,
     resolveRepoAddress,
     scratchName,
     suggestName,
@@ -62,12 +62,12 @@
     checkRows,
     clashes,
     rowProblems,
-    directoryFor,
     cleanPath,
     withoutCredentials,
     folderOf,
     MAX_REPOSITORIES,
     newRow,
+    sameRepositoryKey,
     startFolderProblem,
     type RowDraft,
     type RowProblems,
@@ -162,13 +162,16 @@
     return row;
   }
 
+  // A row with no address and no folder (an old draft's empty row) is no repository.
   let rows = $state<RowDraft[]>(
     kept
       ? // What stopped a push is looked up again from the repository lists (see `blockRestored`).
-        kept.rows.map((row) => ({ ...row, pushBlock: null }))
-      : untrack(() => empty)
-        ? []
-        : [firstRow()],
+        kept.rows
+          .filter((row) => row.url.trim() !== "" || row.localPath.trim() !== "")
+          .map((row) => ({ ...row, pushBlock: null }))
+      : untrack(() => prefill)
+        ? [firstRow()]
+        : [],
   );
   let name = $state(kept?.name ?? "");
   let nameTouched = $state(kept?.nameTouched ?? false);
@@ -181,8 +184,9 @@
   /** What each row was refused for, by the row's key: after a submit, or the service's words. */
   let rowErrors = $state<Record<number, RowProblems>>({});
   let working = $state(false);
-  /** The key of the row whose fields are open (the first, so one repository costs no extra click); the rest are one line each. */
-  let editing = $state<number | null>(untrack(() => rows[0]?.key ?? null));
+  /** The Options are folded until one of their fields is wrong. */
+  let optionsOpen = $state(false);
+  let formElement = $state<HTMLFormElement | undefined>();
   // The first repository is already in the rows, so only a later change of it replaces them.
   let taken: typeof prefill = untrack(() => prefill);
 
@@ -220,6 +224,13 @@
     // The maximum can have been lowered since a draft was saved.
     return limits === null ? count : Math.min(count, limits.max_cpus);
   });
+  /** The summary's size line: the CPUs, when they can be chosen, and the memory. */
+  const sizeText = $derived(
+    [
+      ...(limits ? [`${cpusShown} CPUs`] : []),
+      memoryGib.trim() === "" ? defaultMemory : `${memoryGib.trim()} GiB`,
+    ].join(" · "),
+  );
 
   // A repository handed in by "Create a workspace for this" becomes the only row, once (the first
   // one when the screen opens, so the focus the screen takes on mount lands on a row that stays).
@@ -240,7 +251,6 @@
       row.listedBy = prefill.identity;
       blockPush(row, prefill.pushBlock ?? null);
       rows = [row];
-      editing = row.key;
       rowErrors = {};
     }
   });
@@ -251,26 +261,10 @@
     return "url" in resolved ? resolved.url : row.url.trim();
   }
 
-  // A definite refusal shows at the keystroke that causes it, with no timer and no host call. Only
-  // the half-typed shorthand ("sharkdp" on the way to "sharkdp/fd") waits until the field is left.
-  /** The rows whose address field was left, by row key. */
-  let left = $state<Record<number, boolean>>({});
-  /** The refusal of a non-empty address; an empty one waits for Create. */
-  function addressProblem(row: RowDraft): string | undefined {
-    if (row.url.trim() === "") return undefined;
-    const resolved = resolveRepoAddress(row.url);
-    if (!("message" in resolved)) return undefined;
-    if (isIncompleteAddress(resolved.message) && !left[row.key])
-      return undefined;
-    return resolved.message;
-  }
-
   // What two rows share is flagged as you type, before any submit.
   const live = $derived(clashes(rows));
   const problem = (row: RowDraft, field: keyof RowProblems) =>
-    rowErrors[row.key]?.[field] ??
-    (field === "url" ? addressProblem(row) : undefined) ??
-    live.get(row.key)?.[field];
+    rowErrors[row.key]?.[field] ?? live.get(row.key)?.[field];
 
   const problemsOf = (row: RowDraft): RowProblems => {
     const found: RowProblems = {};
@@ -280,6 +274,32 @@
     }
     return found;
   };
+
+  /** What stops Create, one line each, for the summary: a click goes to the field. */
+  const toFix = $derived.by(() => {
+    const out: { id: string; label: string }[] = [];
+    rows.forEach((row, at) => {
+      const mine = problemsOf(row);
+      const part = mine.localPath
+        ? "localPath"
+        : mine.url
+          ? urlPart(row)
+          : mine.directory
+            ? "directory"
+            : null;
+      if (part)
+        out.push({ id: rowId(row, part), label: `Repository ${at + 1}` });
+    });
+    for (const [field, label, id] of [
+      ["name", "Name", "new-ws-name"],
+      ["start_folder", "Start folder", "new-ws-start_folder"],
+      ["image", "Image", "new-ws-image"],
+      ["memory_mib", "Memory", "new-ws-memory_mib"],
+      ["cpus", "CPUs", "new-ws-cpus"],
+    ] as const)
+      if (errors[field]) out.push({ id, label });
+    return out;
+  });
 
   const offeredFor = (row: RowDraft) =>
     matchingUrl(identities.identities, addressOf(row), row.listedBy);
@@ -369,33 +389,60 @@
     clearDraft();
   }
 
-  // Focus starts on the first address, as the dialog did.
-  onMount(() => {
-    if (editing !== null) focus(`new-ws-r${editing}-url`);
-  });
+  // Focus starts on the search field, where a repository is found or pasted.
+  onMount(() => focus("new-ws-search"));
 
   const focus = (id: string) => document.getElementById(id)?.focus();
   const rowId = (row: RowDraft, part: string) => `new-ws-r${row.key}-${part}`;
 
-  async function addRow() {
-    if (rows.length >= MAX_REPOSITORIES) return;
-    const row = fresh();
+  /** The repositories chosen, as the list spells them to tell which of its lines are checked. */
+  const chosenKeys = $derived(
+    new Set(rows.flatMap((r) => sameRepositoryKey(r.url) ?? [])),
+  );
+  const full = $derived(rows.length >= MAX_REPOSITORIES);
+
+  /** Adds a repository: a line of the list that was checked, or an address that was typed. */
+  function addRepo(
+    repo: Pick<RepoView, "url" | "archived" | "role">,
+    by: number | null,
+  ) {
+    if (full) return;
+    const row = fresh(repo.url);
+    row.listedBy = by;
+    blockPush(row, pushBlock(repo));
     rows = [...rows, row];
-    editing = row.key;
-    await tick();
-    focus(rowId(row, "url"));
   }
 
-  // The folder dialog exists only in the desktop app; a cancel leaves the field as it was.
+  function unpick(key: string) {
+    rows = rows.filter((r) => sameRepositoryKey(r.url) !== key);
+  }
+
+  // The folder dialog exists only in the desktop app; a cancel adds nothing. A browser tab adds an
+  // empty folder row to type the path into.
   const desktop = inDesktopApp();
   let choosing = $state(false);
-  async function chooseFolder(row: RowDraft) {
+  async function addFolder() {
+    if (full) return;
+    if (!desktop) {
+      const row = fresh();
+      row.source = "folder";
+      rows = [...rows, row];
+      await tick();
+      focus(rowId(row, "localPath"));
+      return;
+    }
+    const row = fresh();
+    row.source = "folder";
+    await chooseFolder(row, () => (rows = [...rows, row]));
+  }
+  async function chooseFolder(row: RowDraft, then?: () => void) {
     choosing = true;
     try {
       const folder = await pickFolder("Folder of the checkout");
       if (folder !== null) {
         row.localPath = folder;
         rowErrors = { ...rowErrors, [row.key]: {} };
+        then?.();
       }
     } catch {
       toasts.push("The folder dialog could not open. Type the path instead.", {
@@ -407,45 +454,20 @@
   }
 
   async function removeRow(at: number) {
-    const gone = rows[at];
     rows = rows.filter((_, i) => i !== at);
-    if (gone && editing === gone.key) editing = null;
     await tick();
-    const next = rows[at];
-    if (next) focus(rowId(next, "edit"));
-    else focus("new-ws-add");
+    const next = rows[at] ?? rows[at - 1];
+    if (next) focus(rowId(next, "remove"));
+    else focus("new-ws-search");
   }
 
-  /** Opens the row's fields (closing the one that was open), or closes them again. */
-  async function toggleEdit(row: RowDraft) {
-    if (editing === row.key) return closeEdit(row);
-    editing = row.key;
-    await tick();
-    focus(rowId(row, "url"));
-  }
-
-  async function closeEdit(row: RowDraft) {
-    editing = null;
-    await tick();
-    focus(rowId(row, "edit"));
-  }
-
-  /** The address the table shows: what the row will clone, or what is missing. */
+  /** The address the summary shows: what the row will clone, or what is missing. */
   function summaryAddress(row: RowDraft): string {
     const address = withoutCredentials(addressOf(row));
     if (address !== "") return address;
     return row.source === "folder" && row.localPath.trim() !== ""
       ? cleanPath(row.localPath)
       : "No address yet";
-  }
-
-  /** The table's access cell: push or fetch only, and as whom. */
-  function access(row: RowDraft): string {
-    const identity = previews[row.key]?.identity;
-    return [
-      row.push ? "push" : "fetch only",
-      ...(identity ? [identity.label] : []),
-    ].join(" · ");
   }
 
   /**
@@ -487,19 +509,6 @@
     if (block) row.push = false;
   }
 
-  function picked(
-    row: RowDraft,
-    repo: Pick<RepoView, "url" | "archived" | "role">,
-    by: number | null,
-  ) {
-    row.url = repo.url;
-    row.listedBy = by;
-    blockPush(row, pushBlock(repo));
-    row.identity = null;
-    if (row === rows[0]) focus("new-ws-name");
-    else focus(rowId(row, "directory"));
-  }
-
   function check() {
     const found: Partial<Record<FormField, string>> = {};
     const label = nameProblem(name, null, store.list ?? []);
@@ -524,7 +533,7 @@
   ): string | null {
     for (const row of rows) {
       if (bad[row.key]?.localPath) return rowId(row, "localPath");
-      if (bad[row.key]?.url) return rowId(row, "url");
+      if (bad[row.key]?.url) return rowId(row, urlPart(row));
       if (bad[row.key]?.directory) return rowId(row, "directory");
     }
     if (found.name) return "new-ws-name";
@@ -533,9 +542,13 @@
     return null;
   }
 
+  /** The field a refusal of the row's address is shown at: only a folder row has an address field. */
+  const urlPart = (row: RowDraft) =>
+    row.source === "folder" ? "url" : "directory";
+
   async function showAndFocus(id: string | null) {
-    const owner = id?.match(/^new-ws-r(\d+)-/);
-    if (owner) editing = Number(owner[1]);
+    if (id && /^new-ws-(start_folder|image|memory_mib|cpus)$/.test(id))
+      optionsOpen = true;
     await tick();
     if (id) focus(id);
   }
@@ -606,7 +619,9 @@
     if (at && row) {
       rowErrors = { [row.key]: { [at.input]: message } };
       errors = {};
-      await showAndFocus(rowId(row, at.input));
+      await showAndFocus(
+        rowId(row, at.input === "url" ? urlPart(row) : at.input),
+      );
       return;
     }
     // An address refusal that names no row is the one row's, when there is only one.
@@ -614,7 +629,7 @@
     if (field === "repo_url" && only) {
       rowErrors = { [only.key]: { url: message } };
       errors = {};
-      await showAndFocus(rowId(only, "url"));
+      await showAndFocus(rowId(only, urlPart(only)));
       return;
     }
     const target = field === "repo_url" ? "form" : field;
@@ -647,6 +662,16 @@
   }
 </script>
 
+<!-- Ctrl+Enter creates from anywhere on the screen. -->
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      formElement?.requestSubmit();
+    }
+  }}
+/>
+
 <section class="screen" aria-labelledby="new-ws-title">
   <svelte:element
     this={embedded ? "h2" : "h1"}
@@ -661,379 +686,341 @@
       not sent.
     </p>
   {/if}
-  <div class="layout">
-    <form onsubmit={submit} novalidate>
-      {#if rows.length === 0}
-        <p class="hint" id="new-ws-none">No repository: an empty disk.</p>
-      {/if}
-
-      {#if rows.length > 0}
-        <table class="repos" aria-label="Repositories">
-          <colgroup>
-            <col />
-            <col class="col-dir" />
-            <col class="col-access" />
-            <col class="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col">Repository</th>
-              <th scope="col">Directory</th>
-              <th scope="col">Access</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each rows as row, at (row.key)}
-              {@const shownProblem =
-                problem(row, "url") ??
-                problem(row, "localPath") ??
-                problem(row, "directory")}
-              <tr data-testid="repo-row" class:open={editing === row.key}>
-                <td
-                  class="address"
-                  data-label="Repository"
-                  title={summaryAddress(row)}
-                >
-                  {summaryAddress(row)}
-                </td>
-                <td data-label="Directory" title={directoryFor(row)}>
-                  <code>{directoryFor(row)}</code>
-                </td>
-                <td
-                  class:bad={!!shownProblem}
-                  data-label="Access"
-                  title={shownProblem ?? access(row)}
-                >
-                  {shownProblem ?? access(row)}
-                </td>
-                <td class="row-actions">
-                  <button
-                    type="button"
-                    class="btn"
-                    id={rowId(row, "edit")}
-                    aria-label="Edit repository {at + 1}"
-                    aria-expanded={editing === row.key}
-                    disabled={working}
-                    onclick={() => toggleEdit(row)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    class="btn"
-                    aria-label="Remove repository {at + 1}"
-                    disabled={working}
-                    onclick={() => removeRow(at)}
-                  >
-                    Remove
-                  </button>
-                </td>
-              </tr>
-              {#if editing === row.key}
-                <tr class="editor">
-                  <td colspan="4">
-                    <fieldset class="repo" disabled={working}>
-                      <legend>Repository {at + 1}</legend>
-                      <RepoSpecEditor
-                        row={rows[at]!}
-                        idBase="new-ws-r{row.key}"
-                        errors={problemsOf(row)}
-                        identities={identities.identities}
-                        offered={offeredFor(row)}
-                        selected={selectedFor(row)}
-                        preview={previews[row.key]}
-                        mayUseFolders={session.mayUseServerFolders}
-                        {desktop}
-                        {choosing}
-                        onedit={() => {
-                          rowErrors = { ...rowErrors, [row.key]: {} };
-                        }}
-                        onleave={() => (left = { ...left, [row.key]: true })}
-                        onfolder={() => chooseFolder(row)}
-                        onpick={(repo, by) => picked(row, repo, by)}
-                      />
-                      <div>
-                        <button
-                          type="button"
-                          class="btn"
-                          onclick={() => closeEdit(row)}
-                        >
-                          Done
-                        </button>
-                      </div>
-                    </fieldset>
-                  </td>
-                </tr>
-              {/if}
-            {/each}
-          </tbody>
-        </table>
-      {/if}
-
-      <div>
-        <button
-          type="button"
-          class="btn"
-          id="new-ws-add"
-          disabled={working || rows.length >= MAX_REPOSITORIES}
-          onclick={addRow}
+  <form bind:this={formElement} onsubmit={submit} novalidate>
+    <div class="layout">
+      <div class="main">
+        <RepoList
+          identities={identities.identities}
+          chosen={chosenKeys}
+          {full}
+          onpick={addRepo}
+          onadd={(url) =>
+            addRepo({ url, archived: false, role: "unknown" }, null)}
+          onunpick={unpick}
         >
-          {rows.length === 0 ? "Add a repository" : "Add another repository"}
-        </button>
-      </div>
+          {#snippet actions()}
+            {#if session.mayUseServerFolders}
+              <button
+                type="button"
+                class="btn"
+                id="new-ws-folder"
+                disabled={working || choosing || full}
+                onclick={addFolder}
+              >
+                From folder…
+              </button>
+            {/if}
+          {/snippet}
+        </RepoList>
 
-      <div class="field">
-        <label for="new-ws-name">Name</label>
-        <input
-          id="new-ws-name"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          bind:value={name}
-          onfocus={selectSuggestedName}
-          onmouseup={keepSuggestedNameSelected}
-          oninput={() => {
-            nameTouched = true;
-          }}
-          aria-invalid={errors.name ? "true" : undefined}
-          aria-describedby={errors.name ? "new-ws-name-error" : undefined}
-        />
-        {#if errors.name}
-          <p class="error" id="new-ws-name-error" role="alert">{errors.name}</p>
-        {/if}
-      </div>
-
-      <fieldset class="resources">
-        <legend>Resources</legend>
-        <div class="field">
-          <label for="new-ws-start_folder">Start folder</label>
-          <input
-            id="new-ws-start_folder"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="/workspace"
-            bind:value={startFolder}
-            oninput={() => {
-              const { start_folder: _gone, ...rest } = errors;
-              errors = rest;
+        {#if rows.length === 0}
+          <p class="hint" id="new-ws-none">No repository: empty disk.</p>
+        {:else}
+          <ChosenRepos
+            {rows}
+            idBase="new-ws-r"
+            problems={problemsOf}
+            identities={identities.identities}
+            offered={offeredFor}
+            shownIdentity={(row) => row.identity ?? ""}
+            preview={(row) => previews[row.key]}
+            disabled={working}
+            {desktop}
+            {choosing}
+            onedit={(row) => {
+              rowErrors = { ...rowErrors, [row.key]: {} };
             }}
-            aria-invalid={errors.start_folder || startFolderProblem(startFolder)
-              ? "true"
-              : undefined}
-            aria-describedby="new-ws-start_folder-hint"
+            onfolder={(row) => chooseFolder(row)}
+            onremove={removeRow}
           />
-          <p
-            class={errors.start_folder || startFolderProblem(startFolder)
-              ? "error"
-              : "hint"}
-            id="new-ws-start_folder-hint"
-            role={errors.start_folder ? "alert" : undefined}
-          >
-            {errors.start_folder ??
-              startFolderProblem(startFolder) ??
-              "Under the workspace root, such as api/src."}
-          </p>
-        </div>
-        <div class="field">
-          <label for="new-ws-image">Image</label>
+        {/if}
+
+        <!-- Under the rows: the answer arrives after the typing stops, and a note above them
+           would push a row away from a press already under way. -->
+        <RepositoryHostsNotice
+          urls={rows.map(addressOf)}
+          {...hostCheck ? { check: hostCheck } : {}}
+          onBlocked={(b) => (hostBlocked = b)}
+        />
+
+        <div class="field name">
+          <label for="new-ws-name">Name</label>
           <input
-            id="new-ws-image"
+            id="new-ws-name"
             type="text"
             autocomplete="off"
             spellcheck="false"
-            placeholder={defaultImage.image ?? "Default development image"}
-            bind:value={image}
-            aria-invalid={errors.image ? "true" : undefined}
-            aria-describedby={errors.image
-              ? "new-ws-image-error"
-              : image.trim() === "" && defaultImage.description
-                ? "new-ws-image-hint"
-                : undefined}
+            bind:value={name}
+            onfocus={selectSuggestedName}
+            onmouseup={keepSuggestedNameSelected}
+            oninput={() => {
+              nameTouched = true;
+            }}
+            aria-invalid={errors.name ? "true" : undefined}
+            aria-describedby={errors.name ? "new-ws-name-error" : undefined}
           />
-          {#if errors.image}
-            <p class="error" id="new-ws-image-error" role="alert">
-              {errors.image}
-            </p>
-          {:else if image.trim() === "" && defaultImage.description}
-            <p class="hint" id="new-ws-image-hint">
-              Default: {defaultImage.description}
+          {#if errors.name}
+            <p class="error" id="new-ws-name-error" role="alert">
+              {errors.name}
             </p>
           {/if}
         </div>
-        <div class="field">
-          <label for="new-ws-memory_mib">Memory (GiB)</label>
-          <input
-            id="new-ws-memory_mib"
-            type="text"
-            inputmode="decimal"
-            autocomplete="off"
-            placeholder={defaultMemory}
-            bind:value={memoryGib}
-            aria-invalid={errors.memory_mib ? "true" : undefined}
-            aria-describedby={errors.memory_mib
-              ? "new-ws-memory_mib-hint"
-              : undefined}
-          />
-          {#if errors.memory_mib}
-            <p class="error" id="new-ws-memory_mib-hint" role="alert">
-              {errors.memory_mib}
-            </p>
-          {/if}
-        </div>
-        {#if limits}
-          <div class="field">
-            <label for="new-ws-cpus">CPUs</label>
-            <div class="slider">
+
+        <details class="options" bind:open={optionsOpen}>
+          <summary>
+            Options
+            <span class="hint">
+              · CPUs, memory, image, start folder, colour
+            </span>
+          </summary>
+          <div class="resources">
+            <div class="field">
+              <label for="new-ws-start_folder">Start folder</label>
               <input
-                class="input-fill"
-                id="new-ws-cpus"
-                type="range"
-                min="1"
-                max={limits.max_cpus}
-                step="1"
-                value={cpusShown}
-                aria-valuetext={cpuLabel(cpusShown)}
-                aria-invalid={errors.cpus ? "true" : undefined}
-                aria-describedby="new-ws-cpus-hint"
-                oninput={(e) => {
-                  cpusChosen = Number(e.currentTarget.value);
-                  const { cpus: _gone, ...rest } = errors;
+                id="new-ws-start_folder"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="/workspace"
+                bind:value={startFolder}
+                oninput={() => {
+                  const { start_folder: _gone, ...rest } = errors;
                   errors = rest;
                 }}
+                aria-invalid={errors.start_folder ||
+                startFolderProblem(startFolder)
+                  ? "true"
+                  : undefined}
+                aria-describedby="new-ws-start_folder-hint"
               />
-              <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
+              <p
+                class={errors.start_folder || startFolderProblem(startFolder)
+                  ? "error"
+                  : "hint"}
+                id="new-ws-start_folder-hint"
+                role={errors.start_folder ? "alert" : undefined}
+              >
+                {errors.start_folder ??
+                  startFolderProblem(startFolder) ??
+                  "Under the workspace root, such as api/src."}
+              </p>
             </div>
-            <p
-              class={errors.cpus ? "error" : "hint"}
-              id="new-ws-cpus-hint"
-              role={errors.cpus ? "alert" : undefined}
-            >
-              {errors.cpus ??
-                `Of ${limits.host_cpus}. JetBrains Gateway needs at least 4.`}
-            </p>
+            <div class="field">
+              <label for="new-ws-image">Image</label>
+              <input
+                id="new-ws-image"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder={defaultImage.image ?? "Default development image"}
+                bind:value={image}
+                aria-invalid={errors.image ? "true" : undefined}
+                aria-describedby={errors.image
+                  ? "new-ws-image-error"
+                  : image.trim() === "" && defaultImage.description
+                    ? "new-ws-image-hint"
+                    : undefined}
+              />
+              {#if errors.image}
+                <p class="error" id="new-ws-image-error" role="alert">
+                  {errors.image}
+                </p>
+              {:else if image.trim() === "" && defaultImage.description}
+                <p class="hint" id="new-ws-image-hint">
+                  Default: {defaultImage.description}
+                </p>
+              {/if}
+            </div>
+            <div class="field">
+              <label for="new-ws-memory_mib">Memory (GiB)</label>
+              <input
+                id="new-ws-memory_mib"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder={defaultMemory}
+                bind:value={memoryGib}
+                aria-invalid={errors.memory_mib ? "true" : undefined}
+                aria-describedby={errors.memory_mib
+                  ? "new-ws-memory_mib-hint"
+                  : undefined}
+              />
+              {#if errors.memory_mib}
+                <p class="error" id="new-ws-memory_mib-hint" role="alert">
+                  {errors.memory_mib}
+                </p>
+              {/if}
+            </div>
+            {#if limits}
+              <div class="field">
+                <label for="new-ws-cpus">CPUs</label>
+                <div class="slider">
+                  <input
+                    class="input-fill"
+                    id="new-ws-cpus"
+                    type="range"
+                    min="1"
+                    max={limits.max_cpus}
+                    step="1"
+                    value={cpusShown}
+                    aria-valuetext={cpuLabel(cpusShown)}
+                    aria-invalid={errors.cpus ? "true" : undefined}
+                    aria-describedby="new-ws-cpus-hint"
+                    oninput={(e) => {
+                      cpusChosen = Number(e.currentTarget.value);
+                      const { cpus: _gone, ...rest } = errors;
+                      errors = rest;
+                    }}
+                  />
+                  <output for="new-ws-cpus" aria-live="off">{cpusShown}</output>
+                </div>
+                <p
+                  class={errors.cpus ? "error" : "hint"}
+                  id="new-ws-cpus-hint"
+                  role={errors.cpus ? "alert" : undefined}
+                >
+                  {errors.cpus ??
+                    `Of ${limits.host_cpus}. JetBrains Gateway needs at least 4.`}
+                </p>
+              </div>
+            {/if}
+            <div class="field">
+              <span>Colour</span>
+              <AccentPicker
+                label="Workspace colour"
+                value={accent}
+                onchange={(c) => (accent = c)}
+              />
+            </div>
           </div>
+        </details>
+
+        {#if errors.form}
+          <p class="error" role="alert">{errors.form}</p>
         {/if}
-        <div class="field">
-          <span>Colour</span>
-          <AccentPicker
-            label="Workspace colour"
-            value={accent}
-            onchange={(c) => (accent = c)}
-          />
-        </div>
-      </fieldset>
-
-      {#if errors.form}
-        <p class="error" role="alert">{errors.form}</p>
-      {/if}
-
-      <p class="visually-hidden" role="status">
-        {working ? "Creating the workspace." : ""}
-      </p>
-
-      <div class="actions">
-        {#if onCancel}
-          <button
-            type="button"
-            class="btn"
-            disabled={working}
-            onclick={() => {
-              discard();
-              onCancel();
-            }}
-          >
-            Cancel
-          </button>
-        {/if}
-        <button
-          type="submit"
-          class="btn primary"
-          disabled={working || hostBlocked}
-        >
-          {working ? "Creating…" : "Create workspace"}
-        </button>
       </div>
 
-      <!-- Below the buttons: the answer arrives after the typing stops, and a note above them
-         would push the button away from a press already under way. -->
-      <RepositoryHostsNotice
-        urls={rows.map(addressOf)}
-        {...hostCheck ? { check: hostCheck } : {}}
-        onBlocked={(b) => (hostBlocked = b)}
-      />
-    </form>
+      <!-- After the main column in the markup, so the tab order is the visual order. -->
+      <aside class="summary" aria-labelledby="new-ws-summary-title">
+        <h2 id="new-ws-summary-title">What will be created</h2>
+        <dl>
+          <dt>Name</dt>
+          <dd>{name.trim() === "" ? "Not named yet" : name.trim()}</dd>
+          <dt>Repositories</dt>
+          <dd>
+            {#if rows.length === 0}
+              None: an empty disk
+            {:else}
+              <ul>
+                {#each rows as row (row.key)}
+                  <li>{summaryAddress(row)}</li>
+                {/each}
+              </ul>
+            {/if}
+          </dd>
+          <dt>Size</dt>
+          <dd>{sizeText}</dd>
+          <dt>Image</dt>
+          <dd>
+            {#if image.trim() || defaultImage.image}
+              <code>{image.trim() || defaultImage.image}</code>
+            {:else}
+              Default development image
+            {/if}
+          </dd>
+        </dl>
 
-    <!-- After the form in the markup, so the tab order is the visual order; it holds nothing to focus. -->
-    <aside class="summary" aria-labelledby="new-ws-summary-title">
-      <h2 id="new-ws-summary-title">What will be created</h2>
-      <dl>
-        <dt>Name</dt>
-        <dd>{name.trim() === "" ? "Not named yet" : name.trim()}</dd>
-        <dt>Repositories</dt>
-        <dd>
-          {#if rows.length === 0}
-            None: an empty disk
-          {:else}
-            <ul>
-              {#each rows as row (row.key)}
-                <li>{summaryAddress(row)}</li>
-              {/each}
-            </ul>
-          {/if}
-        </dd>
-        <dt>Image</dt>
-        <dd>
-          {#if image.trim() || defaultImage.image}
-            <code>{image.trim() || defaultImage.image}</code>
-          {:else}
-            Default development image
-          {/if}
-        </dd>
-        <dt>Memory</dt>
-        <dd>
-          {memoryGib.trim() === "" ? defaultMemory : `${memoryGib.trim()} GiB`}
-        </dd>
-        {#if limits}
-          <dt>CPUs</dt>
-          <dd>{cpusShown}</dd>
+        {#if toFix.length > 0}
+          <ul class="to-fix" aria-label="To fix">
+            {#each toFix as item (item.id)}
+              <li>
+                <button
+                  type="button"
+                  class="link"
+                  onclick={() => showAndFocus(item.id)}
+                >
+                  {item.label}
+                </button>
+              </li>
+            {/each}
+          </ul>
         {/if}
-      </dl>
-    </aside>
-  </div>
+
+        <p class="visually-hidden" role="status">
+          {working ? "Creating the workspace." : ""}
+        </p>
+
+        <div class="actions">
+          {#if onCancel}
+            <button
+              type="button"
+              class="btn"
+              disabled={working}
+              onclick={() => {
+                discard();
+                onCancel();
+              }}
+            >
+              Cancel
+            </button>
+          {/if}
+          <button
+            type="submit"
+            class="btn primary"
+            disabled={working || hostBlocked}
+          >
+            {working
+              ? "Creating…"
+              : rows.length === 0
+                ? "Create empty workspace"
+                : "Create workspace"}
+          </button>
+        </div>
+      </aside>
+    </div>
+  </form>
 </section>
 
 <style>
   .screen {
     container-type: inline-size;
   }
+  /* The columns have a width of their own and stay left: on a wide monitor the page gets margin,
+     not longer fields. Under 60rem the summary goes under the form; the container is the screen,
+     so the dialog stacks too. */
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
+    max-width: 62rem;
   }
-  /* The form keeps at least 40rem (room for the repository table) next to the 18rem summary and
-     the gap, so from a 60rem screen the summary sits beside it: a 1280 px window leaves the
-     screen 61rem wide (the sidebar and padding take 19rem). Narrower, the summary goes under the
-     form. The container is the screen, so the dialog stacks too. */
   @container (min-width: 60rem) {
     .layout {
-      grid-template-columns: minmax(0, 1fr) 18rem;
+      grid-template-columns: minmax(0, 44rem) 17rem;
     }
     .summary {
       position: sticky;
       top: var(--space-4);
     }
   }
+  .main {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .name {
+    max-width: 24rem;
+  }
   .summary {
+    display: grid;
+    gap: var(--space-3);
     padding: var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
   }
   .summary h2 {
-    margin: 0 0 var(--space-2);
+    margin: 0;
     font-size: var(--text-lg);
     font-weight: 600;
   }
@@ -1054,13 +1041,30 @@
     margin: 0;
     padding-left: var(--space-4);
   }
+  .to-fix {
+    display: grid;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
+  }
+  .summary .to-fix {
+    padding-left: 0;
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-danger);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
   .embedded {
     font-size: var(--text-lg);
     font-weight: 600;
   }
   .screen :global(form) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
   .screen :global(fieldset) {
@@ -1070,22 +1074,14 @@
     padding: 0;
     border: 0;
   }
-  .screen :global(legend) {
-    padding: 0;
-    margin-bottom: var(--space-1);
-    font-weight: 600;
-  }
   .screen :global(.field) {
     display: grid;
     gap: var(--space-1);
   }
-  .screen :global(.field > label),
-  .screen :global(.choice) {
+  .screen :global(.field > label) {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-  }
-  .screen :global(.field > label) {
     font-weight: 600;
   }
   .screen :global(.hint) {
@@ -1103,8 +1099,17 @@
     justify-content: flex-end;
     gap: var(--space-2);
   }
+  .options > summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .options > summary .hint {
+    font-weight: 400;
+  }
   .resources {
+    display: grid;
     gap: var(--space-3);
+    margin-top: var(--space-3);
   }
   .slider {
     display: flex;
@@ -1115,93 +1120,6 @@
     min-width: 2.5ch;
     font-variant-numeric: tabular-nums;
     text-align: right;
-  }
-  .repo {
-    padding: var(--space-3);
-    border: 1px solid var(--color-border-subtle);
-    border-radius: var(--radius-md);
-  }
-  /* The table takes the form's whole width and no cell wraps: an address, a directory or an access
-     line that does not fit is cut with an ellipsis (the cell's title holds the whole text). */
-  .repos {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-  }
-  .repos .col-dir {
-    width: 14%;
-  }
-  .repos .col-access {
-    width: 16%;
-  }
-  .repos .col-actions {
-    width: 10.5rem;
-  }
-  .repos td {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .repos .editor td {
-    overflow: visible;
-    white-space: normal;
-  }
-  .repos td.bad {
-    white-space: normal;
-  }
-  .repos th {
-    text-align: left;
-    font-weight: 600;
-    color: var(--color-text-muted);
-  }
-  .repos th,
-  .repos td {
-    padding: var(--space-2);
-    border-bottom: 1px solid var(--color-border-subtle);
-    vertical-align: top;
-  }
-  .repos .bad {
-    color: var(--color-danger);
-  }
-  .row-actions {
-    white-space: nowrap;
-  }
-  .row-actions .btn + .btn {
-    margin-left: var(--space-1);
-  }
-  /* Too narrow for four columns: each row becomes a block of labelled lines, which may wrap. */
-  @container (max-width: 40rem) {
-    .repos,
-    .repos tbody,
-    .repos tr,
-    .repos td {
-      display: block;
-    }
-    .repos thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .repos td {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .repos td[data-label]::before {
-      content: attr(data-label) ": ";
-      color: var(--color-text-muted);
-    }
-    .repos td {
-      border-bottom: 0;
-    }
-    .repos tr {
-      border-bottom: 1px solid var(--color-border-subtle);
-    }
-  }
-  .repos .editor td {
-    padding: 0;
   }
   .btn:disabled {
     opacity: 0.6;

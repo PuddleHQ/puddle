@@ -223,8 +223,8 @@ impl Buttons {
                 if first_time(self.marker.as_deref(), &self.told) {
                     (self.tell)(&Notice {
                         title: "Puddle is still running".to_owned(),
-                        body: "It stays in the tray so your workspaces keep working. Quit from \
-                               the tray menu stops them."
+                        body: "It stays in the tray. Quit from the tray menu to stop your \
+                               workspaces."
                             .to_owned(),
                         request: None,
                         workspace: None,

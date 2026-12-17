@@ -1082,8 +1082,12 @@ serves on its own origin (feature `embedded-ui`; ADR 0003). Every gate below is 
 and in `ci.yml` (Linux). Every one but `ui-e2e` and `ui-audit` is also in the `pre-push` set, and
 `windows.yml` runs `ui` and `ui-e2e`.
 
-Every text the app shows follows [UI copy](ui-copy.md): terse labels, one line of helper text at most,
-and the warnings a reader needs to act kept in full.
+Every text the app shows follows [UI copy](ui-copy.md): a text stays only when the reader acts on it
+right now and the label, value or control does not already say it; a warning sits next to the action it is about.
+
+Every page, card, table and dialog follows [UI layout](ui-layout.md): one frame of at most 100rem, four
+page templates, columns and cards with a maximum width, and a stated cut or wrap rule for every value
+the app did not write. The designs hold from 1024 px to 3440 px.
 
 | Gate | What |
 |---|---|

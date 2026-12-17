@@ -74,7 +74,9 @@ describe("the Connect dialog", () => {
     expect(
       document.getElementById("connect-browser-desc"),
     ).not.toHaveTextContent("Downloaded from Microsoft.");
-    expect(screen.getByText(/Not your own VS Code/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Open isolated VS Code" }),
+    ).toBeVisible();
   });
 
   it("says why the browser editor cannot be installed, and still lets the user try", async () => {

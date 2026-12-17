@@ -50,10 +50,7 @@
   }
 </script>
 
-<StepHeading
-  title="Look"
-  lead="Applies at once. Settings has custom colours."
-/>
+<StepHeading title="Look" />
 
 <div class="status" aria-live="polite">
   {#if saved}<p class="saved">{saved}</p>{/if}

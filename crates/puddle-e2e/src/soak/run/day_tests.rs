@@ -273,6 +273,15 @@ const SHORT: Profile = Profile {
     idle_hours: 1,
 };
 
+/// As `SHORT` with a night of four hours: a check of the night happens once a second, and the
+/// night starts late when the day before it runs behind, so a short night can pass without one.
+const LONG_NIGHT: Profile = Profile {
+    name: "test-long-night",
+    hour_secs: 2,
+    active_hours: 1,
+    idle_hours: 4,
+};
+
 /// As `SHORT` with hours long enough for a restart and the next death to fall inside the day or the night.
 const DYING: Profile = Profile {
     name: "test-dying",
@@ -289,12 +298,6 @@ fn has(outcome: &Outcome, text: &str) -> bool {
 async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
     let mut rig = Rig::new(FAST).await;
     rig.script("probe.sh", "echo same\n");
-    // A build round takes 1 s, longer than its period of two thirds of a second: some are
-    // skipped, and the one in flight when the loops stop is waited for.
-    rig.script(
-        "build-round.sh",
-        "case \"$1\" in baseline|morning) ;; *) sleep 1;; esac\n",
-    );
     rig.opts.ui = Some(
         "[ \"$PUDDLE_SOAK_EVENT\" != rules ] || { echo boom; exit 3; }; echo \"$PUDDLE_SOAK_URL $PUDDLE_SOAK_EVENT\""
             .to_owned(),
@@ -314,8 +317,6 @@ async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
         "backup: 4 bytes",
         "activity: passed",
         "inbox-keys: passed",
-        "waiting for Build's last round",
-        "MINOR Build round",
         "the night begins",
         "the morning round",
         "web app answered 0 s after RestartPuddle",
@@ -350,6 +351,34 @@ async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
     assert!(findings.contains("finding(s)"), "{findings}");
     assert!(out.join("program/runtime/puddle-agent").exists());
     drop(rig.dir);
+}
+
+/// A round that is still running when the loops stop is waited for, however long it takes: the
+/// round is held by the test, not by a delay that a loaded machine could outlast.
+#[tokio::test]
+async fn the_loops_stop_only_when_the_round_in_flight_ends() {
+    let mut rig = Rig::new(SHORT).await;
+    rig.without_workloads();
+    let mut bare = bare_run(&rig);
+    let (release, held) = tokio::sync::oneshot::channel::<()>();
+    bare.loops.push((
+        Workload::Build,
+        tokio::spawn(async move {
+            let _ = held.await;
+        }),
+    ));
+    let bare_log = rig.dir.path().join("bare.log");
+    let release_when_waiting = async {
+        // flake-ok: waits for the log line that says the stop began, then acts once
+        while !std::fs::read_to_string(&bare_log)
+            .is_ok_and(|l| l.contains("waiting for Build's last round"))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        release.send(()).unwrap();
+    };
+    tokio::join!(bare.stop_loops(), release_when_waiting);
+    assert!(bare.loops.is_empty());
 }
 
 /// Three hours of load: a restart of Puddle and the UI events are reached.
@@ -698,7 +727,7 @@ async fn a_workspace_that_stops_in_the_night_is_a_finding_unless_a_notice_says_w
         (false, "stopped by itself in the night"),
         (true, "(with a notice)"),
     ] {
-        let rig = Rig::new(SHORT).await;
+        let rig = Rig::new(LONG_NIGHT).await;
         rig.shared.lock().unwrap().problems_name_them = notice;
         let (shared, log_path) = (rig.shared.clone(), rig.opts.out.join("run.log"));
         let flipper = tokio::spawn(async move {

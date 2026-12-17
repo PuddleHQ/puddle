@@ -192,11 +192,18 @@ impl MsbRuntime {
         &self.inner.config
     }
 
-    /// Runs an SDK future, boxed: the SDK's futures are large. Every SDK call goes through this
-    /// runtime's [`Context`] (or a handle that retains it), so other runtimes in the process are
-    /// unaffected and the SDK's process-wide default context is never used.
-    pub(crate) async fn sdk<F: Future>(&self, future: F) -> F::Output {
-        Box::pin(future).await
+    /// Boxes an SDK future: the SDK's futures are large (a `modify().apply()` is about 18 KB since
+    /// SDK 0.8.5). A plain `async fn` taking the future would hold it by value in its own state
+    /// before boxing it, so the caller's future would stay as large; this returns the box itself.
+    /// Every SDK call goes through this runtime's [`Context`] (or a handle that retains it), so
+    /// other runtimes in the process are unaffected and the SDK's process-wide default context is
+    /// never used.
+    #[expect(
+        clippy::unused_self,
+        reason = "a method, so every SDK call site reads as going through this runtime"
+    )]
+    pub(crate) fn sdk<F: Future>(&self, future: F) -> std::pin::Pin<Box<F>> {
+        Box::pin(future)
     }
 
     /// This runtime's msb context.

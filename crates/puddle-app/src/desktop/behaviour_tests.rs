@@ -251,7 +251,7 @@ fn low_free_space_notifies_by_its_own_switch() {
     };
     emit_until(&rig, low(), |r| disk_notice(r).is_some());
     let (notice, _) = disk_notice(&rig.recorded).unwrap();
-    assert!(notice.body.starts_with("12 GB are left"), "{}", notice.body);
+    assert!(notice.body.starts_with("12 GB left"), "{}", notice.body);
 }
 
 /// An event that must raise nothing: afterwards, the loop has handled it and everything the

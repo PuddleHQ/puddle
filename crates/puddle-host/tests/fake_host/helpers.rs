@@ -398,13 +398,38 @@ pub(super) async fn create_with_direct_ssh(
     }
 }
 
-/// The `Host` lines of Puddle's ssh config file (none when there is no file).
+/// The hosts of Puddle's ssh config file that have an open entry, with a login and an endpoint
+/// (none when there is no file).
 pub(super) fn ssh_hosts(rig: &Rig) -> Vec<String> {
-    std::fs::read_to_string(rig.puddle_ssh_config())
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.strip_prefix("Host ").map(str::to_owned))
+    ssh_blocks(rig)
+        .into_iter()
+        .filter(|(_, closed)| closed.is_none())
+        .map(|(host, _)| host)
         .collect()
+}
+
+/// The hosts of Puddle's ssh config file that have a closed entry, with the state it names.
+pub(super) fn closed_ssh_hosts(rig: &Rig) -> Vec<(String, String)> {
+    ssh_blocks(rig)
+        .into_iter()
+        .filter_map(|(host, closed)| Some((host, closed?)))
+        .collect()
+}
+
+/// Each `Host` of Puddle's ssh config file, and the `--closed` state its `ProxyCommand` names.
+fn ssh_blocks(rig: &Rig) -> Vec<(String, Option<String>)> {
+    let text = std::fs::read_to_string(rig.puddle_ssh_config()).unwrap_or_default();
+    let mut blocks: Vec<(String, Option<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(host) = line.strip_prefix("Host ") {
+            blocks.push((host.to_owned(), None));
+        } else if let (Some(block), Some((_, state))) =
+            (blocks.last_mut(), line.split_once("ssh-bridge --closed "))
+        {
+            block.1 = Some(state.trim().to_owned());
+        }
+    }
+    blocks
 }
 
 /// A yamux stream from a workspace's guest side over its proxy route, and the task that drives

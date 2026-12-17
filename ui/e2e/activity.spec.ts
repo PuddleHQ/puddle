@@ -102,14 +102,23 @@ async function recordToasts(page: Page): Promise<() => Promise<string[]>> {
     page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts);
 }
 
-/** Scrolls the list down by `count` rows and waits until the table has moved there. */
+/**
+ * Scrolls the list down by `count` rows and waits until the table has moved there. The scroll is
+ * written again on every poll: a write made before the list had its full height is clamped, and
+ * one made while the page was busy can be lost, so a single write plus a wait left the table on
+ * its first row on a starved runner. Writing the same position again is harmless.
+ */
 async function scrollDown(page: Page, count: number): Promise<void> {
-  await region(page).evaluate((el, y) => {
-    el.scrollTop = y;
-  }, 36 * count);
   await expect
-    .poll(async () =>
-      Number(await rows(page).first().getAttribute("aria-rowindex")),
+    .poll(
+      () =>
+        region(page).evaluate((el, y) => {
+          el.scrollTop = y;
+          return Number(
+            el.querySelector("tbody tr.row")?.getAttribute("aria-rowindex"),
+          );
+        }, 36 * count),
+      { timeout: 30_000 },
     )
     .toBeGreaterThan(count / 2);
 }

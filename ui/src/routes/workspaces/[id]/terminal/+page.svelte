@@ -251,9 +251,7 @@
           {/if}
         </div>
       {:else if usable}
-        <p class="muted">
-          No terminal is open. Choose New terminal to open one.
-        </p>
+        <p class="muted">No terminal open.</p>
       {/if}
     {/if}
   </section>

@@ -459,8 +459,12 @@ describe("CreateWorkspaceForm", () => {
     ]);
     expect(slider.getAttribute("aria-valuetext")).toBe("4 CPUs");
     expect(
-      screen.getByText("Of 12. JetBrains Gateway needs at least 4."),
-    ).toBeInTheDocument();
+      document.getElementById("new-ws-cpus-hint")?.textContent?.trim(),
+    ).toBe("Of 12.");
+    await fireEvent.click(screen.getByRole("button", { name: "About CPUs" }));
+    expect(
+      await screen.findByRole("dialog", { name: "About CPUs" }),
+    ).toHaveTextContent("JetBrains Gateway needs at least 4.");
     expect(slider.parentElement?.querySelector("output")).toHaveTextContent(
       "4",
     );

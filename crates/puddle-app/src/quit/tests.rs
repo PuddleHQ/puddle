@@ -5,6 +5,7 @@ use super::*;
 fn a_second_launch_during_the_start_is_told_the_app_is_starting() {
     let notice = Phase::Starting.second_start_notice().unwrap();
     assert_eq!(notice.title, "Puddle is starting");
+    assert_eq!(notice.body, "");
     assert_eq!(notice.request, None);
 }
 
@@ -12,7 +13,7 @@ fn a_second_launch_during_the_start_is_told_the_app_is_starting() {
 fn a_second_launch_during_the_quit_is_told_to_wait_and_start_again() {
     let notice = Phase::Quitting.second_start_notice().unwrap();
     assert_eq!(notice.title, "Puddle is still quitting");
-    assert!(notice.body.contains("Start Puddle again"));
+    assert_eq!(notice.body, "Start it again once it has closed.");
 }
 
 #[test]

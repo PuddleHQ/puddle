@@ -144,7 +144,14 @@ impl Resolver {
             let Ok(text) = fs::read_to_string(self.root.join(name)) else {
                 continue;
             };
-            for (local, inode) in text.lines().skip(1).filter_map(table_row) {
+            // A `TIME_WAIT` row has inode 0 and no owner. A new connection that reuses the local
+            // port of a closed one is listed beside it, and the first row must not shadow it.
+            for (local, inode) in text
+                .lines()
+                .skip(1)
+                .filter_map(table_row)
+                .filter(|&(_, inode)| inode != 0)
+            {
                 sockets.entry(canonical(local)).or_insert(inode);
             }
         }

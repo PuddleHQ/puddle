@@ -142,7 +142,9 @@ function Get-Sample($Previous, [datetime]$Started) {
 
 # Zips the sampler log, the phase trail and the tail of the app's log, and uploads them as $Name.
 function Send-Snapshot([string]$Log, [string]$Name) {
-    $dir = Join-Path $OutDir "sampler-upload-$Name"
+    # Outside $OutDir: the job's last upload zips $OutDir while this still runs and removes these files below
+    # (run 50124574199: ENOENT on phase.txt, a green test with a red job).
+    $dir = Join-Path (Split-Path -Parent $OutDir) "sampler-upload-$Name"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -LiteralPath $Log -Destination $dir -Force
     if ($env:MSI_PHASE_FILE -and (Test-Path -LiteralPath $env:MSI_PHASE_FILE)) { Copy-Item -LiteralPath $env:MSI_PHASE_FILE -Destination $dir -Force }

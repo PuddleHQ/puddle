@@ -319,6 +319,11 @@ fn sentence(text: &str) -> String {
 }
 
 /// Whether `event` can change the list or a workspace's state.
+///
+/// A step of an operation that keeps a workspace busy without a status change (a reclaim, a clone
+/// into it, a root-disk reset) is not one: the menu learns of it at the next re-read, at most
+/// [`REREAD`] later, and a chosen entry the service then refuses ends in a notice (APP-14). The tray
+/// phase of `crates/puddle-app/e2e/usable.mjs` relies on that gap.
 #[must_use]
 pub fn changes_list(event: &Event) -> bool {
     matches!(

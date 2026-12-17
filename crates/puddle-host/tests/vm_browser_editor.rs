@@ -2490,7 +2490,10 @@ async fn search_until_listed(
         let request = PageRequest::new("", &listed)
             .result(shown)
             .budget(SEARCH_ROUND);
-        match shell.browser.lock().await.wait(page, &request).await {
+        // Bound first: a guard held in the `match` head would still be held in the Err arm, and
+        // typing the search locks the browser again.
+        let outcome = shell.browser.lock().await.wait(page, &request).await;
+        match outcome {
             Ok(_) => return,
             Err(e) => {
                 tracing::warn!(%id, round, error = %e, "the search listed no row in this round; typing it again");

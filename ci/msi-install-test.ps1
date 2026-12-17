@@ -518,7 +518,7 @@ function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path, $Body = $null, 
         Headers = @{ Authorization = "Bearer $($Conn.token)" }
     }
     if ($null -ne $Body) { $request.ContentType = 'application/json'; $request.Body = ($Body | ConvertTo-Json -Depth 6) }
-    Invoke-RestMethod @request
+    Invoke-WithAddressInUseRetry { Invoke-RestMethod @request }
 }
 
 # $Policy is 'run' (boot VMs) or 'skip' (this machine cannot; the doctor's test boot is left out).
@@ -626,6 +626,7 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
 . "$PSScriptRoot/msi-install-test/uninstall.ps1"
 . "$PSScriptRoot/msi-install-test/uninstall-edges.ps1"
+. "$PSScriptRoot/msi-install-test/api-retry.ps1"
 
 if ($SelfTest) {
     $failures = 0
@@ -669,6 +670,14 @@ if ($SelfTest) {
     $calls = 0
     Check 'Wait-Until polls until the probe succeeds' ((Wait-Until 'x' 5 { $script:calls++; $script:calls -ge 3 } 10) -eq $true -and $calls -eq 3)
     Check 'Wait-Until gives up and says what it waited for' (Throws { Wait-Until 'the thing' 1 { $false } 100 } 'the thing \(gave up after 1 s\)')
+    $script:tries = 0
+    Check 'an API call that finds no free local port twice then succeeds' ((Invoke-WithAddressInUseRetry { $script:tries++; if ($script:tries -lt 3) { throw 'Only one usage of each socket address (protocol/network address/port) is normally permitted.' }; 'answer' } 3 1) -eq 'answer' -and $script:tries -eq 3)
+    $script:tries = 0
+    Check 'an API call that never finds a local port raises after 3 tries' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'Only one usage of each socket address' } 3 1 } 'Only one usage') -and $script:tries -eq 3)
+    $script:tries = 0
+    Check 'a refused connection is raised at once' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'No connection could be made because the target machine actively refused it.' } 3 1 } 'actively refused') -and $script:tries -eq 1)
+    $script:tries = 0
+    Check 'an HTTP error is raised at once' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'Response status code does not indicate success: 404 (Not Found).' } 3 1 } '404') -and $script:tries -eq 1)
     $sum = 'a' * 64
     $files = Read-FilesReport "f81d4fae-7dec-11d0-a765-00a0c91e6bf6`r`n$sum  /workspaces/w1/upgrade-check/random.bin`n"
     Check 'the files report gives the token' ($files.Token -eq 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6')

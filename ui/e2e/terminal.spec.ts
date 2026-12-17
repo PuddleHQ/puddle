@@ -89,7 +89,7 @@ test("is the second tab of the workspace page and offers a terminal in a running
     "page",
   );
   await start(page);
-  await expect(page.getByText(/No terminal is open/)).toHaveCount(0);
+  await expect(page.getByText("No terminal open.")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Terminal 1" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -150,7 +150,7 @@ test("closing the last terminal leaves the tab empty with a button, and does not
   await open(page, backend);
   await start(page);
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
-  await expect(page.getByText(/No terminal is open/)).toBeVisible();
+  await expect(page.getByText("No terminal open.")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await newTerminal(page).click();
   await expect(page.getByRole("tab", { name: "Terminal 2" })).toBeVisible();

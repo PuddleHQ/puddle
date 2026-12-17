@@ -390,6 +390,33 @@ mod files {
     }
 
     #[test]
+    fn closing_all_or_syncing_into_a_file_that_cannot_be_written_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ssh, _) = setup(dir.path(), false);
+        ssh.publish(&name("web"), Path::new("/run/ep-1"), SessionUser::Root)
+            .unwrap();
+        let file = ssh.config_path();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(file.join("in")).unwrap();
+        let err = ssh
+            .close_all(Closed::PuddleStopped)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("the workspaces") && err.contains("cannot take"),
+            "{err}"
+        );
+        let err = ssh
+            .sync_closed(&[name("web"), name("db")], |_| Closed::NotRunning)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("the workspaces") && err.contains("cannot take"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn quitting_closes_every_entry_with_puddle_stopped() {
         let dir = tempfile::tempdir().unwrap();
         let (ssh, _) = setup(dir.path(), false);

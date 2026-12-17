@@ -289,9 +289,18 @@ impl SshSetup {
             return Ok(());
         }
         entries.insert(workspace.clone(), Entry::Closed(why));
-        self.write_config(&entries)
+        self.write_closed(&entries, &ssh_host(workspace))
+    }
+
+    /// Writes the file after entries were closed; `host` names what the failure is about.
+    fn write_closed(
+        &self,
+        entries: &BTreeMap<WorkspaceId, Entry>,
+        host: &str,
+    ) -> Result<(), SshConfigError> {
+        self.write_config(entries)
             .map_err(|e| SshConfigError::Withdraw {
-                host: ssh_host(workspace),
+                host: host.to_owned(),
                 path: self.config_path(),
                 source: Box::new(e),
             })
@@ -307,12 +316,7 @@ impl SshSetup {
         for entry in entries.values_mut() {
             *entry = Entry::Closed(why);
         }
-        self.write_config(&entries)
-            .map_err(|e| SshConfigError::Withdraw {
-                host: "the workspaces".to_owned(),
-                path: self.config_path(),
-                source: Box::new(e),
-            })
+        self.write_closed(&entries, "the workspaces")
     }
 
     /// Closes the entry of every workspace in `known` that has no open one, for `why(workspace)`,
@@ -338,12 +342,7 @@ impl SshSetup {
         if *entries == before {
             return Ok(());
         }
-        self.write_config(&entries)
-            .map_err(|e| SshConfigError::Withdraw {
-                host: "the workspaces".to_owned(),
-                path: self.config_path(),
-                source: Box::new(e),
-            })
+        self.write_closed(&entries, "the workspaces")
     }
 
     /// The endpoint `workspace`'s entry names now.

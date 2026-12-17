@@ -677,3 +677,9 @@ fn a_lag_line_without_its_number_still_counts() {
     let f = &judge_log("WARN the runtime woke a timer late\n")[0];
     assert!(f.detail.contains("worst unknown ms"), "{f}");
 }
+
+#[test]
+fn the_lag_rule_reads_the_host_log_so_the_series_rules_skip_it() {
+    let s = with_rss(flat_rss);
+    assert!(judge_only(&s, sched(), &[Check::RuntimeLag]).is_empty());
+}

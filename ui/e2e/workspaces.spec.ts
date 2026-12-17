@@ -617,7 +617,9 @@ test.describe("start and stop", () => {
     await tools.getByRole("button", { name: "More about data-tools" }).click();
     await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("found nothing unsaved");
+    await expect(dialog).toContainText(
+      "No uncommitted changes, unpushed commits or stashes.",
+    );
     await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
     await dialog.getByRole("button", { name: "Delete workspace" }).click();
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();

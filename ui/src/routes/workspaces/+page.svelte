@@ -114,7 +114,7 @@
         type="button"
         class="btn"
         disabled={creatingScratch}
-        title="A workspace with an empty disk and no repository, ready at once"
+        title="Empty disk, no repository"
         onclick={scratch}
       >
         Scratch

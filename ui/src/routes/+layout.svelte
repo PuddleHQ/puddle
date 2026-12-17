@@ -106,7 +106,8 @@
       void theme.sync();
       void density.sync();
       void palette.sync();
-      if (desktop) void globalSettings.load(true);
+      // The notice switches (ports, low disk) are read by every window, not only the desktop one.
+      void globalSettings.load(true);
       tabNotifications.refresh();
       void whatsNew.check();
       void crashNotice.check();

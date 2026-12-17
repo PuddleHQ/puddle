@@ -40,10 +40,7 @@ pub fn open_failed(url: &Url, reason: &str) -> Problem {
             "Puddle could not open a link in your browser ({})",
             where_to(url)
         ),
-        format!(
-            "{reason}. Nothing was opened. Check that a default web browser is set, then click \
-             the link again."
-        ),
+        format!("{reason}. Check that a default web browser is set."),
     )
 }
 
@@ -53,9 +50,8 @@ pub fn open_failed(url: &Url, reason: &str) -> Problem {
 pub fn launches_held_back() -> Problem {
     Problem::new(
         HELD_BACK_KEY,
-        "A page in a workspace window opened too many links in your browser",
-        "Puddle opened the first few and held back the rest. A workspace's page may be trying to \
-         send something out through your browser; close its window if you did not click anything.",
+        "A workspace window opened too many links in your browser",
+        "Puddle held back all but the first few. Close the window if you did not click them.",
     )
 }
 
@@ -109,7 +105,7 @@ pub fn refused(url: &Url) -> Problem {
     Problem::new(
         PROBLEM_KEY,
         format!("Puddle did not follow a link ({}:)", url.scheme()),
-        "Puddle only opens web addresses (http or https) from this window, so nothing was opened.",
+        "Only http and https links open from this window.",
     )
 }
 
@@ -120,7 +116,7 @@ pub fn window_failed(workspace: &WorkspaceId, reason: &str) -> Problem {
     Problem::new(
         format!("{WINDOW_KEY}:{workspace}"),
         format!("Puddle could not open another editor window for {workspace}"),
-        format!("{reason}. The window you already have still works; try New Window again."),
+        format!("{reason}. Try New Window again."),
     )
     .about(workspace.clone())
 }

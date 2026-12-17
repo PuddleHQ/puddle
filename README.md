@@ -32,6 +32,9 @@ Windows Hypervisor Platform, and restart.
 2. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Puddle_<version>_x64_en-US.msi` and
    compare the result with the line in `SHA256SUMS`.
 3. Run the MSI. It installs for your user only and needs no administrator rights.
+   If a Puddle that was installed for every user of the computer (by IT or with `ALLUSERS=1`) is
+   still there, the installer says so and stops without changing anything: ask an administrator to
+   remove that copy once (Settings, Apps), then run the installer again.
 4. Windows SmartScreen warns about an unknown publisher, because the installer is not signed. If
    the hash matched, choose More info, then Run anyway.
 5. Start Puddle. The first-run page lists anything that is missing. `puddle doctor` runs the

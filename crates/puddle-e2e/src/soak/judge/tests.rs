@@ -651,7 +651,10 @@ fn lag_line(late_ms: u64) -> String {
 
 #[test]
 fn a_host_log_with_no_lag_lines_is_quiet() {
-    assert!(judge_log("INFO listening\nWARN something else late_ms=5000\n").is_empty());
+    assert_eq!(
+        judge_log("INFO listening\nWARN something else late_ms=5000\n"),
+        Vec::new()
+    );
 }
 
 #[test]
@@ -681,5 +684,5 @@ fn a_lag_line_without_its_number_still_counts() {
 #[test]
 fn the_lag_rule_reads_the_host_log_so_the_series_rules_skip_it() {
     let s = with_rss(flat_rss);
-    assert!(judge_only(&s, sched(), &[Check::RuntimeLag]).is_empty());
+    assert_eq!(judge_only(&s, sched(), &[Check::RuntimeLag]), Vec::new());
 }

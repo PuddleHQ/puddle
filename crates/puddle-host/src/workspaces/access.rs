@@ -62,9 +62,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
 
     /// Makes Puddle's ssh config hold an entry for every listed workspace: the open ones stay,
     /// every other one is closed with its reason, and a workspace that is gone loses its entry
-    /// (`ssh` then says why instead of `Could not resolve hostname`, AT-51). Called whenever the
+    /// (`ssh` then says why instead of `Could not resolve hostname`). Called whenever the
     /// list is saved, at start and when settings change. Failures are logged: the entry is a
-    /// courtesy, and the problem of AT-50 is about an endpoint that cannot be named.
+    /// courtesy, and the problem about direct SSH is for an endpoint that cannot be named.
     pub(super) fn sync_ssh_entries(&self, state: &State) {
         let known: Vec<WorkspaceId> = state
             .slots

@@ -340,7 +340,7 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
     let api = api(&host);
     let mut events = api.events().await;
     let name = WorkspaceId::new("acme").unwrap();
-    // Off: a closed entry that says so (AT-51), and the user's own file is not touched.
+    // Off: a closed entry that says so, and the user's own file is not touched.
     create(&api, &mut events, "acme").await;
     assert!(ssh_hosts(&rig).is_empty());
     assert_eq!(
@@ -406,18 +406,14 @@ async fn the_runtime_gets_the_login_key_and_the_ssh_entry_follows_the_endpoint()
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_to_a_workspace_with_the_switch_off_reaches_the_bridge_with_the_reason() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let rig = Rig::named_ids();
     let bridge = rig.puddle_ssh_config().with_file_name("bridge-stand-in");
     let mut config = rig.config();
     std::fs::create_dir_all(bridge.parent().unwrap()).unwrap();
-    std::fs::write(
+    puddle_test_kit::write_executable(
         &bridge,
         "#!/bin/sh\necho \"stand-in bridge: $*\" >&2\nexit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     config.ssh.bridge_program = Some(bridge);
     let host = rig.start_with(config).await;
     let api = api(&host);

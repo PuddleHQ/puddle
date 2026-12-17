@@ -179,6 +179,9 @@ async fn a_body_over_the_limit_is_413_whether_declared_or_chunked_and_nothing_go
     let declared = client.response("POST").await;
     assert_eq!(declared.status, 413);
     assert_eq!(declared.header("x-puddle-blocked"), Some("body_too_large"));
+    // The proxy records the refusal once the guest has closed: it reads out what the guest
+    // still sends after a refusal.
+    client.close().await;
 
     let mut client = guest.tls("bound.test:443", None).await.unwrap();
     let piece = "x".repeat(LIMIT);
@@ -186,6 +189,7 @@ async fn a_body_over_the_limit_is_413_whether_declared_or_chunked_and_nothing_go
         .send(format!("POST /peek HTTP/1.1\r\nHost: bound.test\r\nTransfer-Encoding: chunked\r\n\r\n{LIMIT:x}\r\n{piece}\r\n{LIMIT:x}\r\n{piece}\r\n0\r\n\r\n").as_bytes())
         .await;
     assert_eq!(client.response("POST").await.status, 413);
+    client.close().await;
     assert!(
         bodies(&peek).is_empty(),
         "the injector never saw an oversized body"

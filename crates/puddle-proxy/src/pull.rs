@@ -62,8 +62,8 @@ use crate::destination::{Resolver, SystemResolver};
 use crate::http::{self, Head};
 use crate::plain;
 use crate::proxy::{
-    OVER_LIMIT_HEAD_TIMEOUT, ProxyConfig, Refusal, Unresolved, parse_request, read_request, refuse,
-    tunnel,
+    OVER_LIMIT_HEAD_TIMEOUT, ProxyConfig, Refusal, Unresolved, drain, parse_request, read_request,
+    refuse, tunnel,
 };
 use crate::request_target::Target;
 use crate::upstream::{Admitted, Upstream, connect_out};
@@ -442,19 +442,19 @@ async fn serve(shared: &Shared, stream: TcpStream) {
         Ok(head) => head,
         Err(None) => return,
         Err(Some(refusal)) => {
-            refuse(reader.get_mut(), &refusal).await;
+            refuse_and_drain(&mut reader, &refusal).await;
             return;
         }
     };
     if !authorised(&head, &shared.credentials) {
         tracing::warn!("image-pull proxy: request without Puddle's credentials refused");
-        refuse(reader.get_mut(), &unauthorised()).await;
+        refuse_and_drain(&mut reader, &unauthorised()).await;
         return;
     }
     let (target, path, _) = match parse_request(&head) {
         Ok(parsed) => parsed,
         Err(refusal) => {
-            refuse(reader.get_mut(), &refusal).await;
+            refuse_and_drain(&mut reader, &refusal).await;
             return;
         }
     };
@@ -482,6 +482,14 @@ async fn serve(shared: &Shared, stream: TcpStream) {
     }
 }
 
+/// Answers `refusal`, then reads out what the client still sends (see [`drain`]): a socket
+/// closed with unread bytes resets the connection, and the reset can reach the client before the
+/// refusal.
+async fn refuse_and_drain(reader: &mut BufReader<Counted<TcpStream>>, refusal: &Refusal) {
+    refuse(reader.get_mut(), refusal).await;
+    drain(reader).await;
+}
+
 /// Admits, connects and relays one pull, noting in `event` what happened.
 async fn relay(
     shared: &Shared,
@@ -497,7 +505,7 @@ async fn relay(
         Some(path) => match plain::Incoming::new(head.clone(), target.clone(), path) {
             Ok(incoming) => Some(incoming),
             Err(refusal) => {
-                refuse(reader.get_mut(), &refusal).await;
+                refuse_and_drain(&mut reader, &refusal).await;
                 return;
             }
         },
@@ -507,7 +515,7 @@ async fn relay(
         Ok(admitted) => admitted,
         Err(refusal) => {
             note_failure(event, &refusal);
-            refuse(reader.get_mut(), &refusal).await;
+            refuse_and_drain(&mut reader, &refusal).await;
             return;
         }
     };
@@ -523,7 +531,7 @@ async fn relay(
         Ok(out) => out,
         Err(refusal) => {
             note_failure(event, &refusal);
-            refuse(reader.get_mut(), &refusal).await;
+            refuse_and_drain(&mut reader, &refusal).await;
             return;
         }
     };

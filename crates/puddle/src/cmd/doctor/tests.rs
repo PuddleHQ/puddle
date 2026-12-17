@@ -339,7 +339,7 @@ fn little_free_space_warns_and_exits_zero() {
     let (text, code) = disk_report(12 * GB, OWN_LINES);
     assert!(text.contains("warn  Disk space"), "{text}");
     assert!(
-        text.contains("12 GB free on the drive that holds Puddle's data"),
+        text.contains("12 GiB free on the drive that holds Puddle's data"),
         "{text}"
     );
     assert_eq!(code, ExitCode::SUCCESS);

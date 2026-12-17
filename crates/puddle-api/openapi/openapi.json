@@ -26639,7 +26639,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The free space, in GB, under which `puddle doctor` fails; 1 to 10000, default 5, never above\nthe warning line.",
+            "description": "The free space, in GiB, under which `puddle doctor` fails; 1 to 10000, default 5, never above\nthe warning line.",
             "maximum": 10000,
             "minimum": 1
           },
@@ -26649,7 +26649,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the\napp says so; 1 to 10000, default 20.",
+            "description": "The free space, in GiB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the\napp says so; 1 to 10000, default 20.",
             "maximum": 10000,
             "minimum": 1
           },

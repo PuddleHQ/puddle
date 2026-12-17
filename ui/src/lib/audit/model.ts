@@ -234,7 +234,12 @@ function decisionOutcome(decision: string): { label: string; tone: Tone } {
   return DECISIONS[decision] ?? { label: decision, tone: "neutral" };
 }
 
-/** `1.5 MB`, in powers of 1024 as file sizes read. */
+/**
+ * `1.5 MB`, in powers of 1024. Deliberately KB/MB/GB, not KiB/MiB/GiB: it labels file, download and
+ * traffic sizes, where Windows Explorer, `ls -h` and most tools print 1024-based sizes with these
+ * names. A setting a person types and compares with a drive (the free-space lines) names its unit
+ * GiB instead.
+ */
 export function bytesLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB", "TB"];

@@ -86,7 +86,7 @@ pub const BUILT_IN_SETS: &[BuiltInSet] = &[
     BuiltInSet {
         slug: "debian-ubuntu",
         name: "Debian and Ubuntu packages",
-        description: "The Debian and Ubuntu package archives, for apt.",
+        description: "Archives, security updates and mirrors, for apt.",
         default_on: false,
         effect: Effect::Allow,
         fill: Fill::solid(Rgb::new(0xc0, 0x4f, 0x7a)),

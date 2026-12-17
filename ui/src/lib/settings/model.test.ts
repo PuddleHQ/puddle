@@ -5,7 +5,6 @@ import {
   bodyFrom,
   CODE_SERVER_NOTE,
   LOCAL_EXPLAIN,
-  MICROSOFT_NOTE,
   microsoftChosenToast,
   MS_POPUP,
   MS_TERMS_URL,
@@ -58,7 +57,7 @@ describe("the consent wording", () => {
     expect(CODE_SERVER_NOTE).toBe(
       "Extensions come from Open VSX, not Microsoft's Marketplace.",
     );
-    expect(serverNote("microsoft")).toBe(MICROSOFT_NOTE);
+    expect(serverNote("microsoft")).toBeNull();
   });
 });
 

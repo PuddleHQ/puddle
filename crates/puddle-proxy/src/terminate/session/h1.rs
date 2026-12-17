@@ -26,6 +26,10 @@ pub(super) struct Conn<'a, R, W> {
     /// The tokens the answers held that Puddle does not hold; they join the outcome too.
     pub(super) unknown_tokens: Arc<AnswerReport>,
     pub(super) first: bool,
+    /// Whether the guest may still be sending the request being answered (its head is unread,
+    /// or its body is not all read): a refusal then reads the rest out before the stream is let
+    /// go.
+    pub(super) guest_sending: bool,
 }
 
 impl<R, W> Conn<'_, R, W>
@@ -55,6 +59,11 @@ where
             });
         }
         refuse(&mut self.writer, refusal).await;
+        // A guest still writing (an upload refused before its body was read) is reset when the
+        // stream is dropped, and the reset can overtake the refusal.
+        if self.guest_sending {
+            drain(&mut self.reader).await;
+        }
         Flow::Abort
     }
 
@@ -73,6 +82,7 @@ where
 
     async fn one_request(&mut self) -> Flow {
         let config = self.cx.proxy.config;
+        self.guest_sending = true;
         if !self.wait_for_request().await {
             return Flow::Close;
         }
@@ -83,6 +93,8 @@ where
         .await
         {
             Err(_) => {
+                // A guest too slow to send its head is not writing: nothing to read out.
+                self.guest_sending = false;
                 return self
                     .refuse(
                         &Refusal::new(
@@ -125,6 +137,7 @@ where
                 return self.refuse(&refusal).await;
             }
         };
+        self.guest_sending = !matches!(parsed.body, http::Body::None | http::Body::Length(0));
         let req = GuestRequest {
             method: &parsed.method,
             target: &parsed.target,
@@ -281,6 +294,8 @@ where
             Some(Ok(response)) => return Ok(response),
             Some(Err(err)) => {
                 if let Some(Err(why)) = pumped {
+                    // The guest's body stalled or broke: it is not sending.
+                    self.guest_sending = false;
                     tracing::info!(host = %self.cx.target.host, error = %why, "request body failed");
                     Refusal::new("400 Bad Request", "the request body could not be read")
                 } else {
@@ -359,6 +374,7 @@ where
         )
         .await;
         let body_complete = matches!(pumped, Some(Ok(())));
+        self.guest_sending &= !body_complete;
         let mut response = match self.upstream_answer(sent, pumped).await {
             Ok(response) => response,
             Err(flow) => return flow,

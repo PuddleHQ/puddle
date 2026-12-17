@@ -6,7 +6,6 @@ import {
   isBlocked,
   reportText,
   STATUS_LABEL,
-  took,
   verdict,
   warnings,
   type DoctorCheck,
@@ -49,11 +48,9 @@ describe("system check model", () => {
 
   it("says what was found in one sentence", () => {
     expect(verdict(report("ok", "info"))).toBe("No problems found.");
-    expect(verdict(report("ok", "warn"))).toBe(
-      "No problems found; 1 warning to know about.",
-    );
+    expect(verdict(report("ok", "warn"))).toBe("No problems found; 1 warning.");
     expect(verdict(report("warn", "warn"))).toBe(
-      "No problems found; 2 warnings to know about.",
+      "No problems found; 2 warnings.",
     );
     expect(verdict(report("fail"))).toBe(
       "1 problem to fix before Puddle can run workspaces.",
@@ -68,10 +65,6 @@ describe("system check model", () => {
       expect(STATUS_LABEL[status]).not.toBe("");
     }
     expect(new Set(Object.values(STATUS_LABEL)).size).toBe(5);
-  });
-
-  it("shows the time in seconds with one decimal", () => {
-    expect(took(report("ok"))).toBe("1.8 s");
   });
 
   it("makes the report's JSON with its schema version for copying", () => {

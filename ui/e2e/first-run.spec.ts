@@ -101,8 +101,8 @@ test("a backup can be imported from the welcome page, with no mode choice, and t
   await expect(page.getByTestId("restore-secrets")).toContainText("TOKEN");
   await expect(page.getByRole("radio")).toHaveCount(0);
   await page.getByTestId("import-confirm").click();
-  await expect(page.getByTestId("import-waiting")).toContainText(
-    "Setup continues after the restart",
+  await expect(page.getByTestId("import-waiting")).toHaveText(
+    "Puddle is restarting to apply the file.",
   );
   // The first-run flag is not taken over: the flow has still to run.
   await staysFalse(
@@ -242,11 +242,8 @@ test("a fresh install is led through every step and then opens on the workspaces
   await expect(page.getByText("Colours saved.")).toBeVisible();
   await goOn(page, "Look");
 
-  // Done: says where settings live, then opens the workspace list.
+  // Done: opens the workspace list.
   await expect(heading(page, "Setup done")).toBeVisible();
-  await expect(
-    page.getByText("Feedback: issues of PuddleHQ/puddle on GitHub."),
-  ).toBeVisible();
   await goOn(page, "Setup done");
   await expect(page).toHaveURL(/\/workspaces$/);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -494,9 +491,9 @@ test("the certificates step counts the company roots Puddle will add", async ({
   await expect(
     page.getByText("2 root certificates copied from this computer"),
   ).toBeVisible();
-  await expect(
-    page.getByText(/From this computer's trust store/),
-  ).toBeVisible();
+  await expect(page.getByText(/From this computer's trust store/)).toHaveCount(
+    0,
+  );
 });
 
 test("Trust it now shows a no and a failure in words, and ends the offer after a yes", async ({

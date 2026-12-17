@@ -26,25 +26,14 @@
 
 <StepHeading title="Setup done" />
 
-<ul class="where">
-  <li>
-    <b>Settings</b> holds every choice you made here: the editor, how Puddle reads
-    HTTPS traffic, the look, and the system check.
-  </li>
-  <li><b>Rules</b> decide what a workspace may reach.</li>
-  <li><b>Inbox</b> shows what is waiting for your answer.</li>
-</ul>
-
 <ImageDownloadStep />
-
-<p class="body">Feedback: issues of PuddleHQ/puddle on GitHub.</p>
 
 <div class="actions start">
   <button
     type="button"
     class="btn primary"
     disabled={leaving}
-    title="A workspace with an empty disk and no repository, ready at once"
+    title="Empty disk, no repository"
     onclick={() => void scratch()}
   >
     Scratch workspace
@@ -73,19 +62,6 @@
 </div>
 
 <style>
-  .body,
-  .where {
-    margin: 0;
-    color: var(--color-text-muted);
-  }
-  .where {
-    padding-left: var(--space-4);
-    display: grid;
-    gap: var(--space-1);
-  }
-  .where b {
-    color: var(--color-text);
-  }
   .actions {
     display: flex;
     flex-wrap: wrap;

@@ -1085,6 +1085,10 @@ and in `ci.yml` (Linux). Every one but `ui-e2e` and `ui-audit` is also in the `p
 Every text the app shows follows [UI copy](ui-copy.md): a text stays only when the reader acts on it
 right now and the label, value or control does not already say it; a warning sits next to the action it is about.
 
+Every page, card, table and dialog follows [UI layout](ui-layout.md): one frame of at most 100rem, four
+page templates, columns and cards with a maximum width, and a stated cut or wrap rule for every value
+the app did not write. The designs hold from 1024 px to 3440 px.
+
 | Gate | What |
 |---|---|
 | `ui` | `prettier --check`, `eslint` (with `eslint-plugin-svelte`), `svelte-check --fail-on-warnings` (Svelte's accessibility warnings fail), `vitest run --coverage`, `vite build` |

@@ -79,9 +79,9 @@
   );
   const waitingReason = $derived(
     blockedBy === "company_network"
-      ? `This is on your company network${why ? `: ${why}` : ""}, and company network destinations are switched off for this workspace, so it can't be approved yet.`
+      ? `This is on your company network${why ? `: ${why}` : ""}, and company network destinations are off for this workspace, so it can't be approved.`
       : blockedBy
-        ? `${LOCAL_LABELS[blockedBy]} destinations are switched off, so it can't be approved yet.`
+        ? `${LOCAL_LABELS[blockedBy]} destinations are off, so it can't be approved.`
         : null,
   );
 </script>
@@ -178,25 +178,24 @@
   {#if blockedBy === "company_network"}
     <p class="blocked">
       This is <b>on your company network</b>{#if why}: {why}{/if}. Company
-      network destinations are switched off for this workspace, so this can't be
-      approved yet.
+      network destinations are off for this workspace, so this can't be
+      approved.
       <a
         class="btn"
         href="/workspaces/{request.workspace}/network#local-destinations"
       >
         Open the company network switch
       </a>
-      Turning it on only makes it approvable; it will still need your approval after
-      that.
+      Turning them on still needs your approval.
     </p>
   {:else if blockedBy}
     <p class="blocked">
-      <b>{LOCAL_LABELS[blockedBy]}</b> destinations are switched off, so this
-      can't be approved yet. Turn on
+      <b>{LOCAL_LABELS[blockedBy]}</b> destinations are off, so this can't be
+      approved. Turn on
       <a href="/settings/network#local-destinations">
         {LOCAL_LABELS[blockedBy]}
       </a>
-      in Settings to make it approvable; it will still need your approval after that.
+      in Settings: it still needs your approval after that.
     </p>
   {/if}
 </li>

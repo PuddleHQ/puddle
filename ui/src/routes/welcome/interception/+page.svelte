@@ -40,7 +40,7 @@
 
 <StepHeading
   title="Which hosts should Puddle decrypt?"
-  lead="Decrypting lets Puddle log requests, add credentials and filter by method and path. Change later in Settings."
+  lead="Decrypting lets Puddle log requests, add credentials and filter by method and path."
 />
 
 {#if store.status === "loading"}
@@ -66,27 +66,14 @@
     {/each}
     <p class="desc">
       Hosts with a credential, secret or method and path rule are always
-      decrypted. A host whose tool refuses the certificate passes through for 12
-      hours and is listed.
+      decrypted.
     </p>
   </fieldset>
   <details class="more-details">
     <summary>More details</summary>
     <p>
-      To read HTTPS traffic, Puddle decrypts a workspace's connections with its
-      own certificate, which is trusted inside that workspace only. Nothing is
-      decrypted outside it.
-    </p>
-    <p>
-      Reading the traffic gives you three things: a record of what each
-      workspace sends, credential injection (Puddle adds the secret to the
-      request on the way out, so it never enters the workspace), and rules on
-      single requests, such as allowing a read and blocking a write on the same
-      site.
-    </p>
-    <p>
-      Reading less costs some of that. On a host Puddle doesn't read, a rule can
-      only allow or block the whole host, and no credential is injected.
+      Puddle decrypts with its own certificate, which is trusted inside the
+      workspace only. Nothing is decrypted outside a workspace.
     </p>
   </details>
 {/if}

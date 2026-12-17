@@ -57,14 +57,22 @@ impl MsbSandbox {
     pub(crate) async fn with_guest_boot(mut self) -> Self {
         self.guest_boot = match self.sdk.client().await.map(|client| client.ready()) {
             Ok(Ok(ready)) => {
-                GuestBoot::from_nanos(ready.boot_time_ns, ready.init_time_ns, ready.ready_time_ns)
+                let boot = GuestBoot::from_nanos(
+                    ready.boot_time_ns,
+                    ready.init_time_ns,
+                    ready.ready_time_ns,
+                );
+                if boot.is_none() {
+                    tracing::info!(sandbox = %self.name, boot_time_ns = ready.boot_time_ns, init_time_ns = ready.init_time_ns, ready_time_ns = ready.ready_time_ns, "the guest's ready message carries no boot timings");
+                }
+                boot
             }
             Ok(Err(e)) => {
-                tracing::debug!(sandbox = %self.name, error = %e, "the guest's boot timings could not be read");
+                tracing::info!(sandbox = %self.name, error = %e, "the guest's boot timings could not be read");
                 None
             }
             Err(e) => {
-                tracing::debug!(sandbox = %self.name, error = %e, "no agent connection to read the guest's boot timings from");
+                tracing::info!(sandbox = %self.name, error = %e, "no agent connection to read the guest's boot timings from");
                 None
             }
         };

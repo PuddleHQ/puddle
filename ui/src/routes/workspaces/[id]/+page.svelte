@@ -67,18 +67,15 @@
         <div class="grow">
           <p>
             <b>Root disk nearly full:</b>
-            {diskPercent(workspace, "root")} % used. It holds what was installed or
-            cached outside the volume. Resetting it removes that (packages reinstall
-            on the next start); the volume and your work are untouched. Puddle never
-            does this by itself. Making it bigger keeps everything and needs no reset.
+            {diskPercent(workspace, "root")} % used.
           </p>
           <RootDiskControls {workspace} reclaim={false} />
         </div>
       {:else}
         <p>
           <b>Volume nearly full:</b>
-          {diskPercent(workspace, "volume")} % used. The volume cannot grow: delete
-          what you no longer need in the workspace, then use Reclaim space in Settings.
+          {diskPercent(workspace, "volume")} % used. The volume can't grow: delete
+          files in the workspace, then use Reclaim space in Settings.
         </p>
       {/if}
     </div>
@@ -87,10 +84,8 @@
     <div class="warn" role="alert">
       <TriangleAlert aria-hidden="true" size={20} />
       <p>
-        <b>Out of memory:</b> the workspace's kernel stopped
-        <span class="mono">{oom.process}</span> (process {oom.pid})
-        {relativeTime(oom.at, now)} because the workspace ran out of memory. The workspace
-        itself is still running.
+        <b>Out of memory:</b> <span class="mono">{oom.process}</span> (process {oom.pid})
+        was stopped {relativeTime(oom.at, now)}. The workspace still runs.
       </p>
       <a class="btn" href={tabHref(workspace.id, "settings")}>Change memory</a>
       <button

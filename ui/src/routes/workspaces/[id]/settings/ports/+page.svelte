@@ -116,21 +116,11 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
-    <p class="muted">
-      Forwards open on 127.0.0.1 only. Ports from 32768 up are not forwarded on
-      their own.
-    </p>
+    <p class="muted">Ports from 32768 up are not forwarded on their own.</p>
     {#if remote}
       <p class="muted">
-        This page is open in a browser on another computer, and a forward opens
-        only on the computer Puddle runs on. Forward a port from Puddle's
-        desktop window. You can still see the ports here and stop a forward.
-      </p>
-    {/if}
-    {#if !store.running}
-      <p class="warn" role="status">
-        {workspace.name} is not running, so nothing listens and a port can't be forwarded
-        yet. Forwards you keep are listed and open again when it starts.
+        A forward opens on the computer Puddle runs on, not this one: forward a
+        port from Puddle's desktop window.
       </p>
     {/if}
 
@@ -295,11 +285,6 @@
   }
   .muted {
     color: var(--color-text-muted);
-  }
-  .warn {
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-warning);
-    border-radius: var(--radius-md);
   }
   .error {
     color: var(--color-danger);

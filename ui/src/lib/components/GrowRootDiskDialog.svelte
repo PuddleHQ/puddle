@@ -62,9 +62,9 @@
 <FormDialog
   bind:open
   title="Make the root disk of {workspace.name} bigger"
-  description={running
-    ? "Grows live when it can, otherwise the workspace restarts. Nothing on disk is lost."
-    : "The workspace has the room when it starts next."}
+  {...running
+    ? { description: "The workspace may restart. Nothing on disk is lost." }
+    : {}}
 >
   <form onsubmit={submit} novalidate>
     <div class="field">
@@ -88,7 +88,7 @@
       {#if shown}
         <p class="error" id="{id}-error" role="alert">{shown}</p>
       {:else}
-        <p class="hint" id="{id}-hint">A root disk only grows.</p>
+        <p class="hint" id="{id}-hint">It can't be made smaller later.</p>
       {/if}
     </div>
     <div class="actions">

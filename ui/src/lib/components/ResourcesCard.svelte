@@ -96,12 +96,7 @@
       {#if volume !== null}
         <progress max="100" value={volume} aria-label="Volume use"></progress>
       {/if}
-      <span class="text" data-testid="volume-text">
-        {diskLabel(workspace)}
-        <span class="muted">
-          (on this computer; drops after Reclaim space)
-        </span>
-      </span>
+      <span class="text" data-testid="volume-text">{diskLabel(workspace)}</span>
     </li>
   </ul>
 </section>

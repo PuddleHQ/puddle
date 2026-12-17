@@ -192,10 +192,7 @@
 <div class="head">
   <div>
     <h1 tabindex="-1" bind:this={heading}>Activity</h1>
-    <p class="sub">
-      Every connection, decision and rule change, newest first. This is what
-      your workspaces actually reached.
-    </p>
+    <p class="sub">Connections, decisions and rule changes, newest first.</p>
   </div>
   <div class="actions">
     <label class="live">

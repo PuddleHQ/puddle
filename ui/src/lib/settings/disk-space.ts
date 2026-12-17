@@ -11,18 +11,18 @@ export const FREE_GB_MAX = 10_000;
 export const DEFAULT_WARN_FREE_GB = 20;
 export const DEFAULT_FAIL_FREE_GB = 5;
 
-/** A free-space line in GB from what was typed, or the reason it cannot be used. */
+/** A free-space line in GiB (1024^3 bytes, as the host counts) from what was typed, or the reason it cannot be used. */
 export function parseFreeGb(
   text: string,
 ): { ok: true; gb: number } | { ok: false; message: string } {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed))
-    return { ok: false, message: "Enter a whole number of GB." };
+    return { ok: false, message: "Enter a whole number of GiB." };
   const gb = Number(trimmed);
   if (gb < FREE_GB_MIN || gb > FREE_GB_MAX)
     return {
       ok: false,
-      message: `Use between ${FREE_GB_MIN} and ${FREE_GB_MAX} GB.`,
+      message: `Use between ${FREE_GB_MIN} and ${FREE_GB_MAX} GiB.`,
     };
   return { ok: true, gb };
 }
@@ -30,11 +30,11 @@ export function parseFreeGb(
 /** Why two lines cannot be saved together, or null: the failure line may not be above the warning line. */
 export function linesProblem(warn: number, fail: number): string | null {
   return fail > warn
-    ? `The failure line (${fail} GB) cannot be above the warning line (${warn} GB). Raise the warning line first, or lower the failure line first.`
+    ? `The failure line (${fail} GiB) cannot be above the warning line (${warn} GiB). Raise the warning line first, or lower the failure line first.`
     : null;
 }
 
-/** GB with one decimal only when it is not a whole number, from MiB. */
+/** GiB with one decimal only when it is not a whole number, from MiB. */
 export function gbFromMib(mib: number): string {
   const tenths = Math.floor((mib * 10) / 1024);
   return tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);

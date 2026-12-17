@@ -126,7 +126,7 @@ describe("the editor", () => {
     expect(button("Save")).toBeEnabled();
     await fireEvent.click(button("Save"));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Saved. Puddle ran it once in the workspace and it printed nothing.",
+      "Saved. A test run printed nothing.",
     );
     expect(api.shell["w-web"]?.content).toBe("export A=2\n");
     expect(field).toHaveValue("export A=2\n");
@@ -147,7 +147,7 @@ describe("the editor", () => {
     await fireEvent.click(button("Save"));
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Puddle checks the script when it starts",
+        "Saved. Puddle checks it at the next start.",
       ),
     );
   });

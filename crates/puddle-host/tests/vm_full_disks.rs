@@ -209,7 +209,7 @@ async fn host_disk_fills_and_recovers(mount: PathBuf) {
     })
     .await;
     let api = Api::new(vm.host.url(), vm.host.token());
-    // The disk is 8 GiB: the warning line is 5 GB free and the failure line 3 GB, so the data
+    // The disk is 8 GiB: the warning line is 5 GiB free and the failure line 3 GiB, so the data
     // folder starts above both and the fill crosses both.
     let lines = json!({"ui": {"disk_warn_free_gb": 5, "disk_fail_free_gb": 3}});
     assert_eq!(

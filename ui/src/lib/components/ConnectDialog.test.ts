@@ -60,12 +60,20 @@ describe("the Connect dialog", () => {
     ).toBeTruthy();
   });
 
-  it("names the server the browser editor uses, when known", async () => {
-    open({}, "microsoft");
+  it("notes the extension source for code-server only", async () => {
+    open({}, "code_server");
     await screen.findByRole("dialog");
     expect(document.getElementById("connect-browser-desc")).toHaveTextContent(
-      "Downloaded from Microsoft.",
+      "Extensions come from Open VSX",
     );
+  });
+
+  it("has no extension note for Microsoft's server, whose name says it", async () => {
+    open({}, "microsoft");
+    await screen.findByRole("dialog");
+    expect(
+      document.getElementById("connect-browser-desc"),
+    ).not.toHaveTextContent("Open VSX");
   });
 
   it("says nothing about a server before it is known", async () => {
@@ -73,7 +81,7 @@ describe("the Connect dialog", () => {
     await screen.findByRole("dialog");
     expect(
       document.getElementById("connect-browser-desc"),
-    ).not.toHaveTextContent("Downloaded from Microsoft.");
+    ).not.toHaveTextContent("Open VSX");
     expect(
       screen.getByRole("button", { name: "Open isolated VS Code" }),
     ).toBeVisible();

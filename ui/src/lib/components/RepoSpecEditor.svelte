@@ -61,7 +61,7 @@
     label="Git repository (HTTPS)"
     {identities}
     error={errors.url ?? null}
-    hint="An HTTPS URL, owner/repo, or an SSH address."
+    hint="HTTPS URL, owner/repo (GitHub) or an SSH address."
     oninput={() => {
       row.listedBy = null;
       row.pushBlock = null;

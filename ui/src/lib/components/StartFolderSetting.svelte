@@ -142,14 +142,10 @@
           saved = null;
         }}
         aria-invalid={shown ? "true" : undefined}
-        aria-describedby={shown ? `${id}-error` : `${id}-hint`}
+        aria-describedby={shown ? `${id}-error` : undefined}
       />
       {#if shown}
         <p class="error" id="{id}-error" role="alert">{shown}</p>
-      {:else}
-        <p class="desc" id="{id}-hint">
-          Where terminals and the editor open. Empty is the root.
-        </p>
       {/if}
     </div>
     <div class="row">
@@ -158,14 +154,10 @@
   </form>
   <div aria-live="polite">
     {#if saved}<p class="saved">{saved}</p>{/if}
-    {#if stored !== "" && exists === true}
-      <p class="desc">The folder exists in the workspace.</p>
-    {:else if stored !== "" && exists === false}
+    {#if stored !== "" && exists === false}
       <p class="warning">
         <b>The folder does not exist.</b> The root opens instead.
       </p>
-    {:else if stored !== "" && workspace.status !== "running"}
-      <p class="desc">Puddle looks for the folder when the workspace starts.</p>
     {/if}
   </div>
   <p class="desc">

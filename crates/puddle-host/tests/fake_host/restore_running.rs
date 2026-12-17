@@ -387,3 +387,45 @@ async fn a_start_the_service_refuses_gets_a_line_and_the_next_workspace_still_st
     assert_eq!(status_of(&api.get("/api/workspaces/acme").await), "running");
     again.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_in_the_middle_of_the_restore_keeps_the_workspaces_not_started_yet() {
+    let rig = Rig::named_ids();
+    restoring(&rig, true);
+    let host = two_of_three_running(&rig).await;
+    host.shutdown().await;
+    drop(host);
+
+    // acme starts; the restore then waits on the check before blue, and the user quits.
+    let doctor = Arc::new(HeldOnSecondCall {
+        calls: AtomicUsize::new(0),
+        release: Arc::new(Notify::new()),
+    });
+    let again = rig
+        .start_on(rig.config(), move |options| {
+            options.restore_doctor = Some(doctor);
+        })
+        .await;
+    let api = api(&again);
+    eventually_async("acme runs again", Duration::from_secs(20), || async {
+        (status_of(&api.get("/api/workspaces/acme").await) == "running").then_some(())
+    })
+    .await;
+    again.shutdown().await;
+    drop(again);
+
+    let saved = std::fs::read_to_string(rig.config().paths.running_at_quit()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        json!({"version": 1, "running": ["acme", "blue"]})
+    );
+
+    // The start after that one starts both.
+    let calls = rig.runtime.calls().len();
+    let last = start_asking(&rig, &Arc::new(FakeDoctor::new())).await;
+    eventually("both workspaces run again", Duration::from_secs(20), || {
+        starts_after(&rig, calls) == ["acme", "blue"]
+    })
+    .await;
+    last.shutdown().await;
+}

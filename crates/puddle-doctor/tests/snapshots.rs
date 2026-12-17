@@ -77,7 +77,7 @@ fn status(code: u32) -> i32 {
     i32::from_ne_bytes(code.to_ne_bytes())
 }
 
-/// A data folder whose drive has `gb` GB (1024 x 1024 x 1024 bytes) free.
+/// A data folder whose drive has `gb` GiB (1024 x 1024 x 1024 bytes) free.
 fn disk_with_gb(gb: u64) -> DiskFacts {
     disk_with_bytes(gb * 1024 * 1024 * 1024)
 }

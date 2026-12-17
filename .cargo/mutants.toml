@@ -281,6 +281,15 @@ exclude_re = [
     # wall-clock assertion would flake under load. They are the only `&&` and `!` of the function.
     'signin\.rs:\d+:\d+: replace && with \|\| in SignIn::sign_in',
     'signin\.rs:\d+:\d+: delete ! in SignIn::sign_in',
+    # `refresh` logs "System managed hosts decided waiting requests" when the plan closed some; the
+    # deleted `!` logs it when none closed instead. The log line is the only difference (the problem
+    # key is cleared either way), and no test reads the log.
+    'system_managed\.rs:\d+:\d+: delete ! in refresh',
+    # `FakeUploads::upload` is the in-memory double of `UploadService` (built under `feature = "testing"`,
+    # so not covered by the `testing` globs above). Its free-name loop picks the first unused path;
+    # a mutant of its condition or counter never finds one and spins forever, which cargo-mutants reports
+    # as a timeout although no test can pass with it. Only those three loop mutants match.
+    'uploads\.rs:\d+:\d+: (delete !|replace && with \|\||replace \+= with \*=) in <impl UploadService for FakeUploads>::upload',
 ]
 
 # The first failing test decides a mutant: stop the rest. Without it, a mutant that makes a test

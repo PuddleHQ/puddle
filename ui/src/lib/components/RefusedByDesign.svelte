@@ -36,10 +36,7 @@
 {#if shown.length > 0}
   <section class="block" aria-labelledby="refused-h">
     <h2 id="refused-h">Refused by design</h2>
-    <p class="muted intro">
-      In the last hour this workspace tried to reach these. Puddle refuses them
-      whatever the rules say.
-    </p>
+    <p class="muted intro">No rule can allow these.</p>
     <div class="wrap">
       <table>
         <caption class="visually-hidden">

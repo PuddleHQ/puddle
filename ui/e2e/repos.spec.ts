@@ -126,7 +126,7 @@ test("a fine-grained token's list says it is limited to what was granted", async
 test("an account that reaches nothing says so", async ({ page, backend }) => {
   await open(page, backend, FRESH);
   await expect(repos(page).getByTestId("repo-empty")).toContainText(
-    "reaches no repository",
+    "No repositories. Expected some?",
   );
   await expect(repos(page).getByRole("table")).toHaveCount(0);
 });

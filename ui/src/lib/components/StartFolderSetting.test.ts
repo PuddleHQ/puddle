@@ -111,8 +111,9 @@ describe("the start folder setting", () => {
     // The page passes the refreshed workspace down.
     await view.rerender({ workspace: { ...ws, start_folder: "api/web" } });
     expect(
-      await screen.findByText("The folder exists in the workspace."),
+      await screen.findByText("Terminals and editor: /workspace/api/web."),
     ).toBeInTheDocument();
+    expect(screen.queryByText("The folder does not exist.")).toBeNull();
   });
 
   it("clears the setting when the field is emptied", async () => {
@@ -169,13 +170,9 @@ describe("the start folder setting", () => {
     expect(screen.queryByText("The folder does not exist.")).toBeNull();
   });
 
-  it("says a stopped workspace is checked at its start", () => {
+  it("raises no warning for a stopped workspace's folder", () => {
     mount({ status: "stopped", start_folder: "api" });
-    expect(
-      screen.getByText(
-        "Puddle looks for the folder when the workspace starts.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByText("The folder does not exist.")).toBeNull();
   });
 
   it("follows a change from another client until the user types", async () => {
@@ -250,11 +247,8 @@ describe("the start folder setting", () => {
     await screen.findByText("Start folder saved.");
     await view.rerender({ workspace: { ...ws, start_folder: "api/web" } });
     await waitFor(() =>
-      expect(
-        screen.getByText("The folder exists in the workspace."),
-      ).toBeInTheDocument(),
+      expect(screen.queryByText("The folder does not exist.")).toBeNull(),
     );
-    expect(screen.queryByText("The folder does not exist.")).toBeNull();
     // The host's next word wins again.
     h.source.emit({ type: "problems_changed" });
     expect(

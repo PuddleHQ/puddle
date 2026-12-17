@@ -25,6 +25,7 @@
 <div class="settings">
   <div class="side">
     <input
+      class="input-wide"
       type="search"
       aria-label="Search this workspace's settings"
       placeholder="Search settings"
@@ -79,8 +80,12 @@
     gap: var(--space-6);
     align-items: start;
   }
+  /* A grid with no column template sizes its one column to the widest child, and the search box
+     is about 20 characters wide by default: without minmax(0, 1fr) the column outgrows the 11rem
+     track and the links' fills run over the page beside it. */
   .side {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     min-width: 0;
   }
@@ -96,6 +101,7 @@
   nav ul,
   .results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     margin: 0;
     padding: 0;

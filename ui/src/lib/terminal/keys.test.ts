@@ -52,13 +52,12 @@ describe("keyAction", () => {
     expect(keyAction(key("0"))).toBe("shell");
   });
 
-  it("copies on Ctrl+C only while text is selected, and pastes on Ctrl+V", () => {
-    expect(keyAction(key("c", { ctrlKey: true }), true)).toBe("copy-clear");
-    expect(keyAction(key("c", { ctrlKey: true }), false)).toBe("shell-cancel");
+  it("sends Ctrl+C to the shell, copies on Ctrl+Shift+C, and pastes on Ctrl+V", () => {
     expect(keyAction(key("c", { ctrlKey: true }))).toBe("shell-cancel");
-    expect(keyAction(key("c", { ctrlKey: true, altKey: true }), true)).toBe(
+    expect(keyAction(key("c", { ctrlKey: true, altKey: true }))).toBe(
       "shell-cancel",
     );
+    expect(keyAction(key("c", { ctrlKey: true, shiftKey: true }))).toBe("copy");
     expect(keyAction(key("v", { ctrlKey: true }))).toBe("paste");
     expect(keyAction(key("v", { ctrlKey: true, altKey: true }))).toBe(
       "shell-cancel",

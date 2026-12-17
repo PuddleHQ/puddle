@@ -8,6 +8,7 @@ af-south-1.amazonaws.com
 af-south-1.amazoncognito.com
 af-south-1.on.aws
 af-south-1.sagemaker.aws
+agentlab.run
 ah.no
 aichi.jp
 airflow.amazonaws.com
@@ -87,6 +88,7 @@ atlassian-3p.com
 atlassian-dev.net
 atlassian-isolated-3p.com
 atoms.world
+awenusercontent.com
 aws-cloud9.af-south-1.amazonaws.com
 aws-cloud9.ap-east-1.amazonaws.com
 aws-cloud9.ap-northeast-1.amazonaws.com
@@ -361,6 +363,7 @@ gunma.jp
 gv.vc
 hedmark.no
 her.name
+here.io
 herokuapp.com
 hf.space
 hi.us
@@ -431,6 +434,7 @@ ky.us
 kyoto.jp
 la.us
 lair.io
+layerbase.tech
 layershift.co.uk
 leg.br
 liara.run
@@ -458,6 +462,7 @@ metacentrum.cz
 meteorapp.com
 mi.us
 mie.jp
+mistral.run
 miyagi.jp
 miyazaki.jp
 mn.us
@@ -612,7 +617,9 @@ sh.cn
 shiga.jp
 shimane.jp
 shizuoka.jp
+smithbox.dev
 snowflake.app
+spaceapp.dev
 spawn.cc
 speedpartner.de
 srcf.net
@@ -649,6 +656,7 @@ trendhosting.cloud
 ts.net
 tx.us
 typeform.com
+unrent.page
 us-east-1.amazonaws.com
 us-east-1.amazoncognito.com
 us-east-1.on.aws
@@ -680,6 +688,7 @@ va.no
 va.us
 val.run
 vekrunapp.com
+vesence.app
 vestfold.no
 vf.no
 vi.us
@@ -701,6 +710,7 @@ wordsmithmcpcontent.com
 wpenginepowered.com
 wv.us
 wy.us
+xverstorage.com
 yamagata.jp
 yamaguchi.jp
 yamanashi.jp

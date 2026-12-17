@@ -116,7 +116,10 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
-    <p class="muted">Forwards open on 127.0.0.1 only.</p>
+    <p class="muted">
+      Forwards open on 127.0.0.1 only. Ports from 32768 up are not forwarded on
+      their own.
+    </p>
     {#if remote}
       <p class="muted">
         This page is open in a browser on another computer, and a forward opens

@@ -365,3 +365,46 @@ async fn a_checkout_git_refuses_is_a_problem_and_a_boot_that_fails_after_the_imp
     );
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_port_is_forwarded_after_three_seconds_and_one_the_kernel_picked_only_listed() {
+    use puddle_agent_proto::host::GuestWatcher;
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    let id = WorkspaceId::new("acme").unwrap();
+    let ports = host.workspaces().ports();
+    // The first report only says what was there; the next one has two new ports.
+    ports.ports(&id, vec![]);
+    let picked = 40_000;
+    let chosen = puddle_test_kit::quiet_port();
+    ports.ports(&id, vec![chosen, picked]);
+    let reported = std::time::Instant::now();
+
+    let notice = events
+        .until(
+            |e| e["type"] == "workspace_port_listening",
+            Duration::from_secs(20),
+        )
+        .await;
+    assert!(reported.elapsed() >= Duration::from_secs(3), "{notice}");
+    assert_eq!(notice["guest_port"], chosen, "{notice}");
+    assert_eq!(notice["host_port"], chosen, "{notice}");
+
+    let view = api.get("/api/workspaces/acme/ports").await.json();
+    let row = |port: u16| {
+        view["ports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["guest_port"] == port)
+            .unwrap_or_else(|| panic!("no row for {port}: {view}"))
+            .clone()
+    };
+    assert_eq!(row(chosen)["forwarded"], true, "{view}");
+    assert_eq!(row(picked)["listening"], true, "{view}");
+    assert_eq!(row(picked)["forwarded"], false, "{view}");
+    host.shutdown().await;
+}

@@ -302,8 +302,10 @@ pub enum Event {
     /// A port began to listen in a workspace and Puddle either forwarded it to this computer on
     /// its own (`host_port` is the number here) or only offers to (`host_port` is `null`: the
     /// workspace's setting is off, or its automatic forwards are at the cap). The app raises a
-    /// notice that names the port; with `null` it carries a Forward button. Ports below 1024 and
-    /// ports of a host that never forwards on its own raise nothing.
+    /// notice that names the port; with `null` it carries a Forward button. It comes only after
+    /// the port has listened for 3 seconds. Ports below 1024, ports from 32768 up (the guest's
+    /// ephemeral range: a listener there took the number the kernel gave it) and ports of a host
+    /// that never forwards on its own raise nothing.
     WorkspacePortListening {
         /// The workspace.
         workspace: WorkspaceId,

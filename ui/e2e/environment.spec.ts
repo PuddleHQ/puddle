@@ -407,6 +407,28 @@ test.describe("ports", () => {
     );
   });
 
+  test("the tab says why a port from 32768 up is listed but not forwarded, and it can be forwarded by hand", async ({
+    page,
+    backend,
+  }) => {
+    await open(page, backend, "ports", "Ports");
+    await expect(
+      page.getByText(/Ports from 32768 up are not forwarded on their own/),
+    ).toBeVisible();
+    await backend.control.step({
+      do: "listening",
+      workspace: "web-shop",
+      ports: [40000],
+    });
+    const row = ports(page).getByRole("row", { name: /^40000/ });
+    await expect(row).toContainText("Yes");
+    await expect(row).not.toContainText("Open on");
+    await page
+      .getByRole("button", { name: "Forward 40000", exact: true })
+      .click();
+    await expect(row).toContainText("Open on 127.0.0.1:40000");
+  });
+
   test("a port that starts listening shows up, and one can be forwarded before anything listens", async ({
     page,
     backend,

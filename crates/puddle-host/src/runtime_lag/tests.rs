@@ -38,3 +38,46 @@ async fn a_free_runtime_reports_nothing() {
     probe.abort();
     assert_eq!(*seen.lock().unwrap(), 0);
 }
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_host_probe_logs_a_warn_line_with_the_lateness() {
+    let log = Captured::default();
+    let sink = log.clone();
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(move || sink.clone())
+            .with_ansi(false)
+            .finish(),
+    );
+    let probe = spawn();
+    // Lets the probe start its first sleep, then holds the only worker past WARN_LATE.
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    std::thread::sleep(WARN_LATE + Duration::from_millis(200));
+    // flake-ok: a bounded wait for the probe's wake after the block ends
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while log.0.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    probe.abort();
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(text.contains("WARN"), "{text}");
+    assert!(text.contains("the runtime woke a timer late"), "{text}");
+    assert!(text.contains("late_ms="), "{text}");
+}

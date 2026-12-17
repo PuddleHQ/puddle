@@ -301,7 +301,11 @@ describe("CreateWorkspaceForm identities and repositories", () => {
       repoSource({
         repo_count: 1,
         state: "failed",
-        problem: "the host said no",
+        problem: {
+          code: "unreachable",
+          message: "the host said no",
+          needs_sign_in: false,
+        },
       }),
     ];
     h.repos = repos;

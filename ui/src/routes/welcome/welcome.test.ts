@@ -632,11 +632,12 @@ describe("look step", () => {
 });
 
 describe("done step", () => {
-  it("has no tour of the app, and goes back to the look step", () => {
+  it("points to Settings with no tour or feedback line, and goes back to the look step", () => {
     render(Done);
     expect(
       screen.getByRole("heading", { level: 1, name: "Setup done" }),
     ).toHaveFocus();
+    expect(screen.getByText("Change any of this in Settings.")).toBeVisible();
     expect(screen.queryByText(/holds every choice you made here/)).toBeNull();
     expect(screen.queryByText(/^Feedback/)).toBeNull();
     // The same words as the Scratch button of the workspace list.

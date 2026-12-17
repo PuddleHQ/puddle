@@ -105,7 +105,13 @@ fn closing_line(findings: usize, major: bool) -> String {
 fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, String> {
     let (pos, flags) = options(
         args,
-        &["start", "active-hours", "idle-hours", "hour-secs", "host-log"],
+        &[
+            "start",
+            "active-hours",
+            "idle-hours",
+            "hour-secs",
+            "host-log",
+        ],
     )?;
     let [path] = pos.as_slice() else {
         return Err(

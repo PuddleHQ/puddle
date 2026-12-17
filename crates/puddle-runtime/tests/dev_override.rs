@@ -56,7 +56,7 @@ fn no_crate_enables_the_dev_override() {
 fn a_release_build_with_the_dev_override_does_not_compile() {
     // Only the guard file, not the crate: it has no dependencies, so this takes a second where a
     // `cargo check --release` of the crate compiled its whole dependency tree cold (over 120 s on a
-    // Windows runner, T-3645).
+    // Windows runner).
     let guard = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/release_guard.rs");
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dev-override-release");
     std::fs::create_dir_all(&out_dir).unwrap();

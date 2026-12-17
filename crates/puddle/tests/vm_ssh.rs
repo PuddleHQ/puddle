@@ -509,6 +509,27 @@ async fn guest_ticks(rig: &Rig) -> Vec<i64> {
     parse_ticks(&rig.guest("cat /root/hb").await.1)
 }
 
+/// Freezes the VM process for [`PAUSE`] and thaws it. Returns the seconds it stood frozen and the host
+/// epoch second after the thaw. The pause is timed between the freeze call returning and the thaw
+/// call starting: both calls start a PowerShell and compile a type, which took 32 s together on a
+/// loaded runner, and that time is not frozen time (the guest's gap is the frozen time alone).
+async fn freeze_for_pause(pid: u32) -> (i64, i64) {
+    let freeze_started = std::time::Instant::now();
+    let mut frozen = FrozenProcess::freeze(pid).unwrap();
+    let frozen_at = std::time::Instant::now();
+    // flake-ok: the pause is the thing under test: a fixed stretch of host time with the VM stopped
+    sleep(PAUSE).await;
+    let paused = i64::try_from(frozen_at.elapsed().as_secs()).unwrap();
+    let thaw_started = std::time::Instant::now();
+    frozen.thaw().unwrap();
+    eprintln!(
+        "freeze call {:.1} s, thaw call {:.1} s",
+        (frozen_at - freeze_started).as_secs_f64(),
+        thaw_started.elapsed().as_secs_f64()
+    );
+    (paused, host_secs())
+}
+
 /// The VM's process is frozen for [`PAUSE`] while a session is open and a heartbeat runs in the
 /// guest, then thawed. This is the part of a host sleep that a test can do on a machine nobody
 /// minds: no CPU for the VMM, a long gap in the host's own clock. It is not a suspend, and it
@@ -559,24 +580,7 @@ async fn vm_soak_host_pause_5_min() {
     let measured_from = std::time::Instant::now();
     let uptime_before = guest_uptime(&rig).await;
     let pid = env.process_id_of(rig.name.as_str()).await.unwrap();
-    let freeze_started = std::time::Instant::now();
-    let mut frozen = FrozenProcess::freeze(pid).unwrap();
-    // The pause is timed between the freeze call returning and the thaw call starting. Both calls
-    // start a PowerShell and compile a type, which took 32 s together on a loaded runner; that
-    // time is not frozen time, and the guest's gap is the frozen time alone.
-    let frozen_at = std::time::Instant::now();
-    let freeze_call = frozen_at - freeze_started;
-    // flake-ok: the pause is the thing under test: a fixed stretch of host time with the VM stopped
-    sleep(PAUSE).await;
-    let paused = i64::try_from(frozen_at.elapsed().as_secs()).unwrap();
-    let thaw_started = std::time::Instant::now();
-    frozen.thaw().unwrap();
-    let host_after = host_secs();
-    eprintln!(
-        "freeze call {:.1} s, thaw call {:.1} s",
-        freeze_call.as_secs_f64(),
-        thaw_started.elapsed().as_secs_f64()
-    );
+    let (paused, host_after) = freeze_for_pause(pid).await;
 
     puddle_test_kit::eventually_async(
         "the guest heartbeat ticks again after the thaw",

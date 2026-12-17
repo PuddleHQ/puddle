@@ -16,6 +16,7 @@ const budgets: Record<string, number> = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "word-budget.json"), "utf8"),
 );
 
+// skip-ok: a platform fact, the reason is the message below
 test.skip(
   ({ browserName }) => browserName !== "chromium",
   "word counts are measured on Chromium only",

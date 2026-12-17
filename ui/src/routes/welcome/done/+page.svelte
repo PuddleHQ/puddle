@@ -26,6 +26,8 @@
 
 <StepHeading title="Setup done" />
 
+<p class="body">Change any of this in Settings.</p>
+
 <ImageDownloadStep />
 
 <div class="actions start">
@@ -62,6 +64,10 @@
 </div>
 
 <style>
+  .body {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;

@@ -348,7 +348,7 @@ mod attach {
         }
     }
 
-    /// Off: no entry, no endpoint, nothing for the name to resolve to.
+    /// Off: no endpoint and no entry yet (nothing of Puddle's exists), nothing for the name to resolve to.
     async fn phase_off(s: &Story) {
         assert!(
             s.host
@@ -541,8 +541,15 @@ mod attach {
         );
         let config_text = std::fs::read_to_string(&s.config).unwrap();
         assert!(
-            !config_text.contains("Host puddle-"),
-            "a stopped workspace has no entry"
+            config_text.contains("ssh-bridge --closed not-running"),
+            "a stopped workspace has an entry that says it is not running: {config_text}"
+        );
+        let stopped = ssh(&["-F", &s.cfg, &s.alias, "true"]).await;
+        assert!(!stopped.status.success());
+        assert!(
+            text(&stopped).contains("the workspace is not running"),
+            "{}",
+            text(&stopped)
         );
         s.api
             .post(&format!("/api/workspaces/{}/start", s.name), "")
@@ -562,17 +569,18 @@ mod attach {
         second_endpoint
     }
 
-    /// Off again: the entry goes, and the endpoint's old name says why it is gone.
+    /// Off again: the entry stays but is closed and says why, and so does the endpoint's old name.
     async fn phase_off_again(s: &Story, second_endpoint: &Path) {
         s.direct(false).await;
+        let config_text = std::fs::read_to_string(&s.config).unwrap();
         assert!(
-            !std::fs::read_to_string(&s.config)
-                .unwrap()
-                .contains("Host puddle-")
+            config_text.contains("ssh-bridge --closed direct-ssh-off"),
+            "{config_text}"
         );
         let gone = ssh(&["-F", &s.cfg, &s.alias, "true"]).await;
+        assert!(!gone.status.success());
         assert!(
-            text(&gone).contains("Could not resolve hostname"),
+            text(&gone).contains("direct SSH is off for this workspace"),
             "{}",
             text(&gone)
         );

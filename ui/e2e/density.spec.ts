@@ -16,8 +16,13 @@ const SCREENS = [
 
 async function setDensity(page: Page, value: string) {
   await page.getByLabel("Density", { exact: true }).selectOption(value);
-  // The choice is stored the moment it is made.
   await expect(page.getByLabel("Density", { exact: true })).toHaveValue(value);
+  // The page shows the choice at once but keeps the first-paint hint only once the settings saved
+  // it (appearance/+page.svelte chooseDensity, density.svelte.ts remember): a load before that
+  // paints with the old hint.
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("puddle.density")))
+    .toBe(value);
 }
 
 async function open(page: Page, backend: Backend, path: string) {

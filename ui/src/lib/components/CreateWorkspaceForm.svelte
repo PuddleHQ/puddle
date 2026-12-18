@@ -398,7 +398,7 @@
 
   /** The repositories chosen, as the list spells them to tell which of its lines are checked. */
   const chosenKeys = $derived(
-    new Set(rows.flatMap((r) => sameRepositoryKey(r.url) ?? [])),
+    new Set(rows.map((r) => sameRepositoryKey(r.url) ?? r.url)),
   );
   const full = $derived(rows.length >= MAX_REPOSITORIES);
 
@@ -415,7 +415,7 @@
   }
 
   function unpick(key: string) {
-    rows = rows.filter((r) => sameRepositoryKey(r.url) !== key);
+    rows = rows.filter((r) => (sameRepositoryKey(r.url) ?? r.url) !== key);
   }
 
   // The folder dialog exists only in the desktop app; a cancel adds nothing. A browser tab adds an

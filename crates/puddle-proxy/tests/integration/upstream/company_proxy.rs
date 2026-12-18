@@ -199,6 +199,7 @@ async fn a_name_only_the_company_proxy_can_resolve_goes_by_name_after_the_rules_
     assert_eq!(code, 403);
     assert_eq!(header(&headers, "x-puddle-decision"), Some("pending"));
     assert_eq!(proxy.connections(), 0);
+    rig.events(1).await;
 
     rig.policy.allow(&host("wiki.corp.test"));
     let (code, _, mut tunnel) = guest.connect_to(&authority).await;

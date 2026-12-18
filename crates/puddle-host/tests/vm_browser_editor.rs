@@ -2662,7 +2662,7 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
     editor.finish().await;
 }
 
-/// The hostile extension guest root plants (HG-31): `package.json`, and `extension.js` with the
+/// The hostile extension guest root plants: `package.json`, and `extension.js` with the
 /// needles filled in. It runs in the window's extension host as soon as the editor starts, tries what
 /// an extension can do against the workbench and writes what it saw to [`HOSTILE_RESULT`]. Needles are
 /// written reversed, so the guest never holds one in the clear outside the scan's own memory (the scan
@@ -2767,7 +2767,7 @@ fn reversed(text: &str) -> String {
     text.chars().rev().collect()
 }
 
-/// K tier, code-server, HG-31's browser half. Guest root puts an extension in the editor server's
+/// K tier, code-server. A hostile extension in the browser editor. Guest root puts an extension in the editor server's
 /// extensions folder, which is what it can do; the window's extension host runs it. It looks for a
 /// command that opens a terminal or console on the computer of the window, asks for a GitHub and a
 /// Microsoft sign-in without a prompt, reads another extension's secret, and searches everything it
@@ -2808,20 +2808,24 @@ async fn vm_browser_code_server_an_extension_guest_root_planted_finds_no_host_co
     }
     editor.attach().await;
     editor.explorer("window").await;
-    let mut said = String::new();
-    for _ in 0..75 {
-        said = editor
-            .guest(&format!("cat {HOSTILE_RESULT} 2>/dev/null; true"))
-            .await;
-        if !said.trim().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
-    if said.trim().is_empty() {
-        let state = editor.guest(HOSTILE_STATE).await;
-        panic!("the planted extension left no report; the guest shows:\n{state}");
-    }
+    let said = puddle_test_kit::eventually_async(
+        "the planted extension's report",
+        Duration::from_secs(90),
+        || async {
+            let out = editor
+                .guest(&format!("cat {HOSTILE_RESULT} 2>/dev/null; true"))
+                .await;
+            if out.trim().is_empty() {
+                Err(format!(
+                    "no report yet; the guest shows:\n{}",
+                    editor.guest(HOSTILE_STATE).await
+                ))
+            } else {
+                Ok(out)
+            }
+        },
+    )
+    .await;
     eprintln!("the extension reported: {said}");
     let report: Value = serde_json::from_str(said.trim()).expect("the report is JSON");
     // The extension ran in the web workbench's extension host, not in a desktop one.

@@ -137,6 +137,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the diff-coverage gate needs the base commit
+      - uses: ./.github/actions/runner-cpu
       # Runners of the pool sometimes start with a 72 GB root disk (14 GB free) instead of 145 GB; this removes
       # the preinstalled toolchains no job uses when under 60 GB is free (ci/free-disk.sh) and prints what it freed.
       - name: free disk space on a runner that starts low
@@ -393,6 +394,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the secrets gate scans the pull request's commits
+      - uses: ./.github/actions/runner-cpu
       # Runners of the pool sometimes start with a 72 GB root disk (14 GB free) instead of 145 GB; this removes
       # the preinstalled toolchains no job uses when under 60 GB is free (ci/free-disk.sh) and prints what it freed.
       - name: free disk space on a runner that starts low
@@ -752,6 +754,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the diff-coverage gate needs the base commit
+      - uses: ./.github/actions/runner-cpu
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
       # No Rust cache here. The end-to-end tests build the API fixture server, and the Rust job's 5 GiB entry
@@ -834,6 +837,7 @@ jobs:
       PUDDLE_E2E_PROJECTS: webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/runner-cpu
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
       # No Rust cache, for the reason given in the `ui` job.

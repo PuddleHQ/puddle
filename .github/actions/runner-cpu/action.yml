@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Prints the runner's CPU count and model. Hosted runners come in at least two speeds (the same commit ran
+# 49-59 s on an AMD EPYC 7763 and 17-46 s on newer CPUs), and `runner_name` does not say which, so a job's
+# duration only reads against its limit when this line is in the step log. Evidence only, never a gate.
+name: runner-cpu
+description: Print the runner CPU model
+runs:
+  using: composite
+  steps:
+    - name: the runner (CPU count and model; hosted runners come in two speeds)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        echo "$(nproc) CPUs: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
+    - name: the runner (CPU count and model; hosted runners come in two speeds)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+        "$([Environment]::ProcessorCount) CPUs: $($c.Name.Trim())"

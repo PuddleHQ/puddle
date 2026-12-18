@@ -77,6 +77,7 @@ on:
       - ci/defender-on.ps1
       - ci/msi-standard-user.ps1
       - ci/msi-standard-user-negative.ps1
+      - ci/msi-per-machine-stop.ps1
       - ci/fetch-baseline-msi.sh
       - ci/fetch-tauri-cli.sh
       - ci/fetch-wix.sh
@@ -601,6 +602,13 @@ jobs:
         run: |
           $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
           ./ci/msi-standard-user-negative.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs\standard-user-negative"
+      # Over a per-machine Puddle the new MSI stops with one sentence and changes nothing (main.wxs, PuddleMachine).
+      - name: the installer stops over a per-machine Puddle
+        if: ${{ !cancelled() && steps.next-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
+          ./ci/msi-per-machine-stop.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs\per-machine-stop"
       - name: upload the installer and runtime logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

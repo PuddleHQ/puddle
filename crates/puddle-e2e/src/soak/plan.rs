@@ -283,7 +283,7 @@ impl Workload {
     /// not the work: a Js round is a whole vite install and build, and in the smoke profile its
     /// two periods are 60 s. On ubuntu-24.04 runners its smoke rounds took 32 to 45 s on the
     /// faster machines GitHub hands out and 49 to 60 s on the slower ones, whose release build of
-    /// the program takes 12.5 instead of 9.5 minutes as well (T-3563, soak runs 47408679807 and
+    /// the program takes 12.5 instead of 9.5 minutes as well (soak runs 47408679807 and
     /// 47428150268 on develop two hours apart; 50270040050 killed one at 60 s). 120 s is twice
     /// the slowest. In the smoke profile a round past three periods (90 s) is still MAJOR, as the
     /// third skipped round.

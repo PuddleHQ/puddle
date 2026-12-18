@@ -2,7 +2,9 @@
 # Mutation testing (docs/STANDARDS.md, "Mutation testing"; scripts/mutants.sh, cargo-mutants): a mutant is a
 # small change to product code, and a test suite that still passes has not tested that code.
 #  - pull requests: the mutants on the lines the change adds or changes, in the crates of
-#    scripts/mutants-crates.txt. Not yet a required check (the ruleset lists four).
+#    scripts/mutants-crates.txt. Not yet a required check (the ruleset lists four). A release PR to main
+#    (head release/*) measures from the last develop commit its head contains, not from main: every line in
+#    that range was judged on its own develop PR, and the whole range is hundreds of mutants over the job's limit.
 #  - nightly 03:53 UTC: every mutant of every listed crate, one job per crate. A crate whose inputs hash like
 #    those of its last passing run is skipped (the cache key is in scripts/mutants.sh). On Sundays the cache is
 #    ignored and everything runs, so a stale skip is found within a week.
@@ -55,10 +57,26 @@ jobs:
         with:
           shared-key: mutants
           save-if: ${{ github.ref == 'refs/heads/develop' }}
+      - name: base of a release PR (the last develop commit the head contains)
+        id: release-base
+        # A release/* head is develop plus merges of main, so main..head is the whole develop range since the last
+        # release. The merge base of the head with develop is the develop commit it equals (an empty diff when the head's
+        # tree is that commit's tree) or the last develop commit under release-only changes, which stay measured.
+        if: ${{ github.event.pull_request.base.ref == 'main' && startsWith(github.event.pull_request.head.ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(git merge-base "$HEAD_SHA" origin/develop) || base=
+          if [ -n "$base" ]; then
+            echo "mutants: release PR, measuring from develop commit $base ($(git rev-list --count "$base..$HEAD_SHA") commits to the head)"
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo "mutants: no develop ancestor of $HEAD_SHA, measuring from the PR base"
+          fi
       - name: mutants on the changed lines
         run: scripts/check.sh mutants
         env:
-          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+          DIFF_BASE: ${{ steps.release-base.outputs.base || github.event.pull_request.base.sha }}
       - name: survivors
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -177,6 +177,16 @@ impl Build {
         reader
     }
 
+    /// Waits until the audit holds `count` connection records, and returns them.
+    async fn records_written(&self, count: usize) -> Vec<(String, String, Option<i64>, u64)> {
+        puddle_test_kit::eventually(
+            "the connection records are written",
+            Duration::from_secs(5),
+            || Some(self.records()).filter(|records| records.len() >= count),
+        )
+        .await
+    }
+
     /// The `connection` records of the audit, oldest first, as `(host, decision, rule_id, ts)`.
     fn records(&self) -> Vec<(String, String, Option<i64>, u64)> {
         self.store
@@ -288,21 +298,20 @@ async fn the_audit_lists_the_requests_in_order_with_the_rule_that_decided_each()
     let mut build = build().await;
     let (code, ..) = build.get(REGISTRY, &registry, "/1").await;
     assert_eq!(code, 403);
+    // A record is written on a lane thread after the response head leaves, so the next request
+    // waits for it: its record would otherwise race this one on a loaded machine.
+    build.records_written(1).await;
     let allow = build.rule(Scope::Workspace(box_workspace()), REGISTRY, Effect::Allow);
     let (code, _, mut reader) = build.get(REGISTRY, &registry, "/2").await;
     assert_eq!(code, 200);
     reader.read_to_end(&mut Vec::new()).await.unwrap();
+    // the allowed request's record is written when its connection ends
+    build.records_written(2).await;
     let deny = build.rule(Scope::Workspace(box_workspace()), REGISTRY, Effect::Deny);
     let (code, ..) = build.get(REGISTRY, &registry, "/3").await;
     assert_eq!(code, 403);
 
-    // the allowed request's record is written when its connection ends
-    let records = puddle_test_kit::eventually(
-        "the three connection records are written",
-        Duration::from_secs(5),
-        || Some(build.records()).filter(|records| records.len() >= 3),
-    )
-    .await;
+    let records = build.records_written(3).await;
     let shown: Vec<_> = records
         .iter()
         .map(|(host, decision, rule, _)| (host.as_str(), decision.as_str(), *rule))

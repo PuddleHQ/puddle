@@ -18,7 +18,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::judge::{Schedule, Severity, judge};
+use super::judge::{Schedule, Severity, judge, judge_log};
 use super::plan::Profile;
 use super::run::{Options, run as run_soak};
 use super::sample::{Config, Sampler, Target};
@@ -103,10 +103,19 @@ fn closing_line(findings: usize, major: bool) -> String {
 }
 
 fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, String> {
-    let (pos, flags) = options(args, &["start", "active-hours", "idle-hours", "hour-secs"])?;
+    let (pos, flags) = options(
+        args,
+        &[
+            "start",
+            "active-hours",
+            "idle-hours",
+            "hour-secs",
+            "host-log",
+        ],
+    )?;
     let [path] = pos.as_slice() else {
         return Err(
-            "usage: puddle-soak judge metrics.tsv [--start EPOCH_S] [--active-hours N] [--idle-hours N] [--hour-secs S]".to_owned(),
+            "usage: puddle-soak judge metrics.tsv [--start EPOCH_S] [--active-hours N] [--idle-hours N] [--hour-secs S] [--host-log serve.log]".to_owned(),
         );
     };
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
@@ -127,7 +136,11 @@ fn judge_command(args: &[String], out: &mut impl std::io::Write) -> Result<u8, S
             .ok_or("--idle-hours is too large")?,
         hour,
     };
-    let findings = judge(&series, schedule);
+    let mut findings = judge(&series, schedule);
+    if let Some(log) = flag(&flags, "host-log") {
+        let raw = std::fs::read(log).map_err(|e| format!("{log}: {e}"))?;
+        findings.extend(judge_log(&String::from_utf8_lossy(&raw)));
+    }
     for f in &findings {
         writeln!(out, "{f}").map_err(|e| e.to_string())?;
     }

@@ -255,3 +255,21 @@ fn a_program_that_cannot_be_copied_is_an_error_naming_both_paths() {
     assert!(text.contains("missing") && text.contains("to"), "{text}");
     assert!(!dir.path().join("to").exists());
 }
+
+#[test]
+fn lag_warns_in_serve_log_fail_the_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("metrics.tsv"), "").unwrap();
+    let lag = "WARN the runtime woke a timer late late_ms=2000\n".repeat(6);
+    std::fs::write(dir.join("serve.log"), lag).unwrap();
+    let outcome = verdict(dir, &dir.join("metrics.tsv"), DAY, &[]).unwrap();
+    assert!(
+        outcome
+            .lines
+            .iter()
+            .any(|l| l.starts_with("MAJOR RuntimeLag serve.log: 6 runtime lag")),
+        "{:?}",
+        outcome.lines
+    );
+}

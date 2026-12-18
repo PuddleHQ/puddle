@@ -642,3 +642,47 @@ fn a_smoke_window_of_two_samples_is_measured() {
     let pts = [(0, 1.0), (7, 3.0)];
     assert_eq!(level(&pts, 0, 15), Some(2.0));
 }
+
+fn lag_line(late_ms: u64) -> String {
+    format!(
+        "2026-12-18T02:00:00Z  WARN puddle_host::runtime_lag: the runtime woke a timer late: a worker was blocked and the whole runtime stood still late_ms={late_ms}\n"
+    )
+}
+
+#[test]
+fn a_host_log_with_no_lag_lines_is_quiet() {
+    assert_eq!(
+        judge_log("INFO listening\nWARN something else late_ms=5000\n"),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_few_lag_lines_are_minor_and_name_the_worst() {
+    let log = format!("INFO up\n{}{}", lag_line(1200), lag_line(3400));
+    let [f] = judge_log(&log).try_into().unwrap();
+    assert_eq!(f.severity, Severity::Minor);
+    assert_eq!(f.check, Check::RuntimeLag);
+    assert!(f.detail.contains("2 runtime lag"), "{f}");
+    assert!(f.detail.contains("worst 3400 ms"), "{f}");
+}
+
+#[test]
+fn lag_lines_above_the_bound_are_major() {
+    let at_bound = lag_line(1100).repeat(RUNTIME_LAG_MAJOR_ABOVE);
+    assert_eq!(judge_log(&at_bound)[0].severity, Severity::Minor);
+    let over = lag_line(1100).repeat(RUNTIME_LAG_MAJOR_ABOVE + 1);
+    assert_eq!(judge_log(&over)[0].severity, Severity::Major);
+}
+
+#[test]
+fn a_lag_line_without_its_number_still_counts() {
+    let f = &judge_log("WARN the runtime woke a timer late\n")[0];
+    assert!(f.detail.contains("worst unknown ms"), "{f}");
+}
+
+#[test]
+fn the_lag_rule_reads_the_host_log_so_the_series_rules_skip_it() {
+    let s = with_rss(flat_rss);
+    assert_eq!(judge_only(&s, sched(), &[Check::RuntimeLag]), Vec::new());
+}

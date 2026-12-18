@@ -120,7 +120,8 @@ jobs:
             --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
           [ "$green" -gt 0 ] || { echo "::error::BLOCKED: no green ci run on $SHA; the soak waits for one"; exit 1; }
       - name: the runner (a round's time depends on it; hosted runners come in two speeds)
-        run: echo "$(nproc) CPUs: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
+        run: |
+          echo "$(nproc) CPUs: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
       - uses: ./.github/actions/kvm
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustc --version

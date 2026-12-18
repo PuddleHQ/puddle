@@ -136,14 +136,15 @@ pub struct VsCodeLaunch {
 impl VsCodeLaunch {
     /// The `settings.json` of the window: Puddle's ssh config and the remote's platform, no
     /// telemetry, no update, no trust prompt, no recommendation, no automatic fetch.
+    /// `remote.SSH.localServerDownload` keeps Remote-SSH's default, as a user's VS Code does: the
+    /// guest downloads the server through Puddle's proxy and this computer downloads it only when
+    /// that fails. Forcing the download onto this computer made the attach hang on one fetch.
     #[must_use]
     pub fn settings(&self) -> Value {
         let mut settings = json!({
             "remote.SSH.configFile": self.ssh_config.display().to_string(),
             "remote.SSH.path": self.ssh.display().to_string(),
             "remote.SSH.remotePlatform": { self.alias.clone(): "linux" },
-            // The guest has no route to the download server; the host downloads and uploads.
-            "remote.SSH.localServerDownload": "always",
             "remote.SSH.showLoginTerminal": false,
             "remote.SSH.connectTimeout": 120,
             "security.workspace.trust.enabled": false,

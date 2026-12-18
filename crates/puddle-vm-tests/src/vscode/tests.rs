@@ -30,6 +30,7 @@ fn the_settings_name_the_ssh_config_the_alias_platform_and_keep_the_machine_out(
     assert_eq!(settings["update.mode"], "none");
     assert_eq!(settings["security.workspace.trust.enabled"], false);
     assert!(settings.get("remote.SSH.useLocalServer").is_none());
+    assert!(settings.get("remote.SSH.localServerDownload").is_none());
     let local = VsCodeLaunch {
         use_local_server: Some(true),
         ..launch()

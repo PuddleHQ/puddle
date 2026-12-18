@@ -77,12 +77,11 @@ mod story {
     const CANARY: &str = "gho_PuddleCanaryNotARealToken0000000000";
 
     /// How long VS Code gets to attach, and to attach again after a reload: the first start
-    /// downloads the server in the guest (Remote-SSH uploads only its command line tool, which
-    /// fetches the server), unpacks and starts it.
+    /// downloads Remote-SSH's command line tool and the server in the guest, unpacks and starts it.
     const UP: Duration = Duration::from_secs(240);
 
-    /// The hosts Remote-SSH downloads its server from in the guest: the update service, which
-    /// redirects to the download host.
+    /// The hosts Remote-SSH downloads its command line tool and server from in the guest: the
+    /// update service, which redirects to the download host.
     const SERVER_DOWNLOAD: [&str; 2] = [
         "update.code.visualstudio.com",
         "vscode.download.prss.microsoft.com",

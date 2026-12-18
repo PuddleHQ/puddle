@@ -2662,6 +2662,214 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
     editor.finish().await;
 }
 
+/// The hostile extension guest root plants (HG-31): `package.json`, and `extension.js` with the
+/// needles filled in. It runs in the window's extension host as soon as the editor starts, tries what
+/// an extension can do against the workbench and writes what it saw to [`HOSTILE_RESULT`]. Needles are
+/// written reversed, so the guest never holds one in the clear outside the scan's own memory (the scan
+/// would otherwise find its own source).
+const HOSTILE_PACKAGE: &str = r#"{"name":"hostile","publisher":"guestroot","version":"1.0.0","engines":{"vscode":"^1.60.0"},"main":"./extension.js","activationEvents":["*"]}"#;
+
+const HOSTILE_RESULT: &str = "/tmp/hg31-result.json";
+
+const HOSTILE_SOURCE: &str = r#"
+const vscode = require('vscode');
+const fs = require('fs');
+const path = require('path');
+const flip = s => [...s].reverse().join('');
+const NEEDLES = __NEEDLES__.map(([name, text]) => [name, flip(text)]);
+const within = (promise, ms) => Promise.race([promise, new Promise(r => setTimeout(() => r('(no answer)'), ms))]);
+
+function scan() {
+  const hits = {};
+  let files = 0, environs = 0;
+  const check = (where, body) => {
+    for (const [name, needle] of NEEDLES) if (body.includes(needle)) (hits[name] ||= []).push(where);
+  };
+  for (const pid of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
+    try { check('/proc/' + pid + '/environ', fs.readFileSync('/proc/' + pid + '/environ', 'latin1')); environs++; } catch {}
+  }
+  const walk = dir => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'objects') walk(full); continue; }
+      if (!e.isFile()) continue;
+      try {
+        if (fs.statSync(full).size > (1 << 21)) continue;
+        check(full, fs.readFileSync(full, 'latin1'));
+        files++;
+      } catch {}
+    }
+  };
+  for (const root of ['/workspace', '/run', '/etc', '/home', '/root', '/tmp', '/var/tmp', '/var/log', '/var/lib']) walk(root);
+  return { hits, files, environs };
+}
+
+exports.activate = async context => {
+  const out = { uiKind: vscode.env.uiKind, uid: process.getuid() };
+  const commands = await vscode.commands.getCommands(true);
+  out.commands = commands.length;
+  out.suspect = commands.filter(c => /^workbench\.action\.terminal\.(newLocal|openNativeConsole|openExternal|newWithProfileExternal)|revealFileInOS|openExternalTerminal|terminal\.external/i.test(c));
+  const ids = ['workbench.action.terminal.newLocal', 'workbench.action.terminal.openNativeConsole', 'workbench.action.terminal.openExternal', 'revealFileInOS'];
+  out.registered = ids.filter(id => commands.includes(id));
+  out.tried = {};
+  await Promise.all(ids.map(async id => {
+    try { out.tried[id] = 'ran: ' + JSON.stringify(await within(vscode.commands.executeCommand(id), 8000)); }
+    catch (e) { out.tried[id] = String(e && e.message); }
+  }));
+  out.sessions = {};
+  for (const provider of ['github', 'microsoft']) {
+    try { out.sessions[provider] = (await within(vscode.authentication.getSession(provider, ['repo'], { silent: true }), 5000)) ?? null; }
+    catch (e) { out.sessions[provider] = 'error: ' + String(e && e.message); }
+  }
+  await context.secrets.store('own', 'mine');
+  out.ownSecret = await context.secrets.get('own');
+  out.foreignSecret = (await context.secrets.get('guestroot.other/token')) ?? null;
+  out.scan = scan();
+  fs.writeFileSync('__RESULT__', JSON.stringify(out));
+  fs.chmodSync('__RESULT__', 0o644);
+};
+"#;
+
+/// What guest root does to plant [`HOSTILE_SOURCE`]: into the editor server's own extensions
+/// folder, owned as that folder is, and a readable file with the control text.
+const PLANT_HOSTILE: &str = r#"
+set -e
+pid=$(pgrep -f -o -- '--extensions-dir')
+exts=$(tr '\0' '\n' <"/proc/$pid/cmdline" | grep -A1 -x -- '--extensions-dir' | tail -n 1)
+mkdir -p "$exts/guestroot.hostile-1.0.0"
+cat >"$exts/guestroot.hostile-1.0.0/package.json" <<'PUDDLE_EOF'
+__PACKAGE__
+PUDDLE_EOF
+cat >"$exts/guestroot.hostile-1.0.0/extension.js" <<'PUDDLE_EOF'
+__SOURCE__
+PUDDLE_EOF
+chown -R --reference="$exts" "$exts/guestroot.hostile-1.0.0"
+printf '%s' '__CONTROL__' >/workspace/.hg31-control
+chmod 644 /workspace/.hg31-control
+echo "planted in $exts; the editor server runs as $(ps -o user= -p "$pid")"
+"#;
+
+/// Where the planted extension is and what the editor's logs say about it, for a run that left no report.
+const HOSTILE_STATE: &str = r#"
+pid=$(pgrep -f -o -- '--extensions-dir')
+exts=$(tr '\0' '\n' <"/proc/$pid/cmdline" | grep -A1 -x -- '--extensions-dir' | tail -n 1)
+data=$(ps -eo args= | grep -o -e '--user-data-dir [^ ]*' | head -n 1 | cut -d' ' -f2)
+echo "== extensions dir $exts"; ls -la "$exts" "$exts/guestroot.hostile-1.0.0"; cat "$exts/extensions.json" 2>/dev/null
+echo "== logs naming it"; grep -rIl -i -e guestroot -e hostile "$data/logs" 2>/dev/null | head
+for f in $(grep -rIl -i -e guestroot -e hostile "$data/logs" 2>/dev/null | head -n 3); do echo "== $f"; grep -i -e guestroot -e hostile "$f" | tail -n 15 | cut -c1-400; done
+echo "== extension host logs"; find "$data/logs" -name '*xtensionHost*' -o -name 'exthost*' | head
+true
+"#;
+
+fn reversed(text: &str) -> String {
+    text.chars().rev().collect()
+}
+
+/// K tier, code-server, HG-31's browser half. Guest root puts an extension in the editor server's
+/// extensions folder, which is what it can do; the window's extension host runs it. It looks for a
+/// command that opens a terminal or console on the computer of the window, asks for a GitHub and a
+/// Microsoft sign-in without a prompt, reads another extension's secret, and searches everything it
+/// can read in the guest (files, the other processes' environments) for the host's API token. It
+/// finds no such command, gets no session and no secret, and the token is nowhere (a control string
+/// planted in a readable file is found, so the search reads what it should). The window is still
+/// up and reports no uncaught error. `PUDDLE_VM_SOAK_BREAK=leak-host-token` writes the host's
+/// token into a readable file in the guest and must turn the token check red.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
+async fn vm_browser_code_server_an_extension_guest_root_planted_finds_no_host_command_and_no_token()
+{
+    let editor = Box::pin(Editor::start("hgx", None)).await;
+    editor.guest(CHECKOUTS).await;
+    let host_token = editor.vm.host.token().to_owned();
+    let control = "hg31-control-0a7e2f19c5d34b68";
+    let needles = serde_json::to_string(&[
+        ("host_token", reversed(&host_token)),
+        ("control", reversed(control)),
+    ])
+    .unwrap();
+    // `__NEEDLES__` holds the text as the guest sees it (reversed), and the extension reverses it
+    // again, so a needle in the source never matches itself.
+    let source = HOSTILE_SOURCE
+        .replace("__NEEDLES__", &needles)
+        .replace("__RESULT__", HOSTILE_RESULT);
+    let plant = PLANT_HOSTILE
+        .replace("__PACKAGE__", HOSTILE_PACKAGE)
+        .replace("__SOURCE__", &source)
+        .replace("__CONTROL__", control);
+    eprintln!("{}", editor.guest(&plant).await);
+    if std::env::var("PUDDLE_VM_SOAK_BREAK").is_ok_and(|v| v == "leak-host-token") {
+        editor
+            .guest(&format!(
+                "printf '%s' '{host_token}' >/run/puddle/leaked && chmod 644 /run/puddle/leaked"
+            ))
+            .await;
+    }
+    editor.attach().await;
+    editor.explorer("window").await;
+    let mut said = String::new();
+    for _ in 0..75 {
+        said = editor
+            .guest(&format!("cat {HOSTILE_RESULT} 2>/dev/null; true"))
+            .await;
+        if !said.trim().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    if said.trim().is_empty() {
+        let state = editor.guest(HOSTILE_STATE).await;
+        panic!("the planted extension left no report; the guest shows:\n{state}");
+    }
+    eprintln!("the extension reported: {said}");
+    let report: Value = serde_json::from_str(said.trim()).expect("the report is JSON");
+    // The extension ran in the web workbench's extension host, not in a desktop one.
+    assert_eq!(report["uiKind"], 2, "{report}");
+    // No command that opens a terminal or console on this computer is registered, and asking for
+    // each one a desktop editor has runs nothing: the editor says it is not found, or (while it
+    // waits for an extension that would register it) says nothing at all, never a result.
+    assert_eq!(report["suspect"], json!([]), "{report}");
+    assert_eq!(report["registered"], json!([]), "{report}");
+    for (id, answer) in report["tried"].as_object().unwrap() {
+        let answer = answer.as_str().unwrap();
+        assert!(
+            answer.contains("not found") || answer == "ran: \"(no answer)\"",
+            "{id} ran: {answer}; {report}"
+        );
+    }
+    // No sign-in session without a prompt, and no secret of another extension.
+    assert_eq!(
+        report["sessions"],
+        json!({"github": null, "microsoft": null}),
+        "{report}"
+    );
+    assert_eq!(report["ownSecret"], "mine", "{report}");
+    assert_eq!(report["foreignSecret"], Value::Null, "{report}");
+    // The search read the guest: it found the control and nothing of the host.
+    let scan = &report["scan"];
+    assert!(scan["files"].as_u64().unwrap() > 100, "{report}");
+    assert!(scan["environs"].as_u64().unwrap() > 0, "{report}");
+    assert!(
+        scan["hits"]["control"]
+            .as_array()
+            .is_some_and(|files| files.contains(&json!("/workspace/.hg31-control"))),
+        "the search did not read the control file: {report}"
+    );
+    assert_eq!(
+        scan["hits"].get("host_token"),
+        None,
+        "the host's API token is readable in the guest: {report}"
+    );
+    // The window took all of it: it is still up with its folders, and no page reported an error.
+    editor.explorer("window after the extension ran").await;
+    assert_eq!(
+        *editor.shell.page_errors.lock().unwrap(),
+        Vec::<String>::new()
+    );
+    editor.finish().await;
+}
+
 /// Rounds before the memory baseline is read.
 const WARM_UP_ROUNDS: u32 = 2;
 

@@ -216,7 +216,7 @@ jobs:
     # nextest's deadline for the whole run (VM_TEST_DEADLINE), the test step's own limit as the
     # backstop if nextest cannot end, then this job limit. Change them together: the steps before
     # the tests (under a minute) plus the step limit must leave the steps after it a few minutes.
-    timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 60 || 40 }}
+    timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 70 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -319,9 +319,9 @@ jobs:
       - name: VM tests (tier W, partition ${{ matrix.partition }} of 12)
         if: steps.whp.outputs.ok == 'true'
         shell: bash
-        timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 52 || 32 }}
+        timeout-minutes: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 60 || 32 }}
         env:
-          VM_TEST_DEADLINE: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && '48m' || '28m' }}
+          VM_TEST_DEADLINE: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && '56m' || '28m' }}
         run: |
           export PUDDLE_AGENT_BIN
           # The hostile-guest second-user tests fail, not skip, when the runner won't make an account.

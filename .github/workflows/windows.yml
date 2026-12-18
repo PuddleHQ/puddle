@@ -465,7 +465,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.ui != 'false' && needs.scope.outputs.light != 'true' && needs.scope.outputs.defer_win_ui != 'true' }}
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 50 # 14 runs: median 27 min, max 33.3
     # `actions: write` for ci/cancel-group.sh (it covers the read ci/should-run.sh needs; a separate gate job would be billed a full minute).
     permissions:
       contents: read
@@ -708,7 +708,7 @@ jobs:
       || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main')
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') }}
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60 # 10 runs: median 40 min, max 44.1
     # `actions: write` for ci/cancel-group.sh (it covers the read ci/should-run.sh needs; a separate gate job would be billed a full minute).
     permissions:
       contents: read

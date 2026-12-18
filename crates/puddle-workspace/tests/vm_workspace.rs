@@ -42,7 +42,7 @@ use puddle_proxy::{Proxy, Route};
 use puddle_types::{
     GuestEnv, Host, ImageRef, MemoryMib, NullSink, SandboxName, SessionUser, WorkspaceId,
 };
-use puddle_vm_tests::{DEBIAN_DEVCONTAINER, Settings, VmEnv};
+use puddle_vm_tests::{DEBIAN_DEVCONTAINER, Settings, VmEnv, pull_with_retry};
 use puddle_workspace::{Layout, WorkspaceConfig, Workspaces};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -123,7 +123,7 @@ struct Boot {
 impl Boot {
     async fn new(rt: &MsbRuntime, tag: &str, env: &GuestEnv, agent: bool) -> Self {
         let image = ImageRef::new(DEBIAN_DEVCONTAINER).unwrap();
-        let config = rt.pull_image(&image).await.unwrap();
+        let config = pull_with_retry(rt, &image).await.unwrap();
         let builder = BootPlan::builder(&config)
             .env(env)
             .git_identity(GitIdentity::new("VM Test", "vm@example.org").unwrap());

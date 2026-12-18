@@ -31,7 +31,7 @@ use puddle_proxy::testing::StaticResolver;
 use puddle_proxy::{Proxy, PullProxy};
 use puddle_store::{Actor, Effect, Limits, ManualClock, NewRule, Pattern, Scope, Store};
 use puddle_types::{ImageRef, LocalCategory, NullSink, WorkspaceId};
-use puddle_vm_tests::{DEBIAN_DEVCONTAINER, Settings};
+use puddle_vm_tests::{DEBIAN_DEVCONTAINER, Settings, pull_with_retry};
 use support::mount_attack::{ATTACK, HostDir, Report, judge, judge_outcomes, sha256_hex};
 use support::{cleanup, spec};
 
@@ -88,7 +88,7 @@ impl Booted {
 async fn boot(settings: &Settings, tag: &str, route: Option<&std::path::Path>) -> Booted {
     let rt = support::runtime(settings).await;
     let image = ImageRef::new(DEBIAN_DEVCONTAINER).unwrap();
-    let config = rt.pull_image(&image).await.expect("pull");
+    let config = pull_with_retry(&rt, &image).await.expect("pull");
     let plan = BootPlan::builder(&config).build().unwrap();
     let assets = rt.config().guest_share.join(format!("hostile-{tag}"));
     let mounts = write_assets(&assets).unwrap();

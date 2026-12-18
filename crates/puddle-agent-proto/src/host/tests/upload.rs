@@ -10,6 +10,15 @@ use crate::upload::{UploadError, UploadReply, UploadRequest};
 /// Runs a fake agent that answers `ready`, reads `size` bytes and answers `last`. The bytes it
 /// read go down the returned channel.
 async fn upload_link(last: UploadReply) -> (GuestLink, mpsc::UnboundedReceiver<Vec<u8>>, Harness) {
+    upload_link_answering(UploadReply::Ready, last).await
+}
+
+/// [`upload_link`] whose agent answers the request with `first`; any answer but `ready` ends the
+/// stream there, before a byte is read.
+async fn upload_link_answering(
+    first: UploadReply,
+    last: UploadReply,
+) -> (GuestLink, mpsc::UnboundedReceiver<Vec<u8>>, Harness) {
     let reach = Arc::new(Reach::default());
     let mut h = start_handler(
         Arc::new(Reaching(Arc::clone(&reach))),
@@ -26,7 +35,7 @@ async fn upload_link(last: UploadReply) -> (GuestLink, mpsc::UnboundedReceiver<V
     tokio::spawn(async move {
         let _control = c;
         while let Some(mut stream) = inbound.recv().await {
-            let last = last.clone();
+            let (first, last) = (first.clone(), last.clone());
             let seen = seen.clone();
             tokio::spawn(async move {
                 let preamble = read_line_exact(&mut stream, MAX_PREAMBLE).await.unwrap();
@@ -35,10 +44,10 @@ async fn upload_link(last: UploadReply) -> (GuestLink, mpsc::UnboundedReceiver<V
                     .await
                     .unwrap();
                 let request = UploadRequest::from_line(&first).unwrap();
-                stream
-                    .write_all(&UploadReply::Ready.to_line())
-                    .await
-                    .unwrap();
+                stream.write_all(&first.to_line()).await.unwrap();
+                if !matches!(first, UploadReply::Ready) {
+                    return;
+                }
                 let mut body = vec![0u8; usize::try_from(request.size).unwrap()];
                 stream.read_exact(&mut body).await.unwrap();
                 seen.send(body).unwrap();
@@ -149,4 +158,31 @@ async fn upload_reports_a_second_ready_as_an_unreadable_answer() {
     let request = UploadRequest::new("/w", "a", 1);
     let err = link.upload(&request, pieces(&[b"x"])).await.unwrap_err();
     assert!(matches!(err, UploadError::Io(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn upload_reports_a_refusal_of_the_request_before_any_byte_is_sent() {
+    let (link, mut bytes, _h) =
+        upload_link_answering(UploadReply::refused("no such folder"), UploadReply::Ready).await;
+    let request = UploadRequest::new("/w", "a", 1);
+    let err = link.upload(&request, pieces(&[b"x"])).await.unwrap_err();
+    assert!(
+        matches!(&err, UploadError::Refused(why) if why == "no such folder"),
+        "{err:?}"
+    );
+    assert!(bytes.try_recv().is_err(), "the agent read no body");
+}
+
+#[tokio::test]
+async fn upload_reports_a_file_stored_before_any_byte_was_sent_as_an_unreadable_answer() {
+    let stored = UploadReply::Stored {
+        path: "/w/a".into(),
+    };
+    let (link, _bytes, _h) = upload_link_answering(stored, UploadReply::Ready).await;
+    let request = UploadRequest::new("/w", "a", 1);
+    let err = link.upload(&request, pieces(&[b"x"])).await.unwrap_err();
+    assert!(
+        matches!(&err, UploadError::Io(why) if why == "the agent stored a file nobody sent"),
+        "{err:?}"
+    );
 }

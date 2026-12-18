@@ -295,6 +295,67 @@ async fn a_create_while_the_download_runs_joins_it_and_shows_its_bytes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_create_that_joins_the_download_while_it_unpacks_shows_the_unpack_and_a_second_start_joins_too()
+ {
+    let rig = Rig::named_ids();
+    rig.runtime.script_pull(vec![
+        PullProgress {
+            phase: PullPhase::Downloading,
+            done: mib(100),
+            total: Some(mib(100)),
+        },
+        PullProgress {
+            phase: PullPhase::Unpacking,
+            done: 0,
+            total: None,
+        },
+    ]);
+    let mut held = rig.runtime.hold_next_call(Op::PullImage);
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    api.post("/api/image-download", "").await;
+    held.wait_reached().await;
+    events
+        .until(
+            |e| e["type"] == "image_download_changed" && e["download"]["state"] == "unpacking",
+            Duration::from_secs(20),
+        )
+        .await;
+
+    let again = api.post("/api/image-download", "").await;
+    assert_eq!(again.status, 200, "{}", again.body);
+    assert_eq!(
+        download_of(&again).0,
+        "unpacking",
+        "a second start joins the first"
+    );
+
+    let made = api.post("/api/workspaces", &new_workspace("acme")).await;
+    assert_eq!(made.status, 202, "{}", made.body);
+    events
+        .until(
+            |e| e["type"] == "workspace_progress" && e["step"] == "unpacking_image",
+            Duration::from_secs(20),
+        )
+        .await;
+    drop(held);
+    let end = events.until(ended("acme"), Duration::from_secs(20)).await;
+    assert_eq!(end["step"], "done", "{end}");
+    let pulls = rig
+        .runtime
+        .calls()
+        .iter()
+        .filter(|c| c.op == Op::PullImage)
+        .count();
+    assert_eq!(
+        pulls, 2,
+        "one download for both starts, then the create's own cached lookup"
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_download_goes_idle_and_a_new_start_runs_it_again() {
     let rig = Rig::named_ids();
     scripted_download(&rig);

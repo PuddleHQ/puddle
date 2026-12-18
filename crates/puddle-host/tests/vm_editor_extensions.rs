@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The bundled code-server installs an extension in a fresh workspace once the user approved Open
-//! VSX's two hosts in the Inbox, one approval each (K on Linux KVM): Puddle allows no editor host by
+//! VSX's two hosts in the Inbox, one approval each (K on Linux KVM, W on Windows WHP): Puddle allows no editor host by
 //! itself (rules spec R-41), so the first install waits for the user like any other tool's request,
 //! and the Inbox says what the request is for.
 //!
@@ -10,8 +10,8 @@
 //! third party on purpose: only it can say whether the hosts an install needs are the hosts the
 //! Inbox asks for (the file download is a redirect to a second host).
 //!
-//! Linux only: the pinned code-server release is a Linux build (`PUDDLE_CODE_SERVER_DIR`).
-#![cfg(target_os = "linux")]
+//! The pinned code-server release is a Linux build that runs in the guest, so it runs on Windows WHP too
+//! (`PUDDLE_CODE_SERVER_DIR`).
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] functions fail the test by panicking"
@@ -23,13 +23,14 @@ use puddle_host_test_support::vm_support;
 use std::time::Duration;
 
 use puddle_compute::{ExecRequest, Runtime as _, Sandbox as _};
+#[cfg(unix)]
 use puddle_e2e::lab::{Squid, SquidOptions};
 use puddle_types::WorkspaceId;
 use serde_json::{Value, json};
 use support::{Api, ended, named_id_options};
-use vm_support::{
-    VmHost, guest, guest_live, guest_within, start_vm_host_config, through_company_proxy_port,
-};
+use vm_support::{VmHost, guest, guest_live, start_vm_host_config};
+#[cfg(unix)]
+use vm_support::{guest_within, through_company_proxy_port};
 
 /// A small extension that is on Open VSX.
 const EXTENSION: &str = "EditorConfig.EditorConfig";
@@ -349,6 +350,7 @@ async fn vm_editor_installs_an_extension_from_open_vsx_after_one_approval_per_ho
 /// the workspace's user in a login shell: a wheel from `PyPI` into a virtual environment, then a
 /// build from source (the sdist, and the build backend it fetches into its isolated build
 /// environment).
+#[cfg(unix)]
 const PIP_AND_A_BUILD: &str = r#"
 set -e
 python3 -m venv ~/venv
@@ -363,6 +365,8 @@ python3 -m venv ~/venv
 /// extension install from Open VSX all reach their hosts, and Squid's own access log is the
 /// witness that every one of them went through it. The tools reach live third parties (`PyPI`,
 /// Open VSX), so this is a radar: an outage there fails it, a per-pull-request job skips it.
+// Squid (the lab's proxy) is Unix-only, and this radar test runs in no VM tier (ci/vm-filter.sh).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vm_radar_company_squid_carries_pip_a_build_and_an_open_vsx_install() {
     let Some(squid) = Squid::start(&SquidOptions::open(&[80, 443]).live()) else {

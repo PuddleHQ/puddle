@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The editor defaults on a real microVM (K on Linux KVM): the host plans the file, the agent
+//! The editor defaults on a real microVM (K on Linux KVM, W on Windows WHP): the host plans the file, the agent
 //! merges it into code-server's own settings before the server starts, and a later start never
 //! overwrites a key the user changed in the guest.
-#![cfg(target_os = "linux")]
 
 use puddle_host_test_support::support;
 use puddle_host_test_support::vm_support;

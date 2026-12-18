@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Smoke for the VM tier's browser client: headless Chromium and node each load something over a
 //! real loopback connection and read a result back. It boots no VM: the server is the test's own
-//! (the browser editor tests put the host's front there). Linux only, because only `vm-linux`
-//! installs the browser (docs of `puddle_vm_tests::BrowserClient`).
-#![cfg(target_os = "linux")]
+//! (the browser editor tests put the host's front there). It runs on every VM tier that installs the browser
+//! (`vm-linux`, `vm-windows`; docs of `puddle_vm_tests::BrowserClient`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

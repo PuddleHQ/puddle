@@ -243,12 +243,14 @@ jobs:
         if: needs.test-build.outputs.run == 'true'
         with:
           tool: cargo-nextest@0.9.146
-      # One test (puddle-runtime's dev_override) runs `rustc` on one dependency-free file, so the pinned
-      # toolchain must be here although nothing is compiled by the job itself.
-      - name: Toolchain (for the one test that runs rustc)
+      # Tests run cargo here although nothing is compiled by the job itself: xtask's `cargo tree` checks and
+      # puddle-app's wry_defaults (`cargo metadata`) read the whole dependency graph, so the pinned toolchain
+      # and the downloaded crate sources must be here (without them: `failed to load source for dependency
+      # msb-imago`). puddle-runtime's dev_override only runs `rustc` on one dependency-free file.
+      - name: Toolchain and crate sources (for the tests that run cargo)
         if: needs.test-build.outputs.run == 'true'
         shell: bash
-        run: rustup toolchain install
+        run: rustup toolchain install && ci/cargo-fetch.sh
       # The corporate-lab fixtures (crates/puddle-e2e/src/lab) run mitmproxy as the NTLM proxy and the
       # TLS interceptor; pinned with hashes in ci/lab/requirements.txt (Dependabot's uv entry bumps it).
       - name: mitmproxy for the corporate-lab fixtures

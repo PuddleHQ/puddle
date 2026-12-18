@@ -39,6 +39,8 @@ fn the_ssh_agent_pipe_is_unset_by_default_and_a_blank_value_is_unset() {
 fn the_free_space_lines_default_to_20_and_5_gb_and_a_stored_pair_out_of_order_is_clamped() {
     let defaults = UiPrefs::default();
     assert!(defaults.notify_low_disk_space());
+    assert!(defaults.notify_workspace_ready());
+    assert!(defaults.notify_port_listening());
     let limits = defaults.disk_limits();
     assert_eq!((limits.warn().gb(), limits.fail().gb()), (20, 5));
 
@@ -63,7 +65,7 @@ fn the_free_space_lines_default_to_20_and_5_gb_and_a_stored_pair_out_of_order_is
     assert_eq!((limits.warn().gb(), limits.fail().gb()), (8, 8));
 
     let zero = GlobalSettings::from_document(json!({"ui": {"disk_warn_free_gb": 0}}));
-    assert!(zero.is_err(), "a line of 0 GB would never warn");
+    assert!(zero.is_err(), "a line of 0 GiB would never warn");
 }
 
 #[test]
@@ -102,6 +104,7 @@ fn ui_prefs_and_server_choice_default_and_round_trip() {
     assert!(ui.confirm_global_rules());
     assert!(ui.inbox_shortcuts());
     assert!(!ui.start_at_login());
+    assert!(!ui.restore_running());
     assert_eq!(ui.app_icon(), AppIconChoice::Duck);
 
     let doc = json!({
@@ -110,7 +113,7 @@ fn ui_prefs_and_server_choice_default_and_round_trip() {
         "ui": { "theme": "dark", "density": "compact", "palette": "custom", "custom_accent": "#0a6a85", "notifications": false, "sound": true, "close_behaviour": "quit", "minimize_to_tray": true,
                  "notify_only_unfocused": false, "badge": false, "notify_oom": false,
                  "notify_unexpected_stop": false, "confirm_global_rules": false, "inbox_shortcuts": false,
-                 "start_at_login": true, "app_icon": "duck_front" },
+                 "start_at_login": true, "restore_running": true, "app_icon": "duck_front" },
     });
     let loaded = GlobalSettings::from_document(doc.clone()).unwrap();
     assert_eq!(loaded.unknown_fields, Vec::<String>::new());
@@ -142,6 +145,7 @@ fn ui_prefs_and_server_choice_default_and_round_trip() {
     assert!(!ui.confirm_global_rules());
     assert!(!ui.inbox_shortcuts());
     assert!(ui.start_at_login());
+    assert!(ui.restore_running());
     assert_eq!(ui.app_icon(), AppIconChoice::DuckFront);
     assert_eq!(loaded.settings.to_document().unwrap(), doc);
 }
@@ -413,4 +417,19 @@ fn the_ssh_agent_pipe_must_be_local_and_the_stored_extension_list_is_bounded() {
         let doc = json!({"ui": {"ssh_agent_pipe": bad}});
         assert!(GlobalSettings::from_document(doc).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn the_port_notice_switch_is_on_until_stored_off_and_round_trips() {
+    let on = GlobalSettings::from_document(json!({"ui": {}})).unwrap();
+    assert!(on.settings.ui.notify_port_listening());
+    assert_eq!(on.settings.to_document().unwrap()["ui"], json!(null));
+
+    let off =
+        GlobalSettings::from_document(json!({"ui": {"notify_port_listening": false}})).unwrap();
+    assert!(!off.settings.ui.notify_port_listening());
+    assert_eq!(
+        off.settings.to_document().unwrap()["ui"],
+        json!({"notify_port_listening": false})
+    );
 }

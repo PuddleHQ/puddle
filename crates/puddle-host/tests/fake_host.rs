@@ -61,6 +61,9 @@ mod dropped_requests;
 mod editor_attach;
 #[path = "fake_host/editor_problems.rs"]
 mod editor_problems;
+#[cfg(unix)]
+#[path = "fake_host/editor_unpack.rs"]
+mod editor_unpack;
 #[path = "fake_host/environment_and_secrets.rs"]
 mod environment_and_secrets;
 #[path = "fake_host/file_vault.rs"]
@@ -96,6 +99,8 @@ mod repositories;
 mod restart_and_crash;
 #[path = "fake_host/restore.rs"]
 mod restore;
+#[path = "fake_host/restore_running.rs"]
+mod restore_running;
 #[path = "fake_host/root_disk.rs"]
 mod root_disk;
 #[path = "fake_host/rules_after_restart.rs"]
@@ -125,6 +130,8 @@ mod tools_install;
 mod upgrade_fixtures;
 #[path = "fake_host/workspace_list_at_start.rs"]
 mod workspace_list_at_start;
+#[path = "fake_host/workspace_usage.rs"]
+mod workspace_usage;
 
 use std::fmt::Write as _;
 use std::future::Future;

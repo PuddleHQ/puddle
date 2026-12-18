@@ -5,6 +5,7 @@ import { SETTLE_MS } from "#lib/decision/settled.ts";
 import { ask } from "#lib/testing/fake-ssh-agent.ts";
 import { request } from "#lib/testing/fake-inbox.ts";
 import RequestRow from "./RequestRow.svelte";
+import ProxySignInAsks from "./ProxySignInAsks.svelte";
 import SshAgentAsks from "./SshAgentAsks.svelte";
 
 type Hook = { __PUDDLE_SETTLE_MS__?: number };
@@ -64,5 +65,22 @@ describe("a click on a row that has not settled", () => {
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
     await fireEvent.click(screen.getByRole("button", { name: /^Allow once/ }));
     expect(onAnswer).toHaveBeenCalledWith(first, "once");
+  });
+
+  it("is refused on a proxy sign-in question, and counts once it has settled", async () => {
+    const onAnswer = vi.fn();
+    render(ProxySignInAsks, {
+      props: { hosts: ["wpad-proxy.test"], onAnswer },
+    } as never);
+    const allow = screen.getByRole("button", {
+      name: "Allow signing in to wpad-proxy.test",
+    });
+    await fireEvent.click(allow);
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(LINE);
+
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    await fireEvent.click(allow);
+    expect(onAnswer).toHaveBeenCalledWith("wpad-proxy.test", true);
   });
 });

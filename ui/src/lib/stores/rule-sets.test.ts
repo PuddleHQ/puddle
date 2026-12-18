@@ -36,12 +36,12 @@ afterEach(() => vi.useRealTimers());
 describe("reading", () => {
   it("loads the sets and the System managed hosts", async () => {
     api.sets = [builtIn("github"), mine(1)];
-    api.system = [systemHost("open-vsx.org")];
+    api.system = [systemHost("mise.jdx.dev")];
     const store = make();
     await store.refresh();
     expect(store.status).toBe("ready");
     expect(store.sets.map((s) => s.id)).toEqual(["builtin:github", "user:1"]);
-    expect(store.system.map((h) => h.pattern)).toEqual(["open-vsx.org"]);
+    expect(store.system.map((h) => h.pattern)).toEqual(["mise.jdx.dev"]);
   });
 
   it("fails the first read quietly and keeps what it has later", async () => {

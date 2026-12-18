@@ -38,8 +38,10 @@ pub const BROWSER_MODULES_VAR: &str = "PUDDLE_VM_BROWSER_MODULES";
 /// Environment variable naming the node binary; `node` from `PATH` when unset.
 pub const NODE_VAR: &str = "PUDDLE_VM_NODE";
 
-/// How long node gets beyond a page's own budget to close the browser and print its answer.
-const NODE_GRACE: Duration = Duration::from_secs(20);
+/// How long node gets beyond a page's own budget to close the browser and print its answer. Windows gets
+/// longer: vm-windows run 50150107981 timed out closing Chromium after a 150 s test whose pages had been
+/// through a link drop, on a loaded runner.
+const NODE_GRACE: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 20 });
 
 /// The browser half of the client, run by node (`browser/driver.mjs`).
 const DRIVER: &str = include_str!("../browser/driver.mjs");

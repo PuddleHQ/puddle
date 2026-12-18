@@ -26,12 +26,13 @@ fn set_values_use_the_documented_names() {
         direct_ssh: Some(true),
         capture_logins: Some(false),
         warn_foreign_credentials: Some(false),
+        accent: Some(AccentColour::Teal),
         editor: EditorLayer::default(),
         extra: BTreeMap::new(),
     };
     assert_eq!(
         serde_json::to_string(&l).unwrap(),
-        r#"{"memory":1024,"cpus":2,"local_toggles":{"metadata":false},"wildcards_reach_local":true,"reconnection_grace":60,"zoom_hotkeys":false,"clipboard_read":"deny","direct_ssh":true,"capture_logins":false,"warn_foreign_credentials":false}"#
+        r#"{"memory":1024,"cpus":2,"local_toggles":{"metadata":false},"wildcards_reach_local":true,"reconnection_grace":60,"zoom_hotkeys":false,"clipboard_read":"deny","direct_ssh":true,"capture_logins":false,"warn_foreign_credentials":false,"accent":"teal"}"#
     );
     assert_eq!(
         serde_json::from_str::<WorkspaceLayer>(&serde_json::to_string(&l).unwrap()).unwrap(),

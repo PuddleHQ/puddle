@@ -1,0 +1,137 @@
+{
+  "name": "twelve-workspaces",
+  "workspaces": [
+    {
+      "name": "alder",
+      "id": "alder",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/alder-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 3600000
+    },
+    {
+      "name": "birch",
+      "id": "birch",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/birch-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 21600000
+    },
+    {
+      "name": "cedar",
+      "id": "cedar",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/cedar-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 39600000
+    },
+    {
+      "name": "dogwood",
+      "id": "dogwood",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/dogwood-app.git"
+        }
+      ],
+      "status": "running",
+      "ago_ms": 14400000
+    },
+    {
+      "name": "elm",
+      "id": "elm",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/elm-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 32400000
+    },
+    {
+      "name": "fir",
+      "id": "fir",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/fir-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 7200000
+    },
+    {
+      "name": "gum",
+      "id": "gum",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/gum-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 25200000
+    },
+    {
+      "name": "hazel",
+      "id": "hazel",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/hazel-app.git"
+        }
+      ],
+      "status": "running",
+      "ago_ms": 43200000
+    },
+    {
+      "name": "ironwood",
+      "id": "ironwood",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/ironwood-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 18000000
+    },
+    {
+      "name": "juniper",
+      "id": "juniper",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/juniper-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 36000000
+    },
+    {
+      "name": "kauri",
+      "id": "kauri",
+      "repositories": [
+        {
+          "url": "https://github.com/acme/kauri-app.git"
+        }
+      ],
+      "status": "running",
+      "ago_ms": 10800000
+    },
+    {
+      "name": "larch",
+      "id": "larch",
+      "repositories": [
+        {
+          "url": "https://github.com/orchard/larch-app.git"
+        }
+      ],
+      "status": "stopped",
+      "ago_ms": 28800000
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import {
   staysEmpty,
 } from "./support";
 import {
+  addAddress,
   auth,
   card,
   installReset,
@@ -41,15 +42,11 @@ test.describe("the settings tab", () => {
     await expect(memory.locator("option")).not.toContainText([
       /Use the global/,
     ]);
-    await expect(
-      page.getByText(/A change applies at the next restart/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="memory"] .hint')).toHaveCount(0);
     await memory.selectOption({ label: "16 GiB" });
     await expect(page.getByText("Memory saved.")).toBeVisible();
     await expect(
-      page.getByText(
-        "The new memory applies the next time the workspace starts.",
-      ),
+      page.getByText("The new memory applies at the next start."),
     ).toBeVisible();
     await expect(
       page.locator('[data-setting="memory"] .meta', {
@@ -82,7 +79,7 @@ test.describe("the settings tab", () => {
       .toBeNull();
   });
 
-  test("cpus: choose a count from the keyboard, it is kept, says a running workspace keeps its count, and the API takes 1 up to the computer's cores only", async ({
+  test("cpus: choose a count from the keyboard, it is kept, says it applies at the next start, and the API takes 1 up to the computer's cores only", async ({
     page,
     request,
     backend,
@@ -97,9 +94,7 @@ test.describe("the settings tab", () => {
     await expect(cpus.locator("option")).toHaveCount(
       limits.max_cpus - CPUS_MIN + 1,
     );
-    await expect(
-      page.getByText(/A running workspace keeps the count it started with/),
-    ).toBeVisible();
+    await expect(page.locator('[data-setting="cpus"] .hint')).toHaveCount(0);
 
     const up = limits.default_cpus < limits.max_cpus;
     const chosen = limits.default_cpus + (up ? 1 : -1);
@@ -109,7 +104,7 @@ test.describe("the settings tab", () => {
     await page.keyboard.press(up ? "ArrowDown" : "ArrowUp");
     await expect(page.getByText("CPUs saved.")).toBeVisible();
     await expect(
-      page.getByText(/The new CPU count applies the next time/),
+      page.getByText("The new CPU count applies at the next start."),
     ).toBeVisible();
     const url = "/api/settings/workspaces/web-shop";
     const read = async () =>
@@ -160,7 +155,14 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/editor");
+    const clipboard = page.getByLabel("Pages reading the clipboard", {
+      exact: true,
+    });
+    await expect(clipboard).toHaveValue("ask");
+    await clipboard.selectOption("deny");
+    await expect(page.getByText("Clipboard saved.")).toBeVisible();
+    await page.goto("/workspaces/web-shop/network");
     const loopback = page.getByLabel("This computer (loopback)", {
       exact: true,
     });
@@ -173,12 +175,6 @@ test.describe("the settings tab", () => {
     await expect(
       page.getByText("This computer (loopback) saved."),
     ).toBeVisible();
-    const clipboard = page.getByLabel("Pages reading the clipboard", {
-      exact: true,
-    });
-    await expect(clipboard).toHaveValue("ask");
-    await clipboard.selectOption("deny");
-    await expect(page.getByText("Clipboard saved.")).toBeVisible();
     const stored = (await (
       await request.get("/api/settings/workspaces/web-shop", {
         headers: auth(backend),
@@ -223,7 +219,7 @@ test.describe("the settings tab", () => {
     request,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "settings/credentials");
     const capture = page.getByLabel("Keep logins made in this workspace", {
       exact: true,
     });
@@ -322,7 +318,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const mode = page.getByRole("combobox", { name: "Which hosts to decrypt" });
     await expect(mode).toHaveValue("known_only");
     await mode.selectOption("all");
@@ -351,7 +347,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const notice = page.getByRole("region", { name: "Notices" });
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
@@ -399,7 +395,7 @@ test.describe("the settings tab", () => {
     page,
     backend,
   }) => {
-    await openDetail(page, backend, "web-shop", "settings");
+    await openDetail(page, backend, "web-shop", "network");
     const group = page.getByRole("group", {
       name: "Hosts a tool refused Puddle's certificate for",
     });
@@ -460,6 +456,108 @@ test.describe("the settings tab", () => {
   });
 });
 
+test.describe("searching a workspace's settings", () => {
+  const search = (page: import("@playwright/test").Page, text: string) =>
+    page
+      .getByRole("searchbox", { name: "Search this workspace's settings" })
+      .fill(text);
+
+  test("a result on this page lands the keyboard on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "memory");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Memory/ })
+      .click();
+    await expect(page).toHaveURL(/\/settings#ws-memory$/);
+    await expect(page.getByLabel("Memory", { exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("searchbox", { name: "Search this workspace's settings" }),
+    ).toHaveValue("");
+  });
+
+  test("a result on another page opens that page and lands on its control", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "vpn");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Company network/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/network#ws-local-company_network$/,
+    );
+    await expect(
+      page.getByLabel("Company network", { exact: true }),
+    ).toBeFocused();
+  });
+
+  test("a page of the tab with no rows is found by a typed phrase", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "ssh agent");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^SSH agent/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/workspaces\/web-shop\/settings\/ssh-agent$/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "SSH agent", level: 2 }),
+    ).toBeVisible();
+  });
+
+  test("a result inside Details opens the disclosure first", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await expect(page.locator("details#details")).not.toHaveAttribute("open");
+    await search(page, "reclaim");
+    await page
+      .getByRole("region", { name: "Search results" })
+      .getByRole("link", { name: /^Disk space/ })
+      .click();
+    await expect(page.locator("details#details")).toHaveAttribute("open", "");
+    // A disabled button takes no focus: the line around it does.
+    await expect(page.locator("#ws-disk-space:focus-within")).toBeVisible();
+  });
+
+  test("says when nothing matches", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await search(page, "zzzz");
+    await expect(page.getByText('No setting matches "zzzz".')).toBeVisible();
+  });
+
+  test.describe("at 390 px wide", () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test("the results fit without a sideways scroll and pass axe", async ({
+      page,
+      backend,
+    }) => {
+      await openDetail(page, backend, "web-shop", "settings");
+      await search(page, "disk");
+      await expect(
+        page.getByRole("region", { name: "Search results" }).getByRole("link"),
+      ).not.toHaveCount(0);
+      await staysEmpty(page, async () => {
+        const o = await overflow(page);
+        return o.by === 0 ? [] : o.culprits;
+      });
+      await expectNoAxeViolations(page, "workspace settings search results");
+    });
+  });
+});
+
 test.describe("keyboard only", () => {
   test("create, start, and delete without a pointer", async ({
     page,
@@ -469,8 +567,12 @@ test.describe("keyboard only", () => {
     await page.getByRole("button", { name: "New workspace" }).first().focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("region", { name: "New workspace" });
-    await expect(dialog.getByLabel("Git repository (HTTPS)")).toBeFocused();
+    await expect(dialog.getByLabel("Search or paste a URL")).toBeFocused();
     await page.keyboard.type("https://github.com/acme/keys.git");
+    // Enter in the search field adds the repository to the list; Create is the button after the rows.
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByTestId("repo-row")).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Create workspace" }).focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
     const created = card(page, "keys");
@@ -503,6 +605,10 @@ test.describe("keyboard only", () => {
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("alertdialog");
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      confirm.getByRole("button", { name: "About the unsaved work check" }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(confirm.getByRole("checkbox")).toBeFocused();
     await page.keyboard.press("Space");
@@ -557,8 +663,8 @@ test.describe("accessibility", () => {
           .first()
           .click();
         const create = page.getByRole("region", { name: "New workspace" });
-        await create.getByRole("button", { name: "Create workspace" }).click();
-        await expect(create.getByRole("alert")).toHaveCount(2);
+        await addAddress(create, "git@git.example.com:acme/web-shop.git");
+        await expect(create.getByRole("alert")).toHaveCount(1);
         await scan(page, "create with errors");
         await create.getByRole("button", { name: "Cancel" }).click();
 
@@ -615,6 +721,8 @@ test.describe("accessibility", () => {
       "network",
       "git",
       "settings/environment",
+      "settings/credentials",
+      "settings/editor",
       "settings/shell-init",
       "settings/ssh-agent",
       "settings/ports",
@@ -700,7 +808,9 @@ test.describe("a workspace whose volume is gone", () => {
       .click();
     await page.getByRole("button", { name: "Delete workspace…" }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("nothing is lost");
+    await expect(confirm).toContainText(
+      "The disk is already gone. Nothing is lost.",
+    );
     await expectNoAxeViolations(page, "delete dialog");
     await confirm.getByRole("checkbox", { name: "Delete lost-disk" }).check();
     await confirm.getByRole("button", { name: "Delete workspace" }).click();
@@ -722,7 +832,7 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
     const dialog = page.getByRole("dialog");
     const size = dialog.getByRole("textbox", { name: /New size in GiB/ });
     await expect(size).toHaveValue("20");
-    await expect(dialog).toContainText("has the room when it starts next");
+    await expect(dialog).toContainText("It can't be made smaller later.");
     await expectNoAxeViolations(page, "grow dialog");
     await size.fill("8");
     await expect(dialog.getByRole("alert")).toContainText(
@@ -740,6 +850,8 @@ test.describe("a workspace whose root disk is nearly full, made bigger", () => {
       .getByRole("navigation", { name: "Workspace sections" })
       .getByRole("link", { name: "Settings" })
       .click();
+    // The disk lines sit behind the closed Details disclosure; WebKit counts closed content as hidden.
+    await page.locator("summary", { hasText: "Details" }).click();
     await expect(page.getByText("9.7 GiB of 24 GiB used")).toBeVisible();
     await expectNoAxeViolations(page, "after the grow");
   });
@@ -798,11 +910,11 @@ test.describe("a workspace whose disk is nearly full", () => {
     await openDetail(page, backend, "full-root");
     const root = page.getByTestId("disk-warning-root");
     await expect(root).toContainText("Root disk nearly full");
-    await expect(root).toContainText("volume and your work are untouched");
+    await expect(root).not.toContainText("untouched");
     await expectNoAxeViolations(page, "disk warning");
     await root.getByRole("button", { name: /Reset root disk/ }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("The volume, with your repositories");
+    await expect(confirm).toContainText("The volume is untouched.");
     await expectNoAxeViolations(page, "reset dialog");
     await confirm.getByRole("button", { name: "Reset root disk" }).click();
     await expect(page.getByTestId("disk-warning-root")).toHaveCount(0);

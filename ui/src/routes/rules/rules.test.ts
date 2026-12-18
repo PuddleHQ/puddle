@@ -128,7 +128,11 @@ describe("the list", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Rules" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/most specific rule wins/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Most specific wins: exact host over pattern, then workspace over every workspace, then deny over allow. Rule sets only fill gaps.",
+      ),
+    ).toBeInTheDocument();
   });
   it("sorts by a column and flips on a second click", async () => {
     seed();

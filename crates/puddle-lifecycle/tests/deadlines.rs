@@ -138,6 +138,13 @@ impl Runtime for Stalling {
         self.inner.grow_root_disk(name, size)
     }
 
+    fn usage(
+        &self,
+        name: &SandboxName,
+    ) -> impl Future<Output = Result<puddle_compute::SandboxUsage, ComputeError>> + Send {
+        self.inner.usage(name)
+    }
+
     async fn list(&self) -> Result<Vec<SandboxInfo>, ComputeError> {
         self.gate("list", "").await;
         self.inner.list().await

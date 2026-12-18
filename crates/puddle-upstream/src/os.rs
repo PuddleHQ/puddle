@@ -58,6 +58,21 @@ pub struct PacQuery {
     pub timeout: Duration,
 }
 
+impl PacQuery {
+    /// The query to repeat as the signed-in user when the PAC script's host demanded a login
+    /// (`fAutoLogonIfChallenged`), or `None` when it must not be. Only a script address from the
+    /// settings or policy may be answered that way, and the repeat names that address alone: a
+    /// script WPAD found sits on a host the network chose, and the user's identity is not offered
+    /// to it.
+    #[must_use]
+    pub fn logon_retry(&self) -> Option<Self> {
+        self.pac_url.is_some().then(|| Self {
+            auto_detect: false,
+            ..self.clone()
+        })
+    }
+}
+
 /// Why a PAC evaluation failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -134,3 +149,6 @@ pub fn system_os() -> Arc<dyn OsProxy> {
         Arc::new(EnvOs::from_process())
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -31,13 +31,10 @@ impl Phase {
     /// `None` while running: a missing window then has another cause and the launch stays quiet.
     pub(crate) fn second_start_notice(self) -> Option<Notice> {
         let (title, body) = match self {
-            Self::Starting => (
-                "Puddle is starting",
-                "The window opens as soon as Puddle is ready.",
-            ),
+            Self::Starting => ("Puddle is starting", ""),
             Self::Quitting => (
                 "Puddle is still quitting",
-                "It is stopping your workspaces. Start Puddle again once it has closed.",
+                "Start it again once it has closed.",
             ),
             Self::Running => return None,
         };
@@ -45,6 +42,7 @@ impl Phase {
             title: title.to_owned(),
             body: body.to_owned(),
             request: None,
+            workspace: None,
         })
     }
 }

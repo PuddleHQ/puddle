@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
   import { goto } from "$app/navigation";
@@ -11,8 +12,16 @@
   import { pending } from "#lib/stores/pending.svelte.ts";
   import { workspaceActions as actions } from "#lib/stores/workspace-actions.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
-  import { canRename } from "#lib/workspaces/model.ts";
+  import { absoluteTime, relativeTime } from "#lib/format/relative-time.ts";
+  import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
+  import { canRename, isDown, likeHref } from "#lib/workspaces/model.ts";
   import { activeTab, TABS, tabHref } from "#lib/workspaces/tabs.ts";
+  import {
+    PASTE_TABS,
+    pastedFiles,
+    uploadPasted,
+  } from "#lib/workspaces/upload.ts";
 
   let { children } = $props();
 
@@ -22,6 +31,36 @@
   const waiting = $derived(
     pending.rows.filter((r) => r.request.workspace === workspace?.id).length,
   );
+
+  // Read once: an age in days or hours needs no ticking clock.
+  const now = Date.now();
+  let copied = $state(false);
+
+  async function copyId() {
+    if (!workspace) return;
+    try {
+      await navigator.clipboard.writeText(workspace.id);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+
+  // A Ctrl+V of files copied in the file manager puts them in the workspace (overview and terminal
+  // only: a paste of text, or on another tab, is left alone).
+  function onpaste(event: ClipboardEvent) {
+    if (!workspace || !PASTE_TABS.includes(current)) return;
+    const files = pastedFiles(event);
+    if (files.length === 0) return;
+    event.preventDefault();
+    if (isDown(workspace.status)) {
+      toasts.push("Start the workspace to paste files into it.", {
+        tone: "error",
+      });
+      return;
+    }
+    void uploadPasted(workspace.id, files);
+  }
 
   // A workspace that was here and is gone (deleted, here or elsewhere) takes you back to the list.
   // The layout outlives a move to another id, so what was seen is the id, not a flag.
@@ -33,11 +72,26 @@
   });
 </script>
 
+<svelte:window {onpaste} />
+
 {#if workspace}
-  <div class="head">
+  <div
+    class="head"
+    class:ws-accented={workspace.accent}
+    style={accentStyle(workspace.accent)}
+  >
     <div class="title">
       <p class="crumb"><a href="/workspaces">Workspaces</a> /</p>
       <h1>{workspace.name}</h1>
+      <p class="created">
+        Created
+        <time
+          datetime={new Date(workspace.created_at).toISOString()}
+          title={absoluteTime(workspace.created_at)}
+        >
+          {relativeTime(workspace.created_at, now)}
+        </time>
+      </p>
     </div>
     <button
       type="button"
@@ -47,6 +101,17 @@
       onclick={() => actions.openRename(workspace)}
     >
       <Pencil aria-hidden="true" size={16} />Rename
+    </button>
+    <a class="btn like" href={likeHref(workspace.id)}>
+      <Copy aria-hidden="true" size={16} />New workspace like this
+    </a>
+    <button
+      type="button"
+      class="btn"
+      title="Copy the workspace id: {workspace.id}"
+      onclick={copyId}
+    >
+      <Copy aria-hidden="true" size={16} />{copied ? "Copied" : "Copy id"}
     </button>
     <StatusChip status={workspace.status} busy={workspace.busy} />
     {#if workspace.direct_ssh}<TrustedBadge />{/if}
@@ -111,10 +176,18 @@
     gap: var(--space-3);
     margin-bottom: var(--space-3);
   }
+  .head.ws-accented {
+    padding-inline-start: var(--space-4);
+  }
   .title {
     min-width: 0;
   }
   .crumb {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+  .created {
     margin: 0;
     font-size: var(--text-sm);
     color: var(--color-text-muted);
@@ -161,7 +234,6 @@
     border-radius: var(--radius-pill);
     background: var(--color-accent);
     color: var(--color-accent-contrast);
-    font-size: var(--text-sm);
     text-align: center;
   }
   .muted {

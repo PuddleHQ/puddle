@@ -363,6 +363,30 @@ async fn an_ssh_agent_ask_step_puts_one_open_question_for_the_workspace() {
 }
 
 #[tokio::test]
+async fn a_proxy_sign_in_ask_step_puts_the_proxy_in_the_questions_until_it_is_answered() {
+    let run = start("empty").await;
+    let body = json!({"do": "proxy_sign_in_ask", "host": "WPAD-Proxy.test"});
+    let step = run.control("POST", "/control/step", Some(&body)).await;
+    assert_eq!(step.status, 204, "{}", step.body);
+    let questions = run.get("/api/proxy-sign-in-questions").await.json();
+    assert_eq!(
+        questions["waiting"],
+        json!(["wpad-proxy.test"]),
+        "{questions}"
+    );
+    let allowed = run
+        .api(
+            "PUT",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            Some(&json!({"allow": true})),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.body);
+    assert_eq!(allowed.json()["waiting"], json!([]));
+    assert_eq!(allowed.json()["answers"][0]["allow"], json!(true));
+}
+
+#[tokio::test]
 async fn the_backup_download_works_and_a_step_makes_it_fail_and_recover() {
     let run = start("default").await;
     let made = run.api("POST", "/api/backup", None).await;

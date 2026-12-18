@@ -2,7 +2,7 @@
 use super::*;
 
 /// Every finding, as [`finding_text`] sorts them.
-const ALL: [Finding; 59] = [
+const ALL: [Finding; 62] = [
     Finding::FirmwareVirtualizationOff,
     Finding::WhpNotEnabled,
     Finding::HypervisorNotRunning,
@@ -31,6 +31,9 @@ const ALL: [Finding; 59] = [
     Finding::BootTimedOut,
     Finding::BootBlockedByJob,
     Finding::BootSetupFailed,
+    Finding::BootPathTooLong,
+    Finding::BootDiskFull,
+    Finding::BootAccessDenied,
     Finding::JobWithoutBreakaway,
     Finding::JobUnreadable,
     Finding::CodeIntegrityUnreadable,

@@ -66,7 +66,7 @@ const env = {
 const settings = {
   workspace_defaults: { memory: 3072 },
   vscode_server: {},
-  ui: { theme: "dark", close_behaviour: "quit" },
+  ui: { theme: "dark", close_behaviour: "quit", last_seen_version: "0.2.1" },
   tools: {},
   limits: {},
   revision: "a",
@@ -110,6 +110,7 @@ describe("an upgrade that keeps everything", () => {
     const recomputed = structuredClone(settings);
     recomputed.revision = "b";
     recomputed.effective = { memory: 2048 };
+    recomputed.ui.last_seen_version = "0.3.9";
     expect(compareDump("/api/settings", settings, recomputed)).toEqual([]);
     const reread = structuredClone(identities);
     at(at(reread.identities, 0).credentials, 0).last_check = { checked_at: 2 };

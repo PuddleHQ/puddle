@@ -67,7 +67,7 @@ mod story {
         Attached, BROWSER_MODULES_VAR, Node, VsCodeLaunch, VsCodeRelease, VsCodeWindow,
         local_terminal_probe,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use crate::support::{Api, Events, ended, named_id_options};
     use crate::vm_support::{VmHost, guest, start_vm_host_config};
@@ -76,9 +76,17 @@ mod story {
     /// and nothing else.
     const CANARY: &str = "gho_PuddleCanaryNotARealToken0000000000";
 
-    /// How long VS Code gets to attach, and to attach again after a reload: the first start downloads
-    /// nothing in the guest (the host uploads its server) but unpacks and starts it.
+    /// How long VS Code gets to attach, and to attach again after a reload: the first start
+    /// downloads the server in the guest (Remote-SSH uploads only its command line tool, which
+    /// fetches the server), unpacks and starts it.
     const UP: Duration = Duration::from_secs(240);
+
+    /// The hosts Remote-SSH downloads its server from in the guest: the update service, which
+    /// redirects to the download host.
+    const SERVER_DOWNLOAD: [&str; 2] = [
+        "update.code.visualstudio.com",
+        "vscode.download.prss.microsoft.com",
+    ];
 
     /// How long a guest-side effect gets to show (the most `eventually` allows).
     const SHOWS: Duration = Duration::from_secs(100);
@@ -130,6 +138,59 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         }
     }
 
+    /// The guest server's own logs: the pty host's and the terminal logs say which terminals a new
+    /// window reconnected to, and the window's logs on this side do not.
+    const GUEST_SERVER_LOGS: &str = "for f in $(find /home/agent/.vscode-server/data/logs -name 'ptyhost.log' -o -name 'terminal.log' -o -name 'remoteagent.log' 2>/dev/null | sort); do echo \"== $f\"; tail -n 60 $f; done";
+
+    /// Copies the window logs into `vsc-logs-<name>` when dropped during a panic, so a phase that fails
+    /// leaves the logs of the window it ran in (the terminal service's log says which terminals a
+    /// window reconnected to).
+    struct LogsOnFailure {
+        logs: PathBuf,
+        to: PathBuf,
+    }
+
+    impl Drop for LogsOnFailure {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                copy_tree(&self.logs, &self.to);
+            }
+        }
+    }
+
+    /// What this computer holds for Remote-SSH right now: the Code, ssh and node processes with their
+    /// parents, start times and command lines, Remote-SSH's own storage folder (its `data.json` says a
+    /// local server is running) and its install lock files. The reload that ends with the new window
+    /// stuck before it starts ssh (nightly 2026-12-17: "No existing data file" after the same
+    /// window wrote one 14 s earlier) is explained by which of these still exist, and the logs do not say.
+    fn this_computer_state(user_data: &Path) -> String {
+        let storage = user_data
+            .join("User")
+            .join("globalStorage")
+            .join("ms-vscode-remote.remote-ssh");
+        let script = format!(
+            "Get-Date -Format o; \
+             Get-CimInstance Win32_Process -Filter \"Name='Code.exe' or Name='ssh.exe' or Name='node.exe'\" \
+             | Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | Format-List | Out-String -Width 4000; \
+             Get-ChildItem -Recurse -Force -LiteralPath '{}' -ErrorAction SilentlyContinue \
+             | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String -Width 4000; \
+             Get-ChildItem -Force -Path (Join-Path $env:TEMP 'vscode-remote-ssh-*') -ErrorAction SilentlyContinue \
+             | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String -Width 4000",
+            storage.display()
+        );
+        match std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+        {
+            Ok(done) => format!(
+                "{}{}",
+                String::from_utf8_lossy(&done.stdout),
+                String::from_utf8_lossy(&done.stderr)
+            ),
+            Err(error) => format!("powershell did not run: {error}"),
+        }
+    }
+
     /// Runs Reload Window and waits until the window is attached again. When it is not, the picture of
     /// the window, what its dialogs say and the window logs (Remote - SSH's output has the ssh
     /// client's stderr, so it says whether the new window ever started a connection) go into the
@@ -141,6 +202,11 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         logs: &Path,
         name: &str,
     ) -> Result<Attached, String> {
+        let user_data = logs.parent().unwrap_or(logs);
+        let _ = std::fs::write(
+            out.join(format!("{name}-before-reload-state.txt")),
+            this_computer_state(user_data),
+        );
         match window
             .reload(UP, &out.join(format!("{name}-reload.png")))
             .await
@@ -150,6 +216,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
                 let _ = window
                     .screenshot(&out.join(format!("{name}-after.png")))
                     .await;
+                let _ = std::fs::write(
+                    out.join(format!("{name}-after-state.txt")),
+                    this_computer_state(user_data),
+                );
                 let shows = window_shows(window).await;
                 copy_tree(logs, &out.join(format!("vsc-logs-{name}")));
                 Err(format!(
@@ -364,8 +434,31 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
-        std::fs::remove_file(probe).unwrap();
+        remove_probe(probe).await;
         who
+    }
+
+    /// The local terminal's shell can still hold the probe for a moment after it printed the answer
+    /// (os error 32, the nightly of 2026-12-17), after every assertion of the phase passed. Retry the
+    /// delete, and when the file stays held say so and go on: it is a scratch file in a temp dir the
+    /// test removes at its end.
+    async fn remove_probe(probe: &Path) {
+        let held = std::panic::AssertUnwindSafe(eventually_async(
+            "the probe file is deleted",
+            Duration::from_secs(5),
+            || async {
+                match std::fs::remove_file(probe) {
+                    Ok(()) => Some(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(()),
+                    Err(_) => None,
+                }
+            },
+        ))
+        .catch_unwind()
+        .await;
+        if held.is_err() {
+            println!("the probe file {} stayed held for 5 s", probe.display());
+        }
     }
 
     /// The one booted VM and everything the phases share.
@@ -473,6 +566,24 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await;
     }
 
+    /// Remote-SSH downloads its server in the guest, and Puddle allows neither download host by
+    /// itself (rules spec R-41): this workspace gets the two rules a user's Allow of each Inbox
+    /// request makes, before the attach. A refused download leaves the window showing the
+    /// folder with no server behind it; the Inbox walk and its purpose text for these two
+    /// hosts are the Microsoft editor e2e's.
+    async fn allow_server_download(api: &Api, name: &str) {
+        for host in SERVER_DOWNLOAD {
+            let rule = api
+                .post(
+                    "/api/rules",
+                    &json!({"scope": {"type": "workspace", "workspace": name}, "pattern": host, "effect": "allow"})
+                        .to_string(),
+                )
+                .await;
+            assert_eq!(rule.status, 201, "{}", rule.body);
+        }
+    }
+
     async fn boot() -> Story {
         let release = VsCodeRelease::from_env().expect("PUDDLE_VSCODE_DIR: ci/fetch-vscode.sh");
         let modules = PathBuf::from(
@@ -529,6 +640,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             )
             .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
+        allow_server_download(&api, &name).await;
         let attach = api
             .post(
                 &format!("/api/workspaces/{name}/attach"),
@@ -592,6 +704,25 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .unwrap();
         assert!(up.remote.contains("SSH:"), "{up:?}");
+        // The two rules decided the server download: neither host waits in the Inbox. The server
+        // also asks for `main.vscode-cdn.net` once it runs (it did before Puddle stopped allowing
+        // editor hosts too); the attach does not need it, so it may wait unanswered.
+        let pending = s
+            .api
+            .get(&format!("/api/pending?workspace={}", s.name))
+            .await
+            .json();
+        let waiting: Vec<&Value> = pending["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["state"] == "requested")
+            .filter(|r| SERVER_DOWNLOAD.iter().any(|h| r["host"] == *h))
+            .collect();
+        assert!(
+            waiting.is_empty(),
+            "a server download host waits in the Inbox despite its rule: {waiting:?}"
+        );
         for folder in ["api", "web"] {
             assert!(
                 up.folders.iter().any(|f| f == folder),
@@ -680,6 +811,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// U8: Reload Window leaves a terminal's process running, and the window reconnects to the guest's
     /// running server, as stock Remote-SSH does.
     async fn phase_reload_keeps_terminal(s: &Story, window: &mut VsCodeWindow) {
+        let _logs = LogsOnFailure {
+            logs: s.vsc_logs(),
+            to: s.out.join("vsc-logs-u8-failed"),
+        };
         let opened = window
             .terminal("echo $$ > /tmp/u8.pid; exec sleep 100000")
             .await;
@@ -712,6 +847,7 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             .await
             .expect("the window comes back");
         let after = s.shell(SERVER_PIDS).await;
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8-after-reload"));
         assert!(
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload (servers before [{before}], after [{after}]): the runtime keeps a session's setsid children, so the editor server and the terminal outlive the connection, as with Remote-SSH on any Linux host"
@@ -723,6 +859,14 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             kept_one,
             "the reload started a new server instead of reusing the running one (servers before [{before}], after [{after}])"
         );
+        // The next window opens the same folder on the same server, and VS Code reconnects a new window
+        // to every terminal the server still keeps. Left running, this one comes back there next to the
+        // new terminal, and when it comes back first it is the one that gets the typed line.
+        s.shell(&format!("kill {pid}")).await;
+        eventually_async("the terminal's process ended", SHOWS, || async {
+            (!s.alive(pid).await).then_some(())
+        })
+        .await;
     }
 
     /// U8, the other setting: with `remote.SSH.useLocalServer` on, a terminal's process also outlives
@@ -730,6 +874,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// same, so this one only shows that the setting does not break the reload. Closes the default
     /// window and returns one started with the setting on.
     async fn phase_local_server_keeps_terminal(s: &Story, window: VsCodeWindow) -> VsCodeWindow {
+        let _logs = LogsOnFailure {
+            logs: s.vsc_logs(),
+            to: s.out.join("vsc-logs-u8b-failed"),
+        };
         window.close().await.expect("the default window closes");
         // The window reads its settings file at its start, and `prepare` wrote the default ones: write
         // the ones with the local server on before it starts.
@@ -774,9 +922,19 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             s.alive(pid).await,
             "the terminal's process {pid} is not running before the reload"
         );
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-before-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-before-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         reload_or_report(&mut window, &s.out, &s.vsc_logs(), "u8b")
             .await
             .expect("the window comes back");
+        copy_tree(&s.vsc_logs(), &s.out.join("vsc-logs-u8b-after-reload"));
+        let _ = std::fs::write(
+            s.out.join("guest-server-logs-u8b-after-reload.txt"),
+            s.shell(GUEST_SERVER_LOGS).await,
+        );
         assert!(
             s.alive(pid).await,
             "the terminal's process {pid} ended in a reload with remote.SSH.useLocalServer on: the setting no longer reaches the window, or Remote-SSH's local server stopped keeping the guest's server"

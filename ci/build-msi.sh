@@ -74,6 +74,8 @@ stage() {
     cd "$root"
     PUDDLE_BUILD_VERSION=$(workspace_version)
     export PUDDLE_BUILD_VERSION
+    PUDDLE_BUILD_COMMIT=$(git -C "$root" rev-parse --short=9 HEAD)
+    export PUDDLE_BUILD_COMMIT
     mkdir -p "$stage/bin"
     # The runtime folder and code-server are downloads and a licence inventory; the agent and the CLI are
     # compilations, and the CLI's last crate compiles on one core for minutes. The first two run beside the
@@ -145,6 +147,8 @@ shell() {
     stage=$(cd "$1" && pwd)
     PUDDLE_BUILD_VERSION=$(workspace_version)
     export PUDDLE_BUILD_VERSION
+    PUDDLE_BUILD_COMMIT=$(git -C "$root" rev-parse --short=9 HEAD)
+    export PUDDLE_BUILD_COMMIT
     cfg=$(overlay "$stage" "$PUDDLE_BUILD_VERSION")
     cd "$app"
     cargo tauri build --no-bundle --ci --config "$cfg" -- --locked

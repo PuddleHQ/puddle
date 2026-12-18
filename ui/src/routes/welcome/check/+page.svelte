@@ -9,7 +9,6 @@
     copyText,
     isBlocked,
     reportText,
-    took,
     verdict,
   } from "#lib/welcome/doctor.ts";
   import { around } from "#lib/welcome/steps.ts";
@@ -43,26 +42,13 @@
   }
 </script>
 
-<StepHeading
-  title="System check"
-  lead="Puddle checks what it needs on this computer. Nothing here needs administrator rights."
-/>
+<StepHeading title="System check" />
 
 <div class="status" aria-live="polite">
-  {#if notStarted}
-    <p class="muted">
-      The check starts a small test machine and a few tools. On some computers a
-      window may flash open for a moment while it runs.
-    </p>
-  {:else if running}
-    <p class="muted">
-      Checking this computer. This takes a few seconds&hellip;
-    </p>
+  {#if running}
+    <p class="muted">Checking this computer&hellip;</p>
   {:else if doctor.status === "unavailable"}
-    <p class="muted">
-      This Puddle can't run the system check, so there is nothing to show here.
-      You can go on.
-    </p>
+    <p class="muted">This Puddle can't run the system check.</p>
   {:else if doctor.status === "failed"}
     <p class="error" role="alert">
       Puddle couldn't run the system check: {doctor.problem}
@@ -78,43 +64,45 @@
         <div class="what">
           <p class="title">{check.title}</p>
           <p class="muted">{check.summary}</p>
-          <!-- Short texts first, each behind a closed toggle; the long fix and the evidence last. -->
-          <div class="toggles">
-            <details>
-              <summary>
-                {check.status === "ok" ? "Why it matters" : "Impact"}
-              </summary>
-              <p>{check.impact}</p>
-            </details>
-            {#if check.remedy}
-              <details>
-                <summary>Remediation</summary>
-                <p>{check.remedy}</p>
-              </details>
-            {/if}
-            {#if check.fix || check.detail}
-              <details class="more">
-                <summary>More details</summary>
-                {#if check.fix}
-                  <p class="fix">{check.fix}</p>
-                {/if}
-                {#if check.detail}
-                  <!-- A scrollable region must be reachable by keyboard. -->
-                  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                  <pre
-                    tabindex="0"
-                    aria-label="Technical details of {check.title}">{check.detail}</pre>
-                {/if}
-              </details>
-            {/if}
-          </div>
+          <!-- Short texts first, each behind a closed toggle; the long fix and the evidence last. A
+               pass has nothing to act on, so it has no Impact toggle. -->
+          {#if check.status !== "ok" || check.remedy || check.fix || check.detail}
+            <div class="toggles">
+              {#if check.status !== "ok"}
+                <details>
+                  <summary>Impact</summary>
+                  <p>{check.impact}</p>
+                </details>
+              {/if}
+              {#if check.remedy}
+                <details>
+                  <summary>Remediation</summary>
+                  <p>{check.remedy}</p>
+                </details>
+              {/if}
+              {#if check.fix || check.detail}
+                <details class="more">
+                  <summary>More details</summary>
+                  {#if check.fix}
+                    <p class="fix">{check.fix}</p>
+                  {/if}
+                  {#if check.detail}
+                    <!-- A scrollable region must be reachable by keyboard. -->
+                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                    <pre
+                      tabindex="0"
+                      aria-label="Technical details of {check.title}">{check.detail}</pre>
+                  {/if}
+                </details>
+              {/if}
+            </div>
+          {/if}
         </div>
       </li>
     {/each}
   </ul>
   <p class="verdict" class:error={blocked} role={blocked ? "alert" : "status"}>
     {verdict(report)}
-    <span class="muted">Checked in {took(report)}.</span>
   </p>
   {#if copied === "yes"}
     <p class="muted" role="status">Report copied.</p>
@@ -149,32 +137,13 @@
   {:else if blocked}
     <a class="btn" href="/workspaces">Leave setup for now</a>
   {:else if running || notStarted}
-    <button
-      type="button"
-      class="btn"
-      class:primary={running}
-      disabled
-      aria-describedby="continue-hint"
-    >
+    <button type="button" class="btn" class:primary={running} disabled>
       Continue
     </button>
   {:else}
     <a class="btn primary" href={around("check").next}>Continue</a>
   {/if}
 </div>
-{#if !fromSettings && (notStarted || running)}
-  <p class="muted" id="continue-hint">
-    {notStarted
-      ? "Press Start system check first. Continue unlocks when the check finishes."
-      : "Continue unlocks when the check finishes."}
-  </p>
-{/if}
-{#if blocked && !fromSettings}
-  <p class="muted">
-    Puddle can't run workspaces here until the problems are fixed. Setup comes
-    back the next time you open Puddle, or run the check again from Settings.
-  </p>
-{/if}
 
 <style>
   .muted {
@@ -253,9 +222,6 @@
   .verdict {
     margin: 0;
     font-weight: 600;
-  }
-  .verdict .muted {
-    font-weight: 400;
   }
   .actions {
     display: flex;

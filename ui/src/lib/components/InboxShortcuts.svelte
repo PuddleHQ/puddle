@@ -75,6 +75,9 @@
   :global(.shortcuts) {
     z-index: 30;
     width: min(22rem, calc(100vw - 2 * var(--space-4)));
+    /* A short window scrolls the list; the Settings link under it stays reachable. */
+    max-height: calc(100vh - 8rem);
+    overflow-y: auto;
     padding: var(--space-4);
     display: grid;
     gap: var(--space-3);

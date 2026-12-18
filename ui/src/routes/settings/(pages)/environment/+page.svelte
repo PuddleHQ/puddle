@@ -48,8 +48,8 @@
 
   <SettingsGroup title="Environment" id="set-env">
     <p class="line">
-      Variables and secrets every workspace gets at its next start, unless the
-      workspace has its own of the same name. Changes here are saved at once.
+      Every workspace gets these at its next start. Its own variable of the same
+      name wins.
     </p>
     <details>
       <summary>Show the variables</summary>

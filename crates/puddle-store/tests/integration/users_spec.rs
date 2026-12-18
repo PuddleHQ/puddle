@@ -461,18 +461,18 @@ fn audit_records_and_their_events_reach_the_user_they_belong_to() {
 fn one_change_with_records_of_two_users_tells_each_of_them() {
     let (store, ann, events) = fixture();
     assert!(matches!(
-        decide(&store, "anns", "open-vsx.org"),
+        decide(&store, "anns", "mise.jdx.dev"),
         Decision::Pending(_)
     ));
     assert!(matches!(
-        decide(&store, "mine", "open-vsx.org"),
+        decide(&store, "mine", "mise.jdx.dev"),
         Decision::Pending(_)
     ));
     let _ = events.take();
     // System managed is the install's: it closes both users' requests in one change.
     let closed = store
         .set_system_managed(&SystemPlan {
-            everywhere: [SystemReason::CodeServer].into(),
+            everywhere: [SystemReason::Mise].into(),
             ..SystemPlan::default()
         })
         .unwrap();
@@ -641,11 +641,11 @@ fn every_list_read_keeps_to_one_user_and_a_workspace_with_no_user_to_nobody() {
 
     // System managed hosts: the ones for every workspace, and the user's own workspaces'.
     let plan = SystemPlan {
-        everywhere: [SystemReason::MicrosoftServer].into(),
+        everywhere: [SystemReason::Mise].into(),
         workspaces: [
-            (ws("mine"), [SystemReason::CodeServer].into()),
-            (ws("anns"), [SystemReason::CodeServer].into()),
-            (ws("stray"), [SystemReason::CodeServer].into()),
+            (ws("mine"), [SystemReason::Mise].into()),
+            (ws("anns"), [SystemReason::Mise].into()),
+            (ws("stray"), [SystemReason::Mise].into()),
         ]
         .into(),
         ..SystemPlan::default()

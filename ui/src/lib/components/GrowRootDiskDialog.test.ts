@@ -32,7 +32,7 @@ describe("the grow root disk dialog", () => {
     const input = await field();
     expect(input).toHaveValue("20");
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Puddle restarts it; nothing saved to disk is lost",
+      "The workspace may restart. Nothing on disk is lost.",
     );
     expect(screen.getByRole("dialog")).toHaveTextContent("now 10 GiB");
     await fireEvent.input(input, { target: { value: "32" } });
@@ -41,16 +41,16 @@ describe("the grow root disk dialog", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("says a stopped workspace has the room at its next start", async () => {
+  it("says nothing about a restart for a stopped workspace", async () => {
     mount(async () => null, {
       workspace: workspace("demo", {
         status: "stopped",
         root_disk_size_mib: 10_240,
       }),
     });
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "has the room when it starts next",
-    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).not.toHaveTextContent("restart");
+    expect(dialog).toHaveTextContent("It can't be made smaller later.");
   });
 
   it("refuses a size that is not bigger, with the reason, and asks nothing", async () => {

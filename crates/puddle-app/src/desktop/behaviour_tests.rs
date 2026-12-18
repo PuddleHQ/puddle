@@ -251,7 +251,7 @@ fn low_free_space_notifies_by_its_own_switch() {
     };
     emit_until(&rig, low(), |r| disk_notice(r).is_some());
     let (notice, _) = disk_notice(&rig.recorded).unwrap();
-    assert!(notice.body.starts_with("12 GB are left"), "{}", notice.body);
+    assert!(notice.body.starts_with("12 GB left"), "{}", notice.body);
 }
 
 /// An event that must raise nothing: afterwards, the loop has handled it and everything the
@@ -712,8 +712,8 @@ fn a_start_at_sign_in_hides_the_window_to_the_tray_or_minimizes_it_without_one()
 fn a_click_opens_the_inbox_in_the_main_window() {
     let rig = rig(TrayState::Shown);
     let base = Url::parse("http://127.0.0.1:4000/").unwrap();
-    open_inbox(rig.app.handle(), &base, Opens::Request(3));
-    open_inbox(rig.app.handle(), &base, Opens::Inbox);
+    open_notice(rig.app.handle(), &base, Opens::Request(3));
+    open_notice(rig.app.handle(), &base, Opens::Inbox);
 }
 
 fn performed(action: &str, request: Option<i64>) -> ActionPerformed {
@@ -723,6 +723,22 @@ fn performed(action: &str, request: Option<i64>) -> ActionPerformed {
         "notification": { "id": 1, "extra": extra },
     }))
     .unwrap()
+}
+
+#[test]
+fn a_click_on_a_ready_notification_opens_its_workspace() {
+    let performed: ActionPerformed = serde_json::from_value(json!({
+        "actionId": "tap",
+        "notification": { "id": 1, "extra": { WORKSPACE_EXTRA: "demo" } },
+    }))
+    .unwrap();
+    assert_eq!(
+        tapped(&performed),
+        Some(Opens::Workspace("demo".to_owned()))
+    );
+    let rig = rig(TrayState::Shown);
+    let base = Url::parse("http://127.0.0.1:4000/").unwrap();
+    on_tap(rig.app.handle(), &base, &performed);
 }
 
 #[test]
@@ -739,6 +755,31 @@ fn only_a_click_on_the_notification_itself_opens_anything() {
     let base = Url::parse("http://127.0.0.1:4000/").unwrap();
     on_tap(app, &base, &performed("tap", Some(7)));
     on_tap(app, &base, &performed("dismiss", None));
+}
+
+#[test]
+fn a_click_on_a_download_notice_whose_file_is_gone_is_logged_and_opens_no_page() {
+    let rig = rig(TrayState::Shown);
+    let gone = tempfile::tempdir().unwrap().path().join("report.pdf");
+    let performed: ActionPerformed = serde_json::from_value(json!({
+        "actionId": "tap",
+        "notification": { "id": 1, "extra": { notify::REVEAL_EXTRA: gone } },
+    }))
+    .unwrap();
+    let before = rig.window.url().ok();
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    on_tap(
+        rig.app.handle(),
+        &Url::parse("http://127.0.0.1:4000/").unwrap(),
+        &performed,
+    );
+    assert!(
+        logs.text()
+            .contains("could not show a downloaded file in its folder"),
+        "{}",
+        logs.text()
+    );
+    assert_eq!(rig.window.url().ok(), before, "no page was opened");
 }
 
 /// Sends one presence report to the fixture's API, as the app's own page does.

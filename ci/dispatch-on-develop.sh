@@ -4,7 +4,10 @@
 # from the default branch (main since the first release), so a workflow's own nightly cron tests main, never
 # develop. This script, run by develop-nightly.yml, is the nightly for develop.
 #
-#   ci/dispatch-on-develop.sh [--weekday <1-7>] <workflow-file>...
+#   ci/dispatch-on-develop.sh [--weekday <1-7>] [--field <name>=<value>]... <workflow-file>...
+#
+# --field passes a workflow input to every dispatched workflow (`gh workflow run -f`): the release dry run
+# (release.yml) needs `release_tag`.
 #
 # --weekday N (ISO, 1 = Monday .. 7 = Sunday, UTC) is a day gate: on any other day the script dispatches
 # nothing and exits 0, so a daily cron can drive a weekly workflow (mutants: 2,237 runner-minutes, 303 wall).
@@ -18,13 +21,23 @@
 # Self-test: ci/dispatch-on-develop-test.sh.
 set -uo pipefail
 
-usage="usage: dispatch-on-develop.sh [--weekday <1-7>] <workflow-file>..."
+usage="usage: dispatch-on-develop.sh [--weekday <1-7>] [--field <name>=<value>]... <workflow-file>..."
 weekday=""
-if [ "${1:-}" = --weekday ]; then
-    weekday=${2:-}
-    case $weekday in [1-7]) ;; *) echo "$usage" >&2; exit 2 ;; esac
-    shift 2
-fi
+fields=()
+while [ "$#" -gt 0 ]; do
+    case $1 in
+    --weekday)
+        weekday=${2:-}
+        case $weekday in [1-7]) ;; *) echo "$usage" >&2; exit 2 ;; esac
+        shift 2
+        ;;
+    --field)
+        case ${2:-} in ?*=*) fields+=(-f "$2") ;; *) echo "$usage" >&2; exit 2 ;; esac
+        shift 2
+        ;;
+    *) break ;;
+    esac
+done
 [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
 if [ -n "$weekday" ] && [ "${DISPATCH_WEEKDAY:-$(date -u +%u)}" != "$weekday" ]; then
     echo "not weekday $weekday (UTC): nothing to dispatch: $*"
@@ -56,7 +69,7 @@ for wf in "$@"; do
         continue
         ;;
     esac
-    if gh workflow run "$wf" -R "$repo" --ref develop; then
+    if gh workflow run "$wf" -R "$repo" --ref develop ${fields[@]+"${fields[@]}"}; then
         echo "$wf: dispatched on develop (${sha:0:9})"
     else
         echo "$wf: dispatch failed" >&2

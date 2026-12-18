@@ -97,8 +97,11 @@ function connect(url) {
     const ws = new WebSocket(url);
     let next = 1;
     const pending = new Map();
+    const listeners = new Map();
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
+      const listener = typeof m.method === "string" && listeners.has(m.method) ? listeners.get(m.method) : undefined;
+      if (typeof listener === "function") listener(m.params);
       const p = pending.get(m.id);
       if (p) {
         pending.delete(m.id);
@@ -106,6 +109,12 @@ function connect(url) {
       }
     };
     ws.onerror = () => reject(new Error("DevTools websocket failed"));
+    const send = (method, params = {}) => {
+      const id = next++;
+      const done = new Promise((res, rej) => pending.set(id, { resolve: res, reject: rej }));
+      ws.send(JSON.stringify({ id, method, params }));
+      return done;
+    };
     ws.onopen = () =>
       resolve({
         evaluate: async (expression) => {
@@ -116,9 +125,102 @@ function connect(url) {
           if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
           return r.result.value;
         },
+        send,
+        on: (method, listener) => listeners.set(method, listener),
+        // Runs a function declared in this file inside the page, its arguments passed as values (never spliced into code).
+        call: async (fn, ...args) => {
+          const id = next++;
+          const global = await send("Runtime.evaluate", { expression: "globalThis" });
+          const done = new Promise((res, rej) => pending.set(id, { resolve: res, reject: rej }));
+          ws.send(JSON.stringify({ id, method: "Runtime.callFunctionOn", params: { objectId: global.result.objectId, functionDeclaration: fn.toString(), arguments: args.map((value) => ({ value })), returnByValue: true, awaitPromise: true } }));
+          const r = await done;
+          if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+          return r.result.value;
+        },
         close: () => ws.close(),
       });
   });
+}
+
+// The main window leaves drags to the page (Tauri's drop handler off): on Windows the handler swallows the page's own HTML5
+// drag and drop, so the Identities reorder did nothing. A drag between two rows is driven the way WebView2 gets one from a
+// user (a mouse press and moves with the drag intercepted, then the drag events on the target), and the new order is read from
+// the API. A file dropped outside a drop zone must leave the page where it is and say where files go.
+async function checkMainWindowDragAndDrop() {
+  const api = (method, path, body) =>
+    page.call(
+      async (m, p, b) => {
+        const r = await fetch(p, { method: m, headers: { Authorization: "Bearer " + window.__PUDDLE__.token, "Content-Type": "application/json" }, body: b });
+        return { status: r.status, body: await r.json() };
+      },
+      method,
+      path,
+      body === undefined ? undefined : JSON.stringify(body),
+    );
+  const order = async () => (await api("GET", "/api/identities")).body.identities.map((i) => i.label);
+  for (const label of ["Drag A", "Drag B"]) {
+    const made = await api("POST", "/api/identities", { label, author: { name: label, email: "drag@example.com" }, credentials: [] });
+    check(`the API takes the identity ${label}`, made.status === 200 || made.status === 201, JSON.stringify(made));
+  }
+  const before = await order();
+  await page.call(() => location.assign("/identities"));
+  let rows = 0;
+  for (let i = 0; i < 100 && rows < 2; i++) {
+    await sleep(300);
+    rows = await page.call(() => document.querySelectorAll("tr[data-identity-id]").length).catch(() => 0);
+  }
+  const centre = (label) =>
+    page.call((l) => {
+      const row = [...document.querySelectorAll("tr[data-identity-id]")].find((r) => r.querySelector("th a")?.textContent.trim() === l);
+      const b = row.querySelector("th").getBoundingClientRect();
+      return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) };
+    }, label);
+  const from = await centre("Drag A");
+  const to = await centre("Drag B");
+  let intercepted;
+  page.on("Input.dragIntercepted", (p) => (intercepted = p.data));
+  await page.send("Input.setInterceptDrags", { enabled: true });
+  const mouse = (type, x, y, buttons) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+  await mouse("mouseMoved", from.x, from.y, 0);
+  await mouse("mousePressed", from.x, from.y, 1);
+  for (let i = 1; i <= 8; i++) await mouse("mouseMoved", from.x + i, from.y + i, 1);
+  for (let i = 0; i < 50 && !intercepted; i++) await sleep(100);
+  check("pressing and moving on an identity row starts a drag in the window", !!intercepted, JSON.stringify(intercepted));
+  if (intercepted) {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await page.send("Input.dispatchDragEvent", { type, x: to.x, y: to.y, data: intercepted });
+    }
+  }
+  await page.send("Input.setInterceptDrags", { enabled: false });
+  await mouse("mouseReleased", to.x, to.y, 0);
+  const expected = [...before.slice(0, -2), "Drag B", "Drag A"];
+  let after = before;
+  for (let i = 0; i < 50 && JSON.stringify(after) !== JSON.stringify(expected); i++) {
+    await sleep(200);
+    after = await order();
+  }
+  check("dragging one identity onto another reorders them, read back from the API", JSON.stringify(after) === JSON.stringify(expected), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+
+  const dir = mkdtempSync(join(tmpdir(), "puddle-drop-"));
+  const file = join(dir, "dropped.txt");
+  writeFileSync(file, "dropped\n");
+  const href = await page.call(() => location.href);
+  for (const type of ["dragEnter", "dragOver", "drop"]) {
+    await page.send("Input.dispatchDragEvent", { type, x: 300, y: 300, data: { items: [], files: [file], dragOperationsMask: 1 } });
+  }
+  let notice = "";
+  for (let i = 0; i < 50 && !notice; i++) {
+    notice = await page.call(() => document.querySelector('[data-testid="file-drop-notice"]')?.textContent.replace(/\s+/g, " ").trim() ?? "");
+    if (!notice) await sleep(100);
+  }
+  const hrefAfter = await page.call(() => location.href);
+  rmSync(dir, { recursive: true, force: true });
+  check("a file dropped outside a drop zone leaves the page where it is", hrefAfter === href, `${href} -> ${hrefAfter}`);
+  check(
+    "a file dropped outside a drop zone says where files go",
+    notice === "Puddle does not take dropped files here. Drop them in the editor's explorer, or use Paste on the workspace page. Dismiss",
+    notice,
+  );
 }
 
 let page;
@@ -182,6 +284,7 @@ try {
       if (!badge.includes("1 pending")) await sleep(300);
     }
     check("the fixture's pending request shows in the sidebar badge", badge.includes("1 pending"), badge.trim());
+    await checkMainWindowDragAndDrop();
   } else {
     // The fixture answers 503 here: only the host runs the system check.
     const doctor = await run(`const r = await fetch("/api/doctor?boot=false", { headers: { Authorization: "Bearer " + window.__PUDDLE__.token } });

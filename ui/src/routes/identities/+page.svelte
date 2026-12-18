@@ -111,18 +111,14 @@
   function deleteDetail(identity: Identity): string {
     const names = identity.workspaces;
     return names.length === 0
-      ? "No workspace uses it. Pasted tokens it holds are removed from your operating system's credential store."
-      : `${names.join(", ")} will lose it and go without its credentials and author. Pasted tokens it holds are removed from your operating system's credential store.`;
+      ? "No workspace uses it. Its pasted tokens are deleted too."
+      : `${names.join(", ")} lose its credentials and author. Its pasted tokens are deleted too.`;
   }
 </script>
 
 <div class="head">
   <div>
     <h1 tabindex="-1" bind:this={heading}>Identities</h1>
-    <p class="sub">
-      Who commits and signs in: a commit author plus the credentials Puddle adds
-      to Git requests. The secrets never enter a workspace.
-    </p>
   </div>
   <div class="acts">
     {#if store.identities.length > 0}
@@ -143,11 +139,6 @@
 {:else if store.identities.length === 0}
   <section class="empty">
     <h2>No identities yet</h2>
-    <p>
-      Add one to commit under your name in a workspace and to let it clone and
-      push private repositories. Without one, a workspace can still read public
-      repositories.
-    </p>
   </section>
 {:else}
   <!-- Seven columns do not fit a phone: the table scrolls inside its own frame, which a key reaches. -->
@@ -195,7 +186,7 @@
             <td>{identity.author.name} &lt;{identity.author.email}&gt;</td>
             <td>
               {#if identity.credentials.length === 0}
-                <span class="muted">No credentials: commits only.</span>
+                <span class="muted">No credentials</span>
               {:else}
                 <ul class="covers" aria-label="Credentials of {identity.label}">
                   {#each identity.credentials as credential, at (at)}
@@ -267,14 +258,6 @@
   </div>
 {/if}
 
-<p class="muted settings-link">
-  Whether new workspaces may push to or pull from any repository is set in <a
-    href="/settings/git"
-  >
-    Settings, Git
-  </a>.
-</p>
-
 <IdentityDialog
   bind:open={addOpen}
   mode="create"
@@ -307,13 +290,9 @@
   h2 {
     font-size: var(--text-lg);
   }
-  .sub,
   .muted {
     margin: var(--space-1) 0 0;
     color: var(--color-text-muted);
-  }
-  .sub {
-    max-width: var(--page-reading-width);
   }
   .acts {
     display: flex;
@@ -362,15 +341,8 @@
     color: var(--color-text-muted);
     cursor: grab;
   }
-  .settings-link {
-    margin-top: var(--space-4);
-  }
   /* An empty screen is plain words on the page, not a box. */
   .empty {
     padding-block: var(--space-4);
-  }
-  .empty p {
-    margin: var(--space-2) 0 0;
-    color: var(--color-text-muted);
   }
 </style>

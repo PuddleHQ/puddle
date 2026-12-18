@@ -5,29 +5,11 @@ use super::*;
 
 #[test]
 fn every_system_reason_reaches_the_wire_under_its_own_name() {
-    for (from, to) in [
-        (
-            store::SystemReason::MicrosoftServer,
-            SystemReason::MicrosoftServer,
-        ),
-        (store::SystemReason::CodeServer, SystemReason::CodeServer),
-        (store::SystemReason::DirectSsh, SystemReason::DirectSsh),
-        (
-            store::SystemReason::DirectSshCursor,
-            SystemReason::DirectSshCursor,
-        ),
-        (
-            store::SystemReason::DirectSshJetBrains,
-            SystemReason::DirectSshJetBrains,
-        ),
-        (
-            store::SystemReason::DirectSshZed,
-            SystemReason::DirectSshZed,
-        ),
-        (store::SystemReason::Mise, SystemReason::Mise),
-    ] {
-        assert_eq!(SystemReason::from_store(from), Some(to));
-    }
+    assert_eq!(
+        SystemReason::from_store(store::SystemReason::Mise),
+        Some(SystemReason::Mise)
+    );
+    assert_eq!(serde_json::to_value(SystemReason::Mise).unwrap(), "mise");
 }
 
 #[test]
@@ -35,14 +17,14 @@ fn a_system_managed_host_carries_its_pattern_note_reason_and_workspace() {
     let host = SystemManagedHost::from_store(store::SystemHost {
         pattern: "*.example.com",
         note: "for the editor",
-        reason: store::SystemReason::CodeServer,
+        reason: store::SystemReason::Mise,
         workspace: Some(WorkspaceId::new("shop").unwrap()),
     })
     .unwrap();
     assert_eq!(host.pattern, "*.example.com");
     assert_eq!(host.note, "for the editor");
-    assert_eq!(host.reason, SystemReason::CodeServer);
-    assert_eq!(host.reason_text, store::SystemReason::CodeServer.describe());
+    assert_eq!(host.reason, SystemReason::Mise);
+    assert_eq!(host.reason_text, store::SystemReason::Mise.describe());
     assert_eq!(host.workspace, Some(WorkspaceId::new("shop").unwrap()));
 }
 

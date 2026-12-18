@@ -32,6 +32,10 @@ There are two ways, and neither needs a new build.
 
 ## Sending a log
 
+After Puddle crashed or did not start, the next launch shows one notice in the main window with the
+date, the first line of the reason for a failed start and an Export log bundle button. Dismissing it
+records the newest crash, so the same one is not announced again.
+
 Raise the level to `debug`, repeat the problem, then make a bundle:
 
 - In the app, under Settings, This computer, Diagnostic log, Export log bundle.
@@ -39,7 +43,8 @@ Raise the level to `debug`, repeat the problem, then make a bundle:
   `--config` to find the data folder, and prints where the file went.
 
 The bundle is one `.tar.gz` with `info.txt` (the Puddle version, the platform and the level),
-`settings.json` and the log files. A redaction step removes these from every text on its way into
+`settings.json`, the log files and any crash files (`crashes/`) and `startup-error.txt`; `info.txt` says
+how many crash files it holds. A redaction step removes these from every text on its way into
 the bundle: the value of any key named like a secret (`token`, `secret`, `password`, `api_key`, ...), an
 `Authorization` or `Cookie` header, a `Bearer` or `Basic` credential, a word shaped like a known
 token (GitHub, GitLab, npm, Slack, AWS, Anthropic keys, JSON web tokens), the user and password of

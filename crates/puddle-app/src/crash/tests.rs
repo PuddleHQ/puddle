@@ -184,3 +184,34 @@ fn the_panic_notice_names_the_crash_file_or_says_there_is_none() {
         "{without}"
     );
 }
+
+#[test]
+fn what_this_module_writes_is_what_the_next_launch_reads() {
+    let data = tempfile::tempdir().unwrap();
+    let path = write(
+        &data.path().join(FOLDER),
+        &report("boom"),
+        UNIX_EPOCH + Duration::from_secs(5),
+    )
+    .unwrap();
+    // Another process id than the one that wrote it: this is the launch after.
+    let other = std::process::id() + 1;
+    assert_eq!(
+        puddle_log::pending_crash_notice(data.path(), other),
+        Some(puddle_log::CrashNotice {
+            kind: puddle_log::CrashKind::Crash,
+            at_ms: 5000,
+            detail: None,
+        })
+    );
+    assert_eq!(
+        puddle_log::pending_crash_notice(data.path(), std::process::id()),
+        None
+    );
+    assert_eq!(puddle_log::crash_files(data.path()), [path]);
+
+    write_startup_error(data.path(), "the data folder is locked\nsecond line").unwrap();
+    let notice = puddle_log::pending_crash_notice(data.path(), other).unwrap();
+    assert_eq!(notice.kind, puddle_log::CrashKind::StartupError);
+    assert_eq!(notice.detail.as_deref(), Some("the data folder is locked"));
+}

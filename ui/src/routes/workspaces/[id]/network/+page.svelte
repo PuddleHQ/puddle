@@ -3,8 +3,10 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
+  import RefusedByDesign from "#lib/components/RefusedByDesign.svelte";
   import RequestRulesSection from "#lib/components/RequestRulesSection.svelte";
   import RuleTable from "#lib/components/RuleTable.svelte";
+  import WorkspaceSettingsTable from "#lib/components/WorkspaceSettingsTable.svelte";
   import WorkspaceSets from "#lib/components/WorkspaceSets.svelte";
   import { DEFAULT_SORT, isOwn, view, workspaceOf } from "#lib/rules/model.ts";
   import { pending } from "#lib/stores/pending.svelte.ts";
@@ -53,7 +55,7 @@
   {#if rows.length > 0}
     <p class="waiting-note" role="status">
       {rows.length}
-      {rows.length === 1 ? "request is" : "requests are"} waiting for {workspace.name}.
+      {rows.length === 1 ? "request is" : "requests are"} waiting.
       <a href={tabHref(workspace.id, "")}>Decide on the Overview</a>
     </p>
   {/if}
@@ -76,9 +78,7 @@
           padded
         />
       {/if}
-      <p class="muted pad">
-        No rule applies to {workspace.name} yet. Requests wait here until you decide.
-      </p>
+      <p class="muted pad">No rules.</p>
     {:else}
       {#if rulesStore.loadError}
         <LoadNotice
@@ -89,15 +89,16 @@
         />
       {/if}
       <RuleTable {rules} sort={DEFAULT_SORT} {now} />
-      <p class="muted note">
-        Change or delete a rule on the <a href="/rules">Rules page</a>.
-      </p>
     {/if}
   </section>
+
+  <RefusedByDesign workspace={workspace.id} {now} />
 
   <RequestRulesSection workspace={workspace.id} {now} />
 
   <WorkspaceSets workspace={workspace.id} />
+
+  <WorkspaceSettingsTable part="network" />
 {/if}
 
 <style>
@@ -135,9 +136,5 @@
   }
   .pad {
     padding: var(--space-4);
-  }
-  .note {
-    padding: var(--space-2) var(--space-4) var(--space-3);
-    font-size: var(--text-sm);
   }
 </style>

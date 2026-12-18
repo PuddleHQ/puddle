@@ -215,6 +215,7 @@ fn a_bundle_holds_the_logs_and_settings_with_no_secret_in_any_file() {
                 "secrets": { "pasted_token": GITHUB_TOKEN },
             })),
             log_folder: &folder,
+            data_folder: Some(data.path()),
             home: Some("/home/ada"),
             generated: 1_700_000_000,
         },
@@ -300,6 +301,7 @@ fn bundle_of(folder: &Path) -> Bundle<'_> {
         log_level: "info",
         settings: None,
         log_folder: folder,
+        data_folder: None,
         home: None,
         generated: 1,
     }
@@ -354,4 +356,222 @@ fn the_setting_changes_the_level_of_a_running_log_unless_the_environment_pinned_
     assert!(!level_is_pinned());
     assert!(apply_setting(LevelFilter::OFF));
     assert_eq!(current_level(), "off");
+}
+
+fn crash_file(data: &Path, millis: u64, pid: u32) -> PathBuf {
+    let folder = data.join(CRASH_FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("crash-{millis:017}-{pid}.txt"));
+    std::fs::write(
+        &path,
+        format!("Puddle crashed at {millis} in /home/ada/work\n"),
+    )
+    .unwrap();
+    path
+}
+
+fn bundle_files(bundle: &Bundle<'_>) -> std::collections::BTreeMap<String, String> {
+    let mut out = Vec::new();
+    write_bundle(bundle, &mut out).unwrap();
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(out.as_slice()));
+    let mut files = std::collections::BTreeMap::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut entry, &mut text).unwrap();
+        files.insert(name, text);
+    }
+    files
+}
+
+#[test]
+fn the_bundle_carries_the_crash_files_and_the_start_up_error_with_the_home_folder_cut_out() {
+    let data = tempfile::tempdir().unwrap();
+    crash_file(data.path(), 1000, 7);
+    crash_file(data.path(), 2000, 8);
+    std::fs::write(
+        data.path().join(STARTUP_ERROR_FILE),
+        format!("reason:   cannot lock /home/ada/.puddle token={GITHUB_TOKEN}\n"),
+    )
+    .unwrap();
+    // A stray file in the folder is not a crash file.
+    std::fs::write(data.path().join(CRASH_FOLDER).join("notes.txt"), "mine").unwrap();
+    let folder = log_folder(data.path());
+    let bundle = Bundle {
+        data_folder: Some(data.path()),
+        home: Some("/home/ada"),
+        ..bundle_of(&folder)
+    };
+    let files = bundle_files(&bundle);
+    let names: Vec<_> = files.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        [
+            "crashes/crash-00000000000001000-7.txt",
+            "crashes/crash-00000000000002000-8.txt",
+            "info.txt",
+            "startup-error.txt",
+        ]
+    );
+    assert_eq!(
+        files["crashes/crash-00000000000002000-8.txt"],
+        "Puddle crashed at 2000 in ~/work\n"
+    );
+    assert!(files["startup-error.txt"].starts_with("reason:   cannot lock ~/.puddle token="));
+    assert!(!files["startup-error.txt"].contains(GITHUB_TOKEN));
+    assert!(
+        files["info.txt"].contains("crash files 3\n"),
+        "{}",
+        files["info.txt"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crash_file_that_is_gone_since_the_listing_is_skipped_and_an_unreadable_one_ends_the_bundle() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = log_folder(data.path());
+    crash_file(data.path(), 1000, 7);
+    // Listed by name, gone when read: a link to a file that is not there.
+    let crashes = data.path().join(CRASH_FOLDER);
+    std::os::unix::fs::symlink(
+        crashes.join("nowhere"),
+        crashes.join("crash-00000000000002000-8.txt"),
+    )
+    .unwrap();
+    let files = bundle_files(&Bundle {
+        data_folder: Some(data.path()),
+        ..bundle_of(&folder)
+    });
+    assert_eq!(
+        files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["crashes/crash-00000000000001000-7.txt", "info.txt"]
+    );
+    assert!(
+        files["info.txt"].ends_with("crash files 1\n"),
+        "{}",
+        files["info.txt"]
+    );
+
+    // A crash entry that is a folder cannot be read: no "gone", the bundle fails.
+    std::fs::create_dir(crashes.join("crash-00000000000003000-9.txt")).unwrap();
+    let err = write_bundle(
+        &Bundle {
+            data_folder: Some(data.path()),
+            ..bundle_of(&folder)
+        },
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "writing the log bundle failed: Is a directory (os error 21)"
+    );
+}
+
+#[test]
+fn a_bundle_with_no_crash_files_says_so() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = log_folder(data.path());
+    let files = bundle_files(&Bundle {
+        data_folder: Some(data.path()),
+        ..bundle_of(&folder)
+    });
+    assert_eq!(
+        files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["info.txt"]
+    );
+    assert!(
+        files["info.txt"].ends_with("crash files 0\n"),
+        "{}",
+        files["info.txt"]
+    );
+}
+
+#[test]
+fn the_notice_names_the_newest_crash_once_and_a_dismiss_silences_it() {
+    let data = tempfile::tempdir().unwrap();
+    assert_eq!(pending_crash_notice(data.path(), 1), None);
+    crash_file(data.path(), 1000, 7);
+    crash_file(data.path(), 3000, 8);
+    // This process's own crash file is not the launch after one.
+    crash_file(data.path(), 9000, 99);
+    let expected = CrashNotice {
+        kind: CrashKind::Crash,
+        at_ms: 3000,
+        detail: None,
+    };
+    assert_eq!(
+        pending_crash_notice(data.path(), 99),
+        Some(expected.clone())
+    );
+    assert_eq!(pending_crash_notice(data.path(), 99), Some(expected));
+
+    dismiss_crash_notice(data.path(), 3000).unwrap();
+    assert_eq!(pending_crash_notice(data.path(), 99), None);
+    // An older dismiss does not bring it back, and a newer crash is announced again.
+    dismiss_crash_notice(data.path(), 1000).unwrap();
+    assert_eq!(pending_crash_notice(data.path(), 99), None);
+    crash_file(data.path(), 4000, 10);
+    assert_eq!(
+        pending_crash_notice(data.path(), 99),
+        Some(CrashNotice {
+            kind: CrashKind::Crash,
+            at_ms: 4000,
+            detail: None
+        })
+    );
+}
+
+#[test]
+fn a_failed_start_is_announced_with_the_first_line_of_its_reason_until_dismissed() {
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join(STARTUP_ERROR_FILE);
+    std::fs::write(
+        &path,
+        "Puddle did not start.\n\nversion:  0.1.0\nreason:   the data folder is locked\nby another Puddle\n",
+    )
+    .unwrap();
+    let notice = pending_crash_notice(data.path(), 1).unwrap();
+    assert_eq!(notice.kind, CrashKind::StartupError);
+    assert_eq!(notice.detail.as_deref(), Some("the data folder is locked"));
+    dismiss_crash_notice(data.path(), notice.at_ms).unwrap();
+    assert_eq!(pending_crash_notice(data.path(), 1), None);
+    // The next failure replaces the file and is newer than the dismissed one.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&path, "reason:   again\n").unwrap();
+    let again = pending_crash_notice(data.path(), 1).unwrap();
+    assert!(again.at_ms > notice.at_ms);
+    assert_eq!(again.detail.as_deref(), Some("again"));
+}
+
+#[test]
+fn a_start_up_error_with_no_reason_line_has_no_detail_and_a_name_that_is_not_a_crash_file_is_ignored()
+ {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        data.path().join(STARTUP_ERROR_FILE),
+        "Puddle did not start.\n",
+    )
+    .unwrap();
+    let folder = data.path().join(CRASH_FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in [
+        "crash-abc-1.txt",
+        "crash-5-1.log",
+        "other-5-1.txt",
+        "crash-5.txt",
+    ] {
+        std::fs::write(folder.join(name), "x").unwrap();
+    }
+    let notice = pending_crash_notice(data.path(), 1).unwrap();
+    assert_eq!(
+        (notice.kind, notice.detail),
+        (CrashKind::StartupError, None)
+    );
+    assert_eq!(
+        crash_files(data.path()),
+        [data.path().join(STARTUP_ERROR_FILE)]
+    );
 }

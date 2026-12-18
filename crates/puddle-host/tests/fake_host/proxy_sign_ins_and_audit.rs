@@ -28,10 +28,36 @@ async fn host_behind_proxy_with(
     proxy: &puddle_upstream::FakeProxy,
     config: HostConfig,
 ) -> Host<FakeRuntime> {
-    let os = FakeOs::new(ProxyConfig {
+    let found = ProxyConfig {
         pac_url: Some("http://pac.corp/p.pac".into()),
         ..ProxyConfig::default()
-    });
+    };
+    host_behind_proxy_found(rig, proxy, config, found).await
+}
+
+/// Like [`host_behind_proxy`], with the proxy announced by the network (WPAD) instead of named by
+/// the settings: Puddle signs in to it only once the user allows it.
+async fn host_behind_announced_proxy(
+    rig: &Rig,
+    proxy: &puddle_upstream::FakeProxy,
+    password: &str,
+) -> Host<FakeRuntime> {
+    let mut config = rig.config();
+    config.upstream.basic = Some(puddle_upstream::Credentials::new("svc", password));
+    let found = ProxyConfig {
+        auto_detect: true,
+        ..ProxyConfig::default()
+    };
+    host_behind_proxy_found(rig, proxy, config, found).await
+}
+
+async fn host_behind_proxy_found(
+    rig: &Rig,
+    proxy: &puddle_upstream::FakeProxy,
+    config: HostConfig,
+    found: ProxyConfig,
+) -> Host<FakeRuntime> {
+    let os = FakeOs::new(found);
     let hops = vec![puddle_upstream::Hop::Proxy(proxy.proxy_addr())];
     os.set_pac(move |_| Ok(hops.clone()));
     rig.start_on(config, |options| {
@@ -556,4 +582,93 @@ async fn a_guest_connection_counts_as_open_until_it_is_gone() {
         },
     )
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_announced_proxy_is_asked_about_signed_in_to_once_allowed_after_a_restart_too_and_asked_again_once_removed()
+ {
+    use puddle_upstream::{Behaviour, FakeProxy};
+    let rig = Rig::new();
+    let password = fixture::password("announced");
+    let proxy = FakeProxy::start(Behaviour::Basic {
+        user: "svc".into(),
+        password: password.clone(),
+    })
+    .await;
+    let expected = format!("Basic {}", base64(format!("svc:{password}").as_bytes()));
+    let signed_in = |from: usize| {
+        proxy.seen()[from..]
+            .iter()
+            .any(|request| request.proxy_authorization.as_deref() == Some(expected.as_str()))
+    };
+    let host = host_behind_announced_proxy(&rig, &proxy, &password).await;
+    let mut events = host.events().subscribe();
+    let first = api(&host);
+    add_github_identity(&first, "ghp_unused_token").await;
+    let _ = first.get("/api/repos").await;
+
+    // Asked about, and nothing identifying the user went out before the answer.
+    let host_name = proxy.proxy_addr().host().to_owned();
+    let asked = next_event_matching(
+        "the sign-in question on the event stream",
+        Duration::from_secs(10),
+        &mut events,
+        |event| match event {
+            Event::ProxySignInAsked { host } => Some(host),
+            _ => None,
+        },
+    )
+    .await;
+    assert_eq!(asked, host_name);
+    assert!(!signed_in(0), "a sign-in went out before the answer");
+    let waiting = first.get("/api/proxy-sign-in-questions").await;
+    assert_eq!(waiting.status, 200, "{}", waiting.body);
+    assert_eq!(waiting.json()["waiting"], json!([host_name]));
+
+    let allowed = first
+        .put(
+            &format!("/api/proxy-sign-in-questions/{host_name}"),
+            &json!({"allow": true}).to_string(),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.body);
+    let _ = first.post("/api/repos/refresh", "{}").await;
+    assert!(
+        signed_in(0),
+        "the proxy never saw the sign-in after the yes"
+    );
+    host.shutdown().await;
+    drop(host);
+
+    // The answer is kept: a second run signs in without asking.
+    let again = host_behind_announced_proxy(&rig, &proxy, &password).await;
+    let api = api(&again);
+    let before = proxy.seen().len();
+    let _ = api.get("/api/repos").await;
+    assert!(
+        signed_in(before),
+        "the kept answer was not used after a restart"
+    );
+    let kept = api.get("/api/proxy-sign-in-questions").await.json();
+    assert_eq!(kept["waiting"], json!([]));
+    assert_eq!(kept["answers"][0]["host"], json!(host_name));
+    assert_eq!(kept["answers"][0]["allow"], json!(true));
+
+    // Removed, the next sign-in waits for the user again.
+    let removed = api
+        .delete(&format!("/api/proxy-sign-in-questions/{host_name}"), None)
+        .await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    let before = proxy.seen().len();
+    let _ = api.post("/api/repos/refresh", "{}").await;
+    assert!(
+        proxy.seen().len() > before,
+        "the listing made no new request"
+    );
+    assert!(!signed_in(before), "a removed answer still signed in");
+    assert_eq!(
+        api.get("/api/proxy-sign-in-questions").await.json()["waiting"],
+        json!([host_name])
+    );
+    again.shutdown().await;
 }

@@ -71,8 +71,8 @@ describe("what the dialog says about the disk", () => {
   it("says there is nothing to lose when the disk is already gone", async () => {
     open({ check: cleanCheck("web", { volume_missing: true }) });
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Its disk is already gone");
-    expect(dialog).toHaveTextContent("nothing is lost");
+    expect(dialog).toHaveTextContent("The disk is already gone.");
+    expect(dialog).toHaveTextContent("Nothing is lost.");
     expect(
       screen.getByRole("checkbox", { name: "Delete web" }),
     ).toBeInTheDocument();
@@ -145,27 +145,38 @@ describe("what the dialog says about the disk", () => {
     expect(uncommitted).toHaveTextContent("in mono-shared");
     expect(uncommitted).toHaveTextContent("?? notes.md");
     expect(dialog).not.toHaveTextContent("mono-api");
-    expect(dialog).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
+    expect(dialog).not.toHaveTextContent("git-ignored");
   });
 
-  it("says the check ignores git-ignored files, for a dirty and a clean report", async () => {
-    open({ check: dirtyCheck("web") });
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
-    cleanup();
-    open({ check: cleanCheck("web") });
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      "The unsaved work check ignores git-ignored files.",
-    );
+  it("says the check skips git-ignored files behind the (i), for a dirty and a clean report", async () => {
+    for (const check of [dirtyCheck("web"), cleanCheck("web")]) {
+      open({ check });
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).not.toHaveTextContent("git-ignored");
+      await fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: "About the unsaved work check",
+        }),
+      );
+      expect(
+        await screen.findByRole("dialog", {
+          name: "About the unsaved work check",
+        }),
+      ).toHaveTextContent("Git-ignored files are not checked.");
+      cleanup();
+    }
   });
 
-  it("leaves the git-ignored note out when the disk is gone and nothing was checked", async () => {
+  it("says once that the disk is gone and leaves the check note out", async () => {
     open({ check: cleanCheck("web", { volume_missing: true }) });
-    await screen.findByRole("alertdialog");
-    expect(screen.queryByRole("note")).toBeNull();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "The disk is already gone. Nothing is lost.",
+    );
+    expect(dialog).not.toHaveTextContent("The volume is already gone");
+    expect(
+      screen.queryByRole("button", { name: "About the unsaved work check" }),
+    ).toBeNull();
   });
 
   it("owns up when it could not check everything, and that nothing was found", async () => {
@@ -206,5 +217,65 @@ describe("what the dialog says about the disk", () => {
     await screen.findByRole("alertdialog");
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalled();
+  });
+});
+
+describe("a running workspace", () => {
+  const props = (extra: Record<string, unknown> = {}) =>
+    render(DeleteWorkspaceDialog, {
+      open: true,
+      name: "web",
+      check: cleanCheck("web"),
+      stopsFirst: true,
+      onConfirm: () => {},
+      onCancel: () => {},
+      ...extra,
+    } as never);
+
+  it("says deleting stops it first and names the button for that", async () => {
+    props();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "web is running. Deleting stops it first.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Stop and delete workspace" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says Stopping while the stop runs and keeps a failure visible", async () => {
+    props({ stopping: true, working: true, error: "Stopping web failed." });
+    await screen.findByRole("alertdialog");
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Stopping web failed.");
+  });
+
+  it("says nothing of a stop for a stopped workspace", async () => {
+    props({ stopsFirst: false });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).not.toContain("is running");
+    expect(
+      screen.getByRole("button", { name: "Delete workspace" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the yes", () => {
+  it("stays ticked when only the error changes, and resets for a new list", async () => {
+    const view = render(DeleteWorkspaceDialog, {
+      open: true,
+      name: "web",
+      check: cleanCheck("web"),
+      onConfirm: () => {},
+      onCancel: () => {},
+    } as never);
+    const tick = await screen.findByRole("checkbox");
+    await fireEvent.click(tick);
+    expect(tick).toBeChecked();
+    const check = cleanCheck("web");
+    await view.rerender({ check, error: "Stopping web failed." } as never);
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    await view.rerender({ check: dirtyCheck("web") } as never);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
 });

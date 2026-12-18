@@ -55,7 +55,10 @@ mod proxy_passwords;
 mod proxy_sign_ins;
 mod quit_trims;
 mod restore;
+mod restore_running;
+mod running_at_quit;
 mod runtime;
+mod runtime_lag;
 mod setting_changes;
 mod settings_read;
 mod shell_init;
@@ -67,6 +70,7 @@ mod ssh_login;
 mod ssh_target;
 mod state_files;
 mod terminals;
+mod uploads;
 mod vault;
 pub use vault::{
     MigrateOutcome, ResetOutcome, SecretSetup, StoreState, VaultAdminError, VaultStatus,

@@ -13,6 +13,7 @@ import {
   staysEqual,
   pickFromRowMenu,
   hostName,
+  boxSide,
 } from "./support";
 
 interface Rule {
@@ -46,6 +47,10 @@ test.beforeEach(async ({ backend }) => {
 // itself creates: it computes the expiry from its own clock, which then has to match the API's.)
 const SEEDED_EXPIRY_HEAD_ROOM = 60_000;
 
+// The toast list; the "Would this be allowed?" answer is a status too, so a bare role matches both.
+const toasts = (page: Page): Locator =>
+  page.getByRole("region", { name: "Notifications" }).getByRole("status");
+
 const rowFor = (page: Page, pattern: string, workspace?: string): Locator =>
   page
     .locator("tbody tr", {
@@ -77,7 +82,11 @@ test.describe("the list", () => {
     backend,
   }) => {
     await openRules(page, backend, SEEDED_EXPIRY_HEAD_ROOM);
-    await expect(page.getByText(/most specific rule wins/i)).toBeVisible();
+    await expect(
+      page.getByText(
+        "Most specific wins: exact host over pattern, then workspace over every workspace, then deny over allow. Rule sets only fill gaps.",
+      ),
+    ).toBeVisible();
     const global = rowFor(page, "registry.npmjs.org");
     await expect(global).toContainText("Allow");
     await expect(global).toContainText("Every workspace");
@@ -112,6 +121,54 @@ test.describe("the list", () => {
     await backend.control.advance(5 * 3_600_000);
     await page.clock.fastForward(5 * 3_600_000);
     await expect(row).toHaveCount(0); // the sweeper removed it, and the next poll sees that
+  });
+});
+
+test.describe("would this be allowed", () => {
+  test("names the rule that decides, says asks for a host no rule covers, and changes nothing", async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await openRules(page, backend);
+    const card = page.getByRole("region", { name: "Would this be allowed?" });
+    const check = card.getByRole("button", { name: "Check" });
+    await expect(check).toBeDisabled();
+    await card.getByLabel("Asked from").selectOption({ label: "web-shop" });
+    await card
+      .getByLabel("Address")
+      .fill("https://registry.npmjs.org/left-pad");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Allowed: registry.npmjs.org is let through by your rule registry.npmjs.org.",
+    );
+    await card.getByLabel("Address").fill("telemetry.example.net:443");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Denied: telemetry.example.net:443 is refused by your rule telemetry.example.net.",
+    );
+    await card.getByLabel("Address").fill("nothing-covers-this.example");
+    await check.click();
+    await expect(card.getByRole("status")).toHaveText(
+      "Asks: no rule covers nothing-covers-this.example, so a request to nothing-covers-this.example would wait in the Inbox.",
+    );
+    await card.getByLabel("Address").fill("http://localhost:3000");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Blocked: localhost is",
+    );
+    await expect(card.getByRole("status")).toContainText("toggle is off");
+    await card.getByLabel("Address").fill("https://");
+    await check.click();
+    await expect(card.getByRole("status")).toContainText(
+      "Enter a URL or a host",
+    );
+    await boxSide(check, "width").toBeGreaterThanOrEqual(24);
+    await boxSide(check, "height").toBeGreaterThanOrEqual(24);
+    await expectNoAxeViolations(page, "the check with an answer");
+    await expect
+      .poll(async () => (await rules(request, backend)).length)
+      .toBe(7);
   });
 });
 
@@ -216,7 +273,7 @@ test.describe("adding", () => {
     await expect(row).toContainText("Deny");
     await expect(row).toContainText("docs-site");
     await expect(row).toContainText("in 1 hour");
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Added: deny tracker.example.org for workspace docs-site.",
     );
     const rule = (await rules(request, backend)).find(
@@ -442,6 +499,103 @@ test.describe("adding", () => {
   });
 });
 
+test.describe("a wildcard that covers other rules", () => {
+  async function addViaApi(
+    request: APIRequestContext,
+    backend: Backend,
+    pattern: string,
+    effect: "allow" | "deny",
+  ): Promise<number> {
+    const response = await request.post("/api/rules", {
+      headers: auth(backend),
+      data: {
+        scope: { type: "workspace", workspace: "web-shop" },
+        pattern,
+        effect,
+      },
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as Rule).id;
+  }
+
+  test("adding one offers to remove the rules that decide the same way; a deny stays", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    // lived-in holds api.example.com (allow, web-shop).
+    await openRules(page, backend);
+    await addViaApi(request, backend, "cdn.a.example.com", "allow");
+    await addViaApi(request, backend, "tracker.example.com", "deny");
+    await expect(rowFor(page, "tracker.example.com")).toHaveCount(1);
+    await page.getByRole("button", { name: "Add rule" }).first().click();
+    const form = page.getByRole("dialog", { name: "Add a rule" });
+    await form.getByLabel("Host").fill("*.example.com");
+    await form
+      .getByLabel("Workspace", { exact: true })
+      .selectOption({ label: "web-shop" });
+    await form.getByRole("button", { name: "Add rule" }).click();
+    const asked = page.getByRole("alertdialog", {
+      name: "*.example.com covers 3 rules",
+    });
+    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("api.example.com");
+    await expect(asked).toContainText("cdn.a.example.com");
+    await expect(asked).toContainText(
+      "tracker.example.com: stays denied; it ranks above this rule.",
+    );
+    await expectNoAxeViolations(page, "covered rules");
+    await asked.getByRole("button", { name: "Remove 2 rules" }).click();
+    await expect(asked).toHaveCount(0);
+    await expect(toasts(page)).toContainText(
+      "Removed 2 rules covered by *.example.com.",
+    );
+    await expect(rowFor(page, "api.example.com")).toHaveCount(0);
+    await expect(rowFor(page, "cdn.a.example.com")).toHaveCount(0);
+    await expect(rowFor(page, "tracker.example.com")).toHaveCount(1);
+    const mine = new Set([
+      "api.example.com",
+      "cdn.a.example.com",
+      "tracker.example.com",
+      "*.example.com",
+    ]);
+    const left = (await rules(request, backend))
+      .map((r) => r.pattern)
+      .filter((p) => mine.has(p))
+      .sort();
+    expect(left).toEqual(["*.example.com", "tracker.example.com"]);
+  });
+
+  test("an edit into a wildcard asks too, and Keep them keeps every rule", async ({
+    page,
+    request,
+    backend,
+  }) => {
+    await openRules(page, backend);
+    await addViaApi(request, backend, "x.example.org", "allow");
+    await addViaApi(request, backend, "*.y.example.org", "allow");
+    await expect(rowFor(page, "*.y.example.org")).toHaveCount(1);
+    await pickFromRowMenu(rowFor(page, "x.example.org"), /^Edit rule/);
+    const form = page.getByRole("dialog", { name: "Edit rule" });
+    await form.getByLabel("Host").fill("*.example.org");
+    await form.getByRole("button", { name: "Save rule" }).click();
+    const asked = page.getByRole("alertdialog", {
+      name: "*.example.org covers 1 rule",
+    });
+    await expect(asked).toContainText("*.y.example.org");
+    await asked.getByRole("button", { name: "Keep them" }).click();
+    await expect(asked).toHaveCount(0);
+    await expect(rowFor(page, "*.y.example.org")).toHaveCount(1);
+    await expect
+      .poll(async () =>
+        (await rules(request, backend)).some(
+          (r) => r.pattern === "*.y.example.org",
+        ),
+      )
+      .toBe(true);
+  });
+});
+
 test.describe("editing a rule in place", () => {
   async function addRule(page: Page, host: string): Promise<Locator> {
     await page.getByRole("button", { name: "Add rule" }).first().click();
@@ -484,7 +638,7 @@ test.describe("editing a rule in place", () => {
     await dialog.getByLabel("Host").fill("waiting.example.org");
     await dialog.getByRole("button", { name: "Save rule" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Saved: deny waiting.example.org for workspace web-shop.",
     );
     await expect(rowFor(page, "waiting.example.org")).toBeVisible();
@@ -612,7 +766,7 @@ test.describe("deleting", () => {
     await confirm.getByRole("button", { name: "Delete rule" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Deleted: deny telemetry.example.net",
     );
     // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
@@ -798,7 +952,7 @@ test.describe("accessibility", () => {
       await page
         .getByRole("button", { name: "Delete rule", exact: true })
         .click();
-      await expect(page.getByRole("status")).toContainText("Deleted");
+      await expect(toasts(page)).toContainText("Deleted");
       await expectNoAxeViolations(page, "toast");
       await staysEmpty(page, csp);
     });

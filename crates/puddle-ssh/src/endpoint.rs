@@ -241,7 +241,7 @@ fn accept_recovered(report: impl FnOnce(), failing: &mut bool) {
 const TOO_MANY: &str =
     "too many SSH sessions are open to this workspace; close one and connect again";
 
-/// One of the [`MAX_SESSIONS`] places: freed when the session's task ends, however it ends.
+/// One of the [`MAX_SESSIONS`] places: freed when its client's stream is dropped, or when the session's task ends, whichever is first.
 struct Slot(Arc<AtomicUsize>);
 
 impl Drop for Slot {
@@ -264,7 +264,7 @@ async fn refuse(mut conn: Connection, reason: String) {
 }
 
 /// One client: admitted and served with its own SSH connection, or refused with a reason.
-async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64, _slot: Slot) {
+async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64, slot: Slot) {
     let label = target.label();
     let hello = tokio::time::timeout(WRITE_LIMIT, async {
         conn.write_all(HELLO.as_bytes()).await?;
@@ -301,6 +301,9 @@ async fn session<T: SshTarget>(target: Arc<T>, mut conn: Connection, id: u64, _s
     }
     info!(sandbox = %label, session = id, "ssh session started");
     let (conn, client_closed) = ClientWatch::new(conn, early);
+    // The place goes with the stream, ahead of its close: a client that sees the close and
+    // connects again is never refused for the place its last session still held.
+    let conn = conn.holding(slot);
     match target.serve(conn).await {
         Ok(()) => info!(sandbox = %label, session = id, "ssh session ended"),
         // A client that stops at a host key prompt or after a refused login, or that is killed,
@@ -333,6 +336,8 @@ async fn client_left<R: AsyncRead + Unpin>(conn: &mut R, early: &mut Vec<u8>) {
 
 /// A client's stream that notes when the client closed its side: a read that ends the stream.
 struct ClientWatch<S> {
+    /// Declared first, so it is dropped (the place freed) before `inner` closes the client's side.
+    slot: Option<Slot>,
     inner: S,
     /// Bytes the client sent before the stream was handed over: read first.
     early: io::Cursor<Vec<u8>>,
@@ -343,11 +348,17 @@ impl<S> ClientWatch<S> {
     fn new(inner: S, early: Vec<u8>) -> (Self, Arc<AtomicBool>) {
         let closed = Arc::new(AtomicBool::new(false));
         let watch = Self {
+            slot: None,
             inner,
             early: io::Cursor::new(early),
             closed: Arc::clone(&closed),
         };
         (watch, closed)
+    }
+
+    fn holding(mut self, slot: Slot) -> Self {
+        self.slot = Some(slot);
+        self
     }
 }
 

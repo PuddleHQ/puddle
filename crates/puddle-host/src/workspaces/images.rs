@@ -37,6 +37,9 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
         announce_pull: bool,
     ) -> Result<(ImageRef, ImageConfig), OpError> {
         let image = ImageRef::new(&record.image)?;
+        // A download a person started joins the create; one that finished leaves no pull to show.
+        let announce_pull =
+            announce_pull && !self.join_image_download(&record.id, &record.image).await;
         if announce_pull {
             self.progress(
                 &record.id,

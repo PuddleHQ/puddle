@@ -19,7 +19,10 @@ fn a_failed_open_names_the_host_and_the_reason_but_not_the_query() {
     let p = open_failed(&url("https://example.org/a?token=s3cret"), "no browser");
     assert_eq!(p.key, PROBLEM_KEY);
     assert!(p.title.contains("example.org"), "{}", p.title);
-    assert!(p.detail.starts_with("no browser."), "{}", p.detail);
+    assert_eq!(
+        p.detail,
+        "no browser. Check that a default web browser is set."
+    );
     assert!(!format!("{p:?}").contains("s3cret"));
 }
 
@@ -27,6 +30,7 @@ fn a_failed_open_names_the_host_and_the_reason_but_not_the_query() {
 fn a_refused_link_names_the_scheme_only() {
     let p = refused(&url("file:///etc/passwd"));
     assert!(p.title.contains("file:"), "{}", p.title);
+    assert_eq!(p.detail, "Only http and https links open from this window.");
     assert!(!format!("{p:?}").contains("passwd"));
     let p = refused(&url("mailto:a@example.org"));
     assert!(!format!("{p:?}").contains("example.org"));
@@ -50,7 +54,14 @@ fn a_burst_of_browser_launches_is_cut_to_the_budget_and_the_window_slides() {
 fn a_held_back_launch_is_one_notice_that_names_no_address() {
     let p = launches_held_back();
     assert_eq!(p.key, HELD_BACK_KEY);
-    assert!(p.title.contains("too many"), "{}", p.title);
+    assert_eq!(
+        p.title,
+        "A workspace window opened too many links in your browser"
+    );
+    assert_eq!(
+        p.detail,
+        "Puddle held back all but the first few. Close the window if you did not click them."
+    );
 }
 
 #[test]
@@ -74,24 +85,27 @@ fn workspace(name: &str) -> WorkspaceId {
 
 #[test]
 fn a_failed_window_names_the_workspace_and_the_reason_not_a_link() {
-    let p = window_failed(&workspace("demo"), "the webview refused the label");
+    let p = window_failed(
+        &workspace("demo"),
+        "Shop API",
+        "the webview refused the label",
+    );
     assert_eq!(p.key, "app:window:demo");
     assert_eq!(p.workspace, Some(workspace("demo")));
-    assert!(p.title.contains("demo"), "{}", p.title);
+    assert_eq!(p.title, "Could not open another editor window for Shop API");
     assert!(!p.title.contains("link"), "{}", p.title);
-    assert!(
-        p.detail.starts_with("the webview refused the label."),
-        "{}",
-        p.detail
+    assert_eq!(
+        p.detail,
+        "the webview refused the label. Try New Window again."
     );
 }
 
 #[test]
 fn a_failed_window_is_listed_once_per_workspace_and_a_new_window_withdraws_it() {
     let (_, problems) = problems();
-    report_window_failed(&problems, &workspace("demo"), "first");
-    report_window_failed(&problems, &workspace("demo"), "second");
-    report_window_failed(&problems, &workspace("other"), "x");
+    report_window_failed(&problems, &workspace("demo"), "demo", "first");
+    report_window_failed(&problems, &workspace("demo"), "demo", "second");
+    report_window_failed(&problems, &workspace("other"), "other", "x");
     let listed = problems.list();
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().any(|p| p.detail.starts_with("second.")));

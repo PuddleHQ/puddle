@@ -164,3 +164,26 @@ async fn an_hours_count_that_overflows_is_an_error() {
     let (code, _) = judge_file(&quiet(), &["--active-hours", "18446744073709551615"]).await;
     assert_eq!(code.unwrap_err(), "--active-hours is too large");
 }
+
+#[tokio::test]
+async fn a_host_log_with_many_lag_lines_fails_the_judge() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("serve.log");
+    let lag = "WARN the runtime woke a timer late late_ms=2500\n".repeat(6);
+    std::fs::write(&log, lag).unwrap();
+    let flag = log.to_str().unwrap();
+    let (code, text) = judge_file("5000\tproc.w.1.rss_kb\t100000\n", &["--host-log", flag]).await;
+    assert_eq!(code.unwrap(), 1, "{text}");
+    assert!(
+        text.contains("MAJOR RuntimeLag serve.log: 6 runtime lag"),
+        "{text}"
+    );
+
+    let missing = dir.path().join("none.log");
+    let (code, _) = judge_file(
+        "5000\tproc.w.1.rss_kb\t100000\n",
+        &["--host-log", missing.to_str().unwrap()],
+    )
+    .await;
+    assert!(code.unwrap_err().contains("none.log"));
+}

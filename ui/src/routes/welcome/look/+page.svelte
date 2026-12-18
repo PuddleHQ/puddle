@@ -50,10 +50,7 @@
   }
 </script>
 
-<StepHeading
-  title="Look"
-  lead="Optional. Each applies at once, and you can change them any time in Settings, where you can also pick your own colours."
-/>
+<StepHeading title="Look" />
 
 <div class="status" aria-live="polite">
   {#if saved}<p class="saved">{saved}</p>{/if}
@@ -73,7 +70,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
     </label>
   {/each}
@@ -92,7 +88,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
       <span class="swatches" aria-hidden="true">
         {#each option.swatch as [light, dark] (light + dark)}
@@ -117,7 +112,6 @@
       />
       <span>
         <b>{option.label}</b>
-        <span class="desc">{option.hint}</span>
       </span>
     </label>
   {/each}
@@ -129,11 +123,6 @@
 </div>
 
 <style>
-  .desc {
-    display: block;
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-  }
   .status {
     min-height: 1.5rem;
   }
@@ -161,6 +150,7 @@
   }
   .choice {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-3);
     cursor: pointer;

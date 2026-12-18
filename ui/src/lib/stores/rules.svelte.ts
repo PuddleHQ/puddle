@@ -10,6 +10,7 @@ import type { components } from "#lib/api/schema.d.ts";
 import { isRulesChanged } from "#lib/rules/events.ts";
 import { sentence } from "#lib/format/sentence.ts";
 import type { Rule } from "#lib/rules/model.ts";
+import { batches, type CoveredRule } from "#lib/rules/covers.ts";
 import { live, type LiveSource } from "./live.svelte.ts";
 import { readFailure, SERVICE_DOWN } from "./read-failure.ts";
 
@@ -231,6 +232,48 @@ export class RulesStore {
       }
       this.#writes += 1;
       this.rules = this.rules.filter((r) => r.id !== id);
+      return { ok: true };
+    } catch {
+      return { ok: false, message: DOWN };
+    }
+  }
+
+  /**
+   * The rules rule `id` covers, each with what it does next to it; `null` when they can't be
+   * read, so a save goes on without asking.
+   */
+  async covers(id: number): Promise<CoveredRule[] | null> {
+    try {
+      const { data } = await this.#api.GET("/api/rules/{id}/covers", {
+        params: { path: { id } },
+      });
+      return data?.covers ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Removes covered rules that rule `id` makes redundant; the server refuses any other. */
+  async absorb(id: number, ids: readonly number[]): Promise<ChangeResult> {
+    try {
+      for (const batch of batches(ids)) {
+        const { data, error } = await this.#api.POST("/api/rules/{id}/absorb", {
+          params: { path: { id } },
+          body: { ids: batch },
+        });
+        if (!data) {
+          void this.refresh();
+          return {
+            ok: false,
+            message: sentence(
+              error?.message ?? "Puddle couldn't remove the covered rules",
+            ),
+          };
+        }
+        const gone = data.removed.map((r) => r.id);
+        this.#writes += 1;
+        this.rules = this.rules.filter((r) => !gone.includes(r.id));
+      }
       return { ok: true };
     } catch {
       return { ok: false, message: DOWN };

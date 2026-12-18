@@ -27,6 +27,7 @@ use puddle_services::error::{ApiError, ApiErrorBody, ErrorCode, blocking};
 pub(crate) async fn create_log_bundle(State(state): State<AppState>) -> Result<Response, ApiError> {
     let seconds = state.clock.now_ms() / 1000;
     let repo = state.settings.clone();
+    let data_folder = state.data_folder.clone();
     let bytes = blocking(move || {
         let settings = repo.load_global().ok().flatten();
         let folder = puddle_log::log_folder_in_use().unwrap_or_default();
@@ -43,6 +44,7 @@ pub(crate) async fn create_log_bundle(State(state): State<AppState>) -> Result<R
                 log_level: puddle_log::current_level(),
                 settings,
                 log_folder: &folder,
+                data_folder: data_folder.as_deref(),
                 home: home.as_deref(),
                 generated: seconds,
             },

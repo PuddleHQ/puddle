@@ -53,6 +53,14 @@ describe("AttachButtons", () => {
     expect(screen.getByRole("button", { name: "Stop demo" })).toBeDisabled();
   });
 
+  it("offers no Start, Connect or Stop while the workspace is being deleted", () => {
+    for (const status of ["stopped", "running"] as const) {
+      mount({ status, busy: "deleting" });
+      expect(screen.queryByRole("button")).toBeNull();
+      cleanup();
+    }
+  });
+
   it("offers no Start while the workspace is being created", () => {
     mount({ status: "created", busy: "creating" });
     expect(screen.queryByRole("button", { name: "Start demo" })).toBeNull();

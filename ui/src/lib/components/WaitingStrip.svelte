@@ -57,11 +57,13 @@
       <span class="dot" aria-hidden="true"></span>
       <b>{store.count} waiting</b>
     </p>
-    <ul class="by">
-      {#each perWorkspace as w (w.id)}
-        <li><span class="name">{w.name}</span> <b>{w.n}</b></li>
-      {/each}
-    </ul>
+    {#if perWorkspace.length > 1}
+      <ul class="by">
+        {#each perWorkspace as w (w.id)}
+          <li><span class="name">{w.name}</span> <b>{w.n}</b></li>
+        {/each}
+      </ul>
+    {/if}
     {#if newest && !inInbox}
       <p class="ask">
         <span class="who">{workspaces.labelOf(newest.request.workspace)}</span>

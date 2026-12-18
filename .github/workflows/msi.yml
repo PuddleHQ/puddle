@@ -37,7 +37,8 @@
 # Then the shell around the window, with the workspace running (desktop.ps1): the Terminal tab runs a command
 # typed with real keys, the close button hides to the tray with one Windows notification while the guest runs
 # on, a new request notifies only while the window is not in front, Activity's export lands in Downloads, the
-# first run's "Copy report" reaches the Windows clipboard, and the tray's Quit ends every Puddle process.
+# first run's "Copy report" reaches the Windows clipboard, the tray's workspace submenu stops, starts and opens an editor for the
+# running workspace, and the tray's Quit ends every Puddle process.
 # The same job runs a second time behind the lab's company network (matrix `network: company`, the "also on the
 # corporate lab network" half of the bar): the machine's only way out is the lab company proxy from `puddle-lab`
 # (crates/puddle-e2e/src/lab/standing.rs), set up as a company sets up a Windows computer: a PAC file as the user's
@@ -47,6 +48,10 @@
 # build, so the proxy there is mitmproxy doing both jobs.
 # What only a person can still check (SmartScreen, a real company network, how it reads) is not here. A red nightly opens
 # "Nightly red: msi" through nightly-signal.yml. Never retried.
+#
+# Without a fresh build: the dispatch input `msi_run_id` (an earlier run of this workflow, its MSIs kept 14 days) skips the
+# msi job and runs the install, upgrade and usable jobs on the `puddle-msi` and `puddle-msi-next` artifacts of that run; each
+# of those jobs says in its summary that the build was skipped. Every gate of a run without it is unchanged.
 #
 # Release dry run: the dispatch input `release_tag` (`vX.Y.Z`) builds and tests the MSI as the release of that tag
 # would: every program and the package report X.Y.Z (ci/build-msi.sh), the install test checks `puddle --version`
@@ -68,6 +73,11 @@ on:
       - ci/develop-version.sh
       - ci/msi-install-test.ps1
       - ci/msi-install-test/**
+      - ci/msi-crash-files.ps1
+      - ci/defender-on.ps1
+      - ci/msi-standard-user.ps1
+      - ci/msi-standard-user-negative.ps1
+      - ci/msi-per-machine-stop.ps1
       - ci/fetch-baseline-msi.sh
       - ci/fetch-tauri-cli.sh
       - ci/fetch-wix.sh
@@ -81,6 +91,8 @@ on:
       - crates/puddle-app/wix/**
       - crates/puddle-app/build.rs
       - crates/puddle-app/e2e/usable.mjs
+      - crates/puddle-app/e2e/restart-after-restore.mjs
+      - crates/puddle-app/e2e/browser-survives-quit.mjs
       - crates/puddle-app/e2e/terminal-render.mjs
       - crates/puddle-app/e2e/broken-page.mjs
       - crates/puddle-app/e2e/cdp.mjs
@@ -115,7 +127,7 @@ on:
         required: false
         default: ""
       msi_run_id:
-        description: "Run only the usable job, on the MSI that this earlier run of the workflow kept (skips the build)"
+        description: "Skip the build and run the install, upgrade and usable jobs on the MSIs that this earlier run of the workflow kept (14 days; its puddle-msi and puddle-msi-next artifacts)"
         required: false
         default: ""
       plant_footprint:
@@ -128,6 +140,10 @@ on:
         default: ""
       plant_breakage:
         description: "Run the upgrade job with a planted breakage (drop-table, empty-env, empty-pending or route-throws) and expect it to fail: shows that the upgrade's state checks catch a migration that loses data and a screen that throws"
+        required: false
+        default: ""
+      defender:
+        description: "'on': switch Microsoft Defender's real-time scanning on (ci/defender-on.ps1) before the install and upgrade tests, so their install, update and editor unpack times are a user's; the runner has it off"
         required: false
         default: ""
 
@@ -166,30 +182,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install-test helpers (self-test)
         shell: pwsh
-        run: ./ci/msi-install-test.ps1 -SelfTest
+        run: |
+          ./ci/msi-install-test.ps1 -SelfTest
+          ./ci/msi-install-test/sampler.ps1 -SelfTest
       - name: anything new since the last green run?
         id: changed
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/should-run.sh msi.yml
+      # A release dry run or tag run of a tree that an earlier run already built for the same tag takes those MSIs
+      # (ci/msi-reuse.sh) and skips the build; the install, upgrade and usable jobs below still test them.
+      - name: MSIs an earlier run built from this tree for this tag?
+        id: reuse
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REUSE_ON_TAG: ${{ vars.PUDDLE_RELEASE_REUSE_MSI }}
+        run: ci/msi-reuse.sh restore "$RUNNER_TEMP"
       - name: Toolchain (from rust-toolchain.toml)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: rustup toolchain install && rustc --version
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
-        if: steps.changed.outputs.run == 'true'
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         with:
           tool: cargo-about@0.9.2
       - name: Node for the UI
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - name: Tauri command line (pinned, checksum-verified)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
           ci/fetch-tauri-cli.sh "$RUNNER_TEMP/tauri-cli"
@@ -198,18 +228,18 @@ jobs:
       # 2026-11-18). ci/build-msi.sh seeds the folder Tauri reads from ci/wix.sha256 first; this proves the pinned
       # Tauri still reads that very name, URL and hash, so the seeded copy is the one it uses.
       - name: Tauri still reads the pinned WiX (name, URL, hash)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: ci/check-wix-pin.sh "$RUNNER_TEMP/tauri-cli/cargo-tauri.exe"
       - name: WiX download cache (keyed on the pin)
         id: wix-cache
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/wix-cache
           key: wix-${{ runner.os }}-${{ hashFiles('ci/wix.sha256') }}
       - name: UI build (the shell embeds it)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           # A by-hand run planting `route-throws` builds the UI with its Activity screen throwing (ui/src/lib/plant.ts).
@@ -218,7 +248,7 @@ jobs:
       # The develop line's version sorts above this release (ci/develop-version.sh). A failed listing fails the job:
       # stamping without it would build the 0.0.<run> MSI that every release's upgrade refuses.
       - name: the newest release (the develop version goes above it)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,7 +257,7 @@ jobs:
           echo "NEWEST_RELEASE_TAG=$tag" >>"$GITHUB_ENV"
           echo "newest release: '$tag'"
       - name: stage the runtime, code-server, agent and CLI
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -236,12 +266,12 @@ jobs:
       # upgrades to the second. Only the first MSI is kept: the second carries the same program
       # under a newer package version, so its `puddle --version` would not match its file name.
       - name: build the shell (release)
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: ci/build-msi.sh shell "$RUNNER_TEMP/msi-stage"
       - name: pack the MSI and a newer one for the upgrade test
         id: pack
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
           # The folder Tauri reads is seeded from the cache or a retried download (ci/build-msi.sh, ci/fetch-wix.sh).
@@ -254,9 +284,10 @@ jobs:
           ls -l "$RUNNER_TEMP/msi-out" "$RUNNER_TEMP/msi-upgrade"
       # The release pin check runs beside this job (job `release-pins`), not in its critical path.
       - name: release dry run (SHA256SUMS)
-        if: steps.changed.outputs.run == 'true' && inputs.release_tag != ''
+        if: steps.changed.outputs.run == 'true' && inputs.release_tag != '' && steps.reuse.outputs.hit != 'true'
         shell: bash
         run: |
+          (cd "$RUNNER_TEMP/msi-upgrade" && sha256sum -- *.msi >SHA256SUMS)
           cd "$RUNNER_TEMP/msi-out"
           sha256sum -- *.msi >SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -268,6 +299,18 @@ jobs:
         with:
           path: ~/wix-cache
           key: ${{ steps.wix-cache.outputs.cache-primary-key }}
+      # What ci/msi-reuse.sh finds: both folders with their SHA256SUMS, named by tree and tag. Kept again on a reuse
+      # so the 14 days count from the latest run.
+      - name: keep the built MSIs for a later run of this tree
+        if: ${{ !cancelled() && steps.changed.outputs.run == 'true' && inputs.release_tag != '' && (steps.reuse.outputs.hit == 'true' || steps.pack.outcome == 'success') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.reuse.outputs.key }}
+          path: |
+            ${{ runner.temp }}/msi-out
+            ${{ runner.temp }}/msi-upgrade
+          retention-days: 14
+          if-no-files-found: error
       - name: upload the MSI
         if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -290,7 +333,8 @@ jobs:
         with:
           name: puddle-msi-next
           path: ${{ runner.temp }}/msi-upgrade/*.msi
-          retention-days: 1
+          # As long as the MSI above: a dispatch with msi_run_id runs the install and upgrade jobs on both.
+          retention-days: 14
           if-no-files-found: ignore
 
   # The install test, apart from the build so that it runs beside the `usable` and `upgrade` jobs (all three need only
@@ -300,26 +344,40 @@ jobs:
     name: msi install (install, start, boot a workspace, upgrade, uninstall)
     needs: msi
     # Runs although an earlier job is red: the MSIs are kept by then.
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' }}
+    # A dispatch with msi_run_id skips the build and takes the MSIs that earlier run kept.
+    if: ${{ !cancelled() && (needs.msi.outputs.run == 'true' || inputs.msi_run_id != '') }}
     runs-on: windows-2025
     timeout-minutes: 60
+    # `actions: read` to download the MSIs an earlier run kept.
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: the MSI this run built
+      - name: say it when the build was skipped (dispatch input msi_run_id)
+        if: ${{ inputs.msi_run_id != '' }}
+        shell: bash
+        env:
+          MSI_RUN_ID: ${{ inputs.msi_run_id }}
+        run: |
+          echo "### The build was skipped: this job tested the MSIs that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
+      - name: the MSI this run built (or the one msi_run_id names)
         id: built-msi
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: puddle-msi
           path: ${{ runner.temp }}/msi
+          run-id: ${{ inputs.msi_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: the newer MSI for the upgrade step
         if: steps.built-msi.outcome == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: puddle-msi-next
           path: ${{ runner.temp }}/msi-next
+          run-id: ${{ inputs.msi_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: say it when the msi job produced no artifact
         if: steps.built-msi.outcome == 'failure'
         shell: bash
@@ -329,14 +387,32 @@ jobs:
         run: |
           echo "::error title=the msi job produced no artifact::the msi job (result: $MSI_RESULT) uploaded no puddle-msi, so this job has no MSI to install; read the msi job's log first: $RUN_URL"
           exit 1
+      - name: Defender's real-time scanning on (dispatch input defender)
+        if: steps.built-msi.outcome == 'success' && inputs.defender == 'on'
+        shell: pwsh
+        run: ./ci/defender-on.ps1
+      # This job lost its runner 4 times on 2026-12-12 (the job ends 45 min after its start with "The hosted runner
+      # lost communication", the log is lost), each time within about a minute of the start of the step below. The
+      # sampler writes the phase, memory, disk, CPU, whether GitHub's hosts answer and the processes every 10 s and
+      # keeps the newest of them as the msi-install-sampler-* artifact (uploaded every 30 s while the job runs), so
+      # the next loss shows the phase and state it happened in; at 25 min it ends the test's stuck children itself.
+      - name: the sampler that outlives a lost runner (ci/msi-install-test/sampler.ps1)
+        if: steps.built-msi.outcome == 'success'
+        uses: ./.github/actions/msi-sampler
+        env:
+          MSI_PHASE_FILE: ${{ runner.temp }}\msi-logs\phase.txt
+        with:
+          out-dir: ${{ runner.temp }}\msi-logs
+          watchdog-minutes: 25
       - name: install, start, boot a workspace, upgrade, uninstall
         if: steps.built-msi.outcome == 'success'
         shell: pwsh
-        # A healthy run takes 4 to 17 minutes. Past 40 the step fails by its own name with the installer
+        # A healthy run takes 7 to 18 minutes. Past 30 the step fails by its own name with the installer
         # logs uploaded, not by the job limit or by hand, which reads as a hang.
-        timeout-minutes: 40
+        timeout-minutes: 30
         env:
           PLANT_FOOTPRINT: ${{ inputs.plant_footprint }}
+          MSI_PHASE_FILE: ${{ runner.temp }}\msi-logs\phase.txt
         run: |
           $first = Get-ChildItem "$env:RUNNER_TEMP\msi" -Filter *.msi | Select-Object -First 1
           $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
@@ -353,6 +429,21 @@ jobs:
             Write-Host "the planted breakage '$env:PLANT_FOOTPRINT' failed the install test, as it must: $_"
           }
           if (-not $failed) { throw "the planted breakage '$env:PLANT_FOOTPRINT' did not fail the install test" }
+      # msb's machine process crashed at a workspace stop in 1 of 40 runs (2026-12-12, run 48976979526): the test's
+      # leftover check found Windows' own minidump in %LOCALAPPDATA%\CrashDumps, and the job ended with the dump,
+      # the exception code and the stack unread. The dump stays where Windows puts it (the leftover check must keep
+      # seeing it, so no -Arm here, which would move it); this step copies it next to the logs and prints the
+      # Application Error record (exception code, faulting module, offset) and cdb's faulting stack into the job log.
+      - name: what a faulting msb or program left (the dump, the exception code, the stack)
+        if: ${{ !cancelled() && steps.built-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'msi-logs'
+          $dumps = Join-Path $logs 'dumps'
+          New-Item -ItemType Directory -Force -Path $dumps | Out-Null
+          Get-ChildItem "$env:LOCALAPPDATA\CrashDumps" -Filter *.dmp -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dumps }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload the installer logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -385,7 +476,7 @@ jobs:
   baselines:
     name: upgrade baselines (every published release)
     needs: msi
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' }}
+    if: ${{ !cancelled() && (needs.msi.outputs.run == 'true' || inputs.msi_run_id != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -404,7 +495,7 @@ jobs:
     name: upgrade (from ${{ matrix.baseline || 'the newest develop MSI' }}, a workspace with files)
     needs: [msi, baselines]
     # Runs although the install test failed: the MSIs are kept by then, and the two say different things.
-    if: ${{ !cancelled() && needs.msi.outputs.run == 'true' && needs.baselines.result == 'success' }}
+    if: ${{ !cancelled() && (needs.msi.outputs.run == 'true' || inputs.msi_run_id != '') && needs.baselines.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
@@ -418,6 +509,13 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: say it when the build was skipped (dispatch input msi_run_id)
+        if: ${{ inputs.msi_run_id != '' }}
+        shell: bash
+        env:
+          MSI_RUN_ID: ${{ inputs.msi_run_id }}
+        run: |
+          echo "### The build was skipped: this job upgraded to the newer MSI that run $MSI_RUN_ID kept (msi_run_id), not to a build of this commit" >>"$GITHUB_STEP_SUMMARY"
       - name: the MSI a user upgrades from (this leg's release)
         shell: bash
         env:
@@ -427,13 +525,15 @@ jobs:
         run: |
           msi=$(ci/fetch-baseline-msi.sh "$RUNNER_TEMP/msi-baseline" "$BASELINE_TAG" | tail -n 1)
           echo "BASELINE_MSI=$(cygpath -w "$msi")" >>"$GITHUB_ENV"
-      - name: this run's build, under the next package version
+      - name: this run's build (or the one msi_run_id names), under the next package version
         id: next-msi
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: puddle-msi-next
           path: ${{ runner.temp }}/msi-next
+          run-id: ${{ inputs.msi_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: say it when the msi job produced no artifact
         if: steps.next-msi.outcome == 'failure'
         shell: bash
@@ -448,6 +548,14 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # A native fault in the program (no panic, so no crash file) leaves a minidump next to the logs.
+      - name: Windows keeps a minidump when puddle-app or msb faults
+        shell: pwsh
+        run: ./ci/msi-crash-files.ps1 -Arm (Join-Path $env:RUNNER_TEMP 'msi-logs\dumps')
+      - name: Defender's real-time scanning on (dispatch input defender)
+        if: inputs.defender == 'on'
+        shell: pwsh
+        run: ./ci/defender-on.ps1
       - name: install the older build, build up a user's state, upgrade, check the state and the files
         shell: pwsh
         env:
@@ -476,6 +584,31 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+          ./ci/msi-crash-files.ps1 -Collect $logs
+      # The steps above run as the runner's account, an administrator whose every msiexec is already elevated, so
+      # they cannot see an update that asks for administrator rights; this one makes the same update as a standard user,
+      # once after a standard user's install and once after an elevated install (temporary administrator rights).
+      - name: the same update as a standard user (no administrator rights)
+        if: ${{ !cancelled() && steps.next-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
+          ./ci/msi-standard-user.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs\standard-user"
+      # The guard must be able to fail: the same scenario with the older version installed per machine has to stop
+      # at its registration check with the per-machine message (a green guard otherwise might mean it cannot fail).
+      - name: the guard fails on a per-machine older version
+        if: ${{ !cancelled() && steps.next-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
+          ./ci/msi-standard-user-negative.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs\standard-user-negative"
+      # Over a per-machine Puddle the new MSI stops with one sentence and changes nothing (main.wxs, PuddleMachine).
+      - name: the installer stops over a per-machine Puddle
+        if: ${{ !cancelled() && steps.next-msi.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $next = Get-ChildItem "$env:RUNNER_TEMP\msi-next" -Filter *.msi | Select-Object -First 1
+          ./ci/msi-per-machine-stop.ps1 -BaselineMsi $env:BASELINE_MSI -UpgradeMsi $next.FullName -LogDir "$env:RUNNER_TEMP\msi-logs\per-machine-stop"
       - name: upload the installer and runtime logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -512,6 +645,13 @@ jobs:
         with:
           title: msi usable
           fail-events: pull_request
+      - name: say it when the build was skipped (dispatch input msi_run_id)
+        if: ${{ inputs.msi_run_id != '' }}
+        shell: bash
+        env:
+          MSI_RUN_ID: ${{ inputs.msi_run_id }}
+        run: |
+          echo "### The build was skipped: this job tested the MSI that run $MSI_RUN_ID kept (msi_run_id), not a build of this commit" >>"$GITHUB_STEP_SUMMARY"
       - name: the MSI this run built
         id: built-msi
         if: ${{ steps.whp.outputs.ok == 'true' && inputs.msi_run_id == '' }}
@@ -591,6 +731,10 @@ jobs:
           "USABLE_OUT=$out" >> $env:GITHUB_ENV
           "USABLE_FORGE_NAME=$env:FORGE_NAME" >> $env:GITHUB_ENV
           "USABLE_LAB_BIN=$((Resolve-Path 'target\debug\puddle-lab-forgejo.exe').Path)" >> $env:GITHUB_ENV
+      - name: Windows keeps a minidump when puddle-app or msb faults
+        if: steps.whp.outputs.ok == 'true'
+        shell: pwsh
+        run: ./ci/msi-crash-files.ps1 -Arm (Join-Path $env:USABLE_OUT 'runtime-logs\dumps')
       - name: install the MSI per user
         if: steps.whp.outputs.ok == 'true'
         shell: pwsh
@@ -620,6 +764,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\puddle" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 5MB } | Select-Object -First 60 |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $logs ($_.FullName.Substring($env:LOCALAPPDATA.Length).TrimStart('\') -replace '[\\/:]', '_')) }
+          ./ci/msi-crash-files.ps1 -Collect $logs
       - name: upload screenshots and logs
         if: ${{ always() && steps.whp.outputs.ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

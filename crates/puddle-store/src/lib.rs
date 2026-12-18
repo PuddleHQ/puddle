@@ -12,6 +12,8 @@ mod audit;
 mod backup;
 mod catalogue;
 mod clock;
+mod covers;
+mod damaged;
 mod engine;
 mod environment;
 mod error;
@@ -34,16 +36,18 @@ mod workspace_git;
 pub use account_secrets::{AccountSecrets, CheckedPassword, MIN_INVITE_DIGEST_BYTES};
 pub use admin::{AdminAction, AdminAuditEntry, MAX_ADMIN_AUDIT_LINES, UserFacts};
 pub use audit::{
-    ActorWire, AuditError, AuditOutcome, AuditRecord, ConnectionRecord, MAX_FIELD_BYTES,
-    MAX_LINE_BYTES, PendingExpiryReason, PendingWire, RequestRuleWire, RequestRuleWireScope,
-    RuleDeleteReason, RuleSetWire, RuleSwitchKind, RuleWire, RuleWirePatternKind, RuleWireScope,
-    WorkspaceOpKind, WorkspaceOpOutcome,
+    AbsorbedRuleWire, ActorWire, AuditError, AuditOutcome, AuditRecord, ConnectionRecord,
+    MAX_FIELD_BYTES, MAX_LINE_BYTES, PendingExpiryReason, PendingWire, RequestRuleWire,
+    RequestRuleWireScope, RuleDeleteReason, RuleSetWire, RuleSwitchKind, RuleWire,
+    RuleWirePatternKind, RuleWireScope, WorkspaceOpKind, WorkspaceOpOutcome,
 };
 pub use backup::{BackupInfo, backup_database};
 pub use catalogue::{
     BUILT_IN_SETS, BuiltInSet, CatalogueEntry, MISE_TOOLS_SLUG, SystemReason, built_in,
+    host_purpose,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use covers::{Cover, Covered, MAX_ABSORBED};
 pub use environment::{
     EnvChange, EnvDraft, EnvEntry, EnvName, EnvRow, EnvScope, EnvSecret, EnvValue,
     MAX_ENTRIES_PER_SCOPE, MAX_NAME_LEN, MAX_PLAIN_VALUE_BYTES, MAX_SCOPE_BYTES, MAX_SECRET_HOSTS,
@@ -76,11 +80,11 @@ pub use store::{
     AllUsers, AuditCursor, AuditFilter, AuditPrune, AuditStats, DEFAULT_AUDIT_RETENTION_DAYS,
     DEFAULT_LEARNED_CAP, DEFAULT_LEARNED_TTL_SECS, ENTRY_PAGE, EntryPage, HostKeyPin,
     InterceptionSettings, LearnedLimits, LearnedRow, Limits, MAX_AUDIT_RETENTION_DAYS,
-    MAX_OPEN_SSH_AGENT_ASKS, MAX_REQUEST_RULES, MAX_SSH_AGENT_HOSTS, MAX_SSH_AGENT_KEYS,
-    NewRequestRule, NewWorkspaceOp, PinnedPort, RequestRule, RuleSetEntryInfo, RuleSetInfo,
-    SshAgentAnswer, SshAgentAsk, SshAgentAskStart, SshAgentAskState, SshAgentHost, Store,
-    SweepReport, SystemHost, SystemPlan, UserStore, WorkspaceDeletion, WorkspaceInterception,
-    WorkspaceOwners, parse_rule_set,
+    MAX_OPEN_SSH_AGENT_ASKS, MAX_REQUEST_GROUPS, MAX_REQUEST_RULES, MAX_SSH_AGENT_HOSTS,
+    MAX_SSH_AGENT_KEYS, NewRequestRule, NewWorkspaceOp, PendingRequestGroup, PendingRequests,
+    PinnedPort, RequestRule, RuleSetEntryInfo, RuleSetInfo, SshAgentAnswer, SshAgentAsk,
+    SshAgentAskStart, SshAgentAskState, SshAgentHost, Store, SweepReport, SystemHost, SystemPlan,
+    UserStore, WorkspaceDeletion, WorkspaceInterception, WorkspaceOwners, parse_rule_set,
 };
 pub use sweeper::{AUDIT_SIZE_PROBLEM, DEFAULT_SWEEP_PERIOD, SWEEP_PROBLEM, Sweeper};
 pub use users::{

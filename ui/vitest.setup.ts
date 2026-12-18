@@ -26,6 +26,9 @@ configure({ asyncUtilTimeout: 30_000 });
 // at once, so it waits 0 here. settled.test.ts sets the real wait for its own cases.
 (globalThis as { __PUDDLE_SETTLE_MS__?: number }).__PUDDLE_SETTLE_MS__ = 0;
 
+// jsdom draws nothing, so it has no scrollIntoView; a test that lands on a setting only needs it to exist.
+Element.prototype.scrollIntoView ??= () => {};
+
 // testing-library unmounts after each test only when the test API is global, which this suite
 // doesn't use; without it a test's DOM stays in the body for the next test (or repeat) in the file.
 afterEach(cleanup);

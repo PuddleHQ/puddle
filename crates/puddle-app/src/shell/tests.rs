@@ -136,12 +136,17 @@ fn wait_for(asked: &Arc<Mutex<Vec<String>>>, count: usize) -> Vec<String> {
     )
 }
 
+/// A workspace label lookup that knows no workspace: the id stands in.
+fn no_label() -> WorkspaceLabel {
+    Arc::new(|_| Box::pin(async { None }))
+}
+
 #[test]
 fn the_last_window_closing_asks_the_guest_to_end_the_extension_hosts_and_is_no_problem() {
     let app = tauri::test::mock_app();
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let (ends, asked) = recording_ends();
-    let hooks = sandbox_hooks(app.handle(), &problems, ends);
+    let hooks = sandbox_hooks(app.handle(), &problems, ends, no_label());
     (hooks.last_closed)(&WorkspaceId::new("demo").unwrap());
     // A workspace that has stopped has nothing to end: not the user's concern either.
     (hooks.last_closed)(&WorkspaceId::new("stopped").unwrap());
@@ -177,7 +182,7 @@ fn closing_a_popup_asks_nothing_and_the_last_window_asks_once() {
     let app = tauri::test::mock_app();
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let (ends, asked) = recording_ends();
-    let windows = SandboxWindows::new(sandbox_hooks(app.handle(), &problems, ends));
+    let windows = SandboxWindows::new(sandbox_hooks(app.handle(), &problems, ends, no_label()));
     let data = tempfile::tempdir().unwrap();
     let demo = WorkspaceId::new("demo").unwrap();
     let target = Target {
@@ -407,7 +412,8 @@ fn the_probe_window_logs_each_of_its_links_and_events() {
 fn a_failed_new_window_reaches_the_pages_problem_list_and_a_later_one_withdraws_it() {
     let problems = Arc::new(Problems::new(Arc::new(puddle_api::EventHub::default())));
     let demo = WorkspaceId::new("demo").unwrap();
-    let report = window_reporter(&problems);
+    let label: WorkspaceLabel = Arc::new(|_| Box::pin(async { Some("Shop API".to_owned()) }));
+    let report = window_reporter(&problems, label);
     let window_problems = || {
         problems
             .list()
@@ -416,9 +422,13 @@ fn a_failed_new_window_reaches_the_pages_problem_list_and_a_later_one_withdraws_
             .collect::<Vec<_>>()
     };
     report(&demo, Err("the window system said no"));
-    let listed = window_problems();
+    let listed = puddle_test_kit::eventually_blocking(
+        "the failed window is listed",
+        std::time::Duration::from_secs(5),
+        || Some(window_problems()).filter(|listed| !listed.is_empty()),
+    );
     assert_eq!(listed.len(), 1);
-    assert!(listed[0].title.contains("demo"));
+    assert!(listed[0].title.contains("Shop API"), "{}", listed[0].title);
     assert!(listed[0].detail.contains("the window system said no"));
     report(&demo, Ok(()));
     assert_eq!(window_problems(), []);
@@ -464,6 +474,54 @@ fn a_start_up_failure_is_recorded_in_the_data_folder_and_named_in_the_message() 
     assert!(
         text.contains("cannot start: job object: assign failed"),
         "{text}"
+    );
+}
+
+#[test]
+fn a_damaged_database_is_named_with_its_backup_and_the_way_back_in_the_start_up_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("puddle.db");
+    let backup = dir.path().join("puddle.db.pre-v3");
+    std::fs::write(&backup, "an earlier copy").unwrap();
+    std::fs::write(&db, vec![0x42_u8; 4096]).unwrap();
+    let Err(store_err) = puddle_store::Store::open(
+        &db,
+        Arc::new(puddle_store::SystemClock),
+        puddle_store::Limits::default(),
+    ) else {
+        panic!("a file of one repeated byte is not a database");
+    };
+    let err = ShellError::Backend(BackendError::Host(HostError::Store(store_err)));
+    let options = Options {
+        data_dir: Some(dir.path().to_owned()),
+        ..Options::default()
+    };
+    let message = report_startup_failure(&options, &err);
+    let text = std::fs::read_to_string(dir.path().join(crash::STARTUP_ERROR_FILE)).unwrap();
+    for shown in [&message, &text] {
+        assert!(
+            shown.contains(&format!(
+                "the database {} is damaged (file is not a database)",
+                db.display()
+            )),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(&format!(
+                "The newest backup Puddle knows of is {}",
+                backup.display()
+            )),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("\"Restore by hand\" in docs/backup.md"),
+            "{shown}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&db).unwrap(),
+        vec![0x42_u8; 4096],
+        "the file is untouched"
     );
 }
 

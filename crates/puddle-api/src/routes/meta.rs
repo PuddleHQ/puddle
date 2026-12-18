@@ -17,6 +17,7 @@ use puddle_services::wire::Health;
 pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
     Json(Health {
         version: puddle_types::VERSION.to_owned(),
+        commit: puddle_types::COMMIT.to_owned(),
         api_version: crate::API_VERSION.to_owned(),
         ui_build_id: state.ui_build_id,
     })

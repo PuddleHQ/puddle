@@ -298,17 +298,29 @@ pub(crate) fn split_word(value: &str) -> String {
     format!("\"{head}\"\"{tail}\"")
 }
 
-/// What `puddle ssh-bridge <endpoint>` does: relay standard input and output to the endpoint. A test binary that
-/// is its own `ProxyCommand` (the ssh config entry names it as the bridge program) calls this for `ssh-bridge <endpoint>`.
+/// What `puddle ssh-bridge <endpoint>` does: relay standard input and output to the endpoint; for
+/// `ssh-bridge --closed <state>` it says why there is no way in and fails, as the real bridge does. A test binary that
+/// is its own `ProxyCommand` (the ssh config entry names it as the bridge program) calls this with the arguments after `ssh-bridge`.
 #[expect(
     clippy::print_stderr,
     reason = "the bridge's own message to ssh, which shows it"
 )]
-pub fn ssh_bridge(endpoint: Option<&str>) -> std::process::ExitCode {
-    let Some(endpoint) = endpoint else {
+pub fn ssh_bridge(args: &[&str]) -> std::process::ExitCode {
+    let Some(&endpoint) = args.first() else {
         eprintln!("puddle: missing endpoint");
         return std::process::ExitCode::from(2);
     };
+    if endpoint == "--closed" {
+        let Some(closed) = args
+            .get(1)
+            .and_then(|state| puddle_ssh::Closed::from_arg(state))
+        else {
+            eprintln!("puddle: --closed needs a known state");
+            return std::process::ExitCode::from(2);
+        };
+        eprintln!("puddle: {}", closed.message());
+        return std::process::ExitCode::FAILURE;
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -341,7 +353,8 @@ pub fn run_cases(cases: &[(&str, fn())]) -> std::process::ExitCode {
 )]
 pub(crate) fn run_cases_with(args: &[String], cases: &[(&str, fn())]) -> std::process::ExitCode {
     if args.first().map(String::as_str) == Some("ssh-bridge") {
-        return ssh_bridge(args.get(1).map(String::as_str));
+        let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+        return ssh_bridge(&rest);
     }
     if args.iter().any(|a| a == "--list") {
         if !args.iter().any(|a| a == "--ignored") {
@@ -373,6 +386,58 @@ pub(crate) fn run_cases_with(args: &[String], cases: &[(&str, fn())]) -> std::pr
 /// The unpacked code-server release the editor tests install (`ci/fetch-code-server.sh`).
 pub fn code_server_release() -> std::path::PathBuf {
     code_server_release_in(std::env::var_os("PUDDLE_CODE_SERVER_DIR"))
+}
+
+/// The release in `folder` (see [`code_server_release`]) as an installed Puddle carries it: one
+/// archive and a `code-server.json` that names it (`cargo xtask code-server`), written into `dir`. The host
+/// unpacks it at its first start, as after an install.
+#[expect(
+    clippy::expect_used,
+    reason = "a release that cannot be packed fails the test"
+)]
+pub fn code_server_archived_release(
+    folder: &std::path::Path,
+    dir: &std::path::Path,
+) -> std::path::PathBuf {
+    use sha2::Digest as _;
+    let archive = dir.join("code-server.tar.zst");
+    let file = std::fs::File::create(&archive).expect("create the archive");
+    let mut tar = tar::Builder::new(zstd::stream::write::Encoder::new(file, 1).expect("zstd"));
+    tar.mode(tar::HeaderMode::Deterministic);
+    let (mut files, mut bytes) = (0_u64, 0_u64);
+    let mut pending = vec![(folder.to_path_buf(), String::new())];
+    while let Some((at, prefix)) = pending.pop() {
+        for entry in std::fs::read_dir(&at).expect("read the release") {
+            let entry = entry.expect("read the release");
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            let path = entry.path();
+            if entry.file_type().expect("file type").is_dir() {
+                tar.append_dir(&name, &path).expect("pack a folder");
+                pending.push((path, format!("{name}/")));
+            } else if name != "code-server.json" {
+                bytes += entry.metadata().expect("size").len();
+                files += 1;
+                tar.append_path_with_name(&path, &name)
+                    .expect("pack a file");
+            }
+        }
+    }
+    tar.into_inner()
+        .and_then(zstd::stream::write::Encoder::finish)
+        .expect("finish the archive");
+    let sha256 = puddle_types::hex_lower(&sha2::Sha256::digest(
+        std::fs::read(&archive).expect("read the archive"),
+    ));
+    let mut manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(folder.join("code-server.json")).expect("the release's code-server.json"),
+    )
+    .expect("code-server.json is JSON");
+    manifest["archive"] = serde_json::json!({
+        "file": "code-server.tar.zst", "sha256": sha256, "files": files, "bytes": bytes,
+    });
+    std::fs::write(dir.join("code-server.json"), manifest.to_string())
+        .expect("write code-server.json");
+    dir.to_path_buf()
 }
 
 #[expect(

@@ -20,6 +20,7 @@ const auth = (backend: Backend) => ({
 interface FirstRun {
   completed: boolean;
   completed_at: number | null;
+  step: string | null;
 }
 
 async function firstRun(
@@ -100,8 +101,8 @@ test("a backup can be imported from the welcome page, with no mode choice, and t
   await expect(page.getByTestId("restore-secrets")).toContainText("TOKEN");
   await expect(page.getByRole("radio")).toHaveCount(0);
   await page.getByTestId("import-confirm").click();
-  await expect(page.getByTestId("import-waiting")).toContainText(
-    "Setup continues after the restart",
+  await expect(page.getByTestId("import-waiting")).toHaveText(
+    "Puddle is restarting to apply the file.",
   );
   // The first-run flag is not taken over: the flow has still to run.
   await staysFalse(
@@ -241,10 +242,9 @@ test("a fresh install is led through every step and then opens on the workspaces
   await expect(page.getByText("Colours saved.")).toBeVisible();
   await goOn(page, "Look");
 
-  // Done: says where settings live, then opens the workspace list.
-  await expect(heading(page, "You're all set")).toBeVisible();
-  await expect(page.getByText(/Feedback is very welcome/)).toBeVisible();
-  await goOn(page, "You're all set");
+  // Done: opens the workspace list.
+  await expect(heading(page, "Setup done")).toBeVisible();
+  await goOn(page, "Setup done");
   await expect(page).toHaveURL(/\/workspaces$/);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
@@ -256,6 +256,75 @@ test("a fresh install is led through every step and then opens on the workspaces
   await expect(page).toHaveURL(/\/workspaces$/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await staysEmpty(page, csp);
+});
+
+test("the Done step downloads the workspace image only when asked and shows it ready", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await expect(heading(page, "Setup done")).toBeVisible();
+  const imageState = async () =>
+    (
+      (await (
+        await request.get("/api/image-download", { headers: auth(backend) })
+      ).json()) as { state: string }
+    ).state;
+  // Nothing was fetched by showing the step.
+  await expect.poll(imageState).toBe("idle");
+  await page.getByRole("button", { name: "Download the image" }).click();
+  // The fixture's download is instant; the bytes and Cancel are covered by the unit tests.
+  await expect(page.getByRole("status")).toContainText(
+    "The workspace image is downloaded",
+  );
+  await expect.poll(imageState).toBe("ready");
+});
+
+test("the Done step starts a scratch workspace and ends on its page, running", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await page.getByRole("button", { name: "Scratch workspace" }).click();
+  await expect(page).toHaveURL(/\/workspaces\/(?!new)[^/]+$/);
+  await expect(heading(page, "scratch-1")).toBeVisible();
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
+  const response = await request.get("/api/workspaces/scratch-1", {
+    headers: auth(backend),
+  });
+  const body = (await response.json()) as {
+    repositories: unknown[];
+    status: string;
+  };
+  expect(body.repositories).toEqual([]);
+  await expect
+    .poll(async () => {
+      const again = await request.get("/api/workspaces/scratch-1", {
+        headers: auth(backend),
+      });
+      return ((await again.json()) as { status: string }).status;
+    })
+    .toBe("running");
+});
+
+test("the Done step opens the create form for a repository", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await freshInstall(page, backend);
+  await page.goto("/welcome/done");
+  await page.getByRole("button", { name: "From a repository" }).click();
+  await expect(page).toHaveURL(/\/workspaces\/new$/);
+  await expect
+    .poll(async () => (await firstRun(request, backend)).completed)
+    .toBe(true);
 });
 
 test("a blocking finding stops the flow until it is fixed, and the report can be copied", async ({
@@ -361,6 +430,51 @@ test("skipping the setup ends it for good", async ({
   await expect(page).toHaveURL(/\/workspaces$/);
 });
 
+// An install that went through the flow (or skipped it) is what the What's new banner reads as an
+// upgrade: GET /api/first-run must then say completed true, with a time and no step to resume.
+for (const [how, end] of [
+  [
+    "finishing it on the last step",
+    async (page: Page) => {
+      await page.goto("/welcome/done");
+      await goOn(page, "Setup done");
+    },
+  ],
+  [
+    "skipping it from the first page",
+    async (page: Page) => {
+      await page.goto("/");
+      await page.getByRole("button", { name: "Skip setup" }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Skip setup" })
+        .click();
+    },
+  ],
+] as const) {
+  test(`${how} makes GET /api/first-run answer completed true`, async ({
+    page,
+    backend,
+    request,
+  }) => {
+    await freshInstall(page, backend);
+    const before = await firstRun(request, backend);
+    expect(before.completed).toBe(false);
+    expect(before.completed_at).toBeNull();
+
+    await end(page);
+    await expect(page).toHaveURL(/\/workspaces$/);
+
+    await expect
+      .poll(async () => (await firstRun(request, backend)).completed)
+      .toBe(true);
+    const after = await firstRun(request, backend);
+    expect(after.completed).toBe(true);
+    expect(after.completed_at).toBeGreaterThan(0);
+    expect(after.step).toBeNull();
+  });
+}
+
 test("the certificates step counts the company roots Puddle will add", async ({
   page,
   backend,
@@ -377,9 +491,9 @@ test("the certificates step counts the company roots Puddle will add", async ({
   await expect(
     page.getByText("2 root certificates copied from this computer"),
   ).toBeVisible();
-  await expect(
-    page.getByText(/From this computer's trust store/),
-  ).toBeVisible();
+  await expect(page.getByText(/From this computer's trust store/)).toHaveCount(
+    0,
+  );
 });
 
 test("Trust it now shows a no and a failure in words, and ends the offer after a yes", async ({
@@ -399,7 +513,11 @@ test("Trust it now shows a no and a failure in words, and ends the offer after a
   ).toBeVisible();
   const trust = page.getByRole("button", { name: "Trust it now" });
   // The reason for the question and what Windows will ask are on the page before the press.
-  await expect(page.getByText(/Nothing else needs it/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+    ),
+  ).toBeVisible();
   await page.getByText("More details", { exact: true }).click();
   await expect(page.getByText(/Manage user certificates/)).toBeVisible();
   await page.getByText("Remediation", { exact: true }).click();
@@ -466,7 +584,7 @@ test("Settings runs the system check again on its own page and leads back", asyn
 }) => {
   await backend.signIn(page);
   await page.goto("/settings/this-computer");
-  await page.getByRole("link", { name: "Run the system check again" }).click();
+  await page.getByRole("link", { name: "Run check again" }).click();
   await expect(page).toHaveURL(/\/welcome\/check\?from=settings$/);
   await expect(page.getByText("No problems found.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Setup steps" })).toHaveCount(0);
@@ -569,6 +687,6 @@ test("the blocked system check and the form dialog pass the accessibility scan",
   await expectNoAxeViolations(page);
 
   await page.goto("/welcome/done");
-  await expect(heading(page, "You're all set")).toBeVisible();
+  await expect(heading(page, "Setup done")).toBeVisible();
   await expectNoAxeViolations(page);
 });

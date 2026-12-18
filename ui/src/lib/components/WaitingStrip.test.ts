@@ -50,7 +50,8 @@ describe("WaitingStrip", () => {
     render(WaitingStrip, { props: { store } });
     const strip = await screen.findByTestId("waiting-strip");
     expect(strip).toHaveTextContent("2 waiting");
-    expect(strip).toHaveTextContent("Shop 2");
+    expect(strip.querySelector(".by")).toBeNull();
+    expect(strip.textContent?.match(/Shop/g)).toHaveLength(1);
     expect(strip).toHaveTextContent("cdn.example.com");
     const buttons = screen
       .getAllByRole("button")
@@ -58,6 +59,23 @@ describe("WaitingStrip", () => {
     expect(buttons).toEqual(["Allow", "Deny"]);
     await fireEvent.click(screen.getByRole("button", { name: /^Deny cdn/ }));
     await vi.waitFor(() => expect(inbox.calls.join()).toContain("deny"));
+  });
+
+  it("lists the counts per workspace only when more than one workspace waits", async () => {
+    workspaces.list = [
+      { ...fakeWorkspace("Alpha"), id: "a" },
+      { ...fakeWorkspace("Beta"), id: "b" },
+    ];
+    const { store } = storeWith([
+      request(1, { workspace: "a" as never }),
+      request(2, { workspace: "b" as never }),
+    ]);
+    render(WaitingStrip, { props: { store } });
+    const strip = await screen.findByTestId("waiting-strip");
+    const counts = [...strip.querySelectorAll(".by li")].map((li) =>
+      li.textContent?.replace(/\s+/g, " ").trim(),
+    );
+    expect(counts).toEqual(["Alpha 1", "Beta 1"]);
   });
 
   it("allows the newest request, and orders workspaces by count then name", async () => {

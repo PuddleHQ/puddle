@@ -79,10 +79,6 @@
 </script>
 
 <div class="head">
-  <p class="muted">
-    Puddle asks each Git host with this identity's own sign-ins, on this
-    computer. Nothing is sent to a workspace.
-  </p>
   <button
     type="button"
     class="btn"
@@ -112,19 +108,14 @@
 
 {#if noCredentials}
   <p class="muted" data-testid="repo-no-credentials">
-    This identity has no credential, so there is nothing to list. Edit the
-    identity and add a sign-in or a token.
+    No credentials, so nothing to list.
   </p>
 {:else if noLists}
-  <p class="muted" data-testid="repo-no-lists">
-    Puddle has no repository list for this identity's credentials yet. Check
-    them with Test, above.
-  </p>
+  <p class="muted" data-testid="repo-no-lists">No list yet. Run Test.</p>
 {:else if empty}
   <p class="muted" data-testid="repo-empty">
-    This identity's account reaches no repository. If you expected some, check
-    that the sign-in belongs to the right account (Test, above), or that the
-    organisation has approved it.
+    No repositories. Expected some? Check the account with Test, or whether the
+    organisation approved the sign-in.
   </p>
 {:else if listing !== null && (listing.total > 0 || search.trim() !== "")}
   <div class="search">
@@ -134,7 +125,7 @@
       type="search"
       autocomplete="off"
       spellcheck="false"
-      placeholder="Part of a name, such as acme web"
+      placeholder="Part of a name"
       bind:value={search}
       oninput={onSearch}
     />
@@ -199,9 +190,6 @@
   p {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .head p {
-    flex: 1 1 20rem;
   }
   .muted {
     color: var(--color-text-muted);

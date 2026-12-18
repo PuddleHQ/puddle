@@ -40,6 +40,20 @@ vi.mock("#lib/stores/repos.svelte.ts", async (original) => {
   };
 });
 
+// The checkouts section has its own tests (RepositoriesSection); here it reads nothing.
+vi.mock("#lib/stores/checkouts.svelte.ts", async (original) => {
+  const mod =
+    await original<typeof import("#lib/stores/checkouts.svelte.ts")>();
+  return {
+    ...mod,
+    CheckoutsStore: class extends mod.CheckoutsStore {
+      override start() {
+        return () => {};
+      }
+    },
+  };
+});
+
 vi.mock("#lib/api/client.ts", () => ({ api: h.api }));
 vi.mock("#lib/stores/identities.svelte.ts", async (original) => {
   const mod =
@@ -57,7 +71,7 @@ import { identities } from "#lib/stores/identities.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { credential, identity, repoRow } from "#lib/testing/fake-identities.ts";
-import { repoView } from "#lib/testing/fake-repos.ts";
+import { repoSource, repoView } from "#lib/testing/fake-repos.ts";
 import Page from "./+page.svelte";
 
 const { api, workspace } = h;
@@ -279,10 +293,10 @@ describe("identities on a workspace", () => {
     const lines = await screen.findAllByText(/No identity here covers/);
     expect(lines.map((l) => l.textContent?.replace(/\s+/g, " "))).toEqual([
       expect.stringContaining(
-        "dev.azure.com/contoso, so a private clone or push of Docs",
+        "dev.azure.com/contoso, so a private clone or push of Docs fails",
       ),
       expect.stringContaining(
-        "gitlab.example.org/team, so a private clone or push of tools",
+        "gitlab.example.org/team, so a private clone or push of tools fails",
       ),
     ]);
   });
@@ -321,9 +335,7 @@ describe("identities on a workspace", () => {
     api.identities = [];
     identities.identities = [];
     await mount();
-    expect(
-      screen.getByText(/This workspace can read public repositories only/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/No identities yet/)).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Create an identity" }),
     ).toHaveAttribute("href", "/identities");
@@ -337,7 +349,7 @@ describe("identities on a workspace", () => {
     identities.identities = [];
     url.id = "w-docs";
     render(Page);
-    await screen.findByText(/This workspace can read public repositories only/);
+    await screen.findByText(/No identities yet/);
     expect(screen.queryByText(/No identity here covers/)).toBeNull();
   });
 
@@ -372,11 +384,40 @@ describe("the repository table", () => {
         name: "Only pull from allowed repositories",
       }),
     ).not.toBeChecked();
+    expect(screen.queryByText(/Off: fetch from any repository/)).toBeNull();
+    expect(screen.queryByText(/Git pushes only/)).toBeNull();
     expect(
-      screen.getByText(
-        /a fetch may go to any repository the credential can read/,
-      ),
+      screen.getByRole("button", {
+        name: "About Only push to allowed repositories",
+      }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the identity order and the API caveat behind an (i)", async () => {
+    await mount();
+    for (const [about, note] of [
+      [
+        "the order of identities",
+        "When several identities cover a repository's owner, the first one signs its requests and is the commit author.",
+      ],
+      [
+        "Only push to allowed repositories",
+        "It checks Git pushes only: a token in the workspace can still change a repository through the GitHub API.",
+      ],
+    ] as const) {
+      expect(screen.queryByText(note)).toBeNull();
+      await fireEvent.click(
+        screen.getByRole("button", { name: `About ${about}` }),
+      );
+      expect(
+        await screen.findByRole("dialog", { name: `About ${about}` }),
+      ).toHaveTextContent(note);
+      await fireEvent.keyDown(
+        screen.getByRole("dialog", { name: `About ${about}` }),
+        { key: "Escape" },
+      );
+      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+    }
   });
 
   it("changes a toggle at once, and puts it back when the change is refused", async () => {
@@ -408,16 +449,21 @@ describe("the repository table", () => {
     );
     await waitFor(() => expect(api.git["w-web-shop"]!.pull).toBe(true));
     expect(
-      await screen.findByText(
-        /A fetch is allowed only from a repository whose Pull box is ticked/,
-      ),
-    ).toBeInTheDocument();
+      await screen.findByRole("switch", {
+        name: "Only pull from allowed repositories",
+      }),
+    ).toBeChecked();
     await fireEvent.click(
       screen.getByRole("switch", { name: "Only push to allowed repositories" }),
     );
     await waitFor(() => expect(api.git["w-web-shop"]!.push).toBe(false));
     expect(
-      await screen.findByText(/Off: a push may go to any repository/),
+      screen.getByRole("switch", { name: "Only push to allowed repositories" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("button", {
+        name: "About Only push to allowed repositories",
+      }),
     ).toBeInTheDocument();
     api.refuse = { status: 500, message: "no" };
     const pull = screen.getByRole("switch", {
@@ -431,9 +477,6 @@ describe("the repository table", () => {
   it("says which switches follow the default and sends one back to it", async () => {
     await mount();
     expect(
-      screen.getAllByText(/It follows the default for new workspaces/),
-    ).toHaveLength(2);
-    expect(
       screen.queryByRole("button", { name: /Use the default again/ }),
     ).toBeNull();
 
@@ -446,7 +489,7 @@ describe("the repository table", () => {
       name: "Use the default again for Only pull from allowed repositories",
     });
     expect(
-      screen.getAllByText(/It follows the default for new workspaces/),
+      screen.getAllByRole("button", { name: /Use the default again/ }),
     ).toHaveLength(1);
     api.gitDefaults = { only_push_listed: true, only_pull_listed: false };
 
@@ -464,8 +507,10 @@ describe("the repository table", () => {
       }),
     ).not.toBeChecked();
     expect(
-      screen.getAllByText(/It follows the default for new workspaces/),
-    ).toHaveLength(2);
+      screen.queryByRole("button", {
+        name: /Use the default again for Only pull/,
+      }),
+    ).toBeNull();
 
     await fireEvent.click(
       screen.getByRole("switch", { name: "Only push to allowed repositories" }),
@@ -494,7 +539,7 @@ describe("the repository table", () => {
     expect(table().queryByText("github.com/acme/design-tokens")).toBeNull();
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { name: "Repositories" }),
+        screen.getByRole("heading", { name: "Allowed repositories" }),
       ).toHaveFocus(),
     );
     api.refuse = { status: 500, message: "x" };
@@ -508,27 +553,17 @@ describe("the repository table", () => {
     );
   });
 
-  it("says what an empty table means", async () => {
+  it("says an empty table is empty", async () => {
     api.git["w-web-shop"]!.repos = [];
     render(Page);
-    expect(
-      await screen.findByText(
-        /No repository is listed\. With Only push to allowed repositories on, nothing can be pushed\./,
-      ),
-    ).toBeInTheDocument();
-    cleanup();
-    api.git["w-web-shop"]!.push = false;
-    render(Page);
-    await waitFor(() =>
-      expect(screen.getByText("No repository is listed.")).toBeInTheDocument(),
-    );
+    expect(await screen.findByText("No repositories.")).toBeInTheDocument();
   });
 });
 
 describe("adding a repository", () => {
   const url_ = () => screen.getByLabelText("Add a repository");
   const add = () =>
-    fireEvent.click(screen.getByRole("button", { name: "Add repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow repository" }));
   const listOnly = () =>
     fireEvent.click(screen.getByLabelText("Clone immediately"));
 
@@ -593,14 +628,11 @@ describe("adding a repository", () => {
     expect(table().getByText("github.com/acme/billing")).toBeInTheDocument();
   });
 
-  it("lists an SSH address as the repository it names and says the list covers SSH", async () => {
+  it("lists an SSH address as the repository it names", async () => {
     await mount();
-    expect(
-      screen.getByText(/The list holds for Git over HTTPS and over SSH/),
-    ).toBeInTheDocument();
-    expect(url_()).toHaveAccessibleDescription(
-      /listed as the same repository as its HTTPS address/,
-    );
+    const hint = "HTTPS URL, owner/repo (GitHub) or an SSH address.";
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expect(url_()).toHaveAccessibleDescription(hint);
     await listOnly();
     await fireEvent.input(url_(), {
       target: { value: "git@github.com:Acme/Billing.git" },
@@ -667,14 +699,15 @@ describe("adding a repository", () => {
     const before = h.lists.repos;
     h.lists.repos = [repoView("acme", "old", { archived: true })];
     await mount();
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/old/ }),
+      await screen.findByRole("checkbox", { name: /acme\/old/ }),
     );
     const push = screen.getByLabelText("Push");
     expect(push).toBeDisabled();
     expect(push).not.toBeChecked();
-    expect(screen.getByText(/archived on its Git host/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Archived on its Git host: read-only."),
+    ).toBeInTheDocument();
     await add();
     await waitFor(() =>
       expect(api.bodies.at(-1)).toMatchObject({
@@ -687,14 +720,47 @@ describe("adding a repository", () => {
     h.lists.repos = before;
   });
 
+  it("names the sign-in of a list that failed, under the open list of repositories", async () => {
+    const before = h.lists.sources;
+    h.lists.sources = [
+      repoSource({
+        identity_id: 1,
+        state: "failed",
+        problem: {
+          code: "token_rejected",
+          message: "The token was rejected.",
+          needs_sign_in: false,
+        },
+      }),
+    ];
+    await mount();
+    expect(await screen.findByText("The token was rejected.")).toBeVisible();
+    expect(screen.getByText(/on github\.com/)).toBeVisible();
+    h.lists.sources = before;
+  });
+
+  it("fills the address from a pasted URL, and empties it when the picked line is unchecked", async () => {
+    await mount();
+    const search = screen.getByLabelText("Search or paste a URL");
+    await fireEvent.input(search, {
+      target: { value: "https://github.com/acme/keys" },
+    });
+    await fireEvent.keyDown(search, { key: "Enter" });
+    expect(url_()).toHaveValue("https://github.com/acme/keys");
+    const line = await screen.findByRole("checkbox", { name: /acme\/billing/ });
+    await fireEvent.click(line);
+    expect(url_()).toHaveValue("https://github.com/acme/billing");
+    await fireEvent.click(line);
+    expect(url_()).toHaveValue("");
+  });
+
   it("fills the address from the repository picked in the search", async () => {
     await mount();
     await fireEvent.input(url_(), { target: { value: "nonsense" } });
     await add();
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/billing/ }),
+      await screen.findByRole("checkbox", { name: /acme\/billing/ }),
     );
     expect(url_()).toHaveValue("https://github.com/acme/billing");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -714,12 +780,14 @@ describe("rows with a push block", () => {
     expect(push("acme/vendor")).toBeDisabled();
     expect(push("acme/web-shop")).toBeEnabled();
     expect(push("acme/design-tokens")).toBeEnabled();
-    expect(table().getByText(/archived on its Git host/)).toBeInTheDocument();
     expect(
-      table().getByText(/account can only read this repository/),
+      table().getByText("Archived on its Git host: read-only."),
+    ).toBeInTheDocument();
+    expect(
+      table().getByText("Your account can only read it."),
     ).toBeInTheDocument();
     expect(push("acme/legacy-site")).toHaveAccessibleDescription(
-      /archived on its Git host/,
+      "Archived on its Git host: read-only.",
     );
   });
 });
@@ -734,12 +802,8 @@ describe("the page itself", () => {
     ).toBeInTheDocument();
   });
 
-  it("repeats the trust line about desktop VS Code next to the credentials", async () => {
+  it("leaves the desktop VS Code trust line to the action that opens SSH", async () => {
     await mount();
-    expect(
-      screen.getByText(/Credentials stay on this computer/),
-    ).toHaveTextContent(
-      /Opening the workspace in desktop VS Code is different/,
-    );
+    expect(screen.queryByText(/Credentials never enter/)).toBeNull();
   });
 });

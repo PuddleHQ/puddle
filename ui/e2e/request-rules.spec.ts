@@ -44,6 +44,10 @@ test.beforeEach(async ({ backend }) => {
 const section = (page: Page): Locator =>
   page.getByRole("region", { name: "Method and path" });
 
+// The toast list; the "Would this be allowed?" answer is a status too, so a bare role matches both.
+const toasts = (page: Page): Locator =>
+  page.getByRole("region", { name: "Notifications" }).getByRole("status");
+
 const rowFor = (page: Page, host: string): Locator =>
   section(page)
     .locator("tbody tr")
@@ -83,8 +87,12 @@ test.describe("the list", () => {
     backend,
   }) => {
     await openRules(page, backend);
-    await expect(section(page)).toContainText("only refuses");
-    await expect(section(page)).toContainText("decrypts the host");
+    await expect(section(page)).toContainText(
+      "Refuses methods and paths on a host a workspace may reach, such as DELETE on /repos/**.",
+    );
+    await expect(section(page)).toContainText(
+      "The host is decrypted while the rule exists.",
+    );
     const global = rowFor(page, "api.example.com");
     await expect(global).toContainText("DELETE");
     await expect(global).toContainText("/repos/**");
@@ -147,9 +155,7 @@ test.describe("the list", () => {
     await backend.installClock(page);
     await backend.signIn(page);
     await page.goto("/rules");
-    await expect(section(page)).toContainText(
-      "No rules on method and path yet",
-    );
+    await expect(section(page)).toContainText("No method and path rules.");
     await expect(section(page).getByRole("table")).toHaveCount(0);
   });
 
@@ -227,7 +233,7 @@ test.describe("adding", () => {
     await expect(row).toContainText("DELETE, PUT");
     await expect(row).toContainText("/packages/*/versions");
     await expect(row).toContainText("web-shop");
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Added: refuse DELETE, PUT /packages/*/versions on registry.example.com for workspace web-shop.",
     );
     const held = (await requestRules(request, backend)).find(
@@ -383,7 +389,7 @@ test.describe("deleting", () => {
     await row.getByRole("button", { name: /^Delete rule/ }).click();
     await confirm.getByRole("button", { name: "Delete rule" }).click();
     await expect(row).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    await expect(toasts(page)).toContainText(
       "Deleted: refuse DELETE /repos/** on api.example.com",
     );
     // eslint-disable-next-line e2e/awaited-read -- waits for the write or removal the step above causes, not an absence that must hold
@@ -419,9 +425,7 @@ test.describe("deleting", () => {
         .click();
       await expect(rowFor(page, host)).toHaveCount(0);
     }
-    await expect(section(page)).toContainText(
-      "No rules on method and path yet",
-    );
+    await expect(section(page)).toContainText("No method and path rules.");
     await expect(
       section(page).getByRole("heading", { name: "Method and path" }),
     ).toBeFocused();
@@ -559,7 +563,7 @@ test.describe("accessibility", () => {
       await page
         .getByRole("button", { name: "Delete rule", exact: true })
         .click();
-      await expect(page.getByRole("status")).toContainText("Deleted");
+      await expect(toasts(page)).toContainText("Deleted");
       await expectNoAxeViolations(page, "toast");
       await staysEmpty(page, csp);
     });
@@ -576,9 +580,7 @@ test.describe("accessibility", () => {
       await backend.control.reset("empty");
       await backend.signIn(page);
       await page.goto("/rules");
-      await expect(section(page)).toContainText(
-        "No rules on method and path yet",
-      );
+      await expect(section(page)).toContainText("No method and path rules.");
       await expectNoAxeViolations(page, "empty");
       await staysEmpty(page, csp);
     });

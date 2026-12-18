@@ -103,11 +103,13 @@ A client gets the token in one of two ways.
   calls `ConnectionInfo::write`. The write goes through `puddle_fs::private::write_atomic`, which
   creates a random-named temporary file owner-only, syncs it and renames it into place. Owner-only
   means `0600` on Unix and a protected access list with one entry for the current user on Windows.
-  The reader refuses a file that others can read. Nothing deletes the file at quit. The next start
+  The reader refuses a file that others can read. A clean quit deletes the file once the API has
+  stopped (`ServedHandle::shutdown` in `crates/puddle-host/src/host/serve.rs`), in the desktop app and
+  in `puddle serve`. A crash or a kill skips that step and leaves the file behind. The next start
   overwrites it, and a backup leaves it out. Its readers are developer tools, namely the UI's
   `npm run dev` proxy and the end-to-end and soak test programs. The `puddle` command line does not
   read it. The data folder has the same owner-only protection, `0700` or a protected entry for the
-  current user on Windows, so other local accounts cannot read the file. After a quit the file holds
+  current user on Windows, so other local accounts cannot read the file. A file left by a crash holds
   a dead token, because each start generates a new one. Code that runs as the same user is out of
   scope in the [threat model](threat-model.md#1-scope-assets-and-attackers), and it can read the token from process memory anyway.
 
@@ -211,9 +213,15 @@ log. It shows the user what each workspace reached and what changed the rules. I
 - pending requests created, decided, expired or suppressed;
 - rule and rule set changes, and changes to the system-managed hosts;
 - workspace operations: create, delete, rename, start, stop, identity, repository and SSH agent
-  events, and retention changes and prunes.
+  events, and retention changes and prunes;
+- settings changes: one `settings_changed` record per save that changed something. It names each
+  setting with its new and old value, and for a path or free text (the SSH agent endpoint, editor
+  key bindings, settings and extensions) only that it changed. The settings screens, the consent
+  answers, the decrypt switch, its never-decrypt lists and the pass-through limits write it
+  (`crates/puddle-api/src/routes/settings_audit.rs`). A workspace's start folder, shell init and
+  variables, and the app icon image are not settings in this sense and write nothing.
 
-Settings changes are not audited. User management writes to a separate `admin_audit` table.
+User management writes to a separate `admin_audit` table.
 
 **What is never recorded.** No field can hold a header, a body, a query string or a credential
 value. Credential fields carry kinds and ids only. Each record is one JSON line made in one place
@@ -343,6 +351,8 @@ stderr and exits 1, and a Windows release build also shows a message box
 (`crates/puddle-app/src/main.rs`, `crates/puddle-app/src/crash.rs`). The command line maps errors to
 a message and an exit code at the top (`crates/puddle/src/main.rs`). Usage errors exit 2, and
 `doctor` exits 1 when a check fails and 3 when it could not run.
+The next launch reads both the crash files and `startup-error.txt` (`crates/puddle-log/src/crashes.rs`):
+the main window shows one dismissable notice (`GET /api/crash-notice`), and the log bundle carries the files.
 Section 6.9 walks through these paths.
 
 _Owned by:_ `puddle-services` (`error.rs`), `puddle-types` (`error.rs`, `problems.rs`), `puddle-api`

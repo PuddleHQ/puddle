@@ -158,6 +158,21 @@ impl ConsentKind {
     pub const ALL: [Self; 3] = [Self::Telemetry, Self::CrashReports, Self::VsCodeServer];
 }
 
+/// The user's answer to signing in to one proxy host with their own account.
+///
+/// ```
+/// use puddle_settings::{ProxySignInAnswer, UnixMillis};
+/// let answer: ProxySignInAnswer = serde_json::from_str(r#"{"allow":true,"at":5}"#).unwrap();
+/// assert_eq!(answer, ProxySignInAnswer { allow: true, at: UnixMillis(5) });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxySignInAnswer {
+    /// Signing in is allowed; `false` means the user denied it.
+    pub allow: bool,
+    /// When the user answered.
+    pub at: UnixMillis,
+}
+
 /// Every consent, one field per [`ConsentKind`]. Part of [`crate::GlobalSettings`]: consent is
 /// per user, never per workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -171,6 +186,10 @@ pub struct Consents {
     /// Microsoft's VS Code server.
     #[serde(default, skip_serializing_if = "is_not_asked")]
     pub vscode_server: Consent,
+    /// The answers to "sign in to the proxy with your Windows account?", by proxy host (lower
+    /// case), for proxies the network announced. A host with no entry is asked about.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub proxy_sign_in: BTreeMap<String, ProxySignInAnswer>,
     #[serde(flatten)]
     pub(crate) extra: BTreeMap<String, Value>,
 }

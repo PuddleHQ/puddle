@@ -25,6 +25,11 @@ updates:
       # The microsandbox crates are our fork (PuddleHQ/microsandbox), released by hand as
       # `v<upstream>-puddle.<n>` tags. Dependabot sorts those tags and proposed .3 over .5.
       - dependency-name: "microsandbox*"
+      # puddle-app pins windows to 0.62: webview2-com 0.39.1 (latest) is built on windows-core 0.62, and a
+      # second windows version breaks its types (#2413: windows 0.101 failed clippy on windows-msvc with
+      # type mismatches in webview_environment.rs). Drop this once a webview2-com release moves to a newer windows.
+      - dependency-name: "windows"
+        versions: [">0.62"]
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
@@ -60,6 +65,11 @@ updates:
       # this once all three accept 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # vitest 5.1.2 cannot read the bytes of a jsdom 31.3.0 Blob (the generated bindings moved and the impl
+      # symbol is gone), so every test that sends a File through Request fails. Drop this once a vitest
+      # release handles it.
+      - dependency-name: "jsdom"
+        versions: [">=31.3.0"]
   - package-ecosystem: npm
     directory: /crates/puddle-api/openapi
     target-branch: develop

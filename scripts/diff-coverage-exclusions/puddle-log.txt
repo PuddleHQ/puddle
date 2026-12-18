@@ -3,3 +3,4 @@
 # path glob here starts with crates/puddle-log/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
 crates/puddle-log/src/bundle.rs | bundle.generated,\n)?; | x3 | a write failing in the archive writer: the gzip encoder buffers a small entry, so the error shows only when the archive is finished
+crates/puddle-log/src/bundle.rs | let Some(name) = path.file_name().and_then(\|n\| n.to_str()) else {\ncontinue; | every path of `crash_files` has a UTF-8 file name (the listing keeps only `crash-<millis>-<pid>.txt` and the fixed start-up error name), so the `else` of the name lookup is never taken

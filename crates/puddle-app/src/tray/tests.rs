@@ -193,6 +193,63 @@ fn on_display() {
     assert_eq!(tray.waiting.text().unwrap(), "2 requests are waiting");
     assert_eq!(tray.look().plain.rgba(), other.rgba());
     assert_ne!(tray.look().image().rgba(), other.rgba(), "dotted");
+    // Workspaces go between the separator and Open, and leave when the list empties.
+    let names = |tray: &Tray<_>| {
+        tray.menu
+            .items()
+            .unwrap()
+            .iter()
+            .map(|item| match item {
+                MenuItemKind::Submenu(sub) => sub.text().unwrap(),
+                MenuItemKind::MenuItem(entry) => entry.text().unwrap(),
+                _ => "-".to_owned(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let fixed = ["Nothing is waiting", "-", "Open Puddle", "Quit Puddle"];
+    assert_eq!(names(&tray)[2..], fixed[2..]);
+    let listed = |id: &str, state| tray_workspaces::Listed {
+        id: puddle_types::WorkspaceId::new(id).unwrap(),
+        name: id.to_owned(),
+        state,
+    };
+    let two = tray_workspaces::groups(vec![
+        listed("beta", tray_workspaces::State::Stopped),
+        listed("alpha", tray_workspaces::State::Running),
+    ]);
+    tray.set_workspaces(&two);
+    tray.set_workspaces(&two);
+    let shown = names(&tray);
+    assert_eq!(
+        shown[2..],
+        [
+            "alpha - running",
+            "beta - stopped",
+            "-",
+            "Open Puddle",
+            "Quit Puddle"
+        ]
+    );
+    let first = tray.menu.items().unwrap().remove(2);
+    let MenuItemKind::Submenu(first) = first else {
+        panic!("a workspace is a submenu")
+    };
+    let entries = first
+        .items()
+        .unwrap()
+        .iter()
+        .map(|e| (e.id().0.clone(), e.as_menuitem().unwrap().text().unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        entries,
+        [
+            ("ws:editor:alpha".to_owned(), "Open editor".to_owned()),
+            ("ws:page:alpha".to_owned(), "Open page".to_owned()),
+            ("ws:stop:alpha".to_owned(), "Stop".to_owned()),
+        ]
+    );
+    tray.set_workspaces(&[]);
+    assert_eq!(names(&tray)[2..], fixed[2..]);
     // No session bus here, so there is no tray host: the shell goes without a tray.
     assert!(Tray::build(app.handle(), &icon, 1, true).is_none());
 }

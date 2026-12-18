@@ -5,9 +5,8 @@ use serde_json::{Value, json};
 
 use puddle_types::{Decision, EgressRequest, Host, SuffixAllows, WorkspaceId};
 
+#[cfg(feature = "mise")]
 use puddle_api::SettingsRepo as _;
-
-use puddle_test_kit::capture_logs;
 
 use crate::common::{Api, start};
 
@@ -40,30 +39,44 @@ fn system_hosts(list: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-#[tokio::test]
-async fn system_managed_follows_the_editor_server_choice() {
-    let (log, _guard) = capture_logs();
-    let api = start().await;
-    let said = "System managed hosts decided waiting requests";
-    assert!(!log.text().contains(said), "nothing waited: {}", log.text());
-    // A fresh setup runs code-server: Open VSX, with its reason in words.
-    let list = api.get("/api/rule-sets").await.json();
-    let hosts = system_hosts(&list);
-    assert!(hosts.contains(&("open-vsx.org".into(), "code_server".into())));
-    assert!(hosts.iter().all(|(_, reason)| reason == "code_server"));
-    let first = &list["system_managed"][0];
-    assert_eq!(first["workspace"], Value::Null);
-    assert!(
-        first["reason_text"]
-            .as_str()
-            .unwrap()
-            .contains("code-server")
-    );
-    assert!(decide(&api, "box", "open-vsx.org").is_allow());
-    assert!(!decide(&api, "box", "marketplace.visualstudio.com").is_allow());
+/// The editor hosts a user meets first, each with what the Inbox says it is for.
+const EDITOR_FIRST_USE: [(&str, &str); 4] = [
+    ("update.code.visualstudio.com", "VS Code server download"),
+    (
+        "vscode.download.prss.microsoft.com",
+        "VS Code server download",
+    ),
+    (
+        "marketplace.visualstudio.com",
+        "VS Code extensions (Visual Studio Marketplace)",
+    ),
+    (
+        "open-vsx.org",
+        "Editor extensions (Open VSX, the browser editor's registry)",
+    ),
+];
 
-    // Microsoft's server, after consent: Microsoft's hosts instead of Open VSX.
-    let waiting = api.request("box", "marketplace.visualstudio.com");
+/// No editor host is System managed, whichever editor server is chosen (R-41): each waits in the
+/// Inbox with its purpose, and an approval there is what lets it through.
+#[tokio::test]
+async fn no_editor_server_choice_allows_an_editor_host_and_the_inbox_names_its_purpose() {
+    let api = start().await;
+    let editor_hosts_allowed = |list: &Value| -> Vec<(String, String)> {
+        system_hosts(list)
+            .into_iter()
+            .filter(|(pattern, _)| {
+                EDITOR_FIRST_USE.iter().any(|(host, _)| host == pattern)
+                    || pattern.ends_with("vsassets.io")
+            })
+            .collect()
+    };
+    // A fresh setup runs code-server: nothing of Open VSX or Microsoft's is allowed.
+    let list = api.get("/api/rule-sets").await.json();
+    assert_eq!(editor_hosts_allowed(&list), Vec::new(), "{list}");
+    for (host, _) in EDITOR_FIRST_USE {
+        assert!(!decide(&api, "box", host).is_allow(), "{host}");
+    }
+    // Microsoft's server, after consent: still nothing allowed by itself.
     let granted =
         json!({"decision": "granted", "terms_version": puddle_settings::MICROSOFT_TERMS_VERSION});
     api.send("PUT", "/api/consents/vscode_server", Some(&granted))
@@ -76,31 +89,46 @@ async fn system_managed_follows_the_editor_server_choice() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    let hosts = system_hosts(&api.get("/api/rule-sets").await.json());
-    assert!(hosts.contains(&("*.gallerycdn.vsassets.io".into(), "microsoft_server".into())));
-    assert!(!hosts.iter().any(|(p, _)| p == "open-vsx.org"));
-    assert!(decide(&api, "box", "update.code.visualstudio.com").is_allow());
-    // The waiting request was closed by the new host.
-    let row = api.get(&format!("/api/pending/{waiting}")).await.json();
-    assert_eq!(row["state"], "allowed");
-    assert_eq!(row["decided_by"], "system");
-    assert_eq!(row["rule_set"], "system");
-    assert!(log.text().contains(said), "{}", log.text());
-    assert!(log.text().contains("count=1"), "{}", log.text());
-
-    // Withdrawing the consent withdraws Microsoft's hosts; the editor is code-server again.
-    let declined =
-        json!({"decision": "declined", "terms_version": puddle_settings::MICROSOFT_TERMS_VERSION});
-    api.send("PUT", "/api/consents/vscode_server", Some(&declined))
+    let list = api.get("/api/rule-sets").await.json();
+    assert_eq!(editor_hosts_allowed(&list), Vec::new(), "{list}");
+    // Each first use waits with its purpose; another host names none.
+    for (host, purpose) in EDITOR_FIRST_USE {
+        let id = api.request("box", host);
+        let row = api.get(&format!("/api/pending/{id}")).await.json();
+        assert_eq!(row["state"], "requested", "{row}");
+        assert_eq!(row["purpose"], purpose, "{row}");
+    }
+    let other = api.request("box", "example.org");
+    let row = api.get(&format!("/api/pending/{other}")).await.json();
+    assert_eq!(row["purpose"], Value::Null, "{row}");
+    let listed = api.get("/api/pending").await.json();
+    assert!(
+        listed["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["host"] == "update.code.visualstudio.com"
+                && r["purpose"] == "VS Code server download"),
+        "{listed}"
+    );
+    // One approval and the server download goes through.
+    let download = api.request("box", "update.code.visualstudio.com");
+    let reply = api
+        .send(
+            "POST",
+            &format!("/api/pending/{download}/approve"),
+            Some(&json!({})),
+        )
         .await;
-    let hosts = system_hosts(&api.get("/api/rule-sets").await.json());
-    assert!(!hosts.iter().any(|(_, reason)| reason == "microsoft_server"));
-    assert!(hosts.contains(&("open-vsx.org".into(), "code_server".into())));
-    let audit = api
-        .get("/api/audit?type=system_managed_changed")
-        .await
-        .json();
-    assert_eq!(audit["entries"].as_array().unwrap().len(), 3);
+    assert!(reply.status < 300, "{}", reply.body);
+    assert!(decide(&api, "box", "update.code.visualstudio.com").is_allow());
+    assert!(!decide(&api, "other", "update.code.visualstudio.com").is_allow());
+    assert_eq!(
+        api.get("/api/audit?type=system_managed_changed")
+            .await
+            .json()["entries"],
+        json!([])
+    );
     api.running.shutdown().await;
 }
 
@@ -401,19 +429,22 @@ async fn your_own_sets_take_rules_and_inbox_approvals() {
     api.running.shutdown().await;
 }
 
-/// Every `JetBrains` Gateway host of the catalogue (rules spec R-41).
-const JETBRAINS_HOSTS: [&str; 7] = [
+/// Hosts of each desktop editor and SSH client a user connects over direct SSH with.
+const DESKTOP_EDITOR_HOSTS: [&str; 8] = [
+    "update.code.visualstudio.com",
+    "vscode.download.prss.microsoft.com",
+    "marketplace.visualstudio.com",
+    "cursor.blob.core.windows.net",
+    "marketplace.cursorapi.com",
     "download.jetbrains.com",
-    "download-cdn.jetbrains.com",
-    "download-cf.jetbrains.com",
-    "cache-redirector.jetbrains.com",
-    "data.services.jetbrains.com",
     "plugins.jetbrains.com",
-    "downloads.marketplace.jetbrains.com",
+    "release-assets.githubusercontent.com",
 ];
 
+/// Direct SSH allows no editor or SSH-client host, for one workspace or as the global default
+/// (R-41): each waits in the Inbox, and the System managed list names none of them.
 #[tokio::test]
-async fn the_jetbrains_hosts_are_allowed_with_direct_ssh_on_and_for_no_other_workspace() {
+async fn direct_ssh_allows_no_editor_or_ssh_client_host() {
     let api = start().await;
     for name in ["ssh", "other"] {
         let reply = api
@@ -425,9 +456,6 @@ async fn the_jetbrains_hosts_are_allowed_with_direct_ssh_on_and_for_no_other_wor
             .await;
         assert_eq!(reply.status, 202, "{}", reply.body);
     }
-    for host in JETBRAINS_HOSTS {
-        assert!(!decide(&api, "ssh", host).is_allow(), "{host} before");
-    }
     let reply = api
         .send(
             "PUT",
@@ -436,111 +464,46 @@ async fn the_jetbrains_hosts_are_allowed_with_direct_ssh_on_and_for_no_other_wor
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    for host in JETBRAINS_HOSTS {
-        assert!(decide(&api, "ssh", host).is_allow(), "{host} on");
-        assert!(!decide(&api, "other", host).is_allow(), "{host} other");
+    let reply = api
+        .send(
+            "PUT",
+            "/api/settings",
+            Some(&json!({"workspace_defaults": {"direct_ssh": true}})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    for name in ["ssh", "other"] {
+        for host in DESKTOP_EDITOR_HOSTS {
+            assert!(
+                matches!(decide(&api, name, host), Decision::Pending(_)),
+                "{host} for {name}"
+            );
+        }
     }
     let list = api.get("/api/rule-sets").await.json();
-    let reasons: Vec<&Value> = list["system_managed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|h| h["reason"] == "direct_ssh_jetbrains")
-        .collect();
-    assert!(!reasons.is_empty(), "listed with its reason");
     assert!(
-        reasons.iter().all(|h| h["workspace"] == "ssh"),
-        "{reasons:?}"
+        system_hosts(&list)
+            .iter()
+            .all(|(pattern, reason)| reason == "mise"
+                && !DESKTOP_EDITOR_HOSTS.contains(&pattern.as_str())),
+        "{list}"
     );
-    api.send(
-        "PUT",
-        "/api/settings/workspaces/ssh",
-        Some(&json!({"overrides": {"direct_ssh": false}})),
-    )
-    .await;
-    for host in JETBRAINS_HOSTS {
-        assert!(!decide(&api, "ssh", host).is_allow(), "{host} off again");
-    }
     api.running.shutdown().await;
 }
 
-#[tokio::test]
-async fn direct_ssh_gives_microsofts_hosts_to_that_workspace_only() {
-    let api = start().await;
-    for name in ["ssh", "other"] {
-        let reply = api
-            .send(
-                "POST",
-                "/api/workspaces",
-                Some(&json!({"name": name, "repositories": [{"url": "https://github.com/acme/api.git"}]})),
-            )
-            .await;
-        assert_eq!(reply.status, 202, "{}", reply.body);
-    }
-    assert!(!decide(&api, "ssh", "marketplace.visualstudio.com").is_allow());
-    assert!(!decide(&api, "ssh", "cursor.blob.core.windows.net").is_allow());
-    let reply = api
-        .send(
-            "PUT",
-            "/api/settings/workspaces/ssh",
-            Some(&json!({"overrides": {"direct_ssh": true}})),
-        )
-        .await;
-    assert_eq!(reply.status, 200, "{}", reply.body);
-    assert!(decide(&api, "ssh", "marketplace.visualstudio.com").is_allow());
-    assert!(!decide(&api, "other", "marketplace.visualstudio.com").is_allow());
-    // Cursor's hosts come with direct SSH too, for that workspace only.
-    for host in [
-        "cursor.blob.core.windows.net",
-        "marketplace.cursorapi.com",
-        "marketplace.cursor-cdn.com",
-        "download-cdn.jetbrains.com",
-        "downloads.marketplace.jetbrains.com",
-        "release-assets.githubusercontent.com",
-    ] {
-        assert!(decide(&api, "ssh", host).is_allow(), "{host}");
-        assert!(!decide(&api, "other", host).is_allow(), "{host}");
-    }
-    let list = api.get("/api/rule-sets").await.json();
-    for reason in [
-        "direct_ssh",
-        "direct_ssh_cursor",
-        "direct_ssh_jetbrains",
-        "direct_ssh_zed",
-    ] {
-        assert!(
-            list["system_managed"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|h| { h["reason"] == reason && h["workspace"] == "ssh" }),
-            "{reason}"
-        );
-    }
-    // The global default on: a workspace made afterwards gets them too.
-    api.send(
-        "PUT",
-        "/api/settings",
-        Some(&json!({"workspace_defaults": {"direct_ssh": true}})),
-    )
-    .await;
-    assert!(decide(&api, "other", "marketplace.visualstudio.com").is_allow());
-    // Off again for one: gone there.
-    api.send(
-        "PUT",
-        "/api/settings/workspaces/ssh",
-        Some(&json!({"overrides": {"direct_ssh": false}})),
-    )
-    .await;
-    assert!(!decide(&api, "ssh", "marketplace.visualstudio.com").is_allow());
-    assert!(!decide(&api, "ssh", "cursor.blob.core.windows.net").is_allow());
-    api.running.shutdown().await;
-}
-
+#[cfg(feature = "mise")] // the layer is dormant in the shipped build
 #[tokio::test]
 async fn unreadable_settings_leave_system_managed_as_it_was() {
     let api = start().await;
-    assert!(decide(&api, "box", "open-vsx.org").is_allow());
+    let reply = api
+        .send(
+            "POST",
+            "/api/workspaces",
+            Some(&json!({"name": "tools", "repositories": [{"url": "https://github.com/acme/api.git"}]})),
+        )
+        .await;
+    assert_eq!(reply.status, 202, "{}", reply.body);
+    assert!(decide(&api, "tools", "mise.jdx.dev").is_allow());
     // A document from a newer Puddle can't be read: the derivation stops, nothing is dropped.
     api.settings
         .save_global(json!({"schema_version": 99}))
@@ -553,7 +516,7 @@ async fn unreadable_settings_leave_system_managed_as_it_was() {
         )
         .await;
     assert_eq!(reply.status, 202, "{}", reply.body);
-    assert!(decide(&api, "box", "open-vsx.org").is_allow());
+    assert!(decide(&api, "tools", "mise.jdx.dev").is_allow());
     api.running.shutdown().await;
 }
 

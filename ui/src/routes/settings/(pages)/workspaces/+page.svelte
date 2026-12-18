@@ -4,6 +4,7 @@
   import SelectRow from "#lib/components/SelectRow.svelte";
   import SettingsGroup from "#lib/components/SettingsGroup.svelte";
   import SwitchRow from "#lib/components/SwitchRow.svelte";
+  import UiSwitchRow from "#lib/components/UiSwitchRow.svelte";
   import { saveLayer, saveTools } from "#lib/settings/apply.ts";
   import { requireSaver } from "#lib/settings/context.ts";
   import { cpuCounts, CPUS_NOTE, cpuLabel } from "#lib/settings/cpus.ts";
@@ -27,7 +28,6 @@
     <SelectRow
       id="set-memory"
       label="Default memory"
-      desc="New workspaces start with this; a workspace can set its own."
       restart
       value={String(eff.memory.value)}
       options={memorySizes(eff.memory.value).map((s) => ({
@@ -46,7 +46,6 @@
     <SelectRow
       id="set-cpus"
       label="Default CPUs"
-      desc="New workspaces start with this count; a workspace can set its own."
       how={CPUS_NOTE}
       restart
       value={String(eff.cpus.value)}
@@ -91,7 +90,7 @@
     <SelectRow
       id="set-clip"
       label="Clipboard reads by pages"
-      desc="What new workspaces start with. Typing Ctrl+V always works; this is for pages that read the clipboard by themselves. Each workspace can change its own on its Settings tab."
+      desc="For pages that read the clipboard themselves. Ctrl+V always works."
       value={eff.clipboard_read.value}
       options={[
         { value: "ask", label: "Ask once per workspace" },
@@ -106,6 +105,16 @@
           next as "ask" | "allow" | "deny",
           eff.clipboard_read.value,
         )}
+    />
+  </SettingsGroup>
+  <SettingsGroup title="When Puddle starts">
+    <UiSwitchRow
+      id="set-restore-running"
+      pref="restore_running"
+      label="Start the workspaces that were running when Puddle quit"
+      desc="Off by default. After a quit from the tray, a sign-out or a restart, the workspaces that were running start again, one after the other."
+      how="A workspace you deleted since, or one that would fail the system check or find the drive full, is skipped and named in a problem. After a crash nothing starts."
+      fallback={false}
     />
   </SettingsGroup>
 {/if}

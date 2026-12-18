@@ -19,30 +19,50 @@ export class Uia {
   #lines;
   #pending = [];
   #queue = Promise.resolve();
+  #ended = false;
 
   static async start(appPid) {
+    return Uia.over(
+      spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "uia.ps1"), "-AppProcessId", String(appPid)], {
+        stdio: ["pipe", "pipe", "inherit"],
+      }),
+    );
+  }
+
+  /** Drives a helper already started with piped stdin and stdout that speaks uia.ps1's line protocol. */
+  static async over(child) {
     const uia = new Uia();
-    uia.#child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "uia.ps1"), "-AppProcessId", String(appPid)], {
-      stdio: ["pipe", "pipe", "inherit"],
-    });
-    uia.#lines = createInterface({ input: uia.#child.stdout });
+    uia.#child = child;
+    // A write to a helper that has ended fails with EPIPE on its stdin; with no listener that error
+    // ends the whole run (msi run 48676466027: a queued poll wrote after the tray quit closed the helper).
+    child.stdin.on("error", () => uia.#end());
+    uia.#lines = createInterface({ input: child.stdout });
     uia.#lines.on("line", (line) => uia.#pending.shift()?.(line));
-    const ready = await new Promise((resolve) => {
-      uia.#pending.push(resolve);
-      onChildEnd(uia.#child, () => resolve(undefined));
-    });
+    onChildEnd(child, () => uia.#end());
+    const ready = await new Promise((resolve) => uia.#pending.push(resolve));
     if (!ready || !JSON.parse(ready).ready) throw new Error("the UI Automation helper did not start");
     return uia;
   }
 
-  /** One request, answered in order; a reply that says `ok: false` throws. */
+  /** The helper is gone: every waiting request gets no answer, and no later request is written. */
+  #end() {
+    this.#ended = true;
+    for (const answer of this.#pending.splice(0)) answer(undefined);
+  }
+
+  /** One request, answered in order; a reply that says `ok: false` throws, and so does a request to a helper that has ended. */
   call(request, within = 90_000) {
     const run = async () => {
       const reply = await new Promise((resolve, reject) => {
+        if (this.#ended) {
+          reject(new Error(`the UI Automation helper has ended: ${JSON.stringify(request)}`));
+          return;
+        }
         const timer = setTimeout(() => reject(new Error(`UI Automation request timed out: ${JSON.stringify(request)}`)), within);
         this.#pending.push((line) => {
           clearTimeout(timer);
-          resolve(line);
+          if (line === undefined) reject(new Error(`the UI Automation helper ended before it answered: ${JSON.stringify(request)}`));
+          else resolve(line);
         });
         this.#child.stdin.write(`${JSON.stringify(request)}\n`);
       });
@@ -104,6 +124,7 @@ export class Uia {
   }
 
   close() {
+    this.#end();
     this.#child?.kill();
   }
 }

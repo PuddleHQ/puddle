@@ -33,15 +33,24 @@ export interface LiveDeps {
   pollMs?: number;
 }
 
+const typeOf = (event: unknown): unknown =>
+  typeof event === "object" && event !== null
+    ? (event as { type?: unknown }).type
+    : undefined;
+
 const isAsksChanged = (event: unknown): boolean =>
-  typeof event === "object" &&
-  event !== null &&
-  (event as { type?: unknown }).type === "ssh_agent_asks_changed";
+  typeOf(event) === "ssh_agent_asks_changed";
+
+const isProxyAsksChanged = (event: unknown): boolean =>
+  typeOf(event) === "proxy_sign_in_asked" ||
+  typeOf(event) === "proxy_sign_in_answers_changed";
 
 export class LiveState implements LiveSource {
   pending = $state(0);
   /** First-use questions of the SSH agent that wait for an answer; they sit in the inbox too. */
   asks = $state(0);
+  /** Proxies that wait for "sign in with your Windows account?"; they sit in the inbox too. */
+  proxyAsks = $state(0);
   stream = $state<StreamState>("connecting");
   problem = $state<LiveProblem | null>(null);
   /** For `failing`: what the service answered. */
@@ -95,9 +104,24 @@ export class LiveState implements LiveSource {
     this.pending = count;
   }
 
-  /** Everything that waits in the inbox: requests and SSH agent questions. */
+  /** Everything that waits in the inbox: requests, SSH agent and proxy sign-in questions. */
   get open(): number {
-    return this.pending + this.asks;
+    return this.pending + this.asks + this.proxyAsks;
+  }
+
+  /** A screen that knows the number of waiting proxy sign-in questions tells the badge at once. */
+  setProxyAsks(count: number): void {
+    this.proxyAsks = count;
+  }
+
+  /** Reads the number of waiting proxy sign-in questions. A failure leaves the count as it was. */
+  async refreshProxyAsks(): Promise<void> {
+    try {
+      const { data } = await this.#api.GET("/api/proxy-sign-in-questions");
+      if (data) this.proxyAsks = data.waiting.length;
+    } catch {
+      // As for the SSH agent questions: the pending count carries the connection problem.
+    }
   }
 
   /** A screen that knows the number of waiting SSH agent questions tells the badge at once. */
@@ -125,6 +149,7 @@ export class LiveState implements LiveSource {
         // A screen that set the count while this read was out knows better than the read does.
         if (this.#told === told) this.pending = data.requests.length;
         void this.refreshAsks();
+        void this.refreshProxyAsks();
         this.problem = null;
         this.problemDetail = null;
         // The service failed this app too and answers again (a restart, a key handover): the
@@ -187,6 +212,7 @@ export class LiveState implements LiveSource {
         for await (const event of stream) {
           // The count itself still comes from the poll until the API sends pending events.
           if (isAsksChanged(event)) void this.refreshAsks();
+          if (isProxyAsksChanged(event)) void this.refreshProxyAsks();
           this.#tell((l) => l.event?.(event));
         }
       })();

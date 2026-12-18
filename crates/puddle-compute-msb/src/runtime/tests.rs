@@ -1276,3 +1276,52 @@ fn a_log_file_nobody_can_read_is_left_out_of_the_tail() {
         rustix::process::geteuid().is_root()
     );
 }
+
+#[tokio::test]
+async fn disk_use_reads_one_sandboxes_root_disk_and_one_volumes_image() {
+    let (rt, _tmp) = private_runtime().await;
+    rt.create_volume(VolumeSpec {
+        name: volume_name("data"),
+        size: puddle_compute::DiskSize::mib(256),
+    })
+    .await
+    .unwrap();
+    let dir = rt.sandbox_dir("ws");
+    std::fs::create_dir_all(&dir).unwrap();
+    let upper = std::fs::File::create(dir.join("upper.ext4")).unwrap();
+    upper.set_len(5 * 1024 * 1024).unwrap();
+    drop(upper);
+
+    let got = rt
+        .disk_use(&name("ws"), &volume_name("data"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        got.root_disk.unwrap().size,
+        puddle_compute::DiskSize::mib(5)
+    );
+    let image = rt
+        .context()
+        .volumes()
+        .get("data")
+        .await
+        .unwrap()
+        .disk_path()
+        .unwrap();
+    let expected = puddle_fs::allocated_bytes(&image).unwrap();
+    assert_eq!(got.volume_used, Some(crate::volume::used_mib(expected)));
+}
+
+#[tokio::test]
+async fn disk_use_of_a_sandbox_and_a_volume_with_no_files_has_no_figures() {
+    let (rt, _tmp) = private_runtime().await;
+
+    let got = rt
+        .disk_use(&name("ws"), &volume_name("gone"))
+        .await
+        .unwrap();
+
+    assert_eq!(got.root_disk, None);
+    assert_eq!(got.volume_used, None);
+}

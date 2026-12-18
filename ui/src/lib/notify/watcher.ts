@@ -81,7 +81,11 @@ export class NoticeWatcher {
     this.#logins = new LoginNotices(this.#notifier, this.#api);
     this.#foreign = new ForeignCredentialNotices(this.#notifier);
     this.#unknownTokens = new UnknownTokenNotices(this.#notifier);
-    this.#environment = new EnvironmentNotices(this.#notifier);
+    this.#environment = new EnvironmentNotices(
+      this.#notifier,
+      () => globalSettings.view?.ui.notify_port_listening ?? true,
+      this.#api,
+    );
     this.#learned = new LearnedNotices(this.#notifier, this.#api);
     this.#problems = new ProblemNotices(this.#notifier, this.#api);
     this.#interceptionChoice = new InterceptionChoiceNotice(
@@ -158,11 +162,11 @@ export class NoticeWatcher {
         this.#notifier.notify({
           key: diskKey(id, event.disk),
           tone: "warning",
-          title: `${name}: the ${event.disk === "root" ? "root disk" : "volume"} is ${event.percent} % full.`,
+          title: `${name} ${event.disk === "root" ? "root disk" : "volume"} is ${event.percent} % full`,
           detail:
             event.disk === "root"
-              ? "Free space in the workspace, or reset the root disk from the workspace page: packages reinstall on the next start and the volume is untouched."
-              : "Delete what you no longer need in the workspace; the volume cannot grow.",
+              ? "Free space or reset the root disk from the workspace page."
+              : "The volume cannot grow.",
           link: {
             href: `/workspaces/${encodeURIComponent(id)}`,
             label: "Open workspace",

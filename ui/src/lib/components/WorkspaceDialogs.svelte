@@ -74,6 +74,8 @@
     name={actions.deleting.workspace.name}
     check={actions.deleting.check}
     removes={actions.deleting.removes}
+    stopsFirst={actions.deleting.stopsFirst}
+    stopping={actions.deleting.stopping}
     working={actions.deleting.working}
     error={actions.deleting.error}
     onConfirm={actions.confirmDelete}

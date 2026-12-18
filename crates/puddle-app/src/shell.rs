@@ -15,11 +15,12 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::autostart::{self, LoginEntry};
-use crate::backend::{Backend, BackendError, EndExtensionHosts, Source};
+use crate::backend::{Backend, BackendError, EndExtensionHosts, Source, WorkspaceLabel};
 use crate::launcher::AppLauncher;
 use puddle_settings::ClipboardRead;
 use puddle_types::WorkspaceId;
 
+use crate::browser;
 use crate::quit::{Phase, Quit, extension_host_wait, session_ending};
 use crate::sandbox_window::{self, Hooks, NewWindowReport, SandboxWindows, Target, WindowSettings};
 use crate::signals::quit_on_signals;
@@ -278,8 +279,8 @@ pub fn focus_main<R: Runtime>(app: &AppHandle<R>) {
 const LAUNCHES: usize = 3;
 const LAUNCH_PERIOD: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Hands an address to the default browser through the opener plugin; a failure is raised as a
-/// problem the page shows.
+/// Hands an address to the default browser ([`browser::open`]); a failure is raised as a problem the
+/// page shows.
 fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExternal {
     let (app, problems) = (app.clone(), problems.clone());
     let budget = links::Throttle::new(LAUNCHES, LAUNCH_PERIOD);
@@ -289,9 +290,17 @@ fn opener<R: Runtime>(app: &AppHandle<R>, problems: &Arc<Problems>) -> OpenExter
             return;
         }
         links::open_and_report(&problems, url, |address| {
-            app.opener().open_url(address, None::<&str>)
+            browser::open(address, |a| app.opener().open_url(a, None::<&str>))
         });
     })
+}
+
+/// Tells the user about a download from an editor window with an operating-system notice: the
+/// window is the editor's, so the app's own page is not in front. A click on the notice of a saved
+/// file shows it in its folder ([`crate::desktop`]).
+fn download_notifier<R: Runtime>(app: &AppHandle<R>) -> crate::download::DownloadNotify {
+    let app = app.clone();
+    Arc::new(move |note| crate::notify::show_download(&app, &note))
 }
 
 /// Tells the page about a link the window refused.
@@ -301,12 +310,20 @@ fn refuser(problems: &Arc<Problems>) -> Refused {
 }
 
 /// Tells the page how a request for another editor window ended.
-fn window_reporter(problems: &Arc<Problems>) -> NewWindowReport {
+fn window_reporter(problems: &Arc<Problems>, label: WorkspaceLabel) -> NewWindowReport {
     let problems = problems.clone();
     Arc::new(
         move |workspace: &WorkspaceId, end: Result<(), &str>| match end {
             Ok(()) => links::window_opened(&problems, workspace),
-            Err(reason) => links::report_window_failed(&problems, workspace, reason),
+            Err(reason) => {
+                let (problems, label) = (problems.clone(), label.clone());
+                let (workspace, reason) = (workspace.clone(), reason.to_owned());
+                tauri::async_runtime::spawn(async move {
+                    let name = label(workspace.clone()).await;
+                    let name = name.as_deref().unwrap_or(workspace.as_str());
+                    links::report_window_failed(&problems, &workspace, name, &reason);
+                });
+            }
         },
     )
 }
@@ -381,6 +398,7 @@ where
             app,
             backend.problems(),
             backend.extension_hosts(),
+            backend.label(),
         ));
         launcher.install(windows.clone());
         app.manage(windows);
@@ -405,12 +423,14 @@ fn sandbox_hooks<R: Runtime>(
     app: &AppHandle<R>,
     problems: &Arc<Problems>,
     extension_hosts: EndExtensionHosts,
+    label: WorkspaceLabel,
 ) -> Hooks {
     Hooks {
         open_external: opener(app, problems),
         refused: refuser(problems),
-        new_window: window_reporter(problems),
+        new_window: window_reporter(problems, label),
         last_closed: ends_extension_hosts(extension_hosts),
+        download: download_notifier(app),
     }
 }
 
@@ -556,6 +576,7 @@ fn probe_hooks() -> Hooks {
         last_closed: Arc::new(|workspace| {
             tracing::info!(%workspace, "sandbox window: last window closed");
         }),
+        download: Arc::new(|note| tracing::info!(title = %note.title, "sandbox window: download")),
     }
 }
 

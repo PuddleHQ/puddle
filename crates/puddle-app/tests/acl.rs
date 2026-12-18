@@ -270,6 +270,7 @@ mod sandbox_windows {
             refused: Arc::new(|_| {}),
             new_window: Arc::new(|_, _| {}),
             last_closed: Arc::new(|_| {}),
+            download: Arc::new(|_| {}),
         });
         let target = Target {
             workspace: workspace.clone(),

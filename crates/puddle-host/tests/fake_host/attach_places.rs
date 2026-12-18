@@ -28,19 +28,42 @@ async fn the_desktop_editor_opens_the_start_folder_or_the_volume_root_on_the_wor
     };
     let root = attach().await;
     assert_eq!(root.ssh_host, "puddle-acme");
-    assert_eq!(root.path, "/workspace");
+    // No start folder and one listed repository: the editor opens it, as the terminals do.
+    assert_eq!(root.path, "/workspace/api");
 
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest
         .put_checkout("web", "https://example.org/acme/web.git");
     let two = attach().await;
-    assert_eq!(two.path, "/workspace");
+    assert_eq!(two.path, "/workspace/api");
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let folder = attach().await;
     assert_eq!(folder.path, "/workspace/api");
+    host.shutdown().await;
+}
+
+/// The one repository's folder is opened only while it is there: a missing one opens the volume
+/// root and raises no problem, and the next attach finds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_editor_opens_the_volume_root_while_the_one_repository_folder_is_missing() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    rig.guest.start_folder_missing.store(true, Ordering::SeqCst);
+    let missing = browser_target(&rig, &api, "acme").await.open.unwrap();
+    assert_eq!(missing.path, "/workspace");
+    assert!(problem_is(&api, "start-folder:acme", false).await.is_none());
+
+    rig.guest
+        .start_folder_missing
+        .store(false, Ordering::SeqCst);
+    let found = browser_target(&rig, &api, "acme").await.open.unwrap();
+    assert_eq!(found.path, "/workspace/api");
     host.shutdown().await;
 }
 
@@ -69,7 +92,7 @@ async fn a_desktop_attach_on_an_image_without_git_opens_the_folder_and_raises_no
         .last()
         .cloned()
         .unwrap();
-    assert_eq!(target.path, "/workspace");
+    assert_eq!(target.path, "/workspace/api");
     host.shutdown().await;
 }
 
@@ -83,15 +106,15 @@ async fn the_browser_editor_gets_the_same_place_to_open_as_the_desktop_one_with_
     create(&api, &mut events, "acme").await;
     let open = || async { browser_target(&rig, &api, "acme").await.open.unwrap() };
     let root = open().await;
-    assert_eq!(root.path, "/workspace");
+    assert_eq!(root.path, "/workspace/api");
 
-    // The workspace keeps running; two checkouts appear, and the root still opens.
+    // The workspace keeps running; two checkouts appear, and the one listed repository opens.
     rig.guest
         .put_checkout("api", "https://example.org/acme/api.git");
     rig.guest
         .put_checkout("web", "https://example.org/acme/web.git");
     let two = open().await;
-    assert_eq!(two.path, "/workspace");
+    assert_eq!(two.path, "/workspace/api");
 
     let reply = put_start_folder(&api, "acme", Some("api")).await;
     assert_eq!(reply.status, 200, "{}", reply.body);

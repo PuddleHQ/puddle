@@ -60,11 +60,47 @@ export function missingEntries(
   return entries.filter((e) => listing.missing.includes(e.directory));
 }
 
-/** What a stopped workspace's section says in place of a listing. */
+/** What a stopped workspace's section says in place of a listing: nothing when it has a last one. */
 export function stoppedWords(listing: CheckoutListing | null): string {
   return listing !== null && listing.checked_at !== null
-    ? "The workspace is stopped. This is the last listing."
+    ? ""
     : "Start the workspace to see its checkouts.";
+}
+
+type DeleteCheck = components["schemas"]["DeleteCheck"];
+
+/** What one checkout holds that is not saved: files not committed, commits not pushed. */
+export interface Unsaved {
+  files: number;
+  commits: number;
+}
+
+/** The unsaved work of each checkout of a delete check, by directory. */
+export function unsavedByDirectory(
+  check: DeleteCheck,
+): Record<string, Unsaved> {
+  return Object.fromEntries(
+    check.repos.map((r) => [
+      r.dir,
+      {
+        files: r.uncommitted.items.length + r.uncommitted.more,
+        commits: r.unpushed.items.length + r.unpushed.more,
+      },
+    ]),
+  );
+}
+
+/** The words for a checkout's unsaved work, or `null` when it holds none. */
+export function unsavedWords(unsaved: Unsaved): string | null {
+  const parts = [
+    unsaved.files > 0
+      ? `${unsaved.files} ${unsaved.files === 1 ? "file" : "files"} not committed`
+      : null,
+    unsaved.commits > 0
+      ? `${unsaved.commits} ${unsaved.commits === 1 ? "commit" : "commits"} not pushed`
+      : null,
+  ].filter((p) => p !== null);
+  return parts.length === 0 ? null : parts.join(", ");
 }
 
 /** Why "Add repository" is off for this workspace, or `null` when it is on. */

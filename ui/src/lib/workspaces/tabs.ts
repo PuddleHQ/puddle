@@ -20,7 +20,9 @@ export const TABS: readonly Tab[] = [
  * (the tab's own folder); the others are folders under `settings/`.
  */
 export const SETTINGS_SECTIONS: readonly Tab[] = [
-  { slug: "", label: "Settings" },
+  { slug: "", label: "General" },
+  { slug: "credentials", label: "Credentials" },
+  { slug: "editor", label: "Editor" },
   { slug: "environment", label: "Environment" },
   { slug: "shell-init", label: "Shell init" },
   { slug: "ssh-agent", label: "SSH agent" },
@@ -60,4 +62,23 @@ export function tabHref(id: string, slug: string): string {
   return SECTION_SLUGS.has(slug)
     ? `${base}/settings/${slug}`
     : `${base}/${slug}`;
+}
+
+/**
+ * Where an address's anchor moved to when its group left the Settings table: `#local-destinations`
+ * is on the Network tab, `#port-forwarding` on the Ports page and `#editor` on the Editor page.
+ * Null for an anchor that stayed.
+ */
+export function movedAnchor(id: string, hash: string): string | null {
+  const base = `/workspaces/${encodeURIComponent(id)}`;
+  switch (hash) {
+    case "#local-destinations":
+      return `${base}/network${hash}`;
+    case "#port-forwarding":
+      return `${base}/settings/ports${hash}`;
+    case "#editor":
+      return `${base}/settings/editor${hash}`;
+    default:
+      return null;
+  }
 }

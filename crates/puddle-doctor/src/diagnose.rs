@@ -92,10 +92,10 @@ impl Default for Options {
     }
 }
 
-/// Puddle's default warning line for free disk space: 20 GB (the settings default is the same).
+/// Puddle's default warning line for free disk space: 20 GiB (the settings default is the same).
 pub const DEFAULT_DISK_WARN_BELOW: u64 = 20 * GIB;
 
-/// Puddle's default failure line for free disk space: 5 GB (the settings default is the same).
+/// Puddle's default failure line for free disk space: 5 GiB (the settings default is the same).
 pub const DEFAULT_DISK_FAIL_BELOW: u64 = 5 * GIB;
 
 /// How long the operating system's credential store gets to take the probe write. A locked keyring
@@ -458,7 +458,7 @@ plain terminal outside a CI runner or IDE.",
 
 // ---- disk space ----
 
-/// `bytes` in GB (1024 x 1024 x 1024 bytes, as Windows and `df -h` count), with a decimal only
+/// `bytes` in GiB (1024 x 1024 x 1024 bytes, as Windows and `df -h` count), with a decimal only
 /// when it is not zero.
 fn gb(bytes: u64) -> String {
     let tenths = u128::from(bytes) * 10 / u128::from(GIB);
@@ -496,7 +496,7 @@ fn disk_space(facts: &DiskFacts, options: &Options) -> Check {
                     id,
                     Status::Fail,
                     format!(
-                        "only {free} GB free {place}, under the {} GB line",
+                        "only {free} GiB free {place}, under the {} GiB line",
                         gb(options.disk_fail_below)
                     ),
                 )
@@ -510,7 +510,7 @@ use and files you do not need. The line is the setting \"Fail when free space is
                     id,
                     Status::Warn,
                     format!(
-                        "{free} GB free {place}, under the {} GB line",
+                        "{free} GiB free {place}, under the {} GiB line",
                         gb(options.disk_warn_below)
                     ),
                 )
@@ -520,7 +520,7 @@ use and files you do not need. The line is the setting \"Fail when free space is
 The line is the setting \"Warn when free space is under\" in Settings."
                 ))
             } else {
-                Check::new(id, Status::Ok, format!("{free} GB free {place}"))
+                Check::new(id, Status::Ok, format!("{free} GiB free {place}"))
             }
         }
     }
@@ -1276,6 +1276,9 @@ it was released with in the same folder.",
                 ))
                 .detail(stderr_tail.clone());
             }
+            if let Some(known) = known_boot_cause(os, stderr_tail) {
+                return known;
+            }
             Check::new(
                 id,
                 Status::Fail,
@@ -1287,6 +1290,51 @@ it was released with in the same folder.",
         }
     }
 }
+
+/// A failed boot whose msb error names its own cause: the headline says what failed and what to
+/// do, and msb's own lines stay below it as the detail.
+fn known_boot_cause(os: Os, stderr_tail: &str) -> Option<Check> {
+    let (finding, headline, fix) = if stderr_tail.contains(SOCKET_PATH_TOO_LONG) {
+        (
+            Finding::BootPathTooLong,
+            "The test boot failed: the folder path is too long. Shorten the temp folder",
+            "msb keeps a Unix socket under the folder it boots in, and a socket path must stay under 108 \
+bytes. Set the temp folder (TMPDIR on Linux and macOS, TEMP on Windows) to a shorter path, for example \
+/tmp, and run puddle doctor again.",
+        )
+    } else if stderr_tail.contains(NO_SPACE) {
+        (
+            Finding::BootDiskFull,
+            "The test boot failed: the drive is full. Free some space",
+            "Free some space on the drive that holds your temp folder (TMPDIR on Linux and macOS, TEMP on \
+Windows) and run puddle doctor again.",
+        )
+    } else if os != Os::Windows && stderr_tail.contains(ACCESS_DENIED) {
+        (
+            Finding::BootAccessDenied,
+            "The test boot failed: msb was denied access to a file or folder. Check the temp folder",
+            "Make sure the temp folder (TMPDIR) exists and your account can write to it, then check again. \
+The line below names the file or folder.",
+        )
+    } else {
+        return None;
+    };
+    Some(
+        Check::new(CheckId::TestBoot, Status::Fail, headline)
+            .finding(finding)
+            .fix(fix)
+            .detail(stderr_tail.to_owned()),
+    )
+}
+
+/// msb's error when a Unix socket path under its home would pass the platform's limit.
+const SOCKET_PATH_TOO_LONG: &str = "socket path is too long";
+
+/// The OS error for a full drive, as Rust prints it.
+const NO_SPACE: &str = "No space left on device";
+
+/// The OS error for a refused file or folder, as Rust prints it.
+const ACCESS_DENIED: &str = "Permission denied (os error 13)";
 
 /// msb's error when the firmware library it pairs with isn't beside it.
 const RUNTIME_INCOMPLETE: &str = "runtime installation is incomplete";

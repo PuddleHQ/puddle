@@ -42,6 +42,7 @@
 <style>
   .three {
     display: inline-flex;
+    flex-wrap: wrap;
   }
   .segment {
     border-radius: 0;

@@ -13,12 +13,9 @@ export const MAX_METHODS = 16;
 export const MAX_PATH_SEGMENTS = 32;
 export const MAX_PATH_BYTES = 512;
 
-/** The two things the screen says about every rule of this kind. */
+/** What the screen says about every rule of this kind. */
 export const REQUEST_RULES_INTRO =
-  "A rule here only refuses: it never opens a host. It names a host a workspace may reach and the methods and paths on it that are not allowed, such as DELETE on /repos/**. Puddle reads the requests to that host, so it decrypts the host while the rule exists, whatever the decrypt setting says.";
-
-export const REQUEST_RULES_NOTE =
-  "A rule applies from the next connection a workspace opens; a connection that is already open keeps judging by the rules it began with. It guards against an agent's mistakes, not against software set on evading it.";
+  "Refuses methods and paths on a host a workspace may reach, such as DELETE on /repos/**. The host is decrypted while the rule exists. Applies to new connections. It guards against mistakes, not evasion.";
 
 /** "Every method" or "DELETE, PUT". */
 export function methodsLabel(rule: Pick<RequestRule, "methods">): string {

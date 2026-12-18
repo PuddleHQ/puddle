@@ -19,15 +19,6 @@
 </script>
 
 <StepHeading title="Welcome to Puddle" />
-<p class="body">
-  Your code runs in a small virtual machine per workspace. Nothing leaves it
-  unless you allow the host, and every connection is logged.
-</p>
-<p class="body">
-  The next steps take about a minute: a check of this computer, certificates,
-  how you want to connect, which hosts Puddle decrypts, and your first
-  workspace.
-</p>
 <div class="actions">
   <button
     type="button"
@@ -37,25 +28,20 @@
   >
     Skip setup
   </button>
-  <a class="btn primary" href={around("welcome").next}>Get started</a>
+  <a class="btn primary" href={around("welcome").next}>Continue</a>
 </div>
 <ConfirmDialog
   bind:open={asking}
   title="Skip setup?"
-  summary="Skip the rest of the setup?"
-  detail="Puddle takes its recommended setting for reading HTTPS traffic. Everything else stays as it is, and you can change any of it later in Settings, where the system check can also be run again."
+  summary="Puddle takes its recommended setting for reading HTTPS traffic."
   confirmLabel="Skip setup"
   onConfirm={() => void skip()}
 />
 <p class="import">
-  Moving from another computer?
   <a class="btn" href={`${WELCOME_ROOT}/import`}>Import a backup</a>
 </p>
 
 <style>
-  .body {
-    margin: 0;
-  }
   .import {
     margin: 0;
     font-size: var(--text-sm);

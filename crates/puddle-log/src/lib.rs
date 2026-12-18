@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod bundle;
+mod crashes;
 mod file;
 mod redact;
 
@@ -19,6 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 pub use bundle::{Bundle, BundleError, write_bundle};
+pub use crashes::{
+    CRASH_FOLDER, Kind as CrashKind, Notice as CrashNotice, STARTUP_ERROR_FILE,
+    dismiss as dismiss_crash_notice, files as crash_files, pending as pending_crash_notice,
+};
 pub use file::{FILE_NAME, MAX_FILE_BYTES, RollingFile};
 pub use redact::{REDACTED, redact, redact_json};
 

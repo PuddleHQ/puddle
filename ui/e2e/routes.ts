@@ -81,12 +81,20 @@ export const PAGES: Readonly<Record<string, PageEntry>> = {
   },
   "/workspaces/[id]": {
     path: W,
-    content: (main) => main.getByRole("heading", { name: "Get in" }),
+    content: (main) => main.getByRole("heading", { name: "Recent requests" }),
   },
   "/workspaces/[id]/git": { path: `${W}/git` },
   "/workspaces/[id]/network": { path: `${W}/network` },
   "/workspaces/[id]/settings": {
     path: `${W}/settings`,
+    content: (main) => main.locator("table[aria-label^='Settings of']"),
+  },
+  "/workspaces/[id]/settings/credentials": {
+    path: `${W}/settings/credentials`,
+    content: (main) => main.locator("table[aria-label^='Settings of']"),
+  },
+  "/workspaces/[id]/settings/editor": {
+    path: `${W}/settings/editor`,
     content: (main) => main.locator("table[aria-label^='Settings of']"),
   },
   "/workspaces/[id]/settings/environment": {

@@ -66,17 +66,8 @@
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">SSH agent</h2>
-    <p class="muted">
-      Lets <span class="mono">ssh</span> in this workspace log in to a host with a
-      key from your own SSH agent, without the key leaving this computer. It is off
-      for every host until you turn it on for one here. Puddle signs only the login
-      to that host, only for a connection it saw the workspace open there, and the
-      first time for each key it asks you in the Inbox. It never signs commits, and
-      never for a Git host Puddle already handles.
-    </p>
-
     {#if store.hosts.length === 0}
-      <p class="muted">Off for every host.</p>
+      <p class="muted">No hosts.</p>
     {:else}
       <ul class="hosts">
         {#each store.hosts as entry (entry.host)}
@@ -119,12 +110,7 @@
           autocomplete="off"
           placeholder="build.example.com"
           bind:value={host}
-          aria-describedby="{fid}-host-hint"
         />
-        <p class="hint" id="{fid}-host-hint">
-          The name or address <span class="mono">ssh</span> in the workspace connects
-          to.
-        </p>
       </div>
       <div class="field">
         <label for="{fid}-keys">Only these keys (optional)</label>
@@ -139,8 +125,7 @@
           aria-describedby={problem ? `${fid}-error` : `${fid}-keys-hint`}
           aria-invalid={problem ? "true" : undefined}></textarea>
         <p class="hint" id="{fid}-keys-hint">
-          One fingerprint per line, as <span class="mono">ssh-keygen -l</span> prints
-          them. Leave it empty to allow every key in your agent.
+          One fingerprint per line (<span class="mono">ssh-keygen -l</span>).
         </p>
       </div>
       {#if problem}

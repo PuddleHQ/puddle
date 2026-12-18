@@ -623,6 +623,7 @@ use lookups::Logs;
 mod link;
 mod lookups;
 mod streams;
+mod upload;
 
 #[tokio::test]
 async fn nothing_a_control_stream_sends_before_its_hello_counts() {

@@ -222,6 +222,10 @@ pub struct WorkspaceSeed {
     /// What the root disk takes on the host, in MiB.
     #[serde(default)]
     pub root_disk_used_mib: Option<u64>,
+    /// How long before now the guest gave that figure, in milliseconds; no reading time when
+    /// left out.
+    #[serde(default)]
+    pub root_disk_read_ago_ms: Option<u64>,
     /// What deleting it would lose; nothing when left out.
     #[serde(default)]
     pub unsaved: UnsavedSeed,
@@ -644,6 +648,11 @@ pub struct RequestSeed {
     /// The program in the guest that asked, as the agent would name it; none when left out.
     #[serde(default)]
     pub program: Option<String>,
+    /// The request the proxy read in clear, put on each record of the attempts (the row's
+    /// details list it); none when left out, as for a connection Puddle could not read. Its
+    /// `rule` must be left out: a pending connection is refused by no rule.
+    #[serde(default)]
+    pub request_line: Option<RequestLineSeed>,
 }
 
 /// One `connection` audit record.
@@ -660,8 +669,9 @@ pub struct ConnectionSeed {
     /// What happened.
     pub decision: DecisionSeed,
     /// Why, as the audit log's `reason` code: `rule` (default for allow and deny), `no_rule`
-    /// (default for pending), `request_rule`, `puddle_endpoint`, `ssh_unsupported` or
-    /// `local_address` (default for blocked) or `toggle:company_network`.
+    /// (default for pending), `request_rule`, `puddle_endpoint`, `ssh_unsupported`,
+    /// `udp_unsupported`, `ipv6_unsupported` or `local_address` (default for blocked) or
+    /// `toggle:company_network`.
     #[serde(default)]
     pub reason: Option<String>,
     /// The request the proxy read, and the rule on method and path that refused it (reason
@@ -755,6 +765,12 @@ pub enum Step {
         /// The key's SHA-256 fingerprint; a fixed fictional one when left out.
         #[serde(default)]
         fingerprint: Option<String>,
+    },
+    /// A proxy the network announced asks for a sign-in and waits for the user's answer, as the
+    /// host's proxy chain puts it: the question is listed and announced.
+    ProxySignInAsk {
+        /// The proxy host.
+        host: String,
     },
     /// `count` workspaces-worth of requests to `n0.<domain>` .. `n<count-1>.<domain>`.
     Bulk {

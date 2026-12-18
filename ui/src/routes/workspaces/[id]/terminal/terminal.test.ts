@@ -183,6 +183,20 @@ describe("opening and closing", () => {
     expect(sockets[0]?.protocols[0]).toBe("puddle-terminal.v1");
   });
 
+  it("marks the sub-tabs with the workspace's colour, and not those of a workspace without one", async () => {
+    workspaces.list = [workspace(web, { status: "running", accent: "blue" })];
+    render(Page);
+    const tab = await screen.findByRole("tab", { name: "Terminal 1" });
+    expect(tab).toHaveClass("ws-accented");
+    expect(tab.getAttribute("style")).toContain("--ws-colour-blue");
+    cleanup();
+    workspaces.list = [workspace(web, { status: "running" })];
+    render(Page);
+    expect(
+      await screen.findByRole("tab", { name: "Terminal 1" }),
+    ).not.toHaveClass("ws-accented");
+  });
+
   it("shows several sub-tabs, one in view, and closes one", async () => {
     render(Page);
     await screen.findByRole("tab", { name: "Terminal 1" });
@@ -205,7 +219,7 @@ describe("opening and closing", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(newTerminal()).toHaveFocus();
     // Closing the last one leaves the tab empty with a button; it does not open another at once.
-    expect(screen.getByText(/No terminal is open/)).toBeInTheDocument();
+    expect(screen.getByText("No terminal open.")).toBeInTheDocument();
   });
 
   it("moves between sub-tabs with the arrow keys, Home and End", async () => {

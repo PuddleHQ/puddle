@@ -105,7 +105,7 @@
   }
   .name {
     font-weight: 600;
-    min-width: 12rem;
+    min-width: min(12rem, 100%);
   }
   .muted {
     color: var(--color-text-muted);

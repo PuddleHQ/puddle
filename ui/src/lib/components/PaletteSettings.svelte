@@ -14,7 +14,7 @@
     type PaletteChoice,
   } from "#lib/theme/palette.ts";
   import type { ThemeChoice } from "#lib/theme/theme.ts";
-  import { PALETTE_INFO, PALETTE_OPTIONS } from "#lib/theme/palette-options.ts";
+  import { PALETTE_OPTIONS } from "#lib/theme/palette-options.ts";
   import SettingRow from "./SettingRow.svelte";
   import "#lib/theme/controls.css";
 
@@ -67,14 +67,9 @@
   );
 </script>
 
-<SettingRow
-  id="set-palette"
-  label="Colours"
-  desc="{PALETTE_INFO[choice].hint} They apply over your light or dark theme."
->
+<SettingRow id="set-palette" label="Colours">
   <select
     id="set-palette"
-    aria-describedby="set-palette-desc"
     value={choice}
     onchange={(e) => {
       onchoose(e.currentTarget.value as PaletteChoice);

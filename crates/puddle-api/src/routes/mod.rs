@@ -19,6 +19,7 @@ use crate::events::EventHub;
 use crate::settings::SettingsRepo;
 use crate::signin::SignIn;
 use puddle_services::backup::BackupService;
+use puddle_services::block_check::BlockCheck;
 use puddle_services::credential_store::CredentialStoreService;
 use puddle_services::credentials::CredentialService;
 use puddle_services::dev_cert::DevCertService;
@@ -30,6 +31,7 @@ use puddle_services::proxy_sign_in::ProxySignInService;
 use puddle_services::repos::RepoService;
 use puddle_services::restore::RestoreService;
 use puddle_services::terminals::{Registry, TerminalService};
+use puddle_services::uploads::UploadService;
 use puddle_services::workspaces::WorkspaceService;
 
 mod admin;
@@ -51,6 +53,7 @@ mod meta;
 mod network_health;
 mod orphan_volumes;
 pub(crate) use orphan_volumes::RestoresInFlight;
+mod crash_notice;
 mod pending;
 mod ports;
 mod presence;
@@ -64,12 +67,14 @@ mod restore;
 mod rule_sets;
 mod rules;
 pub(crate) mod settings;
+mod settings_audit;
 mod shell_init;
 mod ssh_agent;
 mod start_folder;
 mod terminals;
 mod tools;
 mod ui_errors;
+pub(crate) mod uploads;
 mod workspaces;
 
 /// Writes a `workspace_op` record of `user` for a change a request made (all of them reach Puddle
@@ -146,7 +151,11 @@ pub(crate) struct AppState {
     /// The credential store check the first-run banner retries.
     pub(crate) credential_store: Arc<dyn CredentialStoreService>,
     pub(crate) ports: Arc<dyn PortsService>,
+    /// Puts a file into a running workspace.
+    pub(crate) uploads: Arc<dyn UploadService>,
     pub(crate) learned: Arc<dyn LearnedService>,
+    /// What the workspace proxy refuses before the rules, for the rule check.
+    pub(crate) block_check: Arc<dyn BlockCheck>,
     pub(crate) terminal_service: Arc<dyn TerminalService>,
     /// The tickets handed out and the terminals open.
     pub(crate) terminals: Arc<Registry>,
@@ -159,6 +168,8 @@ pub(crate) struct AppState {
     pub(crate) admin: Option<Arc<AdminService>>,
     /// The build of the app this server serves (`GET /api/health`), `None` when it serves none.
     pub(crate) ui_build_id: Option<String>,
+    /// The data folder, for the crash files; `None` when the host gave the API none.
+    pub(crate) data_folder: Option<std::path::PathBuf>,
     /// Becomes `true` when the server shuts down; ends SSE streams.
     pub(crate) shutdown: watch::Receiver<bool>,
     /// The terminal sockets that took a connection over. Axum would run them on a detached task
@@ -210,14 +221,11 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(events::events))
         .merge(client_router())
         .routes(routes!(network_health::network_health))
-        .routes(routes!(
-            proxy_sign_in::list_proxy_sign_ins,
-            proxy_sign_in::put_proxy_sign_in
-        ))
-        .routes(routes!(proxy_sign_in::delete_proxy_sign_in))
+        .merge(proxy_sign_in_router())
         .routes(routes!(pending::list_pending))
         .routes(routes!(pending::inbox))
         .routes(routes!(pending::get_pending))
+        .routes(routes!(pending::pending_requests))
         .routes(routes!(pending::approve))
         .routes(routes!(pending::deny))
         .merge(rules_router())
@@ -244,6 +252,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(workspaces::lookup_workspace))
         .routes(routes!(workspaces::default_image))
+        .merge(workspaces::image_download_routes())
         .routes(routes!(
             workspaces::get_workspace,
             workspaces::rename_workspace
@@ -253,6 +262,7 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(workspaces::start_workspace))
         .routes(routes!(workspaces::stop_workspace))
         .routes(routes!(workspaces::reclaim_workspace))
+        .routes(routes!(workspaces::workspace_usage))
         .routes(routes!(workspaces::reset_root_disk))
         .routes(routes!(workspaces::grow_root_disk))
         .routes(routes!(workspaces::attach_workspace))
@@ -305,9 +315,26 @@ pub(crate) fn api_router() -> OpenApiRouter<AppState> {
 
 /// What the app's pages report of themselves: their presence and the errors they hit.
 #[inline(never)]
+/// The company proxy's stored sign-ins and the answers to signing in to an announced one.
+fn proxy_sign_in_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            proxy_sign_in::list_proxy_sign_ins,
+            proxy_sign_in::put_proxy_sign_in
+        ))
+        .routes(routes!(proxy_sign_in::delete_proxy_sign_in))
+        .routes(routes!(proxy_sign_in::list_proxy_sign_in_questions))
+        .routes(routes!(
+            proxy_sign_in::answer_proxy_sign_in,
+            proxy_sign_in::forget_proxy_sign_in
+        ))
+}
+
 fn client_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(presence::report))
+        .routes(routes!(crash_notice::get_crash_notice))
+        .routes(routes!(crash_notice::dismiss_crash_notice))
         .routes(routes!(
             ui_errors::list_ui_errors,
             ui_errors::report_ui_error
@@ -366,8 +393,11 @@ fn terminals_router() -> OpenApiRouter<AppState> {
 fn rules_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(rules::list_rules, rules::create_rule))
+        .routes(routes!(rules::check_rule))
         .routes(routes!(rules::update_rule, rules::delete_rule))
         .routes(routes!(rules::undo_decision))
+        .routes(routes!(rules::rule_covers))
+        .routes(routes!(rules::absorb_rules))
         .routes(routes!(rules::set_rule_expiry))
         .routes(routes!(rules::set_rule_enabled))
         .routes(routes!(
@@ -407,6 +437,15 @@ pub(crate) fn upload_router() -> OpenApiRouter<AppState> {
         .layer(axum::extract::DefaultBodyLimit::max(
             restore::MAX_UPLOAD_BYTES,
         ))
+}
+
+/// The upload of a file into a workspace: a body of up to the largest file, which the rest of the
+/// API never takes. It has no total time limit (only an idle one, in the route), so a large file is
+/// not cut off at the routes' 30 s.
+pub(crate) fn file_upload_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(uploads::upload_file))
+        .layer(axum::extract::DefaultBodyLimit::disable())
 }
 
 /// What a workspace keeps beside its Git settings: its environment, its shell init and the logins

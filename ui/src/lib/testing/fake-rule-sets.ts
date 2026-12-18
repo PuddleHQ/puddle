@@ -74,9 +74,9 @@ export function systemHost(
 ): SystemHost {
   return {
     pattern,
-    note: "extensions",
-    reason: "code_server",
-    reason_text: "The browser editor runs the bundled code-server.",
+    note: "mise downloads",
+    reason: "mise",
+    reason_text: "mise manages tools in this workspace.",
     workspace: null,
     ...over,
   };

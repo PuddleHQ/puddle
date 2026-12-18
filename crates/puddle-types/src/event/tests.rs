@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::ImageDownloadState;
 
 fn name() -> WorkspaceId {
     WorkspaceId::new("box").unwrap()
@@ -94,6 +95,7 @@ fn workspace_progress_is_per_workspace_and_always_carries_detail() {
         (WorkspaceStep::PullingImage, "pulling_image"),
         (WorkspaceStep::UnpackingImage, "unpacking_image"),
         (WorkspaceStep::Cloning, "cloning"),
+        (WorkspaceStep::PreparingEditor, "preparing_editor"),
         (WorkspaceStep::Starting, "starting"),
         (WorkspaceStep::WaitingForAgent, "waiting_for_agent"),
         (WorkspaceStep::Syncing, "syncing"),
@@ -657,6 +659,22 @@ fn per_workspace_json_is_unchanged_by_global_events() {
     assert!(serde_json::from_str::<Event>(r#"{"type":"oom_kill","pid":1,"process":"x"}"#).is_err());
 }
 
+#[test]
+fn an_image_download_event_is_global_and_carries_the_download() {
+    let event = Event::ImageDownloadChanged {
+        download: ImageDownload {
+            state: ImageDownloadState::Downloading,
+            bytes_done: Some(5),
+            bytes_total: None,
+            reason: None,
+        },
+    };
+    let json = r#"{"type":"image_download_changed","download":{"state":"downloading","bytes_done":5,"bytes_total":null,"reason":null}}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+    assert_eq!(event.workspace(), None);
+}
+
 #[cfg(feature = "openapi")]
 #[test]
 fn openapi_schema_is_the_tagged_union() {
@@ -683,6 +701,7 @@ fn openapi_schema_is_the_tagged_union() {
             "request_rules_changed",
             "identities_changed",
             "repo_lists_changed",
+            "image_download_changed",
             "ssh_agent_asks_changed",
             "workspace_git_changed",
             "global_env_changed",
@@ -707,6 +726,8 @@ fn openapi_schema_is_the_tagged_union() {
             "audit_appended",
             "network_changed",
             "proxy_sign_in_failed",
+            "proxy_sign_in_asked",
+            "proxy_sign_in_answers_changed",
             "problems_changed",
             "disk_space_changed"
         ]
@@ -781,4 +802,24 @@ fn the_user_an_audit_event_is_for_is_never_sent() {
         serde_json::to_string(&Event::AuditAppended { id: 7, user: 2 }).unwrap(),
         r#"{"type":"audit_appended","id":7}"#
     );
+}
+
+#[test]
+fn proxy_sign_in_question_events_have_fixed_shapes_and_no_workspace() {
+    for (event, json) in [
+        (
+            Event::ProxySignInAsked {
+                host: "wpad-proxy.test".into(),
+            },
+            r#"{"type":"proxy_sign_in_asked","host":"wpad-proxy.test"}"#,
+        ),
+        (
+            Event::ProxySignInAnswersChanged {},
+            r#"{"type":"proxy_sign_in_answers_changed"}"#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&event).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+        assert_eq!(event.workspace(), None);
+    }
 }

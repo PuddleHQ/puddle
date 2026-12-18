@@ -7,14 +7,21 @@
 // The list, creating, start and stop, connecting.
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixture";
-import { cpuLimits, RECONNECT_WAIT_MS, expectNoAxeViolations } from "./support";
 import {
+  cpuLimits,
+  RECONNECT_WAIT_MS,
+  expectNoAxeViolations,
+  staysEmpty,
+} from "./support";
+import {
+  addAddress,
   auth,
   card,
   installReset,
   nameLink,
   openDetail,
   openList,
+  openOptions,
   pendingCount,
   stopFromRow,
   toast,
@@ -64,6 +71,56 @@ test.describe("the list and the start screen", () => {
     ).toBeEnabled();
   });
 
+  for (const [width, fontSize] of [
+    [1280, "100%"],
+    [1440, "100%"],
+    [1920, "100%"],
+    [390, "200%"],
+  ] as const) {
+    test(`the list shows each disk figure whole and has nothing running past the window at ${width} px, text ${fontSize}`, async ({
+      page,
+      backend,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openList(page, backend);
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+      }, fontSize);
+      const row = card(page, "web-shop");
+      if (width >= 1280) {
+        await expect(row.locator(".disk")).toHaveText("6 GiB / 32 GiB");
+        // The longest figure a disk can print must also fit its cell, on one line.
+        await row.locator(".disk").evaluate((cell) => {
+          cell.textContent = "1023.9 GiB / 1024 GiB";
+        });
+        const disk = row.locator(".disk");
+        await staysEmpty(page, () =>
+          disk.evaluate((cell) => {
+            const found: string[] = [];
+            if (cell.scrollWidth > cell.clientWidth) found.push("cut off");
+            const line = parseFloat(getComputedStyle(cell).lineHeight);
+            if (cell.getBoundingClientRect().height > line * 1.5)
+              found.push("wrapped");
+            return found;
+          }),
+        );
+      }
+      await staysEmpty(page, () =>
+        page.evaluate(() =>
+          // The sidebar's own overflow at the largest text size is the shell's, not the list's.
+          [...document.querySelectorAll("main *")]
+            .filter(
+              (el) =>
+                el.getBoundingClientRect().right >
+                document.documentElement.clientWidth + 1,
+            )
+            .map((el) => `${el.tagName}.${el.className} runs past the window`)
+            .slice(0, 5),
+        ),
+      );
+    });
+  }
+
   test("no workspaces shows the create form itself", async ({
     page,
     backend,
@@ -72,7 +129,7 @@ test.describe("the list and the start screen", () => {
     await openList(page, backend);
     const form = page.getByRole("region", { name: "New workspace" });
     await expect(form).toBeVisible();
-    await expect(form.getByLabel("Image")).toBeVisible();
+    await expect(form.getByLabel("Search or paste a URL")).toBeVisible();
     await expect(page.getByText("No workspaces yet")).toHaveCount(0);
     await expect(page.getByText("requests waiting")).toHaveCount(0);
     await expect(
@@ -86,12 +143,10 @@ test.describe("the list and the start screen", () => {
   }) => {
     await backend.control.reset("empty");
     await openList(page, backend);
-    await page
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/ledger.git");
+    await addAddress(page, "https://github.com/acme/ledger.git");
     await page.getByRole("button", { name: "Create workspace" }).click();
     await expect(card(page, "ledger")).toContainText("acme/ledger");
-    await expect(page.getByLabel("Git repository (HTTPS)")).toHaveCount(0);
+    await expect(page.getByLabel("Search or paste a URL")).toHaveCount(0);
   });
 
   test("a row opens the details", async ({ page, backend }) => {
@@ -150,9 +205,7 @@ test.describe("creating", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     const create = dialog.getByRole("button", { name: "Create workspace" });
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/Ledger_Service.git");
+    await addAddress(dialog, "https://github.com/acme/Ledger_Service.git");
     await expect(dialog.getByLabel("Name")).toHaveValue("Ledger_Service");
     const before = await create.boundingBox();
     if (before === null) throw new Error("the create button has no box");
@@ -169,10 +222,8 @@ test.describe("creating", () => {
     await openList(page, backend);
     await backend.control.step({ do: "hold_workspaces" });
     const dialog = await openCreate(page);
-    await expect(dialog.getByLabel("Git repository (HTTPS)")).toBeFocused();
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/Ledger_Service.git");
+    await expect(dialog.getByLabel("Search or paste a URL")).toBeFocused();
+    await addAddress(dialog, "https://github.com/acme/Ledger_Service.git");
     await expect(dialog.getByLabel("Name")).toHaveValue("Ledger_Service");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog).toHaveCount(0);
@@ -223,9 +274,7 @@ test.describe("creating", () => {
     await openList(page, backend);
     await backend.control.step({ do: "hold_workspaces" });
     const dialog = await openCreate(page);
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/Ledger_Service.git");
+    await addAddress(dialog, "https://github.com/acme/Ledger_Service.git");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     const created = card(page, "Ledger_Service");
     await expect(created).toContainText("Creating");
@@ -257,10 +306,9 @@ test.describe("creating", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     await dialog.getByLabel("Name").fill("my-name");
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://example.org/other.git");
+    await addAddress(dialog, "https://example.org/other.git");
     await expect(dialog.getByLabel("Name")).toHaveValue("my-name");
+    await openOptions(dialog);
     await dialog.getByLabel("Memory (GiB)").fill("3");
     await dialog.getByLabel("Image").fill("ghcr.io/acme/dev:1");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
@@ -280,9 +328,8 @@ test.describe("creating", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     await dialog.getByLabel("Name").fill("slider-ws");
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://example.org/slider.git");
+    await addAddress(dialog, "https://example.org/slider.git");
+    await openOptions(dialog);
     const slider = dialog.getByLabel("CPUs", { exact: true });
     await expect(slider).toHaveAttribute("max", String(limits.max_cpus));
     await expect(slider).toHaveValue(String(limits.default_cpus));
@@ -313,9 +360,7 @@ test.describe("creating", () => {
     await openList(page, backend);
     const dialog = await openCreate(page);
     await dialog.getByLabel("Name").fill("over-ssh");
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("git@github.com:Acme/Web-Shop.git");
+    await addAddress(dialog, "git@github.com:Acme/Web-Shop.git");
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(card(page, "over-ssh")).toBeVisible();
@@ -335,14 +380,11 @@ test.describe("creating", () => {
     await openList(page, backend);
     const before = (await workspaceList(request, backend)).length;
     const dialog = await openCreate(page);
-    await dialog.getByRole("button", { name: "Create workspace" }).click();
-    await expect(dialog.getByRole("alert")).toHaveCount(2);
-    await expect(dialog.getByLabel("Git repository (HTTPS)")).toBeFocused();
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("git@git.example.com:acme/web-shop.git");
+    await addAddress(dialog, "git@git.example.com:acme/web-shop.git");
     await dialog.getByLabel("Name").fill("x".repeat(61));
-    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    await dialog
+      .getByRole("button", { name: "Create empty workspace" })
+      .click();
     await expect(dialog.getByRole("alert").first()).toContainText(
       "Puddle reads SSH addresses of GitHub, GitLab, Bitbucket and Azure DevOps. For another host, use the repository's HTTPS URL.",
     );
@@ -366,9 +408,7 @@ test.describe("creating", () => {
     await openList(page, backend);
     const before = (await workspaceList(request, backend)).length;
     const dialog = await openCreate(page);
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/web-shop.git");
+    await addAddress(dialog, "https://github.com/acme/web-shop.git");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(dialog.getByLabel("Name")).toHaveAttribute(
       "aria-invalid",
@@ -398,9 +438,7 @@ test.describe("creating", () => {
       reason: "repository not found",
     });
     const dialog = await openCreate(page);
-    await dialog
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/missing.git");
+    await addAddress(dialog, "https://github.com/acme/missing.git");
     await dialog.getByRole("button", { name: "Create workspace" }).click();
     await expect(
       toast(page, /Creating missing failed: repository not found/),
@@ -430,7 +468,7 @@ test.describe("creating", () => {
     await again.getByRole("button", { name: "Cancel" }).click();
     await expect(again).toHaveCount(0);
     const fresh = await openCreate(page);
-    await expect(fresh.getByLabel("Name")).toHaveValue("");
+    await expect(fresh.getByLabel("Name")).toHaveValue(/^scratch-\d+$/);
   });
 });
 
@@ -562,7 +600,9 @@ test.describe("start and stop", () => {
     await tools.getByRole("button", { name: "More about data-tools" }).click();
     await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("found nothing unsaved");
+    await expect(dialog).toContainText(
+      "No uncommitted changes, unpushed commits or stashes.",
+    );
     await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
     await dialog.getByRole("button", { name: "Delete workspace" }).click();
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
@@ -593,6 +633,38 @@ test.describe("start and stop", () => {
     await backend.control.step({ do: "release_workspaces" });
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
     await expect(tools).toHaveCount(0);
+  });
+
+  test("a workspace being deleted shows Deleting and offers no Start, in its row and in its page header", async ({
+    page,
+    backend,
+  }) => {
+    await openList(page, backend);
+    await backend.control.step({ do: "hold_workspaces" });
+    const tools = card(page, "data-tools");
+    await expect(
+      tools.getByRole("button", { name: "Start data-tools" }),
+    ).toBeEnabled();
+    await tools.getByRole("button", { name: "More about data-tools" }).click();
+    await page.getByRole("menuitem", { name: "Delete data-tools" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox", { name: /Delete data-tools/ }).click();
+    await dialog.getByRole("button", { name: "Delete workspace" }).click();
+    await expect(tools).toContainText("Deleting");
+    await expect(
+      tools.getByRole("button", { name: /Start|Connect/ }),
+    ).toHaveCount(0);
+    await nameLink(tools, "data-tools").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "data-tools",
+    );
+    await expect(
+      page.locator("span.chip", { hasText: /^Deleting$/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Start|Connect|Stop)/ }),
+    ).toHaveCount(0);
+    await backend.control.step({ do: "release_workspaces" });
   });
 
   test("a workspace stopped from elsewhere changes the card at once", async ({
@@ -800,6 +872,73 @@ test.describe("connecting", () => {
 
     await step.getByRole("button", { name: "Open in VS Code" }).click();
     await expect(toast(page, "Opening web-shop in VS Code.")).toBeVisible();
+  });
+
+  test("direct SSH on shows the ssh command with a copy button on the Overview and in Settings", async ({
+    page,
+    context,
+    backend,
+    browserName,
+  }) => {
+    // WebKit has no clipboard permissions to grant, so it checks the button and not the clipboard.
+    const clipboard = browserName === "chromium";
+    if (clipboard) {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    }
+    await openDetail(page, backend, "web-shop");
+    await expect(page.getByTestId("ssh-command")).toHaveCount(0);
+    await page.getByRole("button", { name: "Connect to web-shop" }).click();
+    const step = page.getByRole("dialog", { name: "Connect to web-shop" });
+    await step.getByRole("checkbox", { name: "Allow direct SSH" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Allow direct SSH" })
+      .click();
+    await expect(step.getByRole("checkbox")).toBeChecked();
+    await step.getByRole("button", { name: "Close" }).click();
+
+    const command = page.getByTestId("ssh-command");
+    await expect(command).toContainText("ssh puddle-web-shop");
+    await expect(command).toContainText(
+      "Needs Puddle running on this computer.",
+    );
+    await command.getByRole("button", { name: "Copy ssh command" }).click();
+    await expect(
+      command.getByRole("button", { name: "Copy ssh command" }),
+    ).toHaveText("Copied");
+    if (clipboard) {
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe("ssh puddle-web-shop");
+    }
+
+    await page
+      .getByRole("navigation", { name: "Workspace sections" })
+      .getByRole("link", { name: "Settings" })
+      .click();
+    const inSettings = page.getByTestId("ssh-command");
+    await expect(inSettings).toContainText("ssh puddle-web-shop");
+    await page
+      .getByLabel("Allow direct SSH", { exact: true })
+      .selectOption("off");
+    await expect(page.getByTestId("ssh-command")).toHaveCount(0);
+  });
+
+  test("on a stopped workspace the ssh command says it opens when the workspace starts", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "docs-site", "settings");
+    await page
+      .getByLabel("Allow direct SSH", { exact: true })
+      .selectOption("on");
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Allow direct SSH" })
+      .click();
+    const command = page.getByTestId("ssh-command");
+    await expect(command).toContainText("ssh puddle-docs-site");
+    await expect(command).toContainText("Opens when the workspace starts.");
   });
 
   test("turning it off needs no question and drops the trusted mark", async ({

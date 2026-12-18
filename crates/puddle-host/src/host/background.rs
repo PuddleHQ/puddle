@@ -8,7 +8,8 @@ use puddle_compute::Runtime;
 use puddle_front::Front;
 use puddle_proxy::PullRoute;
 use puddle_services::{
-    network_health::forward_network_changes, network_health::forward_proxy_sign_in_failures,
+    network_health::forward_network_changes, network_health::forward_proxy_sign_in_asks,
+    network_health::forward_proxy_sign_in_failures,
 };
 use puddle_store::Sweeper;
 use puddle_upstream::{Chain, Discovery, Watching};
@@ -31,6 +32,9 @@ pub(super) struct Background {
     // Tells the API's event stream about each new network epoch; ended with the rest.
     pub(super) network_events: AbortOnDrop,
     pub(super) sign_in_failures: AbortOnDrop,
+    // Tells the API's event stream (and so the app's notifications) of a proxy that waits for the
+    // user's sign-in answer.
+    pub(super) sign_in_asks: AbortOnDrop,
     // Applies a change of a running workspace's identities to what it decrypts and its authors.
     pub(super) git_changes: AbortOnDrop,
     // Turns a read that needs a sign-in into the user's notice.
@@ -41,10 +45,19 @@ pub(super) struct Background {
     pub(super) space_watch: AbortOnDrop,
     // Reads the disks' use now and then and warns when one reaches the threshold.
     pub(super) disk_watch: AbortOnDrop,
+    // Warns when the runtime woke a timer over a second late (one blocked worker stalls it all).
+    pub(super) runtime_lag: AbortOnDrop,
+    // Starts the workspaces that were running at the last quit, when the user asked for it.
+    pub(super) restore: AbortOnDrop,
 }
 
 impl Background {
-    pub(super) fn new(serving: Serving, watchers: Watchers, vault_sweep: Sweep) -> Self {
+    pub(super) fn new(
+        serving: Serving,
+        watchers: Watchers,
+        vault_sweep: Sweep,
+        restore: AbortOnDrop,
+    ) -> Self {
         Self {
             sweeper: serving.sweeper,
             vault_sweep,
@@ -54,11 +67,14 @@ impl Background {
             _watching: serving.watching,
             network_events: serving.network_events,
             sign_in_failures: serving.sign_in_failures,
+            sign_in_asks: serving.sign_in_asks,
             git_changes: watchers.git_changes,
             sign_in_notices: watchers.sign_in_notices,
             editor_updates: watchers.editor_updates,
             space_watch: watchers.space_watch,
             disk_watch: watchers.disk_watch,
+            runtime_lag: watchers.runtime_lag,
+            restore,
         }
     }
 }
@@ -120,6 +136,12 @@ impl AbortOnDrop {
     pub(super) fn forwarding_sign_in_failures(chain: &Chain, events: &Arc<EventHub>) -> Self {
         Self(forward_proxy_sign_in_failures(chain, events.clone()))
     }
+
+    /// Announces on `events` each proxy the network announced that begins to wait for the user's
+    /// sign-in answer.
+    pub(super) fn forwarding_sign_in_asks(chain: &Chain, events: &Arc<EventHub>) -> Self {
+        Self(forward_proxy_sign_in_asks(chain, events.clone()))
+    }
 }
 
 impl AbortOnDrop {
@@ -145,6 +167,7 @@ pub(super) struct Watchers {
     pub(super) editor_updates: AbortOnDrop,
     pub(super) space_watch: AbortOnDrop,
     pub(super) disk_watch: AbortOnDrop,
+    pub(super) runtime_lag: AbortOnDrop,
 }
 
 /// Passes `result` through. On an error, ends both sweeps of the failed start and waits until
@@ -193,6 +216,7 @@ pub(super) fn spawn_watchers<R: Runtime + Clone>(
         }),
     ));
     let disk_watch = AbortOnDrop(crate::disk_watch::spawn(service.clone()));
+    let runtime_lag = AbortOnDrop(crate::runtime_lag::spawn());
     Watchers {
         retired_sweep,
         git_changes,
@@ -200,5 +224,6 @@ pub(super) fn spawn_watchers<R: Runtime + Clone>(
         editor_updates,
         space_watch,
         disk_watch,
+        runtime_lag,
     }
 }

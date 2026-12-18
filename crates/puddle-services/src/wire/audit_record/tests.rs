@@ -143,3 +143,63 @@ fn a_rule_in_the_audit_with_an_unknown_effect_is_not_a_record() {
     let line = json!({"type": "rule_created", "ts": 9, "rule": stored});
     assert!(serde_json::from_value::<store::AuditRecord>(line).is_err());
 }
+
+fn request_rule(id: i64, host: &str) -> Value {
+    json!({
+        "id": id, "scope": "workspace", "workspace_id": "ws-1", "host": host,
+        "methods": ["GET", "HEAD"], "path": "/v1/*", "created_at": 5,
+        "created_by": "ui", "precedence": 7,
+    })
+}
+
+#[test]
+fn a_new_rule_on_method_and_path_is_served_with_its_row() {
+    let out = served(&json!({
+        "type": "request_rule_created", "ts": 11, "rule": request_rule(2, "api.example"),
+    }));
+    assert_eq!(out["type"], "request_rule_created");
+    assert_eq!(out["ts"], 11);
+    assert_eq!(out["rule"]["id"], 2);
+    assert_eq!(out["rule"]["host"], "api.example");
+    assert_eq!(out["rule"]["methods"], json!(["GET", "HEAD"]));
+    assert_eq!(out["rule"]["path"], "/v1/*");
+    assert_eq!(out["rule"]["precedence"], 7);
+}
+
+#[test]
+fn a_deleted_rule_on_method_and_path_says_why_and_who() {
+    for (stored_reason, actor) in [("user", "cli"), ("workspace_deleted", "system")] {
+        let out = served(&json!({
+            "type": "request_rule_deleted", "ts": 12, "rule": request_rule(3, "gone.example"),
+            "reason": stored_reason, "actor": actor,
+        }));
+        assert_eq!(out["type"], "request_rule_deleted");
+        assert_eq!(out["ts"], 12);
+        assert_eq!(out["rule"]["id"], 3);
+        assert_eq!(out["rule"]["host"], "gone.example");
+        assert_eq!(out["reason"], stored_reason);
+        assert_eq!(out["actor"], actor);
+    }
+}
+
+#[test]
+fn a_workspace_operation_is_served_with_who_asked_and_how_it_ended() {
+    let out = served(&json!({
+        "type": "workspace_op", "ts": 13, "op": "rename", "workspace_id": "ws-9",
+        "outcome": "failed", "actor": "api", "detail": "name taken",
+    }));
+    assert_eq!(
+        out,
+        json!({
+            "type": "workspace_op", "ts": 13, "op": "rename", "workspace_id": "ws-9",
+            "outcome": "failed", "actor": "api", "detail": "name taken",
+        })
+    );
+    let bare = served(&json!({
+        "type": "workspace_op", "ts": 14, "op": "create", "workspace_id": null,
+        "outcome": "succeeded", "actor": "ui",
+    }));
+    assert_eq!(bare["workspace_id"], Value::Null);
+    assert_eq!(bare["detail"], Value::Null);
+    assert_eq!(bare["outcome"], "succeeded");
+}

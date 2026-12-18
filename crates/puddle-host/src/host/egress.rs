@@ -295,6 +295,7 @@ impl Egress {
             ),
             None => Chain::new(discovery.clone(), Arc::new(auth)),
         };
+        crate::proxy_sign_ins::replay_answers(&chain, settings.as_ref());
         let upstream = Upstream::new(chain.clone());
         let access_settings = settings.clone();
         let guard = NetPolicy::new(Arc::new(move |workspace: &WorkspaceId| {
@@ -341,5 +342,28 @@ impl Egress {
             chain,
             discovery,
         }
+    }
+}
+
+/// What the sandbox proxy refuses before it asks the rules, for the Rules page's check.
+pub(super) struct ProxyBlocks(pub(super) Arc<Proxy>);
+
+impl puddle_services::BlockCheck for ProxyBlocks {
+    fn blocked(
+        &self,
+        workspace: &WorkspaceId,
+        host: &puddle_types::Host,
+        port: u16,
+    ) -> Option<puddle_types::BlockReason> {
+        self.0.blocked_before_rules(workspace, host, port)
+    }
+
+    fn blocked_when_resolved<'a>(
+        &'a self,
+        workspace: &'a WorkspaceId,
+        host: &'a puddle_types::Host,
+        port: u16,
+    ) -> futures_util::future::BoxFuture<'a, Option<puddle_types::BlockReason>> {
+        Box::pin(self.0.blocked_after_resolving(workspace, host, port))
     }
 }

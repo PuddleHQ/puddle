@@ -11,6 +11,7 @@
 //! | a [`kind`] preamble `\0puddle-resolve/1\n` | one name lookup for the guest's stub DNS ([`resolve`]) | [`host::StreamHandler::resolve`] |
 //! | a [`kind`] preamble `\0puddle-forward/1\n`, opened by the **host** | one connection to a port on the guest's loopback ([`forward`]) | [`host::StreamHandler::guest_link`] hands out the way to open it |
 //! | a [`kind`] preamble `\0puddle-editor/1\n`, opened by the **host** | one connection to the guest's editor server, or its password ([`editor_stream`]) | [`host::StreamHandler::guest_link`] hands out the way to open it |
+//! | a [`kind`] preamble `\0puddle-upload/1\n`, opened by the **host** | one file written into a folder of the guest ([`upload`]) | the agent serves it; the host sends it with [`forward::GuestLink::upload`] |
 //! | a [`kind`] preamble `\0puddle-ssh-agent/1\n` | one client of the guest's SSH agent socket, the agent protocol both ways ([`host::AgentStream`]) | [`host::StreamHandler::ssh_agent`] |
 //! | a [`kind`] preamble `\0puddle-host-control/1\n`, opened by the **host** | one [`host_control::HostMessage`] line, one reply line ([`host_control`]) | the agent serves it; the host sends it with [`forward::GuestLink::send`] |
 //! | another [`kind`] preamble (`connect`: reserved) or an unknown one | — | closed with a logged reason |
@@ -52,6 +53,7 @@ pub mod resolve;
 pub mod ssh;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod upload;
 pub mod yamux;
 
 pub use control::{AgentMessage, EditorProblemKind, StubDnsTrouble};

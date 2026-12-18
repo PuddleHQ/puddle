@@ -200,6 +200,15 @@ fn refusal(err: &ChainError, target: &Target) -> Refusal {
             ),
         )
         .header("x-puddle-blocked-by", "upstream-auth"),
+        ChainError::SignInConsent { declined, .. } => Refusal::new(
+            "502 Bad Gateway",
+            if *declined {
+                "the proxy the network announced was not signed in to: signing in to it was declined in Puddle"
+            } else {
+                "the proxy the network announced asks for a sign-in; Puddle signs in to it only after you allow it"
+            },
+        )
+        .header("x-puddle-blocked-by", "upstream-auth"),
         ChainError::AuthFailed { .. } => Refusal::new(
             "502 Bad Gateway",
             "signing in to the company proxy failed; check the proxy credentials in Puddle",
@@ -230,6 +239,7 @@ fn refusal(err: &ChainError, target: &Target) -> Refusal {
         // The company proxy answered, or turned the sign-in down: it is the proxy's refusal.
         ChainError::Refused { .. }
         | ChainError::AuthRequired { .. }
+        | ChainError::SignInConsent { .. }
         | ChainError::AuthFailed { .. } => ConnectionOutcome::UpstreamRefused,
     })
 }

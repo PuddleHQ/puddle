@@ -110,7 +110,7 @@ async function saveField(page: Page, label: string) {
 const SECTIONS: Record<Where, string[]> = {
   appearance: ["Appearance"],
   notifications: ["Notifications", "Also notify when", "Inbox"],
-  workspaces: ["New workspaces"],
+  workspaces: ["New workspaces", "When Puddle starts"],
   network: ["Proxy", "Local destinations", "Decrypting traffic"],
   editor: ["Editor defaults"],
   credentials: ["Logins and credentials"],
@@ -159,12 +159,20 @@ test("shows every page with Puddle's defaults, no CSP violations", async ({
   await expect(
     page.getByLabel("Start Puddle when I sign in"),
   ).not.toBeChecked();
-  await expect(page.getByText(/sends nothing about you/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "No telemetry and no update check. Workspace traffic, editor telemetry included, goes through your rules.",
+    ),
+  ).toBeVisible();
   await page.goto("/settings/editor-server");
   await expect(page.getByLabel("Server", { exact: true })).toHaveValue(
     "code_server",
   );
-  await expect(page.getByText(/Open VSX/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Extensions come from Open VSX, not Microsoft's Marketplace.",
+    ),
+  ).toBeVisible();
   await staysEmpty(page, csp);
 });
 
@@ -225,6 +233,33 @@ for (const entry of SETTINGS) {
   });
 }
 
+test("searching finds Default memory and lands the keyboard on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page
+    .getByRole("searchbox", { name: "Search settings" })
+    .fill("default memory");
+  await page
+    .getByRole("region", { name: "Search results" })
+    .getByRole("link", { name: /Default memory/ })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/workspaces#set-memory$/);
+  const memory = page.getByLabel("Default memory", { exact: true });
+  await expect(memory).toBeFocused();
+  await expect(memory).toBeInViewport();
+});
+
+test("a link to a setting from outside Settings lands focused on it", async ({
+  page,
+  backend,
+}) => {
+  await openSettings(page, backend);
+  await page.goto("/settings/notifications#set-sound");
+  await expect(page.getByRole("switch", { name: "Sound" })).toBeFocused();
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`axe finds nothing on the screen or in the popup in ${scheme}`, async ({
     page,
@@ -260,6 +295,29 @@ test("the global direct SSH default is off, asks the trust text, and is kept", a
   await trust.getByRole("button", { name: "Allow by default" }).click();
   await pressSave(page);
   await expect(box).toBeChecked();
+  await page.reload();
+  await expect(box).toBeChecked();
+});
+
+test("starting the workspaces that were running at quit is off, is stored when turned on, and survives a reload", async ({
+  page,
+  backend,
+  request,
+}) => {
+  await openSettings(page, backend, "workspaces");
+  const box = page.getByRole("switch", {
+    name: "Start the workspaces that were running when Puddle quit",
+  });
+  await expect(box).not.toBeChecked();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBeNull();
+  await box.click();
+  await pressSave(page);
+  await expect(box).toBeChecked();
+  await expect
+    .poll(async () => (await stored(request, backend)).ui["restore_running"])
+    .toBe(true);
   await page.reload();
   await expect(box).toBeChecked();
 });
@@ -540,10 +598,10 @@ test("a typed value's Save is big enough and the page has no axe findings with a
   await page.setViewportSize({ width: 1280, height: 600 });
   await openSettings(page, backend, "this-computer");
   await page
-    .getByLabel("Warn when free space is under (GB)", { exact: true })
+    .getByLabel("Warn when free space is under (GiB)", { exact: true })
     .fill("30");
   const save = page.getByRole("button", {
-    name: "Save Warn when free space is under (GB)",
+    name: "Save Warn when free space is under (GiB)",
   });
   await expect(save).toBeVisible();
   await boxSide(save, "height").toBeGreaterThanOrEqual(24);
@@ -584,6 +642,7 @@ test("the notification and inbox switches start at Puddle's defaults, are each s
     notify_oom: "A workspace runs out of memory",
     notify_disk_full: "A workspace's disk is nearly full",
     notify_unexpected_stop: "A workspace stops on its own",
+    notify_port_listening: "A workspace opens a port",
     confirm_global_rules: "Confirm before a rule affects every workspace",
   } as const;
   for (const label of Object.values(labels)) {
@@ -661,6 +720,32 @@ test("with the confirmation switched off, a decision for every workspace goes th
   expect(
     rules.rules.find((r) => r.pattern === "global.example.com"),
   ).toMatchObject({ scope: { type: "global" } });
+});
+
+test.describe("in a short window", () => {
+  test.use({ viewport: { width: 1280, height: 420 } });
+  test("the inbox shortcuts list scrolls, and its Settings link can be clicked", async ({
+    page,
+    backend,
+  }) => {
+    await backend.signIn(page);
+    await page.goto("/inbox");
+    await expect(page.locator("li.req").first()).toBeVisible();
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(list).toBeVisible();
+    // The list ends inside the window: the page cannot scroll a popover, so a taller list hid its link in WebKit.
+    await expect
+      .poll(async () => {
+        const box = await list.boundingBox();
+        return box !== null && box.y > 0 && box.y + box.height <= 420;
+      })
+      .toBe(true);
+    await list
+      .getByRole("link", { name: "Turn the single keys off in Settings" })
+      .click();
+    await expect(page).toHaveURL(/\/settings\/notifications#set-inbox-keys$/);
+  });
 });
 
 test("the inbox keys are on by default; switched off from the shortcuts list they do nothing until switched on again", async ({
@@ -887,16 +972,16 @@ test.describe("Microsoft's VS Code server", () => {
   });
 });
 
-test("the disk space lines start at 20 and 5 GB, are checked before saving and survive a reload", async ({
+test("the disk space lines start at 20 and 5 GiB, are checked before saving and survive a reload", async ({
   page,
   backend,
   request,
 }) => {
   await openSettings(page, backend, "this-computer");
-  const warn = page.getByLabel("Warn when free space is under (GB)", {
+  const warn = page.getByLabel("Warn when free space is under (GiB)", {
     exact: true,
   });
-  const fail = page.getByLabel("Fail when free space is under (GB)", {
+  const fail = page.getByLabel("Fail when free space is under (GiB)", {
     exact: true,
   });
   await expect(warn).toHaveValue("20");
@@ -906,21 +991,21 @@ test("the disk space lines start at 20 and 5 GB, are checked before saving and s
   await fail.fill("30");
   await expect(
     page.getByText(
-      "The failure line (30 GB) cannot be above the warning line (20 GB). Raise the warning line first, or lower the failure line first.",
+      "The failure line (30 GiB) cannot be above the warning line (20 GiB). Raise the warning line first, or lower the failure line first.",
     ),
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: "Save Fail when free space is under (GB)",
+      name: "Save Fail when free space is under (GiB)",
     }),
   ).toBeDisabled();
   await warn.fill("0");
-  await expect(page.getByText("Use between 1 and 10000 GB.")).toBeVisible();
+  await expect(page.getByText("Use between 1 and 10000 GiB.")).toBeVisible();
 
   await warn.fill("60");
-  await saveField(page, "Warn when free space is under (GB)");
+  await saveField(page, "Warn when free space is under (GiB)");
   await fail.fill("12");
-  await saveField(page, "Fail when free space is under (GB)");
+  await saveField(page, "Fail when free space is under (GiB)");
   await page.goto("/settings/notifications");
   const notice = page.getByLabel(
     "The drive that holds Puddle's data runs low on space",

@@ -10,7 +10,7 @@ pub(super) struct Reach {
     pub(super) ports: std::sync::Mutex<Vec<Vec<u16>>>,
 }
 
-struct Reaching(Arc<Reach>);
+pub(super) struct Reaching(pub(super) Arc<Reach>);
 
 impl StreamHandler for Reaching {
     async fn handle(&self, _stream: GuestStream) {}

@@ -109,6 +109,15 @@ fn every_record() -> Vec<AuditRecord> {
             reason: RuleDeleteReason::WorkspaceDeleted,
             actor: ActorWire::System,
         },
+        AuditRecord::RulesAbsorbed {
+            ts: 9,
+            rule: rule_wire(),
+            removed: vec![AbsorbedRuleWire {
+                id: 4,
+                pattern: "a.example.com".into(),
+            }],
+            actor: ActorWire::Ui,
+        },
         AuditRecord::RuleExpired {
             ts: 9,
             rule: rule_wire(),
@@ -815,6 +824,23 @@ fn a_workspace_op_line_round_trips_and_one_without_a_detail_reads() {
 }
 
 #[test]
+fn a_settings_change_line_keeps_its_detail_and_is_named_settings_changed() {
+    let record = AuditRecord::WorkspaceOp {
+        ts: 7,
+        op: WorkspaceOpKind::SettingsChanged,
+        workspace_id: Some("acme".into()),
+        outcome: WorkspaceOpOutcome::Succeeded,
+        actor: ActorWire::Api,
+        detail: Some("Private networks on (was off)".into()),
+    };
+    let line = record.to_line().unwrap();
+    let value: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["op"], "settings_changed");
+    assert_eq!(value["detail"], "Private networks on (was off)");
+    assert_eq!(serde_json::from_str::<AuditRecord>(&line).unwrap(), record);
+}
+
+#[test]
 fn host_and_outcome_per_record_kind() {
     let mut denied = pending_wire();
     denied.state = PendingState::Denied;
@@ -860,7 +886,11 @@ type Row = (i64, String, Option<String>, Option<String>, Option<String>);
 fn migration_backfills_host_outcome_and_search_text_as_the_code_derives_them() {
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::schema::migrate_up_to(&mut conn, 1).unwrap();
-    let mut records = every_record();
+    // A `rules_absorbed` record is only ever written after the backfill, with its columns.
+    let mut records: Vec<AuditRecord> = every_record()
+        .into_iter()
+        .filter(|r| r.kind() != "rules_absorbed")
+        .collect();
     // Upper-case text in every searched field, and empty or missing ones.
     let mut shouting = ConnectionRecord::from_event(9, &event());
     shouting.host = Some("API.Example.COM".into());

@@ -19,19 +19,19 @@ export type PageId =
 export type GroupId = "app" | "new" | "all";
 
 export const GROUPS: Readonly<
-  Record<GroupId, { heading: string; note: string }>
+  Record<GroupId, { heading: string; note: string | null }>
 > = {
   app: {
     heading: "Puddle",
-    note: "About Puddle on this computer. No workspace sees these.",
+    note: null,
   },
   new: {
     heading: "Defaults for new workspaces",
-    note: "Starting values for workspaces you create from now on. A workspace can change its own; existing workspaces are not touched.",
+    note: "New workspaces only. Existing ones keep their values.",
   },
   all: {
     heading: "Rules for all workspaces",
-    note: "Apply to every workspace, including the ones that exist and are running.",
+    note: "Every workspace, running ones included.",
   },
 };
 
@@ -152,6 +152,18 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "notifications",
+    "set-workspace-ready",
+    "A workspace is ready after a slow start",
+    "create start finished failed",
+  ),
+  entry(
+    "notifications",
+    "set-port-listening",
+    "A workspace opens a port",
+    "port forward listening server dev",
+  ),
+  entry(
+    "notifications",
     "set-confirm-global",
     "Confirm before a rule affects every workspace",
     "inbox global rule ask",
@@ -179,6 +191,12 @@ export const SETTINGS: readonly SettingEntry[] = [
   ),
   entry(
     "workspaces",
+    "set-restore-running",
+    "Start the workspaces that were running when Puddle quit",
+    "restore resume autostart startup login boot restart again",
+  ),
+  entry(
+    "workspaces",
     "set-direct-ssh",
     "Direct SSH by default",
     "ssh port trust",
@@ -198,13 +216,13 @@ export const SETTINGS: readonly SettingEntry[] = [
   entry(
     "this-computer",
     "set-disk-warn",
-    "Warn when free space is under (GB)",
+    "Warn when free space is under (GiB)",
     "drive disk space",
   ),
   entry(
     "this-computer",
     "set-disk-fail",
-    "Fail when free space is under (GB)",
+    "Fail when free space is under (GiB)",
     "drive disk space",
   ),
   entry(
@@ -415,6 +433,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     "set-audit",
     "Activity log",
     "retention days audit history delete",
+  ),
+  entry(
+    "this-computer",
+    "set-log-level",
+    "Log detail",
+    "diagnostic debug trace verbose",
   ),
   entry(
     "this-computer",

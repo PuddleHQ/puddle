@@ -87,7 +87,7 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
   await expectNoAxeViolations(page, "/settings/editor");
 
   // The workspace inherits all of it and says so.
-  await page.goto("/workspaces/web-shop/settings");
+  await page.goto("/workspaces/web-shop/settings/editor");
   await expect(field(page, "Editor colour theme")).toHaveValue(
     "Default Dark Modern",
   );
@@ -119,7 +119,7 @@ test("defaults set in Settings reach a workspace with their source, and a worksp
           .source,
     )
     .toBe("workspace");
-  await expectNoAxeViolations(page, "/workspaces/web-shop/settings");
+  await expectNoAxeViolations(page, "/workspaces/web-shop/settings/editor");
 
   // An empty list overrides the global extensions with none.
   await field(page, "Extensions to install").fill("");

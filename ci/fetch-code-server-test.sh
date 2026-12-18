@@ -16,6 +16,9 @@ printf '#!/bin/sh\n' >"$tmp/src/$top/bin/code-server"
 printf 'node' >"$tmp/src/$top/lib/node"
 printf '{"version":"9.9.9"}' >"$tmp/src/$top/package.json"
 printf 'MIT' >"$tmp/src/$top/LICENSE"
+# The file ci/code-server-patch.txt changes, holding its find text (one change listed).
+mkdir -p "$tmp/src/$top/lib/vscode/out"
+printf 'a;%s;b\n' "$(sed -n 's/^find //p' "$here/code-server-patch.txt")" >"$tmp/src/$top/lib/vscode/out/server-main.js"
 ln -s ../x/y.js "$tmp/src/$top/node_modules/.bin/semver"
 asset=$top.tar.gz
 tar -czf "$tmp/site/v9.9.9/$asset" -C "$tmp/src" "$top"
@@ -23,7 +26,7 @@ sum=$(sha256sum <"$tmp/site/v9.9.9/$asset" | cut -d' ' -f1)
 
 # The script reads ci/code-server.sha256 beside itself: run a copy next to a test pin list.
 mkdir -p "$tmp/ci"
-cp "$here/fetch-code-server.sh" "$here/fetch-retry.sh" "$tmp/ci/"
+cp "$here/fetch-code-server.sh" "$here/fetch-retry.sh" "$here/patch-code-server.sh" "$here/code-server-patch.txt" "$tmp/ci/"
 pins=$tmp/ci/code-server.sha256
 export CODE_SERVER_BASE_URL="file://$tmp/site"
 
@@ -34,6 +37,8 @@ printf '# comment\n9.9.9 %s %s\n' "$asset" "$sum" >"$pins"
 [ ! -e "$tmp/out/node_modules/.bin/semver" ] || fail "the command shim was unpacked"
 grep -q "\"version\": \"9.9.9\"" "$tmp/out/code-server.json" || fail "no version in code-server.json"
 grep -q "$sum" "$tmp/out/code-server.json" || fail "no checksum in code-server.json"
+grep -qF "$(sed -n 's/^replace //p' "$here/code-server-patch.txt")" "$tmp/out/lib/vscode/out/server-main.js" || fail "the release was not patched"
+grep -q "\"patch\": \"$(sha256sum <"$here/code-server-patch.txt" | cut -d' ' -f1)\"" "$tmp/out/code-server.json" || fail "no patch list hash in code-server.json"
 
 "$tmp/ci/fetch-code-server.sh" "$tmp/out" 2>/dev/null && fail "a folder with content was overwritten"
 

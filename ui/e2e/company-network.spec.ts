@@ -35,7 +35,7 @@ test("an inbox request on the company network says so and why, and opens that wo
     .getByRole("link", { name: "Open the company network switch" })
     .click();
   await expect(page).toHaveURL(
-    /\/workspaces\/[^/]+\/settings#local-destinations$/,
+    /\/workspaces\/[^/]+\/network#local-destinations$/,
   );
   await expect(page.getByLabel("Company network")).toBeVisible();
   await staysEmpty(page, csp);
@@ -55,7 +55,7 @@ test("turning the company network on for a workspace makes its request approvabl
   await page.goto("/inbox");
   const after = page.locator("li.req", { hasText: "100.64.3.7" });
   await expect(after.getByRole("button", { name: /^Allow/ })).toBeVisible();
-  await expect(after).not.toContainText("can't be approved yet");
+  await expect(after).not.toContainText("can't be approved");
 });
 
 test("Settings shows the company network switch under private networks, off", async ({

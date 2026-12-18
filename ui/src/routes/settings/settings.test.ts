@@ -75,7 +75,7 @@ describe("the screen", () => {
   it("offers to run the system check again, on its own page with a way back here", async () => {
     await open();
     expect(
-      screen.getByRole("link", { name: "Run the system check again" }),
+      screen.getByRole("link", { name: "Run check again" }),
     ).toHaveAttribute("href", "/welcome/check?from=settings");
   });
 
@@ -129,6 +129,7 @@ describe("the screen", () => {
       "Checks and errors",
       "Privacy and about",
       "New workspaces",
+      "When Puddle starts",
       "Editor defaults",
       "Proxy",
       "Local destinations",
@@ -147,7 +148,11 @@ describe("the screen", () => {
     expect(screen.getByLabelText("Sound")).not.toBeChecked();
     expect(screen.getByLabelText("Zoom shortcuts")).toBeChecked();
     expect(screen.getByLabelText("Server")).toHaveValue("code_server");
-    expect(screen.getByText(/Open VSX/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Extensions come from Open VSX, not Microsoft's Marketplace.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("links to the network health details and the app errors", async () => {
@@ -163,7 +168,9 @@ describe("the screen", () => {
   it("states that Puddle sends nothing", async () => {
     await open();
     expect(
-      screen.getByText(/Puddle sends nothing about you or your use of it/),
+      screen.getByText(
+        "No telemetry and no update check. Workspace traffic, editor telemetry included, goes through your rules.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -422,6 +429,8 @@ describe("notification and inbox switches", () => {
       "notify_low_disk_space",
       true,
     ],
+    ["A workspace is ready after a slow start", "notify_workspace_ready", true],
+    ["A workspace opens a port", "notify_port_listening", true],
     [
       "Confirm before a rule affects every workspace",
       "confirm_global_rules",
@@ -430,6 +439,11 @@ describe("notification and inbox switches", () => {
     ["Keyboard shortcuts in the inbox", "inbox_shortcuts", true],
     ["Start Puddle when I sign in", "start_at_login", false],
     ["Minimizing hides Puddle in the tray", "minimize_to_tray", false],
+    [
+      "Start the workspaces that were running when Puddle quit",
+      "restore_running",
+      false,
+    ],
   ];
 
   it("shows each switch at Puddle's default and saves each change at once", async () => {

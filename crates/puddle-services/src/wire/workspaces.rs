@@ -170,6 +170,11 @@ pub struct Workspace {
     /// can be reset (`POST /api/workspaces/{id}/reset-root-disk`).
     #[schema(required = true)]
     pub root_disk_used_mib: Option<u64>,
+    /// Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace
+    /// was made. A stopped workspace shows the figure as the last reading from then.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub root_disk_read_at: Option<u64>,
     /// Which disks are at or over the warning threshold (`ui.disk_warning_percent` in the global
     /// settings): `root`, `volume`, both or neither.
     #[schema(required = true)]
@@ -186,6 +191,11 @@ pub struct Workspace {
     /// confirmation now. Read `direct_ssh` instead.
     #[deprecated(note = "always false; read `direct_ssh`")]
     pub first_connect_notice_due: bool,
+    /// The workspace's accent colour (its effective `accent` setting); `null` is none. Settings
+    /// that could not be read show none.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub accent: Option<crate::wire::AccentColour>,
     /// Which identity each repository of a new workspace got and why, one per repository of the
     /// request, in its order. Only the answer to creating a workspace fills it; every other answer
     /// has an empty list, and the Git tab shows the same afterwards.
@@ -223,6 +233,7 @@ impl Workspace {
             disk_used_mib,
             root_disk_size_mib,
             root_disk_used_mib,
+            root_disk_read_at,
             ..
         } = record;
         #[expect(deprecated, reason = "the field stays on the wire, always false")]
@@ -242,10 +253,12 @@ impl Workspace {
             disk_used_mib,
             root_disk_size_mib,
             root_disk_used_mib,
+            root_disk_read_at,
             disk_warnings: Vec::new(),
             direct_ssh,
             settings_error: None,
             first_connect_notice_due: false,
+            accent: None,
             identities: Vec::new(),
             allowed_hosts: Vec::new(),
         }
@@ -279,6 +292,13 @@ impl Workspace {
     #[must_use]
     pub fn with_allowed_hosts(mut self, hosts: Vec<crate::wire::AllowedHost>) -> Self {
         self.allowed_hosts = hosts;
+        self
+    }
+
+    /// The same workspace, with its accent colour.
+    #[must_use]
+    pub fn with_accent(mut self, accent: Option<crate::wire::AccentColour>) -> Self {
+        self.accent = accent;
         self
     }
 

@@ -55,8 +55,8 @@ async fn audit_pages_back_newest_first_and_follow_the_tail_oldest_first() {
     assert_eq!(oldest_first.len(), seen.len(), "no record twice: {seen:?}");
     assert_eq!(
         oldest_first.len(),
-        10,
-        "System managed at start, then 3 x (created, rule, decided)"
+        9,
+        "3 x (created, rule, decided): a fresh install allows nothing by itself, so it records no System managed change"
     );
     // `after` reads oldest first.
     let tail = api
@@ -134,11 +134,10 @@ async fn audit_filters_run_on_the_server() {
         types(api.get("/api/audit?host_contains=nothing").await),
         Vec::<String>::new()
     );
-    // An empty filter value is no filter (a form that sends `host_contains=`). The fifth record is
-    // System managed's, written when the API started.
+    // An empty filter value is no filter (a form that sends `host_contains=`).
     assert_eq!(
         types(api.get("/api/audit?host_contains=&workspace=").await).len(),
-        5
+        4
     );
     assert_eq!(
         types(api.get(&format!("/api/audit?from={t}")).await),

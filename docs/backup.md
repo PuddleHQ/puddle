@@ -109,7 +109,9 @@ removes one; Puddle never removes one itself.
 
 ## Restore by hand
 
-Use this when Puddle cannot start.
+Use this when Puddle cannot start. When SQLite finds `puddle.db` damaged, Puddle stops with an error
+that names the file and the newest backup it made of it (an upgrade copy `puddle.db.pre-v<N>` or a
+safety copy), and never changes or deletes the file; the steps below bring a backup back.
 
 1. Stop Puddle (`puddle serve` or the desktop app). The data folder takes one host process at a
    time.

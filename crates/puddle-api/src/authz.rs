@@ -394,7 +394,8 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         | ("GET", "/api/devices")
         | ("DELETE", "/api/devices/{id}") => (A::ManageSessions, T::Own),
         ("POST", "/api/backup") => (A::BackUp, T::Install),
-        ("POST", "/api/logs/bundle") => (A::ExportLogs, T::Install),
+        ("POST", "/api/logs/bundle" | "/api/crash-notice/dismiss")
+        | ("GET", "/api/crash-notice") => (A::ExportLogs, T::Install),
         ("POST", "/api/restore/preview" | "/api/restore/apply")
         | ("GET" | "DELETE", "/api/restore/result")
         | ("GET", "/api/safety-copies")
@@ -411,6 +412,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions"
             | "/api/interception"
             | "/api/interception/learned-limits"
             | "/api/interception/never-decrypt"
@@ -424,6 +426,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/consents/{kind}"
             | "/api/first-run"
             | "/api/proxy-sign-ins"
+            | "/api/proxy-sign-in-questions/{host}"
             | "/api/app-icons/custom"
             | "/api/interception"
             | "/api/interception/learned-limits"
@@ -431,7 +434,12 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/audit/retention"
             | "/api/auth/methods",
         )
-        | ("DELETE", "/api/app-icons/custom" | "/api/proxy-sign-ins/{proxy}")
+        | (
+            "DELETE",
+            "/api/app-icons/custom"
+            | "/api/proxy-sign-ins/{proxy}"
+            | "/api/proxy-sign-in-questions/{host}",
+        )
         | (
             "POST",
             "/api/dev-certificate/trust"
@@ -440,6 +448,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         ) => (A::ChangeInstall, T::Install),
         ("GET", "/api/workspaces" | "/api/workspaces/lookup") => (A::ListWorkspaces, T::Own),
         ("GET", "/api/workspaces/default-image")
+        | ("GET" | "POST" | "DELETE", "/api/image-download")
         | ("POST", "/api/workspaces" | "/api/repository-hosts") => (A::CreateWorkspace, T::Own),
         (
             "GET",
@@ -454,7 +463,8 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/ssh-agent"
             | "/api/workspaces/{id}/tools"
             | "/api/workspaces/{id}/tools/registry"
-            | "/api/workspaces/{id}/tools/{name}/versions",
+            | "/api/workspaces/{id}/tools/{name}/versions"
+            | "/api/workspaces/{id}/usage",
         ) => (A::ReadWorkspace, WS),
         ("GET", "/api/settings/workspaces/{workspace}") => {
             (A::ReadWorkspace, T::Workspace("workspace"))
@@ -490,6 +500,7 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
             | "/api/workspaces/{id}/interception/learned/{host}/permanent"
             | "/api/workspaces/{id}/repositories"
             | "/api/workspaces/{id}/repositories/{entry}/clone"
+            | "/api/workspaces/{id}/uploads/{name}"
             | "/api/workspaces/{id}/reset-root-disk"
             | "/api/workspaces/{id}/grow-root-disk",
         ) => (A::ChangeWorkspace, WS),
@@ -513,17 +524,21 @@ pub(crate) fn declaration(method: &Method, path: &str) -> Option<Declared> {
         | ("DELETE", "/api/workspaces/{id}/identities/{identity}") => (A::ChangeWorkspaceGit, WS),
         ("GET", "/api/pending" | "/api/inbox" | "/api/ssh-agent-asks") => (A::ReadRequests, T::Own),
         ("POST", "/api/workspaces/{id}/ssh-agent-asks/{ask}/answer") => (A::DecideRequests, WS),
-        ("GET", "/api/pending/{id}") => (A::ReadRequests, T::Pending),
+        ("GET", "/api/pending/{id}" | "/api/pending/{id}/requests") => {
+            (A::ReadRequests, T::Pending)
+        }
         ("POST", "/api/pending/{id}/approve" | "/api/pending/{id}/deny") => {
             (A::DecideRequests, T::Pending)
         }
-        ("GET", "/api/rules" | "/api/request-rules") => (A::ReadRules, T::Own),
+        ("GET", "/api/rules" | "/api/request-rules") | ("POST", "/api/rules/check") => {
+            (A::ReadRules, T::Own)
+        }
         ("POST", "/api/rules" | "/api/request-rules") => (A::ChangeRules, T::Own),
         ("POST", "/api/rules/{id}/undo") => (A::DecideRequests, T::Rule),
+        ("GET", "/api/rules/{id}/covers") => (A::ReadRules, T::Rule),
         ("DELETE" | "PUT", "/api/rules/{id}")
-        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled") => {
-            (A::ChangeRules, T::Rule)
-        }
+        | ("PUT", "/api/rules/{id}/expiry" | "/api/rules/{id}/enabled")
+        | ("POST", "/api/rules/{id}/absorb") => (A::ChangeRules, T::Rule),
         ("DELETE", "/api/request-rules/{id}") | ("PUT", "/api/request-rules/{id}/enabled") => {
             (A::ChangeRules, T::RequestRule)
         }

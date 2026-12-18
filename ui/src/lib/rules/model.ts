@@ -180,4 +180,4 @@ export function workspaceNameError(name: string): string | null {
 }
 
 export const PRECEDENCE =
-  "The most specific rule wins: an exact host beats a pattern, and a more specific pattern beats a more generic pattern. At the same specificity a workspace rule beats an every-workspace rule, then deny beats allow. Rule sets come after your rules: a set never opens what your rules close.";
+  "Most specific wins: exact host over pattern, then workspace over every workspace, then deny over allow. Rule sets only fill gaps.";

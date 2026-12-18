@@ -109,6 +109,7 @@ fn fill_settings_keys(method: &str, path: &str, body: &str) -> String {
             "direct_ssh",
             "capture_logins",
             "warn_foreign_credentials",
+            "accent",
         ] {
             layer.entry(key).or_insert(Value::Null);
         }
@@ -235,6 +236,18 @@ impl Api {
             bytes.len()
         );
         self.exchange(head.as_bytes(), bytes, REQUEST_BOUND).await
+    }
+
+    /// A `POST` whose body is `bytes` as an opaque file (an upload), with the token, the whole
+    /// exchange within `within`.
+    pub async fn post_file(&self, path: &str, bytes: &[u8], within: Duration) -> Reply {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.addr,
+            self.token,
+            bytes.len()
+        );
+        self.exchange(head.as_bytes(), bytes, within).await
     }
 
     /// Sends `head` and `body`, reads until the server closes, all within `within`; a panic

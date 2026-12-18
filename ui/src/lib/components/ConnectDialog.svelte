@@ -41,18 +41,12 @@
   } = $props();
 </script>
 
-<FormDialog
-  bind:open
-  title="Connect to {workspace.name}"
-  description="Choose how to open this workspace."
->
+<FormDialog bind:open title="Connect to {workspace.name}">
   <div class="connect">
     <section aria-labelledby="connect-browser-h">
       <h3 id="connect-browser-h">Isolated VS Code</h3>
       <p class="desc" id="connect-browser-desc">
-        Opens a Puddle window with VS Code running inside the workspace, so it
-        stays isolated from this computer. It is not your own VS Code.
-        {#if server}{serverNote(server)}{/if}
+        {#if server}{serverNote(server) ?? ""}{/if}
         <a
           href="/settings/editor-server#set-server"
           onclick={() => (open = false)}
@@ -99,8 +93,6 @@
       </label>
       <p class="desc" id="connect-ssh-desc">
         {DIRECT_SSH_HINT}
-        {#if !workspace.direct_ssh}Off: Puddle opens no SSH way in and writes no
-          ssh config entry.{/if}
       </p>
       {#if session.isRemote}
         <p class="desc">

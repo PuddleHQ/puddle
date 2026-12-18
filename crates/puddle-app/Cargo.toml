@@ -36,6 +36,7 @@ puddle-host = { workspace = true, features = ["embedded-ui"] }
 puddle-lifecycle = { workspace = true }
 puddle-log = { workspace = true }
 puddle-no-dump = { workspace = true }
+puddle-process = { workspace = true }
 puddle-fs = { workspace = true }
 puddle-services = { workspace = true }
 puddle-settings = { workspace = true }
@@ -90,6 +91,7 @@ puddle-certs = { workspace = true }
 puddle-compute = { workspace = true, features = ["fake"] }
 puddle-runtime = { workspace = true }
 puddle-secrets = { workspace = true }
+puddle-services = { workspace = true, features = ["testing"] }
 puddle-test-kit = { workspace = true }
 puddle-types = { workspace = true, features = ["testing"] }
 puddle-upstream = { workspace = true, features = ["testing"] }

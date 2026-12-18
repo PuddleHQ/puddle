@@ -209,3 +209,48 @@ fn the_options_print_their_name_and_none_of_their_contents() {
         "HostOptions { .. }"
     );
 }
+
+#[test]
+fn the_rule_check_asks_the_guard_of_the_sandbox_proxy() {
+    use puddle_proxy::{Proxy, testing::StaticPolicy};
+    use puddle_services::BlockCheck;
+    use puddle_types::{BlockReason, Host, NullSink};
+
+    let access = LocalAccess::NONE.with_toggle(LocalCategory::Private, true);
+    let guard = puddle_netpolicy::NetPolicy::new(Arc::new(access));
+    let proxy = Proxy::new(Arc::new(StaticPolicy::new()), Arc::new(NullSink))
+        .with_address_check(Arc::new(guard));
+    let blocks = egress::ProxyBlocks(Arc::new(proxy));
+    let ask = |host: &str| blocks.blocked(&name(), &Host::parse_normalised(host).unwrap(), 443);
+    assert_eq!(
+        ask("127.0.0.1"),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(ask("10.0.0.1"), None);
+    assert_eq!(ask("example.com"), None);
+}
+
+#[tokio::test]
+async fn the_rule_check_resolves_a_name_through_the_sandbox_proxy_guard() {
+    use puddle_proxy::Proxy;
+    use puddle_proxy::testing::{StaticPolicy, StaticResolver};
+    use puddle_services::BlockCheck;
+    use puddle_types::{BlockReason, Host, NullSink};
+
+    let guard = puddle_netpolicy::NetPolicy::new(Arc::new(LocalAccess::NONE));
+    let resolver = StaticResolver::new()
+        .with("lo.example", &["127.0.0.1".parse().unwrap()])
+        .with("pub.example", &["93.184.215.14".parse().unwrap()]);
+    let proxy = Proxy::new(Arc::new(StaticPolicy::new()), Arc::new(NullSink))
+        .with_resolver(Arc::new(resolver))
+        .with_address_check(Arc::new(guard));
+    let blocks = egress::ProxyBlocks(Arc::new(proxy));
+    let ws = name();
+    let lo = Host::parse_normalised("lo.example").unwrap();
+    let public = Host::parse_normalised("pub.example").unwrap();
+    assert_eq!(
+        blocks.blocked_when_resolved(&ws, &lo, 443).await,
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(blocks.blocked_when_resolved(&ws, &public, 443).await, None);
+}

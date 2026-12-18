@@ -536,6 +536,8 @@ pub enum WorkspaceOpKind {
     AuditRetentionChanged,
     /// Records older than the retention were deleted on request, with `puddle audit prune`.
     AuditPruned,
+    /// A saved settings change (the detail names each setting with its new and old value).
+    SettingsChanged,
 }
 
 impl From<store::WorkspaceOpKind> for WorkspaceOpKind {
@@ -564,6 +566,7 @@ impl From<store::WorkspaceOpKind> for WorkspaceOpKind {
             K::SshAgentAnswered => Self::SshAgentAnswered,
             K::AuditRetentionChanged => Self::AuditRetentionChanged,
             K::AuditPruned => Self::AuditPruned,
+            K::SettingsChanged => Self::SettingsChanged,
         }
     }
 }
@@ -671,6 +674,8 @@ pub enum AuditType {
     RuleSwitched,
     /// A rule deleted.
     RuleDeleted,
+    /// Rules a covering rule made redundant, removed together.
+    RulesAbsorbed,
     /// A rule expired.
     RuleExpired,
     /// A rule on method and path created.
@@ -709,6 +714,7 @@ impl AuditType {
             Self::RuleUpdated => "rule_updated",
             Self::RuleSwitched => "rule_switched",
             Self::RuleDeleted => "rule_deleted",
+            Self::RulesAbsorbed => "rules_absorbed",
             Self::RuleExpired => "rule_expired",
             Self::RequestRuleCreated => "request_rule_created",
             Self::RequestRuleDeleted => "request_rule_deleted",

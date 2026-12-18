@@ -69,24 +69,21 @@ async function start() {
 }
 
 describe("system check step", () => {
-  it("runs nothing until the person starts it, and says first that a window may flash", async () => {
+  it("runs nothing until the person starts it", async () => {
     render(Page);
     const heading = screen.getByRole("heading", {
       level: 1,
       name: "System check",
     });
     expect(document.activeElement).toBe(heading);
-    expect(screen.getByText(/window may flash open/)).toBeVisible();
+    expect(screen.queryByText(/A window may flash open/)).toBeNull();
+    expect(screen.queryByText(/administrator rights/)).toBeNull();
     await Promise.resolve();
     expect(runs()).toBe(0);
     expect(screen.queryByRole("list", { name: "Checks" })).toBeNull();
     // Nothing is known yet, so the step does not go on.
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Continue" }),
-    ).toHaveAccessibleDescription(
-      "Press Start system check first. Continue unlocks when the check finishes.",
-    );
+    expect(screen.queryByText("Run the check to continue.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     await fireEvent.click(
       screen.getByRole("button", { name: "Start system check" }),
@@ -102,7 +99,7 @@ describe("system check step", () => {
     let release = () => {};
     api.hold = new Promise<void>((resolve) => (release = resolve));
     await start();
-    expect(screen.getByText(/Checking this computer/)).toBeInTheDocument();
+    expect(screen.getByText("Checking this computer…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Copy report" })).toBeNull();
@@ -120,7 +117,7 @@ describe("system check step", () => {
     expect(items[0]).toHaveTextContent("OK: CPU virtualization");
     expect(items[2]).toHaveTextContent("booted in 1.4 s");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "No problems found. Checked in 2.3 s.",
+      /^No problems found\.$/,
     );
     expect(link("Continue")).toHaveAttribute("href", "/welcome/certificates");
     expect(link("Back")).toHaveAttribute("href", "/welcome");
@@ -140,7 +137,7 @@ describe("system check step", () => {
     };
     api.report = report;
     await start();
-    await screen.findByText(/No problems found; 1 warning to know about/);
+    await screen.findByText("No problems found; 1 warning.");
     expect(screen.getByText("Warning:")).toBeInTheDocument();
     const row = screen.getAllByRole("listitem")[0]!;
     await opens(row, "Impact", "Company sites may not work from a workspace.");
@@ -149,13 +146,13 @@ describe("system check step", () => {
     expect(link("Continue")).toBeInTheDocument();
   });
 
-  it("explains every row behind toggles that start closed: impact and remediation for a problem, why it matters for a pass", async () => {
+  it("explains every row that is not fine behind toggles that start closed, and a pass not at all", async () => {
     api.report = brokenReport();
     await start();
     const list = await screen.findByRole("list", { name: "Checks" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    for (const row of rows) {
+    for (const row of rows.slice(1)) {
       const toggles = row.querySelectorAll("details");
       expect(toggles.length).toBeGreaterThan(0);
       for (const toggle of toggles) expect(toggle.open).toBe(false);
@@ -165,13 +162,13 @@ describe("system check step", () => {
         expect(text.textContent?.trim()).not.toBe("");
       }
     }
-    // A pass says what it protects or makes possible, and has nothing to fix.
-    await opens(
-      rows[0]!,
-      "Why it matters",
-      "CPU virtualization lets Puddle run workspaces.",
-    );
-    expect(within(rows[0]!).queryByText("Remediation")).toBeNull();
+    // A pass has nothing to act on: no toggle at all.
+    expect(rows[0]!.querySelector("details")).toBeNull();
+    expect(
+      within(rows[0]!).queryByText(
+        "CPU virtualization lets Puddle run workspaces.",
+      ),
+    ).toBeNull();
     // A problem says what it costs and what to do.
     await opens(
       rows[1]!,
@@ -179,7 +176,6 @@ describe("system check step", () => {
       "Puddle can't start any workspace: KVM isn't available.",
     );
     await opens(rows[1]!, "Remediation", "Load KVM for your CPU.");
-    expect(within(rows[1]!).queryByText("Why it matters")).toBeNull();
     // A check that did not run says what that leaves open.
     await opens(rows[2]!, "Impact", /can't tell yet/);
     await opens(rows[2]!, "Remediation", /check again/);
@@ -206,9 +202,7 @@ describe("system check step", () => {
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     // Leaving does not mark the flow done: it comes back at the next start.
     expect(link("Leave setup for now")).toHaveAttribute("href", "/workspaces");
-    expect(
-      screen.getByText(/comes back the next time you open Puddle/),
-    ).toBeVisible();
+    expect(screen.queryByText(/comes back the next time/)).toBeNull();
   });
 
   it("checks again and lets the user on once the problem is fixed", async () => {

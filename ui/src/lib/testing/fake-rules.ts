@@ -5,6 +5,7 @@ import type { components } from "#lib/api/schema.d.ts";
 import { copy } from "./copy.ts";
 
 export type Rule = components["schemas"]["Rule"];
+type CoveredRule = components["schemas"]["CoveredRule"];
 
 export function rule(id: number, over: Partial<Rule> = {}): Rule {
   return {
@@ -32,9 +33,18 @@ export class FakeRules {
   refuse: { status: number; message: string } | null = null;
   /** Refuse a write that lacks `confirm_provider_suffix: true`, naming that field. */
   requireProviderConfirm = false;
+  /** What `GET /api/rules/{id}/covers` answers, by rule id; none listed is an empty list. */
+  covers = new Map<number, CoveredRule[]>();
+  /** What a rule `covers` does not list answers. */
+  coversOfAny: CoveredRule[] = [];
   /** Hold every write until this promise settles, to see a screen while a call is out. */
   hold: Promise<void> | null = null;
   #id = 500;
+
+  /** The id the next created rule gets. */
+  get nextId(): number {
+    return this.#id;
+  }
 
   private unconfirmed(body: Record<string, unknown>) {
     return (
@@ -57,18 +67,36 @@ export class FakeRules {
     };
   }
 
-  GET = async (path: string) => {
+  GET = async (path: string, init?: { params: { path: { id: number } } }) => {
     this.calls.push(`GET ${path}`);
     if (this.down) throw new TypeError("down");
+    if (path === "/api/rules/{id}/covers") {
+      return this.reply(200, {
+        covers: this.covers.get(init?.params.path.id ?? 0) ?? this.coversOfAny,
+      });
+    }
     return this.reply(200, { rules: this.rules });
   };
 
-  POST = async (path: string, init: { body: Record<string, unknown> }) => {
+  POST = async (
+    path: string,
+    init: {
+      params?: { path: { id: number } };
+      body: Record<string, unknown>;
+    },
+  ) => {
     this.calls.push(`POST ${path}`);
     this.bodies.push(init.body);
     if (this.hold) await this.hold;
     if (this.down) throw new TypeError("down");
     if (this.refuse) return this.reply(this.refuse.status);
+    if (path === "/api/rules/{id}/absorb") {
+      const ids = init.body["ids"] as number[];
+      const removed = this.rules.filter((r) => ids.includes(r.id));
+      this.rules = this.rules.filter((r) => !ids.includes(r.id));
+      const by = this.rules.find((r) => r.id === init.params?.path.id);
+      return this.reply(200, { rule: by, removed });
+    }
     if (this.unconfirmed(init.body)) {
       return this.reply(422, undefined, "confirm_provider_suffix");
     }

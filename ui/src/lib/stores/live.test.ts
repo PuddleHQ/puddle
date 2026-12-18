@@ -314,6 +314,62 @@ describe("the SSH agent questions in the badge", () => {
   });
 });
 
+describe("the proxy sign-in questions in the badge", () => {
+  const routed = (waiting: () => unknown) =>
+    ({
+      GET: vi.fn(async (path: string) =>
+        path === "/api/proxy-sign-in-questions" ? waiting() : ok(2),
+      ),
+    }) as never;
+  const some = (n: number) => ({
+    data: {
+      waiting: Array.from({ length: n }, (_, i) => `p${i}.test`),
+      answers: [],
+    },
+    response: { status: 200 },
+  });
+
+  it("adds the waiting proxies to the requests", async () => {
+    const live = new LiveState({ api: routed(() => some(2)) });
+    await live.refresh();
+    await vi.waitFor(() => expect(live.proxyAsks).toBe(2));
+    expect(live.open).toBe(4);
+    live.setProxyAsks(0);
+    expect(live.open).toBe(2);
+  });
+
+  it("keeps the last count when the questions cannot be read", async () => {
+    let answer: unknown = some(3);
+    const live = new LiveState({ api: routed(() => answer) });
+    await live.refreshProxyAsks();
+    answer = { error: {}, response: { status: 500 } };
+    await live.refreshProxyAsks();
+    answer = Promise.reject(new Error("down"));
+    await live.refreshProxyAsks();
+    expect(live.proxyAsks).toBe(3);
+  });
+
+  it("reads them again when a proxy asks or an answer changes", async () => {
+    let n = 0;
+    const live = new LiveState({
+      api: routed(() => some(n)),
+      pollMs: 60_000,
+      events: () =>
+        (async function* () {
+          n = 1;
+          yield { type: "proxy_sign_in_asked", host: "p0.test" };
+          await vi.waitFor(() => expect(live.proxyAsks).toBe(1));
+          n = 0;
+          yield { type: "proxy_sign_in_answers_changed" };
+        })(),
+    });
+    const stop = live.start();
+    await vi.waitFor(() => expect(live.proxyAsks).toBe(1));
+    await vi.waitFor(() => expect(live.proxyAsks).toBe(0));
+    stop();
+  });
+});
+
 describe("LiveState.reopenStream", () => {
   it("opens a refused stream anew while the poll answers all along", async () => {
     vi.useFakeTimers();

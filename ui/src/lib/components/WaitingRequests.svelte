@@ -131,7 +131,9 @@
             current={row.request.id === currentId}
             blockedBy={pending.blockedBy(row.request)}
             optionsOpen={flow?.optionsOpenFor(row.request.id) ?? false}
+            menuOpen={flow?.menuOpenFor(row.request.id) ?? null}
             onMore={(r, anchor) => flow?.more(r, anchor)}
+            onMenu={(r, effect, anchor) => flow?.durations(r, effect, anchor)}
             onDecide={(r, choice) => flow?.decide(r, choice)}
             onFocusRow={(r) => {
               currentId = r.request.id;

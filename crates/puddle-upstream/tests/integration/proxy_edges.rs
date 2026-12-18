@@ -391,6 +391,69 @@ async fn an_auth_that_cannot_begin_when_the_proxy_asks_fails_the_sign_in_with_it
     assert_eq!(proxy.seen().len(), 1, "the proxy was asked once");
 }
 
+/// Cannot sign in before a challenge: `begin` refuses an empty offer, or its first step fails.
+#[derive(Debug)]
+struct PreemptiveFails {
+    at_begin: bool,
+}
+
+#[derive(Debug)]
+struct FailingStep;
+
+impl AuthSession for FailingStep {
+    fn step(&mut self, _challenge: Option<&str>) -> Result<AuthStep, AuthError> {
+        Err(AuthError::Failed("no ticket for this proxy".into()))
+    }
+}
+
+impl ProxyAuth for PreemptiveFails {
+    fn begin(
+        &self,
+        _proxy: &ProxyAddr,
+        _offered: &[&str],
+    ) -> Result<Option<Box<dyn AuthSession>>, AuthError> {
+        if self.at_begin {
+            Err(AuthError::Failed("no ticket cache".into()))
+        } else {
+            Ok(Some(Box::new(FailingStep)))
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_that_cannot_begin_before_any_challenge_fails_with_its_reason() {
+    let proxy = FakeProxy::start(Behaviour::Always407).await;
+    let chain = chain(
+        vec![Hop::Proxy(proxy.proxy_addr())],
+        Arc::new(PreemptiveFails { at_begin: true }),
+    );
+    let why = auth_failed(
+        chain
+            .connect(&tunnel_request(&https("a.test")))
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(why, "proxy authentication failed: no ticket cache");
+    assert!(proxy.seen().is_empty(), "nothing was sent to the proxy");
+}
+
+#[tokio::test]
+async fn a_first_step_that_fails_before_any_challenge_fails_with_its_reason() {
+    let proxy = FakeProxy::start(Behaviour::Always407).await;
+    let chain = chain(
+        vec![Hop::Proxy(proxy.proxy_addr())],
+        Arc::new(PreemptiveFails { at_begin: false }),
+    );
+    let why = auth_failed(
+        chain
+            .connect(&tunnel_request(&https("a.test")))
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(why, "proxy authentication failed: no ticket for this proxy");
+    assert!(proxy.seen().is_empty(), "nothing was sent to the proxy");
+}
+
 #[derive(Debug)]
 struct AlreadyDone;
 

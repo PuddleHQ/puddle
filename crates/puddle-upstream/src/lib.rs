@@ -43,6 +43,7 @@
 mod auth;
 mod basic;
 mod chain;
+mod consent;
 pub mod discovery;
 mod env;
 #[cfg(any(test, feature = "testing"))]

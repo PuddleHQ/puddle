@@ -167,30 +167,62 @@ export async function inspectContextMenu(port) {
     // focused cannot read the clipboard ("Document is not focused"); a user's window is focused, so emulate that.
     await page.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     await page.send("Page.bringToFront").catch(() => {});
-    await page.evaluate(`window.addEventListener("contextmenu", (e) => { window.__nativeMenuPrevented = e.defaultPrevented; });`);
+    await page.evaluate(`window.addEventListener("contextmenu", (e) => { window.__nativeMenuPrevented = e.defaultPrevented; });
+      window.__copyEvents = [];
+      window.addEventListener("copy", (e) => { window.__copyEvents.push({ target: e.target?.className || e.target?.tagName, defaultPrevented: e.defaultPrevented, data: e.clipboardData?.getData("text/plain") ?? null }); });`);
     let state = await read();
     if (!state.word) throw new Error("the colour sample is not on screen");
     // Select the word with a drag, as the rendering check does.
     const { word } = state;
-    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: word.left + 1, y: word.y });
-    await mouse("mousePressed", word.left + 1, word.y);
-    for (let i = 1; i <= 6; i++) await mouse("mouseMoved", word.left + 1 + ((word.width + 2) * i) / 6, word.y);
-    await mouse("mouseReleased", word.left + word.width + 2, word.y);
+    const selectWord = async () => {
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: word.left + 1, y: word.y });
+      await mouse("mousePressed", word.left + 1, word.y);
+      for (let i = 1; i <= 6; i++) await mouse("mouseMoved", word.left + 1 + ((word.width + 2) * i) / 6, word.y);
+      await mouse("mouseReleased", word.left + word.width + 2, word.y);
+    };
     // Copy: right-click on the selected word, choose Copy, read the Windows clipboard from outside.
     windowsClipboard("clipboard-was-not-written");
     try {
-      state = await openMenu(word.x, word.y);
-      dump.steps.push({ copyMenu: state.items, nativePrevented: state.nativePrevented });
-      const copy = item(state, "Copy");
-      note("right-click opens the Terminal menu with Copy, Paste, Select all and Clear", ["Copy", "Paste", "Select all", "Clear"].every((n) => item(state, n)), JSON.stringify(state.items.map((i) => i.name)));
-      note("Copy is enabled while a word is selected", Boolean(copy && !copy.disabled), JSON.stringify(copy));
-      note("the webview's own menu is suppressed (the app's menu stands in)", state.nativePrevented === true, `contextmenu defaultPrevented: ${state.nativePrevented}`);
-      if (copy && !copy.disabled) await click(copy.x, copy.y);
+      // One msi run in five (50230135801) lost the page's copy event on the first try: the menu had closed and no copy
+      // event reached the page, while the same steps passed in four other runs. The cause is not proven (the runner's
+      // window may not have had input focus then: its PowerShell calls and other windows take it now and then). So a
+      // copy that made no event is tried again from the selection, up to three times, and the result line says how
+      // many tries it took and the page's focus state after a failed one; a copy that never fires still fails.
+      let fired = false;
+      let tries = 0;
+      let focus = null;
+      while (!fired && tries < 3) {
+        tries++;
+        await page.send("Page.bringToFront").catch(() => {});
+        await selectWord();
+        state = await openMenu(word.x, word.y);
+        if (tries === 1) {
+          dump.steps.push({ copyMenu: state.items, nativePrevented: state.nativePrevented });
+          note("right-click opens the Terminal menu with Copy, Paste, Select all and Clear", ["Copy", "Paste", "Select all", "Clear"].every((n) => item(state, n)), JSON.stringify(state.items.map((i) => i.name)));
+          note("Copy is enabled while a word is selected", Boolean(item(state, "Copy") && !item(state, "Copy").disabled), JSON.stringify(item(state, "Copy")));
+          note("the webview's own menu is suppressed (the app's menu stands in)", state.nativePrevented === true, `contextmenu defaultPrevented: ${state.nativePrevented}`);
+        }
+        const copy = item(state, "Copy");
+        if (copy && !copy.disabled) await click(copy.x, copy.y);
+        // The page writes the clipboard through the browser process, which opens the Windows clipboard a moment after
+        // the copy event; Chromium gives up after a few 20 ms tries and drops the write if another program holds it open
+        // (the first Get-Clipboard ran right after the click and the run kept the sentinel to the end). So wait for
+        // the page's own copy event, then leave the clipboard alone for a second before the first read.
+        fired = await until("the page's copy event", async () => ((await page.evaluate("window.__copyEvents")).length > 0 ? true : false), 5000, 200).catch(() => false);
+        if (!fired) {
+          focus = await page.evaluate(`({ hasFocus: document.hasFocus(), active: document.activeElement?.className || document.activeElement?.tagName, menu: Boolean(document.querySelector('[role="menu"]')) })`).catch(() => null);
+          dump.steps.push({ copyTry: tries, focus });
+          await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => {});
+          await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => {});
+        }
+      }
+      if (fired) await new Promise((r) => setTimeout(r, 1500));
       const copied = await until("Copy to reach the Windows clipboard", () => {
         const text = windowsClipboard();
         return text !== "clipboard-was-not-written" ? { text } : false;
       }, 5000, 300).catch(() => ({ text: windowsClipboard() }));
-      note("Copy puts the selected word on the Windows clipboard", copied.text === "COLOR-RED", JSON.stringify(copied.text));
+      dump.steps.push({ copyEvents: await page.evaluate("window.__copyEvents").catch(() => null), menuAfterClick: (await read().catch(() => ({}))).menu });
+      note("Copy puts the selected word on the Windows clipboard", copied.text === "COLOR-RED", JSON.stringify(copied.text) + (copied.text === "COLOR-RED" ? "" : `; page copy events: ${JSON.stringify(dump.steps.at(-1)?.copyEvents)}, menu still open: ${dump.steps.at(-1)?.menuAfterClick}; tries: ${tries}, focus after the last: ${JSON.stringify(focus)}`) + (tries > 1 && copied.text === "COLOR-RED" ? ` (after ${tries} tries; the first had no copy event: ${JSON.stringify(focus)})` : ""));
     } catch (err) {
       note("right-click Copy works", false, String(err?.message ?? err));
     }

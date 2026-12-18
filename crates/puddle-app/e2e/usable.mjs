@@ -20,15 +20,23 @@
 //      font, ANSI colours unlike the default text, a mouse drag selects, no CSP or stylesheet error;
 //   8. the close button hides the window in the tray, with exactly one Windows notification however
 //      often it is pressed, and a heartbeat the guest writes every half second has no gap over 2 s
-//      while the window is hidden;
+//      while the window is hidden, a stall of the whole runner aside;
 //   9. a new request makes no notification while the window is in front, and exactly one, naming the
 //      workspace and the host, while it is minimized;
+//      (a create of 20 s or more: no "ready" notification with the window in front or with Settings >
+//      Notifications' 'workspace ready' off, exactly one, "<name> is ready", while it is minimized);
 //  10. Activity's "Export" saves a .jsonl file in Downloads, one valid JSON record a line;
 //  11. the close button still hides the window when the page failed to load (broken-page.mjs refuses
 //      every request and reloads, so the window shows the browser's error page);
-//  12. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
+//  12. the tray's workspace submenu on the running workspace: Stop stops it, Start runs it again and Open editor
+//      opens one more editor window (chosen with a real right click on the tray icon);
+//  13. a tray entry that fails (Start on the stopped workspace, chosen while a reclaim of its disk keeps it busy)
+//      shows exactly one Windows notification, "Could not start <name>", that says the workspace is busy;
+//  14. a confirmed restore (a backup uploaded and applied through the API) restarts the app: the new
+//      puddle-app process outlives the old one and shows its main window (restart-after-restore.mjs);
+//  15. the tray's "Quit Puddle" with the workspace running leaves no `puddle-app`, `puddle` or `msb` process
 //      within 90 s, and a new start lists the workspace as stopped.
-// Steps 7 to 12 run in the direct run only (below): the shell does not change behind a proxy.
+// Steps 7 to 15 run in the direct run only (below): the shell does not change behind a proxy.
 //
 // Windows notifications are read from the Action Center's history for the app's AppUserModelID (the
 // Start menu shortcut's, the `identifier` in tauri.conf.json), and the window's buttons are pressed with
@@ -65,12 +73,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { Uia } from "./uia.mjs";
 import { onChildEnd } from "./child-end.mjs";
 import { GiveUp, until } from "./poll.mjs";
 import { debugPortPolicy, inspectContextMenu, inspectTerminal } from "./terminal-render.mjs";
 import { breakThePage } from "./broken-page.mjs";
+import { apiCall } from "./api-call.mjs";
+import { restartAfterRestore } from "./restart-after-restore.mjs";
+import { browserSurvivesQuit } from "./browser-survives-quit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const local = process.env.LOCALAPPDATA;
@@ -232,6 +244,7 @@ launchApp();
 
 let conn;
 let uia;
+let certificate;
 
 /** Reads the connection file the app writes at start until its API answers; `exited` says when to stop waiting. */
 async function connectToApp() {
@@ -251,21 +264,8 @@ async function connectToApp() {
 }
 
 /** The app's REST API, as its screens call it. */
-async function api(method, path, body) {
-  const response = await fetch(`${conn.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, body: text, json };
+function api(method, path, body) {
+  return apiCall(conn.url, conn.token, method, path, body);
 }
 
 // Saves global settings as a client does: the current ones with `patch` (one section each) laid over them and the revision they were read at.
@@ -474,11 +474,72 @@ async function firstRunToCreateForm() {
   }
 }
 
+/**
+ * Whether the program has unpacked the editor into its data folder: the folder's marker holds the
+ * install's code-server.json (crates/puddle-host/src/boot.rs). The detail tells how far it is when it
+ * is not.
+ */
+function editorUnpack() {
+  const folder = join(dataDir, "guest-share", "puddle", "code-server");
+  const marker = join(folder, ".puddle-installed");
+  const manifest = readFileSync(join(installDir, "runtime", "code-server", "code-server.json"), "utf8");
+  const done = existsSync(marker) && readFileSync(marker, "utf8") === manifest;
+  const log = (() => {
+    try {
+      return readFileSync(join(dataDir, "logs", "puddle.log"), "utf8").split(/\r?\n/);
+    } catch {
+      return [];
+    }
+  })();
+  const line = (text) => (log.findLast((l) => l.includes(text)) ?? "no such line in the log").slice(0, 200);
+  const detail = done
+    ? line("code-server installed for the guests")
+    : `the folder is not complete (partial folder ${existsSync(`${folder}.partial`) ? "exists" : "absent"}); ${line("installing code-server for the guests")}`;
+  return { done, detail };
+}
+
+/**
+ * Company mode: the first pull through the proxy asks "sign in to the proxy <host> with your Windows
+ * account?" (`GET /api/proxy-sign-in-questions`), the answer Allow is given as the inbox gives it
+ * (`PUT /api/proxy-sign-in-questions/{host}`), and the download started again signs in and moves on.
+ */
+async function allowTheProxySignIn() {
+  const host = new URL(companyInfo.interceptor.proxy_url).hostname.toLowerCase();
+  await api("POST", "/api/image-download");
+  const asked = await until(
+    `the question to sign in to the proxy ${host}`,
+    async () => ((await api("GET", "/api/proxy-sign-in-questions")).json?.waiting ?? []).includes(host),
+    180_000,
+    1000,
+  ).catch(() => false);
+  check(`the app asks before signing in to the proxy ${host} with the Windows account`, asked === true, JSON.stringify((await api("GET", "/api/proxy-sign-in-questions")).json));
+  const allowed = await api("PUT", `/api/proxy-sign-in-questions/${encodeURIComponent(host)}`, { allow: true });
+  const kept = allowed.json?.answers?.find((a) => a.host === host);
+  check("Allow is kept for the proxy and the question goes", allowed.status === 200 && kept?.allow === true && !(allowed.json?.waiting ?? []).includes(host), `${allowed.status} ${allowed.body.slice(0, 300)}`);
+  // A download that stopped on the question continues where it stopped.
+  await api("POST", "/api/image-download");
+  const moving = await until(
+    "the image download to sign in and move on",
+    async () => {
+      const d = (await api("GET", "/api/image-download")).json;
+      if (d?.state === "failed") throw new GiveUp(`the download failed: ${d.reason}`);
+      return d?.state === "ready" || d?.state === "unpacking" || (d?.state === "downloading" && (d.bytes_done ?? 0) > 0) ? d : false;
+    },
+    300_000,
+    2000,
+  ).catch((err) => ({ error: String(err) }));
+  check("the image download signs in to the proxy after Allow", !moving?.error, JSON.stringify(moving).slice(0, 300));
+}
+
 /** Fills the New workspace form as a person does and presses Create. */
 async function createFromTheForm() {
   // The empty list shows the whole New workspace form under the page's heading.
   await uia.waitFor("the New workspace form", { window: MAIN, localized: "heading", name: "New workspace" });
-  await uia.fill("the repository address", { window: MAIN, role: "edit", nameRegex: "^Git repository \\(HTTPS" }, httpsUrl);
+  // The page is search first: the pasted address offers an "Add <address>" line, and choosing it makes
+  // the repository's row. The checkbox is pressed through UI Automation, which needs no focus.
+  await uia.fill("the search field", { window: MAIN, role: "edit", name: "Search or paste a URL" }, httpsUrl);
+  await uia.click("the Add line of the address", { window: MAIN, role: "checkbox", nameRegex: "^Add " });
+  await uia.waitFor("the repository's row", { window: MAIN, role: "edit", nameRegex: "^Directory of " });
   await uia.fill("the name", { window: MAIN, role: "edit", name: "Name" }, WORKSPACE);
   // Enter in the Name field submits the form. Real key presses go to the foreground window, so a key
   // that a passing window or the app's own redraw swallowed leaves the form as it was (the app then
@@ -555,31 +616,57 @@ const describeToasts = (list) => list.map((t) => `"${t.title}" / "${t.body}"`).j
 /** A regular expression that matches `text` literally (JavaScript and .NET read it the same). */
 const literally = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The first run's System check: "Copy report" puts the report, as JSON, on the Windows clipboard. */
+/**
+ * The first run's System check: "Copy report" puts the report, as JSON, on the Windows clipboard.
+ *
+ * The page writes with `navigator.clipboard.writeText`, which the browser refuses while the page's document has no focus
+ * (the Invoke of a UI Automation click does not give it one). One CI run saw the page say "The browser didn't let Puddle
+ * copy" with the placeholder still on the clipboard: a refused write, not a late read. So each attempt puts the keyboard
+ * focus on the button first, waits (bounded) for the clipboard to leave the placeholder, and a refusal is retried through
+ * the same steps; every refusal is noted with the clipboard's owner and the window state, so a repeat names its cause.
+ */
 async function copyTheReport() {
-  const placeholder = `not the report ${Date.now()}`;
-  try {
+  const name = "Copy report puts the system check's report, as JSON, on the Windows clipboard";
+  const copy = WALK.find((step) => step.afterStart).afterStart;
+  const attempts = 3;
+  const refusals = [];
+  /** One press of the button; the text on the clipboard when the page said it copied, else why not. */
+  async function attempt(n) {
+    const placeholder = `not the report ${Date.now()}-${n}`;
     desktop("clipboard-set", placeholder);
     mainWindow("front");
-    const copy = WALK.find((step) => step.afterStart).afterStart;
+    await uia.call({ action: "focus", ...control(copy) }).catch(() => undefined);
     await uia.click(copy.name, control(copy), 120_000);
     const said = await uia
       .waitFor("what the page says about the copy", { window: MAIN, nameRegex: "^(Report copied\\.|The browser didn't let Puddle copy)" }, 20_000)
       .catch(() => undefined);
-    const text = JSON.parse(desktop("clipboard-get"));
+    const refused = said?.name?.startsWith("The browser didn't") ?? false;
+    const read = () => JSON.parse(desktop("clipboard-get"));
+    // A write the page reports as done reaches the clipboard within moments; a refusal leaves it alone, so it is read once.
+    const text = refused ? read() : await until("the clipboard to change", () => (read() !== placeholder ? { now: read() } : false), 10_000, 250).then((r) => r.now, read);
     let report;
     try {
       report = JSON.parse(text);
     } catch {
       report = undefined;
     }
-    check(
-      "Copy report puts the system check's report, as JSON, on the Windows clipboard",
-      report?.schema_version !== undefined && Array.isArray(report.checks) && report.checks.length > 0,
-      `the page said "${said?.name ?? "nothing"}"; the clipboard holds ${text === placeholder ? "what it held before" : JSON.stringify(text.slice(0, 160))}`,
-    );
+    const ok = report?.schema_version !== undefined && Array.isArray(report.checks) && report.checks.length > 0;
+    const what = `the page said "${said?.name ?? "nothing"}"; the clipboard holds ${text === placeholder ? "what it held before" : JSON.stringify(text.slice(0, 160))}`;
+    return { ok, what: `${what}; ${desktop("clipboard-owner")}; main window ${desktop("window", String(app.pid), MAIN_TITLE, "state")}` };
+  }
+  try {
+    for (let n = 1; n <= attempts; n++) {
+      const result = await attempt(n);
+      if (result.ok) {
+        for (const [i, why] of refusals.entries()) console.log(`note attempt ${i + 1} of the Copy report press failed first: ${why}`);
+        check(name, true, `attempt ${n} of ${attempts}: ${result.what}`);
+        return;
+      }
+      refusals.push(result.what);
+    }
+    check(name, false, refusals.map((why, i) => `attempt ${i + 1}: ${why}`).join(" | "));
   } catch (err) {
-    check("Copy report puts the system check's report, as JSON, on the Windows clipboard", false, err.message);
+    check(name, false, `${err.message}${refusals.length ? ` | earlier: ${refusals.join(" | ")}` : ""}`);
   }
 }
 
@@ -620,10 +707,18 @@ async function terminalTab(startFolder) {
     await uia.waitFor("the shell's prompt", { window: MAIN, role: "listitem", nameRegex: "[$#]\\s*$" }, 120_000);
   });
   const command = "whoami; pwd; sudo -n true && echo sudo-ok";
-  await step("the command is typed into the terminal", () => {
-    // The keys go to the window in front: make sure that is this one.
-    if (!mainWindow("front").foreground) throw new Error("the main window did not come to the front");
-    return uia.type("the terminal's input", { window: MAIN, role: "edit", nameRegex: `^Terminal \\d+, ${literally(WORKSPACE)}$` }, command, { enter: true });
+  await step("the command is typed into the terminal", async () => {
+    // SendKeys goes to whatever holds the keyboard focus when it fires; msi run 50029483552 lost the whole
+    // command (no echo, the prompt stayed empty). A line that shows no echo holds no keys, so typing it
+    // again cannot double it.
+    const echoed = async () => (await terminalLines()).some((l) => l.includes("whoami; pwd"));
+    for (let attempt = 1; ; attempt++) {
+      // The keys go to the window in front: make sure that is this one.
+      if (!mainWindow("front").foreground) throw new Error("the main window did not come to the front");
+      await uia.type("the terminal's input", { window: MAIN, role: "edit", nameRegex: `^Terminal \\d+, ${literally(WORKSPACE)}$` }, command, { enter: true });
+      if (await until("the typed command to echo in the terminal", echoed, 15_000, 500).then(() => true, () => false)) return;
+      if (attempt >= 3) throw new Error("the typed command never echoed in the terminal after 3 tries");
+    }
   });
   const shows = (text) =>
     uia.waitFor(`the terminal line "${text}"`, { window: MAIN, role: "listitem", nameRegex: `^\\s*${literally(text)}\\s*$` }, 60_000).then(
@@ -712,6 +807,32 @@ async function reopen() {
   return windowBecomes("the window to come back", (s) => s.visible && !s.minimized);
 }
 
+/**
+ * A thread of its own that ticks every 100 ms and keeps the time of each tick, so a stall of the whole
+ * runner (the main thread blocks in spawnSync and UI Automation calls, a thread of its own does not) can be
+ * told from a stall of the guest alone. `stalls()` lists the pauses of 0.8 s or more as [start, end] seconds.
+ */
+function hostTicker() {
+  const worker = new Worker(
+    `const { parentPort } = require("node:worker_threads");
+     const ticks = [];
+     setInterval(() => ticks.push(Date.now() / 1000), 100);
+     parentPort.on("message", () => parentPort.postMessage(ticks));`,
+    { eval: true },
+  );
+  worker.unref();
+  return {
+    async stalls() {
+      const ticks = await new Promise((resolve) => {
+        worker.once("message", resolve);
+        worker.postMessage("ticks");
+      });
+      await worker.terminate();
+      return ticks.slice(1).map((t, i) => [ticks[i], t]).filter(([a, b]) => b - a >= 0.8);
+    },
+  };
+}
+
 /** The close button hides the window in the tray, tells so once, and the workspace runs on meanwhile. */
 async function closeToTray(id) {
   const NOTICE = "Puddle is still running";
@@ -720,15 +841,21 @@ async function closeToTray(id) {
   const beat = await guest(id, "rm -f /tmp/heartbeat; setsid sh -c 'while :; do date +%s.%N >> /tmp/heartbeat; sleep 0.5; done' </dev/null >/dev/null 2>&1 & echo $! > /tmp/heartbeat.pid; sleep 2; wc -l < /tmp/heartbeat", { root: true, within: 60_000 });
   note(`the guest's heartbeat started: ${beat.text.trim()} beats so far`);
   const from = await guestNow(id);
+  const ticker = hostTicker();
+  const events = [];
+  const mark = (what) => events.push([Date.now() / 1000, what]);
   mainWindow("front");
   const hidden = [];
   for (const round of [1, 2]) {
+    mark(`close ${round}`);
     mainWindow("close");
     const s = await windowBecomes(`the window to hide (close ${round})`, (w) => !w.visible).catch(() => mainWindow());
     hidden.push(!s.visible && !appExited);
     // Hidden long enough for a build to notice: half a minute the first time.
     await sleep(round === 1 ? 30_000 : 10_000);
+    mark(`reopen ${round}`);
     await reopen().catch(() => {});
+    mark(`reopened ${round}`);
   }
   const to = await guestNow(id);
   check("the close button hides the window in the tray and Puddle keeps running", hidden.every(Boolean), `hidden after each close: ${hidden.join(", ")}; exited: ${appExited}`);
@@ -740,9 +867,20 @@ async function closeToTray(id) {
     .filter((t) => Number.isFinite(t) && t >= from - 1 && t <= to + 1);
   const marks = [from, ...beats, to].sort((a, b) => a - b);
   const gap = Math.max(...marks.slice(1).map((t, i) => t - marks[i]));
+  const stalls = await ticker.stalls();
+  const slow = marks.slice(1).map((t, i) => [marks[i], t]).filter(([a, b]) => b - a > 1);
+  const at = (t) => `${(t - from).toFixed(1)}s`;
+  note(
+    `heartbeat gaps over 1 s (seconds after the start): ${slow.map(([a, b]) => `${at(a)}..${at(b)}`).join(", ") || "none"}; ` +
+      `the runner's own stalls over 0.8 s (a thread of the test): ${stalls.map(([a, b]) => `${at(a)}..${at(b)}`).join(", ") || "none"}; ` +
+      `window events: ${events.map(([t, what]) => `${what} ${at(t)}`).join(", ")}`,
+  );
+  // A gap the runner itself stalled through (the test's own thread stood still for 1.5 s or more across it,
+  // as when the hosted machine is paused) is not the product's: the VM was not run, so nothing was left to beat.
+  const unexplained = slow.filter(([a, b]) => b - a > 2 && !stalls.some(([x, y]) => y - x >= 1.5 && x <= b + 1 && y >= a - 1));
   check(
-    "the guest's heartbeat has no gap over 2 s while the window is hidden",
-    Number.isFinite(from) && Number.isFinite(to) && beats.length > 0 && gap <= 2,
+    "the guest's heartbeat has no gap over 2 s while the window is hidden (a stall of the whole runner aside)",
+    Number.isFinite(from) && Number.isFinite(to) && beats.length > 0 && unexplained.length === 0,
     `${beats.length} beats over ${(to - from).toFixed(1)} s, longest gap ${gap.toFixed(2)} s`,
   );
 }
@@ -781,6 +919,81 @@ async function requestNotifications(id) {
     `request ${away ? "listed" : "not listed"}; minimized ${minimized.minimized}; new: ${describeToasts(whileAway)}`,
   );
   mainWindow("front");
+}
+
+/**
+ * A create that takes 20 s or more tells that the workspace is ready, once, only while the window is not in front and
+ * 'workspace ready' is on in Settings > Notifications. Three creates from the lab forge, each with the window and the
+ * switch set one way and each removed again (the tray phase wants one workspace): the first two must make no
+ * notification, the third exactly one titled "<name> is ready". The note on each create says how long it took; the
+ * third is the control that shows the creates were slow enough. Clicking the toast is not tried: the Action Center
+ * history lists a toast but offers no way to activate it.
+ */
+async function readyNotifications() {
+  let took = 0;
+  const make = async (name) => {
+    // The create takes about 20 s by itself, so the forge is frozen for the first 25 s of it (the clone waits for it):
+    // the notice needs a create of 20 s or more, and this makes every create one.
+    const forgeProcesses = ["forgejo", "puddle-lab-forgejo"];
+    note(`the forge is frozen: ${desktop("suspend", ...forgeProcesses)}`);
+    const began = Date.now();
+    const creating = api("POST", "/api/workspaces", { name, repositories: [{ url: httpsUrl }] });
+    await sleep(25_000);
+    note(`the forge runs again: ${desktop("resume", ...forgeProcesses)}`);
+    const made = await creating;
+    const id = made.json?.id;
+    if (!id) throw new Error(`the create of ${name} answered ${made.status} ${made.body.slice(0, 200)}`);
+    let started = false;
+    await until(`${name} to run`, async () => {
+      const w = (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+      if (!w) throw new GiveUp("the workspace vanished");
+      if (["crashed", "volume_missing"].includes(w.status)) throw new GiveUp(`the workspace is ${w.status}`);
+      if (w.status === "running" && !w.busy) return w;
+      if (!started && !w.busy && ["created", "stopped"].includes(w.status)) {
+        started = true;
+        await api("POST", `/api/workspaces/${id}/start`);
+      }
+      return false;
+    }, 900_000, 2000);
+    took = Math.round((Date.now() - began) / 1000);
+    note(`${name} took ${took} s from the create to running`);
+    // Longer than the notifier's own delay before it shows a notice.
+    await sleep(10_000);
+    return id;
+  };
+  const drop = async (id) => {
+    await api("POST", `/api/workspaces/${id}/stop`);
+    await until("the extra workspace to be stopped", async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((w) => w.id === id)?.status === "stopped", 180_000, 2000).catch(() => {});
+    const seen = await api("GET", `/api/workspaces/${id}/delete-check`);
+    await api("DELETE", `/api/workspaces/${id}`, { confirm: true, fingerprint: seen.json?.fingerprint });
+    await until("the extra workspace to be gone", async () => !(await api("GET", "/api/workspaces")).json?.workspaces?.some((w) => w.id === id), 180_000, 2000).catch(() => {});
+  };
+  const round = async (name, { front, on }) => {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: on } });
+    mainWindow(front ? "front" : "minimize");
+    clearToasts();
+    const before = toasts();
+    const id = await make(name);
+    const told = newSince(before, toasts()).filter((t) => t.title.startsWith(`${name} `));
+    const state = mainWindow();
+    await drop(id);
+    return { told, state, took };
+  };
+  try {
+    const off = await round("ready-switch-off", { front: false, on: false });
+    check("with 'workspace ready' off, a create while the window is minimized makes no notification", off.state.minimized && off.told.length === 0, `minimized ${off.state.minimized}; new: ${describeToasts(off.told)}`);
+    const front = await round("ready-in-front", { front: true, on: true });
+    check("a create while the window is in front makes no 'ready' notification", front.state.foreground && front.told.length === 0, `in front ${front.state.foreground}; new: ${describeToasts(front.told)}`);
+    const away = await round("ready-minimized", { front: false, on: true });
+    check(
+      "a create while the window is minimized makes exactly one notification, naming the workspace as ready",
+      away.state.minimized && away.told.length === 1 && away.told[0].title === "ready-minimized is ready",
+      `minimized ${away.state.minimized}; the create took ${away.took} s (the notice needs 20); new: ${describeToasts(away.told)}`,
+    );
+  } finally {
+    await saveGlobalSettings({ ui: { notify_workspace_ready: true } });
+    mainWindow("front");
+  }
 }
 
 /** Activity's "Export" saves the records as a .jsonl file in Downloads. */
@@ -823,6 +1036,18 @@ async function exportActivity() {
 /** The tray's "Quit Puddle" with the workspace running ends every process of Puddle, and the next start lists the workspace as stopped. */
 async function quitFromTheTray(id) {
   const started = Date.now();
+  // The reported failure: Quit did nothing while Windows' localhost certificate Security Warning was
+  // still open. Stop answering it, make the app ask again, and quit with the dialog left unanswered.
+  clearInterval(certificate);
+  spawnSync("certutil", ["-user", "-delstore", "Root", "localhost"], { stdio: "ignore" });
+  api("POST", "/api/dev-certificate/trust").catch(() => {});
+  const dialog = await until(
+    "the certificate Security Warning to open",
+    async () => ((await uia.call({ action: "find", window: "^Security Warning$" })).items?.length > 0 ? true : false),
+    20_000,
+    1000,
+  ).catch(() => false);
+  note(`the Security Warning was ${dialog ? "open" : "not shown (the certificate was already trusted)"} when Quit was chosen`);
   const chosen = desktop("tray-quit");
   const left = await until(
     "no Puddle process left",
@@ -848,6 +1073,143 @@ async function quitFromTheTray(id) {
   check("a new start lists the workspace as stopped", w?.status === "stopped", JSON.stringify(w ?? null).slice(0, 300));
 }
 
+/**
+ * The tray's workspace entries on the real workspace: Stop, then Start, then Open editor from the workspace's
+ * submenu (desktop.ps1 tray-entry, a real right click; the keyboard chooses when Automation lists no popup
+ * entries). The workspace is the only one listed, so it is the first of one. Each entry's effect is read from the
+ * API (the status) or the window list (an editor window), never from the menu itself. The workspace runs again at
+ * the end, as the next phase wants it.
+ */
+async function trayWorkspaceEntries(id) {
+  const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  const choose = (title, entry, index) => {
+    try {
+      return desktop("tray-entry", title, entry, "1", "0", String(index));
+    } catch (err) {
+      return String(err.message);
+    }
+  };
+  const chosen = (out) => out.startsWith("entry chosen");
+  // The menu follows a status change within a moment (an event, and a re-read every 10 s).
+  const settle = () => sleep(5000);
+
+  await idle(id);
+  await settle();
+  const stopAsked = choose(`${WORKSPACE} - running`, "Stop", 2);
+  const stopped = await until("the workspace to stop after the tray's Stop", async () => {
+    const w = await status();
+    return w?.status === "stopped" && !w.busy ? w : false;
+  }, 180_000, 2000).catch(async () => await status());
+  check("the tray's Stop on the running workspace stops it", chosen(stopAsked) && stopped?.status === "stopped", `${stopAsked}; status ${stopped?.status}, busy ${stopped?.busy}`);
+  if (stopped?.status !== "stopped") return;
+
+  await settle();
+  const startAsked = choose(`${WORKSPACE} - stopped`, "Start", 1);
+  const running = await until("the workspace to run after the tray's Start", async () => {
+    const w = await status();
+    return w?.status === "running" && !w.busy ? w : false;
+  }, 300_000, 2000).catch(async () => await status());
+  check("the tray's Start on the stopped workspace starts it", chosen(startAsked) && running?.status === "running", `${startAsked}; status ${running?.status}, busy ${running?.busy}`);
+  if (running?.status !== "running") return;
+
+  await settle();
+  const editors = () => appWindows().filter((t) => t.startsWith(`${WORKSPACE} - `)).length;
+  const before = editors();
+  const editorAsked = choose(`${WORKSPACE} - running`, "Open editor", 0);
+  const more = await until("an editor window after the tray's Open editor", () => (editors() > before ? editors() : false), 120_000, 1500).catch(() => editors());
+  check("the tray's Open editor opens an editor window for the workspace", chosen(editorAsked) && more > before, `${editorAsked}; editor windows ${before} before, ${more} after; windows: ${appWindows().join(" | ")}`);
+  screenshot("tray-editor");
+}
+
+/**
+ * A tray entry that fails shows a notification. The menu follows each status change within milliseconds (an event
+ * re-lists it, and the open popup loses the entry), so an entry the service refuses can only be met while the
+ * workspace is busy in a way the menu learns of at its 10 s re-read alone: a reclaim of a stopped workspace's disk
+ * (busy "reclaiming" for the seconds its maintenance VM runs; the status stays "stopped", so no status event). The
+ * menu is opened on the stopped workspace's Start and held open (desktop.ps1 tray-entry with a hold prefix), the
+ * reclaim is asked through the API, and the held Start is chosen at once: the service refuses with "busy
+ * (reclaiming)", and the tray must say so in one notification. A re-read that falls between the reclaim and the
+ * choice re-lists the menu first (the app's log says when) and leaves no Start to choose; only then is the round
+ * tried once more. The workspace runs again at the end, as the next phase wants it.
+ */
+async function trayEntryThatFails(id) {
+  const status = async () => (await api("GET", "/api/workspaces")).json?.workspaces?.find((x) => x.id === id);
+  const settled = (want) => async () => {
+    const w = await status();
+    return w?.status === want && !w.busy ? w : false;
+  };
+  await idle(id);
+  await api("POST", `/api/workspaces/${id}/stop`);
+  const stopped = await until("the workspace to be stopped", settled("stopped"), 180_000, 2000).catch(async () => await status());
+  check("the workspace is stopped through the API before the tray menu opens", stopped?.status === "stopped", `status ${stopped?.status}, busy ${stopped?.busy}`);
+  if (stopped?.status !== "stopped") return;
+
+  let round = await startDuringAReclaim(id);
+  if (round.relisted.length > 0) {
+    note(`the tray menu was re-listed between the reclaim and the choice (at ${round.relisted.join(", ")}): its 10 s re-read; once more`);
+    round = await startDuringAReclaim(id);
+  }
+  const { said, reclaim, before, from, relisted } = round;
+  check("a reclaim of the stopped workspace is asked through the API while the tray menu is open", reclaim?.status === 202, `${reclaim?.status} ${reclaim?.body.slice(0, 200)}`);
+  check("the held Start entry is chosen before the tray menu learns of the reclaim", said.includes("entry chosen") && relisted.length === 0, `re-listed: ${relisted.join(", ") || "no"}; ${said.slice(0, 600)}`);
+
+  const failed = await until("a notification for the refused Start", () => newSince(before, toasts()).filter((t) => t.title.startsWith("Could not")).length > 0, 60_000, 1500).catch(() => false);
+  await sleep(5000);
+  const all = toasts();
+  const told = newSince(before, all).filter((t) => t.title.startsWith("Could not"));
+  check("a tray entry that fails makes exactly one notification", failed && told.length === 1, `${told.length}: ${describeToasts(newSince(before, all))}`);
+  check("it names the workspace and the action", told[0]?.title === `Could not start ${WORKSPACE}`, told[0]?.title);
+  check("it says the workspace is busy", /is busy \(reclaiming\)/.test(told[0]?.body ?? ""), told[0]?.body);
+  if (told.length !== 1) {
+    note(`desktop.ps1 said: ${said}`);
+    note(`the Action Center holds: ${describeToasts(all)}`);
+    const lines = appLog.slice(from).split("\n").filter((l) => /puddle_app::(tray|tray_workspaces|notify)|reclaim/.test(l));
+    note(`the app's tray, notify and reclaim lines since the menu opened:\n${lines.join("\n") || "none"}`);
+  }
+
+  await until("the reclaim to end", settled("stopped"), 180_000, 2000).catch(() => {});
+  await api("POST", `/api/workspaces/${id}/start`);
+  const running = await until("the workspace to run again", settled("running"), 300_000, 2000).catch(async () => await status());
+  check("the workspace runs again after the refused Start", running?.status === "running", `status ${running?.status}, busy ${running?.busy}`);
+}
+
+/**
+ * One round of trayEntryThatFails: the menu held open on the stopped workspace's Start, a reclaim asked, the held
+ * Start chosen. `relisted` holds the times the app's log says the tray menu was re-listed between the reclaim and
+ * the choice (none when the menu still offered Start).
+ */
+async function startDuringAReclaim(id) {
+  await idle(id);
+  // The menu follows the stop within a moment; the wait lets it settle on "stopped".
+  await sleep(5000);
+  clearToasts();
+  const before = toasts();
+  const from = appLog.length;
+  const hold = join(tmpdir(), `puddle-tray-hold-${Date.now()}`);
+  const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", desktopScript, "tray-entry", `${WORKSPACE} - stopped`, "Start", "1", "0", "1", hold], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stdout.on("data", (d) => (said += d));
+  child.stderr.on("data", (d) => (said += d));
+  const ended = new Promise((resolve) => child.on("close", resolve));
+  const open = await until("the tray menu to be open on the workspace's Start", () => existsSync(`${hold}.open`), 90_000, 200).catch(() => false);
+  if (!open) {
+    child.kill();
+    await ended;
+    return { said, reclaim: undefined, before, from, relisted: [] };
+  }
+  const asked = Date.now();
+  const reclaim = await api("POST", `/api/workspaces/${id}/reclaim`);
+  writeFileSync(`${hold}.go`, "go");
+  await ended;
+  const chosen = Date.now();
+  // The app's log lines arrive through a pipe: give the ones written before the choice a moment to come in.
+  await sleep(1000);
+  const relisted = [...appLog.slice(from).matchAll(/^(\S+Z)\s+INFO puddle_app::tray: the tray menu lists workspaces/gm)]
+    .map((m) => m[1])
+    .filter((at) => Date.parse(at) >= asked && Date.parse(at) <= chosen);
+  return { said, reclaim, before, from, relisted };
+}
+
 // ---- the run ---------------------------------------------------------------------------------------
 
 try {
@@ -856,7 +1218,7 @@ try {
   uia = await Uia.start(app.pid);
   // Windows asks once to trust the app's own localhost certificate (the editor's origin), whenever the
   // app first needs it; the user answers Yes, so a poll does, for the whole run.
-  const certificate = setInterval(() => {
+  certificate = setInterval(() => {
     uia?.call({ action: "click", window: "^Security Warning$", role: "pane", name: "Yes" }).then((r) => {
       if (r.found) note("the Windows certificate dialog for localhost: answered Yes");
     }, () => {});
@@ -882,8 +1244,39 @@ try {
   const none = await api("GET", "/api/workspaces");
   check("the refused create made no workspace", none.json?.workspaces?.length === 0, none.body.slice(0, 200));
 
+  // The browser a link opens against Puddle's Quit: first, before the create form, so a flaky create
+  // cannot hide it (the direct run only: no workspace is needed).
+  if (!company) {
+    await browserSurvivesQuit({ desktop, check, note, conn: () => conn, debugPort: DEBUG_PORT }).catch((err) => check("the browser after a Quit ran to the end", false, String(err?.message ?? err)));
+    // The phase left the app quit: start it again, with its window driver.
+    uia?.close();
+    launchApp();
+    await connectToApp();
+    uia = await Uia.start(app.pid);
+  }
+
+  // Company mode: the PAC's proxy is not named in the settings alone (Windows' automatic detection is
+  // on as well) and is outside the machine's DNS suffix, so Puddle asks before it signs in to it with
+  // the Windows account, and the image pull waits for that answer. Start the pull, see the question,
+  // answer Allow the way the inbox does, and the pull goes on with the sign-in.
+  if (company) await step("the proxy sign-in question is asked and Allow lets the image pull sign in", allowTheProxySignIn);
+
   // 2. The real create, through the window: the first-run steps, then the New workspace form.
+  const walkStarted = Date.now();
   await step("the first-run steps lead to the first workspace's form", firstRunToCreateForm);
+  // The program unpacks the editor from its start, while the first-run steps are on screen, so the
+  // first create has nothing left to wait for.
+  const atTheEnd = editorUnpack();
+  // A runner with the scanner off needs about as long for the unpack as for the steps, so the end
+  // of the steps may come a few seconds before the folder is complete: it must not be longer.
+  const editor = atTheEnd.done
+    ? atTheEnd
+    : await until("the editor's folder to be complete", () => { const e = editorUnpack(); return e.done && e; }, 30_000, 500).catch(() => editorUnpack());
+  check(
+    "the editor is unpacked by the first create (it starts with the program, behind the first-run steps)",
+    editor.done,
+    `${editor.detail}; the first-run steps took ${Math.round((Date.now() - walkStarted) / 1000)} s; complete at their end: ${atTheEnd.done}`,
+  );
   const created = await step("the New workspace form is filled and sent", createFromTheForm);
   const id = created.id;
   note(`workspace ${WORKSPACE} has the id ${id}`);
@@ -932,12 +1325,12 @@ try {
     1500,
   ).catch(() => undefined);
   check("the editor opens in its own window", title !== undefined, `windows: ${appWindows().join(" | ")}`);
-  // What the window shows: the workbench's Explorer with the checkout's folder in it.
-  await step("the editor window shows the Explorer with the checkout's folder", async () => {
+  // What the window shows: the workbench's Explorer rooted at the checkout (one repository, no start folder), listing its package.json.
+  await step("the editor window shows the Explorer rooted at the checkout", async () => {
     await uia.waitFor("the Files Explorer tree", { window: EDITOR, role: "tree", name: "Files Explorer" }, 180_000);
-    await uia.waitFor("the checkout's folder in the Explorer", { window: EDITOR, role: "treeitem", name: "app" }, 60_000);
+    await uia.waitFor("the checkout's package.json in the Explorer root", { window: EDITOR, role: "treeitem", name: "package.json" }, 60_000);
   }).catch((err) => {
-    check("the editor window shows the Explorer with the checkout's folder", false, err.message);
+    check("the editor window shows the Explorer rooted at the checkout", false, err.message);
   });
   const server = await until(
     "the editor server in the guest",
@@ -1015,8 +1408,32 @@ try {
     await phase("the Terminal tab", () => terminalTab(listed?.start_folder ?? REPO_FOLDER));
     await phase("the close button", () => closeToTray(id));
     await phase("the request notifications", () => requestNotifications(id));
+    await phase("the ready notifications", readyNotifications);
     await phase("the Activity export", exportActivity);
     await phase("the close button on a broken page", closeOnABrokenPage);
+    await phase("the tray's workspace entries", () => trayWorkspaceEntries(id));
+    await phase("the tray entry that fails", () => trayEntryThatFails(id));
+    await phase("the restart after a restore", () =>
+      restartAfterRestore({
+        id,
+        oldPid: app.pid,
+        api,
+        conn: () => conn,
+        desktop,
+        mainTitle: MAIN_TITLE,
+        check,
+        note,
+        adopt: async (pid) => {
+          // The successor was not started by this script: it becomes the run's app, with its own window and API.
+          uia?.close();
+          uia = undefined;
+          app = { pid };
+          appExited = false;
+          await connectToApp();
+          uia = await Uia.start(pid);
+        },
+      }),
+    );
     await phase("the tray's Quit", () => quitFromTheTray(id));
   }
 

@@ -179,7 +179,7 @@ jobs:
           shared-key: windows
           cache-on-failure: true # a red build must not forfeit the dependencies
           save-if: ${{ github.ref == 'refs/heads/develop' }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: ./.github/actions/install-tool
         if: steps.changed.outputs.run == 'true'
         with:
           tool: cargo-nextest@0.9.146
@@ -239,16 +239,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.test-build.outputs.run == 'true'
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: ./.github/actions/install-tool
         if: needs.test-build.outputs.run == 'true'
         with:
           tool: cargo-nextest@0.9.146
-      # One test (puddle-runtime's dev_override) runs `cargo check --offline` on the workspace, so the
-      # pinned toolchain and the downloaded crates must be here although nothing is compiled by the job itself.
-      - name: Toolchain and crate sources (for the one test that runs cargo)
+      # Tests run cargo here although nothing is compiled by the job itself: xtask's `cargo tree` checks and
+      # puddle-app's wry_defaults (`cargo metadata`) read the whole dependency graph, so the pinned toolchain
+      # and the downloaded crate sources must be here (without them: `failed to load source for dependency
+      # msb-imago`). puddle-runtime's dev_override only runs `rustc` on one dependency-free file.
+      - name: Toolchain and crate sources (for the tests that run cargo)
         if: needs.test-build.outputs.run == 'true'
         shell: bash
         run: rustup toolchain install && ci/cargo-fetch.sh
+      # Says so at once when the step above is missing, instead of one cargo error per partition.
+      - name: crate sources are on disk
+        if: needs.test-build.outputs.run == 'true'
+        shell: bash
+        run: ci/crate-sources-check.sh
       # The corporate-lab fixtures (crates/puddle-e2e/src/lab) run mitmproxy as the NTLM proxy and the
       # TLS interceptor; pinned with hashes in ci/lab/requirements.txt (Dependabot's uv entry bumps it).
       - name: mitmproxy for the corporate-lab fixtures
@@ -322,7 +329,7 @@ jobs:
           PUDDLE_HANG_DUMP_DIR: ${{ runner.temp }}\hang-dumps
         # The archive is unpacked into the checkout, where the build job's test binaries had their paths
         # (cargo bakes the workspace and binary paths into them). cargo-nextest runs directly, so the
-        # rustup proxy never sets RUSTUP_TOOLCHAIN for the tests; the one that runs cargo (dev_override)
+        # rustup proxy never sets RUSTUP_TOOLCHAIN for the tests; the one that runs rustc (dev_override)
         # then synced the runner's `stable` and failed on its rust-src component. Pin it from
         # rust-toolchain.toml, as `cargo nextest` through the proxy did.
         run: |
@@ -609,6 +616,15 @@ jobs:
         run: |
           $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
           node crates/puddle-app/e2e/sandbox-window.mjs
+      # Every editor window opens at the size and maximized state the last one had, fitted to the screen:
+      # four runs of the shell over one data folder (resize and close, reopen, maximize, a size too large).
+      - name: editor window size test (WebView2)
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
+          node crates/puddle-app/e2e/editor-window-size.mjs
       # A script's clipboard read in a workspace window follows the workspace setting: deny rejects
       # with no prompt, allow resolves, "Ask" waits for the person, and Ctrl+V pastes under deny.
       - name: workspace window clipboard permission test (WebView2)
@@ -646,6 +662,15 @@ jobs:
         run: |
           $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
           node crates/puddle-app/e2e/presence.mjs
+      # The tray menu lists workspaces: a real right click on the tray icon, a workspace's submenu,
+      # Open editor reaches the shell's action and Open page shows the workspace in the main window.
+      - name: tray workspaces test (WebView2)
+        if: ${{ steps.changed.outputs.run == 'true' && !cancelled() }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $env:PUDDLE_APP_EXE = Join-Path $PWD 'target\debug\puddle-app.exe'
+          node crates/puddle-app/e2e/tray.mjs
       # The host needs the bundled runtime beside the program (the fork's msb.exe and libkrunfw.dll,
       # checksums pinned); no machine boots, so WHP is not needed.
       - name: desktop shell smoke test (WebView2, Puddle host)

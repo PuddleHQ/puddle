@@ -367,6 +367,17 @@ impl Discovery {
         })
     }
 
+    /// Whether PAC answers may come from WPAD (the network announces the script) rather than
+    /// only from a script address in the settings or policy. Also true while the settings are
+    /// unread, the careful answer.
+    #[must_use]
+    pub fn pac_is_discovered(&self) -> bool {
+        self.epoch_state()
+            .config
+            .get()
+            .is_none_or(|config| config.auto_detect || config.pac_url.is_none())
+    }
+
     /// Decides the route for `dest`. Never fails: when nothing can be learned, the route is direct.
     pub async fn route(&self, dest: &Destination) -> Decision {
         let epoch = self.epoch_state();

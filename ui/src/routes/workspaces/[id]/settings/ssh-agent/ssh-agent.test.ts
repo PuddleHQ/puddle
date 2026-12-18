@@ -90,11 +90,10 @@ describe("the SSH agent tab", () => {
     }
   });
 
-  it("says it is off for every host until one is turned on, and what it will never do", async () => {
+  it("says it is off for every host until one is turned on", async () => {
     render(Page);
     await hostBox();
-    expect(screen.getByText("Off for every host.")).toBeTruthy();
-    expect(screen.getByText(/It never signs commits/)).toBeTruthy();
+    expect(screen.getByText("No hosts.")).toBeTruthy();
   });
 
   it("turns a host on for every key", async () => {
@@ -166,7 +165,7 @@ describe("the SSH agent tab", () => {
         "Turned the SSH agent off for build.example.com.",
       ),
     );
-    expect(screen.getByText("Off for every host.")).toBeTruthy();
+    expect(screen.getByText("No hosts.")).toBeTruthy();
   });
 
   it("says when turning off failed", async () => {

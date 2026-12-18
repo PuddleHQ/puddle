@@ -29,6 +29,11 @@ fn settings_forward_by_process_and_guard_git_auth() {
     assert_eq!(v["remote.otherPortsAttributes"]["onAutoForward"], "notify");
     assert_eq!(v["github.gitAuthentication"], false);
     assert_eq!(v["git.terminalAuthentication"], false);
+    assert_eq!(v["search.exclude"], serde_json::json!({".puddle": true}));
+    assert_eq!(
+        v["files.watcherExclude"],
+        serde_json::json!({"**/.puddle/**": true})
+    );
     assert!(f.contents().ends_with(b"}\n"));
 }
 
@@ -46,7 +51,7 @@ fn puddle_owns_leaves_not_whole_port_tables() {
     ]));
     assert!(!keys.contains(&vec!["remote.portsAttributes".to_owned()]));
     assert!(!keys.contains(&vec!["remote.otherPortsAttributes".to_owned()]));
-    assert_eq!(keys.len(), 6);
+    assert_eq!(keys.len(), 8);
 }
 
 #[test]

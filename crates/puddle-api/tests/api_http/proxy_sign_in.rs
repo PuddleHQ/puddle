@@ -202,3 +202,118 @@ async fn a_build_without_the_service_lists_nothing_and_refuses_a_change() {
     assert!(none.set(&proxy(), "a", "b").is_err());
     assert!(none.remove(&proxy()).is_err());
 }
+
+#[tokio::test]
+async fn a_waiting_proxy_is_answered_kept_in_the_settings_and_removed_again() {
+    use puddle_api::SettingsRepo as _;
+    let api = start().await;
+    api.proxy_sign_ins.ask("wpad-proxy.test");
+    let mut events = api.events.subscribe();
+
+    let listed = api.get("/api/proxy-sign-in-questions").await;
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    assert_eq!(
+        listed.json(),
+        json!({"waiting": ["wpad-proxy.test"], "answers": []})
+    );
+
+    // A port and upper case name the same host.
+    let allowed = api
+        .send(
+            "PUT",
+            "/api/proxy-sign-in-questions/WPAD-Proxy.test:3128",
+            Some(&json!({"allow": true})),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.body);
+    assert_eq!(
+        allowed.json(),
+        json!({"waiting": [], "answers": [{"host": "wpad-proxy.test", "allow": true, "at": START_MS}]})
+    );
+    assert_eq!(
+        api.proxy_sign_ins.answer_in_use("wpad-proxy.test"),
+        Some(true)
+    );
+    assert_eq!(
+        // flake-ok: the route emits the event before it sends the reply awaited above
+        events.try_recv().unwrap(),
+        puddle_types::Event::ProxySignInAnswersChanged {}
+    );
+    let kept = api.settings.load_global().unwrap().unwrap();
+    assert_eq!(
+        kept["consents"]["proxy_sign_in"],
+        json!({"wpad-proxy.test": {"allow": true, "at": START_MS}})
+    );
+
+    let denied = api
+        .send(
+            "PUT",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            Some(&json!({"allow": false})),
+        )
+        .await;
+    assert_eq!(denied.json()["answers"][0]["allow"], false);
+    assert_eq!(
+        api.proxy_sign_ins.answer_in_use("wpad-proxy.test"),
+        Some(false)
+    );
+
+    let removed = api
+        .send(
+            "DELETE",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            None,
+        )
+        .await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    assert_eq!(removed.json(), json!({"waiting": [], "answers": []}));
+    assert_eq!(api.proxy_sign_ins.answer_in_use("wpad-proxy.test"), None);
+    let kept = api.settings.load_global().unwrap().unwrap();
+    assert!(kept["consents"].get("proxy_sign_in").is_none(), "{kept}");
+
+    // Removing one that has no answer is fine.
+    let again = api
+        .send(
+            "DELETE",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            None,
+        )
+        .await;
+    assert_eq!(again.status, 200, "{}", again.body);
+}
+
+#[tokio::test]
+async fn an_answer_for_something_that_is_no_proxy_host_or_with_damaged_settings_changes_nothing() {
+    use puddle_api::SettingsRepo as _;
+    let api = start().await;
+    let bad = api
+        .send(
+            "PUT",
+            "/api/proxy-sign-in-questions/ftp:%2F%2Fx",
+            Some(&json!({"allow": true})),
+        )
+        .await;
+    assert_eq!(bad.status, 422, "{}", bad.body);
+    let unknown = api
+        .send(
+            "PUT",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            Some(&json!({"allow": true, "always": true})),
+        )
+        .await;
+    assert_eq!(unknown.status, 422, "{}", unknown.body);
+
+    let newer = json!({"schema_version": 99});
+    api.settings.save_global(newer.clone()).unwrap();
+    let refused = api
+        .send(
+            "PUT",
+            "/api/proxy-sign-in-questions/wpad-proxy.test",
+            Some(&json!({"allow": true})),
+        )
+        .await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+    assert_eq!(api.proxy_sign_ins.answer_in_use("wpad-proxy.test"), None);
+    assert_eq!(api.settings.load_global().unwrap(), Some(newer));
+    assert_eq!(api.get("/api/proxy-sign-in-questions").await.status, 409);
+}

@@ -65,6 +65,10 @@ WiX template `crates/puddle-app/wix/main.wxs`. The MSI:
   of 7.4;
 - refuses to install or upgrade while `puddle-app.exe` or `msb.exe` runs, and asks the user to quit
   Puddle from its tray icon;
+- stops before any change, with one sentence, while a per-machine Puddle (`ALLUSERS=1`, an IT
+  deployment) is registered: only an administrator can remove it (`PuddleMachineScan` reads the
+  UpgradeCode under `HKLM\SOFTWARE\Classes\Installer\UpgradeCodes`), so a standard user would
+  otherwise meet error 1310 or a password prompt;
 - upgrades in place through `MajorUpgrade` and refuses a downgrade;
 - needs the WebView2 runtime and fails with a message when it is missing, because it ships no
   bootstrapper (`webviewInstallMode: skip` in `crates/puddle-app/tauri.conf.json`);
@@ -112,8 +116,19 @@ The install folder's `runtime/` holds everything the VMs need, pinned at build t
 | `msb.exe` / `msb`                  | The microVM runtime, from Puddle's public fork of microsandbox | Run from the install folder, never unpacked                                      |
 | `libkrunfw.dll` / `libkrunfw.so.5` | The guest kernel as a library, from Puddle's fork of libkrunfw | Beside `msb`                                                                     |
 | `puddle-agent`                     | The guest agent, a static Linux (musl) program                 | Copied to the guest share at every host start, mounted at `/puddle/puddle-agent` |
-| code-server release                | The open-source browser editor server                          | Linked or copied to the guest share, mounted read-only at `/puddle/code-server`  |
+| `code-server/`                     | The open-source browser editor server: `code-server.tar.zst` (one archive of about 5900 files) and `code-server.json` | Unpacked into the guest share at the first start after an install or an update that brings another archive, mounted read-only at `/puddle/code-server` |
 | Licences and third-party notices   | What the bundled programs require                              | Stay in the install folder                                                       |
+
+code-server travels as one archive because Windows Installer and the virus scanner pay per file at every
+install and update: with the tree in the package an update took about 170 s on a machine with Defender on,
+90 s of it spent checking the old files. The host unpacks the archive in the background into
+`code-server.partial` and renames it into place; the archive's SHA-256 in `code-server.json` is the key, so an
+update with the same archive unpacks nothing. The unpack starts when the program starts, so it runs while the
+first-run steps are on screen; one thread reads the archive and two to eight write the files at once, because the
+scanner charges per written file (about 27 s with Defender on a 4-core runner, 7 s with it off). A workspace start
+that comes sooner waits for it and shows "Preparing the editor".
+The unpacked folder is a cache in the data folder: a plain uninstall keeps it with the data, "remove everything"
+deletes it. A development run's `PUDDLE_CODE_SERVER_DIR` names a plain folder, which is linked or copied as before.
 
 At every start `crates/puddle-runtime` checks that `msb` is exactly the version Puddle was built
 for. It also checks that the SHA-256 of `msb` and of the firmware library match the pinned values in

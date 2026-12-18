@@ -77,6 +77,10 @@ pub struct HostOptions {
     /// the process's `PATH`; tests give an empty one, so the check never runs the machine's real
     /// `az`, which waits on the network.
     pub az_search_path: Option<std::ffi::OsString>,
+    /// The system check that decides whether the restore of the workspaces that were running at the
+    /// last quit may start each one. Without one, the shipped system check; tests give a double,
+    /// so no test depends on the machine's virtualization.
+    pub restore_doctor: Option<Arc<dyn puddle_services::doctor::DoctorService>>,
     /// The clock the store, the audit log and the host's time windows read. Without one, the
     /// host's wall clock; tests give a manual one, so a window of minutes needs no sleeping.
     pub clock: Option<Arc<dyn puddle_store::Clock>>,
@@ -101,6 +105,7 @@ impl Default for HostOptions {
             host_lookup: None,
             front_resolver: None,
             az_search_path: None,
+            restore_doctor: None,
             clock: None,
         }
     }

@@ -9,6 +9,7 @@ fn every_path_is_below_the_data_folder() {
         paths.settings(),
         paths.workspace_book(),
         paths.quit_trims(),
+        paths.running_at_quit(),
         paths.guest_share(),
         paths.front_keys(),
         paths.front_port_file(),
@@ -27,6 +28,7 @@ fn the_names_are_distinct() {
         paths.settings(),
         paths.workspace_book(),
         paths.quit_trims(),
+        paths.running_at_quit(),
         paths.guest_share(),
         paths.front_keys(),
         paths.front_port_file(),
@@ -37,4 +39,12 @@ fn the_names_are_distinct() {
             assert_ne!(a, b);
         }
     }
+}
+
+#[test]
+fn the_running_at_quit_file_has_its_own_name() {
+    assert_eq!(
+        HostPaths::new("/data/puddle").running_at_quit(),
+        Path::new("/data/puddle/running-at-quit.json")
+    );
 }

@@ -5,6 +5,7 @@
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,7 +35,7 @@ use crate::authz::{Isolation, Principal, authorize};
 use crate::front::{FrontAddresses, REFRESH_EVERY};
 use crate::remote::{NetworkListener, PublicHost, Remote, RemoteError, RemoteServing};
 use crate::remote_editor::RemoteEditor;
-use crate::routes::{AppState, api_router, slow_router, upload_router};
+use crate::routes::{AppState, api_router, file_upload_router, slow_router, upload_router};
 use crate::signin::SignIn;
 use crate::token::{ApiToken, ConnectionInfo};
 use crate::ui::{UiAssets, UiService};
@@ -97,6 +98,9 @@ pub struct ApiConfig {
     /// How often the admin reaper looks for deletions to finish when nobody asks. Tests shorten
     /// it; the default is the production interval.
     pub reap_every: Duration,
+    /// The data folder, where the crash files and the start-up error are: the log bundle carries
+    /// them and the app tells the user about the newest. `None` (the default) has neither.
+    pub data_folder: Option<PathBuf>,
 }
 
 impl Default for ApiConfig {
@@ -114,6 +118,7 @@ impl Default for ApiConfig {
             remote: None,
             multi_user: false,
             reap_every: crate::admin::REAP_EVERY,
+            data_folder: None,
         }
     }
 }
@@ -387,6 +392,7 @@ fn app_state(
     admin: Option<Arc<AdminService>>,
     sign_in: Option<Arc<SignIn>>,
     ui_build_id: Option<String>,
+    data_folder: Option<PathBuf>,
     shutdown: watch::Receiver<bool>,
     sockets: crate::routes::Sockets,
 ) -> AppState {
@@ -414,13 +420,16 @@ fn app_state(
         credential_store: services.credential_store,
         dev_cert: services.dev_cert,
         ports: services.ports,
+        uploads: services.uploads,
         learned: services.learned,
+        block_check: services.block_check,
         terminal_service: services.terminals,
         terminals: Arc::new(Registry::default()),
         proxy_sign_ins: services.proxy_sign_ins,
         company_signals: services.company_signals,
         sign_in,
         ui_build_id,
+        data_folder,
         shutdown,
         sockets,
     }
@@ -514,6 +523,7 @@ impl ApiServer {
             admin.clone(),
             sign_in.clone(),
             config.ui.as_deref().and_then(crate::ui::build_id),
+            config.data_folder.clone(),
             shutdown,
             sockets.clone(),
         );
@@ -755,7 +765,9 @@ fn build_router(
 ) -> Router {
     let (router, _spec) = api_router().split_for_parts();
     let (slow, _spec) = slow_router().split_for_parts();
-    let (upload, _spec) = upload_router().split_for_parts();
+    let (upload, _spec) = upload_router()
+        .merge(file_upload_router())
+        .split_for_parts();
     // Every route, and only routes (not the app's files), goes through its declared check.
     let checked = axum::middleware::from_fn_with_state(state.clone(), authorize);
     router

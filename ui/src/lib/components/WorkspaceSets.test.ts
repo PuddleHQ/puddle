@@ -18,6 +18,13 @@ import { RuleSetsStore } from "#lib/stores/rule-sets.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import WorkspaceSets from "./WorkspaceSets.svelte";
 
+/** A host name as `HostName` shows it: its labels are split into parts. */
+const hostNamed =
+  (name: string) =>
+  (_: string, el: Element | null): boolean =>
+    el?.classList.contains("host") === true &&
+    el.textContent?.replace(/\s/g, "") === name;
+
 let api: FakeRuleSets;
 let store: RuleSetsStore;
 
@@ -31,12 +38,8 @@ beforeEach(async () => {
     }),
   ];
   api.system = [
-    systemHost("open-vsx.org"),
-    systemHost("marketplace.visualstudio.com", {
-      reason: "direct_ssh",
-      reason_text: "Direct SSH is on for this workspace.",
-      workspace: "other" as never,
-    }),
+    systemHost("mise.jdx.dev"),
+    systemHost("mise-versions.jdx.dev", { workspace: "other" as never }),
   ];
   store = new RuleSetsStore({ api: api as never });
   await store.refresh();
@@ -92,9 +95,11 @@ describe("a workspace's rule sets", () => {
       "false",
     );
     const system = screen.getByRole("region", { name: "System managed" });
-    expect(within(system).getByText("open-vsx.org")).toBeInTheDocument();
     expect(
-      within(system).queryByText("marketplace.visualstudio.com"),
+      within(system).getByText(hostNamed("mise.jdx.dev")),
+    ).toBeInTheDocument();
+    expect(
+      within(system).queryByText(hostNamed("mise-versions.jdx.dev")),
     ).toBeNull();
   });
 

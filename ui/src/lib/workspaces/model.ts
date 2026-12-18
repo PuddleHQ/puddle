@@ -5,6 +5,7 @@
 // Pure TypeScript, no DOM.
 import type { components } from "#lib/api/schema.d.ts";
 import { bytesLabel } from "#lib/audit/model.ts";
+import { relativeTime } from "#lib/format/relative-time.ts";
 
 export type Workspace = components["schemas"]["Workspace"];
 export type Status = components["schemas"]["WorkspaceStatus"];
@@ -24,6 +25,10 @@ export function isDown(status: Status): boolean {
     status === "volume_missing"
   );
 }
+
+/** A workspace being created cannot be started yet and one being deleted is going away: no Start, Connect or Stop. */
+export const offersNothing = (w: Workspace): boolean =>
+  w.busy === "creating" || w.busy === "deleting";
 
 /** Whether the server says `w`'s state admits `action` now. */
 export const allows = (w: Workspace, action: Action): boolean =>
@@ -109,6 +114,7 @@ const STEP_WORDS: Record<Step, string> = {
   pulling_image: "Downloading the image",
   unpacking_image: "Preparing the image",
   cloning: "Cloning the repository",
+  preparing_editor: "Preparing the editor",
   starting: "Booting the workspace",
   waiting_for_agent: "Waiting for the workspace agent",
   syncing: "Syncing your settings",
@@ -151,6 +157,8 @@ export const STEP_HINTS: Partial<Record<Step, string>> = {
     "The first workspace downloads its image once; later ones reuse it.",
   unpacking_image:
     "Turning the download into the disk the workspace boots from.",
+  preparing_editor:
+    "Unpacking the browser editor, once after Puddle is installed or updated.",
   starting: "Booting the workspace's virtual machine, every time it starts.",
   waiting_for_agent:
     "The agent inside the workspace has to answer before it is ready; this takes up to a minute or two.",
@@ -178,6 +186,8 @@ const SCRIPTS: Record<Operation, readonly Step[]> = {
 export function operationOfStep(step: Step): Operation | null {
   // Only a create reports it, and it is not one of the numbered steps ("step 2 of 3").
   if (step === "unpacking_image") return "creating";
+  // Once after an install or an update, before the boot; not one of the numbered steps either.
+  if (step === "preparing_editor") return "starting";
   // `reclaiming` is also the last step of a stop; seen alone it is taken as a reclaim.
   const found = (
     Object.entries(SCRIPTS) as [Operation, readonly Step[]][]
@@ -336,9 +346,6 @@ const EMPTY_ADDRESS =
   "Enter the repository's address, such as owner/repo or https://github.com/owner/repo.";
 const NOT_SHORTHAND =
   "Give owner/repo for a GitHub repository, or the repository's full address.";
-/** True for the refusal of an address that may only be unfinished, so a form waits to show it. */
-export const isIncompleteAddress = (message: string): boolean =>
-  message === NOT_SHORTHAND;
 const DOT_NAME = "The address can't have . or .. as a name in its path.";
 const TRAILING_DOT = "Leave out the dot at the end of the host name.";
 
@@ -400,6 +407,37 @@ export function suggestName(repoUrl: string): string {
   return [...name].slice(0, MAX_NAME_LENGTH).join("");
 }
 
+/** The name a workspace with no repository gets: `scratch-N` for the smallest N no workspace (ignoring case) has taken. */
+export function scratchName(all: readonly Pick<Workspace, "name">[]): string {
+  const taken = new Set(all.map((w) => w.name.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`scratch-${n}`)) n++;
+  return `scratch-${n}`;
+}
+
+/**
+ * The name a copy of `name` gets: `<name> 2`, or the next number no workspace (ignoring case) has
+ * taken. A name that already ends in ` N` is a copy itself, so `api 2` gives `api 3`. The base is
+ * cut so the whole stays within the name limit.
+ */
+export function copyName(
+  name: string,
+  all: readonly Pick<Workspace, "name">[],
+): string {
+  const taken = new Set(all.map((w) => w.name.trim().toLowerCase()));
+  const base = name.trim().replace(/ \d+$/, "");
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    const room = MAX_NAME_LENGTH - suffix.length;
+    const candidate = [...base].slice(0, room).join("").trimEnd() + suffix;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** The New workspace screen opened filled from the workspace `id`. */
+export const likeHref = (id: string): string =>
+  `/workspaces/new?like=${encodeURIComponent(id)}`;
+
 export const MIN_MEMORY_MIB = 256;
 export const MAX_MEMORY_MIB = 1_048_576;
 
@@ -437,12 +475,40 @@ export function diskLabel(w: Workspace): string {
 
 export type DiskKind = components["schemas"]["DiskKind"];
 
-/** The root disk's use in words, or `null` when the host cannot say (no sandbox yet). */
-export function rootDiskLabel(w: Workspace): string | null {
-  if (w.root_disk_size_mib === null) return null;
-  return w.root_disk_used_mib === null
-    ? `${formatMib(w.root_disk_size_mib)} root disk`
-    : `${formatMib(w.root_disk_used_mib)} of ${formatMib(w.root_disk_size_mib)} used`;
+/** `241 MiB of 16 GiB used`, or just the size when what is used isn't known; `null` without a size. */
+export function rootDiskText(
+  used: number | null,
+  size: number | null,
+): string | null {
+  if (size === null) return null;
+  return used === null
+    ? `${formatMib(size)} root disk`
+    : `${formatMib(Math.min(used, size))} of ${formatMib(size)} used`;
+}
+
+/**
+ * The root disk's use in words, or `null` when the host cannot say (no sandbox yet). The figure
+ * is what the guest's own `df /` reads, on every screen.
+ */
+export const rootDiskLabel = (w: Workspace): string | null =>
+  rootDiskText(w.root_disk_used_mib, w.root_disk_size_mib);
+
+/**
+ * `, last reading 3 hours ago` for a root disk figure of a workspace that is not running: the
+ * guest cannot be asked, so the figure is the last one it gave, and the words say so and when.
+ * Empty while it runs, and with no figure or no time for it.
+ */
+export function rootDiskReading(
+  w: Workspace,
+  now: number = Date.now(),
+): string {
+  if (
+    w.status === "running" ||
+    w.root_disk_used_mib === null ||
+    w.root_disk_read_at === null
+  )
+    return "";
+  return `, last reading ${relativeTime(w.root_disk_read_at, now)}`;
 }
 
 /** Whether the host flagged this disk as at or over the warning threshold. */

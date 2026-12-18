@@ -2,7 +2,7 @@
 # Weekly upkeep of the forks Puddle ships (microsandbox, libkrun, russh, imago, libkrunfw): ci/fork-upkeep.py
 # checks that every commit a fork carries over its upstream has a label in ci/fork-labels.tsv (permanent, or an
 # upstream candidate), and replays those commits on upstream's newest code in a scratch checkout. Nothing is pushed.
-# ci/fork-upkeep-issue.sh opens or rewrites one issue here when a commit conflicts, is already upstream, has no
+# ci/fork-upkeep-issue.sh opens or rewrites one issue here when a commit is already upstream, has no
 # label or has a label for a commit that is gone, and closes it on the first clean run. Findings are not a red run:
 # the issue is the signal; only a crash fails the run.
 name: fork-upkeep

@@ -54,33 +54,39 @@ fn no_crate_enables_the_dev_override() {
 
 #[test]
 fn a_release_build_with_the_dev_override_does_not_compile() {
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dev-override-release");
-    let out = std::process::Command::new(env!("CARGO"))
-        .current_dir(workspace_root())
-        .args([
-            "check",
-            "--offline",
-            "--locked",
-            "--release",
-            "-p",
-            "puddle-runtime",
-            "--features",
-            FEATURE,
-            "--message-format",
-            "short",
-        ])
-        .env("CARGO_TARGET_DIR", &target)
-        // Coverage instrumentation flags from the outer run would only slow this build down.
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER")
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    // Only the guard file, not the crate: it has no dependencies, so this takes a second where a
+    // `cargo check --release` of the crate compiled its whole dependency tree cold (over 120 s on a
+    // Windows runner).
+    let guard = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/release_guard.rs");
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dev-override-release");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let rustc = |release: bool| {
+        std::process::Command::new("rustc")
+            .current_dir(workspace_root())
+            .args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "guard"])
+            .args(["--emit", "metadata", "--cfg", "feature=\"dev-override\""])
+            .args(["-C", if release { "debug-assertions=off" } else { "debug-assertions=on" }])
+            .arg("--out-dir")
+            .arg(&out_dir)
+            .arg(&guard)
+            // Coverage instrumentation flags from the outer run are not for this file.
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .output()
+            .unwrap()
+    };
+    let release = rustc(true);
+    let stderr = String::from_utf8_lossy(&release.stderr);
     assert!(
-        !out.status.success(),
+        !release.status.success(),
         "release build with {FEATURE} compiled:\n{stderr}"
     );
     assert!(stderr.contains("development builds only"), "{stderr}");
+    // The same file builds in a debug build, so the failure above is the guard and not a bad command.
+    let debug = rustc(false);
+    assert!(
+        debug.status.success(),
+        "debug build with {FEATURE} failed:\n{}",
+        String::from_utf8_lossy(&debug.stderr)
+    );
 }

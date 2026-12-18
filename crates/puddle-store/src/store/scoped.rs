@@ -46,8 +46,8 @@ impl Store {
 /// A [`Store`] seen as one user (see [`Store::as_user`]).
 #[derive(Clone, Copy)]
 pub struct UserStore<'a> {
-    store: &'a Store,
-    user: UserId,
+    pub(super) store: &'a Store,
+    pub(super) user: UserId,
 }
 
 impl UserStore<'_> {

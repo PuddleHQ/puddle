@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { page } from "$app/state";
+  import WorkspaceSettingsTable from "#lib/components/WorkspaceSettingsTable.svelte";
   import { session } from "#lib/session/session.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
   import { WorkspacePortsStore } from "#lib/stores/workspace-ports.svelte.ts";
@@ -110,34 +111,22 @@
   }
 </script>
 
+<WorkspaceSettingsTable part="ports" />
+
 {#if workspace && store.status === "ready"}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Ports</h2>
-    <p class="muted">
-      The ports programs in this workspace listen on, as the workspace reports
-      them. Forward one to reach it from this computer: the forward is open on
-      127.0.0.1 only, never on your network. Keep a forward and it comes back at
-      every start of the workspace.
-    </p>
+    <p class="muted">Ports from 32768 up are not forwarded on their own.</p>
     {#if remote}
       <p class="muted">
-        This page is open in a browser on another computer, and a forward opens
-        only on the computer Puddle runs on. Forward a port from Puddle's
-        desktop window. You can still see the ports here and stop a forward.
-      </p>
-    {/if}
-    {#if !store.running}
-      <p class="warn" role="status">
-        {workspace.name} is not running, so nothing listens and a port can't be forwarded
-        yet. Forwards you keep are listed and open again when it starts.
+        A forward opens on the computer Puddle runs on, not this one: forward a
+        port from Puddle's desktop window.
       </p>
     {/if}
 
     {#if store.ports.length === 0}
       <p class="muted">
-        {store.running
-          ? "Nothing listens in the workspace and no forward is kept."
-          : "No forward is kept."}
+        {store.running ? "No ports." : "No forward is kept."}
       </p>
     {:else}
       <div class="wrap">
@@ -296,11 +285,6 @@
   }
   .muted {
     color: var(--color-text-muted);
-  }
-  .warn {
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-warning);
-    border-radius: var(--radius-md);
   }
   .error {
     color: var(--color-danger);

@@ -734,6 +734,17 @@ async fn start_once(
     if config.server.kind == ServerKind::CodeServer {
         defaults::merge_at_start(&config.server, &launch.program, account.as_ref())?;
     }
+    // Only a search nicety: a file that cannot be written does not hold the server back.
+    match machine::merge(&config.server) {
+        Ok(made) => {
+            if let Some(account) = &account {
+                for path in made {
+                    account.own(&path)?;
+                }
+            }
+        }
+        Err(err) => tracing::warn!(error = %err, "the editor's Machine settings were not written"),
+    }
     let inherited = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok());
     let mut child = command(launch, Some(&password), inherited, account.as_ref()).spawn()?;
     tracing::info!(
@@ -772,6 +783,7 @@ async fn start_once(
 
 mod control;
 mod defaults;
+mod machine;
 mod password;
 
 #[cfg(test)]

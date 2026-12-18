@@ -84,6 +84,7 @@ cases! {
     file_mount_is_read_only => "a file mount is read-only in the guest",
     dir_mount_is_read_only => "a directory mount is read-only in the guest",
     root_disk_survives_restart_not_remove => "root disk files persist across a restart and go with remove",
+    usage_reads_a_running_sandbox_and_refuses_a_stopped_one => "usage of a running sandbox reads its memory (the guest's balloon statistics reach the host) and a CPU figure; a stopped or unknown one is refused",
     owned_disk_survives_restart_not_remove => "an owned disk is kept across a restart and goes with the sandbox",
     named_volume_survives_restart_and_remove => "volume data is kept across restart, recreate and remove; a plain named mount reattaches it",
     volume_capacity_reads_back => "a volume's capacity reads back",
@@ -738,6 +739,51 @@ async fn root_disk_survives_restart_not_remove<R: Runtime>(c: &Case<'_, R>) -> O
     let sb = step("create again", rt.create(spec(c, &name))).await?;
     let got = read_file(&sb, marker).await?;
     check!(got.is_none(), "a recreated sandbox has the old marker");
+    Ok(())
+}
+
+async fn usage_reads_a_running_sandbox_and_refuses_a_stopped_one<R: Runtime>(
+    c: &Case<'_, R>,
+) -> Outcome {
+    let rt = c.runtime();
+    let name = c.sandbox("a")?;
+    let sb = step("create", rt.create(spec(c, &name))).await?;
+    // The first sample can take a few seconds after the boot.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let usage = loop {
+        match rt.usage(&name).await {
+            Ok(u) if u.memory.is_some() => break u,
+            other if Instant::now() > deadline => {
+                return Err(format!(
+                    "no memory figure within 60 s, last answer {other:?}"
+                ));
+            }
+            _ => tokio::time::sleep(Duration::from_millis(500)).await,
+        }
+    };
+    let memory = usage.memory.ok_or("memory vanished")?;
+    check!(
+        memory.total_bytes > 0 && memory.used_bytes <= memory.total_bytes,
+        "memory {memory:?} is not a share of a total"
+    );
+    check!(
+        usage.cpu_percent >= 0.0 && usage.cpu_percent.is_finite(),
+        "cpu {} is not a percentage",
+        usage.cpu_percent
+    );
+    step("stop", sb.stop()).await?;
+    check!(
+        matches!(
+            rt.usage(&name).await,
+            Err(ComputeError::InvalidState { .. } | ComputeError::Runtime { .. })
+        ),
+        "usage of a stopped sandbox was not refused"
+    );
+    let unknown = c.sandbox("missing")?;
+    check!(
+        matches!(rt.usage(&unknown).await, Err(ComputeError::NotFound { .. })),
+        "usage of an unknown sandbox was not NotFound"
+    );
     Ok(())
 }
 

@@ -2,12 +2,14 @@
 <script lang="ts">
   import { patternLabel } from "#lib/rules/pattern.ts";
   import LoadNotice from "#lib/components/LoadNotice.svelte";
+  import RuleCheckCard from "#lib/components/RuleCheckCard.svelte";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { settleFocus } from "#lib/focus.ts";
   import Plus from "@lucide/svelte/icons/plus";
   import AddRuleDialog from "#lib/components/AddRuleDialog.svelte";
   import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
+  import CoveredRulesDialog from "#lib/components/CoveredRulesDialog.svelte";
   import ExpiryDialog from "#lib/components/ExpiryDialog.svelte";
   import RequestRulesSection from "#lib/components/RequestRulesSection.svelte";
   import RuleSetsSection from "#lib/components/RuleSetsSection.svelte";
@@ -34,6 +36,7 @@
     type ServerError,
   } from "#lib/stores/rules.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { worthAsking, type CoveredRule } from "#lib/rules/covers.ts";
   import {
     isOn,
     userSetNumber,
@@ -75,6 +78,10 @@
     null,
   );
   let deleteEntryOpen = $state(false);
+  // The rule just saved and the rules it covers, while the dialog asks about them.
+  let covering = $state<Rule | null>(null);
+  let covered = $state.raw<CoveredRule[]>([]);
+  let coveredOpen = $state(false);
 
   const own = $derived(store.rules.filter(isOwn));
   const shown = $derived(view(own, filter, sort, now));
@@ -237,6 +244,7 @@
       await ruleSets.refresh();
     }
     toasts.push(`Saved: ${ruleName(result.rule)}.`);
+    await askAboutCovered(result.rule);
     return null;
   }
 
@@ -247,6 +255,28 @@
     addDialog?.clear();
     if (result.rule.scope.type === "set") await ruleSets.refresh();
     toasts.push(`Added: ${ruleName(result.rule)}.`);
+    await askAboutCovered(result.rule);
+    return null;
+  }
+
+  /** After a save: offers to remove the rules the saved rule makes redundant (R-72). */
+  async function askAboutCovered(rule: Rule) {
+    const found = await store.covers(rule.id);
+    if (found === null || !worthAsking(found)) return;
+    covering = rule;
+    covered = found;
+    coveredOpen = true;
+  }
+
+  async function removeCovered(ids: number[]): Promise<string | null> {
+    const rule = covering;
+    if (!rule) return null;
+    const result = await store.absorb(rule.id, ids);
+    if (!result.ok) return result.message;
+    if (rule.scope.type === "set") await ruleSets.refresh();
+    toasts.push(
+      `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by ${patternLabel(rule)}.`,
+    );
     return null;
   }
 
@@ -348,9 +378,7 @@
 <div class="head">
   <div>
     <h1 tabindex="-1" bind:this={heading}>Rules</h1>
-    <p class="sub">
-      What each workspace may reach. Anything without a rule waits in the Inbox.
-    </p>
+    <p class="sub">A request without a rule waits in the Inbox.</p>
     <p class="sub" id="precedence">{PRECEDENCE}</p>
   </div>
   <button
@@ -369,6 +397,8 @@
 {#if store.status === "ready" && store.loadError}
   <LoadNotice what="the rules" message={store.loadError} stale />
 {/if}
+
+<RuleCheckCard />
 
 {#if store.status === "loading"}
   <p class="muted">Loading rules&hellip;</p>
@@ -542,6 +572,12 @@
   tone={draft?.effect === "deny" ? "deny" : "allow"}
   onConfirm={() => void confirmProvider()}
   onCancel={cancelGlobal}
+/>
+<CoveredRulesDialog
+  bind:open={coveredOpen}
+  rule={covering}
+  covers={covered}
+  onRemove={removeCovered}
 />
 <Toast />
 

@@ -135,21 +135,16 @@ fn sparse(path: &Path, length: u64, data: usize) {
 }
 
 #[test]
-fn a_raw_root_disk_is_as_full_as_its_image_is_allocated() {
+fn a_raw_root_disk_is_as_big_as_its_image() {
     let home = Home::new();
     let upper = home.mine().join("upper.ext4");
     sparse(&upper, 64 * MIB, 3 * 1024 * 1024);
     let got = usage(&home.mine()).unwrap();
     assert_eq!(got.size, DiskSize::mib(64));
-    assert!(got.used >= DiskSize::mib(3), "{got:?}");
-    // NTFS allocates a file extended with `set_len` in full unless it is marked sparse, so
-    // only file systems that make holes can show the file under its length.
-    #[cfg(unix)]
-    assert!(got.used < DiskSize::mib(64), "{got:?}");
 }
 
 #[test]
-fn a_qcow2_head_gives_the_virtual_size_and_every_layer_counts() {
+fn a_qcow2_head_gives_the_virtual_size() {
     let home = Home::new();
     let base = home.mine().join("runtime").join("base.raw");
     sparse(&base, 8 * MIB, 2 * 1024 * 1024);
@@ -161,7 +156,6 @@ fn a_qcow2_head_gives_the_virtual_size_and_every_layer_counts() {
     home.journal(&[&base, &head]);
     let got = usage(&home.mine()).unwrap();
     assert_eq!(got.size, DiskSize::mib(16));
-    assert!(got.used >= DiskSize::mib(2), "{got:?}");
 }
 
 #[test]

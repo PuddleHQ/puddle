@@ -424,6 +424,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crash-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest crash or failed start in the data folder that the user has not dismissed, or `null`.
+         *     A crash file this run wrote itself is not announced: the notice is for the launch after one.
+         */
+        get: operations["get_crash_notice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crash-notice/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records that the user has seen the notice, so the same crash or failed start is not announced
+         *     again; one that happens after it is.
+         */
+        post: operations["dismiss_crash_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/credential-store/retry": {
         parameters: {
             query?: never;
@@ -844,6 +884,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the download of the default image stands, when a person started one ahead of the
+         *     first create (`idle` until then). A client refetches nothing: `image_download_changed` carries
+         *     the same body.
+         */
+        get: operations["get_image_download"];
+        put?: never;
+        /**
+         * Starts downloading the default image now, so the first create does not wait for it, and
+         *     answers at once. A create while it runs joins it. Doing it while one runs or after the image
+         *     is local changes nothing; after a failure or a cancel it continues where it stopped. Nothing
+         *     else starts this download.
+         */
+        post: operations["start_image_download"];
+        /**
+         * Stops a running download. What was fetched stays, so a new start continues from it; a create
+         *     that had joined it pulls the image itself. With no download running it changes nothing.
+         */
+        delete: operations["cancel_image_download"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -1087,6 +1158,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pending/{id}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requests recorded behind one pending request, grouped by method and path (newest first,
+         *     at most 50 groups). Only plain HTTP records a path; no header, query string or body is ever
+         *     recorded.
+         */
+        get: operations["pending_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/presence": {
         parameters: {
             query?: never;
@@ -1124,6 +1216,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proxy-sign-in-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The proxies the network announced (WPAD) that asked for a sign-in and wait for the user's
+         *     answer, and the answers kept. Until a proxy is allowed nothing identifying the user is sent to
+         *     it, and a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`). A
+         *     proxy named by the settings or policy, or inside the machine's own DNS suffix, is never asked
+         *     about.
+         */
+        get: operations["list_proxy_sign_in_questions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proxy-sign-in-questions/{host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answers "sign in to the proxy `host` with your Windows account?" for every port of the host.
+         *     The answer is kept in the settings and used at once: allowed, the next connection signs in;
+         *     denied, connections through it stay refused and it is not asked about again.
+         */
+        put: operations["answer_proxy_sign_in"];
+        post?: never;
+        /**
+         * Removes the answer for the proxy host `host`: its next sign-in asks again. One with no answer
+         *     is fine.
+         */
+        delete: operations["forget_proxy_sign_in"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1482,6 +1622,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Says what the rules would do for a request to an address from a workspace, without making
+         *     the request or recording anything: allowed, denied, or asks (it would wait in the Inbox),
+         *     and the rule or set that decided.
+         */
+        post: operations["check_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/{id}": {
         parameters: {
             query?: never;
@@ -1499,6 +1660,46 @@ export interface paths {
         post?: never;
         /** Deletes a rule. */
         delete: operations["delete_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{id}/absorb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Removes covered rules this rule makes redundant (`cover` is `redundant`), in one change with
+         *     one `rules_absorbed` record. Refused whole when any id is not such a rule now.
+         */
+        post: operations["absorb_rules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{id}/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rules this rule covers: switched on, unexpired, of the same scope, and every host they
+         *     match it matches too. Each says whether removing it would change an answer. Reads only.
+         */
+        get: operations["rule_covers"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2633,10 +2834,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{id}/uploads/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stores the request body as the file `name` in a folder of the running workspace and answers
+         *     the path it got. The body is the file's bytes and is passed on as it arrives, so a large file
+         *     does not sit in memory and the request has no total time limit (it ends when no byte arrives for
+         *     a minute). `Content-Length` is required. Nothing is overwritten: a taken name becomes
+         *     `name (1).ext`, `name (2).ext`, and the answer says which.
+         */
+        post: operations["upload_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How busy the running workspace is: CPU, memory and root disk as its guest reports them,
+         *     sampled about once a second. A stopped workspace answers `running: false` and no figures; a
+         *     figure the guest has not reported yet is `null`.
+         */
+        get: operations["workspace_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What an absorb removed. */
+        AbsorbOutcome: {
+            /** @description The rules removed. */
+            removed: components["schemas"]["Rule"][];
+            /** @description The covering rule. */
+            rule: components["schemas"]["Rule"];
+        };
+        /** @description `POST /api/rules/{id}/absorb`: the covered rules to remove. */
+        AbsorbRequest: {
+            /** @description Ids of rules the rule makes redundant (`cover` is `redundant`), at most 64. */
+            ids: number[];
+        };
+        /**
+         * @description The accent colour that marks a workspace.
+         * @enum {string}
+         */
+        AccentColour: "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
         /** @description Who a credential's account is, to prefill an identity. */
         AccountProfile: {
             /** @description The account name on the host; `null` when it could not be read. */
@@ -2906,6 +3168,16 @@ export interface components {
              *     computer: an editor would open on the host's screen, not on the asker's.
              */
             opened: boolean;
+        };
+        /** @description A rule a `rules_absorbed` record removed. */
+        AuditAbsorbedRule: {
+            /**
+             * Format: int64
+             * @description Row id.
+             */
+            id: number;
+            /** @description `example.com` or `.example.com`. */
+            pattern: string;
         };
         /** @description One audit record with its position in the log. */
         AuditEntry: {
@@ -3241,6 +3513,20 @@ export interface components {
             /** @enum {string} */
             type: "rule_deleted";
         } | {
+            /** @description Who removed them. */
+            actor: components["schemas"]["Actor"];
+            /** @description The rules removed; each had the covering rule's scope and effect. */
+            removed: components["schemas"]["AuditAbsorbedRule"][];
+            /** @description The covering rule. */
+            rule: components["schemas"]["AuditRule"];
+            /**
+             * Format: int64
+             * @description Epoch ms.
+             */
+            ts: number;
+            /** @enum {string} */
+            type: "rules_absorbed";
+        } | {
             /** @description The rule. */
             rule: components["schemas"]["AuditRule"];
             /**
@@ -3343,10 +3629,14 @@ export interface components {
             /** @enum {string} */
             type: "rule_set_changed";
         } | {
-            /** @description Reasons that now apply. */
-            added: components["schemas"]["SystemReason"][];
-            /** @description Reasons that no longer apply. */
-            removed: components["schemas"]["SystemReason"][];
+            /** @description Reasons that now apply, by their System managed reason name (`mise`). */
+            added: string[];
+            /**
+             * @description Reasons that no longer apply: a System managed reason name, or an editor reason of an
+             *     earlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,
+             *     `direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for.
+             */
+            removed: string[];
             /**
              * Format: int64
              * @description Epoch ms.
@@ -3577,7 +3867,7 @@ export interface components {
          * @description The record types, for the `type` filter.
          * @enum {string}
          */
-        AuditType: "connection" | "pending_created" | "pending_decided" | "pending_expired" | "pending_suppressed" | "rule_created" | "rule_updated" | "rule_switched" | "rule_deleted" | "rule_expired" | "request_rule_created" | "request_rule_deleted" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_switched" | "rule_set_changed" | "system_managed_changed" | "workspace_op" | "audit_trimmed";
+        AuditType: "connection" | "pending_created" | "pending_decided" | "pending_expired" | "pending_suppressed" | "rule_created" | "rule_updated" | "rule_switched" | "rule_deleted" | "rules_absorbed" | "rule_expired" | "request_rule_created" | "request_rule_deleted" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_switched" | "rule_set_changed" | "system_managed_changed" | "workspace_op" | "audit_trimmed";
         /**
          * @description Whether this Puddle can be signed in to, and how. Anyone who can reach the address may read
          *     it; it holds no name.
@@ -3804,6 +4094,39 @@ export interface components {
             /** @description Microsoft's VS Code server and its licence terms. */
             vscode_server: components["schemas"]["Consent"];
         };
+        /**
+         * @description What a covered rule does next to the rule that covers it.
+         * @enum {string}
+         */
+        CoverOutcome: "redundant" | "needed" | "stays" | "overridden";
+        /** @description A rule the rule covers. */
+        CoveredRule: {
+            /** @description What it does next to the covering rule. */
+            cover: components["schemas"]["CoverOutcome"];
+            /** @description The covered rule. */
+            rule: components["schemas"]["Rule"];
+        };
+        /** @description The newest crash or failed start the user has not been told about. */
+        CrashNotice: {
+            /**
+             * Format: int64
+             * @description When it happened, in milliseconds since 1970. `dismiss` takes this value back.
+             */
+            at_ms: number;
+            /** @description For a failed start, the first line of the reason, with secrets cut out. */
+            detail: string | null;
+            /** @description Whether Puddle crashed or did not start. */
+            kind: components["schemas"]["CrashNoticeKind"];
+        };
+        /**
+         * @description What went wrong on the launch the notice is about.
+         * @enum {string}
+         */
+        CrashNoticeKind: "crash" | "startup_error";
+        /** @description The answer of `GET /api/crash-notice`. */
+        CrashNoticeState: {
+            notice: components["schemas"]["CrashNotice"] | null;
+        };
         /** @description The name of the account to make. */
         CreateUserRequest: {
             /** @description The new user's name: 1 to 64 characters, unique ignoring case. */
@@ -4024,6 +4347,14 @@ export interface components {
          * @enum {string}
          */
         DiskSpaceLevel: "ok" | "low" | "critical";
+        /** @description What a dismiss says it has seen. */
+        DismissCrashNotice: {
+            /**
+             * Format: int64
+             * @description The `at_ms` of the notice the user dismissed: a crash that came after it stays announced.
+             */
+            at_ms: number;
+        };
         /** @description One line of the system check. */
         DoctorCheck: {
             /** @description Raw evidence: an OS error, the runtime's last output lines; `null` when there is none. */
@@ -4156,6 +4487,8 @@ export interface components {
         };
         /** @description The values a workspace gets: its override, else the global value, else Puddle's default. */
         EffectiveSettings: {
+            /** @description The accent colour that marks the workspace. */
+            accent: components["schemas"]["ResolvedAccent"];
             /** @description Whether logins made inside the workspace are captured. */
             capture_logins: components["schemas"]["ResolvedBool"];
             /** @description Clipboard reads. */
@@ -4414,6 +4747,11 @@ export interface components {
             /** @enum {string} */
             type: "repo_lists_changed";
         } | {
+            /** @description Where the download stands now; the same as `GET /api/image-download`. */
+            download: components["schemas"]["ImageDownload"];
+            /** @enum {string} */
+            type: "image_download_changed";
+        } | {
             /** @enum {string} */
             type: "ssh_agent_asks_changed";
             /** @description The workspace. */
@@ -4609,6 +4947,14 @@ export interface components {
             scheme: string | null;
             /** @enum {string} */
             type: "proxy_sign_in_failed";
+        } | {
+            /** @description The proxy host, lower case, without the port (the answer covers every port). */
+            host: string;
+            /** @enum {string} */
+            type: "proxy_sign_in_asked";
+        } | {
+            /** @enum {string} */
+            type: "proxy_sign_in_answers_changed";
         } | {
             /** @enum {string} */
             type: "problems_changed";
@@ -4857,6 +5203,8 @@ export interface components {
         Health: {
             /** @description The API contract's version (`API_VERSION` in `puddle-api`). */
             api_version: string;
+            /** @description The commit this build was made from (9 characters), or `dev` for a build that was not stamped. */
+            commit: string;
             /**
              * @description The build of the app this server serves, read from the build's own `_app/version.json`: a
              *     page that carries another build is stale and reloads. `null` when the server serves no
@@ -4960,6 +5308,31 @@ export interface components {
             /** @description The workspaces it is on. */
             workspaces: components["schemas"]["WorkspaceId"][];
         };
+        /** @description The image download as `GET /api/image-download` and the `image_download_changed` event give it. */
+        ImageDownload: {
+            /**
+             * Format: int64
+             * @description Bytes done so far while `state` is `downloading` or `unpacking`; `null` otherwise.
+             */
+            bytes_done: number | null;
+            /**
+             * Format: int64
+             * @description Bytes in all, when known (it is not before the registry has answered); `null` otherwise.
+             */
+            bytes_total: number | null;
+            /**
+             * @description Why it failed, when `state` is `failed`; `null` otherwise. It can quote tool output:
+             *     escape it when rendering.
+             */
+            reason: string | null;
+            /** @description Where it stands. */
+            state: components["schemas"]["ImageDownloadState"];
+        };
+        /**
+         * @description Where the image download stands.
+         * @enum {string}
+         */
+        ImageDownloadState: "idle" | "downloading" | "unpacking" | "ready" | "failed";
         /** @description The inbox: open requests grouped by registrable domain, most recent group first. */
         Inbox: {
             /**
@@ -5536,6 +5909,13 @@ export interface components {
              */
             program: string | null;
             /**
+             * @description What the request is for, when the host is one an editor or SSH client is known to use
+             *     (`VS Code server download` for `update.code.visualstudio.com`). Puddle allows none of these
+             *     hosts by itself (rules spec R-41), so the first use of an editor waits here. `null` for
+             *     any other host.
+             */
+            purpose: string | null;
+            /**
              * Format: int64
              * @description The rule that decided it.
              */
@@ -5555,6 +5935,46 @@ export interface components {
             suffix_offer_accepted: boolean;
             /** @description The requesting workspace. */
             workspace: components["schemas"]["WorkspaceId"];
+        };
+        /** @description Recorded requests of one pending request that share a method and path (R-24, R-26). */
+        PendingRequestGroup: {
+            /**
+             * Format: int64
+             * @description How many recorded requests this group stands for.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Epoch ms of the latest one.
+             */
+            last_ts: number;
+            /**
+             * @description The HTTP method, where Puddle read a request line (plain HTTP). `null` for a connection
+             *     whose request Puddle did not read, such as HTTPS before an approval. Untrusted (it comes
+             *     from the guest): escape it when rendering.
+             */
+            method: string | null;
+            /**
+             * @description The path, cut to 1 KiB, without query string. `null` where `method` is. Untrusted: escape
+             *     it when rendering, and treat a long segment as possibly secret.
+             */
+            path: string | null;
+            /** @description Whether `path` was cut to fit. */
+            path_truncated: boolean;
+        };
+        /**
+         * @description The requests behind a pending request, as far as they were recorded: no header, query string or
+         *     body is ever recorded. A request the per-second record limit dropped, or the sweep merged, is
+         *     not in it, so the counts can be lower than the request's `attempts`.
+         */
+        PendingRequestList: {
+            /** @description At most 50 groups, newest first. */
+            groups: components["schemas"]["PendingRequestGroup"][];
+            /**
+             * Format: int64
+             * @description How many more groups there were.
+             */
+            more: number;
         };
         /**
          * @description Where a pending request is in its life (R-12).
@@ -5758,10 +6178,37 @@ export interface components {
             /** @description Why the system settings, or a part of them, could not be read; `null` when they could. */
             settings_error: string | null;
         };
+        /** @description The user's answer for one proxy host. */
+        ProxySignInAnswerRequest: {
+            /** @description Sign in to it with the user's own account (`true`) or never (`false`). */
+            allow: boolean;
+        };
+        /** @description One answer to "sign in to the proxy with your Windows account?". */
+        ProxySignInAnswerView: {
+            /** @description Signing in is allowed; `false` means denied. */
+            allow: boolean;
+            /**
+             * Format: int64
+             * @description When the user answered, in milliseconds since the epoch.
+             */
+            at: number;
+            /** @description The proxy host, lower case, without the port: the answer covers every port. */
+            host: string;
+        };
         /** @description The proxies Puddle holds a sign-in for. */
         ProxySignInList: {
             /** @description Sorted by proxy. */
             sign_ins: components["schemas"]["StoredSignIn"][];
+        };
+        /** @description The proxies the network announced that wait for the user's answer, and the answers kept. */
+        ProxySignInQuestions: {
+            /** @description The answers kept, sorted by host. */
+            answers: components["schemas"]["ProxySignInAnswerView"][];
+            /**
+             * @description Proxy hosts that asked for a sign-in and have no answer yet, sorted. Until one is answered,
+             *     a connection through it is refused (`502`, `x-puddle-blocked-by: upstream-auth`).
+             */
+            waiting: string[];
         };
         /** @description Stores or replaces the sign-in for one proxy. */
         ProxySignInRequest: {
@@ -6056,6 +6503,12 @@ export interface components {
         RequestRuleList: {
             /** @description In id order. */
             rules: components["schemas"]["RequestRule"][];
+        };
+        /** @description The effective accent colour and where it came from. */
+        ResolvedAccent: {
+            /** @description Where it came from. */
+            source: components["schemas"]["SettingSource"];
+            value: components["schemas"]["AccentColour"] | null;
         };
         /** @description An effective on/off value and where it came from. */
         ResolvedBool: {
@@ -6369,6 +6822,56 @@ export interface components {
              */
             source_pending_id: number | null;
         };
+        /** @description Why the proxy refuses the address before it asks the rules, so no rule can let it through. */
+        RuleBlock: {
+            /** @description What the block means and what would change it, in words for the page. */
+            message: string;
+            /** @description The audit reason code of the block (`toggle:private`, `puddle_endpoint`, ...). */
+            reason: string;
+        };
+        /** @description The answer: nothing was requested and nothing was recorded. */
+        RuleCheck: {
+            blocked_by: components["schemas"]["RuleBlock"] | null;
+            decided_by: components["schemas"]["RuleDecider"] | null;
+            /** @description The host the target names, lower case. */
+            host: string;
+            /**
+             * Format: int32
+             * @description The port the target names, if any.
+             */
+            port: number | null;
+            /** @description What the rules say. */
+            verdict: components["schemas"]["RuleVerdict"];
+        };
+        /** @description `POST /api/rules/check`: one address and the workspace that would ask for it. */
+        RuleCheckRequest: {
+            /**
+             * @description A URL (`https://api.example.com/v1`) or a host with an optional port (`example.com:443`).
+             *     Only the host decides: rules do not look at the port or the path.
+             */
+            target: string;
+            /** @description The workspace whose rules and switched-on sets answer. */
+            workspace: string;
+        };
+        /** @description The switched-on, unexpired rules of the same scope whose every host the rule matches too. */
+        RuleCovers: {
+            /** @description The covered rules, oldest first. Empty for a rule that is off or expired. */
+            covers: components["schemas"]["CoveredRule"][];
+        };
+        /** @description What decided: a rule of the user's, or an entry of a rule set. */
+        RuleDecider: {
+            /** @description The rule's host pattern (`example.com` or `*.example.com`); `null` when `rule_id` is. */
+            pattern: string | null;
+            /** @description How the pattern matched the host. */
+            pattern_kind: components["schemas"]["PatternKind"];
+            /**
+             * Format: int64
+             * @description The rule row, when one decided; `null` for an entry of a built-in or System managed set.
+             */
+            rule_id: number | null;
+            /** @description The rule set's name, when a set decided; `null` for one of the user's own rules. */
+            set: string | null;
+        };
         /**
          * @description Why a rule was deleted.
          * @enum {string}
@@ -6558,6 +7061,11 @@ export interface components {
          * @enum {string}
          */
         RuleSwitchKind: "rule" | "request_rule" | "builtin_entry";
+        /**
+         * @description What the rules say now.
+         * @enum {string}
+         */
+        RuleVerdict: "allowed" | "denied" | "asks";
         /** @description One safety copy of the state a restore replaced. */
         SafetyCopy: {
             /** @description The folder name, the UTC time it was made (`20261115T225500Z`). */
@@ -6652,6 +7160,7 @@ export interface components {
          *     global value, then Puddle's default) applies.
          */
         SettingsLayer: {
+            accent: components["schemas"]["AccentColour"] | null;
             /**
              * @description Whether a login made inside the workspace (Claude Code, `gh`, Copilot CLI) is captured:
              *     Puddle keeps the real token on the host and the workspace holds a stand-in that works
@@ -6994,10 +7503,11 @@ export interface components {
             workspace: components["schemas"]["WorkspaceId"] | null;
         };
         /**
-         * @description Why Puddle allows a System managed host: a choice you made.
+         * @description Why Puddle allows a System managed host: a choice you made. No editor or SSH client is one:
+         *     their hosts wait for approval like any other.
          * @enum {string}
          */
-        SystemReason: "microsoft_server" | "code_server" | "direct_ssh" | "direct_ssh_cursor" | "direct_ssh_jetbrains" | "direct_ssh_zed" | "mise";
+        SystemReason: "mise";
         /** @description The size a new terminal starts with. */
         TerminalRequest: {
             /**
@@ -7225,13 +7735,13 @@ export interface components {
             density: components["schemas"]["DensityChoice"] | null;
             /**
              * Format: int32
-             * @description The free space, in GB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
+             * @description The free space, in GiB, under which `puddle doctor` fails; 1 to 10000, default 5, never above
              *     the warning line.
              */
             disk_fail_free_gb: number | null;
             /**
              * Format: int32
-             * @description The free space, in GB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
+             * @description The free space, in GiB (1024 x 1024 x 1024 bytes), under which `puddle doctor` warns and the
              *     app says so; 1 to 10000, default 20.
              */
             disk_warn_free_gb: number | null;
@@ -7243,6 +7753,12 @@ export interface components {
             disk_warning_percent: number | null;
             /** @description The inbox's single-key shortcuts A, D, J and K (default on). */
             inbox_shortcuts: boolean | null;
+            /**
+             * @description The version of Puddle whose "what's new" banner this window last showed (or was first
+             *     opened on), such as `0.2.1`; `null` on a fresh install. Blank is unset; at most 64
+             *     characters, no control characters.
+             */
+            last_seen_version: string | null;
             log_level: components["schemas"]["LogLevelChoice"] | null;
             /** @description Minimizing hides the window to the tray instead of the taskbar (default off). */
             minimize_to_tray: boolean | null;
@@ -7259,9 +7775,21 @@ export interface components {
             notify_only_unfocused: boolean | null;
             /** @description Notify when a workspace is killed for running out of memory (default on). */
             notify_oom: boolean | null;
+            /**
+             * @description Raise a notice when a port starts listening in a workspace (default on). It never hides the
+             *     port from the workspace's Ports tab.
+             */
+            notify_port_listening: boolean | null;
             /** @description Notify when a workspace stops or crashes without being asked to (default on). */
             notify_unexpected_stop: boolean | null;
+            /** @description Notify when a create or start that took over 20 s finishes, ready or failed (default on). */
+            notify_workspace_ready: boolean | null;
             palette: components["schemas"]["PaletteChoice"] | null;
+            /**
+             * @description Start the workspaces that were running when Puddle last quit cleanly, one after the
+             *     other, at the next start (default off). A start after a crash restores nothing.
+             */
+            restore_running: boolean | null;
             /** @description The system sound with a notification (default off). */
             sound: boolean | null;
             /**
@@ -7273,6 +7801,7 @@ export interface components {
             /** @description Start Puddle when the user signs in to the computer (default off). */
             start_at_login: boolean | null;
             theme: components["schemas"]["ThemeChoice"] | null;
+            workspace_sort: components["schemas"]["WorkspaceSortChoice"] | null;
         };
         /** @description What taking back a decision did. */
         UndoOutcome: {
@@ -7319,6 +7848,27 @@ export interface components {
             /** @description Global, one workspace, or a rule set of yours. */
             scope: components["schemas"]["RuleScope"];
         };
+        /** @description Where a stored file is. */
+        UploadedFile: {
+            /**
+             * @description The file's full path in the workspace. It differs from the name asked for when that name
+             *     was taken (`a (1).txt`): nothing is overwritten.
+             */
+            path: string;
+        };
+        /** @description How much of something is in use, in MiB. */
+        UsageFigure: {
+            /**
+             * Format: int64
+             * @description What there is.
+             */
+            total_mib: number;
+            /**
+             * Format: int64
+             * @description In use now.
+             */
+            used_mib: number;
+        };
         /**
          * @description What an account is.
          * @enum {string}
@@ -7349,6 +7899,7 @@ export interface components {
          *     user put there), and the sandbox that runs it.
          */
         Workspace: {
+            accent: components["schemas"]["AccentColour"] | null;
             /**
              * @description What the workspace's state admits now, from the same rules the calls are checked by:
              *     offer these and grey out the rest. Empty while an operation runs.
@@ -7418,6 +7969,12 @@ export interface components {
             name: string;
             /** @description The repositories Puddle manages for it, in the order they were added (0 to 100). */
             repositories: components["schemas"]["WorkspaceRepository"][];
+            /**
+             * Format: int64
+             * @description Epoch ms the guest gave `root_disk_used_mib`; `null` when it has not since this workspace
+             *     was made. A stopped workspace shows the figure as the last reading from then.
+             */
+            root_disk_read_at: number | null;
             /**
              * Format: int64
              * @description The root disk's size in MiB: the most the home directory, tool caches and installed
@@ -7525,7 +8082,7 @@ export interface components {
          * @description What a `workspace_op` record is about.
          * @enum {string}
          */
-        WorkspaceOpKind: "create" | "delete" | "rename" | "start" | "stop" | "identity_created" | "identity_updated" | "identity_deleted" | "identity_default_set" | "identities_changed" | "identities_reordered" | "repo_added" | "repo_switched" | "repo_removed" | "git_switches_changed" | "git_repaired" | "root_disk_grown" | "ssh_agent_signed" | "ssh_agent_refused" | "ssh_agent_answered" | "audit_retention_changed" | "audit_pruned";
+        WorkspaceOpKind: "create" | "delete" | "rename" | "start" | "stop" | "identity_created" | "identity_updated" | "identity_deleted" | "identity_default_set" | "identities_changed" | "identities_reordered" | "repo_added" | "repo_switched" | "repo_removed" | "git_switches_changed" | "git_repaired" | "root_disk_grown" | "ssh_agent_signed" | "ssh_agent_refused" | "ssh_agent_answered" | "audit_retention_changed" | "audit_pruned" | "settings_changed";
         /**
          * @description How a workspace operation ended.
          * @enum {string}
@@ -7616,6 +8173,11 @@ export interface components {
             workspace: components["schemas"]["WorkspaceId"];
         };
         /**
+         * @description The order of the workspace list.
+         * @enum {string}
+         */
+        WorkspaceSortChoice: "name" | "status" | "created";
+        /**
          * @description A workspace's state: its sandbox's state as the runtime reports it (msb's states, one for one).
          * @enum {string}
          */
@@ -7624,7 +8186,7 @@ export interface components {
          * @description Where a long workspace operation is, as [`Event::WorkspaceProgress`] reports it.
          * @enum {string}
          */
-        WorkspaceStep: "preparing_volume" | "pulling_image" | "unpacking_image" | "cloning" | "starting" | "waiting_for_agent" | "syncing" | "checking" | "reclaiming" | "resetting_root_disk" | "growing_root_disk" | "stopping" | "removing" | "done" | "failed";
+        WorkspaceStep: "preparing_volume" | "pulling_image" | "unpacking_image" | "cloning" | "preparing_editor" | "starting" | "waiting_for_agent" | "syncing" | "checking" | "reclaiming" | "resetting_root_disk" | "growing_root_disk" | "stopping" | "removing" | "done" | "failed";
         /** @description Changes a workspace's two switches; a switch left out stays as it is. */
         WorkspaceSwitchesRequest: {
             /** @description "Only pull from allowed repositories": the workspace's own value. */
@@ -7654,6 +8216,32 @@ export interface components {
              *     (default on).
              */
             repo_code: boolean | null;
+        };
+        /**
+         * @description What the workspace's guest reports of its own CPU, memory and root disk, sampled about once a
+         *     second. A figure the guest has not reported is `null`: the page says "not available" rather
+         *     than showing zero.
+         */
+        WorkspaceUsage: {
+            /**
+             * Format: float
+             * @description The guest's CPU use over the last sample: 100 is one vCPU fully busy, so the most it
+             *     reads is 100 times the workspace's vCPU count. `null` when not available.
+             */
+            cpu_percent: number | null;
+            /**
+             * Format: int32
+             * @description The vCPUs the workspace has (its setting; a running one keeps what it booted with until
+             *     it restarts), also when it is stopped.
+             */
+            cpus: number;
+            memory: components["schemas"]["UsageFigure"] | null;
+            root_disk: components["schemas"]["UsageFigure"] | null;
+            /**
+             * @description The workspace runs and so has figures. A stopped one answers `false` and `null` for the
+             *     rest: its configured sizes are on the workspace itself.
+             */
+            running: boolean;
         };
     };
     responses: never;
@@ -9353,6 +9941,129 @@ export interface operations {
             };
             /** @description Puddle failed; see its log */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_crash_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the notice to show, or none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrashNoticeState"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description only the owner may read it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    dismiss_crash_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissCrashNotice"];
+            };
+        };
+        responses: {
+            /** @description recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description only the owner may dismiss it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the record could not be written */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11226,6 +11937,174 @@ export interface operations {
             };
         };
     };
+    get_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    start_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_image_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the download's state after the stop */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDownload"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     inbox: {
         parameters: {
             query?: never;
@@ -12258,6 +13137,74 @@ export interface operations {
             };
         };
     };
+    pending_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description pending request id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the recorded requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingRequestList"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     report: {
         parameters: {
             query?: never;
@@ -12363,6 +13310,229 @@ export interface operations {
             };
             /** @description Host is not the API's own address */
             421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_proxy_sign_in_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the waiting proxies and the answers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    answer_proxy_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the proxy host (a port is ignored) */
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxySignInAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description kept; the questions and answers now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description not a proxy host */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    forget_proxy_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the proxy host (a port is ignored) */
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description removed; the questions and answers now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxySignInQuestions"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description written by a newer Puddle (newer_settings), or damaged (settings_unreadable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description not a proxy host */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14054,6 +15224,84 @@ export interface operations {
             };
         };
     };
+    check_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description what the rules say */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCheck"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no host can be read from the address */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     update_rule: {
         parameters: {
             query?: never;
@@ -14154,6 +15402,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    absorb_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description rule id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsorbRequest"];
+            };
+        };
+        responses: {
+            /** @description the rules removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsorbOutcome"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description an id is not a rule this rule makes redundant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description more than 64 ids */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rule_covers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description rule id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the covered rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCovers"];
                 };
             };
             /** @description missing or wrong bearer token */
@@ -19529,6 +20935,206 @@ export interface operations {
             };
             /** @description a bad name */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    upload_file: {
+        parameters: {
+            query?: {
+                /** @description an absolute folder in the workspace; missing parts are created (default /workspace/uploads) */
+                folder?: string;
+            };
+            header?: never;
+            path: {
+                /** @description workspace id */
+                id: string;
+                /** @description the file's name: one path part, at most 255 bytes */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description the file */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description the file is stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedFile"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no part of the file arrived for a minute; nothing is stored */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the workspace is not running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no Content-Length */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the file is larger than 4 GiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description the name or folder is refused, or the body is not as long as Content-Length says; the message says why */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Puddle failed; see its log */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description uploads are not available, or the workspace could not store the file (its disk is full, a folder is not writable); the message says why */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    workspace_usage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description workspace id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the workspace's usage now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceUsage"];
+                };
+            };
+            /** @description missing or wrong bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description forbidden origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description no such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Host is not the API's own address */
+            421: {
                 headers: {
                     [name: string]: unknown;
                 };

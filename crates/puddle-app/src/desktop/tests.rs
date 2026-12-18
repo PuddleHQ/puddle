@@ -10,12 +10,21 @@ use super::*;
 fn a_notification_opens_the_inbox_at_its_request_or_the_inbox_as_it_is() {
     let base = Url::parse("http://127.0.0.1:4000/settings?x=1#top").unwrap();
     assert_eq!(
-        inbox_url(&base, Opens::Request(42)).as_str(),
+        notice_url(&base, Opens::Request(42)).as_str(),
         "http://127.0.0.1:4000/inbox?request=42#top"
     );
     assert_eq!(
-        inbox_url(&base, Opens::Inbox).as_str(),
+        notice_url(&base, Opens::Inbox).as_str(),
         "http://127.0.0.1:4000/inbox#top"
+    );
+}
+
+#[test]
+fn a_ready_notification_opens_the_workspace_page_and_drops_the_old_query_and_path() {
+    let base = Url::parse("http://127.0.0.1:4000/inbox?request=1#top").unwrap();
+    assert_eq!(
+        notice_url(&base, Opens::Workspace("demo".to_owned())).as_str(),
+        "http://127.0.0.1:4000/workspaces/demo#top"
     );
 }
 

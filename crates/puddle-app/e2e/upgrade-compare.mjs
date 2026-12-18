@@ -7,8 +7,8 @@
 /** The GET calls dumped before the upgrade and compared after it (the playbook's S2.7c list, plus the environment). */
 export const DUMPED = ["/api/workspaces", "/api/rules", "/api/pending", "/api/settings", "/api/identities", "/api/env"];
 
-/** Keys whose value legitimately differs after a restart or an upgrade, at any depth: the last read of a credential. */
-const VOLATILE = new Set(["last_check", "checked_at"]);
+/** Keys whose value legitimately differs after a restart or an upgrade, at any depth: the last read of a credential, and the version the window last announced (the first window of a newer build records its own). */
+const VOLATILE = new Set(["last_check", "checked_at", "last_seen_version"]);
 
 const byId = (list) => [...list].sort((a, b) => Number(a.id) - Number(b.id) || String(a.id).localeCompare(String(b.id)));
 

@@ -142,7 +142,7 @@ pub(crate) fn used_mib(bytes: u64) -> DiskSize {
 /// catalog field for it is never updated after the volume is made, so the file is read. `None`
 /// for a volume with no image of its own, or an image that cannot be looked at (logged, because
 /// the workspace card then shows no use).
-fn used_of(name: &str, image: Option<PathBuf>) -> Option<DiskSize> {
+pub(crate) fn used_of(name: &str, image: Option<PathBuf>) -> Option<DiskSize> {
     let image = image?;
     match puddle_fs::allocated_bytes(&image) {
         Ok(bytes) => Some(used_mib(bytes)),
@@ -153,14 +153,34 @@ fn used_of(name: &str, image: Option<PathBuf>) -> Option<DiskSize> {
     }
 }
 
-/// The catalog entry as a [`VolumeInfo`].
-pub(crate) fn info(handle: &Volume, holders: &BTreeMap<String, String>) -> VolumeInfo {
+/// The catalog entry as a [`VolumeInfo`], with `used` as [`used_of`] read it.
+pub(crate) fn info(
+    handle: &Volume,
+    holders: &BTreeMap<String, String>,
+    used: Option<DiskSize>,
+) -> VolumeInfo {
     VolumeInfo {
         name: handle.name().to_owned(),
         size: capacity(handle),
-        used: used_of(handle.name(), handle.disk_path()),
+        used,
         holder: holders.get(handle.name()).cloned(),
     }
+}
+
+/// What each of `images` (a volume's name and its disk image) takes on the host, read on the
+/// blocking pool: opening the image of a volume whose guest is flushing it can take seconds (seen
+/// on Windows), which must not hold an async worker.
+pub(crate) async fn used_of_each(
+    images: Vec<(String, Option<PathBuf>)>,
+) -> Result<Vec<Option<DiskSize>>, ComputeError> {
+    tokio::task::spawn_blocking(move || {
+        images
+            .into_iter()
+            .map(|(name, image)| used_of(&name, image))
+            .collect()
+    })
+    .await
+    .map_err(|e| crate::error::runtime("read the volumes' use of the disk", &e))
 }
 
 #[cfg(test)]

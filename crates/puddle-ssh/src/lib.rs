@@ -30,8 +30,10 @@
 #![forbid(unsafe_code)]
 
 pub mod bridge;
+mod closed;
 mod endpoint;
 mod refusal;
 
+pub use closed::Closed;
 pub use endpoint::{MAX_SESSIONS, SshEndpoint, SshTarget};
 pub use refusal::{HELLO, REFUSAL_PREFIX, refusal_line, sanitize_reason};

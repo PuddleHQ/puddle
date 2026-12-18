@@ -24,6 +24,30 @@ test.describe("the app shell, served by the real API", () => {
     await signIn(page);
   });
 
+  test("About shows the version and commit the server reports", async ({
+    page,
+  }) => {
+    await openRoute(page, "/workspaces", { content: false });
+    // The page's own token, as the app presents it: the health route is not open.
+    const health = await page.evaluate(async () => {
+      const token = (window as unknown as { __PUDDLE__: { token: string } })
+        .__PUDDLE__.token;
+      const res = await fetch("/api/health", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return (await res.json()) as { version: string; commit: string };
+    });
+    const shown = health.commit === "dev" ? "dev" : health.version;
+    await expect(page.getByTestId("sidebar-version")).toHaveText(
+      `Puddle ${shown}`,
+    );
+    await page.getByRole("button", { name: "About Puddle" }).click();
+    const dialog = page.getByRole("dialog", { name: "About Puddle" });
+    await expect(dialog.getByTestId("about-version")).toHaveText(shown);
+    await expect(dialog.getByTestId("about-commit")).toHaveText(health.commit);
+    await expect(dialog).toContainText("Puddle is made by Tijs van Kampen.");
+  });
+
   test("the start page lands on the workspaces, with the live pending count in the sidebar and no banner", async ({
     page,
   }) => {

@@ -76,14 +76,19 @@ const field = (label: string) =>
   screen.getByLabelText(label) as HTMLInputElement;
 const type = (label: string, value: string) =>
   fireEvent.input(field(label), { target: { value } });
+/** Types an address into the search field and presses Enter: the line "Add <address>" is taken. */
+async function addAddress(value: string) {
+  await type("Search or paste a URL", value);
+  await fireEvent.keyDown(field("Search or paste a URL"), { key: "Enter" });
+}
 const clone = () => screen.getByRole("button", { name: "Clone" });
 
 describe("the Add repository dialog", () => {
   it("takes the address, shows the directory it follows, and sends a clone", async () => {
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
-    expect(field("Directory").placeholder).toBe("web");
+    await addAddress("https://github.com/acme/web.git");
+    expect(field("Directory of acme/web").placeholder).toBe("web");
     await fireEvent.click(clone());
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
@@ -94,14 +99,11 @@ describe("the Add repository dialog", () => {
     });
   });
 
-  it("reads owner/repo as a GitHub address, says so under the field and sends that", async () => {
+  it("reads owner/repo as a GitHub address and sends that", async () => {
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "sharkdp/fd");
-    expect(field("Git repository (HTTPS)")).toHaveAccessibleDescription(
-      "Will clone https://github.com/sharkdp/fd",
-    );
-    expect(field("Directory").placeholder).toBe("fd");
+    await addAddress("sharkdp/fd");
+    expect(field("Directory of sharkdp/fd").placeholder).toBe("fd");
     await fireEvent.click(clone());
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
@@ -112,7 +114,7 @@ describe("the Add repository dialog", () => {
   it("refuses an address with credentials at the keystroke, before Clone", async () => {
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "user:pw@github.com/acme/web");
+    await type("Search or paste a URL", "user:pw@github.com/acme/web");
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Remove the user name and password from the URL; Puddle supplies credentials itself.",
     );
@@ -122,11 +124,15 @@ describe("the Add repository dialog", () => {
   it("sends a typed directory, a chosen identity and cleared boxes", async () => {
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
-    await type("Directory", "site");
-    await fireEvent.change(field("Git identity"), { target: { value: "2" } });
+    await addAddress("https://github.com/acme/web.git");
+    await type("Directory of acme/web", "site");
+    await fireEvent.change(field("Git identity of acme/web"), {
+      target: { value: "2" },
+    });
     await fireEvent.click(screen.getByRole("checkbox", { name: "Pull" }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
+    await fireEvent.click(
+      screen.getByRole("checkbox", { name: "Push to acme/web" }),
+    );
     await fireEvent.click(clone());
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
@@ -140,14 +146,12 @@ describe("the Add repository dialog", () => {
   it("takes the repository and the identity that listed it from the picker", async () => {
     open();
     await screen.findByRole("dialog");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/web/ }),
+      await screen.findByRole("checkbox", { name: /acme\/web/ }),
     );
-    expect(field("Git repository (HTTPS)").value).toBe(
-      "https://github.com/acme/web",
+    await vi.waitFor(() =>
+      expect(field("Directory of acme/web")).toHaveFocus(),
     );
-    expect(field("Directory")).toHaveFocus();
     expect(
       screen.getByRole("option", { name: /Work \(listed this repository\)/ }),
     ).toBeInTheDocument();
@@ -156,10 +160,10 @@ describe("the Add repository dialog", () => {
   it("says which identity the address will get, as the create form does", async () => {
     open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web");
-    expect(field("Git identity")).toHaveAccessibleDescription(
-      "Uses Work: it covers acme on github.com.",
-    );
+    await addAddress("https://github.com/acme/web");
+    expect(
+      screen.getByRole("option", { name: "Auto: Work" }),
+    ).toBeInTheDocument();
   });
 
   it("turns Push off and sends the block for an archived repository picked from the list", async () => {
@@ -169,11 +173,12 @@ describe("the Add repository dialog", () => {
     ];
     const onSubmit = open();
     await screen.findByRole("dialog");
-    await fireEvent.click(screen.getByText("Choose from your repositories"));
     await fireEvent.click(
-      await screen.findByRole("button", { name: /acme\/old/ }),
+      await screen.findByRole("checkbox", { name: /acme\/old/ }),
     );
-    expect(screen.getByRole("checkbox", { name: "Push" })).toBeDisabled();
+    expect(
+      await screen.findByRole("checkbox", { name: "Push to acme/old" }),
+    ).toBeDisabled();
     await fireEvent.click(clone());
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
@@ -188,12 +193,13 @@ describe("the Add repository dialog", () => {
       onDisk: ["web"],
     });
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/api");
+    await addAddress("https://github.com/acme/api");
     await fireEvent.click(clone());
     expect(
       await screen.findByText(/already on the list, as api/),
     ).toBeInTheDocument();
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addAddress("https://github.com/acme/web.git");
+    await fireEvent.click(clone());
     expect(
       await screen.findByText(/web already exists in the workspace/),
     ).toBeInTheDocument();
@@ -204,13 +210,13 @@ describe("the Add repository dialog", () => {
   it("shows the service's refusal and keeps the dialog open", async () => {
     open({}, "The directory is taken.");
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addAddress("https://github.com/acme/web.git");
     await fireEvent.click(clone());
     expect(
       await screen.findByText("The directory is taken."),
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await type("Directory", "other");
+    await type("Directory of acme/web", "other");
     expect(screen.queryByText("The directory is taken.")).toBeNull();
   });
 
@@ -230,7 +236,7 @@ describe("the Add repository dialog", () => {
       },
     } as never);
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addAddress("https://github.com/acme/web.git");
     await fireEvent.click(clone());
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     await rerender({ open: false });
@@ -250,8 +256,8 @@ describe("the Add repository dialog", () => {
         "Enter the repository's address, such as owner/repo or https://github.com/owner/repo.",
       ),
     ).toBeInTheDocument();
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
-    await type("Directory", ".hidden");
+    await addAddress("https://github.com/acme/web.git");
+    await type("Directory of acme/web", ".hidden");
     expect(
       await screen.findByText("Don't start with a dot or a hyphen."),
     ).toBeInTheDocument();
@@ -262,7 +268,7 @@ describe("the Add repository dialog", () => {
   it("lists every identity as another one when none covers the address", async () => {
     open();
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://example.org/acme/web.git");
+    await addAddress("https://example.org/acme/web.git");
     const other = screen.getByRole("group", { name: "Other identities" });
     expect(
       Array.from(other.querySelectorAll("option")).map((o) => o.textContent),
@@ -277,13 +283,28 @@ describe("the Add repository dialog", () => {
     });
     open({ identities: [work, personal, gitlab] });
     await screen.findByRole("dialog");
-    await type("Git repository (HTTPS)", "https://github.com/acme/web.git");
+    await addAddress("https://github.com/acme/web.git");
     const labels = (group: string) =>
       Array.from(
         screen.getByRole("group", { name: group }).querySelectorAll("option"),
       ).map((o) => o.textContent);
     expect(labels("Cover this repository")).toEqual(["Work", "Personal"]);
     expect(labels("Other identities")).toEqual(["GitLab"]);
+  });
+
+  it("takes the repository out again with Remove and by unchecking its line", async () => {
+    open();
+    await screen.findByRole("dialog");
+    await addAddress("https://github.com/acme/api.git");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove repository 1" }),
+    );
+    expect(screen.queryByLabelText("Directory of acme/api")).toBeNull();
+    const line = await screen.findByRole("checkbox", { name: /acme\/web/ });
+    await fireEvent.click(line);
+    await screen.findByLabelText("Directory of acme/web");
+    await fireEvent.click(line);
+    expect(screen.queryByLabelText("Directory of acme/web")).toBeNull();
   });
 
   it("closes without cloning when the user cancels", async () => {
@@ -316,17 +337,12 @@ describe("AddRepositoryDialog host check", () => {
         hostCheck,
       },
     } as never);
-    const url = screen.getByLabelText("Git repository (HTTPS)");
-    await fireEvent.input(url, {
-      target: { value: "https://github.com/acme/web.git" },
-    });
+    await addAddress("https://github.com/acme/web.git");
     expect(await screen.findByTestId("hosts-new")).toHaveTextContent(
       "github.com",
     );
     expect(screen.getByRole("button", { name: "Clone" })).toBeEnabled();
-    await fireEvent.input(url, {
-      target: { value: "https://blocked.example/a/b.git" },
-    });
+    await addAddress("https://blocked.example/a/b.git");
     expect(await screen.findByTestId("hosts-blocked")).toHaveTextContent(
       "deny rule (7)",
     );

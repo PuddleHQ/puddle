@@ -432,6 +432,12 @@ impl BootKit {
         }
     }
 
+    /// Whether a start would wait for the code-server folder now: its unpack or copy is still
+    /// running.
+    pub(crate) fn code_server_preparing(&self) -> bool {
+        self.code_server.as_ref().is_some_and(CodeServer::preparing)
+    }
+
     /// How the browser editor's server `kind` runs: its data on the volume, the
     /// volume as the folder it opens. `None` for
     /// code-server when this host bundles none; Microsoft's server needs nothing bundled (the
@@ -482,8 +488,9 @@ const CODE_SERVER_DIR: &str = "code-server";
 /// share, the only place msb mounts from) and returns where. A folder that is complete for this
 /// release is reused; another release replaces it in place, which is safe because this runs when
 /// the host starts, before any sandbox of this run exists (one host runs per data folder, and the
-/// sandboxes of an earlier run are stopped). Files are hard-linked where the folders share a disk,
-/// else copied.
+/// sandboxes of an earlier run are stopped). An installed release is one archive, which is
+/// unpacked; a development run's release is a folder, whose files are hard-linked where the
+/// folders share a disk, else copied.
 #[cfg(test)]
 fn install_code_server(release: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     let (target, copy) = begin_code_server_install(release, dir)?;
@@ -501,8 +508,9 @@ fn begin_code_server_install(
     dir: &Path,
 ) -> std::io::Result<(PathBuf, Option<CodeServerCopy>)> {
     let manifest = std::fs::read_to_string(release.join("code-server.json"))?;
-    serde_json::from_str::<serde_json::Value>(&manifest)
-        .ok()
+    let parsed = serde_json::from_str::<serde_json::Value>(&manifest).ok();
+    parsed
+        .as_ref()
         .and_then(|m| m.get("version")?.as_str().map(ToOwned::to_owned))
         .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
         .ok_or_else(|| {
@@ -511,14 +519,22 @@ fn begin_code_server_install(
                 release.join("code-server.json").display()
             ))
         })?;
+    let archive = parsed
+        .as_ref()
+        .map(code_server_archive::Archive::of)
+        .transpose()?
+        .flatten();
     let target = dir.join(CODE_SERVER_DIR);
     remove_legacy_releases(dir);
+    // The marker holds the manifest, and the manifest the archive's SHA-256: an unchanged archive
+    // finds its folder complete.
     let done = target.join(INSTALLED_MARKER);
     if std::fs::read_to_string(&done).is_ok_and(|installed| installed == manifest) {
         return Ok((target, None));
     }
     let copy = CodeServerCopy {
         release: release.to_path_buf(),
+        archive,
         partial: dir.join(format!("{CODE_SERVER_DIR}.partial")),
         target: target.clone(),
         manifest,
@@ -529,6 +545,8 @@ fn begin_code_server_install(
 /// The slow half of the install: the release's files into the guest share.
 struct CodeServerCopy {
     release: PathBuf,
+    /// The archive to unpack; `None` for a release that is a plain folder.
+    archive: Option<code_server_archive::Archive>,
     partial: PathBuf,
     target: PathBuf,
     manifest: String,
@@ -536,14 +554,27 @@ struct CodeServerCopy {
 
 impl CodeServerCopy {
     fn run(self) -> std::io::Result<()> {
+        self.run_with(&puddle_fs::free_bytes)
+    }
+
+    /// [`Self::run`] with the drive's free space read by `free`. A folder left half done by an
+    /// earlier run (power lost, Puddle killed) is removed first, and so is this run's on a
+    /// failure: the next start begins again.
+    fn run_with(self, free: &dyn Fn(&Path) -> std::io::Result<u64>) -> std::io::Result<()> {
         if self.partial.exists() {
             std::fs::remove_dir_all(&self.partial)?;
         }
         tracing::info!(from = %self.release.display(), to = %self.target.display(), "installing code-server for the guests");
         let started = std::time::Instant::now();
-        link_or_copy_tree(&self.release, &self.partial, &|from, to| {
-            std::fs::hard_link(from, to)
-        })?;
+        let filled = self.fill_partial(free);
+        if let Err(e) = filled {
+            if let Err(left) = std::fs::remove_dir_all(&self.partial)
+                && left.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %self.partial.display(), error = %left, "the half-installed code-server folder could not be removed; the next start removes it");
+            }
+            return Err(e);
+        }
         std::fs::write(self.partial.join(INSTALLED_MARKER), &self.manifest)?;
         if self.target.exists() {
             std::fs::remove_dir_all(&self.target)?;
@@ -551,9 +582,27 @@ impl CodeServerCopy {
         std::fs::rename(&self.partial, &self.target)?;
         tracing::info!(
             elapsed_ms = started.elapsed().as_millis(),
+            unpacked = self.archive.is_some(),
             "code-server installed for the guests"
         );
         Ok(())
+    }
+
+    fn fill_partial(&self, free: &dyn Fn(&Path) -> std::io::Result<u64>) -> std::io::Result<()> {
+        let Some(archive) = &self.archive else {
+            return link_or_copy_tree(&self.release, &self.partial, &|from, to| {
+                std::fs::hard_link(from, to)
+            });
+        };
+        let share = self.partial.parent().unwrap_or(&self.partial);
+        if code_server_archive::check_room(share, archive, free(share)?).is_err()
+            && self.target.exists()
+        {
+            // The folder of the release this one replaces goes anyway; its space counts.
+            std::fs::remove_dir_all(&self.target)?;
+        }
+        code_server_archive::check_room(share, archive, free(share)?)?;
+        code_server_archive::unpack(&self.release.join(&archive.file), archive, &self.partial)
     }
 }
 
@@ -616,6 +665,13 @@ impl CodeServer {
         Ok(Self { path, installing })
     }
 
+    /// Whether its unpack or copy is still running.
+    fn preparing(&self) -> bool {
+        self.installing
+            .as_ref()
+            .is_some_and(|install| install.outcome().is_none())
+    }
+
     async fn ready(&self) -> Result<(), HostError> {
         let Some(install) = &self.installing else {
             return Ok(());
@@ -675,6 +731,8 @@ fn link_or_copy_tree(
     }
     Ok(())
 }
+
+mod code_server_archive;
 
 #[cfg(test)]
 mod tests;

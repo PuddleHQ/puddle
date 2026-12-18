@@ -67,7 +67,7 @@
   }
 </script>
 
-<tr data-setting={id}>
+<tr id="ws-{id}" data-setting={id}>
   <th scope="row">
     <label for="{id}-field">{label}</label>
     <span class="hint" id="{id}-hint">{hint}</span>

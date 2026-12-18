@@ -40,6 +40,27 @@ beforeEach(async () => {
 const messages = () => toasts.items.map((t) => t.message);
 const w = (name: string) => store.byId("w-" + name)!;
 
+describe("scratch", () => {
+  it("creates the next free scratch-N with no repository and opens it", async () => {
+    api.list = [workspace("scratch-1")];
+    await store.refresh();
+    await actions.createScratch();
+    expect(api.bodies.at(-1)).toMatchObject({
+      name: "scratch-2",
+      repositories: [],
+    });
+    expect(goto).toHaveBeenCalledWith(expect.stringMatching(/^\/workspaces\//));
+  });
+
+  it("a refusal is an error toast and goes nowhere", async () => {
+    goto.mockClear();
+    api.refuse.set("POST /api/workspaces", { status: 500, message: "Broke." });
+    await actions.createScratch();
+    expect(messages()[0]).toMatch(/Could not create a scratch workspace/);
+    expect(goto).not.toHaveBeenCalled();
+  });
+});
+
 describe("start, stop and reclaim", () => {
   it("start and stop go to the service", async () => {
     await actions.start(w("down"));
@@ -182,6 +203,7 @@ describe("connecting", () => {
   it("keeps the other overrides of the workspace when it turns direct SSH on", async () => {
     api.overrides["w-up"] = {
       capture_logins: null,
+      accent: null,
       warn_foreign_credentials: null,
       editor: {
         colour_theme: null,
@@ -590,6 +612,163 @@ describe("deleting", () => {
       error: "Confirm must be true.",
     });
     expect(actions.deleteOpen).toBe(true);
+  });
+});
+
+describe("deleting a running workspace", () => {
+  const quick = { limitMs: 400, pollMs: 5 };
+  const stopped = (name: string) => {
+    api.list = api.list.map((x) =>
+      x.name === name ? workspace(name, { status: "stopped" }) : x,
+    );
+    store.handleEvent({
+      type: "workspace_progress",
+      workspace: "w-" + name,
+      step: "done",
+      detail: null,
+    });
+  };
+  const calls = () => api.calls.filter((c) => /stop|DELETE/.test(c));
+
+  beforeEach(() => {
+    actions = new WorkspaceActions(
+      store,
+      toasts,
+      async () => removed,
+      window.location,
+      quick,
+    );
+  });
+
+  it("offers the stop first for a running workspace only", async () => {
+    await actions.askDelete(w("up"));
+    expect(actions.deleting?.stopsFirst).toBe(true);
+    await actions.askDelete(w("down"));
+    expect(actions.deleting?.stopsFirst).toBe(false);
+  });
+
+  it("stops it, reads the check again on the stopped disk and deletes", async () => {
+    api.check = cleanCheck("up");
+    await actions.askDelete(w("up"));
+    const going = actions.confirmDelete();
+    await vi.waitFor(() => expect(actions.deleting?.stopping).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls()).toContain("POST /api/workspaces/{id}/stop"),
+    );
+    stopped("up");
+    await going;
+    expect(calls()).toEqual([
+      "POST /api/workspaces/{id}/stop",
+      "DELETE /api/workspaces/{id}",
+    ]);
+    expect(api.calls.filter((c) => c.endsWith("delete-check"))).toHaveLength(2);
+    expect(api.bodies.at(-1)).toEqual({
+      confirm: true,
+      fingerprint: "fp-clean",
+    });
+    expect(actions.deleteOpen).toBe(false);
+    expect(messages()).toEqual(["Deleting up."]);
+  });
+
+  it("keeps the failure in the dialog when the stop is refused", async () => {
+    await actions.askDelete(w("up"));
+    api.refuse.set("POST /api/workspaces/{id}/stop", {
+      status: 409,
+      message: "the guest did not answer",
+    });
+    await actions.confirmDelete();
+    expect(calls()).not.toContain("DELETE /api/workspaces/{id}");
+    expect(actions.deleteOpen).toBe(true);
+    expect(actions.deleting).toMatchObject({
+      stopsFirst: true,
+      stopping: false,
+      working: false,
+      error: "The guest did not answer.",
+    });
+  });
+
+  it("keeps the failure when the stop ends failed", async () => {
+    await actions.askDelete(w("up"));
+    const going = actions.confirmDelete();
+    await vi.waitFor(() =>
+      expect(calls()).toContain("POST /api/workspaces/{id}/stop"),
+    );
+    store.handleEvent({
+      type: "workspace_progress",
+      workspace: "w-up",
+      step: "failed",
+      detail: "no answer",
+    });
+    await going;
+    expect(actions.deleting).toMatchObject({
+      working: false,
+      error: "Stopping up failed: no answer",
+    });
+    expect(calls()).not.toContain("DELETE /api/workspaces/{id}");
+  });
+
+  it("ends with still stopping after the limit, and a retry does not stop twice", async () => {
+    await actions.askDelete(w("up"));
+    await actions.confirmDelete();
+    expect(actions.deleting).toMatchObject({
+      working: false,
+      stopping: false,
+      error: "up is still stopping. Wait for it to stop, then delete it.",
+    });
+    expect(actions.deleteOpen).toBe(true);
+    const going = actions.confirmDelete();
+    stopped("up");
+    await going;
+    expect(calls().filter((c) => c.endsWith("/stop"))).toHaveLength(1);
+    expect(calls()).toContain("DELETE /api/workspaces/{id}");
+  });
+
+  it("shows the new list instead of deleting when the stopped disk differs", async () => {
+    api.check = cleanCheck("up");
+    await actions.askDelete(w("up"));
+    const going = actions.confirmDelete();
+    await vi.waitFor(() =>
+      expect(calls()).toContain("POST /api/workspaces/{id}/stop"),
+    );
+    api.check = dirtyCheck("up");
+    stopped("up");
+    await going;
+    expect(calls()).not.toContain("DELETE /api/workspaces/{id}");
+    expect(actions.deleting).toMatchObject({
+      stopsFirst: false,
+      working: false,
+      check: { fingerprint: "fp-dirty" },
+    });
+    expect(actions.deleting?.error).toContain("the list changed");
+  });
+
+  it("says so when the stopped workspace can't be checked", async () => {
+    await actions.askDelete(w("up"));
+    const going = actions.confirmDelete();
+    await vi.waitFor(() =>
+      expect(calls()).toContain("POST /api/workspaces/{id}/stop"),
+    );
+    api.refuse.set("GET /api/workspaces/{id}/delete-check", {
+      status: 500,
+      message: "x",
+    });
+    stopped("up");
+    await going;
+    expect(calls()).not.toContain("DELETE /api/workspaces/{id}");
+    expect(actions.deleting?.error).toContain("couldn't check it");
+  });
+
+  it("closes when the workspace vanishes while stopping", async () => {
+    await actions.askDelete(w("up"));
+    const going = actions.confirmDelete();
+    await vi.waitFor(() =>
+      expect(calls()).toContain("POST /api/workspaces/{id}/stop"),
+    );
+    api.list = api.list.filter((x) => x.name !== "up");
+    await store.refresh();
+    await store.refresh();
+    await going;
+    expect(actions.deleting?.error).toBe("up no longer exists.");
   });
 });
 

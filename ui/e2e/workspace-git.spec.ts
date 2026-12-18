@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { axeStops, watchCsp, staysEmpty, staysEqual } from "./support";
+import { addAddress } from "./workspaces-support";
 
 async function open(page: Page, backend: Backend, workspace = "web-shop") {
   await backend.control.reset("git-identities");
@@ -78,9 +79,6 @@ test("is a tab of the workspace page and shows identities, switches and the tabl
       name: "Push github.com/acme/design-tokens",
     }),
   ).not.toBeChecked();
-  await expect(
-    page.getByText("Opening the workspace in desktop VS Code is different"),
-  ).toBeVisible();
   await staysEmpty(page, csp);
 });
 
@@ -113,11 +111,6 @@ test("a toggle and a switch are saved at once and survive a reload", async ({
   await expect(
     page.getByRole("switch", { name: "Only pull from allowed repositories" }),
   ).toBeChecked();
-  await expect(
-    page.getByText(
-      /A fetch is allowed only from a repository whose Pull box is ticked/,
-    ),
-  ).toBeVisible();
 });
 
 test("adds a repository by its address and removes one", async ({
@@ -130,7 +123,7 @@ test("adds a repository by its address and removes one", async ({
     .fill("https://github.com/Acme/Billing.git");
   await page.getByLabel("Push", { exact: true }).uncheck();
   await page.getByLabel("Clone immediately").uncheck();
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByText("Listed github.com/acme/billing.")).toBeVisible();
   await expect(
     table(page).getByRole("checkbox", { name: "Pull github.com/acme/billing" }),
@@ -146,7 +139,7 @@ test("adds a repository by its address and removes one", async ({
     .click();
   await expect(table(page)).not.toContainText("design-tokens");
   await expect(
-    page.getByRole("heading", { level: 2, name: "Repositories" }),
+    page.getByRole("heading", { level: 2, name: "Allowed repositories" }),
   ).toBeFocused();
 });
 
@@ -158,18 +151,18 @@ test("refuses an address it cannot read, in the create form's words, and a repos
   const url = page.getByLabel("Add a repository");
   await page.getByLabel("Clone immediately").uncheck();
   await url.fill("git@example.com:acme/x.git");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Puddle reads SSH addresses of GitHub, GitLab, Bitbucket and Azure DevOps",
   );
   await expect(url).toBeFocused();
   await url.fill("https://github.com/acme");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "not a repository address Puddle can read",
   );
   await url.fill("https://github.com/acme/web-shop");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Allow repository" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "already in the repository table",
   );
@@ -275,9 +268,7 @@ test("creating from the form for a repository nobody covers warns with the defau
   await page.goto("/workspaces");
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://gitlab.example.com/team/tooling.git");
+  await addAddress(dialog, "https://gitlab.example.com/team/tooling.git");
   // The form says what the repository will get before anything is created.
   await expect(dialog).toContainText(
     "No identity covers team on gitlab.example.com, so Puddle uses the default, Work.",
@@ -316,12 +307,12 @@ test("creating for a repository an identity covers says nothing and attaches tha
   await page.getByRole("button", { name: "New workspace" }).first().click();
   const dialog = page.getByRole("region", { name: "New workspace" });
   // Personal covers the rest of github.com; Work (the default) covers only acme.
-  await dialog
-    .getByLabel("Git repository (HTTPS)")
-    .fill("https://github.com/someone-else/notes.git");
-  await expect(dialog).toContainText(
-    "Uses Personal: it covers someone-else on github.com.",
-  );
+  await addAddress(dialog, "https://github.com/someone-else/notes.git");
+  await expect(
+    dialog
+      .getByLabel("Git identity of someone-else/notes")
+      .locator("option:checked"),
+  ).toHaveText("Auto: Personal");
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(dialog).toHaveCount(0);
   // The workspace is listed, and no warning came with it.
@@ -422,7 +413,6 @@ test("the default for the two switches is inherited by new workspaces and overri
   await expect(
     page.getByRole("button", { name: /Use the default again/ }),
   ).toHaveCount(0);
-  await expect(page.getByText(/It follows the default/)).toHaveCount(2);
   await page.goto("/settings/git");
   const pullDefault = page.getByRole("switch", {
     name: "Only pull from allowed repositories",
@@ -522,7 +512,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(table(page)).toBeVisible();
       await scan(page, "the tab");
       await page.getByLabel("Add a repository").fill("nonsense");
-      await page.getByRole("button", { name: "Add repository" }).click();
+      await page.getByRole("button", { name: "Allow repository" }).click();
       await expect(page.getByRole("alert")).toBeVisible();
       await scan(page, "with an error");
       await raise(backend, page, denied("pull"), "was refused");
@@ -558,9 +548,7 @@ test("with no identity anywhere the tab says one line, offers one button, and sh
     expect(gone.ok()).toBe(true);
   }
   await page.goto("/workspaces/data-tools/git");
-  await expect(
-    page.getByText("This workspace can read public repositories only."),
-  ).toBeVisible();
+  await expect(page.getByText("No identities yet.")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Create an identity" }),
   ).toHaveAttribute("href", "/identities");

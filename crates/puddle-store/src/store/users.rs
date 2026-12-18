@@ -170,7 +170,8 @@ impl Store {
     /// # Errors
     /// A database error.
     pub fn workspace_owner(&self, workspace: &WorkspaceId) -> Result<Option<UserId>, StoreError> {
-        let id: Option<i64> = lock(&self.conn)
+        let id: Option<i64> = self
+            .lookup_read()
             .query_row(
                 "SELECT user_id FROM workspace_owners WHERE workspace_id = ?1",
                 [workspace.as_str()],
@@ -185,7 +186,7 @@ impl Store {
     /// # Errors
     /// A database error, or a stored id that is not a workspace id.
     pub fn workspace_owners(&self) -> Result<WorkspaceOwners, StoreError> {
-        Ok(WorkspaceOwners(load_owners(&lock(&self.conn))?))
+        Ok(WorkspaceOwners(load_owners(&self.lookup_read())?))
     }
 
     /// Records that `workspace` belongs to `user`, before the workspace exists anywhere else. A

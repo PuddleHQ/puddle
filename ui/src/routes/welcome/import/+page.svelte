@@ -8,7 +8,6 @@
   import {
     applyRestore,
     previewRestore,
-    safetyCopyTime,
     type RestorePreview,
   } from "#lib/settings/restore.ts";
   import StepHeading from "#lib/welcome/StepHeading.svelte";
@@ -21,7 +20,7 @@
   let preview = $state<RestorePreview | null>(null);
   let applying = $state(false);
   let applyError = $state<string | null>(null);
-  let waiting = $state<string | null>(null);
+  let restarting = $state(false);
 
   async function choose(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -43,16 +42,13 @@
     const done = await applyRestore(shown.staging_id, "add");
     applying = false;
     if (done.ok) {
-      waiting = done.value.safetyCopy;
+      restarting = true;
       preview = null;
     } else applyError = done.reason;
   }
 </script>
 
-<StepHeading
-  title="Import a backup"
-  lead="Bring your rules, settings, workspaces and Git identities from a backup file made by Puddle."
-/>
+<StepHeading title="Import a backup" />
 
 <input
   bind:this={picker}
@@ -64,18 +60,11 @@
   onchange={(e) => void choose(e)}
 />
 
-{#if waiting}
+{#if restarting}
   <p class="ok" role="status" data-testid="import-waiting">
-    Puddle is restarting to apply the file. Setup continues after the restart
-    with the steps about this computer. Nothing was here before; the safety copy
-    is {safetyCopyTime(waiting)}.
+    Puddle is restarting to apply the file.
   </p>
 {:else}
-  <p class="body">
-    Nothing is changed until you confirm. The checks of this computer, the
-    certificates and the connection to a Git host still run afterwards.
-  </p>
-
   {#if problem}
     <p class="error" role="alert" data-testid="import-problem">
       This file cannot be imported: {problem}
@@ -127,7 +116,6 @@
 {/if}
 
 <style>
-  .body,
   p {
     margin: 0;
   }

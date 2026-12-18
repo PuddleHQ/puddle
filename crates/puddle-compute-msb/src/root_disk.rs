@@ -26,22 +26,14 @@ struct Layer {
     path: PathBuf,
 }
 
-/// How full the root disk of the sandbox whose folder is `sandbox_dir` is: its capacity and what the files that make up the disk take on the host.
+/// The root disk of the sandbox whose folder is `sandbox_dir`: its capacity.
 /// `None` when there is no disk to look at (not made yet, a layout this does not know, or a
 /// sandbox of the older layout, whose journal msb has not yet moved out of `runtime/`).
 pub(crate) fn usage(sandbox_dir: &Path) -> Option<RootDiskUse> {
     let files = disk_files(sandbox_dir)?;
     let size = capacity(files.last()?)?;
-    let mut used: u64 = 0;
-    for file in &files {
-        used = used.saturating_add(puddle_fs::allocated_bytes(file).ok()?);
-    }
-    let size = to_mib(size);
-    // A qcow2 head can take more than the base's length; the disk is then as full as it can be.
-    let used = to_mib(used.div_ceil(MIB) * MIB).min(size);
     Some(RootDiskUse {
-        size: DiskSize::mib(size),
-        used: DiskSize::mib(used),
+        size: DiskSize::mib(to_mib(size)),
     })
 }
 

@@ -44,9 +44,12 @@ pub enum Check {
     /// ends or start after hour 0, or far fewer than the sampler's pace gives. Every other rule
     /// skips a window it has too little data for, so without this a dead sampler passes them all.
     Coverage,
+    /// The host logged the runtime waking a timer over a second late more often than the bound.
+    /// It reads the host log, not the series: see [`judge_log`], which [`judge_only`] does not run.
+    RuntimeLag,
 }
 
-/// Every rule.
+/// Every rule that reads the series.
 pub const ALL: [Check; 9] = [
     Check::Leak,
     Check::IdleGrowth,
@@ -149,8 +152,56 @@ pub fn judge_only(series: &Series, schedule: Schedule, checks: &[Check]) -> Vec<
             Check::DbGrowth => db_growth(series, schedule, &mut out),
             Check::CommitCharge => commit_charge(series, &mut out),
             Check::Coverage => coverage(series, schedule, &mut out),
+            Check::RuntimeLag => {}
         }
     }
+    out
+}
+
+/// The text of the host's warn line when its runtime woke a timer late (`runtime_lag.rs`).
+const RUNTIME_LAG_TEXT: &str = "the runtime woke a timer late";
+
+/// Lag warns a soak may log before it fails. A green soak logs none (its `serve.log` is silent
+/// all night); the bound leaves room for a few one-second stalls on a loaded runner.
+/// Unmeasured on a soak that ran the probe: it first ran in the nightly after the probe merged.
+pub const RUNTIME_LAG_MAJOR_ABOVE: usize = 5;
+
+/// Runs the rules that read the host log (`serve.log`): MINOR when the runtime lagged at all,
+/// MAJOR above [`RUNTIME_LAG_MAJOR_ABOVE`] lag warn lines.
+#[must_use]
+pub fn judge_log(host_log: &str) -> Vec<Finding> {
+    let lags: Vec<&str> = host_log
+        .lines()
+        .filter(|l| l.contains(RUNTIME_LAG_TEXT))
+        .collect();
+    if lags.is_empty() {
+        return Vec::new();
+    }
+    let worst_ms = lags
+        .iter()
+        .filter_map(|l| {
+            let tail = l.split("late_ms=").nth(1)?;
+            let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u64>().ok()
+        })
+        .max();
+    let severity = if lags.len() > RUNTIME_LAG_MAJOR_ABOVE {
+        Severity::Major
+    } else {
+        Severity::Minor
+    };
+    let mut out = Vec::new();
+    find(
+        &mut out,
+        severity,
+        Check::RuntimeLag,
+        "serve.log",
+        format!(
+            "{} runtime lag warn line(s), worst {} ms late, the line is {RUNTIME_LAG_MAJOR_ABOVE}",
+            lags.len(),
+            worst_ms.map_or_else(|| "unknown".to_owned(), |ms| ms.to_string()),
+        ),
+    );
     out
 }
 

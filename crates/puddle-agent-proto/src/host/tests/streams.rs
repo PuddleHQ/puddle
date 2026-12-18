@@ -412,6 +412,7 @@ async fn a_guest_cannot_open_the_kinds_only_the_host_opens() {
         StreamKind::Connect,
         StreamKind::HostControl,
         StreamKind::Editor,
+        StreamKind::Upload,
     ] {
         let mut s = h.control.open_stream().await.unwrap();
         s.write_all(kind.preamble()).await.unwrap();

@@ -22,6 +22,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::SshBridge { endpoint }) => puddle::cmd::ssh_bridge::run(&endpoint),
+        Ok(Command::SshBridgeClosed { closed }) => puddle::cmd::ssh_bridge::run_closed(closed),
         Ok(Command::Doctor(args)) => puddle::cmd::doctor::run(&args),
         Ok(Command::Backup(args)) => puddle::cmd::backup::run(&args),
         Ok(Command::Logs(args)) => puddle::cmd::logs::run(&args),

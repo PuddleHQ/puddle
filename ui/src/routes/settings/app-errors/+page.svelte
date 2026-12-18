@@ -54,8 +54,8 @@
     <p class="crumb"><a href="/settings/this-computer">Settings</a> /</p>
     <h1 bind:this={heading} tabindex="-1">App errors</h1>
     <p class="sub">
-      Errors Puddle's pages hit that no code expected, since Puddle started.
-      Each one is also in Puddle's log, with addresses and tokens taken out.
+      Unexpected page errors since Puddle started. Also in the log, with
+      addresses and tokens removed.
     </p>
   </div>
   <button type="button" class="btn" onclick={() => void load()}>Refresh</button>

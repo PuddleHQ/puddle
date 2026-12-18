@@ -116,6 +116,9 @@ fn finding_text(os: Os, finding: Finding) -> (&'static str, &'static str) {
         | F::BootTimedOut
         | F::BootBlockedByJob
         | F::BootSetupFailed
+        | F::BootPathTooLong
+        | F::BootDiskFull
+        | F::BootAccessDenied
         | F::JobWithoutBreakaway
         | F::JobUnreadable
         | F::CodeIntegrityUnreadable => runtime(finding),
@@ -280,6 +283,18 @@ fn runtime(finding: Finding) -> (&'static str, &'static str) {
         F::BootSetupFailed => (
             "Puddle couldn't prepare the test machine, so it can't tell whether workspaces start.",
             "Make sure your temp folder exists, is writable and has free space.",
+        ),
+        F::BootPathTooLong => (
+            "Puddle can't start any workspace: the folder it uses for the test machine has too long a path.",
+            "Use a shorter temp folder (set TMPDIR to a short path such as /tmp) and check again.",
+        ),
+        F::BootDiskFull => (
+            "Puddle can't start any workspace: the drive is full.",
+            "Free some space on the drive that holds your temp folder and check again.",
+        ),
+        F::BootAccessDenied => (
+            "Puddle can't start any workspace: the test machine was denied access to a file or folder.",
+            "Make sure your temp folder is writable by you, then check again.",
         ),
         F::JobWithoutBreakaway => (
             "The program that started Puddle limits the processes Puddle may create, which can stop workspaces.",

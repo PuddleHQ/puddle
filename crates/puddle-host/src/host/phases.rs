@@ -35,8 +35,11 @@ use crate::ports::{HostPorts, StorePins};
 use crate::proxy_sign_ins::HostProxySignIns;
 use crate::quit_trims::QuitTrims;
 use crate::restore::DataFolderRestore;
+use crate::restore_running::Pending;
+use crate::running_at_quit::RunningAtQuit;
 use crate::ssh_config::SshSetup;
 use crate::state_files::{FileSettings, WorkspaceBook};
+use crate::uploads::HostUploads;
 use crate::workspaces::Parts;
 use crate::{HostConfig, HostError, HostWorkspaces, ProxyPasswords};
 
@@ -165,7 +168,8 @@ pub(super) fn build_outbound(
     .with_auto_forward(Arc::new(crate::ports::AutoForwardSettings::new(
         settings.clone(),
         config.api.remote.is_some(),
-    )));
+    )))
+    .with_settle(crate::ports::AUTO_FORWARD_SETTLE);
     // Who `ssh -T` greets: read from the store, named once the repository reader exists.
     let ssh_accounts = Arc::new(crate::ssh_accounts::SshAccounts::new(store.clone()));
     let mut egress_parts = EgressParts::new(
@@ -349,6 +353,7 @@ pub(super) struct Serving {
     pub(super) watching: Option<Watching>,
     pub(super) network_events: AbortOnDrop,
     pub(super) sign_in_failures: AbortOnDrop,
+    pub(super) sign_in_asks: AbortOnDrop,
     pub(super) flavours: Arc<Flavours>,
     pub(super) front: Front,
     pub(super) front_guests: Arc<dyn puddle_front::Guests>,
@@ -378,6 +383,7 @@ pub(super) fn serve_background(
     let network_events = AbortOnDrop::forwarding(&outbound.egress.discovery, shared.events);
     let sign_in_failures =
         AbortOnDrop::forwarding_sign_in_failures(&outbound.egress.chain, shared.events);
+    let sign_in_asks = AbortOnDrop::forwarding_sign_in_asks(&outbound.egress.chain, shared.events);
     // The browser editor's front: a listener on this computer's loopback that reaches each
     // running workspace's editor through its agent link, so a window can open it by origin.
     let flavours = Arc::new(Flavours::default());
@@ -395,6 +401,7 @@ pub(super) fn serve_background(
         watching,
         network_events,
         sign_in_failures,
+        sign_in_asks,
         flavours,
         front,
         front_guests,
@@ -496,6 +503,48 @@ pub(super) fn workspace_parts<R: Runtime + Clone>(
     }
 }
 
+/// The system check of this machine, which the API serves and the restore of the workspaces that
+/// were running at the last quit asks before each start (unless a test gave the restore its own).
+pub(super) fn machine_doctor(
+    shared: &Shared<'_>,
+) -> Arc<dyn puddle_services::doctor::DoctorService> {
+    system_doctor(
+        &shared.config.layout,
+        &shared.config.paths,
+        &shared.config.expected_runtime,
+        shared.settings.clone(),
+        shared.options.az_search_path.clone(),
+    )
+}
+
+/// Starts again what the last clean quit stopped, when the user asked for it: takes the quit's list
+/// (which deletes the file whatever the setting says) and runs the restore on a task of its own.
+/// Settings that cannot be read count as off, with the reason in the log. Returns the file, for
+/// the quit to write, the workspaces the restore has still to start (the quit keeps them), and the
+/// task.
+pub(super) fn restore_at_start<R: Runtime + Clone>(
+    shared: &Shared<'_>,
+    service: &HostWorkspaces<R>,
+    doctor: Arc<dyn puddle_services::doctor::DoctorService>,
+) -> (RunningAtQuit, Pending, AbortOnDrop) {
+    let file = RunningAtQuit::new(shared.config.paths.running_at_quit());
+    let running = file.take();
+    let wanted = match crate::settings_read::global(shared.settings.as_ref()) {
+        Ok(global) => global.ui.restore_running(),
+        Err(reason) => {
+            tracing::warn!(%reason, "no workspace is started again: the settings cannot be read");
+            false
+        }
+    };
+    let pending = Pending::new(if wanted { running } else { BTreeSet::new() });
+    let restore = crate::restore_running::run(
+        service.clone(),
+        shared.options.restore_doctor.clone().unwrap_or(doctor),
+        pending.clone(),
+    );
+    (file, pending, AbortOnDrop(tokio::spawn(restore)))
+}
+
 /// The services the API serves, wired to the host's stores and workspaces.
 pub(super) fn build_services<R: Runtime + Clone>(
     shared: &Shared<'_>,
@@ -503,6 +552,7 @@ pub(super) fn build_services<R: Runtime + Clone>(
     credentials: &Credentials,
     outbound: &Outbound,
     dev_cert: Arc<dyn DevCertSource>,
+    doctor: &Arc<dyn puddle_services::doctor::DoctorService>,
 ) -> Services {
     let Credentials {
         vault,
@@ -552,16 +602,11 @@ pub(super) fn build_services<R: Runtime + Clone>(
         config.paths.clone(),
         shared.restore_requested.clone(),
     )))
-    .with_doctor(system_doctor(
-        &config.layout,
-        &config.paths,
-        &config.expected_runtime,
-        settings.clone(),
-        options.az_search_path.clone(),
-    ))
+    .with_doctor(doctor.clone())
     .with_dev_cert(dev_cert)
     .with_credential_store(store_retry.clone())
     .with_ports(Arc::new(HostPorts::new(outbound.ports.clone())))
+    .with_uploads(Arc::new(HostUploads::new(outbound.ports.clone())))
     .with_terminals(Arc::new(service.clone()))
     .with_learned(Arc::new(HostLearned::new(
         injecting.terminations.clone(),
@@ -569,6 +614,9 @@ pub(super) fn build_services<R: Runtime + Clone>(
     )))
     .with_proxy_sign_ins(outbound.sign_ins.clone())
     .with_company_signals(company_signals(options))
+    .with_block_check(Arc::new(super::egress::ProxyBlocks(
+        outbound.egress.proxy.clone(),
+    )))
     .with_endpoints(endpoints.clone());
     let services = options.front_resolver.iter().fold(services, |s, resolver| {
         s.with_front_resolver(resolver.clone())

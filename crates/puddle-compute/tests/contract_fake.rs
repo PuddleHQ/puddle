@@ -319,6 +319,55 @@ async fn cleanup_stops_a_running_sandbox_a_case_left() {
 }
 
 #[tokio::test]
+async fn cleanup_removes_the_stale_dirs_volumes_and_host_files_a_case_left_and_nobody_elses() {
+    use puddle_compute::{DiskSize, VolumeSpec};
+    use puddle_types::VolumeName;
+
+    let rt = FakeRuntime::new();
+    let env = ContractEnv::new(rt.clone(), ImageRef::new(FakeRuntime::DEBIAN).unwrap());
+    // `probe_reports_runtime_version` is case 0: its scope is `<prefix>-0`.
+    let mine = format!("{}-0-left", env.prefix);
+    let theirs = format!("{}-1-left", env.prefix);
+    rt.add_stale_dir(&mine);
+    rt.add_stale_dir(&theirs);
+    for name in [&mine, &theirs] {
+        rt.create_volume(VolumeSpec {
+            name: VolumeName::new(name).unwrap(),
+            size: DiskSize::mib(1),
+        })
+        .await
+        .unwrap();
+    }
+    std::fs::create_dir_all(&env.host_dir).unwrap();
+    let my_file = env.host_dir.join(&mine);
+    let their_file = env.host_dir.join(&theirs);
+    std::fs::write(&my_file, b"x").unwrap();
+    std::fs::create_dir(env.host_dir.join(format!("{}-0-tree", env.prefix))).unwrap();
+    std::fs::write(&their_file, b"x").unwrap();
+
+    contract::run_case("probe_reports_runtime_version", &env)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rt.stale_dirs().await.unwrap(),
+        std::slice::from_ref(&theirs)
+    );
+    let volumes: Vec<String> = rt
+        .list_volumes()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|v| v.name)
+        .collect();
+    assert_eq!(volumes, std::slice::from_ref(&theirs));
+    assert!(!my_file.exists());
+    assert!(!env.host_dir.join(format!("{}-0-tree", env.prefix)).exists());
+    assert!(their_file.exists());
+    std::fs::remove_dir_all(&env.host_dir).unwrap();
+}
+
+#[tokio::test]
 async fn the_network_cases_need_the_host_to_reach_its_targets_first() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let open = listener.local_addr().unwrap().to_string();

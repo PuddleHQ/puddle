@@ -16,6 +16,17 @@ pub enum StoreError {
     /// SQLite failed.
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
+    /// SQLite found the database file corrupt or not a database at all; the file is left as it
+    /// was, and the message names the newest backup and the way back.
+    #[error("{}", crate::damaged::describe(path, backup.as_deref(), detail))]
+    DatabaseDamaged {
+        /// The damaged file.
+        path: std::path::PathBuf,
+        /// The newest copy of it Puddle made, if any is left.
+        backup: Option<std::path::PathBuf>,
+        /// What SQLite said.
+        detail: String,
+    },
     /// The database was written by a newer Puddle; it is never downgraded.
     #[error("database schema version {found} is newer than this Puddle supports ({supported})")]
     SchemaTooNew {
@@ -70,6 +81,12 @@ pub enum StoreError {
     /// No rule has this id.
     #[error("no rule {0}")]
     UnknownRule(RuleId),
+    /// A rule an absorb named is not one the covering rule makes redundant (any more) (R-72).
+    #[error("rule {0} is not a rule this rule makes redundant; check its covered rules again")]
+    NotRedundant(RuleId),
+    /// An absorb named more rules than one audit record holds (R-72).
+    #[error("remove at most {max} covered rules at once, not {0}", max = crate::covers::MAX_ABSORBED)]
+    TooManyAbsorbed(usize),
     /// The pattern was refused.
     #[error(transparent)]
     Pattern(#[from] PatternError),

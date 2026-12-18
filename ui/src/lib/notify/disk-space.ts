@@ -26,7 +26,7 @@ export class DiskSpaceNotices {
       return true;
     }
     if (!this.#enabled()) return true;
-    const left = `${gbFromMib(event.free_mib)} GB are left on the drive that holds Puddle's data.`;
+    const left = `${gbFromMib(event.free_mib)} GiB are left on the drive that holds Puddle's data.`;
     this.#notifier.notify({
       key: KEY,
       tone: "warning",
@@ -36,8 +36,8 @@ export class DiskSpaceNotices {
           : "Disk space is running low.",
       detail:
         event.level === "critical"
-          ? `${left} Free space now: a build or a tool in a workspace can stop halfway when the drive is full.`
-          : `${left} Delete workspaces you no longer use and files you do not need before it runs out.`,
+          ? `${left} Builds can stop halfway on a full drive.`
+          : `${left} Delete unused workspaces and files.`,
       link: {
         href: "/settings/this-computer#set-disk-warn",
         label: "Disk space settings",

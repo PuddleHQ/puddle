@@ -40,10 +40,7 @@ pub fn open_failed(url: &Url, reason: &str) -> Problem {
             "Puddle could not open a link in your browser ({})",
             where_to(url)
         ),
-        format!(
-            "{reason}. Nothing was opened. Check that a default web browser is set, then click \
-             the link again."
-        ),
+        format!("{reason}. Check that a default web browser is set."),
     )
 }
 
@@ -53,9 +50,8 @@ pub fn open_failed(url: &Url, reason: &str) -> Problem {
 pub fn launches_held_back() -> Problem {
     Problem::new(
         HELD_BACK_KEY,
-        "A page in a workspace window opened too many links in your browser",
-        "Puddle opened the first few and held back the rest. A workspace's page may be trying to \
-         send something out through your browser; close its window if you did not click anything.",
+        "A workspace window opened too many links in your browser",
+        "Puddle held back all but the first few. Close the window if you did not click them.",
     )
 }
 
@@ -109,18 +105,19 @@ pub fn refused(url: &Url) -> Problem {
     Problem::new(
         PROBLEM_KEY,
         format!("Puddle did not follow a link ({}:)", url.scheme()),
-        "Puddle only opens web addresses (http or https) from this window, so nothing was opened.",
+        "Only http and https links open from this window.",
     )
 }
 
 /// The problem for an editor window ("New Window") that could not be built. It names the
-/// workspace and the reason, not the address: the link was the editor's own and fine.
+/// workspace (by `name`, what the user calls it) and the reason, not the address: the link was
+/// the editor's own and fine.
 #[must_use]
-pub fn window_failed(workspace: &WorkspaceId, reason: &str) -> Problem {
+pub fn window_failed(workspace: &WorkspaceId, name: &str, reason: &str) -> Problem {
     Problem::new(
         format!("{WINDOW_KEY}:{workspace}"),
-        format!("Puddle could not open another editor window for {workspace}"),
-        format!("{reason}. The window you already have still works; try New Window again."),
+        format!("Could not open another editor window for {name}"),
+        format!("{reason}. Try New Window again."),
     )
     .about(workspace.clone())
 }
@@ -131,8 +128,13 @@ pub fn window_opened(problems: &Problems, workspace: &WorkspaceId) {
 }
 
 /// Raises the notice for a window that could not be built.
-pub fn report_window_failed(problems: &Problems, workspace: &WorkspaceId, reason: &str) {
-    let problem = window_failed(workspace, reason);
+pub fn report_window_failed(
+    problems: &Problems,
+    workspace: &WorkspaceId,
+    name: &str,
+    reason: &str,
+) {
+    let problem = window_failed(workspace, name, reason);
     problems.clear(&problem.key);
     problems.raise(problem);
 }

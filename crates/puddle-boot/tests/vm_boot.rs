@@ -24,7 +24,7 @@ use puddle_compute_msb::{MsbConfig, MsbRuntime};
 use puddle_guest_env::{ProxySettings, guest_proxy_config};
 use puddle_test_kit::eventually_async;
 use puddle_types::{GuestEnv, GuestFile, GuestPath, ImageRef, SandboxName, SessionUser};
-use puddle_vm_tests::Settings;
+use puddle_vm_tests::{Settings, pull_with_retry};
 
 /// The adapter on the run's private msb home (the VM harness), and the run's settings.
 async fn runtime() -> (MsbRuntime, Settings) {
@@ -82,7 +82,7 @@ async fn check_image(image: &str, tag: &str) {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(image).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let mut env = GuestEnv::new();
     env.set("HTTPS_PROXY", "http://127.0.0.1:3128").unwrap();
     env.set("HTTP_PROXY", "http://127.0.0.1:3128").unwrap();
@@ -322,7 +322,7 @@ async fn vm_docker_dind_answers_after_every_restart() {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(FakeRuntime::DIND).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let plan = BootPlan::builder(&config).build().unwrap();
     let dir = assets_dir(rt, "dindr");
     let assets = write_assets(&dir).unwrap();
@@ -361,7 +361,7 @@ async fn vm_docker_dind_answers_after_every_restart() {
 async fn vm_image_without_sh_gives_a_clear_error() {
     let (rt, settings) = runtime().await;
     let image = ImageRef::new("gcr.io/distroless/static-debian12").unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(&rt, &image).await.unwrap();
     let plan = BootPlan::builder(&config).no_agent().build().unwrap();
     let dir = assets_dir(&rt, "nosh");
     let assets = write_assets(&dir).unwrap();
@@ -419,7 +419,7 @@ async fn check_merge() {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(FakeRuntime::ALPINE).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let proxy = guest_proxy_config(&ProxySettings::default(), &config.env).unwrap();
     let docker = proxy
         .files
@@ -512,7 +512,7 @@ async fn check_machine_merge() {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(FakeRuntime::ALPINE).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let plan = BootPlan::builder(&config).build().unwrap();
     let dir = assets_dir(rt, "machine");
     let assets = write_assets(&dir).unwrap();
@@ -605,7 +605,7 @@ async fn check_session_user(image: &str, tag: &str, uid: &str, has_sudo: bool) {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(image).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let plan = BootPlan::builder(&config)
         .session_user(SessionUser::Agent)
         .build()
@@ -690,7 +690,7 @@ async fn check_variables_survive_sudo_and_new_shells(image: &str, tag: &str) {
     let (rt, settings) = runtime().await;
     let rt = &rt;
     let image = ImageRef::new(image).unwrap();
-    let config = rt.pull_image(&image).await.unwrap();
+    let config = pull_with_retry(rt, &image).await.unwrap();
     let dir = assets_dir(rt, tag);
     let assets = write_assets(&dir).unwrap();
     let name = sandbox_name(&settings, tag);

@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use super::{
     Actor, AuditPending, AuditRequestRule, AuditRule, AuditRuleSet, ConnectionDecision,
     ConnectionOrigin, ConnectionOutcome, ConnectionProtocol, GitOperation, PendingExpiryReason,
-    RuleDeleteReason, RuleSwitchKind, SystemReason, WorkspaceOpKind, WorkspaceOpOutcome,
+    RuleDeleteReason, RuleSwitchKind, WorkspaceOpKind, WorkspaceOpOutcome,
 };
 
 /// One audit record (rules spec R-24): a tagged union on `type`. `host`, `path` and the like come
@@ -242,6 +242,17 @@ pub enum AuditRecord {
         /// Who deleted it.
         actor: Actor,
     },
+    /// Rules removed because a rule covers them and makes them redundant: one record for all.
+    RulesAbsorbed {
+        /// Epoch ms.
+        ts: u64,
+        /// The covering rule.
+        rule: AuditRule,
+        /// The rules removed; each had the covering rule's scope and effect.
+        removed: Vec<AuditAbsorbedRule>,
+        /// Who removed them.
+        actor: Actor,
+    },
     /// A rule removed after it expired.
     RuleExpired {
         /// Epoch ms.
@@ -329,10 +340,12 @@ pub enum AuditRecord {
         /// The workspace; `null` for every workspace.
         #[schema(required = true)]
         workspace_id: Option<String>,
-        /// Reasons that now apply.
-        added: Vec<SystemReason>,
-        /// Reasons that no longer apply.
-        removed: Vec<SystemReason>,
+        /// Reasons that now apply, by their System managed reason name (`mise`).
+        added: Vec<String>,
+        /// Reasons that no longer apply: a System managed reason name, or an editor reason of an
+        /// earlier version (`microsoft_server`, `code_server`, `direct_ssh`, `direct_ssh_cursor`,
+        /// `direct_ssh_jetbrains`, `direct_ssh_zed`), which Puddle no longer allows hosts for.
+        removed: Vec<String>,
     },
     /// A workspace operation, or a change to the identities and repository lists a workspace
     /// uses: who asked, which workspace and how it ended.
@@ -541,6 +554,23 @@ impl From<store::AuditRecord> for AuditRecord {
                 reason: reason.into(),
                 actor: actor.into(),
             },
+            R::RulesAbsorbed {
+                ts,
+                rule,
+                removed,
+                actor,
+            } => Self::RulesAbsorbed {
+                ts,
+                rule: rule.into(),
+                removed: removed
+                    .into_iter()
+                    .map(|r| AuditAbsorbedRule {
+                        id: r.id,
+                        pattern: r.pattern,
+                    })
+                    .collect(),
+                actor: actor.into(),
+            },
             R::RuleExpired { ts, rule } => Self::RuleExpired {
                 ts,
                 rule: rule.into(),
@@ -621,8 +651,8 @@ impl From<store::AuditRecord> for AuditRecord {
             } => Self::SystemManagedChanged {
                 ts,
                 workspace_id,
-                added: SystemReason::parse_all(&added),
-                removed: SystemReason::parse_all(&removed),
+                added,
+                removed,
             },
             R::WorkspaceOp {
                 ts,
@@ -654,3 +684,12 @@ impl From<store::AuditRecord> for AuditRecord {
 
 #[cfg(test)]
 mod tests;
+
+/// A rule a `rules_absorbed` record removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AuditAbsorbedRule {
+    /// Row id.
+    pub id: i64,
+    /// `example.com` or `.example.com`.
+    pub pattern: String,
+}

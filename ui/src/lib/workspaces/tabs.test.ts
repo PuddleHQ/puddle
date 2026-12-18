@@ -27,6 +27,8 @@ describe("tabs", () => {
   it("lists the settings pages with the table first", () => {
     expect(SETTINGS_SECTIONS.map((s) => s.slug)).toEqual([
       "",
+      "credentials",
+      "editor",
       "environment",
       "shell-init",
       "ssh-agent",

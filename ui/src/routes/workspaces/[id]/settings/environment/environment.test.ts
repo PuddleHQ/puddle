@@ -83,29 +83,23 @@ describe("the table", () => {
     expect(names).toEqual(["MODE", "TOKEN", "EDITOR"]);
     const token = await rowOf("TOKEN");
     expect(token).toHaveTextContent("Secret");
-    expect(token).toHaveTextContent("Stored in Puddle, never shown");
+    expect(token).toHaveTextContent("Sent only to");
     expect(token).toHaveTextContent("api.example.com");
     expect(document.body.textContent).not.toContain("hunter2");
     expect(await rowOf("MODE")).toHaveTextContent("dev");
     expect(await rowOf("EDITOR")).toHaveTextContent("Every workspace");
   });
 
-  it("says plain variables wait for the next start while the workspace runs, and secrets don't", async () => {
+  it("carries no page note on when variables and secrets apply", async () => {
     render(Page);
     await table();
-    expect(
-      screen.getByText(/Plain variables apply at the next start/),
-    ).toHaveTextContent("its home folder and installed packages stay");
-    expect(screen.getByText(/apply at once, with no restart/)).toBeTruthy();
-    expect(document.body.textContent).toContain("never enters the workspace");
+    expect(screen.queryByText(/Variables apply at the next start/)).toBeNull();
+    expect(screen.queryByText(/credential store/)).toBeNull();
   });
 
-  it("says both kinds are read at the start of a stopped workspace", async () => {
+  it("lists the global variables of a stopped workspace", async () => {
     url.id = "w-docs";
     render(Page);
-    expect(
-      await screen.findByText(/Both kinds are read when the workspace starts/),
-    ).toBeTruthy();
     const t = await screen.findByRole("table", { name: "Environment of docs" });
     expect(within(t).getByText("EDITOR")).toBeTruthy();
   });
@@ -121,9 +115,7 @@ describe("the table", () => {
           r.getAttribute("data-name") === "EDITOR" &&
           r.getAttribute("data-scope") === "global",
       );
-    expect(hidden).toHaveTextContent(
-      "Hidden here by this workspace's own EDITOR",
-    );
+    expect(hidden).toHaveTextContent("Overridden by this workspace.");
   });
 
   it("shows loading and failed states, and an empty list", async () => {
@@ -134,7 +126,7 @@ describe("the table", () => {
     url.id = "w-docs";
     api.global = [];
     render(Page);
-    expect(await screen.findByText(/no global ones reach it/)).toBeTruthy();
+    expect(await screen.findByText("No variables.")).toBeTruthy();
     cleanup();
     api.down = true;
     render(Page);
@@ -159,7 +151,7 @@ describe("adding", () => {
     expect(api.bodies.at(-1)).toEqual({ kind: "plain", value: "debug" });
     expect(toasts.items.at(-1)?.message).toBe("Saved LOG_LEVEL.");
     expect(screen.getByRole("status", { name: "" }).textContent).toContain(
-      "LOG_LEVEL: Plain variables apply at the next start",
+      "LOG_LEVEL: Variables apply at the next start.",
     );
   });
 
@@ -211,9 +203,9 @@ describe("adding", () => {
         name: /Secret: the workspace never sees/,
       }),
     );
-    expect(dialog).toHaveTextContent(
-      "Puddle will decrypt connections to each host",
-    );
+    expect(
+      within(dialog).getByRole("button", { name: "About the swap" }),
+    ).toBeInTheDocument();
     await fireEvent.input(within(dialog).getByLabelText("Name"), {
       target: { value: "NPM_TOKEN" },
     });
@@ -238,7 +230,7 @@ describe("adding", () => {
     });
     expect(document.body.textContent).not.toContain("npm_abc123");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "NPM_TOKEN: A secret's hosts and value apply at once",
+      "NPM_TOKEN: Secrets apply at once.",
     );
   });
 
@@ -346,9 +338,7 @@ describe("changing a row", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Value")).toHaveValue("");
-    expect(dialog).toHaveTextContent(
-      "Leave it empty to keep the value Puddle holds",
-    );
+    expect(dialog).toHaveTextContent("Empty keeps the stored value.");
     expect(
       within(dialog).getByLabelText("Hosts it may be sent to"),
     ).toHaveValue("api.example.com");
@@ -434,9 +424,7 @@ describe("changing a row", () => {
       within(dialog).getByRole("radio", { name: "In a header (most tools)" }),
     ).toBeChecked();
     expect(within(dialog).queryByLabelText("Parameter name")).toBeNull();
-    expect(dialog).toHaveTextContent(
-      "an error page that repeats the URL hands it back to the workspace",
-    );
+    expect(dialog).not.toHaveTextContent("an error page that repeats the URL");
     await fireEvent.click(
       within(dialog).getByRole("radio", { name: "In a query parameter" }),
     );
@@ -507,24 +495,29 @@ describe("changing a row", () => {
     expect(api.secretValues["TOKEN"]).toBe("kept");
   });
 
-  it("says once what the swap cannot cover, and only for a secret", async () => {
+  it("keeps what the swap cannot cover behind the (i) of a secret", async () => {
     render(Page);
     const dialog = await openAdd();
-    expect(dialog).not.toHaveTextContent("How the swap works");
+    expect(
+      within(dialog).queryByRole("button", { name: "About the swap" }),
+    ).toBeNull();
     await fireEvent.click(
       within(dialog).getByRole("radio", { name: /Secret:/ }),
     );
-    const notes = within(dialog).getAllByRole("note");
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toHaveTextContent("How the swap works");
+    expect(dialog).not.toHaveTextContent("SigV4");
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "About the swap" }),
+    );
+    const note = await screen.findByRole("dialog", { name: "About the swap" });
     for (const part of [
-      "AWS access keys with SigV4",
+      "decrypts connections to the hosts you name (port 443 only)",
+      "AWS SigV4",
       "HMAC",
       "JWT",
       "databases, SMTP, SSH",
       "used only inside the workspace",
     ]) {
-      expect(notes[0]).toHaveTextContent(part);
+      expect(note).toHaveTextContent(part);
     }
   });
 
@@ -567,7 +560,9 @@ describe("changing a row", () => {
     );
     let dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Remove TOKEN?");
-    expect(dialog).toHaveTextContent("It can't be shown again");
+    expect(dialog).toHaveTextContent(
+      "Its value is deleted and can't be shown again.",
+    );
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Cancel" }),
     );

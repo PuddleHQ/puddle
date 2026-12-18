@@ -28,6 +28,8 @@ export interface AuditDeps {
   api?: StoreApi;
   source?: LiveSource;
   now?: () => number;
+  /** Records one read asks for; the activity screen's page by default. */
+  pageSize?: number;
 }
 
 /** What an export does along the way; `cancelled` is read before every page. */
@@ -72,6 +74,7 @@ export class AuditStore {
   readonly #api: StoreApi;
   readonly #source: LiveSource | undefined;
   readonly #now: () => number;
+  readonly #pageSize: number;
   #filter: Filter | null = null;
   /** Bumped by every `load`, so an answer to an older filter is dropped. */
   #generation = 0;
@@ -85,6 +88,7 @@ export class AuditStore {
     this.#api = deps.api ?? defaultApi;
     this.#source = deps.source;
     this.#now = deps.now ?? Date.now;
+    this.#pageSize = deps.pageSize ?? PAGE_SIZE;
   }
 
   /** Reads the newest page for a filter; never throws. A range is measured from now. */
@@ -99,7 +103,7 @@ export class AuditStore {
     this.reloading = true;
     try {
       const { data, error, response } = await this.#api.GET("/api/audit", {
-        params: { query: { ...this.#query(), limit: PAGE_SIZE } },
+        params: { query: { ...this.#query(), limit: this.#pageSize } },
       });
       if (generation !== this.#generation) return;
       this.reloading = false;
@@ -166,7 +170,7 @@ export class AuditStore {
           query: {
             ...this.#query(),
             before: this.#nextBefore,
-            limit: PAGE_SIZE,
+            limit: this.#pageSize,
           },
         },
       });

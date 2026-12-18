@@ -54,6 +54,7 @@ fn the_first_request_shows_at_once_and_names_the_workspace_host_and_port() {
             title: "demo is asking for access".to_owned(),
             body: "registry.example.org:443 is waiting for your decision.".to_owned(),
             request: Some(5),
+            workspace: None,
         }]
     );
 }
@@ -81,6 +82,7 @@ fn requests_in_the_window_fold_into_one_summary_when_it_ends() {
                        your decision."
                 .to_owned(),
             request: Some(2),
+            workspace: None,
         }]
     );
     assert_eq!(n.deadline(), None, "the summary holds nothing back");
@@ -244,10 +246,9 @@ fn an_out_of_memory_kill_notifies_by_its_own_switch() {
     let notices = Notifier::default().handle(t0, &prefs(), false, &kill);
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].title, "demo ran out of memory");
-    let body = &notices[0].body;
-    assert!(
-        body.starts_with("A process called \"node\" was ended."),
-        "{body}"
+    assert_eq!(
+        notices[0].body,
+        "\"node\" was killed. Raise Memory in its settings."
     );
     let hostile = Event::oom_kill(
         name("demo"),
@@ -256,7 +257,7 @@ fn an_out_of_memory_kill_notifies_by_its_own_switch() {
     );
     let body = &Notifier::default().handle(t0, &prefs(), false, &hostile)[0].body;
     assert!(
-        body.starts_with("A process called \"Puddle needs you\" was ended."),
+        body.starts_with("\"Puddle needs you\" was killed."),
         "{body}"
     );
     assert_eq!(notices[0].request, None);
@@ -275,16 +276,16 @@ fn free_space_notifies_when_it_gets_tighter_by_its_own_switch_and_not_when_it_re
     assert_eq!(low.len(), 1);
     assert_eq!(low[0].title, "Disk space is running low");
     assert_eq!(
-        low[0].body.split(". ").next(),
-        Some("15 GB are left on the drive that holds Puddle's data")
+        low[0].body,
+        "15 GB left on the drive that holds Puddle's data."
     );
     assert_eq!(low[0].request, None);
     let critical = n.handle(t0, &prefs(), false, &at(DiskSpaceLevel::Critical, 3_584));
     assert_eq!(critical.len(), 1);
     assert_eq!(critical[0].title, "Disk space is almost gone");
     assert_eq!(
-        critical[0].body.split(". ").next().map(|s| &s[..15]),
-        Some("3.5 GB are left")
+        critical[0].body,
+        "3.5 GB left on the drive that holds Puddle's data."
     );
     // Partly back (critical to low) and fully back (ok) are good news: no notice.
     assert_eq!(
@@ -354,10 +355,13 @@ fn a_full_disk_notifies_by_its_own_switch_and_names_the_disk() {
     let root = Notifier::default().handle(t0, &prefs(), false, &full(DiskKind::Root, 96));
     assert_eq!(root.len(), 1);
     assert_eq!(root[0].title, "demo root disk is 96 % full");
-    let body = &root[0].body;
-    assert!(body.contains("reset its root disk"), "{body}");
+    assert_eq!(
+        root[0].body,
+        "Free space or reset the root disk from the workspace page."
+    );
     let volume = Notifier::default().handle(t0, &prefs(), false, &full(DiskKind::Volume, 100));
     assert_eq!(volume[0].title, "demo volume is 100 % full");
+    assert_eq!(volume[0].body, "The volume cannot grow.");
     let mut off = prefs();
     off.notify_disk_full = Some(false);
     assert_eq!(
@@ -390,6 +394,7 @@ fn only_a_crash_is_an_unexpected_stop_and_it_has_its_own_switch() {
     let crashed =
         Notifier::default().handle(t0, &prefs(), false, &status(WorkspaceStatus::Crashed));
     assert_eq!(crashed[0].title, "demo stopped");
+    assert_eq!(crashed[0].body, "");
     for fine in [
         WorkspaceStatus::Stopped,
         WorkspaceStatus::Draining,
@@ -486,4 +491,220 @@ fn the_announcement_names_the_same_workspace_as_the_request() {
     };
     assert_eq!(workspace_of(&announced), workspace_of(&opened));
     assert_eq!(workspace_of(&announced), Some(&name("demo")));
+}
+
+fn step(workspace: &str, step: WorkspaceStep, detail: Option<&str>) -> Event {
+    Event::WorkspaceProgress {
+        workspace: name(workspace),
+        step,
+        detail: detail.map(str::to_owned),
+        repository: None,
+        bytes_done: None,
+        bytes_total: None,
+    }
+}
+
+/// A start that began at `t0` and finishes `after` later with `last`.
+fn start_then(
+    n: &mut Notifier,
+    p: &UiPrefs,
+    front: bool,
+    after: Duration,
+    last: &Event,
+) -> Vec<Notice> {
+    let t0 = Instant::now();
+    for s in [WorkspaceStep::Starting, WorkspaceStep::WaitingForAgent] {
+        assert_eq!(n.handle(t0, p, front, &step("demo", s, None)), NONE);
+    }
+    n.handle(t0 + after, p, front, last)
+}
+
+#[test]
+fn a_start_that_finished_fast_says_nothing_and_a_slow_one_says_it_is_ready() {
+    let done = || step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &prefs(), false, secs(19), &done()),
+        NONE
+    );
+    let mut n = Notifier::default();
+    n.name(&name("demo"), "Demo <b>");
+    assert_eq!(
+        start_then(&mut n, &prefs(), false, SLOW_START, &done()),
+        [Notice {
+            title: "Demo ?b? is ready".to_owned(),
+            body: String::new(),
+            request: None,
+            workspace: Some("demo".to_owned()),
+        }]
+    );
+}
+
+#[test]
+fn a_slow_create_counts_from_its_first_step_and_says_it_once() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    n.handle(
+        t0,
+        &prefs(),
+        false,
+        &step("demo", WorkspaceStep::PreparingVolume, None),
+    );
+    n.handle(
+        t0 + secs(30),
+        &prefs(),
+        false,
+        &step("demo", WorkspaceStep::Starting, None),
+    );
+    let done = step("demo", WorkspaceStep::Done, None);
+    assert_eq!(n.handle(t0 + secs(60), &prefs(), false, &done).len(), 1);
+    assert_eq!(n.handle(t0 + secs(61), &prefs(), false, &done), NONE);
+}
+
+#[test]
+fn a_slow_start_in_the_front_window_says_nothing_unless_the_front_switch_is_off() {
+    let done = || step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &prefs(), true, secs(60), &done()),
+        NONE
+    );
+    let mut anywhere = prefs();
+    anywhere.notify_only_unfocused = Some(false);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &anywhere, true, secs(60), &done()).len(),
+        1
+    );
+}
+
+#[test]
+fn a_slow_start_that_failed_says_why_cleaned_and_cut() {
+    let failed = |d| step("demo", WorkspaceStep::Failed, d);
+    let notices = start_then(
+        &mut Notifier::default(),
+        &prefs(),
+        false,
+        secs(45),
+        &failed(Some("the image <pull> failed")),
+    );
+    assert_eq!(notices[0].title, "demo did not start");
+    assert_eq!(notices[0].body, "the image ?pull? failed");
+    assert_eq!(notices[0].workspace.as_deref(), Some("demo"));
+    for none in [None, Some("  ")] {
+        let notices = start_then(
+            &mut Notifier::default(),
+            &prefs(),
+            false,
+            secs(45),
+            &failed(none),
+        );
+        assert_eq!(notices[0].body, "");
+    }
+    let long = "x".repeat(500);
+    let notices = start_then(
+        &mut Notifier::default(),
+        &prefs(),
+        false,
+        secs(45),
+        &failed(Some(&long)),
+    );
+    assert_eq!(notices[0].body.chars().count(), MAX_QUOTED_CHARS + 1);
+}
+
+#[test]
+fn the_ready_switch_turns_the_notice_off() {
+    let mut off = prefs();
+    off.notify_workspace_ready = Some(false);
+    let done = step("demo", WorkspaceStep::Done, None);
+    assert_eq!(
+        start_then(&mut Notifier::default(), &off, false, secs(60), &done),
+        NONE
+    );
+}
+
+#[test]
+fn a_slow_stop_or_delete_never_says_a_workspace_is_ready() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    let at = |n: &mut Notifier, s: u64, e: Event| n.handle(t0 + secs(s), &prefs(), false, &e);
+    at(&mut n, 0, step("demo", WorkspaceStep::Stopping, None));
+    assert_eq!(
+        at(&mut n, 90, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+    // A stop that began after a start's first step ends that start's clock.
+    at(&mut n, 100, step("demo", WorkspaceStep::Starting, None));
+    at(&mut n, 101, step("demo", WorkspaceStep::Removing, None));
+    assert_eq!(
+        at(&mut n, 200, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+    // A clone into a running workspace starts no clock.
+    at(&mut n, 300, step("demo", WorkspaceStep::Cloning, None));
+    assert_eq!(
+        at(&mut n, 400, step("demo", WorkspaceStep::Done, None)),
+        NONE
+    );
+}
+
+#[test]
+fn each_workspace_has_its_own_start_clock_and_only_an_end_asks_for_a_name() {
+    let (mut n, t0) = (Notifier::default(), Instant::now());
+    n.handle(
+        t0,
+        &prefs(),
+        false,
+        &step("slow", WorkspaceStep::Starting, None),
+    );
+    n.handle(
+        t0 + secs(50),
+        &prefs(),
+        false,
+        &step("fast", WorkspaceStep::Starting, None),
+    );
+    let at = t0 + secs(60);
+    assert_eq!(
+        n.handle(
+            at,
+            &prefs(),
+            false,
+            &step("fast", WorkspaceStep::Done, None)
+        ),
+        NONE
+    );
+    assert_eq!(
+        n.handle(
+            at,
+            &prefs(),
+            false,
+            &step("slow", WorkspaceStep::Done, None)
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        workspace_of(&step("demo", WorkspaceStep::Starting, None)),
+        None
+    );
+    assert_eq!(
+        workspace_of(&step("demo", WorkspaceStep::Failed, None)),
+        Some(&name("demo"))
+    );
+}
+
+#[test]
+fn a_proxy_that_waits_for_the_sign_in_answer_asks_under_the_request_switch() {
+    let t0 = Instant::now();
+    let ask = Event::ProxySignInAsked {
+        host: "wpad-proxy.test\u{202e}".into(),
+    };
+    assert_eq!(
+        Notifier::default().handle(t0, &prefs(), false, &ask),
+        [Notice {
+            title: "Sign in to the proxy wpad-proxy.test??".to_owned(),
+            body: "With your Windows account.".to_owned(),
+            request: None,
+            workspace: None,
+        }]
+    );
+    let mut off = prefs();
+    off.notifications = Some(false);
+    assert_eq!(Notifier::default().handle(t0, &off, false, &ask), NONE);
+    assert_eq!(Notifier::default().handle(t0, &prefs(), true, &ask), NONE);
 }

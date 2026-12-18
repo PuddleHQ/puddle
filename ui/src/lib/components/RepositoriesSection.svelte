@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import AddRepositoryDialog from "./AddRepositoryDialog.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ManageCheckoutDialog from "./ManageCheckoutDialog.svelte";
@@ -11,6 +11,7 @@
   } from "#lib/stores/checkouts.svelte.ts";
   import { identities } from "#lib/stores/identities.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import { UnsavedWorkStore } from "#lib/stores/unsaved-work.svelte.ts";
   import { WorkspaceGitStore } from "#lib/stores/workspace-git.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import {
@@ -21,6 +22,7 @@
     remoteDiffers,
     servingIdentity,
     stoppedWords,
+    unsavedWords,
     unreadableLabel,
     type ListEntry,
   } from "#lib/workspaces/checkouts.ts";
@@ -34,6 +36,7 @@
 
   const store = new CheckoutsStore();
   const git = new WorkspaceGitStore();
+  const unsaved = new UnsavedWorkStore();
   const wid = $derived(workspace.id);
 
   onMount(() => identities.start());
@@ -46,6 +49,12 @@
 
   const listing = $derived(store.listing);
   const running = $derived(workspace.status === "running");
+  // The unsaved-work check runs when the page opens and again on Refresh, never on a timer.
+  $effect(() => {
+    const id = wid;
+    if (id && running) untrack(() => void unsaved.refresh(id));
+    else untrack(() => unsaved.clear());
+  });
   const entries = $derived(workspace.repositories);
   const missing = $derived(missingEntries(entries, listing));
   const addOff = $derived(addProblem(workspace));
@@ -81,6 +90,8 @@
       null
     );
   }
+
+  const unsavedOf = (directory: string) => unsaved.byDirectory[directory];
 
   async function focusHeading() {
     await tick();
@@ -129,9 +140,7 @@
       problem = result.message;
       return;
     }
-    toasts.push(
-      `Removed ${gone.directory} from the list. Its files stay in the workspace.`,
-    );
+    toasts.push(`Removed ${gone.directory} from the list.`);
     await focusHeading();
   }
 
@@ -153,11 +162,7 @@
       {#if identity}
         Identity: <a href="/identities/{identity.id}">{identity.label}</a>
       {:else}
-        No identity needed for a public repository. For a private one, <a
-          href={tabHref(workspace.id, "git")}
-        >
-          add an identity on the Git tab
-        </a>
+        Public only. <a href={tabHref(workspace.id, "git")}>Add an identity</a>
       {/if}
     </span>
   {/if}
@@ -180,6 +185,14 @@
     <button
       type="button"
       class="btn"
+      disabled={!running || unsaved.status === "checking"}
+      onclick={() => void unsaved.refresh(wid)}
+    >
+      Refresh
+    </button>
+    <button
+      type="button"
+      class="btn"
       disabled={addOff !== null}
       aria-describedby={addOff ? "repos-add-reason" : undefined}
       onclick={() => (addOpen = true)}
@@ -194,10 +207,17 @@
     <p class="hint" role="status">
       {operationLabel(workspace.busy)}{progress?.detail
         ? `: ${progress.detail}`
-        : ""}. Stop and delete wait until it ends.
+        : ""}.
     </p>
   {/if}
   {#if problem}<p class="error" role="alert">{problem}</p>{/if}
+  {#if running && unsaved.status === "checking" && Object.keys(unsaved.byDirectory).length === 0}
+    <p class="hint" role="status">Checking for unsaved work&hellip;</p>
+  {:else if running && unsaved.problem}
+    <p class="error" role="alert">
+      Puddle could not check for unsaved work: {unsaved.problem}
+    </p>
+  {/if}
 
   {#if store.status === "loading" && listing === null}
     <p class="hint">Reading the checkouts&hellip;</p>
@@ -227,7 +247,7 @@
 
   {#if listing && !unchecked}
     {#if listing.checkouts.length === 0 && missing.length === 0}
-      <p class="hint">No checkout is on the disk and none is listed.</p>
+      <p class="hint">No repositories.</p>
     {/if}
     <ul class="rows" aria-label="Checkouts of {workspace.name}">
       {#each listing.checkouts as checkout (checkout.directory)}
@@ -239,11 +259,18 @@
             {#if entry}
               <span class="meta">On the list</span>
             {:else}
-              <span class="meta">Not managed by Puddle: works as is</span>
+              <span class="meta">Not managed by Puddle</span>
             {/if}
             {#if checkout.unreadable === null}
               <span class="meta">{branchLabel(checkout)}</span>
-              {#if checkout.dirty}<span class="meta warn">changes</span>{/if}
+              {#if unsavedOf(checkout.directory) !== undefined}
+                {@const words = unsavedWords(unsavedOf(checkout.directory)!)}
+                <span class="meta" class:warn={words !== null}>
+                  {words ?? "Nothing unsaved"}
+                </span>
+              {:else if checkout.dirty}
+                <span class="meta warn">changes</span>
+              {/if}
               {#if checkout.remote_url}
                 <span class="meta mono url" title={checkout.remote_url}>
                   {checkout.remote_url}
@@ -309,8 +336,7 @@
     {/if}
     {#if listing.more > 0}
       <p class="hint">
-        And {listing.more} more {listing.more === 1 ? "checkout" : "checkouts"}
-        that {listing.more === 1 ? "is" : "are"} not shown here.
+        {listing.more} more {listing.more === 1 ? "checkout" : "checkouts"} not shown.
       </p>
     {/if}
   {:else if store.status !== "loading" && entries.length > 0}
@@ -328,7 +354,7 @@
       {/each}
     </ul>
   {:else if store.status !== "loading" && listing}
-    <p class="hint">No repository is listed for this workspace.</p>
+    <p class="hint">No repositories.</p>
   {/if}
 </section>
 
@@ -360,8 +386,7 @@
 <ConfirmDialog
   bind:open={removeOpen}
   title="Remove {removing.directory} from the list?"
-  summary="Puddle stops managing it: the folder and its files stay in the workspace."
-  detail="The checkout keeps working with plain Git. Its Git settings and identities stay as they are, and you can manage it again later."
+  summary="The folder and its files stay in the workspace. You can manage it again later."
   confirmLabel="Remove from the list"
   onConfirm={() => void remove()}
 />

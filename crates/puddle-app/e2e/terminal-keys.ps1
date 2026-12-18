@@ -5,6 +5,7 @@
 #   terminal-keys.ps1 click <screenX> <screenY>   a left click at physical screen pixels
 #   terminal-keys.ps1 keys ctrl+shift+v           a chord: modifiers down in order, the key, then up in reverse
 #   terminal-keys.ps1 clipboard <text>            puts text on the system clipboard
+#   terminal-keys.ps1 focus <hwnd>               brings that window to the foreground (an Alt tap first, which lets a background process take it)
 #   terminal-keys.ps1 windows <pid>               lists the process's visible top-level windows (diagnostics)
 param([Parameter(Mandatory = $true)][string]$Action, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,8 @@ public static class Native {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   // Built here: a nested struct assigned field by field from PowerShell is a copy that is lost.
@@ -81,6 +84,14 @@ switch ($Action) {
     for ($k = 0; $k -lt $codes.Count; $k++) { $seq += [Native]::KeyInput($codes[$k], $false, $ext[$k]) }
     for ($k = $codes.Count - 1; $k -ge 0; $k--) { $seq += [Native]::KeyInput($codes[$k], $true, $ext[$k]) }
     Send $seq
+  }
+  'focus' {
+    $h = [IntPtr][int64]$Rest[0]
+    [void][Native]::ShowWindow($h, 9)
+    Send @([Native]::KeyInput(0x12, $false, $false), [Native]::KeyInput(0x12, $true, $false))
+    [void][Native]::SetForegroundWindow($h)
+    Start-Sleep -Milliseconds 300
+    "foreground now: $([Native]::GetForegroundWindow()) wanted: $h"
   }
   'clipboard' { Set-Clipboard -Value ($Rest -join ' ') }
   'windows' { [Native]::Windows([uint32]$Rest[0]) }

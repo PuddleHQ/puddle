@@ -384,3 +384,47 @@ async fn a_port_that_stays_busy_fails_the_start_with_the_last_error() {
     assert!(started.is_err());
     drop(busy);
 }
+
+#[tokio::test]
+async fn a_request_step_can_record_the_request_line_the_row_details_list() {
+    let run = start("default").await;
+    let step = |line: Value| {
+        json!({"do": "request", "workspace": "demo", "host": "line.example.org", "repeat": 2,
+               "request_line": line})
+    };
+    let ok = run
+        .control(
+            "POST",
+            "/control/step",
+            Some(&step(
+                json!({"method": "GET", "path": "/v1/items?token=hunter2"}),
+            )),
+        )
+        .await;
+    assert_eq!(ok.status, 204, "{}", ok.body);
+    let pending = run.get("/api/pending").await.json();
+    let id = pending["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["host"] == "line.example.org")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let list = run.get(&format!("/api/pending/{id}/requests")).await.json();
+    let groups = list["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1, "{list}");
+    assert_eq!(groups[0]["method"], "GET");
+    assert_eq!(groups[0]["path"], "/v1/items");
+    assert_eq!(groups[0]["count"], 2);
+    // A rule belongs to a refused request, not to a pending connection.
+    let refused = run
+        .control(
+            "POST",
+            "/control/step",
+            Some(&step(json!({"method": "GET", "path": "/", "rule": 1}))),
+        )
+        .await;
+    assert_eq!(refused.status, 422, "{}", refused.body);
+    assert!(refused.body.contains("takes no rule"), "{}", refused.body);
+}

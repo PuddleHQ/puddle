@@ -17,6 +17,8 @@ pub(super) struct Guest {
     /// The environment the sandbox was made with, at every run of the boot hook.
     pub(super) boot_envs: Mutex<Vec<GuestEnv>>,
     pub(super) dirty: AtomicBool,
+    /// The delete check also reports a commit on no remote in its first checkout.
+    pub(super) unpushed: AtomicBool,
     /// Workspaces (by id) whose delete check reports unsaved work, whatever `dirty` says. The
     /// check runs in the workspace's maintenance sandbox, `m--<id>`.
     pub(super) dirty_workspaces: Mutex<Vec<String>>,
@@ -230,12 +232,7 @@ impl Guest {
             "trim" | "shutdown-trim" if self.fail_trim.load(Ordering::SeqCst) => {
                 ExecOutput::new(1, "", "fstrim: the discard operation is not supported")
             }
-            "check"
-                if self.dirty.load(Ordering::SeqCst) || self.dirty_here(ctx.sandbox().as_str()) =>
-            {
-                ExecOutput::new(0, "R\tapi\nU\t?? notes.txt\nD\n", "")
-            }
-            "check" => ExecOutput::new(0, "R\tapi\nD\n", ""),
+            "check" => self.answer_check(ctx),
             "trim" | "shutdown-trim" => ExecOutput::new(0, "/workspace: 4096 bytes trimmed\n", ""),
             "clone" => self.answer_clone(ctx, r),
             "sync" if self.fail_sync.load(Ordering::SeqCst) => {
@@ -474,6 +471,38 @@ impl Guest {
             }
             _ => None,
         }
+    }
+
+    /// What the delete check prints: one record per checkout on the volume (`api` when there is
+    /// none), the first with the unsaved work the test set up.
+    fn answer_check(&self, ctx: &ExecContext<'_>) -> ExecOutput {
+        let sandbox = volume_key(ctx);
+        let mut dirs: Vec<String> = self
+            .volume
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(s, ..)| sees(s.as_ref(), &sandbox))
+            .map(|(_, dir, _)| dir.clone())
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        if dirs.is_empty() {
+            dirs.push("api".to_owned());
+        }
+        let dirty = self.dirty.load(Ordering::SeqCst) || self.dirty_here(ctx.sandbox().as_str());
+        let mut out = String::new();
+        for (i, dir) in dirs.iter().enumerate() {
+            writeln!(out, "R\t{dir}").unwrap();
+            if i == 0 && dirty {
+                out.push_str("U\t?? notes.txt\n");
+            }
+            if i == 0 && self.unpushed.load(Ordering::SeqCst) {
+                out.push_str("C\tabc1234 a commit on no remote\n");
+            }
+        }
+        out.push_str("D\n");
+        ExecOutput::new(0, out, "")
     }
 
     /// What the listing script prints for the volume, all checkouts or only `only`.

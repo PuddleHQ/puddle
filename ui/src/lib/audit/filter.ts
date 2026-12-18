@@ -69,6 +69,7 @@ export const TYPES: readonly { value: AuditType; label: string }[] = [
   { value: "rule_updated", label: "Rule changed" },
   { value: "rule_switched", label: "Rule switched" },
   { value: "rule_deleted", label: "Rule deleted" },
+  { value: "rules_absorbed", label: "Covered rules removed" },
   { value: "rule_expired", label: "Rule expired" },
   { value: "request_rule_created", label: "Method and path rule added" },
   { value: "request_rule_deleted", label: "Method and path rule deleted" },

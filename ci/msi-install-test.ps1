@@ -78,8 +78,7 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$ProductName"
 # uninstaller leaves these on purpose: they are the user's data and settings.
 $DataDir = Join-Path $env:LOCALAPPDATA 'puddle'
 $AllowedLeftovers = @('puddle', 'be.tijsvankampen.puddle')
-
-function Step([string]$Message) { Write-Host "==> $Message" }
+function Step([string]$Message) { Write-Host "==> $Message"; if ($env:MSI_PHASE_FILE) { "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $Message" | Add-Content -LiteralPath $env:MSI_PHASE_FILE } }
 function Fail([string]$Message) { throw "msi-install-test: $Message" }
 function Expect([bool]$Condition, [string]$Message) { if (-not $Condition) { Fail $Message } }
 
@@ -104,36 +103,6 @@ function Get-Footprint {
         if (Test-Path -LiteralPath $key) { $lines.Add("reg $key") }
     }
     $lines | Sort-Object -Unique
-}
-
-# The hosted runner image has Firefox, whose scheduled tasks (background update, default browser
-# agent, under \Mozilla\) create %LOCALAPPDATA%\Mozilla and %APPDATA%\Mozilla when they first run.
-# Since the install test became its own job it starts a few minutes after the runner boots, and in
-# most runs those folders appeared during the test, so the footprint check reported them as
-# Puddle's leftovers (Puddle never writes there). Disabled before the first footprint, they cannot
-# write into the watched folders while the test runs.
-function Disable-RunnerBackgroundTasks {
-    $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
-    foreach ($task in $tasks) {
-        $info = $task | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
-        $task | Stop-ScheduledTask -ErrorAction SilentlyContinue
-        try {
-            $task | Disable-ScheduledTask -ErrorAction Stop | Out-Null
-            Write-Host "disabled the runner's scheduled task '$($task.TaskName)' (last run $($info.LastRunTime))"
-        } catch {
-            Write-Host "could not disable the runner's scheduled task '$($task.TaskName)': $_"
-        }
-    }
-}
-
-# A leftover with what tells its owner: when it was made and the first paths inside it.
-function Format-Leftover([string]$Line) {
-    $path = $Line -replace '^\w+ ', ''
-    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if ($null -eq $item) { return $Line }
-    $inside = @(Get-ChildItem -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue |
-            Select-Object -First 3 | ForEach-Object FullName)
-    "$Line (made $($item.CreationTimeUtc.ToString('HH:mm:ss')) UTC$(if ($inside) { "; holds $($inside -join ', ')" }))"
 }
 
 function Get-UninstallEntries {
@@ -173,7 +142,9 @@ function Test-PerUserPackage([string]$Path) {
 # "Action: text | template".
 function Find-PlaceholderRows($Rows) {
     foreach ($row in $Rows) {
-        if ("$($row.Description)$($row.Template)" -match '\[[0-9A-Za-z_%#!$]*\]') {
+        # A template holds fields by design ("Moving the file [1] to [9]", shown behind Show details); what
+        # marks the stock one is the "Name: [1]" shape.
+        if (("$($row.Description)" -match '\[[0-9A-Za-z_%#!$]*\]') -or ("$($row.Template)" -match '^\s*\w+:\s*\[')) {
             "$($row.Action): $($row.Description) | $($row.Template)"
         }
     }
@@ -185,14 +156,34 @@ function Find-PlaceholderRows($Rows) {
 $ActionsWithText = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts',
     'WriteRegistryValues', 'RemoveRegistryValues', 'RegisterUser', 'RegisterProduct', 'PublishProduct', 'PublishFeatures', 'UnpublishFeatures',
     'RemoveExistingProducts', 'ProcessComponents', 'FindRelatedProducts', 'AppSearch', 'MigrateFeatureStates', 'RollbackCleanup',
-    'InstallAdminPackage')
+    'InstallAdminPackage', 'InstallValidate')
 
-# The actions of $ActionsWithText that have no row, then every row with a raw placeholder.
+# The actions that handle one item at a time and carry a template for the Show details line.
+$ActionsWithTemplate = @('InstallFiles', 'CreateFolders', 'RemoveFolders', 'RemoveFiles', 'CreateShortcuts', 'RemoveShortcuts')
+
+# The actions of $ActionsWithText that have no row, those of $ActionsWithTemplate with no template, then every
+# row with a raw placeholder.
 function Find-InstallerTextProblems($Rows) {
     foreach ($action in $ActionsWithText) {
         if (-not (@($Rows) | Where-Object { $_.Action -eq $action })) { "$action has no plain text (the built-in raw text is shown)" }
     }
+    foreach ($action in $ActionsWithTemplate) {
+        $row = @($Rows) | Where-Object { $_.Action -eq $action } | Select-Object -First 1
+        if ($row -and "$($row.Template)" -notmatch '[A-Za-z]{3,}.*\[[0-9]+\]') { "$action has no template with plain words round a field (the Show details line would be empty)" }
+    }
     foreach ($raw in Find-PlaceholderRows $Rows) { "raw placeholder: $raw" }
+}
+
+# The package's ProductVersion, the version an update page names.
+function Get-PackageVersion([string]$Path) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @((Resolve-Path $Path).Path, 0))
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $row = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    $version = $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, @(1))
+    $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $version
 }
 
 # Every row of the MSI's ActionText table as Action, Description, Template.
@@ -217,7 +208,9 @@ function Invoke-Msiexec([string[]]$Arguments, [string]$LogName) {
     $log = Join-Path $LogDir $LogName
     $all = $Arguments + @('/qn', '/norestart', '/l*v', "`"$log`"")
     Step "msiexec $($Arguments -join ' ')  (log: $log)"
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $all -Wait -PassThru
+    Write-Host ("TIMING label=msiexec-{0} wall_ms={1}" -f ($LogName -replace '\.log$', ''), $clock.ElapsedMilliseconds)
     Expect ($p.ExitCode -eq 0) "msiexec $($Arguments -join ' ') exited with $($p.ExitCode); see $log"
 }
 
@@ -401,14 +394,16 @@ function Start-Installed([string[]]$Arguments = @()) {
     Remove-Item -LiteralPath $connectionFile -Force -ErrorAction SilentlyContinue
     $start = @{ FilePath = (Join-Path $InstallDir 'puddle-app.exe'); PassThru = $true }
     if ($Arguments.Count -gt 0) { $start.ArgumentList = $Arguments }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process @start
     $script:StartedAppPid = $app.Id
     $deadline = (Get-Date).AddSeconds(120)
     while (-not (Test-Path -LiteralPath $connectionFile)) {
         if ($app.HasExited) { Fail "puddle-app exited with $($app.ExitCode) before it wrote $connectionFile" }
         if ((Get-Date) -gt $deadline) { Fail "puddle-app wrote no $connectionFile in 120 s" }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 25
     }
+    Watch-Launch 'warm' $app $clock $connectionFile
     Start-Sleep -Seconds 5
     Expect (-not $app.HasExited) "puddle-app exited with $($app.ExitCode) within 5 s of starting"
     Get-Content -LiteralPath $connectionFile -Raw | ConvertFrom-Json
@@ -516,29 +511,6 @@ function Assert-DoctorGreen($Report, [string]$Source, [bool]$RequireBoot = $fals
     Write-Host "${Source}: ok=$($Report.ok), checks: $(($Report.checks | ForEach-Object { "$($_.id)=$($_.status)" }) -join ', ')"
 }
 
-# $Baseline: the older release being upgraded from. It predates some of today's files (the
-# licence texts), so only the files every release shipped are required of it.
-function Assert-InstalledLayout([switch]$Baseline) {
-    $required = @(
-        'puddle-app.exe', 'puddle.exe',
-        'runtime\msb.exe', 'runtime\libkrunfw.dll', 'runtime\runtime.json', 'runtime\puddle-agent',
-        'runtime\code-server\bin\code-server', 'runtime\code-server\package.json')
-    if (-not $Baseline) { $required += @(
-        'runtime\licenses\NOTICE.txt', 'runtime\licenses\AGPL-3.0.txt',
-        'runtime\licenses\THIRD-PARTY-msb.txt', 'runtime\licenses\THIRD-PARTY-puddle.txt',
-        'runtime\licenses\THIRD-PARTY-ui.txt', 'runtime\licenses\code-server\LICENSE') }
-    foreach ($name in $required) {
-        Expect (Test-Path -LiteralPath (Join-Path $InstallDir $name) -PathType Leaf) "the install has no $name"
-    }
-    $entries = @(Get-UninstallEntries)
-    Expect ($entries.Count -eq 1) "expected one '$ProductName' entry in Add or remove programs, found $($entries.Count)"
-    # An elevated per-user install (a runner's) may register its entry in HKLM; where the files and
-    # the package flag say per user, the hive is only reported.
-    Write-Host "Add or remove programs entry: $($entries[0].Key)"
-    Expect (-not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles $ProductName))) "something was installed under Program Files"
-    $entries[0]
-}
-
 # Puddle's REST API on the running program: $Conn is the connection file's content.
 function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path, $Body = $null, [int]$TimeoutSec = 60) {
     $request = @{
@@ -546,7 +518,7 @@ function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path, $Body = $null, 
         Headers = @{ Authorization = "Bearer $($Conn.token)" }
     }
     if ($null -ne $Body) { $request.ContentType = 'application/json'; $request.Body = ($Body | ConvertTo-Json -Depth 6) }
-    Invoke-RestMethod @request
+    Invoke-WithAddressInUseRetry { Invoke-RestMethod @request }
 }
 
 # $Policy is 'run' (boot VMs) or 'skip' (this machine cannot; the doctor's test boot is left out).
@@ -602,7 +574,7 @@ function Wait-WorkspaceRunning($Conn, [string]$Id, [string]$Name, [int]$TimeoutS
     $state = @{ Started = $false }
     Wait-Until "workspace $Name ($Id) is not running" $TimeoutSec {
         $w = Get-WorkspaceNow $Conn $Id
-        if ($null -eq $w) { Fail "workspace $Name ($Id) vanished while it was being made or started" }
+        if ($null -eq $w) { Fail "workspace $Name ($Id) vanished while it was being made or started; its activity log: $(Get-ActivityOf $Conn $Id)" }
         if ($w.status -in @('crashed', 'volume_missing')) { Fail "workspace $Name ($Id) is $($w.status)" }
         if ($w.status -eq 'running' -and -not $w.busy) { return $w }
         if (-not $state.Started -and -not $w.busy -and $w.status -in @('created', 'stopped')) {
@@ -643,33 +615,18 @@ function Invoke-InWorkspace([string]$Id, [string]$Command, [string]$What) {
     $ran.Output
 }
 
-# A workspace from the stock image, made, run in, stopped and deleted through the installed
-# program's API, the way the app's own buttons do. Puddle picks the id; the create's answer
-# carries it, and every later call and the runtime's sandbox go by it.
-function Test-WorkspaceLifecycle($Conn) {
-    $name = 'msi-test'
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $wsId = New-Workspace $Conn $name
-    $running = Wait-WorkspaceRunning $Conn $wsId $name $CreateBudgetSec
-    Write-Host "workspace $name ($wsId) running $([math]::Round($clock.Elapsed.TotalSeconds)) s after the create (image: $($running.image))"
-    Expect ($clock.Elapsed.TotalSeconds -le $CreateBudgetSec) "the create took over $CreateBudgetSec s"
-
-    $token = [guid]::NewGuid().ToString()
-    $out = Invoke-InWorkspace $wsId "echo $token; . /etc/os-release; echo `$ID" 'the command'
-    Expect ($out -match [regex]::Escape($token)) "the command in $wsId did not run: $out"
-    Expect ($out -match '(?m)^debian\s*$') "the workspace is not the stock debian image: $out"
-    Write-Host "ran a command inside $wsId"
-
-    Stop-Workspace $Conn $wsId $name
-    Remove-Workspace $Conn $wsId $name
-}
-
 # The phases live in ci/msi-install-test/: dot-sourced here, at script scope, so they share the
 # parameters and variables above and every function they define is visible to the code below.
+. "$PSScriptRoot/msi-install-test/leftovers.ps1"
+. "$PSScriptRoot/msi-install-test/launch.ps1"
+. "$PSScriptRoot/msi-install-test/layout.ps1"
+. "$PSScriptRoot/msi-install-test/timing.ps1"
 . "$PSScriptRoot/msi-install-test/workspace.ps1"
 . "$PSScriptRoot/msi-install-test/upgrade.ps1"
 . "$PSScriptRoot/msi-install-test/dialogs.ps1"
 . "$PSScriptRoot/msi-install-test/uninstall.ps1"
+. "$PSScriptRoot/msi-install-test/uninstall-edges.ps1"
+. "$PSScriptRoot/msi-install-test/api-retry.ps1"
 
 if ($SelfTest) {
     $failures = 0
@@ -705,11 +662,22 @@ if ($SelfTest) {
     Check 'a placeholder in the text is found' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'X'; Description = 'Folder: [1]'; Template = '' })).Count -eq 1)
     Check 'plain text with no template passes' (@(Find-PlaceholderRows @([pscustomobject]@{ Action = 'InstallFiles'; Description = "Copying Puddle's files"; Template = '' })).Count -eq 0)
     Check 'a package with no text is named' (@(Find-InstallerTextProblems @()).Count -eq $ActionsWithText.Count)
-    Check 'a package with every text and no template passes' (@(Find-InstallerTextProblems @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = '' } })).Count -eq 0)
+    $goodRows = @($ActionsWithText | ForEach-Object { [pscustomobject]@{ Action = $_; Description = 'Plain'; Template = $(if ($ActionsWithTemplate -contains $_) { 'Moving the file [1] to [9]' } else { '' }) } })
+    Check 'a package with every text and a plain template passes' (@(Find-InstallerTextProblems $goodRows).Count -eq 0)
+    Check 'a plain template with fields is not a raw placeholder' (@(Find-PlaceholderRows $goodRows).Count -eq 0)
+    Check 'an item action with no template is named' ((@(Find-InstallerTextProblems @($goodRows | ForEach-Object { if ($_.Action -eq 'InstallFiles') { [pscustomobject]@{ Action = 'InstallFiles'; Description = 'Plain'; Template = '' } } else { $_ } })) -join ';') -match 'InstallFiles has no template')
     Check 'Wait-Until returns what the probe found' ((Wait-Until 'x' 5 { 'found' } 10) -eq 'found')
     $calls = 0
     Check 'Wait-Until polls until the probe succeeds' ((Wait-Until 'x' 5 { $script:calls++; $script:calls -ge 3 } 10) -eq $true -and $calls -eq 3)
     Check 'Wait-Until gives up and says what it waited for' (Throws { Wait-Until 'the thing' 1 { $false } 100 } 'the thing \(gave up after 1 s\)')
+    $script:tries = 0
+    Check 'an API call that finds no free local port twice then succeeds' ((Invoke-WithAddressInUseRetry { $script:tries++; if ($script:tries -lt 3) { throw 'Only one usage of each socket address (protocol/network address/port) is normally permitted.' }; 'answer' } 3 1) -eq 'answer' -and $script:tries -eq 3)
+    $script:tries = 0
+    Check 'an API call that never finds a local port raises after 3 tries' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'Only one usage of each socket address' } 3 1 } 'Only one usage') -and $script:tries -eq 3)
+    $script:tries = 0
+    Check 'a refused connection is raised at once' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'No connection could be made because the target machine actively refused it.' } 3 1 } 'actively refused') -and $script:tries -eq 1)
+    $script:tries = 0
+    Check 'an HTTP error is raised at once' ((Throws { Invoke-WithAddressInUseRetry { $script:tries++; throw 'Response status code does not indicate success: 404 (Not Found).' } 3 1 } '404') -and $script:tries -eq 1)
     $sum = 'a' * 64
     $files = Read-FilesReport "f81d4fae-7dec-11d0-a765-00a0c91e6bf6`r`n$sum  /workspaces/w1/upgrade-check/random.bin`n"
     Check 'the files report gives the token' ($files.Token -eq 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6')
@@ -732,6 +700,12 @@ if ($SelfTest) {
     $script:seen = @([pscustomobject]@{ status = 'volume_missing'; busy = $false })
     $script:polls = 0
     Check 'a workspace without its volume fails at once' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) is volume_missing')
+    # A workspace gone from the list: the failure carries its activity log (a failed create says why), or why it is unreadable.
+    $script:seen = @($null)
+    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { if ($Path -ne '/api/audit?workspace=w1&limit=20') { throw "unexpected $Path" }; [pscustomobject]@{ entries = @([pscustomobject]@{ id = 7; record = [pscustomobject]@{ type = 'workspace_op'; outcome = 'failed'; detail = 'the boot hook failed' } }) } }
+    Check 'a vanished workspace fails with its activity log' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) vanished .*its activity log: .*the boot hook failed')
+    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { throw 'connection refused' }
+    Check 'a vanished workspace whose activity log cannot be read still fails, saying so' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'vanished .*not readable: connection refused')
     Check 'a newer package version passes' (-not (Throws { Assert-NewerVersion '0.0.0' '0.0.1' } '.'))
     Check 'the same version is not an upgrade' (Throws { Assert-NewerVersion '0.2.0' '0.2.0' } 'not newer')
     Check 'versions compare as numbers' (Throws { Assert-NewerVersion '0.10.0' '0.9.1' } 'not newer')
@@ -746,11 +720,14 @@ if ($SelfTest) {
     Check 'the progress page gets no button (Cancel is never pressed)' ($null -eq (Select-DialogButton @((Btn '&Back' $false), (Btn '&Next >' $false), (Btn 'Cancel'))))
     $first = Dlg 'Puddle Setup' @('Install Puddle', 'Puddle runs your coding agents') @((Btn '&Install'), (Btn '&Custom setup'), (Btn 'Cancel'))
     $customPage = Dlg 'Puddle Setup' @('Custom setup', 'Install Puddle in this folder:') @((Btn '&Back'), (Btn '&Install'), (Btn 'Cancel'))
-    $copying = Dlg 'Puddle Setup' @("Copying Puddle's files. This takes about a minute.")
+    $copying = Dlg 'Puddle Setup' @("Copying Puddle's files")
     $done = Dlg 'Puddle Setup' @('Puddle is installed', 'The setup log is saved here:', 'C:\Temp\MSI1.LOG') @((Btn 'Open the &log'), (Btn '&Finish'))
     $pages = @($first, $copying, $done)
     Check 'a plain installer run has no dialog problem' (@(Find-DialogProblems $pages).Count -eq 0)
     Check 'a run with too few dialogs is named' ((@(Find-DialogProblems $pages[0..1]) -join ';') -match 'only 2 dialogs')
+    $installing = Dlg 'Puddle Setup' @('Installing Puddle', "Copying Puddle's files.") @((Btn 'Show &details'), (Btn 'Cancel'))
+    Check 'an Installing page with Show details passes the wizard check' (@(Find-WizardProblems @($first, $installing, $done) 'default').Count -eq 0)
+    Check 'an Installing page without Show details is named' ((@(Find-WizardProblems @($first, (Dlg 'Puddle Setup' @('Installing Puddle') @((Btn 'Cancel'))), $done) 'default') -join ';') -match 'no Show details button')
     Check 'the Default setup run passes the wizard check' (@(Find-WizardProblems $pages 'default').Count -eq 0)
     Check 'the Custom setup run passes the wizard check' (@(Find-WizardProblems @($first, $customPage, $copying, $done) 'custom').Count -eq 0)
     Check 'a Custom setup run that skipped its page is named' ((@(Find-WizardProblems $pages 'custom') -join ';') -match 'never showed its page')
@@ -764,10 +741,22 @@ if ($SelfTest) {
     Check 'a finish page that names another log does not name this one' (@(Find-NamedLogs @($logFile) 'saved here: / C:\Users\RUNNER~1\AppData\Local\Temp\MSIffff0.LOG').Count -eq 0)
     Check 'a first page without Custom setup is named' ((@(Find-WizardProblems @((Dlg 'Puddle Setup' @('Install Puddle') @((Btn '&Install'))), $copying, $done) 'default') -join ';') -match 'does not offer Install and Custom setup')
     Check "WixUI's own folder page is named" ((@(Find-WizardProblems ($pages + (Dlg 'Puddle Setup' @('Destination Folder'))) 'default') -join ';') -match "WixUI's own page")
-    Check 'a run that never says installed is named' ((@(Find-WizardProblems @($first, $copying) 'default') -join ';') -match "Puddle is installed")
+    Check 'a run whose only "Puddle is installed" is a status line is named' ((@(Find-WizardProblems @($first, $copying, (Dlg 'Puddle Setup' @('Saving where Puddle is installed'))) 'default') -join ';') -match "Puddle is installed")
     Check 'a dialog with no text is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @()))) -join ';') -match 'shows no text')
     Check 'the installer own script-generation line is not a raw placeholder' (@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('Generating script operations for action: [1]')))).Count -eq 0)
     Check 'a raw placeholder in a dialog is named' ((@(Find-DialogProblems ($pages + (Dlg 'Puddle Setup' @('File: [1],  Directory: [9]')))) -join ';') -match 'raw placeholder')
+    Check 'the update page gets Update' ((Select-DialogButton @((Btn '&Update'), (Btn 'Cancel'))).Name -eq '&Update')
+    $updateFirst = Dlg 'Puddle Setup' @('Update Puddle', 'From version 0.2.1 to version 0.3.0.', 'Puddle stays in its folder.') @((Btn '&Update'), (Btn 'Cancel'))
+    $updating = Dlg 'Puddle Setup' @('Saving where Puddle is installed', 'Updating Puddle', 'Status:') @((Btn 'Show &details'), (Btn 'Cancel'))
+    $updated = Dlg 'Puddle Setup' @('Puddle was updated', 'The setup log is saved here:') @((Btn '&Finish'))
+    Check 'an update with its own pages passes the update check' (@(Find-UpdateProblems @($prepare, $updateFirst, $updating, $updated) '0.2.1' '0.3.0').Count -eq 0)
+    Check 'an update that shows the install pages is named' ((@(Find-UpdateProblems $pages '0.2.1' '0.3.0') -join ';') -match 'does not offer Update alone')
+    Check 'an update page with the wrong versions is named' ((@(Find-UpdateProblems @($updateFirst, $updating, $updated) '0.2.0' '0.3.0') -join ';') -match "From version 0.2.0 to version 0.3.0")
+    Check 'an update that shows the folder page is named' ((@(Find-UpdateProblems @($updateFirst, $customPage, $updated) '0.2.1' '0.3.0') -join ';') -match 'folder page')
+    Check 'an update that ends on Puddle is installed is named' ((@(Find-UpdateProblems @($updateFirst, $updating, $done) '0.2.1' '0.3.0') -join ';') -match 'install page')
+    $timed = Read-StartTimings '2026-12-11T10:00:00.1Z  INFO puddle_host: workspace start timings workspace=ab12cd34 restarted_in_place=true look_ms=12 boot_ms=3400 settle_ms=800 total_ms=4212'
+    Check 'a start timings line gives its four times and the restart flag' (($timed.look_ms + $timed.boot_ms + $timed.settle_ms + $timed.total_ms + $timed.restarted_in_place) -eq '123400800' + '4212true')
+    Check 'a line without the times gives no field and no error' ((Read-StartTimings 'INFO other line').Count -eq 0)
     Check 'a run that never says Puddle is named' ((@(Find-DialogProblems @((Dlg 'Setup' @('a')), (Dlg 'Setup' @('b')), (Dlg 'Setup' @('c')), (Dlg 'Setup' @('d')))) -join ';') -match 'names Puddle')
     Check 'the refusal is found in a message box' (Test-RefusalShown @((Dlg 'Puddle' @("$RefusalText"))))
     Check 'a wrapped refusal is found' (Test-RefusalShown @((Dlg 'Puddle' @($RefusalText.Replace(', then', ",`r`nthen")))))
@@ -779,6 +768,12 @@ if ($SelfTest) {
     Check 'a shortcut to the program passes' ($null -eq (Find-ShortcutProblem 'C:\x\Puddle\puddle-app.exe' 'C:\X\Puddle\puddle-app.exe'))
     Check 'a shortcut to another program is named' ((Find-ShortcutProblem 'C:\x\Puddle\puddle.exe' 'C:\x\Puddle\puddle-app.exe') -match 'opens .*puddle.exe, not')
     Check 'a shortcut with no target is named' ((Find-ShortcutProblem '' 'C:\x') -match 'no target')
+    # The leftover check: the runner's two Mozilla folders and Puddle's data pass; the same name anywhere else does not.
+    $was = @("top $env:TEMP")
+    Check "the runner's Firefox folders are not leftovers" (@(Get-Leftovers $was ($was + ($RunnerLeftovers | ForEach-Object { "top $_" })) $AllowedLeftovers).Count -eq 0)
+    Check 'Puddle data folders are kept only when named' (@(Get-Leftovers $was ($was + "top $DataDir") $AllowedLeftovers).Count -eq 0 -and @(Get-Leftovers $was ($was + "top $DataDir")).Count -eq 1)
+    Check 'a Mozilla folder elsewhere is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:USERPROFILE 'Mozilla')", "deep $(Join-Path $InstallDir 'Mozilla')") $AllowedLeftovers).Count -eq 2)
+    Check 'another new folder in AppData is a leftover' (@(Get-Leftovers $was ($was + "top $(Join-Path $env:APPDATA 'com.example.stray')") $AllowedLeftovers).Count -eq 1)
     Check 'this process sees its own visible windows as none when it has none' (@([PuddleWin]::VisibleWindows(0)).Count -eq 0)
     # The install-folder digest: equal for the same bytes, different when one byte or one file changes.
     $savedInstallDir = $InstallDir
@@ -853,8 +848,9 @@ foreach ($path in @($Msi, $UpgradeMsi) | Where-Object { $_ }) {
     $rows = @(Get-ActionTextRows $path)
     $problems = @(Find-InstallerTextProblems $rows)
     Expect ($problems.Count -eq 0) "$path does not say what it does in plain words on the Installing page: $($problems -join '; ')"
+    # No duration: the copy takes 12 to 23 s, and an update spends its long wait in InstallValidate, which has its own line.
     $copy = @($rows | Where-Object { $_.Action -eq 'InstallFiles' })
-    Expect ($copy.Count -eq 1 -and $copy[0].Description -match "^Copying Puddle's files") "$path : InstallFiles says '$($copy.Description)', not the plain text"
+    Expect ($copy.Count -eq 1 -and $copy[0].Description -eq "Copying Puddle's files") "$path : InstallFiles says '$($copy.Description)', not the plain text"
 }
 
 if ($BaselineMsi) {
@@ -880,9 +876,13 @@ Write-Host "installed version $($first.Version) in $InstallDir"
 # The program must report the version of the package it came in (the kept MSI is named by it).
 $reported = (& (Join-Path $InstallDir 'puddle.exe') --version) -join ' '
 Expect ($reported -match [regex]::Escape($first.Version)) "puddle --version says '$reported' for package version $($first.Version)"
+Write-RunnerFacts
 Step 'the Start menu shortcut opens a window on "Welcome to Puddle"'
 Test-ShortcutOpensWelcome
 Assert-InstalledWorks $policy
+Step 'the program unpacks the editor into its data folder'
+$conn = Start-Installed
+try { Wait-EditorUnpacked 'editor-unpack-install' } finally { Stop-Installed }
 
 if ($policy -eq 'run') {
     Step 'the installed program makes a workspace from the stock image, runs a command in it, stops and deletes it'
@@ -963,6 +963,9 @@ if ($UpgradeMsi) {
     $lost = @($dataBefore | Where-Object { $dataAfter -notcontains $_ })
     Expect ($lost.Count -eq 0) "the upgrade removed data files: $($lost -join ', ')"
     Assert-InstalledWorks $policy
+    Step 'the upgraded program has the editor it brought (unpacked again only for another archive)'
+    $conn = Start-Installed
+    try { Wait-EditorUnpacked 'editor-unpack-upgrade' } finally { Stop-Installed }
     $current = $UpgradeMsi
 
     Step 'the lower version does not install over the higher one, and what the higher one holds stays'
@@ -986,14 +989,12 @@ Expect ($strays.Count -eq 0) "the uninstall left Puddle processes running: $(($s
 Expect ($null -eq (Get-LoginEntry)) "the uninstall left the sign-in entry, which would start a program that is gone at every sign-in: $(Get-LoginEntry)"
 $after = Get-Footprint
 $added = @($after | Where-Object { $before -notcontains $_ })
-$unexpected = @($added | Where-Object {
-    $leaf = ($_ -replace '^\w+ ', '')
-    -not ($_.StartsWith('top ') -and ($AllowedLeftovers -contains (Split-Path -Leaf $leaf)))
-})
+$unexpected = Get-Leftovers $before $after $AllowedLeftovers
 Expect ($unexpected.Count -eq 0) "the uninstall left: $(($unexpected | ForEach-Object { Format-Leftover $_ }) -join '; ')"
 $removed = @($before | Where-Object { $after -notcontains $_ })
 Write-Host "left behind on purpose: $(($added | ForEach-Object { $_ -replace '^\w+ ', '' }) -join ', ')"
 Write-Host "gone from the machine since the start (not Puddle's): $($removed.Count)"
 if ($policy -eq 'run') { Test-UninstallKeepsData $current $PlantFootprint }
 Test-UninstallRunningApp $current $policy
+Test-UninstallEdges $current
 Step 'ok'

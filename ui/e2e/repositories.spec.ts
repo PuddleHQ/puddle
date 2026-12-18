@@ -8,14 +8,14 @@ import type { Locator, Page } from "@playwright/test";
 import { type Backend, expect, test } from "./fixture";
 import { axeStops, watchCsp, staysEmpty } from "./support";
 
-async function open(page: Page, backend: Backend, name = "dev", tab = "") {
+async function open(page: Page, backend: Backend, name = "dev", tab = "/git") {
   await backend.installClock(page);
   await backend.signIn(page);
   await page.goto(`/workspaces/${name}${tab}`);
 }
 
 const section = (page: Page): Locator =>
-  page.getByRole("region", { name: "Repositories" });
+  page.getByRole("region", { name: "Repositories", exact: true });
 const rowOf = (page: Page, directory: string): Locator =>
   section(page)
     .getByRole("listitem")
@@ -23,6 +23,67 @@ const rowOf = (page: Page, directory: string): Locator =>
 
 test.beforeEach(async ({ backend }) => {
   await backend.control.reset("unmanaged-checkouts");
+});
+
+test.describe("unsaved work on the Git tab", () => {
+  test("shows what each checkout holds, checks again on Refresh, and waits for a stopped workspace", async ({
+    page,
+    backend,
+  }) => {
+    await open(page, backend);
+    await expect(rowOf(page, "api")).toContainText(
+      "2 files not committed, 1 commit not pushed",
+    );
+    // The listing of checkouts the check did not name carries no unsaved words.
+    await expect(rowOf(page, "scratch")).not.toContainText("not committed");
+    await expect(
+      section(page).getByRole("button", {
+        name: "Refresh",
+      }),
+    ).toBeEnabled();
+    await page.goto("/workspaces/parked/git");
+    await expect(
+      section(page).getByRole("button", {
+        name: "Refresh",
+      }),
+    ).toBeDisabled();
+  });
+});
+
+test.describe("the Overview and the Git tab", () => {
+  test("the Overview holds things in motion, and every repository action is on the Git tab", async ({
+    page,
+    backend,
+  }) => {
+    await open(page, backend, "dev", "");
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Recent requests" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Get in" })).toHaveCount(0);
+    await expect(section(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
+    await expect(page.getByText(/^Created/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Terminal", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "All activity" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Git", exact: true }).click();
+    await expect(section(page)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Allowed repositories" }),
+    ).toBeVisible();
+    await expect(
+      rowOf(page, "docs").getByRole("button", { name: "Clone again: docs" }),
+    ).toBeVisible();
+    await expect(
+      rowOf(page, "scratch").or(rowOf(page, "api")).first(),
+    ).toBeVisible();
+    await expect(
+      section(page).getByRole("button", { name: "Add repository" }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("the checkouts on the disk", () => {
@@ -34,18 +95,19 @@ test.describe("the checkouts on the disk", () => {
     await expect(section(page)).toBeVisible();
     const api = rowOf(page, "api");
     await expect(api).toContainText("On the list");
-    await expect(api).toContainText("changes");
+    await expect(api).toContainText(
+      "2 files not committed, 1 commit not pushed",
+    );
     await expect(api).toContainText("main");
     await expect(
       api.getByRole("link", { name: "Work", exact: true }),
     ).toBeVisible();
-    await expect(rowOf(page, "scratch")).toContainText(
-      "Not managed by Puddle: works as is",
-    );
+    await expect(rowOf(page, "scratch")).toContainText("Not managed by Puddle");
     await expect(rowOf(page, "over-ssh")).toContainText(
       "its remote is an SSH address",
     );
     await expect(rowOf(page, "no-remote")).toContainText("no remote");
+    await expect(rowOf(page, "no-remote")).toContainText("Nothing unsaved");
     await expect(rowOf(page, "broken")).toContainText("dubious ownership");
     await expect(
       rowOf(page, "over-ssh").getByRole("button", { name: /Manage/ }),
@@ -118,7 +180,11 @@ test.describe("the checkouts on the disk", () => {
       rowOf(page, "scratch").getByRole("button", { name: /Manage/ }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { level: 2, name: "Repositories" }),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Repositories",
+        exact: true,
+      }),
     ).toBeFocused();
   });
 
@@ -161,12 +227,12 @@ test.describe("the checkouts on the disk", () => {
       .getByRole("button", { name: "Remove from the list: api" })
       .click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("the folder and its files stay");
+    await expect(dialog).toContainText(
+      "The folder and its files stay in the workspace.",
+    );
     await dialog.getByRole("button", { name: "Remove from the list" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(rowOf(page, "api")).toContainText(
-      "Not managed by Puddle: works as is",
-    );
+    await expect(rowOf(page, "api")).toContainText("Not managed by Puddle");
   });
 
   test("Add repository clones a new one, refuses a directory that exists, and is off while stopped", async ({
@@ -177,24 +243,27 @@ test.describe("the checkouts on the disk", () => {
     await section(page).getByRole("button", { name: "Add repository" }).click();
     const dialog = page.getByRole("dialog");
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/scratch");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog.getByRole("alert")).toContainText(
       "scratch already exists in the workspace",
     );
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/web.git");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "web")).toBeVisible();
 
     await section(page).getByRole("button", { name: "Add repository" }).click();
     await dialog
-      .getByLabel("Git repository (HTTPS)")
+      .getByLabel("Search or paste a URL")
       .fill("https://github.com/acme/guides.git");
-    await dialog.getByLabel("Directory").fill("handbook");
+    await dialog.getByLabel("Search or paste a URL").press("Enter");
+    await dialog.getByLabel("Directory of acme/guides").fill("handbook");
     await dialog.getByRole("button", { name: "Clone" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(page, "handbook")).toBeVisible();

@@ -32,7 +32,7 @@ async function open(
     store_readable: storeReadable,
   });
   await backend.signIn(page);
-  await page.goto("/workspaces/web-shop/settings");
+  await page.goto("/workspaces/web-shop/settings/credentials");
   await expect(
     page.getByRole("heading", { name: "Kept logins" }),
   ).toBeVisible();
@@ -132,9 +132,7 @@ test("an empty list and an unreadable credential store each say so", async ({
   backend,
 }) => {
   await open(page, backend, []);
-  await expect(section(page)).toContainText(
-    "Puddle keeps no logins for this workspace.",
-  );
+  await expect(section(page)).toContainText("None.");
   await expect(section(page).getByRole("listitem")).toHaveCount(0);
   await expectNoAxeViolations(page);
 

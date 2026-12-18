@@ -60,9 +60,9 @@ describe("the note under the Trust button", () => {
   });
 
   it("says when an earlier dialog is still open, and why a press failed", () => {
-    expect(
-      trustNote(press({ result: { waiting: true, detail: null } })),
-    ).toMatch(/still waiting for your answer.*another/);
+    expect(trustNote(press({ result: { waiting: true, detail: null } }))).toBe(
+      "Development certificate: not trusted yet. Windows is still waiting for your answer to the Security Warning, which can be behind this window.",
+    );
     expect(trustNote(press({ error: "Puddle refused that." }))).toBe(
       "Puddle refused that.",
     );
@@ -70,39 +70,39 @@ describe("the note under the Trust button", () => {
 });
 
 describe("the development certificate line", () => {
-  it("says every other state in words, and which of them warns", () => {
+  it("says every other state in words, and which of them warns, with a text only where the title leaves something out", () => {
     const cases = [
-      ["trusted", "ok", "Development certificate trusted", /restart Firefox/],
       [
-        "needs_trust",
-        "info",
-        "Development certificate: not trusted yet",
-        /doesn't trust/,
+        "trusted",
+        "ok",
+        "Development certificate trusted",
+        "If Firefox was open when you trusted it, restart Firefox.",
       ],
+      ["needs_trust", "info", "Development certificate: not trusted yet", ""],
       [
         "trust_declined",
         "warn",
         "Development certificate: not trusted",
-        /answered No/,
+        "You answered No in Windows.",
       ],
       [
         "trust_failed",
         "warn",
         "Development certificate: couldn't be trusted",
-        /didn.t let Puddle/,
+        "",
       ],
       [
         "unsupported",
         "info",
         "Development certificate: not trusted on this system yet",
-        /can't add its localhost certificate/,
+        "",
       ],
     ] as const;
     for (const [status, tone, title, text] of cases) {
       const line = devCertificateLine(status);
       expect(line.tone, status).toBe(tone);
       expect(line.title, status).toBe(title);
-      expect(line.text, status).toMatch(text);
+      expect(line.text, status).toBe(text);
     }
   });
 
@@ -117,10 +117,16 @@ describe("the development certificate line", () => {
         /browser .*warn|not secure/,
       );
     }
-    expect(devCertificateLine("needs_trust").remedy).toMatch(
-      /asks once.*Security Warning[^.]*choose Yes.*only this certificate.*skip/is,
+    expect(devCertificateLine("needs_trust").remedy).toBe(
+      "Windows asks once, in a Security Warning: choose Yes. It trusts only this certificate, for your Windows user.",
     );
+    expect(devCertificateLine("trust_failed").remedy).toBe(
+      "A company policy may forbid it. Ask your administrator, or click through the browser warning.",
+    );
+    // The Trust it now button says what to do on a No; a pass has nothing to do.
+    expect(devCertificateLine("trust_declined").remedy).toBeUndefined();
     expect(devCertificateLine("trusted").remedy).toBeUndefined();
+    expect(devCertificateLine("trusted").impact).toBeUndefined();
   });
 
   it("keeps every short text short and free of jargon", () => {
@@ -141,14 +147,13 @@ describe("the development certificate line", () => {
     }
   });
 
-  it("explains the purpose and the Windows question in advance", () => {
-    expect(PURPOSE).toMatch(/forwards that page.*https:\/\/localhost/);
-    expect(PURPOSE).toMatch(/Nothing else needs it/);
-    const all = MORE_DETAILS.join(" ");
-    expect(all).toMatch(/Security Warning that names the certificate/);
-    expect(all).toMatch(/your Windows user only/);
-    expect(all).toMatch(/Manage user certificates/);
-    expect(all).toMatch(/If you skip/);
+  it("says what the certificate is for, and keeps only how to remove it behind More details", () => {
+    expect(PURPOSE).toBe(
+      "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+    );
+    expect(MORE_DETAILS).toBe(
+      "To remove it, open 'Manage user certificates' in Windows, go to Trusted Root Certification Authorities, then Certificates, and delete the one for localhost that Puddle made.",
+    );
   });
 
   it("says plainly that nothing was looked at yet", () => {
@@ -156,18 +161,20 @@ describe("the development certificate line", () => {
       const line = devCertificateLine(status);
       expect(line.tone).toBe("skipped");
       expect(line.title).toBe("Development certificate: not checked yet");
-      expect(line.text).toMatch(/hasn't looked/);
-      expect(line.impact).toMatch(/browser warns/);
+      expect(line.text).toBe("");
+      expect(line.impact).toBeUndefined();
     }
   });
 });
 
 describe("the company roots line", () => {
   it("waits for the report, and says when it never came", () => {
-    expect(rootsLine(null, false).text).toMatch(/reading/);
+    expect(rootsLine(null, false).text).toBe(
+      "Reading this computer's certificate stores…",
+    );
     const failed = rootsLine(null, true);
     expect(failed.title).toBe("Company certificates: not read");
-    expect(failed.text).toMatch(/standard certificates/);
+    expect(failed.text).toBe("Puddle couldn't read its certificate report.");
   });
 
   it("says the stores were not read yet", () => {
@@ -199,6 +206,7 @@ describe("the company roots line", () => {
     const line = rootsLine(roots({ synced: true, roots: 0 }), false);
     expect(line.tone).toBe("info");
     expect(line.title).toBe("No company root certificates found");
+    expect(line.text).toBe("");
   });
 
   it("counts the roots workspaces get", () => {
@@ -207,9 +215,8 @@ describe("the company roots line", () => {
     expect(one.tone).toBe("ok");
     const two = rootsLine(roots({ synced: true, roots: 2 }), false);
     expect(two.title).toBe("2 root certificates copied from this computer");
-    expect(two.text).toMatch(/From this computer's trust store/);
-    expect(two.text).not.toMatch(/Includes/);
-    expect(two.impact).toMatch(/home computer/);
+    expect(two.text).toBe("");
+    expect(two.impact).toBeUndefined();
   });
 
   it("names up to three of the roots and counts the rest", () => {
@@ -238,7 +245,7 @@ describe("the company roots line", () => {
       false,
     );
     expect(line.text).toMatch(
-      /Includes WatchGuard, AutoHotkey, HOME-PC and 2 more\.$/,
+      /^Includes WatchGuard, AutoHotkey, HOME-PC and 2 more\.$/,
     );
   });
 
@@ -258,6 +265,6 @@ describe("the company roots line", () => {
       }),
       false,
     );
-    expect(line.text).toMatch(/Includes Corp CA\.$/);
+    expect(line.text).toBe("Includes Corp CA.");
   });
 });

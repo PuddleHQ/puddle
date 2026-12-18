@@ -12,6 +12,7 @@ use crate::events::EventHub;
 use crate::front::{NameResolver, SystemResolver};
 use crate::settings::SettingsRepo;
 use puddle_services::backup::{BackupService, NoBackup};
+use puddle_services::block_check::{BlockCheck, NoBlockCheck};
 use puddle_services::credential_store::{CredentialStoreService, NoCredentialStore};
 use puddle_services::credentials::{CredentialService, NoCredentials, NoSecretStore};
 use puddle_services::dev_cert::{DevCertService, NoDevCert};
@@ -23,6 +24,7 @@ use puddle_services::proxy_sign_in::{NoProxySignIns, ProxySignInService};
 use puddle_services::repos::{NoRepos, RepoService};
 use puddle_services::restore::{NoRestore, RestoreService};
 use puddle_services::terminals::{NoTerminals, TerminalService};
+use puddle_services::uploads::{NoUploads, UploadService};
 use puddle_services::workspaces::{NoWorkspaces, WorkspaceService};
 
 /// What the API serves from.
@@ -81,6 +83,9 @@ pub struct Services {
     /// A workspace's ports and forwards. [`Services::new`] starts with [`NoPorts`], which answers
     /// 503; set the real one with [`Services::with_ports`].
     pub ports: Arc<dyn PortsService>,
+    /// Files put into a workspace. [`Services::new`] starts with [`NoUploads`], which answers 503;
+    /// set the real one with [`Services::with_uploads`].
+    pub uploads: Arc<dyn UploadService>,
     /// The hosts a workspace's tools refused Puddle's certificate for. [`Services::new`] starts
     /// with [`NoLearned`] (an empty list); set the real one with [`Services::with_learned`].
     pub learned: Arc<dyn LearnedService>,
@@ -99,6 +104,10 @@ pub struct Services {
     /// loopback toggle on. [`Services::new`] starts with an empty registry of its own; give the
     /// one the proxy uses with [`Services::with_endpoints`].
     pub endpoints: PuddleEndpoints,
+    /// What the workspace proxy refuses before it asks the rules, for the Rules page's check.
+    /// [`Services::new`] starts with [`NoBlockCheck`] (nothing is blocked); set the proxy's with
+    /// [`Services::with_block_check`].
+    pub block_check: Arc<dyn BlockCheck>,
     /// The sign-in secrets browsers sign in against (`Store::take_account_secrets`). Without
     /// them, remote serving has no sign-in: the routes answer 503 and no browser is let in.
     pub account_secrets: Option<Arc<AccountSecrets>>,
@@ -138,7 +147,9 @@ impl Services {
             credential_store: Arc::new(NoCredentialStore),
             dev_cert: Arc::new(NoDevCert),
             ports: Arc::new(NoPorts),
+            uploads: Arc::new(NoUploads),
             learned: Arc::new(NoLearned),
+            block_check: Arc::new(NoBlockCheck),
             terminals: Arc::new(NoTerminals),
             proxy_sign_ins: Arc::new(NoProxySignIns),
             company_signals: Arc::new(NoSignals),
@@ -250,10 +261,24 @@ impl Services {
         self
     }
 
+    /// These services with this upload implementation.
+    #[must_use]
+    pub fn with_uploads(mut self, uploads: Arc<dyn UploadService>) -> Self {
+        self.uploads = uploads;
+        self
+    }
+
     /// These services with this learned-hosts implementation.
     #[must_use]
     pub fn with_learned(mut self, learned: Arc<dyn LearnedService>) -> Self {
         self.learned = learned;
+        self
+    }
+
+    /// These services asking `check` what the proxy refuses before the rules.
+    #[must_use]
+    pub fn with_block_check(mut self, check: Arc<dyn BlockCheck>) -> Self {
+        self.block_check = check;
         self
     }
 

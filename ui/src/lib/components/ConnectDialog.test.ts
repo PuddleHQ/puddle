@@ -60,21 +60,31 @@ describe("the Connect dialog", () => {
     ).toBeTruthy();
   });
 
-  it("names the server the browser editor uses, when known", async () => {
+  it("notes the extension source for code-server only", async () => {
+    open({}, "code_server");
+    await screen.findByRole("dialog");
+    expect(document.getElementById("connect-browser-desc")).toHaveTextContent(
+      "Extensions come from Open VSX",
+    );
+  });
+
+  it("has no extension note for Microsoft's server, whose name says it", async () => {
     open({}, "microsoft");
     await screen.findByRole("dialog");
     expect(
-      screen.getByText(/downloaded by Puddle from Microsoft/),
-    ).toBeVisible();
+      document.getElementById("connect-browser-desc"),
+    ).not.toHaveTextContent("Open VSX");
   });
 
   it("says nothing about a server before it is known", async () => {
     open({}, null);
     await screen.findByRole("dialog");
     expect(
-      screen.queryByText(/downloaded by Puddle from Microsoft/),
-    ).toBeNull();
-    expect(screen.getByText(/It is not your own VS Code/)).toBeVisible();
+      document.getElementById("connect-browser-desc"),
+    ).not.toHaveTextContent("Open VSX");
+    expect(
+      screen.getByRole("button", { name: "Open isolated VS Code" }),
+    ).toBeVisible();
   });
 
   it("says why the browser editor cannot be installed, and still lets the user try", async () => {

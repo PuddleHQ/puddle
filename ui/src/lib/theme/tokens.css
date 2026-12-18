@@ -27,6 +27,20 @@
   --color-warning: light-dark(#8a5a00, #f2c063);
   --color-focus: light-dark(#0a6a85, #52b6d4);
 
+  /*
+   * The workspace colours: a fixed palette that marks one workspace (its row, page, terminal tabs and
+   * requests). They are the same in every colour set; each is at least 4.5:1 on the background and
+   * both surfaces of every preset in both themes (workspace-colours.test.ts holds that).
+   */
+  --ws-colour-red: light-dark(#cc2a24, #f36d68);
+  --ws-colour-orange: light-dark(#a5531d, #ed7626);
+  --ws-colour-yellow: light-dark(#826517, #c19210);
+  --ws-colour-green: light-dark(#157937, #0eaf44);
+  --ws-colour-teal: light-dark(#15756f, #0eaa9f);
+  --ws-colour-blue: light-dark(#236ac7, #5599f1);
+  --ws-colour-purple: light-dark(#8a40dd, #b680f5);
+  --ws-colour-pink: light-dark(#c72375, #f263ab);
+
   /* The duck: the mark, and the one colour that means "needs you". */
   --color-duck: #f6c431;
   --color-duck-ink: #3a2c00;

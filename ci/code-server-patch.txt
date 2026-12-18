@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The changes Puddle makes to the code-server release it bundles. ci/patch-code-server.sh (used by
+# ci/fetch-code-server.sh) and `cargo xtask code-server` (crates/xtask/src/code_server.rs) apply them
+# after the checksum check. Each change is three lines:
+#   file <path in the release>
+#   find <text that must occur exactly once in that file>
+#   replace <the text it becomes>
+# A find text that is missing or occurs more than once fails the fetch or the build: a new code-server
+# release needs each change checked again. The SHA-256 of this file is recorded in code-server.json,
+# so a folder built with other changes is not taken for this one.
+#
+# 1. A closed editor window's connection keeps the messages the window never confirmed.
+#    PersistentProtocol.dispose()
+#    in the server stops the timers but leaves _outgoingUnackMsg full, and the disposed protocol stays
+#    reachable (a file watcher's cancelled Delayer keeps an error whose stack holds it): about 5 MB per
+#    closed window. The change empties that queue at dispose; a disposed protocol never replays it.
+file lib/vscode/out/server-main.js
+find dispose(){this._outgoingAckTimeout&&(clearTimeout(this._outgoingAckTimeout),this._outgoingAckTimeout=null)
+replace dispose(){for(;this._outgoingUnackMsg.peek();)this._outgoingUnackMsg.pop();this._outgoingAckTimeout&&(clearTimeout(this._outgoingAckTimeout),this._outgoingAckTimeout=null)

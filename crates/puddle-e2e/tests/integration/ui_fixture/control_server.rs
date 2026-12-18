@@ -288,3 +288,19 @@ async fn a_restart_after_a_shutdown_binds_again_and_the_event_sink_is_the_apis()
     let _sink = run.fixture.event_sink().await;
     run.fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bulk_adds_that_many_pending_requests_to_numbered_hosts() {
+    let run = start("default").await;
+    let bulk = run
+        .control(
+            "POST",
+            "/control/step",
+            Some(&json!({"do": "bulk", "workspace": "demo", "count": 3, "domain": "lots.example.org"})),
+        )
+        .await;
+    assert_eq!(bulk.status, 204, "{}", bulk.body);
+    assert_eq!(run.state().await["pending"], 4);
+    let pending = run.get("/api/pending").await.body;
+    assert!(pending.contains("n2.lots.example.org"), "{pending}");
+}

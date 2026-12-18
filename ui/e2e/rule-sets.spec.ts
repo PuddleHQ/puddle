@@ -54,17 +54,20 @@ test.beforeEach(async ({ backend }) => {
   await backend.control.reset(RULE_SETS_SCENARIO);
 });
 
-test("System managed lists what Puddle allows for the editor, with the reason", async ({
+test("System managed allows no editor host, and says so", async ({
   page,
   backend,
 }) => {
   const csp = await watchCsp(page);
   await openRules(page, backend);
   const system = page.getByRole("region", { name: "System managed" });
-  await expect(system).toContainText("open-vsx.org");
-  await expect(system).toContainText("bundled code-server");
+  await expect(system).toContainText(
+    "Puddle allows nothing by itself right now.",
+  );
+  await expect(system).toContainText("No editor or SSH client is on this list");
+  await expect(system).not.toContainText("open-vsx.org");
   await expect(system).not.toContainText("marketplace.visualstudio.com");
-  await expect(system).toContainText("add a deny rule to block one");
+  await expect(system).toContainText("Your rules decide first.");
   await expectNoAxeViolations(page, "rules with sets");
   await staysEmpty(page, csp);
 });
@@ -79,7 +82,7 @@ test("a built-in set ships off, and switches for one workspace", async ({
   await expect(
     github.getByRole("switch", { name: "On for every workspace" }),
   ).not.toBeChecked();
-  await expect(github).toContainText("Off (built-in sets ship off)");
+  await expect(github).toContainText("Off");
   await github.getByText(/^Per workspace/).click();
   const demo = github.getByRole("group", { name: "GitHub in demo" });
   await demo.getByRole("button", { name: "On", exact: true }).click();
@@ -140,7 +143,7 @@ test("the mise tools set ships off, and is gone while the global tools switch is
   await expect(
     mise.getByRole("switch", { name: "On for every workspace" }),
   ).not.toBeChecked();
-  await expect(mise).toContainText("Off (built-in sets ship off)");
+  await expect(mise).toContainText("Off");
   await expect(mise).toContainText("nodejs.org");
 
   const put = await saveGlobalSettings(request, backend.token, {

@@ -71,6 +71,7 @@ pub(crate) mod orphans;
 mod access;
 mod boot;
 mod create_and_grow;
+mod image_download;
 mod images;
 mod memory_at_start;
 mod monitor;
@@ -80,6 +81,7 @@ mod service;
 mod settle;
 mod start_stop_delete;
 mod tools;
+mod usage;
 
 impl<R: Runtime + Clone> crate::editor_updates::Builds for HostWorkspaces<R> {
     fn on_microsoft_server(&self) -> Vec<WorkspaceId> {
@@ -306,6 +308,9 @@ struct GuestState {
     start_folder: Option<StartFolder>,
     /// The volume's mount point, `/workspace`.
     root: GuestPath,
+    /// The one repository the editor opens when no start folder is set and its folder exists in
+    /// the guest, as the last attach found it; `None` opens `root`.
+    editor_folder: Option<StartFolder>,
     /// The editor defaults file as of this start; `None` has the hook delete the file.
     editor_defaults: Option<GuestFile>,
     /// The user sessions, clones and checks run as until the next start: the setting as of this
@@ -390,6 +395,11 @@ struct Inner<R: Runtime + Clone> {
     maintenance_image: watch::Sender<Warmth>,
     /// The default image's description from its labels, once read; see [`HostWorkspaces::default_image_description`].
     default_image_note: Mutex<ImageNote>,
+    /// The download of the default image a person started ahead of the first create; see
+    /// [`HostWorkspaces::start_default_image_download`].
+    image_download: watch::Sender<puddle_types::ImageDownload>,
+    /// Ends the running download's task.
+    image_download_stop: Mutex<Option<image_download::Stop>>,
     /// Workspaces whose start found their shell-init folder changed from inside, until `settle`
     /// has said so (with what the boot hook found, as one notice).
     shell_init_changed_inside: Mutex<BTreeSet<WorkspaceId>>,
@@ -514,16 +524,6 @@ fn workspace_error(e: &puddle_workspace::WorkspaceError) -> WorkspaceError {
         }
         other => WorkspaceError::Internal(other.to_string()),
     }
-}
-
-/// The use of the volume of workspace `id` among `volumes`.
-fn disk_used(volumes: &[puddle_compute::VolumeInfo], id: &WorkspaceId) -> Option<u64> {
-    let name = id.volume_name();
-    volumes
-        .iter()
-        .find(|v| v.name == name.as_str())
-        .and_then(|v| v.used)
-        .map(|used| u64::from(used.as_mib()))
 }
 
 fn listing(l: &puddle_workspace::Listing) -> Listing {
@@ -755,6 +755,9 @@ fn kept_login_row(login: &puddle_logins::KeptLogin) -> KeptLogin {
 
 #[cfg(test)]
 mod clone_detail_tests;
+
+#[cfg(test)]
+mod usage_tests;
 
 #[cfg(test)]
 mod room_for_a_grow_tests;

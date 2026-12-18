@@ -100,15 +100,13 @@ export function counts(list: readonly EnvVariable[]): {
 export const plural = (n: number, noun: string): string =>
   `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-export const PLAIN_AT_NEXT_START =
-  "Plain variables apply at the next start of a running workspace; its home folder and installed packages stay. Programs already running keep the old values.";
-export const SECRET_AT_ONCE =
-  "A secret's hosts and value apply at once, with no restart.";
+export const PLAIN_AT_NEXT_START = "Variables apply at the next start.";
+export const SECRET_AT_ONCE = "Secrets apply at once.";
 export const SECRET_NEVER_IN =
-  "A secret's value is kept in this computer's credential store. The workspace gets a stand-in text instead, and Puddle swaps in the real value on requests to the hosts you name, so the value never enters the workspace.";
-export const PLACE_HINT =
-  "Most tools send a key in a header. Pick the query or the path only for an API that takes its key nowhere else, such as ?appid= for OpenWeatherMap or /bot<token>/ for a Telegram bot. The value is swapped there and nowhere else. In a URL the real value also lands in that host's own logs, and an error page that repeats the URL hands it back to the workspace.";
-export const SWAP_LIMITS =
-  "How the swap works: Puddle finds the stand-in in requests to the hosts you name and puts the real value in its place. It cannot cover a key the tool uses to sign requests itself (AWS access keys with SigV4, HMAC secrets, JWT signing keys), a secret for something other than HTTPS (databases, SMTP, SSH) or a key used only inside the workspace: the tool gets the stand-in there and fails. Prefer a short-lived credential for such a tool; giving the value as a plain variable puts the real value inside the workspace, where anything running there can read it.";
-export const DECRYPT_HOSTS =
-  "Puddle will decrypt connections to each host you name here, to swap the value in. It decrypts port 443 only.";
+  "A secret stays in this computer's credential store: the workspace gets a stand-in, and Puddle swaps in the value on requests to the hosts you name.";
+/** The swap, behind the (i) of the secret form: where it happens, what a URL risks, what it can't cover. */
+export const SWAP_NOTES = [
+  "Puddle decrypts connections to the hosts you name (port 443 only) and swaps the stand-in for the value, in the place picked here and nowhere else.",
+  "Pick the query or the path only for an API that takes its key nowhere else, such as ?appid= for OpenWeatherMap or /bot<token>/ for a Telegram bot. In a URL the value also lands in that host's logs, and an error page that repeats the URL hands it back to the workspace.",
+  "It can't cover a key the tool signs requests with (AWS SigV4, HMAC, JWT signing keys), a secret for something other than HTTPS (databases, SMTP, SSH) or a key used only inside the workspace: the tool gets the stand-in and fails. Prefer a short-lived credential for such a tool; as a plain variable the value is inside the workspace, where anything running there can read it.",
+] as const;

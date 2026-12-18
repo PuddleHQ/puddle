@@ -13,6 +13,8 @@ const h = await vi.hoisted(async () => {
   const fakeIdentities = await import("#lib/testing/fake-identities.ts");
   const fakeWorkspaces = await import("#lib/testing/fake-workspaces.ts");
   const inbox = await import("#lib/testing/fake-inbox.ts");
+  const fakeRepos = await import("#lib/testing/fake-repos.ts");
+  const repos = new fakeRepos.FakeRepos();
   const identities = new fakeIdentities.FakeIdentities();
   const workspaces = new fakeWorkspaces.FakeWorkspaces();
   const toIdentities = (path: string) =>
@@ -24,10 +26,11 @@ const h = await vi.hoisted(async () => {
   const route = (method: "GET" | "POST" | "PUT" | "DELETE") =>
     ((path: string, init?: unknown) =>
       (
-        (toIdentities(path) ? identities : workspaces) as unknown as Record<
-          string,
-          Call
-        >
+        (path.startsWith("/api/repos")
+          ? repos
+          : toIdentities(path)
+            ? identities
+            : workspaces) as unknown as Record<string, Call>
       )[method]!(path, init)) as never;
   return {
     identities,
@@ -77,6 +80,7 @@ import { workspaces } from "#lib/stores/workspaces.svelte.ts";
 import { credential, identity } from "#lib/testing/fake-identities.ts";
 import {
   checkout,
+  cleanCheck,
   entryOf,
   listing,
   workspace,
@@ -99,6 +103,7 @@ beforeEach(() => {
   api.bodies = [];
   api.down = false;
   api.checkouts = {};
+  api.check = null;
   api.refuse.clear();
   idApi.identities = [
     identity(1, {
@@ -153,11 +158,9 @@ describe("the checkouts of a running workspace", () => {
     ).toBeInTheDocument();
   });
 
-  it("marks one that is not managed as working as it is and offers Manage this", async () => {
+  it("marks one that is not managed and offers Manage this", async () => {
     await mount({}, listing([checkout("scratch")]));
-    expect(
-      section().getByText("Not managed by Puddle: works as is"),
-    ).toBeInTheDocument();
+    expect(section().getByText("Not managed by Puddle")).toBeInTheDocument();
     expect(
       section().getByRole("button", { name: "Manage this: scratch" }),
     ).toBeInTheDocument();
@@ -215,7 +218,9 @@ describe("the checkouts of a running workspace", () => {
 
   it("counts the checkouts it does not show", async () => {
     await mount({}, listing([checkout("a")], { more: 3 }));
-    expect(section().getByText(/And 3 more checkouts/)).toBeInTheDocument();
+    expect(
+      section().getByText("3 more checkouts not shown."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -323,7 +328,7 @@ describe("removing and cloning again", () => {
       .findByRole("alertdialog")
       .catch(() => screen.findByRole("dialog"));
     expect(dialog).toHaveTextContent(
-      /the folder and its files stay in the workspace/,
+      "The folder and its files stay in the workspace. You can manage it again later.",
     );
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Remove from the list" }),
@@ -334,9 +339,7 @@ describe("removing and cloning again", () => {
       ),
     );
     await waitFor(() =>
-      expect(toasts.items.at(-1)?.message).toBe(
-        "Removed api from the list. Its files stay in the workspace.",
-      ),
+      expect(toasts.items.at(-1)?.message).toBe("Removed api from the list."),
     );
   });
 
@@ -463,10 +466,7 @@ describe("refusals and changes", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      { target: { value: "https://github.com/acme/web.git" } },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
@@ -477,6 +477,13 @@ describe("refusals and changes", () => {
   });
 });
 
+/** Types an address into the dialog's search field and presses Enter, which takes the "Add <address>" line. */
+async function addAddress(dialog: HTMLElement, value: string) {
+  const search = within(dialog).getByLabelText("Search or paste a URL");
+  await fireEvent.input(search, { target: { value } });
+  await fireEvent.keyDown(search, { key: "Enter" });
+}
+
 describe("Add repository", () => {
   it("clones a new repository and says so", async () => {
     await mount();
@@ -484,12 +491,7 @@ describe("Add repository", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/web.git" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
@@ -513,24 +515,14 @@ describe("Add repository", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/api" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/api");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
     expect(
       await within(dialog).findByText(/already on the list, as api/),
     ).toBeInTheDocument();
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/web.git" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     expect(
       await within(dialog).findByText(/web already exists in the workspace/),
     ).toBeInTheDocument();
@@ -557,11 +549,8 @@ describe("states without a live listing", () => {
       { status: "stopped" },
       listing([checkout("api", { entry: own })], { running: false }),
     );
-    expect(
-      section().getByText(
-        /The workspace is stopped. This is the last listing./,
-      ),
-    ).toBeInTheDocument();
+    expect(section().getByText(/^Listed /)).toBeInTheDocument();
+    expect(section().queryByText(/This is the last listing/)).toBeNull();
   });
 
   it("shows the list's entries unchecked when a stopped workspace was never listed", async () => {
@@ -612,9 +601,8 @@ describe("states without a live listing", () => {
 
   it("shows the clone in progress", async () => {
     await mount({ busy: "cloning" });
-    expect(
-      section().getByText(/Stop and delete wait until it ends/),
-    ).toBeInTheDocument();
+    expect(section().getByText("Cloning.")).toBeInTheDocument();
+    expect(section().queryByText(/Stop and delete wait/)).toBeNull();
     expect(
       section().getByRole("button", { name: "Add repository" }),
     ).toBeDisabled();
@@ -643,12 +631,10 @@ describe("identities and empty states", () => {
     await mount();
     expect(
       await section().findByRole("link", {
-        name: "add an identity on the Git tab",
+        name: "Add an identity",
       }),
     ).toHaveAttribute("href", "/workspaces/w-dev/git");
-    expect(
-      section().getByText(/No identity needed for a public repository/),
-    ).toBeInTheDocument();
+    expect(section().getByText(/Public only\./)).toBeInTheDocument();
     expect(section().queryByText(/No identity covers/)).toBeNull();
   });
 
@@ -667,9 +653,7 @@ describe("identities and empty states", () => {
 
   it("says nothing is listed when the disk and the list are both empty", async () => {
     await mount({ repositories: [] }, listing([]));
-    expect(
-      section().getByText("No checkout is on the disk and none is listed."),
-    ).toBeInTheDocument();
+    expect(section().getByText("No repositories.")).toBeInTheDocument();
   });
 
   it("says no repository is listed for a stopped workspace that was never read", async () => {
@@ -677,8 +661,94 @@ describe("identities and empty states", () => {
       { status: "stopped", repositories: [] },
       listing([], { running: false, checked_at: null }),
     );
+    expect(section().getByText("No repositories.")).toBeInTheDocument();
+  });
+});
+
+describe("unsaved work in a running workspace", () => {
+  const found = (
+    dir: string,
+    uncommitted: { items: string[]; more: number },
+    unpushed: { items: string[]; more: number },
+  ) => ({
+    dir,
+    clean: uncommitted.items.length + unpushed.items.length === 0,
+    uncommitted,
+    unpushed,
+    stashes: { items: [], more: 0 },
+  });
+  const none = { items: [], more: 0 };
+  const checks = () =>
+    api.calls.filter((c) => c === "GET /api/workspaces/{id}/delete-check");
+
+  it("says a clean checkout holds nothing unsaved", async () => {
+    api.check = cleanCheck("w-dev", { repos: [found("api", none, none)] });
+    await mount();
+    expect(await section().findByText("Nothing unsaved")).toBeInTheDocument();
+  });
+
+  it("counts the files not committed, the listing's overflow included", async () => {
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [found("api", { items: [" M a", "?? b"], more: 3 }, none)],
+    });
+    await mount();
     expect(
-      section().getByText("No repository is listed for this workspace."),
+      await section().findByText("5 files not committed"),
+    ).toBeInTheDocument();
+  });
+
+  it("counts the commits not pushed, and both counts together", async () => {
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [
+        found(
+          "api",
+          { items: ["?? b"], more: 0 },
+          { items: ["abc1 One"], more: 1 },
+        ),
+      ],
+    });
+    await mount();
+    expect(
+      await section().findByText("1 file not committed, 2 commits not pushed"),
+    ).toBeInTheDocument();
+  });
+
+  it("asks once when it opens and again only on Refresh", async () => {
+    api.check = cleanCheck("w-dev", { repos: [found("api", none, none)] });
+    await mount();
+    await section().findByText("Nothing unsaved");
+    expect(checks()).toHaveLength(1);
+    api.check = cleanCheck("w-dev", {
+      clean: false,
+      repos: [found("api", { items: ["?? n"], more: 0 }, none)],
+    });
+    await fireEvent.click(section().getByRole("button", { name: "Refresh" }));
+    expect(
+      await section().findByText("1 file not committed"),
+    ).toBeInTheDocument();
+    expect(checks()).toHaveLength(2);
+  });
+
+  it("does not ask of a stopped workspace", async () => {
+    await mount(
+      { status: "stopped" },
+      listing([checkout("api", { entry: own })]),
+    );
+    expect(section().queryByText(/check for unsaved work/)).toBeNull();
+    expect(section().getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(checks()).toHaveLength(0);
+  });
+
+  it("says when the check could not run", async () => {
+    api.refuse.set("GET /api/workspaces/{id}/delete-check", {
+      status: 500,
+      message: "the guest did not answer",
+    });
+    await mount();
+    expect(
+      await section().findByText(/could not check for unsaved work/),
     ).toBeInTheDocument();
   });
 });

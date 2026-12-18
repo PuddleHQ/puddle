@@ -109,3 +109,24 @@ fn not_asked_consents_are_left_out_of_the_document() {
         r#"{"telemetry":{"state":"declined","at":3,"terms_version":"t1"}}"#
     );
 }
+
+#[test]
+fn proxy_sign_in_answers_are_kept_by_host_and_left_out_when_none() {
+    let mut c = Consents::default();
+    c.proxy_sign_in.insert(
+        "wpad-proxy.test".into(),
+        ProxySignInAnswer {
+            allow: false,
+            at: UnixMillis(7),
+        },
+    );
+    let text = serde_json::to_string(&c).unwrap();
+    assert_eq!(
+        text,
+        r#"{"proxy_sign_in":{"wpad-proxy.test":{"allow":false,"at":7}}}"#
+    );
+    let back: Consents = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, c);
+    c.proxy_sign_in.clear();
+    assert_eq!(serde_json::to_string(&c).unwrap(), "{}");
+}

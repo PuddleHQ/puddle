@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #[test]
+fn every_cover_of_a_rule_reaches_the_wire() {
+    for (from, to) in [
+        (store::Cover::Redundant, CoverOutcome::Redundant),
+        (store::Cover::Needed, CoverOutcome::Needed),
+        (store::Cover::Stays, CoverOutcome::Stays),
+        (store::Cover::Overridden, CoverOutcome::Overridden),
+    ] {
+        assert_eq!(CoverOutcome::from(from), to);
+    }
+}
+
+#[test]
 fn every_reason_a_rule_was_deleted_reaches_the_wire() {
     for (from, to) in [
         (store::RuleDeleteReason::User, RuleDeleteReason::User),
@@ -92,6 +104,7 @@ fn full_layer() -> settings::WorkspaceLayer {
             "direct_ssh": true,
             "capture_logins": false,
             "warn_foreign_credentials": false,
+            "accent": "teal",
             "editor": {
                 "colour_theme": "Default Dark Modern", "font_size": 14,
                 "extensions": ["rust-lang.rust-analyzer"],
@@ -211,6 +224,27 @@ fn the_ssh_agent_pipe_is_trimmed_blank_is_unset_and_junk_is_refused() {
 }
 
 #[test]
+fn the_last_seen_version_is_trimmed_blank_is_unset_and_junk_is_refused() {
+    let apply = |version: Option<&str>| {
+        let mut prefs = settings::UiPrefs::default();
+        UiPrefs {
+            last_seen_version: version.map(str::to_owned),
+            ..UiPrefs::default()
+        }
+        .apply_to(&mut prefs)
+        .map(|()| prefs.last_seen_version)
+    };
+    assert_eq!(apply(Some(" 0.2.1 ")).unwrap().as_deref(), Some("0.2.1"));
+    assert_eq!(apply(Some("  ")).unwrap(), None, "blank is unset");
+    assert_eq!(apply(None).unwrap(), None);
+    for bad in ["0.2\n1", "0\u{0}2", &"1".repeat(65)] {
+        let err = apply(Some(bad)).unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(apply(Some(&"1".repeat(64))).is_ok());
+}
+
+#[test]
 fn the_free_space_lines_are_validated_alone_and_together() {
     let apply = |warn, fail| {
         let mut prefs = settings::UiPrefs::default();
@@ -255,6 +289,27 @@ fn density_choices_convert_both_ways() {
 }
 
 #[test]
+fn workspace_sort_choices_convert_both_ways() {
+    for (wire, stored) in [
+        (
+            WorkspaceSortChoice::Name,
+            settings::WorkspaceSortChoice::Name,
+        ),
+        (
+            WorkspaceSortChoice::Status,
+            settings::WorkspaceSortChoice::Status,
+        ),
+        (
+            WorkspaceSortChoice::Created,
+            settings::WorkspaceSortChoice::Created,
+        ),
+    ] {
+        assert_eq!(settings::WorkspaceSortChoice::from(wire), stored);
+        assert_eq!(WorkspaceSortChoice::from(stored), wire);
+    }
+}
+
+#[test]
 fn global_request_sets_vscode_options() {
     let mut g = settings::GlobalSettings::default();
     GlobalSettingsRequest {
@@ -290,10 +345,15 @@ fn global_request_sets_vscode_options() {
             inbox_shortcuts: Some(false),
             start_at_login: Some(true),
             notify_low_disk_space: Some(false),
+            notify_workspace_ready: Some(false),
+            notify_port_listening: Some(false),
             disk_warn_free_gb: Some(50),
             disk_fail_free_gb: Some(10),
             ssh_agent_pipe: Some(r"  \\.\pipe\pageant.alice  ".to_owned()),
             log_level: Some(LogLevelChoice::Debug),
+            last_seen_version: Some(" 0.2.1 ".to_owned()),
+            workspace_sort: Some(WorkspaceSortChoice::Created),
+            restore_running: Some(true),
         },
         tools: GlobalTools { mise: Some(false) },
         limits: Limits { max_cpus: Some(48) },
@@ -315,6 +375,7 @@ fn global_request_sets_vscode_options() {
     assert!(g.ui.sound());
     assert_eq!(g.ui.close_behaviour(), settings::CloseBehaviour::Quit);
     assert!(g.ui.minimize_to_tray());
+    assert!(g.ui.restore_running());
     assert_eq!(g.ui.app_icon(), settings::AppIconChoice::DuckFront);
     assert!(!g.ui.notify_only_unfocused());
     assert!(!g.ui.badge());
@@ -326,10 +387,17 @@ fn global_request_sets_vscode_options() {
     assert!(!g.ui.inbox_shortcuts());
     assert!(g.ui.start_at_login());
     assert!(!g.ui.notify_low_disk_space());
+    assert!(!g.ui.notify_workspace_ready());
+    assert!(!g.ui.notify_port_listening());
     let lines = g.ui.disk_limits();
     assert_eq!((lines.warn().gb(), lines.fail().gb()), (50, 10));
     assert_eq!(g.ui.ssh_agent_pipe(), Some(r"\\.\pipe\pageant.alice"));
     assert_eq!(g.ui.log_level(), settings::LogLevelChoice::Debug);
+    assert_eq!(g.ui.last_seen_version.as_deref(), Some("0.2.1"));
+    assert_eq!(
+        g.ui.workspace_sort(),
+        settings::WorkspaceSortChoice::Created
+    );
     assert!(g.vscode_server.telemetry());
     assert!(!g.vscode_server.auto_update());
     assert!(!g.tools.mise());
@@ -676,6 +744,7 @@ fn audit_types_and_outcomes_cover_the_stores() {
         AuditType::RuleUpdated,
         AuditType::RuleSwitched,
         AuditType::RuleDeleted,
+        AuditType::RulesAbsorbed,
         AuditType::RuleExpired,
         AuditType::RequestRuleCreated,
         AuditType::RequestRuleDeleted,
@@ -738,7 +807,7 @@ fn rule_set_records_serialise_as_stored() {
         serde_json::json!({"type": "rule_set_changed", "ts": 1, "set_id": "builtin:github",
                 "added": ["api.github.com"], "removed": []}),
         serde_json::json!({"type": "system_managed_changed", "ts": 1, "workspace_id": "box",
-                "added": ["direct_ssh"], "removed": ["code_server"]}),
+                "added": ["mise"], "removed": []}),
         serde_json::json!({"type": "rule_deleted", "ts": 1, "rule": rule, "reason": "set_deleted",
                 "actor": "ui"}),
         serde_json::json!({"type": "pending_decided", "ts": 1, "pending": pending}),
@@ -792,13 +861,14 @@ fn rule_set_records_serialise_as_stored() {
                 "workspace_id": null, "enabled": false, "actor": "ui"})
         );
     }
-    // A reason a later Puddle added is left out rather than failing the page.
-    let newer = serde_json::json!({"type": "system_managed_changed", "ts": 1,
-            "workspace_id": null, "added": ["zed"], "removed": []});
-    let record: store::AuditRecord = serde_json::from_value(newer).unwrap();
+    // A reason this Puddle doesn't know (a later one's, or an editor reason of an earlier one,
+    // which this one removes) is served by name, so the record still says what changed.
+    let other = serde_json::json!({"type": "system_managed_changed", "ts": 1,
+            "workspace_id": null, "added": ["zed"], "removed": ["code_server"]});
+    let record: store::AuditRecord = serde_json::from_value(other.clone()).unwrap();
     assert_eq!(
-        serde_json::to_value(AuditRecord::from(record)).unwrap()["added"],
-        serde_json::json!([])
+        serde_json::to_value(AuditRecord::from(record)).unwrap(),
+        other
     );
 }
 
@@ -940,6 +1010,7 @@ fn the_ssh_agent_audit_kinds_reach_the_wire_under_their_own_names() {
             "audit_retention_changed",
         ),
         (store::WorkspaceOpKind::AuditPruned, "audit_pruned"),
+        (store::WorkspaceOpKind::SettingsChanged, "settings_changed"),
     ] {
         assert_eq!(
             serde_json::to_value(WorkspaceOpKind::from(from)).unwrap(),

@@ -9,6 +9,7 @@ import {
   overridesLabel,
   setNameError,
   setsOnFor,
+  suggestedSet,
   systemFor,
   systemScope,
   userSetNumber,
@@ -28,7 +29,7 @@ describe("where a set is on (R-37)", () => {
   });
 
   it("says the every-workspace state and where it comes from", () => {
-    expect(globalState(builtIn("x"))).toBe("Off (built-in sets ship off)");
+    expect(globalState(builtIn("x"))).toBe("Off");
     expect(globalState(mine(1))).toBe(
       "On for every workspace (new sets start on)",
     );
@@ -87,26 +88,22 @@ describe("how entries and hosts read", () => {
 
   it("groups System managed hosts by reason and workspace (R-40)", () => {
     const hosts = [
-      systemHost("open-vsx.org"),
-      systemHost("marketplace.visualstudio.com", {
-        reason: "direct_ssh",
-        reason_text: "Direct SSH is on.",
-        workspace: "ssh" as never,
-      }),
-      systemHost("openvsx.eclipsecontent.org"),
+      systemHost("mise.jdx.dev"),
+      systemHost("mise-versions.jdx.dev", { workspace: "ssh" as never }),
+      systemHost("mise-versions.jdx.dev"),
     ];
     const groups = byReason(hosts);
     expect(groups.map((g) => [g.reason, g.workspace, g.hosts.length])).toEqual([
-      ["code_server", null, 2],
-      ["direct_ssh", "ssh", 1],
+      ["mise", null, 2],
+      ["mise", "ssh", 1],
     ]);
     expect(systemScope(groups[0] ?? { workspace: null })).toBe(
       "Every workspace",
     );
     expect(systemScope({ workspace: "ssh" as never })).toBe("ssh");
     expect(systemFor(hosts, "web").map((h) => h.pattern)).toEqual([
-      "open-vsx.org",
-      "openvsx.eclipsecontent.org",
+      "mise.jdx.dev",
+      "mise-versions.jdx.dev",
     ]);
     expect(systemFor(hosts, "ssh")).toHaveLength(3);
   });
@@ -119,5 +116,64 @@ describe("a set's name", () => {
       "A name is at most 64 characters.",
     );
     expect(setNameError(" Work ")).toBe(null);
+  });
+});
+
+describe("a suggested set for a waiting host", () => {
+  const entry = (pattern: string, over = {}) => ({
+    ...builtIn("x").entries[0]!,
+    pattern,
+    pattern_kind: pattern.startsWith("*.")
+      ? ("suffix" as const)
+      : ("exact" as const),
+    ...over,
+  });
+  const rust = builtIn("rust", { entries: [entry("static.rust-lang.org")] });
+  const ubuntu = builtIn("ubuntu", {
+    entries: [entry("*.archive.ubuntu.com")],
+  });
+
+  it("names an off built-in set that holds the host, exact or under a suffix", () => {
+    expect(suggestedSet([rust], "static.rust-lang.org", "web")).toBe(rust);
+    expect(suggestedSet([ubuntu], "de.archive.ubuntu.com", "web")).toBe(ubuntu);
+    expect(suggestedSet([rust], "other.example", "web")).toBe(null);
+  });
+
+  it("stays quiet for a set that is on, one of your own, a deny entry or a switched-off entry", () => {
+    expect(
+      suggestedSet([{ ...rust, global: true }], "static.rust-lang.org", "web"),
+    ).toBe(null);
+    const off = {
+      ...rust,
+      global: true,
+      overrides: [{ workspace: "web" as never, enabled: false }],
+    };
+    expect(suggestedSet([off], "static.rust-lang.org", "web")).toBe(off);
+    expect(suggestedSet([off], "static.rust-lang.org", "api")).toBe(null);
+    expect(
+      suggestedSet([{ ...rust, kind: "user" }], "static.rust-lang.org", "web"),
+    ).toBe(null);
+    expect(
+      suggestedSet(
+        [
+          builtIn("d", {
+            entries: [entry("static.rust-lang.org", { effect: "deny" })],
+          }),
+        ],
+        "static.rust-lang.org",
+        "web",
+      ),
+    ).toBe(null);
+    expect(
+      suggestedSet(
+        [
+          builtIn("d", {
+            entries: [entry("static.rust-lang.org", { enabled: false })],
+          }),
+        ],
+        "static.rust-lang.org",
+        "web",
+      ),
+    ).toBe(null);
   });
 });

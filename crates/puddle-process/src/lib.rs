@@ -35,5 +35,28 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// A [`Command`] for a program the user asked Puddle to open (VS Code), which must outlive Puddle.
+///
+/// On Windows Puddle and everything it starts run in one kill-on-close job, so a program started
+/// with [`command`] ends when Puddle does. This one is started with `CREATE_BREAKAWAY_FROM_JOB`
+/// (the job allows it), so it stays in no job of Puddle's. Windows refuses that flag with
+/// "access denied" when a foreign job (a CI runner's, a terminal's) forbids breakaway; the caller
+/// then starts the program with [`command`], inside the job.
+#[must_use]
+pub fn command_outside_job(program: impl AsRef<OsStr>) -> Command {
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "only Windows sets flags"))]
+    let mut command = command(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(CREATION_FLAGS | BREAKAWAY_FLAG);
+    }
+    command
+}
+
+/// The creation flag [`command_outside_job`] adds on Windows.
+#[cfg(windows)]
+pub const BREAKAWAY_FLAG: u32 = windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
+
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The browser editor end to end on a real microVM (K on Linux KVM): an attach in the browser
+//! The browser editor end to end on a real microVM (K on Linux KVM, W on Windows WHP): an attach in the browser
 //! opens the workspace's editor in a real browser (headless Chromium beside the VM, as the desktop
 //! shell's webview is beside it), signed in the way the shell signs a window in, through the
 //! host's own front, to the editor server running in the guest.
@@ -11,8 +11,7 @@
 //! workspace's windows closes its pages. When a workspace's last page closes, the test asks the
 //! guest to end the extension hosts, which is what the shell's last-window hook asks.
 //!
-//! Linux only: only `vm-linux` installs the browser.
-#![cfg(target_os = "linux")]
+//! Runs on Linux KVM (`vm-linux`) and on Windows WHP (`vm-windows`): both install the browser client.
 #![expect(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -98,6 +97,14 @@ echo "== volume"; ls -a /workspace/
 for f in $(find "$data/logs" -type f 2>/dev/null | sort | tail -n 12); do echo "== $f"; tail -n 30 "$f"; done
 echo "== agent"; tail -n 30 /run/puddle/agent.log
 true
+"#;
+
+/// The guest's side of a search that does not answer: the extension hosts and any ripgrep with
+/// their state and the editor server's connections; [`SERVER_STATE`] follows it.
+const SEARCH_SERVER_STATE: &str = r#"
+echo "== search processes"; ps -eo pid,etimes,stat,args | grep -e '[e]xtensionHost' -e '[r]g ' | cut -c1-600
+echo "== editor connections"; ss -tnp 2>/dev/null | grep -e ':41337' | head -n 40
+echo "== machine settings"; cat /workspace/.puddle/code-server/user-data/Machine/settings.json
 "#;
 
 /// Waits in `sandbox`'s newest page until its explorer lists rows and reads `result`. When it does
@@ -379,14 +386,57 @@ impl ShellStandIn {
 
     /// Waits until some row of `selector` in `page` holds `needle` and returns every row's text.
     async fn rows_with(&self, page: PageId, selector: &str, needle: &str) -> Vec<String> {
-        let selector = serde_json::to_string(selector).unwrap();
-        let needle = serde_json::to_string(needle).unwrap();
+        self.try_rows_with(page, selector, needle, "true")
+            .await
+            .unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// [`ShellStandIn::rows_with`] that also waits for `also` (a script), and gives back, instead
+    /// of a bare timeout, what the page showed then: the rows it had, the side bar's text and the
+    /// window's state.
+    async fn try_rows_with(
+        &self,
+        page: PageId,
+        selector: &str,
+        needle: &str,
+        also: &str,
+    ) -> Result<Vec<String>, String> {
+        let quoted = serde_json::to_string(selector).unwrap();
+        let wanted = serde_json::to_string(needle).unwrap();
         let rows = format!(
-            "[...document.querySelectorAll({selector})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
+            "[...document.querySelectorAll({quoted})].map(r => r.textContent.replace(/\\s+/g, ' ').trim())"
         );
-        let ready = format!("{rows}.some(r => r.includes({needle}))");
-        let found = self.wait_in(page, &ready, &rows, WORKBENCH_BUDGET).await;
-        serde_json::from_value(found).unwrap()
+        let ready = format!("{rows}.some(r => r.includes({wanted})) && ({also})");
+        let request = PageRequest::new("", &ready)
+            .result(&rows)
+            .budget(WORKBENCH_BUDGET);
+        let outcome = self.browser.lock().await.wait(page, &request).await;
+        match outcome {
+            Ok(outcome) => {
+                self.page_errors.lock().unwrap().extend(outcome.page_errors);
+                Ok(serde_json::from_value(outcome.result).unwrap())
+            }
+            Err(e) => {
+                let shown = format!(
+                    "({{ rows: {rows}, sidebar: (document.querySelector('.part.sidebar')?.innerText || '').slice(0, 1500), window: {WINDOW_STATE} }})"
+                );
+                let state = PageRequest::new("", "true")
+                    .result(&shown)
+                    .budget(PAGE_BUDGET);
+                let shown = match self.browser.lock().await.wait(page, &state).await {
+                    Ok(outcome) => outcome.result.to_string(),
+                    Err(e) => format!("(not read: {e})"),
+                };
+                let with = if also == "true" {
+                    String::new()
+                } else {
+                    format!(" with `{also}`")
+                };
+                Err(format!(
+                    "no row of `{selector}` holds `{needle}`{with} within {WORKBENCH_BUDGET:?}: {e}; the page shows {shown}"
+                ))
+            }
+        }
     }
 
     /// Closes `workspace`'s pages, as the user closes its windows.
@@ -1183,8 +1233,8 @@ async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_
     let name = format!("{}-wms", settings.prefix.as_str());
     let sandbox = WorkspaceId::new(&name).unwrap();
     // The stand-ins are the only builds: the user's own rule refuses Microsoft's update service and
-    // download host, which System managed would allow, so the agent neither installs nor stages a
-    // real build beside them (a rule the user made decides before a rule set's allow).
+    // download host (Puddle allows neither by itself; the deny keeps them out of the Inbox too), so
+    // the agent neither installs nor stages a real build beside them.
     for site in [
         "update.code.visualstudio.com",
         "vscode.download.prss.microsoft.com",
@@ -1352,10 +1402,17 @@ async fn vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_
 
 /// The workbench's terminal draws into the page (no text to read) unless its renderer is the DOM
 /// one; the machine settings of the server say so, and the editor reads them when a window loads.
+/// The key is added to the file the agent wrote before the server started, which keeps its own.
 const READABLE_TERMINAL: &str = r#"
 data=$(ps -eo args= | grep -o -e '--user-data-dir [^ ]*' | head -n 1 | cut -d' ' -f2)
 mkdir -p "$data/Machine"
-echo '{"terminal.integrated.gpuAcceleration":"off"}' >"$data/Machine/settings.json"
+/puddle/code-server/lib/node -e '
+const fs = require("fs");
+const file = process.argv[1];
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+settings["terminal.integrated.gpuAcceleration"] = "off";
+fs.writeFileSync(file, JSON.stringify(settings));
+' "$data/Machine/settings.json"
 chown -R "$(stat -c %U "$data")" "$data/Machine"
 "#;
 
@@ -1374,8 +1431,14 @@ struct CutLink {
 }
 
 /// The editor's own worker modules. The workbench imports them a few seconds after the explorer
-/// shows, not before, so a link cut earlier fails their import and the page reports it.
-const LAZY_WORKER_MODULES: [&str; 2] = ["extensionHostWorkerMain.js", "editorWebWorkerMain.js"];
+/// shows, not before, so a link cut earlier fails their import and the page reports it. The
+/// syntax tokenizer's worker comes last, three to four seconds after the other two on an idle
+/// host and later under load.
+const LAZY_WORKER_MODULES: [&str; 3] = [
+    "extensionHostWorkerMain.js",
+    "editorWebWorkerMain.js",
+    "textMateTokenizationWorker.workerMain.js",
+];
 
 /// Copies `from` to `to`, writing `to_port` where `from_port` stands in the `localhost:` authority.
 async fn relay(
@@ -1620,6 +1683,41 @@ impl Editor {
             .await
     }
 
+    /// The search view's rows in `page` once one holds `needle` and the finished search sums up as
+    /// `summary` ("3 results in 2 files": rows and the summary come in as the search finds them, so
+    /// neither says anything about the rows still to come while the view's progress bar runs).
+    /// The search runs in the guest's extension host, so a search that never answers fails with
+    /// the guest's side as well.
+    async fn search_rows(&self, page: PageId, needle: &str, summary: &str) -> Vec<String> {
+        let summary = serde_json::to_string(summary).unwrap();
+        // The view's progress bar is active until the search is done (then it turns off, with a
+        // `done` class for only 200 ms); only then is the summary final.
+        let summed_up = format!(
+            "(document.querySelector('.search-view')?.innerText || '').includes({summary}) \
+             && !document.querySelector('.search-view')?.closest('.pane')?.querySelector('.monaco-progress-container.active')"
+        );
+        match self
+            .shell
+            .try_rows_with(page, ".search-view .monaco-list-row", needle, &summed_up)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(why) => {
+                // Logged before the guest is asked: a guest that does not answer fails the test
+                // in `guest_within`, and the window's state must not be lost with it.
+                tracing::error!(workspace = %self.sandbox, %why, "the search did not answer");
+                let server = guest_within(
+                    &self.vm.runtime,
+                    &self.sandbox,
+                    &format!("{SEARCH_SERVER_STATE}{SERVER_STATE}"),
+                    PAGE_BUDGET,
+                )
+                .await;
+                panic!("{why}; the guest:\n{server}");
+            }
+        }
+    }
+
     /// The extension hosts' process ids in the guest, as a sorted line.
     async fn extension_hosts(&self) -> Vec<u32> {
         let out = self
@@ -1649,7 +1747,8 @@ impl Editor {
     }
 }
 
-/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user.
+/// Files the editing test works on, in two checkouts and a loose file, owned by the editor's user,
+/// and one in Puddle's own folder that matches the search as the editor server's caches there do.
 const WORK_FILES: &str = r#"
 set -e
 cd "$1"
@@ -1657,6 +1756,7 @@ git init -q api && git init -q web && echo loose >notes.txt
 mkdir -p api/lib/router .vscode
 printf 'function route(path) { return path; }\nfunction other() { return 1; }\nmodule.exports = { route, other };\n' >api/lib/router/index.js
 printf 'function web() { return 2; }\n' >web/other.js
+printf 'function cached() { return 0; }\n' >.puddle/cached-manifest.js
 printf 'const a = 1;\nconst b = a + 1;\nconsole.log("hit", b);\nsetTimeout(() => {}, 100000);\n' >api/app.js
 printf '{"version":"0.2.0","configurations":[{"type":"node","request":"launch","name":"Run app","program":"${workspaceFolder}/api/app.js","runtimeExecutable":"/puddle/code-server/lib/node"}]}\n' >.vscode/launch.json
 chown -R agent:agent .
@@ -1754,7 +1854,7 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
     )
     .await;
 
-    // A search across the checkouts lists the files of both.
+    // A search across the checkouts lists the files of both, and none of Puddle's own folder.
     shell.press(name, "Control+Shift+f").await;
     shell
         .wait(
@@ -1766,8 +1866,9 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         .await;
     shell.type_text(name, "function").await;
     shell.press(name, "Enter").await;
-    let found = shell
-        .rows_with(page, ".search-view .monaco-list-row", "function web")
+    // Two matches in api's router and one in web; the one in Puddle's own folder is not counted.
+    let found = editor
+        .search_rows(page, "function web", "3 results in 2 files")
         .await;
     assert!(
         found
@@ -1779,6 +1880,10 @@ async fn vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports
         found
             .iter()
             .any(|row| row.starts_with("other.js") && row.contains("web")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|row| row.contains("cached-manifest")),
         "{found:?}"
     );
 
@@ -2304,19 +2409,138 @@ fn install_state(name: &str) -> String {
 /// only when the volume holds more than `.puddle`.
 const CHECKOUTS: &str = "cd /workspace && git init -q api && git init -q web && echo loose >notes.txt && chown -R agent:agent .";
 
+/// Open VSX's two hosts: the registry the editor searches, and the host its file downloads redirect
+/// to. Puddle allows neither by itself (rules spec R-41).
+const OPEN_VSX: [&str; 2] = ["open-vsx.org", "openvsx.eclipsecontent.org"];
+
+/// The workspace's waiting requests, as the Inbox lists them.
+async fn waiting_requests(api: &Api, workspace: &str) -> Vec<Value> {
+    let page = api
+        .get(&format!("/api/pending?workspace={workspace}"))
+        .await
+        .json();
+    page["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "requested")
+        .cloned()
+        .collect()
+}
+
+/// Approves `requests` the way the Inbox's Allow does, after checking that each is for an Open VSX
+/// host and that the Inbox says so. Returns the approved hosts.
+async fn approve_open_vsx(api: &Api, requests: Vec<Value>) -> Vec<String> {
+    let mut approved = Vec::new();
+    for row in requests {
+        let host = row["host"].as_str().unwrap().to_owned();
+        assert!(
+            OPEN_VSX.contains(&host.as_str()),
+            "the Extensions view waits for a host beyond Open VSX: {row}"
+        );
+        assert!(
+            row["purpose"]
+                .as_str()
+                .is_some_and(|p| p.contains("Open VSX")),
+            "the Inbox does not say what {host} is for: {row}"
+        );
+        let reply = api
+            .post(&format!("/api/pending/{}/approve", row["id"]), "{}")
+            .await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        approved.push(host);
+    }
+    approved
+}
+
+/// Clicks the Extensions view's search box and types `text` over what it held.
+async fn search_extensions(shell: &ShellStandIn, workspace: &str, text: &str) {
+    shell.press(workspace, "Escape").await;
+    shell.press(workspace, "Control+Shift+x").await;
+    // The search box takes keys only after a click on it; the key chord alone leaves them elsewhere.
+    shell
+        .click(workspace, ".extensions-viewlet .monaco-editor")
+        .await;
+    shell.press(workspace, "Control+a").await;
+    shell.type_text(workspace, text).await;
+}
+
+/// How long one search may take to list its extension before it is typed again.
+const SEARCH_ROUND: Duration = Duration::from_secs(30);
+
+/// Waits for the Extensions view to list the extension in `row`, typing the search for `id` again
+/// when a round passes with no such row. One search can come back empty although its request was
+/// allowed and nothing else waits (vm-linux run 49938474692: "No extensions found." for 240 s, with
+/// Open VSX allowed once at the second search and no other request after it); a new search asks
+/// again. Each repeat prints what the view showed, so a cause in the product stays visible. The
+/// last wait is the plain one, which fails with the page's state.
+async fn search_until_listed(
+    shell: &ShellStandIn,
+    workspace: &str,
+    page: PageId,
+    id: &str,
+    row: &str,
+) {
+    let wanted = serde_json::to_string(row).unwrap();
+    let rows = "[...document.querySelectorAll('.extensions-list .monaco-list-row')]";
+    let listed = format!("{rows}.some(r => r.textContent.includes({wanted}))");
+    let shown = "(document.querySelector('.part.sidebar')?.innerText || '').slice(0, 600)";
+    for round in 1..=3 {
+        let request = PageRequest::new("", &listed)
+            .result(shown)
+            .budget(SEARCH_ROUND);
+        // Bound first: a guard held in the `match` head would still be held in the Err arm, and
+        // typing the search locks the browser again.
+        let outcome = shell.browser.lock().await.wait(page, &request).await;
+        match outcome {
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(%id, round, error = %e, "the search listed no row in this round; typing it again");
+                search_extensions(shell, workspace, id).await;
+            }
+        }
+    }
+    shell
+        .rows_with(page, ".extensions-list .monaco-list-row", row)
+        .await;
+}
+
+/// Where an install stands: the extension is in the editor's folder, or a host waits in the Inbox.
+enum Install {
+    Done(String),
+    Waiting(Vec<Value>),
+}
+
+/// The modal dialog's `label` button when it shows, clicked; true once clicked, or once 5 s passed
+/// since the last install click with no dialog (a publisher the user trusted is not asked again).
+fn trust_dialog_if_asked(label: &str) -> String {
+    let label = serde_json::to_string(label).unwrap();
+    format!(
+        "(() => {{ const b = [...document.querySelectorAll('.monaco-dialog-box .monaco-button')].find(b => b.textContent.trim() === {label}); if (b) {{ b.click(); return true; }} return Date.now() - (window.__installClickedAt || 0) > 5000; }})()"
+    )
+}
+
 /// K tier, code-server. Installing an extension from the Extensions view, which is the path a user
-/// takes (the CLI test in `vm_editor_extensions` skips it): the editor asks "Do you trust the
-/// publisher?" before it downloads anything, and a click on "Trust Publisher & Install" installs
-/// the extension. rust-analyzer is the second one: Open VSX's newest build needs a newer VS Code
-/// than the pinned code-server, and the editor must still pick one it can run.
+/// takes (the CLI test in `vm_editor_extensions` skips it), on a fresh install where Puddle allows
+/// no editor host by itself (rules spec R-41): the first search waits for Open VSX in the Inbox,
+/// which names what the request is for; after the user's Allow the search shows the extension. The
+/// first click on "Install" reads the extension's manifest from Open VSX's file host, which waits
+/// in the Inbox too; after that Allow a second click on "Install" asks "Do you trust the
+/// publisher?" before anything is downloaded, and "Trust Publisher & Install" installs it. rust-analyzer is the second one: no approval is asked again, and Open
+/// VSX's newest build needs a newer VS Code than the pinned code-server, so the editor must still
+/// pick one it can run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting_the_publisher() {
     let editor = Box::pin(Editor::start("exu", None)).await;
     editor.guest(CHECKOUTS).await;
-    let (shell, name) = (&editor.shell, &editor.name);
+    let (shell, name, api) = (&editor.shell, &editor.name, &editor.api);
+    let rules = api.get("/api/rules").await.json();
+    assert_eq!(rules["rules"], json!([]), "a fresh install has no rule");
     editor.attach().await;
     editor.explorer("window").await;
     let page = shell.page(name).await;
+    let mut approved: Vec<String> = Vec::new();
 
     for (id, row, folder) in [
         (
@@ -2330,53 +2554,111 @@ async fn vm_browser_code_server_installs_extensions_from_the_view_after_trusting
             "rust-lang.rust-analyzer-",
         ),
     ] {
-        shell.press(name, "Escape").await;
-        shell.press(name, "Control+Shift+x").await;
-        // The search box takes keys only after a click on it; the key chord alone leaves them elsewhere.
-        shell
-            .click(name, ".extensions-viewlet .monaco-editor")
+        search_extensions(shell, name, id).await;
+        if approved.is_empty() {
+            // First use: the search is refused, and Open VSX waits in the Inbox with its purpose.
+            let waiting = puddle_test_kit::eventually_async(
+                "the first search's request in the Inbox",
+                Duration::from_secs(60),
+                || async {
+                    let open = waiting_requests(api, name).await;
+                    if open.is_empty() {
+                        Err("nothing waits after the first search")
+                    } else {
+                        Ok(open)
+                    }
+                },
+            )
             .await;
-        // Replaces the first round's search.
-        shell.press(name, "Control+a").await;
-        shell.type_text(name, id).await;
-        shell
-            .rows_with(page, ".extensions-list .monaco-list-row", row)
-            .await;
-        shell
-            .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
-            .await;
-        // Nothing is downloaded until the dialog is answered. An install click the editor ignored
-        // is repeated; a dialog that never comes fails with what the page shows.
-        let answered = install_until_trust_dialog(row, "Trust Publisher & Install");
-        let outcome = shell
-            .browser
-            .lock()
-            .await
-            .wait(page, &PageRequest::new("", &answered).budget(PAGE_BUDGET))
-            .await;
-        if let Err(e) = outcome {
-            let seen = shell
-                .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
-                .await;
-            panic!("no trust dialog for {id} within {PAGE_BUDGET:?}: {e}; the page shows {seen}");
+            approved.extend(approve_open_vsx(api, waiting).await);
+            search_extensions(shell, name, id).await;
         }
-        let folders = puddle_test_kit::eventually_async(
-            &format!("{id} is in the editor's extensions folder"),
-            // Per extension, under the 100 s a wait may take: a longer ask panics at once in
-            // `check_bound`, before the download is even tried.
-            Duration::from_secs(90),
-            || async {
-                let out = editor.guest(EXTENSION_FOLDERS).await;
-                if out.lines().any(|l| l.to_lowercase().starts_with(folder)) {
-                    Ok(out)
-                } else {
-                    Err(out)
+        search_until_listed(shell, name, page, id, row).await;
+        // Nothing is downloaded until the dialog is answered. An install click the editor ignored
+        // is repeated. On first use the editor reads the extension's manifest from Open VSX's file
+        // host before it asks, and that read waits in the Inbox: the user allows it and clicks
+        // "Install" again. A dialog that never comes, with nothing waiting, fails with what the
+        // page shows.
+        for attempt in 0..=OPEN_VSX.len() {
+            shell
+                .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
+                .await;
+            let answered = install_until_trust_dialog(row, "Trust Publisher & Install");
+            let outcome = shell
+                .browser
+                .lock()
+                .await
+                .wait(page, &PageRequest::new("", &answered).budget(PAGE_BUDGET))
+                .await;
+            let Err(e) = outcome else { break };
+            let open = waiting_requests(api, name).await;
+            if open.is_empty() || attempt == OPEN_VSX.len() {
+                let seen = shell
+                    .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
+                    .await;
+                panic!(
+                    "no trust dialog for {id} within {PAGE_BUDGET:?} after approving {approved:?}: {e}; the page shows {seen}"
+                );
+            }
+            approved.extend(approve_open_vsx(api, open).await);
+        }
+        // A download refused for a host that waits in the Inbox: the user allows it and clicks
+        // "Install" again. Each Open VSX host is asked for once, so two rounds at most.
+        let mut folders = String::new();
+        for _ in 0..=OPEN_VSX.len() {
+            let now = puddle_test_kit::eventually_async(
+                &format!("{id} is in the editor's extensions folder, or a host waits"),
+                // Per extension, under the 100 s a wait may take: a longer ask panics at once in
+                // `check_bound`, before the download is even tried.
+                Duration::from_secs(90),
+                || async {
+                    let out = editor.guest(EXTENSION_FOLDERS).await;
+                    if out.lines().any(|l| l.to_lowercase().starts_with(folder)) {
+                        return Ok(Install::Done(out));
+                    }
+                    let open = waiting_requests(api, name).await;
+                    if open.is_empty() {
+                        Err(out)
+                    } else {
+                        Ok(Install::Waiting(open))
+                    }
+                },
+            )
+            .await;
+            match now {
+                Install::Done(out) => {
+                    folders = out;
+                    break;
                 }
-            },
-        )
-        .await;
+                Install::Waiting(open) => {
+                    approved.extend(approve_open_vsx(api, open).await);
+                    shell
+                        .wait(name, &click_install_in_row(row), "true", PAGE_BUDGET)
+                        .await;
+                    shell
+                        .wait(
+                            name,
+                            &trust_dialog_if_asked("Trust Publisher & Install"),
+                            "true",
+                            PAGE_BUDGET,
+                        )
+                        .await;
+                }
+            }
+        }
+        assert!(
+            !folders.is_empty(),
+            "{id} is not installed after approving {approved:?}; the page shows {}",
+            shell
+                .wait_in(page, "true", &install_state(row), PAGE_BUDGET)
+                .await
+        );
         eprintln!("{id}: {folders}");
     }
+    // One approval per Open VSX host, none asked again for the second extension, nothing waits.
+    approved.sort();
+    assert_eq!(approved, OPEN_VSX, "one approval per Open VSX host");
+    assert_eq!(waiting_requests(api, name).await, Vec::<Value>::new());
     editor.finish().await;
 }
 

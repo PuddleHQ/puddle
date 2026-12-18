@@ -8,30 +8,17 @@ import { PALETTE_INFO } from "#lib/theme/palette-options.ts";
 export interface Option<T extends string> {
   value: T;
   label: string;
-  hint: string;
 }
 
 export const THEME_OPTIONS: readonly Option<ThemeChoice>[] = [
-  {
-    value: "system",
-    label: "Follow my system",
-    hint: "Light or dark as your computer is set.",
-  },
-  { value: "light", label: "Light", hint: "Always light." },
-  { value: "dark", label: "Dark", hint: "Always dark." },
+  { value: "system", label: "Follow my system" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
 ];
 
 export const DENSITY_OPTIONS: readonly Option<DensityChoice>[] = [
-  {
-    value: "comfortable",
-    label: "Comfortable",
-    hint: "More room around things.",
-  },
-  {
-    value: "compact",
-    label: "Compact",
-    hint: "Tighter spacing, so more fits on screen. Buttons stay easy to hit.",
-  },
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
 ];
 
 /** The presets the step offers (Custom is for Settings), each with the colours its swatches show. */

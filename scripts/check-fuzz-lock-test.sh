@@ -8,6 +8,14 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck disable=SC1091 # the helper sits in scripts/
 . "$here/scripts/test-fail.sh"
 
+# The throwaway repository sits outside the checkout, so rustup would not see rust-toolchain.toml and a machine with no default
+# toolchain (the host-check sandbox) could not run cargo at all ("rustup could not choose a version of cargo"): pin the checkout's channel.
+channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' "$here/rust-toolchain.toml" 2>/dev/null | head -n 1)
+if [ -n "$channel" ]; then
+    RUSTUP_TOOLCHAIN=$channel
+    export RUSTUP_TOOLCHAIN
+fi
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/fuzzlock.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/scripts" "$tmp/crates/shared/src" "$tmp/crates/extra/src" "$tmp/fuzz/src"

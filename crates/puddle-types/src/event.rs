@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CheckoutDir, WorkspaceId};
+use crate::{CheckoutDir, ImageDownload, WorkspaceId};
 
 /// A workspace's state: its sandbox's state as the runtime reports it (msb's states, one for one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -199,6 +199,12 @@ pub enum Event {
     /// the list could not be read, or a Git host started or stopped limiting requests. Carries no
     /// data: refetch `GET /api/repos`.
     RepoListsChanged {},
+    /// The image download a person started ahead of the first create moved on: more bytes, a new
+    /// phase, done, failed or cancelled. Global. Counts at most once per whole percent.
+    ImageDownloadChanged {
+        /// Where the download stands now; the same as `GET /api/image-download`.
+        download: ImageDownload,
+    },
     /// The first-use questions of a workspace's filtered SSH agent changed: one opened, was
     /// answered, or went when the agent was turned off for its host. Refetch
     /// `GET /api/ssh-agent-asks`.
@@ -296,8 +302,10 @@ pub enum Event {
     /// A port began to listen in a workspace and Puddle either forwarded it to this computer on
     /// its own (`host_port` is the number here) or only offers to (`host_port` is `null`: the
     /// workspace's setting is off, or its automatic forwards are at the cap). The app raises a
-    /// notice that names the port; with `null` it carries a Forward button. Ports below 1024 and
-    /// ports of a host that never forwards on its own raise nothing.
+    /// notice that names the port; with `null` it carries a Forward button. It comes only after
+    /// the port has listened for 3 seconds. Ports below 1024, ports from 32768 up (the guest's
+    /// ephemeral range: a listener there took the number the kernel gave it) and ports of a host
+    /// that never forwards on its own raise nothing.
     WorkspacePortListening {
         /// The workspace.
         workspace: WorkspaceId,
@@ -426,6 +434,16 @@ pub enum Event {
         #[cfg_attr(feature = "openapi", schema(required = true))]
         scheme: Option<String>,
     },
+    /// A proxy the network announced asked for a sign-in, and Puddle waits for the user to allow
+    /// signing in to it with their own account: a new entry in `GET /api/proxy-sign-in-questions`.
+    /// Sent once per proxy host until it is answered. Global: it goes to the owner's streams.
+    ProxySignInAsked {
+        /// The proxy host, lower case, without the port (the answer covers every port).
+        host: String,
+    },
+    /// An answer to a proxy sign-in question was given or removed. Carries no data: refetch
+    /// `GET /api/proxy-sign-in-questions`. Global: it goes to the owner's streams.
+    ProxySignInAnswersChanged {},
     /// The list of background problems changed (something Puddle does on its own failed, or the
     /// cause went away). Carries no data: refetch `GET /api/problems`. Global: every
     /// subscriber gets it (each refetches what it may see).
@@ -675,6 +693,9 @@ pub enum WorkspaceStep {
     UnpackingImage,
     /// Cloning the repository.
     Cloning,
+    /// Unpacking the browser editor's server, once after Puddle was installed or updated with a
+    /// new one; every workspace start waits for it.
+    PreparingEditor,
     /// Booting the workspace's virtual machine.
     Starting,
     /// The virtual machine is up; waiting for the agent inside it to answer and for the boot
@@ -766,11 +787,14 @@ impl Event {
             | Self::RequestRulesChanged {}
             | Self::IdentitiesChanged {}
             | Self::RepoListsChanged {}
+            | Self::ImageDownloadChanged { .. }
             | Self::GlobalEnvChanged {}
             | Self::CredentialSignInNeeded { .. }
             | Self::AuditAppended { .. }
             | Self::NetworkChanged { .. }
             | Self::ProxySignInFailed { .. }
+            | Self::ProxySignInAsked { .. }
+            | Self::ProxySignInAnswersChanged {}
             | Self::ProblemsChanged {}
             | Self::DiskSpaceChanged { .. } => None,
         }

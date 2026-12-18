@@ -228,3 +228,48 @@ async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
     serve.term();
     assert_eq!(serve.descendants(), Vec::<u32>::new());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_copied_program_has_the_bytes_and_the_mode_of_the_original() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    puddle_test_kit::write_executable_bytes(&from, b"\0\xffbytes");
+    copy_program(&from, &to).unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"\0\xffbytes");
+    assert_eq!(
+        std::fs::metadata(&to).unwrap().permissions().mode() & 0o100,
+        0o100,
+        "the copy is not executable by its owner"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_cannot_be_copied_is_an_error_naming_both_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = copy_program(&dir.path().join("missing"), &dir.path().join("to")).unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("missing") && text.contains("to"), "{text}");
+    assert!(!dir.path().join("to").exists());
+}
+
+#[test]
+fn lag_warns_in_serve_log_fail_the_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("metrics.tsv"), "").unwrap();
+    let lag = "WARN the runtime woke a timer late late_ms=2000\n".repeat(6);
+    std::fs::write(dir.join("serve.log"), lag).unwrap();
+    let outcome = verdict(dir, &dir.join("metrics.tsv"), DAY, &[]).unwrap();
+    assert!(
+        outcome
+            .lines
+            .iter()
+            .any(|l| l.starts_with("MAJOR RuntimeLag serve.log: 6 runtime lag")),
+        "{:?}",
+        outcome.lines
+    );
+}

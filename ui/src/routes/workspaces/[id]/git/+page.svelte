@@ -10,11 +10,14 @@
     type Identity,
   } from "#lib/identities/model.ts";
   import { parseRepoUrl, repoName } from "#lib/identities/repo.ts";
-  import RepositoryAddress from "#lib/components/RepositoryAddress.svelte";
+  import InfoTip from "#lib/components/InfoTip.svelte";
+  import RepositoriesSection from "#lib/components/RepositoriesSection.svelte";
+  import RepoList from "#lib/components/RepoList.svelte";
   import {
     pushBlock,
     pushBlockText,
     type PushBlock,
+    type RepoView,
   } from "#lib/repos/model.ts";
   import { identities } from "#lib/stores/identities.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
@@ -24,6 +27,7 @@
   } from "#lib/stores/workspace-git.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { resolveRepoAddress } from "#lib/workspaces/model.ts";
+  import { sameRepositoryKey } from "#lib/workspaces/repo-rows.ts";
   import "#lib/theme/controls.css";
 
   const id = $derived(page.params["id"] ?? "");
@@ -165,6 +169,20 @@
     repoHeading?.focus();
   }
 
+  const willClone = $derived.by(() => {
+    const resolved = resolveRepoAddress(repoUrl);
+    return "url" in resolved && resolved.url !== repoUrl.trim()
+      ? `Will clone ${resolved.url}`
+      : null;
+  });
+
+  function pick(repo: Pick<RepoView, "url" | "archived" | "role">) {
+    repoUrl = repo.url;
+    repoProblem = null;
+    newPushBlock = pushBlock(repo);
+    if (newPushBlock) newPush = false;
+  }
+
   async function addRepo(event: SubmitEvent) {
     event.preventDefault();
     repoProblem = null;
@@ -218,12 +236,14 @@
 
 {#if git && workspace}
   <section aria-labelledby="{fid}-ids">
-    <h2 id="{fid}-ids">Identities</h2>
-    <p class="muted">
-      Git requests from this workspace use the credential of the identity that
-      covers the repository's owner. When a repository's remotes match several
-      identities, the first one here is the commit author.
-    </p>
+    <h2 id="{fid}-ids">
+      Identities <InfoTip about="the order of identities">
+        <p>
+          When several identities cover a repository's owner, the first one
+          signs its requests and is the commit author.
+        </p>
+      </InfoTip>
+    </h2>
     {#if !noIdentity}
       {#each unreadable as { entry, parsed } (entry.directory)}
         <p class="warn" role="status">
@@ -234,22 +254,18 @@
       {#each uncovered as { entry, parsed } (entry.directory)}
         <p class="warn" role="status">
           No identity here covers {parsed.host}/{parsed.owner}, so a private
-          clone or push of {entry.directory} will fail. Add one that covers it, or
-          give an identity on the
-          <a href="/identities">Identities page</a> that coverage.
+          clone or push of {entry.directory} fails. Add one that does, or widen one
+          on the <a href="/identities">Identities page</a>.
         </p>
       {/each}
     {/if}
     {#if noIdentity}
       <p class="none">
-        This workspace can read public repositories only.
+        No identities yet.
         <a class="btn" href="/identities">Create an identity</a>
       </p>
     {:else if git.identities.length === 0}
-      <p class="muted">
-        No identity is on this workspace. Git requests go out without a sign-in,
-        which works for public repositories only.
-      </p>
+      <p class="muted">No identity is on this workspace.</p>
     {:else}
       <ol class="ids" aria-label="Identities of {workspace.name}, in order">
         {#each git.identities as identity, index (identity.id)}
@@ -337,8 +353,12 @@
     {/if}
   </section>
 
+  <RepositoriesSection {workspace} />
+
   <section aria-labelledby="{fid}-repos">
-    <h2 id="{fid}-repos" tabindex="-1" bind:this={repoHeading}>Repositories</h2>
+    <h2 id="{fid}-repos" tabindex="-1" bind:this={repoHeading}>
+      Allowed repositories
+    </h2>
     <div class="switches">
       <div class="switch">
         <label>
@@ -354,13 +374,14 @@
           />
           Only push to allowed repositories
         </label>
-        <p class="muted">
-          {git.only_push_listed
-            ? "A push is allowed only to a repository whose Push box is ticked. This checks Git pushes only: a token in the workspace can still change a repository through the GitHub API. Turning this off lets the workspace push to any repository its credential can write to, which is less safe."
-            : "Off: a push may go to any repository the credential can write to, and the Push boxes change nothing."}
-          {#if git.push_from === "default"}
-            It follows the default for new workspaces.
-          {:else}
+        <InfoTip about="Only push to allowed repositories">
+          <p>
+            It checks Git pushes only: a token in the workspace can still change
+            a repository through the GitHub API.
+          </p>
+        </InfoTip>
+        {#if git.push_from !== "default"}
+          <p class="muted">
             <button
               type="button"
               class="btn"
@@ -369,8 +390,8 @@
             >
               Use the default again
             </button>
-          {/if}
-        </p>
+          </p>
+        {/if}
       </div>
       <div class="switch">
         <label>
@@ -386,13 +407,8 @@
           />
           Only pull from allowed repositories
         </label>
-        <p class="muted">
-          {git.only_pull_listed
-            ? "A fetch is allowed only from a repository whose Pull box is ticked."
-            : "Off: a fetch may go to any repository the credential can read, and the Pull boxes change nothing."}
-          {#if git.pull_from === "default"}
-            It follows the default for new workspaces.
-          {:else}
+        {#if git.pull_from !== "default"}
+          <p class="muted">
             <button
               type="button"
               class="btn"
@@ -401,8 +417,8 @@
             >
               Use the default again
             </button>
-          {/if}
-        </p>
+          </p>
+        {/if}
       </div>
     </div>
     {#if switchProblem}
@@ -410,11 +426,7 @@
     {/if}
 
     {#if git.repos.length === 0}
-      <p class="muted">
-        No repository is listed.{git.only_push_listed
-          ? " With Only push to allowed repositories on, nothing can be pushed."
-          : ""}
-      </p>
+      <p class="muted">No repositories.</p>
     {:else}
       <div class="wrap">
         <table aria-label="Repositories of {workspace.name}">
@@ -484,24 +496,44 @@
     {/if}
 
     <form class="add" onsubmit={addRepo} novalidate>
-      <RepositoryAddress
-        id="{fid}-url"
-        bind:value={repoUrl}
-        label="Add a repository"
+      <RepoList
         identities={identities.identities}
-        error={repoProblem}
-        hint="The list holds for Git over HTTPS and over SSH to GitHub, GitLab, Bitbucket and Azure DevOps. An address like git@github.com:owner/repo.git is listed as the same repository as its HTTPS address; owner/repo means GitHub."
-        oninput={() => {
-          repoProblem = null;
+        chosen={new Set([sameRepositoryKey(repoUrl) ?? ""])}
+        onpick={pick}
+        onadd={(url) => pick({ url, archived: false, role: "unknown" })}
+        onunpick={() => {
+          repoUrl = "";
           clearPushBlock();
         }}
-        onPick={(repo) => {
-          repoUrl = repo.url;
-          repoProblem = null;
-          newPushBlock = pushBlock(repo);
-          if (newPushBlock) newPush = false;
-        }}
       />
+      <div class="field">
+        <label for="{fid}-url">Add a repository</label>
+        <input
+          id="{fid}-url"
+          type="text"
+          inputmode="url"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="https://github.com/you/project.git"
+          bind:value={repoUrl}
+          oninput={() => {
+            repoProblem = null;
+            clearPushBlock();
+          }}
+          aria-invalid={repoProblem ? "true" : undefined}
+          aria-describedby={repoProblem
+            ? `${fid}-url-error`
+            : `${fid}-url-hint`}
+        />
+        {#if repoProblem}
+          <p class="error" id="{fid}-url-error" role="alert">{repoProblem}</p>
+        {:else}
+          <p class="muted note" id="{fid}-url-hint" aria-live="polite">
+            {willClone ?? "HTTPS URL, owner/repo (GitHub) or an SSH address."}
+          </p>
+        {/if}
+      </div>
       <div class="add-row">
         <label class="choice">
           <input type="checkbox" bind:checked={newPull} />Pull
@@ -518,7 +550,7 @@
           <input type="checkbox" bind:checked={cloneNow} />Clone immediately
         </label>
         <button type="submit" class="btn" disabled={adding}>
-          Add repository
+          Allow repository
         </button>
       </div>
     </form>
@@ -527,21 +559,7 @@
         {pushBlockText(newPushBlock)}
       </p>
     {/if}
-    <p class="muted note">
-      With Clone immediately on, Puddle clones the repository into the running
-      workspace now and lists it. Off, it only lists the repository, so Git may
-      use it; the code is not fetched.
-    </p>
   </section>
-
-  <p class="muted note">
-    Credentials stay on this computer: Puddle adds them to Git requests (over
-    HTTPS, or over SSH to a Git host Puddle serves) as they leave the workspace,
-    and the workspace never holds them. Opening the workspace in desktop VS Code
-    is different: code in it can then read the editor's own secrets, including a
-    signed-in GitHub token, so only attach workspaces you trust. Isolated VS
-    Code keeps the workspace isolated.
-  </p>
 {:else if store.status === "failed"}
   <p class="muted">Couldn't read the Git settings yet. Trying again.</p>
 {:else}

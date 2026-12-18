@@ -60,11 +60,7 @@
     </div>
   {:else if store.status === "ready"}
     {#if store.hosts.length === 0}
-      <p class="muted">
-        None. A host appears here when a tool in this workspace refuses Puddle's
-        certificate for it. The history is kept; Puddle leaves a host alone only
-        while the workspace runs.
-      </p>
+      <p class="muted">None.</p>
     {:else}
       <ul>
         {#each store.hosts as learned (learned.host)}

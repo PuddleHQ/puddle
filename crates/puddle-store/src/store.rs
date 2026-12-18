@@ -48,6 +48,7 @@ mod failure_tests;
 mod identities;
 mod interception;
 mod learned;
+mod pending_requests;
 mod ports;
 mod request_rules;
 mod rows;
@@ -77,6 +78,7 @@ pub use interception::{
     WorkspaceInterception,
 };
 pub use learned::LearnedRow;
+pub use pending_requests::{MAX_REQUEST_GROUPS, PendingRequestGroup, PendingRequests};
 pub use ports::PinnedPort;
 pub use request_rules::{MAX_REQUEST_RULES, NewRequestRule, RequestRule};
 pub use scoped::UserStore;
@@ -343,6 +345,12 @@ pub struct Store {
     /// has read anything keeps the file open, so if the writer closed first the read-only reader
     /// would close last and leave `puddle.db-wal` behind.
     audit_reader: Option<Mutex<Connection>>,
+    /// A read-only connection for the short lookups an API request makes before it can answer
+    /// (whose a workspace is), so they never queue behind a write: on a disk that other programs
+    /// keep busy, each commit of a connection record held `conn` for hundreds of milliseconds and
+    /// a lookup waited for a row of them. Dropped before `conn`, as the audit reader is. `None`
+    /// for an in-memory store.
+    lookup_reader: Option<Mutex<Connection>>,
     /// A third connection that only checkpoints the write-ahead log, so the copy of the log into
     /// the file (which waits for the disk) never holds the writer's lock: a decision, an API
     /// request or an audit write waited out a 1.4 s checkpoint behind `conn` on a busy disk. It
@@ -389,6 +397,12 @@ impl Store {
     pub(crate) fn audit_read(&self) -> MutexGuard<'_, Connection> {
         lock(self.audit_reader.as_ref().unwrap_or(&self.conn))
     }
+
+    /// The connection request-path lookups read through: the read-only one for a file store,
+    /// the only one for an in-memory store.
+    pub(crate) fn lookup_read(&self) -> MutexGuard<'_, Connection> {
+        lock(self.lookup_reader.as_ref().unwrap_or(&self.conn))
+    }
 }
 
 /// How the audit reader opens the file: it can never write.
@@ -416,8 +430,14 @@ impl Store {
     /// Opens (creating if needed) the database at `path` and migrates it.
     ///
     /// # Errors
-    /// [`StoreError`] if the file can't be opened, is from a newer Puddle, or holds invalid rows.
+    /// [`StoreError`] if the file can't be opened, is from a newer Puddle, or holds invalid rows;
+    /// [`StoreError::DatabaseDamaged`] when SQLite finds the file corrupt or not a database (the
+    /// file is left as it was).
     pub fn open(path: &Path, clock: Arc<dyn Clock>, limits: Limits) -> Result<Self, StoreError> {
+        Self::open_file(path, clock, limits).map_err(|err| crate::damaged::classify(path, err))
+    }
+
+    fn open_file(path: &Path, clock: Arc<dyn Clock>, limits: Limits) -> Result<Self, StoreError> {
         schema::remove_stale_partial_copies(path);
         let conn = Connection::open(path)?;
         // A new file frees its pages in small steps (`Store::shrink_audit_file`); the mode cannot
@@ -437,6 +457,9 @@ impl Store {
         let reader = Connection::open_with_flags(path, READ_ONLY)?;
         reader.busy_timeout(Duration::from_secs(5))?;
         store.audit_reader = Some(Mutex::new(reader));
+        let lookups = Connection::open_with_flags(path, READ_ONLY)?;
+        lookups.busy_timeout(Duration::from_secs(5))?;
+        store.lookup_reader = Some(Mutex::new(lookups));
         let checkpointer = Connection::open(path)?;
         checkpointer.busy_timeout(Duration::ZERO)?;
         store.checkpointer = Some(Mutex::new(checkpointer));
@@ -464,6 +487,7 @@ impl Store {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             audit_reader: None,
+            lookup_reader: None,
             checkpointer: None,
             secrets_taken: AtomicBool::new(false),
             all_users_taken: AtomicBool::new(false),

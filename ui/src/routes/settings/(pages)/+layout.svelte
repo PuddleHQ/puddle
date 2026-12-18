@@ -9,6 +9,7 @@
   import Toast from "#lib/components/Toast.svelte";
   import UnknownFields from "#lib/components/UnknownFields.svelte";
   import { provideSaver } from "#lib/settings/context.ts";
+  import { focusSetting } from "#lib/settings/focus.ts";
   import {
     GROUPS,
     PAGES,
@@ -39,12 +40,19 @@
     const target = movedTarget(page.url.pathname, page.url.hash);
     if (target !== null) void goto(target, { replaceState: true });
   });
+
+  // A link to a setting (a search result, an old anchor) lands on its control, not just near it.
+  // Waits for the settings to load, since the page renders after.
+  // `loaded` is its own value so a save, which replaces the view, does not pull focus back.
+  const loaded = $derived(store.view !== null);
+  $effect(() => {
+    const id = page.url.hash.replace(/^#/, "");
+    void page.url.pathname;
+    if (id.startsWith("set-") && loaded) return focusSetting(id);
+  });
 </script>
 
 <h1 tabindex="-1">Settings</h1>
-<p class="sub">
-  Global values. A workspace can override most of them in its own Settings tab.
-</p>
 
 {#if store.status === "loading" && !store.view}
   <p class="muted">Loading settings&hellip;</p>
@@ -62,6 +70,7 @@
   <div class="layout">
     <div class="side">
       <input
+        class="input-wide"
         type="search"
         aria-label="Search settings"
         placeholder="Search settings"
@@ -101,7 +110,7 @@
       {/if}
     </div>
     <div class="content">
-      {#if current}
+      {#if current && GROUPS[current.group].note}
         <p class="kind">{GROUPS[current.group].note}</p>
       {/if}
       {@render children()}
@@ -112,12 +121,8 @@
 <Toast />
 
 <style>
-  .sub,
   .muted {
     color: var(--color-text-muted);
-  }
-  .sub {
-    margin: 0 0 var(--space-3);
   }
   .error {
     color: var(--color-danger);
@@ -132,11 +137,13 @@
     position: sticky;
     top: var(--space-4);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
   }
   nav,
   .results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     margin: 0;
     padding: 0;

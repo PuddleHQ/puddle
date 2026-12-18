@@ -3,6 +3,8 @@
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import CoveredRulesDialog from "./CoveredRulesDialog.svelte";
+  import DurationMenu from "./DurationMenu.svelte";
   import OptionsPopover from "./OptionsPopover.svelte";
   import { patternLabel } from "#lib/rules/pattern.ts";
   import { decidedSentence, type Decided } from "#lib/decision/decided.ts";
@@ -10,7 +12,9 @@
     describe,
     isIpLiteral,
     narrowest,
+    narrowestFor,
     needsConfirm,
+    type DurationSecs,
     type Choice,
     type Effect,
   } from "#lib/decision/model.ts";
@@ -29,6 +33,16 @@
   import type { PendingStore, Row } from "#lib/stores/pending.svelte.ts";
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { toasts } from "#lib/stores/toasts.svelte.ts";
+  import {
+    rulesStore as defaultRules,
+    type RulesStore,
+  } from "#lib/stores/rules.svelte.ts";
+  import {
+    redundant,
+    worthAsking,
+    type CoveredRule,
+  } from "#lib/rules/covers.ts";
+  import type { Rule } from "#lib/rules/model.ts";
 
   // Everything that happens when someone decides a request, wherever the list is drawn: the
   // "more choices" popover, the confirm for every workspace, the toast with its undo, and where
@@ -37,11 +51,14 @@
   let {
     store = defaultStore,
     sets = defaultSets,
+    rules = defaultRules,
     heading,
   }: {
     store?: PendingStore;
     /** Your rule sets, for "into rule set" in the popover. */
     sets?: Pick<RuleSetsStore, "sets">;
+    /** Asked what a new wildcard rule covers, and to remove what it makes redundant. */
+    rules?: Pick<RulesStore, "covers" | "absorb">;
     /** Where focus goes when no row is left. */
     heading: () => HTMLElement | undefined;
   } = $props();
@@ -130,6 +147,90 @@
       action: { label: "Undo", run: () => undo(d) },
     });
     await settleFocus(nextId);
+    if (d.patternKind === "suffix") await askAboutCovered(d);
+  }
+
+  // A wildcard decided here may cover rules made earlier (R-72): the rule and what it covers.
+  // Set before the question opens; the dialog is closed until then.
+  let covering = $state<Pick<Rule, "id" | "pattern" | "pattern_kind">>({
+    id: 0,
+    pattern: "",
+    pattern_kind: "exact",
+  });
+  let covered = $state.raw<CoveredRule[]>([]);
+  let coveredOpen = $state(false);
+  // Set while the question is about a whole group decision (R-72): its title, and which rule of the
+  // batch covers each listed rule (an absorb call names one covering rule).
+  let coveredTitle = $state<string | undefined>(undefined);
+  let coveredBy: { by: number; id: number }[] = [];
+
+  async function askAboutCovered(d: Decided) {
+    const found = await rules.covers(d.ruleId);
+    if (found === null || !worthAsking(found)) return;
+    covering = {
+      id: d.ruleId,
+      pattern: d.pattern,
+      pattern_kind: d.patternKind,
+    };
+    covered = found;
+    coveredTitle = undefined;
+    coveredBy = [];
+    coveredOpen = true;
+  }
+
+  /**
+   * One question for a whole group decision: what the suffix rules it made cover, together. The
+   * rules the batch made itself are never offered (a wider one covers a narrower one made a step
+   * earlier), and a rule two of them cover is listed once.
+   */
+  async function askAboutBatch(done: readonly Decided[]) {
+    const made = new Set(done.map((d) => d.ruleId));
+    const found: CoveredRule[] = [];
+    const by: { by: number; id: number }[] = [];
+    for (const d of done.filter((x) => x.patternKind === "suffix")) {
+      for (const c of (await rules.covers(d.ruleId)) ?? []) {
+        if (made.has(c.rule.id) || found.some((f) => f.rule.id === c.rule.id)) {
+          continue;
+        }
+        found.push(c);
+        by.push({ by: d.ruleId, id: c.rule.id });
+      }
+    }
+    const k = redundant(found).length;
+    if (!worthAsking(found)) return;
+    covering = { id: 0, pattern: "", pattern_kind: "exact" };
+    covered = found;
+    coveredBy = by;
+    coveredTitle =
+      k > 0
+        ? `Also remove ${k} ${k === 1 ? "rule" : "rules"} ${done.length === 1 ? "that this rule covers" : "that these rules cover"}?`
+        : "These rules now override rules of the other effect";
+    coveredOpen = true;
+  }
+
+  async function removeCovered(ids: number[]): Promise<string | null> {
+    const rule = covering;
+    if (coveredTitle !== undefined) return removeCoveredByBatch(ids);
+    const result = await rules.absorb(rule.id, ids);
+    if (!result.ok) return result.message;
+    toasts.push(
+      `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by ${patternLabel(rule)}.`,
+    );
+    return null;
+  }
+
+  async function removeCoveredByBatch(ids: number[]): Promise<string | null> {
+    for (const by of new Set(coveredBy.map((c) => c.by))) {
+      const own = coveredBy
+        .filter((c) => c.by === by && ids.includes(c.id))
+        .map((c) => c.id);
+      const result = await rules.absorb(by, own);
+      if (!result.ok) return result.message;
+    }
+    toasts.push(
+      `Removed ${ids.length} ${ids.length === 1 ? "rule" : "rules"} covered by the new rules.`,
+    );
+    return null;
   }
 
   /** Takes a decision back: the rule goes and the request is listed again. */
@@ -231,6 +332,7 @@
       );
     }
     await settleFocus(null);
+    if (done.length > 0) await askAboutBatch(done);
   }
 
   /** Takes a whole group decision back, newest rule first. */
@@ -249,12 +351,41 @@
 
   /** Opens the more-choices popover on a row's more-choices button, or closes it if it is open there. */
   export function more(row: Row, anchor: HTMLElement) {
+    menuOpen = false;
     if (optionsOpen && shown?.id === row.request.id) {
       optionsOpen = false;
       return;
     }
     shown = { id: row.request.id, anchor };
     optionsOpen = true;
+  }
+
+  // The duration menu of Allow or Deny is one instance too, with its own row, effect and anchor.
+  let menu = $state<{ id: number; effect: Effect; anchor: HTMLElement } | null>(
+    null,
+  );
+  let menuOpen = $state(false);
+  const menuRow = $derived(store.rows.find((r) => r.request.id === menu?.id));
+
+  /** Opens the duration menu of Allow or Deny on a row's caret, or closes it if it is open there. */
+  export function durations(row: Row, effect: Effect, anchor: HTMLElement) {
+    optionsOpen = false;
+    if (menuOpen && menu?.id === row.request.id && menu.effect === effect) {
+      menuOpen = false;
+      return;
+    }
+    menu = { id: row.request.id, effect, anchor };
+    menuOpen = true;
+  }
+
+  /** Which duration menu is open on this row: `"allow"`, `"deny"` or `null`. */
+  export function menuOpenFor(id: number): Effect | null {
+    return menuOpen && menu?.id === id ? menu.effect : null;
+  }
+
+  function pickDuration(row: Row, effect: Effect, secs: DurationSecs) {
+    menuOpen = false;
+    decide(row, narrowestFor(effect, secs));
   }
 
   /** Whether the popover is open on this row. */
@@ -301,8 +432,8 @@
     : "Allow for every workspace?"}
   summary={confirmText}
   detail={confirming?.choice.ruleSet
-    ? "The rule set is on for every workspace you have now and any you create later, except where you switched it off. You can undo it right after, or delete the entry on the Rules page."
-    : "This covers every workspace you have now and any you create later. You can undo it right after, or delete the rule on the Rules page."}
+    ? "Every workspace, current and future, except where you switched it off. Undo right after, or delete it on Rules."
+    : "Every workspace, current and future. Undo right after, or delete it on Rules."}
   confirmLabel={confirming?.choice.effect === "deny"
     ? "Deny in every workspace"
     : "Allow in every workspace"}
@@ -312,6 +443,25 @@
     confirming = null;
   }}
 />
+<CoveredRulesDialog
+  bind:open={coveredOpen}
+  rule={covering}
+  title={coveredTitle}
+  covers={covered}
+  onRemove={removeCovered}
+/>
+{#if menuRow && menu}
+  <DurationMenu
+    bind:open={menuOpen}
+    effect={menu.effect}
+    host={menuRow.request.host}
+    anchor={menu.anchor}
+    onPick={(secs) => pickDuration(menuRow, menu!.effect, secs)}
+    onClose={() => {
+      menuOpen = false;
+    }}
+  />
+{/if}
 {#if optionsRow}
   <OptionsPopover
     open={optionsOpen}

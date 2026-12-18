@@ -2,7 +2,7 @@
 //! The streams the host opens to the agent, told apart by their preamble
 //! ([`puddle_agent_proto::kind`]): `forward` (a connection to a guest port, [`crate::forward`]),
 //! `host-control` (a message to act on, [`crate::host_control`]) and `editor` (the editor server,
-//! [`crate::editor_stream`]). Anything else is dropped.
+//! [`crate::editor_stream`]) and `upload` (a file to store, [`crate::upload`]). Anything else is dropped.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,6 +62,9 @@ impl HostStreams {
             }
             Ok((StreamKind::Editor, 1)) => {
                 editor_stream::serve(stream, self.editor.as_ref()).await;
+            }
+            Ok((StreamKind::Upload, 1)) => {
+                crate::upload::serve(stream).await;
             }
             _ => tracing::debug!("a stream from the host with an unusable preamble was dropped"),
         }

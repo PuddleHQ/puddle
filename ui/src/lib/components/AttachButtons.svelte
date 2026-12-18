@@ -3,7 +3,12 @@
   import Plug from "@lucide/svelte/icons/plug";
   import Play from "@lucide/svelte/icons/play";
   import Square from "@lucide/svelte/icons/square";
-  import { allows, isDown, type Workspace } from "#lib/workspaces/model.ts";
+  import {
+    allows,
+    isDown,
+    offersNothing,
+    type Workspace,
+  } from "#lib/workspaces/model.ts";
   import "#lib/theme/controls.css";
 
   let {
@@ -21,12 +26,12 @@
 
   const down = $derived(isDown(workspace.status));
   // A workspace being created reads "created" (no VM yet), but it cannot be started: its disk and
-  // first clone are still being made. Offer nothing until that ends.
-  const creating = $derived(workspace.busy === "creating");
+  // first clone are still being made. One being deleted is on its way out. Offer nothing until that ends.
+  const none = $derived(offersNothing(workspace));
 </script>
 
-{#if creating}
-  <!-- no buttons while the workspace is created -->
+{#if none}
+  <!-- no buttons while the workspace is created or deleted -->
 {:else if down}
   <button
     type="button"

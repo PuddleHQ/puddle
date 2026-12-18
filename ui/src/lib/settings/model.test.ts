@@ -5,7 +5,6 @@ import {
   bodyFrom,
   CODE_SERVER_NOTE,
   LOCAL_EXPLAIN,
-  MICROSOFT_NOTE,
   microsoftChosenToast,
   MS_POPUP,
   MS_TERMS_URL,
@@ -55,8 +54,10 @@ describe("the consent wording", () => {
 
   it("says why some extensions may be missing in code-server only", () => {
     expect(serverNote("code_server")).toBe(CODE_SERVER_NOTE);
-    expect(CODE_SERVER_NOTE).toMatch(/Open VSX/);
-    expect(serverNote("microsoft")).toBe(MICROSOFT_NOTE);
+    expect(CODE_SERVER_NOTE).toBe(
+      "Extensions come from Open VSX, not Microsoft's Marketplace.",
+    );
+    expect(serverNote("microsoft")).toBeNull();
   });
 });
 

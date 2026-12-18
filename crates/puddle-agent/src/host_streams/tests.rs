@@ -61,3 +61,28 @@ async fn a_host_control_stream_that_sends_no_message_in_time_is_dropped_and_logg
         log.text()
     );
 }
+
+// The request carries a guest path (a folder starting with `/`), which a Windows temp folder is not.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_upload_stream_stores_the_file_it_carries() {
+    use puddle_agent_proto::forward::read_line_exact;
+    use puddle_agent_proto::upload::{MAX_LINE, UploadReply, UploadRequest};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut host, serving) = serve(StreamKind::Upload.preamble()).await;
+    let request = UploadRequest::new(dir.path().to_str().unwrap(), "a.txt", 2);
+    host.write_all(&request.to_line()).await.unwrap();
+    let ready = read_line_exact(&mut host, MAX_LINE).await.unwrap();
+    assert_eq!(UploadReply::from_line(&ready).unwrap(), UploadReply::Ready);
+    host.write_all(b"hi").await.unwrap();
+    let stored = read_line_exact(&mut host, MAX_LINE).await.unwrap();
+    serving.await.unwrap();
+    let path = dir.path().join("a.txt");
+    assert_eq!(
+        UploadReply::from_line(&stored).unwrap(),
+        UploadReply::Stored {
+            path: path.to_string_lossy().into_owned()
+        }
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+}

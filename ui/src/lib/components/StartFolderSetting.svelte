@@ -119,8 +119,8 @@
     stored !== ""
       ? `/workspace/${stored}`
       : only
-        ? `/workspace/${only.directory}, the one repository`
-        : "the workspace root, /workspace",
+        ? `/workspace/${only.directory}`
+        : "/workspace",
   );
 </script>
 
@@ -142,17 +142,10 @@
           saved = null;
         }}
         aria-invalid={shown ? "true" : undefined}
-        aria-describedby={shown ? `${id}-error` : `${id}-hint`}
+        aria-describedby={shown ? `${id}-error` : undefined}
       />
       {#if shown}
         <p class="error" id="{id}-error" role="alert">{shown}</p>
-      {:else}
-        <p class="desc" id="{id}-hint">
-          A path under the workspace root, such as <span class="mono">
-            api/services/web
-          </span>. Leave it empty for the root itself. The folder may not exist
-          yet.
-        </p>
       {/if}
     </div>
     <div class="row">
@@ -161,22 +154,18 @@
   </form>
   <div aria-live="polite">
     {#if saved}<p class="saved">{saved}</p>{/if}
-    {#if stored !== "" && exists === true}
-      <p class="desc">The folder exists in the workspace.</p>
-    {:else if stored !== "" && exists === false}
+    {#if stored !== "" && exists === false}
       <p class="warning">
-        <b>The folder does not exist.</b> New terminals and the editor open the workspace
-        root until it does. Create it in the workspace, or change the start folder
-        here.
+        <b>The folder does not exist.</b> The root opens instead.
       </p>
-    {:else if stored !== "" && workspace.status !== "running"}
-      <p class="desc">Puddle looks for the folder when the workspace starts.</p>
     {/if}
   </div>
   <p class="desc">
-    New terminals land in {where}, and the editor opens {stored === ""
-      ? "the workspace root"
-      : "it"}.
+    {#if stored === "" && only}
+      Terminals: {where}. Editor: the workspace root.
+    {:else}
+      Terminals and editor: {where}.
+    {/if}
   </p>
 </section>
 

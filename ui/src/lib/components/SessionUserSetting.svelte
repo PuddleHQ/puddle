@@ -65,14 +65,9 @@
     <div class="grow">
       <label for="{id}-user">Terminals and the editor run as</label>
       <p class="desc" id="{id}-desc">
-        <span class="mono">agent</span> is a plain user that becomes root with
-        <span class="mono">sudo</span> (no password;
-        <span class="mono">sudo -i</span>
-        for a root shell); an image without <span class="mono">sudo</span>
-        leaves it no way to root, so choose root there.
-        <span class="mono">root</span> has no restrictions. A change takes effect
-        when the workspace next starts, and that start gives every file on the workspace's
-        disk to the new user, which takes a while on a disk with many files.
+        <span class="mono">agent</span> (with sudo) or
+        <span class="mono">root</span>. Applies at the next start and re-owns
+        the disk's files.
       </p>
     </div>
     <select

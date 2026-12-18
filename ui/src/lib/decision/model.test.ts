@@ -8,6 +8,8 @@ import {
   everywhere,
   isIpLiteral,
   narrowest,
+  narrowestFor,
+  QUICK_DURATIONS,
   needsConfirm,
   patternLabel,
   suffixFor,
@@ -66,7 +68,7 @@ describe("narrowest", () => {
 describe("build: no path produces scope global without the confirm step", () => {
   it("refuses every global choice that is not confirmed, over the whole choice space", () => {
     const choices = everyChoice();
-    expect(choices).toHaveLength(2 * 2 * 2 * 5);
+    expect(choices).toHaveLength(2 * 2 * 2 * DURATIONS.length);
     for (const choice of choices) {
       for (const t of [target, bare, ip]) {
         const result = build(choice, t, false);
@@ -104,7 +106,7 @@ describe("build: match and duration", () => {
 
   it("sends every offered duration as seconds, and permanent as nothing", () => {
     const secs = DURATIONS.map((d) => d.secs);
-    expect(secs).toEqual([null, 3600, 28_800, 86_400, 604_800]);
+    expect(secs).toEqual([null, 1800, 3600, 28_800, 86_400, 604_800]);
     for (const durationSecs of secs) {
       const result = build(
         { ...narrowest("deny"), durationSecs },
@@ -251,5 +253,24 @@ describe("everywhere (Ctrl+click)", () => {
       expect(choice).toEqual({ ...narrowest(effect), scope: "global" });
       expect(needsConfirm(choice)).toBe(true);
     }
+  });
+});
+
+describe("the quick durations of the Allow and Deny menus", () => {
+  it("are 30 minutes, 1 hour, 1 day and permanent, each a listed duration", () => {
+    expect(QUICK_DURATIONS.map((d) => d.secs)).toEqual([
+      1800,
+      3600,
+      86_400,
+      null,
+    ]);
+    for (const d of QUICK_DURATIONS) expect(DURATIONS).toContain(d);
+  });
+
+  it("narrowestFor keeps the narrowest scope and match and changes only how long", () => {
+    expect(narrowestFor("deny", 1800)).toEqual({
+      ...narrowest("deny"),
+      durationSecs: 1800,
+    });
   });
 });

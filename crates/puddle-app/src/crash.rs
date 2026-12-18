@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The folder of crash files inside the data folder.
-pub const FOLDER: &str = "crashes";
+pub const FOLDER: &str = puddle_log::CRASH_FOLDER;
 
 /// What every crash file's name ends with.
 const CRASH_EXTENSION: &str = ".txt";
@@ -97,7 +97,7 @@ pub fn write(dir: &Path, report: &Report, now: SystemTime) -> io::Result<PathBuf
 }
 
 /// The file a failed start-up leaves in the data folder (one file, replaced by the next failure).
-pub const STARTUP_ERROR_FILE: &str = "startup-error.txt";
+pub const STARTUP_ERROR_FILE: &str = puddle_log::STARTUP_ERROR_FILE;
 
 /// Writes why the program did not start into `dir` (created if needed) as [`STARTUP_ERROR_FILE`].
 /// A release build on Windows has no console, so this file and the message box are where the

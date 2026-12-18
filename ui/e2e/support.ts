@@ -329,9 +329,10 @@ export async function wraps(page: Page, within = "body"): Promise<string[]> {
           );
       }
     }
+    // The list of settings pages holds sentence-like labels that wrap at the largest text size.
     // A column header, as `base.css` keeps it on one line; a row header holds a label and its hint.
     const single =
-      "button,[role=button],.btn,thead th,th[scope=col],nav a,[role=columnheader]";
+      "button,[role=button],.btn,thead th,th[scope=col],nav:not([aria-label='Settings pages']) a,[role=columnheader]";
     for (const el of scope.querySelectorAll(single)) {
       if (!visible(el)) continue;
       // Only the label's own text counts: an icon sits at its own height, and screen-reader-only
@@ -375,6 +376,35 @@ export async function settled(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Elements inside `column` whose right edge is past the column's own right edge, as strings naming
+ * each element and the overshoot in px; empty when the column holds all of its content. A sidebar
+ * whose grid track grows to its widest child (a search box, a long label) spills over the page
+ * beside it without widening the page, which `overflow` does not see. Hover fills and the current
+ * link's highlight are the boxes of the links themselves, so they are covered by the links' edges.
+ */
+export async function spillsPast(column: Locator): Promise<string[]> {
+  return column.evaluate((root) => {
+    const edge = root.getBoundingClientRect().right;
+    const spills: string[] = [];
+    for (const el of root.querySelectorAll("*")) {
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.right > edge + 0.5 && spills.length < 8) {
+        const cls =
+          typeof el.className === "string" && el.className
+            ? `.${el.className.trim().split(/\s+/).join(".")}`
+            : "";
+        const label = (el.textContent ?? "").trim().slice(0, 20);
+        spills.push(
+          `${el.tagName.toLowerCase()}${cls} "${label}" is ${Math.round((box.right - edge) * 10) / 10} px past the column`,
+        );
+      }
+    }
+    return spills;
+  });
+}
+
 /** The page's overflow in px, and the elements whose right edge is past the window. */
 export async function overflow(
   page: Page,
@@ -383,9 +413,24 @@ export async function overflow(
     const root = document.documentElement;
     const width = root.clientWidth;
     const culprits: string[] = [];
+    // Whatever sits inside a region that scrolls sideways on purpose (a wide table's wrapper) does
+    // not widen the page, so it is not named.
+    const scrollsInside = (el: Element): boolean => {
+      for (
+        let up = el.parentElement;
+        up && up !== document.body;
+        up = up.parentElement
+      ) {
+        const x = getComputedStyle(up).overflowX;
+        if (x === "auto" || x === "scroll" || x === "hidden" || x === "clip") {
+          return true;
+        }
+      }
+      return false;
+    };
     for (const el of document.body.querySelectorAll("*")) {
       const right = el.getBoundingClientRect().right;
-      if (right > width + 0.5 && culprits.length < 8) {
+      if (right > width + 0.5 && culprits.length < 8 && !scrollsInside(el)) {
         const id = el.id ? `#${el.id}` : "";
         const cls =
           typeof el.className === "string" && el.className
@@ -683,4 +728,87 @@ export function smallTargets(
     },
     [TARGETS, within, ignore] as const,
   );
+}
+
+/** How long the page has to answer one question of a `watchPage` readout. */
+const ANSWER_MS = 2_000;
+
+/** The promise's value, or `null` when it has none within `ms` (a late rejection is dropped). */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  promise.catch(() => undefined);
+  return Promise.race([
+    promise,
+    new Promise<null>((done) => setTimeout(() => done(null), ms)),
+  ]);
+}
+
+/** What `watchPage` tells about a page that stopped going on. */
+export interface PageWatch {
+  /** Whether the page answers and, if not, the stack its main thread runs; if so, whether its timers and frames fire and what `describe` reads. */
+  readout(describe: () => unknown): Promise<string>;
+}
+
+/**
+ * Watches a page so that a step that runs out of time can say what holds it. Call it while the
+ * page still runs: on Chromium it enables the debugger now, because a main thread that never
+ * returns can still be paused but no longer takes the command that enables the debugger. Changes
+ * nothing the page does; a clock installed with `page.clock` runs the timers and frames it checks.
+ */
+export async function watchPage(page: Page): Promise<PageWatch> {
+  const browser =
+    page.context().browser()?.browserType().name() ?? "this browser";
+  const cdp =
+    browser === "chromium" ? await page.context().newCDPSession(page) : null;
+  await cdp?.send("Debugger.enable");
+  return {
+    async readout(describe) {
+      const read = await within(page.evaluate(describe), ANSWER_MS);
+      if (read === null) {
+        if (cdp === null)
+          return `the page does not answer within ${ANSWER_MS} ms (${browser} has no debugger to say what it runs)`;
+        const paused = new Promise<
+          { functionName: string; url: string; line: number; column: number }[]
+        >((done) =>
+          cdp.once("Debugger.paused", (payload) =>
+            done(
+              payload.callFrames.map((f) => ({
+                functionName: f.functionName,
+                url: f.url,
+                line: f.location.lineNumber + 1,
+                column: (f.location.columnNumber ?? 0) + 1,
+              })),
+            ),
+          ),
+        );
+        await cdp.send("Debugger.pause");
+        const frames = await within(paused, ANSWER_MS);
+        if (frames === null)
+          return `the page does not answer within ${ANSWER_MS} ms, and its main thread did not pause either (the renderer itself is stuck)`;
+        await cdp.send("Debugger.resume");
+        const stack = frames
+          .slice(0, 12)
+          .map(
+            (f) =>
+              `${f.functionName || "(anonymous)"} ${f.url}:${f.line}:${f.column}`,
+          )
+          .join("\n    ");
+        return `the page does not answer within ${ANSWER_MS} ms; its main thread is running:\n    ${stack}`;
+      }
+      const timer = await within(
+        page.evaluate(
+          () => new Promise((done) => setTimeout(() => done(true), 0)),
+        ),
+        ANSWER_MS,
+      );
+      const frame = await within(
+        page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => done(true))),
+        ),
+        ANSWER_MS,
+      );
+      const fired = (ok: unknown) =>
+        ok === true ? "fires" : `does not fire within ${ANSWER_MS} ms`;
+      return `the page answers; setTimeout(0) ${fired(timer)}; requestAnimationFrame ${fired(frame)}; it reads ${JSON.stringify(read)}`;
+    },
+  };
 }

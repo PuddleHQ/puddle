@@ -9,11 +9,14 @@
   import { version } from "$app/env";
   import { page } from "$app/state";
   import Notices from "#lib/components/Notices.svelte";
+  import WhatsNewBanner from "#lib/components/WhatsNewBanner.svelte";
+  import CrashNoticeBanner from "#lib/components/CrashNoticeBanner.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import WaitingStrip from "#lib/components/WaitingStrip.svelte";
   import SignInGate from "#lib/components/SignInGate.svelte";
   import { documentTitle, frameFor } from "#lib/nav.ts";
   import { api } from "#lib/api/client.ts";
+  import { guardFileDrops } from "#lib/desktop/file-drop-guard.ts";
   import { inDesktopApp } from "#lib/desktop/folder-picker.ts";
   import { NoticeWatcher } from "#lib/notify/watcher.ts";
   import { TabNotifier } from "#lib/notify/tab-notifier.ts";
@@ -24,6 +27,8 @@
   import { workspaces } from "#lib/stores/workspaces.svelte.ts";
   import { session } from "#lib/session/session.svelte.ts";
   import { BuildGuard } from "#lib/stores/build-guard.ts";
+  import { whatsNew } from "#lib/stores/whats-new.svelte.ts";
+  import { crashNotice } from "#lib/stores/crash-notice.svelte.ts";
   import { admin } from "#lib/stores/admin.svelte.ts";
   import { live } from "#lib/stores/live.svelte.ts";
   import { networkHealth } from "#lib/stores/network-health.svelte.ts";
@@ -33,6 +38,9 @@
   import { isWelcome } from "#lib/welcome/steps.ts";
 
   let { children } = $props();
+
+  // What the last refused file drop said; the toast host is per page, so the shell shows it itself.
+  let dropNotice = $state("");
 
   const watcher = new NoticeWatcher({ source: live });
   // Where a new request is announced: the service picks one client from what each reports, so a
@@ -76,9 +84,15 @@
     palette.init();
     void session.start();
     const stopMark = keepClientId(tabId);
+    // A file dropped outside a drop zone would open in this window: say where files go instead.
+    const stopGuard = guardFileDrops(
+      window,
+      (message) => (dropNotice = message),
+    );
     return () => {
       session.stop();
       stopMark();
+      stopGuard();
     };
   });
 
@@ -92,8 +106,11 @@
       void theme.sync();
       void density.sync();
       void palette.sync();
-      if (desktop) void globalSettings.load(true);
+      // The notice switches (ports, low disk) are read by every window, not only the desktop one.
+      void globalSettings.load(true);
       tabNotifications.refresh();
+      void whatsNew.check();
+      void crashNotice.check();
       const stops = [
         live.start(),
         networkHealth.start(),
@@ -176,6 +193,16 @@
           refreshes every few seconds meanwhile.
         </p>
       {/if}
+      {#if dropNotice}
+        <p class="banner" role="status" data-testid="file-drop-notice">
+          {dropNotice}
+          <button type="button" class="btn" onclick={() => (dropNotice = "")}>
+            Dismiss
+          </button>
+        </p>
+      {/if}
+      {#if !welcome}<CrashNoticeBanner />{/if}
+      {#if !welcome}<WhatsNewBanner />{/if}
       {#if !welcome}<WaitingStrip />{/if}
       <Notices />
       <main

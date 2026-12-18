@@ -226,3 +226,60 @@ fn a_released_workspace_is_nobodys_and_another_user_can_take_it() {
     assert_eq!(store.workspace_owner(&ws("a")).unwrap(), None);
     store.set_workspace_owner(&ws("a"), bob).unwrap();
 }
+
+#[test]
+fn whose_a_workspace_is_is_read_while_a_write_holds_the_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        Store::open(
+            &dir.path().join("puddle.db"),
+            Arc::new(ManualClock::new(5)),
+            Limits::default(),
+        )
+        .unwrap(),
+    );
+    let ann = store.add_user(&name("Ann")).unwrap().id;
+    store.set_workspace_owner(&ws("anns"), ann).unwrap();
+
+    // A write in progress, as a connection record's commit on a busy disk is: it holds the
+    // writer's connection for as long as the disk makes it wait.
+    let mut writer = lock(&store.conn);
+    let write = crate::store::write_tx(&mut writer).unwrap();
+    write
+        .execute(
+            "INSERT INTO workspace_owners (workspace_id, user_id) VALUES ('later', ?1)",
+            [ann.get()],
+        )
+        .unwrap();
+
+    let (done, answered) = std::sync::mpsc::channel();
+    let reader = Arc::clone(&store);
+    std::thread::spawn(move || {
+        let _ = done.send((
+            reader.workspace_owner(&ws("anns")),
+            reader.workspace_owner(&ws("later")),
+            reader.workspace_owners(),
+        ));
+    });
+    // Generous: a lookup that waited for the write would never answer while it is held.
+    let (anns, later, all) = answered
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the lookups answered while a write held the connection");
+    assert_eq!(anns.unwrap(), Some(ann));
+    assert_eq!(
+        later.unwrap(),
+        None,
+        "a write not yet committed is not seen"
+    );
+    let all = all.unwrap();
+    assert_eq!(all.of(&ws("anns")), Some(ann));
+    assert_eq!(all.of(&ws("later")), None);
+
+    write.commit().unwrap();
+    drop(writer);
+    assert_eq!(
+        store.workspace_owner(&ws("later")).unwrap(),
+        Some(ann),
+        "a committed write is seen by the next lookup"
+    );
+}

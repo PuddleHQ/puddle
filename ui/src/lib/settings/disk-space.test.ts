@@ -14,13 +14,13 @@ describe("parseFreeGb", () => {
     expect(parseFreeGb("10000")).toEqual({ ok: true, gb: 10_000 });
     expect(parseFreeGb("0")).toEqual({
       ok: false,
-      message: "Use between 1 and 10000 GB.",
+      message: "Use between 1 and 10000 GiB.",
     });
     expect(parseFreeGb("10001")).toMatchObject({ ok: false });
     for (const bad of ["", "abc", "2.5", "-3", "1e3"]) {
       expect(parseFreeGb(bad)).toEqual({
         ok: false,
-        message: "Enter a whole number of GB.",
+        message: "Enter a whole number of GiB.",
       });
     }
   });
@@ -31,7 +31,7 @@ describe("linesProblem", () => {
     expect(linesProblem(20, 5)).toBeNull();
     expect(linesProblem(5, 5)).toBeNull();
     expect(linesProblem(5, 6)).toBe(
-      "The failure line (6 GB) cannot be above the warning line (5 GB). Raise the warning line first, or lower the failure line first.",
+      "The failure line (6 GiB) cannot be above the warning line (5 GiB). Raise the warning line first, or lower the failure line first.",
     );
   });
 });

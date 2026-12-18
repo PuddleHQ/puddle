@@ -15,6 +15,7 @@ import {
   staysFalse,
 } from "./support";
 import {
+  addAddress,
   auth,
   card,
   installReset,
@@ -31,7 +32,7 @@ import {
 installReset();
 
 test.describe("ids and deleted workspaces", () => {
-  test("the Overview's copy button copies the id", async ({
+  test("the header's Copy id button copies the id", async ({
     page,
     context,
     backend,
@@ -43,11 +44,8 @@ test.describe("ids and deleted workspaces", () => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     }
     await openDetail(page, backend, "web-shop");
-    await expect(page.getByText("Workspace id")).toBeVisible();
-    await page.getByRole("button", { name: "Copy workspace id" }).click();
-    await expect(
-      page.getByRole("button", { name: "Copy workspace id" }),
-    ).toHaveText("Copied");
+    await page.getByRole("button", { name: "Copy id" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
     if (clipboard) {
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -89,10 +87,15 @@ test.describe("deleting", () => {
     await expect(dialog).toContainText("3f2a9c1 Rewrite the intro");
     await expect(dialog).toContainText("stash@{0}");
     await expect(dialog).toContainText("scratch");
-    await expect(dialog.getByRole("note")).toHaveText(
-      "The unsaved work check ignores git-ignored files.",
-    );
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog
+      .getByRole("button", { name: "About the unsaved work check" })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "About the unsaved work check" }),
+    ).toHaveText("Git-ignored files are not checked.");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     const remove = dialog.getByRole("button", { name: "Delete workspace" });
     await expect(remove).toBeDisabled();
     await dialog
@@ -228,7 +231,9 @@ test.describe("deleting", () => {
     await openDetail(page, backend, "data-tools", "settings");
     await page.getByRole("button", { name: "Delete workspace…" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("found nothing unsaved");
+    await expect(dialog).toContainText(
+      "No uncommitted changes, unpushed commits or stashes.",
+    );
     await expect(
       dialog.getByRole("button", { name: "Delete workspace" }),
     ).toBeDisabled();
@@ -237,14 +242,46 @@ test.describe("deleting", () => {
     await expect(toast(page, "Deleted data-tools.")).toBeVisible();
   });
 
-  test("a running workspace can't be deleted", async ({ page, backend }) => {
+  test("a running workspace is stopped and deleted in one flow", async ({
+    page,
+    backend,
+  }) => {
     await openDetail(page, backend, "web-shop", "settings");
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Deleting stops it first.");
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(toast(page, "Deleting web-shop.")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("a stop that fails stays in the delete dialog and the workspace stays", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await backend.control.step({
+      do: "fail_workspace",
+      operation: "stop",
+      reason: "the guest did not answer",
+    });
+    await page.getByRole("button", { name: "Delete workspace…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("checkbox").check();
+    await dialog
+      .getByRole("button", { name: "Stop and delete workspace" })
+      .click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "the guest did not answer",
+    );
     await expect(
-      page.getByRole("button", { name: "Delete workspace…" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText("Stop the workspace before deleting it."),
-    ).toBeVisible();
+      dialog.getByRole("button", { name: "Stop and delete workspace" }),
+    ).toBeEnabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Running").first()).toBeVisible();
   });
 
   test("a delete that fails says why and the workspace stays", async ({
@@ -334,7 +371,7 @@ test.describe("the detail page", () => {
     await expect(
       page.getByRole("heading", { name: /Waiting for you/ }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
     await expect(page.getByText("State", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Delete workspace" }),
@@ -362,7 +399,7 @@ test.describe("the detail page", () => {
       /Use the global/,
     ]);
     // The text of a value is not cut off: the select is as wide as its longest option needs.
-    const select = page.getByLabel("Private networks", { exact: true });
+    const select = page.getByLabel("Allow direct SSH", { exact: true });
     await settled(page);
     await expect
       .poll(() =>
@@ -406,9 +443,61 @@ test.describe("the detail page", () => {
     await expect(web).toContainText("Out of memory");
   });
 
+  test("the image and the disk sit behind a Details disclosure that starts closed and opens from the keyboard", async ({
+    page,
+    backend,
+  }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    const summary = page.getByText("Image, disk size and disk space.");
+    await expect(page.getByText("Details", { exact: true })).toBeVisible();
+    await expect(summary).toBeVisible();
+    const reclaim = page.getByRole("button", { name: "Reclaim space" });
+    await expect(reclaim).toBeHidden();
+    // The summary is a focusable disclosure: Space or Enter opens it, and the controls inside are reachable.
+    await page.locator("summary", { hasText: "Details" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Image$/ })).toBeVisible();
+    await expect(page.locator("dt", { hasText: /^Disk$/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(reclaim).toBeHidden();
+    // Start folder and Run as stay outside the disclosure.
+    await expect(
+      page.getByRole("textbox", { name: "Start folder" }),
+    ).toBeVisible();
+  });
+
+  test("the open Details block fits at 390 px wide without a sideways scroll", async ({
+    page,
+    backend,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.locator("summary", { hasText: "Details" }).click();
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      )
+      .toBe(true);
+  });
+
+  test("a link to #details opens the disclosure", async ({ page, backend }) => {
+    await openDetail(page, backend, "web-shop", "settings");
+    await page.goto(`${page.url()}#details`);
+    await expect(
+      page.getByRole("button", { name: "Reclaim space" }),
+    ).toBeVisible();
+  });
+
   test("reclaim space runs and reports", async ({ page, backend }) => {
     await openDetail(page, backend, "web-shop", "settings");
     await backend.control.step({ do: "hold_workspaces" });
+    await page.getByText("Image, disk size and disk space.").click();
     await page.getByRole("button", { name: "Reclaim space" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "Reclaiming" }),
@@ -449,6 +538,76 @@ test.describe("the detail page", () => {
     );
   });
 
+  test("each control that left the Settings table is at its new page, and an old anchor leads there", async ({
+    page,
+    backend,
+  }) => {
+    const moved: [string, RegExp, string][] = [
+      [
+        "settings#local-destinations",
+        /\/workspaces\/web-shop\/network#local-destinations$/,
+        "This computer (loopback)",
+      ],
+      [
+        "settings#port-forwarding",
+        /\/workspaces\/web-shop\/settings\/ports#port-forwarding$/,
+        "Forward new ports to this computer on their own",
+      ],
+      [
+        "settings#editor",
+        /\/workspaces\/web-shop\/settings\/editor#editor$/,
+        "Pages reading the clipboard",
+      ],
+    ];
+    await openDetail(page, backend, "web-shop", "settings");
+    for (const [from, url, label] of moved) {
+      await page.goto(`/workspaces/web-shop/${from}`);
+      await expect(page).toHaveURL(url);
+      await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+    }
+    // Reached from the list, the rest are where they were put, and none is on General any more.
+    await page.goto("/workspaces/web-shop/settings/credentials");
+    await expect(
+      page.getByLabel("Keep logins made in this workspace", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Warn when a tool sends a token of its own"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Kept logins" }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings/editor");
+    for (const label of [
+      "Editor colour theme",
+      "Font size (pixels)",
+      "Extensions to install",
+      "Key bindings",
+      "Custom editor settings",
+    ]) {
+      await expect(page.getByLabel(label)).toBeVisible();
+    }
+    await page.goto("/workspaces/web-shop/network");
+    await expect(
+      page.getByRole("combobox", { name: "Which hosts to decrypt" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("group", {
+        name: "Hosts a tool refused Puddle's certificate for",
+      }),
+    ).toBeVisible();
+    await page.goto("/workspaces/web-shop/settings");
+    await expect(page.getByLabel("Memory", { exact: true })).toBeVisible();
+    for (const label of [
+      "This computer (loopback)",
+      "Pages reading the clipboard",
+      "Keep logins made in this workspace",
+      "Editor colour theme",
+      "Which hosts to decrypt",
+    ]) {
+      await expect(page.getByLabel(label)).toHaveCount(0);
+    }
+  });
+
   test("start and stop work from the detail page", async ({
     page,
     backend,
@@ -478,7 +637,7 @@ test.describe("renaming", () => {
     await rename(page).click();
     const form = dialog(page);
     await expect(form.getByLabel("Name")).toHaveValue("web-shop");
-    await expect(form).toContainText("The new name shows everywhere");
+    await expect(form).not.toContainText("Display name only");
     await form.getByLabel("Name").fill("  Web shop (prod) ");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
@@ -489,7 +648,7 @@ test.describe("renaming", () => {
     // Still running, still the same address, and the id is on the overview.
     await expect(page).toHaveURL(/\/workspaces\/web-shop$/);
     await expect(page.getByText("Running").first()).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toBeVisible();
     const found = (await workspaceList(request, backend)).find(
       (w) => w.id === "web-shop",
     );
@@ -570,9 +729,7 @@ test.describe("renaming", () => {
     await openList(page, backend);
     await page.getByRole("button", { name: "New workspace" }).first().click();
     const create = page.getByRole("region", { name: "New workspace" });
-    await create
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/shop.git");
+    await addAddress(create, "https://github.com/acme/shop.git");
     await create.getByLabel("Name").fill("Shop API \u00fc");
     await create.getByRole("button", { name: "Create workspace" }).click();
     await expect(create).toHaveCount(0);
@@ -590,8 +747,10 @@ test.describe("renaming", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Shop API \u00fc" }),
     ).toBeVisible();
-    await expect(page.getByText("Workspace id")).toBeVisible();
-    await expect(page.getByText("shop-api", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy id" })).toHaveAttribute(
+      "title",
+      /shop-api/,
+    );
     // Renaming changes the name and nothing else, and the address survives.
     await rename(page).click();
     const form = dialog(page);
@@ -624,9 +783,7 @@ test.describe("renaming", () => {
     await backend.control.step({ do: "hold_workspaces" });
     await page.getByRole("button", { name: "New workspace" }).first().click();
     const create = page.getByRole("region", { name: "New workspace" });
-    await create
-      .getByLabel("Git repository (HTTPS)")
-      .fill("https://github.com/acme/slow.git");
+    await addAddress(create, "https://github.com/acme/slow.git");
     await create.getByRole("button", { name: "Create workspace" }).click();
     await expect(card(page, "slow")).toContainText("Creating");
     await nameLink(card(page, "slow"), "slow").click();
@@ -706,8 +863,10 @@ test.describe("the network tab", () => {
       .getByRole("link", { name: "Network" })
       .click();
     await expect(page.locator("li.req")).toHaveCount(0);
-    await expect(page.getByText(/waiting for web-shop/)).toBeVisible();
-    const rules = page.getByRole("table");
+    await expect(
+      page.getByRole("link", { name: "Decide on the Overview" }),
+    ).toBeVisible();
+    const rules = page.getByRole("table", { name: "Rules" });
     await expect(rules).toContainText("registry.npmjs.org"); // for every workspace
     await expect(rules).toContainText("api.example.com");
     await expect(rules).not.toContainText("ads.example.net"); // docs-site's rule

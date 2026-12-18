@@ -64,67 +64,36 @@ const { inbox, api, workspace, request } = h;
 installReset();
 
 describe("the overview", () => {
-  it("shows when it was created, what waits, the repositories, what listens and the id, and nothing of its state", async () => {
+  it("shows what waits and what listens, and nothing of its state, its repositories or its id", async () => {
     inbox.add(request(1, { workspace: "w-demo" as never }), "example.com");
-    const entry = {
-      entry: "e-demo",
-      url: "https://github.com/acme/demo.git",
-      directory: "demo",
-      branch: null,
-    };
-    api.checkouts["w-demo"] = listing([checkout("demo", { entry })]);
+    api.checkouts["w-demo"] = listing([
+      checkout("demo", {
+        entry: {
+          entry: "e-demo",
+          url: "https://github.com/acme/demo.git",
+          directory: "demo",
+          branch: null,
+        },
+      }),
+    ]);
     await load();
     render(Overview);
-    expect(await screen.findByText(/^Created/)).toBeInTheDocument();
-    expect(
-      await screen.findByRole("list", { name: "Checkouts of demo" }),
-    ).toHaveTextContent("https://github.com/acme/demo.git");
-    expect(
-      screen.getByRole("link", { name: "Open a terminal" }),
-    ).toHaveAttribute("href", "/workspaces/w-demo/terminal");
     expect(
       await screen.findByRole("heading", { name: /Waiting for you/ }),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Recent requests" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get in" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Repositories" })).toBeNull();
+    expect(screen.queryByText(/acme\/demo/)).toBeNull();
+    expect(screen.queryByText("Workspace id")).toBeNull();
+    expect(screen.queryByText(/^Created/)).toBeNull();
     expect(screen.queryByText("State")).toBeNull();
-    expect(screen.getByText("Workspace id")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
     expect(
       screen.queryByRole("heading", { name: "Delete workspace" }),
     ).toBeNull();
-  });
-
-  it("shows the id in mono on a Workspace id row and copies it", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    await load();
-    render(Overview);
-    expect(await screen.findByText("Workspace id")).toBeInTheDocument();
-    expect(screen.getByText("w-demo")).toHaveClass("mono");
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Copy workspace id" }),
-    );
-    expect(writeText).toHaveBeenCalledWith("w-demo");
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
-  });
-
-  it("keeps the Copy label when the clipboard refuses the id", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    await load();
-    render(Overview);
-    const button = await screen.findByRole("button", {
-      name: "Copy workspace id",
-    });
-    await fireEvent.click(button);
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("w-demo"));
-    expect(screen.queryByText("Copied")).toBeNull();
-    expect(button).toHaveTextContent("Copy");
   });
 
   it("decides one waiting request on the Overview and leaves the others", async () => {
@@ -336,7 +305,7 @@ describe("the overview", () => {
   it("shows no serving list for a workspace that listens on nothing", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByRole("heading", { name: "Serving now" })).toBeNull();
   });
 
@@ -351,7 +320,7 @@ describe("the overview", () => {
   it("shows an out-of-memory notice that can be dismissed", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByRole("alert")).toBeNull();
     workspaces.handleEvent({
       type: "oom_kill",
@@ -401,7 +370,7 @@ describe("the overview", () => {
     const banner = await screen.findByTestId("disk-warning-root");
     expect(banner).toHaveAttribute("role", "alert");
     expect(banner).toHaveTextContent("Root disk nearly full: 95 % used.");
-    expect(banner).toHaveTextContent("the volume and your work are untouched");
+    expect(banner).not.toHaveTextContent("untouched");
     expect(screen.queryByTestId("disk-warning-volume")).toBeNull();
     cleanup();
     render(Settings);
@@ -409,6 +378,57 @@ describe("the overview", () => {
       await screen.findByText("3.8 GiB of 4 GiB used (nearly full)"),
     ).toBeInTheDocument();
     expect(screen.getByText("2 GiB of 32 GiB used")).toBeInTheDocument();
+  });
+
+  it("says the same root disk and volume figures on the Overview and the Settings page, from the one record", async () => {
+    api.list = [
+      workspace("demo", {
+        status: "running",
+        root_disk_size_mib: 16_384,
+        root_disk_used_mib: 241,
+        disk_size_mib: 32_768,
+        disk_used_mib: 306,
+        disk_warnings: [],
+      }),
+    ];
+    await load();
+    render(Overview);
+    expect((await screen.findByTestId("root-text")).textContent?.trim()).toBe(
+      "241 MiB of 16 GiB used",
+    );
+    expect(screen.getByTestId("volume-text").textContent).toContain(
+      "306 MiB of 32 GiB used",
+    );
+    cleanup();
+    render(Settings);
+    expect(
+      await screen.findByText("241 MiB of 16 GiB used"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("306 MiB of 32 GiB used")).toBeInTheDocument();
+  });
+
+  it("calls a stopped workspace's root disk figure the last reading and says when, on the Overview and the Settings page", async () => {
+    api.list = [
+      workspace("demo", {
+        status: "stopped",
+        root_disk_size_mib: 16_384,
+        root_disk_used_mib: 241,
+        root_disk_read_at: Date.now() - 3 * 3_600_000,
+        disk_warnings: [],
+      }),
+    ];
+    await load();
+    render(Overview);
+    expect((await screen.findByTestId("root-text")).textContent?.trim()).toBe(
+      "241 MiB of 16 GiB used, last reading 3 hours ago",
+    );
+    cleanup();
+    render(Settings);
+    expect(
+      await screen.findByText(
+        "241 MiB of 16 GiB used, last reading 3 hours ago",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("resets the root disk of a stopped workspace after a confirm that says what is lost", async () => {
@@ -429,10 +449,7 @@ describe("the overview", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Reset the root disk of demo?");
     expect(dialog).toHaveTextContent(
-      "packages reinstall and caches rebuild on the next start",
-    );
-    expect(dialog).toHaveTextContent(
-      "The volume, with your repositories and files, is untouched.",
+      "The home directory, tool caches and packages installed outside the volume are lost; packages reinstall on the next start. The volume is untouched.",
     );
     expect(api.calls).not.toContain(
       "POST /api/workspaces/{id}/reset-root-disk",
@@ -546,7 +563,9 @@ describe("the overview", () => {
     render(Overview);
     const banner = await screen.findByTestId("disk-warning-volume");
     expect(banner).toHaveTextContent("Volume nearly full: 97 % used.");
-    expect(banner).toHaveTextContent("cannot grow");
+    expect(banner).toHaveTextContent(
+      "The volume can't grow: delete files in the workspace, then use Reclaim space in Settings.",
+    );
     expect(within(banner).queryByRole("button")).toBeNull();
     cleanup();
     render(Settings);
@@ -563,7 +582,19 @@ describe("the overview", () => {
     expect(screen.queryByText("Root disk")).toBeNull();
   });
 
-  it("can't delete a running workspace and says why", async () => {
+  it("offers delete for a running workspace, which stops it in the flow", async () => {
+    await openSettings();
+    const del = await screen.findByRole("button", {
+      name: "Delete workspace…",
+    });
+    expect(del).toBeEnabled();
+    expect(
+      screen.queryByText("Stop the workspace before deleting it."),
+    ).toBeNull();
+  });
+
+  it("can't delete a workspace that is starting and says why", async () => {
+    api.list = [workspace("demo", { status: "starting", busy: null })];
     await openSettings();
     const del = await screen.findByRole("button", {
       name: "Delete workspace…",
@@ -620,7 +651,7 @@ describe("the overview", () => {
   it("shows no install note on a workspace whose editor works", async () => {
     await load();
     render(Overview);
-    await screen.findByText("Get in");
+    await screen.findByText("Nothing is waiting for demo.");
     expect(screen.queryByText(/could not be installed/)).toBeNull();
     expect(screen.queryByText(/could not update/)).toBeNull();
     expect(screen.queryByText(/runs as root/)).toBeNull();
@@ -698,12 +729,7 @@ describe("the overview", () => {
     cleanup();
     render(Settings);
     expect(
-      await screen.findByText(
-        /deleting only removes the workspace from Puddle/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete workspace…" }),
+      await screen.findByRole("button", { name: "Delete workspace…" }),
     ).toBeEnabled();
   });
 

@@ -21,6 +21,12 @@ function Invoke-UpgradeState([string[]]$Arguments, [string]$Phase) {
     $code = $LASTEXITCODE
     $lines | ForEach-Object { Write-Host $_ }
     $lines | Set-Content -LiteralPath (Join-Path $LogDir "upgrade-state-$Phase.log")
+    if ($code -ne 0 -and $app) {
+        # Whether the program was still there when the checks failed: an API that stopped answering
+        # is a program that died, or one that lives on and no longer serves.
+        $alive = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+        Write-Host "puddle-app (pid $($app.Id)) after the failed $Phase step: $(if ($alive) { "still running, responding=$($alive.Responding)" } else { 'gone' })"
+    }
     Expect ($code -eq 0) "the upgrade-state $Phase step failed (exit $code): $(($lines | Where-Object { $_ -match '^FAIL' }) -join ' | ')"
 }
 
@@ -61,11 +67,20 @@ function Test-UpgradeFromBaseline([string]$Baseline, [string]$Upgrade, [string]$
     }
     if ($PlantBreakage) { Invoke-UpgradeState @('plant', $PlantBreakage) 'plant' }
 
-    Step 'upgrade to this build'
-    Invoke-Msiexec @('/i', "`"$Upgrade`"") 'msi-upgrade.log'
+    Step 'upgrade to this build through the update pages'
+    Update-WithUi $Upgrade 'msi-upgrade.log' $first.Version (Get-PackageVersion $Upgrade)
     $second = Assert-InstalledLayout
     Assert-NewerVersion $first.Version $second.Version
     Write-Host "upgraded $($first.Version) to $($second.Version)"
+
+    # The first launch after the upgrade is the one that shows the "Puddle updated to" banner (its window records the
+    # version), so it is read here, before Assert-InstalledWorks starts the program for its own checks. Every baseline is
+    # older than this build and has been through the first-run flow (upgrade-state 'before' ends it), so each shows it.
+    Step 'the first window after the upgrade says the program was updated; the next launch does not'
+    $null = Start-Installed
+    try { Invoke-UpgradeState @('banner', $StateDir) 'banner' } finally { Stop-Installed }
+    $null = Start-Installed
+    try { Invoke-UpgradeState @('banner-gone', $StateDir) 'banner-gone' } finally { Stop-Installed }
     Assert-InstalledWorks $Policy
 
     Step 'the newer build lists the workspace, starts it, and its files are there'

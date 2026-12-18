@@ -169,7 +169,14 @@ describe("OptionsPopover", () => {
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Permanently", "1 hour", "8 hours", "1 day", "7 days"]);
+    ).toEqual([
+      "Permanently",
+      "30 minutes",
+      "1 hour",
+      "8 hours",
+      "1 day",
+      "7 days",
+    ]);
   });
 
   it("sends every workspace, the registrable domain as a suffix and a duration", async () => {

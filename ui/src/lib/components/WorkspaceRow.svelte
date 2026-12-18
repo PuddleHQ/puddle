@@ -8,6 +8,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Play from "@lucide/svelte/icons/play";
   import Plug from "@lucide/svelte/icons/plug";
+  import { accentStyle } from "#lib/theme/workspace-colours.ts";
   import type { ToolsState } from "#lib/workspaces/events.ts";
   import { goto } from "$app/navigation";
   import { relativeTime } from "#lib/format/relative-time.ts";
@@ -18,6 +19,8 @@
     diskPercent,
     formatMib,
     isDown,
+    likeHref,
+    offersNothing,
     type Workspace,
   } from "#lib/workspaces/model.ts";
   import { repoLabel } from "#lib/workspaces/repo-label.ts";
@@ -68,7 +71,12 @@
   );
 </script>
 
-<article class="row" aria-labelledby={titleId}>
+<article
+  class="row"
+  class:ws-accented={workspace.accent}
+  style={accentStyle(workspace.accent)}
+  aria-labelledby={titleId}
+>
   <div class="line">
     <span class="state">
       <StatusChip status={workspace.status} busy={workspace.busy} />
@@ -102,8 +110,8 @@
       {/if}
     </p>
     <div class="acts">
-      {#if workspace.busy === "creating"}
-        <!-- A workspace being created reads "created" but cannot be started yet. -->
+      {#if offersNothing(workspace)}
+        <!-- A workspace being created or deleted offers no button: the chip says what is happening. -->
       {:else if down}
         <button
           type="button"
@@ -153,6 +161,13 @@
               onSelect={() => onRename(workspace)}
             >
               Rename <span class="visually-hidden">{workspace.name}</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              class="row-menu-item"
+              disabled={workspace.busy === "deleting"}
+              onSelect={() => goto(likeHref(workspace.id))}
+            >
+              New workspace like this
             </DropdownMenu.Item>
             {#if !down}
               <DropdownMenu.Item
@@ -265,8 +280,7 @@
     position: absolute;
     inset: 0;
   }
-  .repo,
-  .disk {
+  .repo {
     font-size: var(--text-sm);
     color: var(--color-text-muted);
     overflow: hidden;
@@ -275,6 +289,12 @@
   }
   .repo {
     font-family: var(--font-mono);
+  }
+  /* "306 MiB / 32 GiB" is read whole: the column is sized for it, and a longer figure wraps. */
+  .disk {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
   }
   .more {
     font-family: var(--font-sans);

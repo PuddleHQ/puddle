@@ -362,6 +362,32 @@ fn the_backend_names_no_workspace_the_host_does_not_have_and_none_once_the_host_
     assert_eq!(tauri::async_runtime::block_on(label(demo)), None);
 }
 
+#[test]
+fn the_tray_lists_the_hosts_workspaces_and_refuses_an_entry_for_one_it_does_not_have() {
+    use puddle_app::tray_workspaces::{Act, ActError};
+
+    let dir = puddle_test_kit::private_tempdir();
+    let options = options_in(dir.path());
+    let backend = start(&options, &Machine::default()).unwrap();
+    let tray = backend.tray_workspaces().expect("a host has workspaces");
+    let demo = puddle_types::WorkspaceId::new("demo").unwrap();
+
+    assert_eq!(tauri::async_runtime::block_on(tray.list()), []);
+    let refused = tauri::async_runtime::block_on(tray.act(Act::Start, demo.clone())).unwrap_err();
+    assert!(
+        matches!(refused, ActError::NoSuchWorkspace),
+        "no such workspace: {refused}"
+    );
+
+    // After the shutdown the menu's handle does not keep the host: it lists nothing and says the
+    // app is closing.
+    tauri::async_runtime::block_on(backend.shutdown()).unwrap();
+    drop(backend);
+    assert_eq!(tauri::async_runtime::block_on(tray.list()), []);
+    let closing = tauri::async_runtime::block_on(tray.act(Act::Stop, demo)).unwrap_err();
+    assert!(matches!(closing, ActError::Closing), "closing: {closing}");
+}
+
 /// The host's start-up and quit run on the program's main thread (the setup hook and the exit
 /// hook), whose stack `build.rs` links at 8 MiB on Windows. Here they run on a thread with half of
 /// that, so the program keeps at least twice what the work needs. A debug build on Windows needs

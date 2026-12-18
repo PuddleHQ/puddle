@@ -224,6 +224,20 @@ impl Rig {
         );
     }
 
+    /// A stand-in that ends itself on a condition of the run, not after a delay: the first start
+    /// when the day has begun, a restarted one when the run has logged the restart. A delay would
+    /// be a wager on how fast a loaded machine gets through the day's steps.
+    fn dies_on_the_run_log(&self, every_start: bool) {
+        let before = if every_start {
+            "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; m='hour 0 at'; else m='puddle serve restarted'; fi; \
+             until grep -q \"$m\" \"$d/../run.log\" 2>/dev/null; do sleep 0.1; done; exit 1"
+        } else {
+            "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; \
+             until grep -q 'hour 0 at' \"$d/../run.log\" 2>/dev/null; do sleep 0.1; done; exit 1; fi"
+        };
+        self.puddle(before, "exit 0");
+    }
+
     /// Takes the runtime and scripts away: the run has no workspaces, only the server and the sampler.
     fn without_workloads(&mut self) {
         self.opts.runtime = None;
@@ -259,6 +273,23 @@ const SHORT: Profile = Profile {
     idle_hours: 1,
 };
 
+/// As `SHORT` with a night of four hours: a check of the night happens once a second, and the
+/// night starts late when the day before it runs behind, so a short night can pass without one.
+const LONG_NIGHT: Profile = Profile {
+    name: "test-long-night",
+    hour_secs: 2,
+    active_hours: 1,
+    idle_hours: 4,
+};
+
+/// As `SHORT` with hours long enough for a restart and the next death to fall inside the day or the night.
+const DYING: Profile = Profile {
+    name: "test-dying",
+    hour_secs: 6,
+    active_hours: 1,
+    idle_hours: 1,
+};
+
 fn has(outcome: &Outcome, text: &str) -> bool {
     outcome.lines.iter().any(|l| l.contains(text))
 }
@@ -267,12 +298,6 @@ fn has(outcome: &Outcome, text: &str) -> bool {
 async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
     let mut rig = Rig::new(FAST).await;
     rig.script("probe.sh", "echo same\n");
-    // A build round takes 1 s, longer than its period of two thirds of a second: some are
-    // skipped, and the one in flight when the loops stop is waited for.
-    rig.script(
-        "build-round.sh",
-        "case \"$1\" in baseline|morning) ;; *) sleep 1;; esac\n",
-    );
     rig.opts.ui = Some(
         "[ \"$PUDDLE_SOAK_EVENT\" != rules ] || { echo boom; exit 3; }; echo \"$PUDDLE_SOAK_URL $PUDDLE_SOAK_EVENT\""
             .to_owned(),
@@ -292,8 +317,6 @@ async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
         "backup: 4 bytes",
         "activity: passed",
         "inbox-keys: passed",
-        "waiting for Build's last round",
-        "MINOR Build round",
         "the night begins",
         "the morning round",
         "web app answered 0 s after RestartPuddle",
@@ -328,6 +351,34 @@ async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
     assert!(findings.contains("finding(s)"), "{findings}");
     assert!(out.join("program/runtime/puddle-agent").exists());
     drop(rig.dir);
+}
+
+/// A round that is still running when the loops stop is waited for, however long it takes: the
+/// round is held by the test, not by a delay that a loaded machine could outlast.
+#[tokio::test]
+async fn the_loops_stop_only_when_the_round_in_flight_ends() {
+    let mut rig = Rig::new(SHORT).await;
+    rig.without_workloads();
+    let mut bare = bare_run(&rig);
+    let (release, held) = tokio::sync::oneshot::channel::<()>();
+    bare.loops.push((
+        Workload::Build,
+        tokio::spawn(async move {
+            let _ = held.await;
+        }),
+    ));
+    let bare_log = rig.dir.path().join("bare.log");
+    let release_when_waiting = async {
+        // flake-ok: waits for the log line that says the stop began, then acts once
+        while !std::fs::read_to_string(&bare_log)
+            .is_ok_and(|l| l.contains("waiting for Build's last round"))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        release.send(()).unwrap();
+    };
+    tokio::join!(bare.stop_loops(), release_when_waiting);
+    assert!(bare.loops.is_empty());
 }
 
 /// Three hours of load: a restart of Puddle and the UI events are reached.
@@ -400,7 +451,7 @@ async fn the_run_command_prints_a_major_and_exits_1() {
     let mut rig = Rig::new(QUICK).await;
     rig.without_workloads();
     // A server that dies on its own twice: both crashes are findings, the second ends the run.
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    rig.dies_on_the_run_log(true);
     let mut out = Vec::new();
     let code = super::super::cli::run(
         &args(&[
@@ -479,11 +530,8 @@ async fn a_run_whose_sampler_writes_nothing_is_an_error() {
 async fn a_server_that_dies_once_is_restarted_and_the_run_goes_on() {
     let mut rig = Rig::new(SHORT).await;
     rig.without_workloads();
-    // The first start dies after a second; the next one stays.
-    rig.puddle(
-        "if [ ! -e \"$d/seen\" ]; then : > \"$d/seen\"; sleep 1; exit 1; fi",
-        "exit 0",
-    );
+    // The first start dies once the day has begun; the next one stays.
+    rig.dies_on_the_run_log(false);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "puddle serve ended by itself"),
@@ -497,10 +545,10 @@ async fn a_server_that_dies_once_is_restarted_and_the_run_goes_on() {
 
 #[tokio::test]
 async fn a_server_that_keeps_dying_ends_the_night_early() {
-    let mut rig = Rig::new(SHORT).await;
+    let mut rig = Rig::new(DYING).await;
     rig.without_workloads();
-    // Dies a second after each start; the day's step sees the first death, the night the second.
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    // Each start dies as soon as the run can see it: the first once the day has begun, the next once the restart is logged.
+    rig.dies_on_the_run_log(true);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "a second unplanned crash ends the run"),
@@ -586,8 +634,8 @@ async fn a_loop_round_that_fails_or_is_killed_is_a_finding_with_its_last_lines()
 
 #[tokio::test]
 async fn a_server_that_dies_twice_in_the_day_ends_the_day() {
-    let rig = Rig::new(SHORT).await;
-    rig.puddle("sleep 1; exit 1", "exit 0");
+    let rig = Rig::new(DYING).await;
+    rig.dies_on_the_run_log(true);
     let outcome = run(rig.opts.clone()).await.unwrap();
     assert!(
         has(&outcome, "a second unplanned crash ends the run"),
@@ -679,7 +727,7 @@ async fn a_workspace_that_stops_in_the_night_is_a_finding_unless_a_notice_says_w
         (false, "stopped by itself in the night"),
         (true, "(with a notice)"),
     ] {
-        let rig = Rig::new(SHORT).await;
+        let rig = Rig::new(LONG_NIGHT).await;
         rig.shared.lock().unwrap().problems_name_them = notice;
         let (shared, log_path) = (rig.shared.clone(), rig.opts.out.join("run.log"));
         let flipper = tokio::spawn(async move {

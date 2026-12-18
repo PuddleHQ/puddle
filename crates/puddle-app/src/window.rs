@@ -113,6 +113,10 @@ pub fn open_main<R: Runtime, M: Manager<R>>(
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
         .initialization_script(init_script(&origin, token))
+        // Tauri's own drop handler takes every drag before the page sees it, and on Windows it
+        // replaces WebView2's, so the page's HTML5 drag and drop (the Identities reorder) never
+        // ran. The page guards file drops itself (`ui/src/lib/desktop/file-drop-guard.ts`).
+        .disable_drag_drop_handler()
         .on_navigation(navigation_handler(policy.clone(), open, refused.clone()))
         .on_new_window(move |target, _features| {
             new_window_handler(&policy, &target, &on_new_window_open, &refused);

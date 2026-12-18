@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Keeps the tracking issue of the weekly fork upkeep run (.github/workflows/fork-upkeep.yml). Usage:
 #   ci/fork-upkeep-issue.sh <report.md> <exit code of ci/fork-upkeep.py report> <run url>
-# Exit code 2 (findings: a conflict, an unlabelled commit, a stale label) opens the issue, or rewrites its body
-# when it is already open; exit code 0 closes the open issue with a comment; any other code (a crash, no
+# Exit code 2 (findings: an unlabelled commit, an already-upstream commit, a stale label) opens the issue, or rewrites its body
+# when it is already open; exit code 0 (clean, or only replay conflicts, which the report lists but which are
+# information) closes the open issue with a comment; any other code (a crash, no
 # network) touches nothing and fails, because an outage must not close an issue about a real conflict.
 #
 # Environment: GH_TOKEN (issues: write), GITHUB_REPOSITORY; FORK_UPKEEP_GH replaces `gh` in the self-test
@@ -24,7 +25,7 @@ case $code in
 0)
     number=$(find_issue) || exit 1
     if [ -n "$number" ]; then
-        "$gh" issue close "$number" --comment "Every fork commit is labelled and replays on upstream in $run_url; closing." || exit 1
+        "$gh" issue close "$number" --comment "Every fork commit is labelled and none is already upstream in $run_url (replay conflicts, if any, are information in the report); closing." || exit 1
         echo "fork-upkeep-issue: clean; closed #$number"
     else
         echo "fork-upkeep-issue: clean; no open issue"

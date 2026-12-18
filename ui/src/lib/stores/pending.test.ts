@@ -847,3 +847,33 @@ describe("PendingStore.start shared by several screens", () => {
     again();
   });
 });
+
+describe("requestsOf", () => {
+  it("returns the recorded requests of a row, and says why when they can't be read", async () => {
+    const { inbox, store } = setup();
+    inbox.requestLists[4] = {
+      groups: [
+        {
+          method: "GET",
+          path: "/a",
+          path_truncated: false,
+          count: 2,
+          last_ts: 9,
+        },
+      ],
+      more: 0,
+    };
+    expect(await store.requestsOf(4)).toEqual({
+      ok: true,
+      list: inbox.requestLists[4],
+    });
+    inbox.requestsStatus = 500;
+    expect(await store.requestsOf(4)).toMatchObject({ ok: false });
+    inbox.requestsStatus = null;
+    inbox.down = true;
+    expect(await store.requestsOf(4)).toEqual({
+      ok: false,
+      message: "Puddle's service isn't answering.",
+    });
+  });
+});

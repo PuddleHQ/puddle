@@ -55,8 +55,8 @@
     // Text typed while the PUT was out stays in the box.
     if (edit?.text === sent) edit = null;
     outcome = result.value.checked
-      ? "Saved. Puddle ran it once in the workspace and it printed nothing."
-      : `Saved. ${result.value.unchecked_reason ?? "The workspace is not running, so Puddle checks the script when it starts."}`;
+      ? "Saved. A test run printed nothing."
+      : `Saved. ${result.value.unchecked_reason ?? "Puddle checks it at the next start."}`;
     toasts.push("Saved the shell init.");
   }
 
@@ -81,19 +81,13 @@
 {#if workspace && view}
   <section aria-labelledby="{fid}-h">
     <h2 id="{fid}-h">Shell init</h2>
-    <p class="muted">
-      A script that every login shell in this workspace runs: bash and zsh
-      terminals and SSH logins. It must print nothing, because tools that script
-      a login shell read its output. Puddle keeps the text on this computer and
-      the workspace sees it read-only; a change made from inside is undone at
-      the next start.
-    </p>
+    <p class="muted">Every login shell runs it. It must print nothing.</p>
 
     {#if store.restored}
       <div class="warn" role="status">
         <p>
-          Something in the workspace changed Puddle's copy of this file. Puddle
-          put your saved text back.
+          Something in the workspace changed this script. Puddle put your saved
+          text back.
         </p>
         <button
           type="button"
@@ -132,7 +126,6 @@
           aria-invalid={problem ? "true" : undefined}></textarea>
         <p class="hint" id="{fid}-hint">
           {view.saved ? "Saved." : "Nothing saved yet."}
-          Up to 48 KiB. Line ends are saved as LF.
         </p>
       </div>
       {#if problem}

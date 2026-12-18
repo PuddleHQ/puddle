@@ -10,6 +10,7 @@ use puddle_compute::Runtime;
 use puddle_ports::Ports;
 use puddle_services::{workspaces::Repository, workspaces::WorkspaceRecord};
 use puddle_settings::{WorkspaceSettings, host_cpu_count, resolve, resolve_on_host};
+use puddle_ssh::Closed;
 use puddle_types::{
     CpuCount, Event, EventSink, MemoryMib, WorkspaceId, WorkspaceStatus, WorkspaceStep,
 };
@@ -43,6 +44,16 @@ pub(super) enum CreateSaveError {
     /// The workspace list could not be saved.
     #[error(transparent)]
     List(#[from] HostError),
+}
+
+/// The state a listed workspace starts in: what reconcile found for its sandbox when that was a
+/// crash or a missing volume, else stopped.
+fn restored_status(found: Option<&WorkspaceStatus>) -> WorkspaceStatus {
+    match found {
+        Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
+        Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
+        _ => WorkspaceStatus::Stopped,
+    }
 }
 
 impl<R: Runtime + Clone> HostWorkspaces<R> {
@@ -96,11 +107,8 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             record.created_at = stored.created_at;
             record.disk_size_mib = stored.disk_size_mib;
             record.root_disk_grown_mib = stored.root_disk_grown_mib;
-            record.status = match status.get(&id) {
-                Some(WorkspaceStatus::Crashed) => WorkspaceStatus::Crashed,
-                Some(WorkspaceStatus::VolumeMissing) => WorkspaceStatus::VolumeMissing,
-                _ => WorkspaceStatus::Stopped,
-            };
+            (record.root_disk_used_mib, record.root_disk_read_at) = stored.root_disk_reading;
+            record.status = restored_status(status.get(&id));
             slots.insert(id, Slot::new(record, false));
         }
         // An id retired again above was not cleaned since.
@@ -145,6 +153,11 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 running: watch::channel(0).0,
                 maintenance_image: watch::channel(Warmth::Cold).0,
                 default_image_note: Mutex::new(ImageNote::Cold),
+                image_download: watch::channel(puddle_types::ImageDownload::plain(
+                    puddle_types::ImageDownloadState::Idle,
+                ))
+                .0,
+                image_download_stop: Mutex::new(None),
                 shell_init_changed_inside: Mutex::new(BTreeSet::new()),
                 env_missed_while_booting: Mutex::new(BTreeSet::new()),
                 listings: Mutex::new(BTreeMap::new()),
@@ -153,6 +166,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             }),
         };
         service.note_names(&service.state());
+        service.sync_ssh_entries(&service.state());
         service.record_owners()?;
         if interrupted && let Err(e) = service.persist(&service.state()) {
             // Harmless: the entries still say "being created" or "being deleted", so the next
@@ -222,6 +236,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 created_at: slot.record.created_at,
                 disk_size_mib: slot.record.disk_size_mib,
                 root_disk_grown_mib: slot.record.root_disk_grown_mib,
+                root_disk_reading: (
+                    slot.record.root_disk_used_mib,
+                    slot.record.root_disk_read_at,
+                ),
                 creating: slot.creating,
                 deleting: slot.deleting,
             })
@@ -230,6 +248,7 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
             .book
             .save(stored, &state.retired, &state.cleaned)?;
         self.note_names(state);
+        self.sync_ssh_entries(state);
         Ok(())
     }
 
@@ -363,6 +382,10 @@ impl<R: Runtime + Clone> HostWorkspaces<R> {
                 self.close_ssh(&name, ssh).await;
             }
             route.shutdown().await;
+        }
+        // Whatever entry is left says Puddle is not running.
+        if let Err(reason) = self.inner.ssh.close_all(Closed::PuddleStopped) {
+            tracing::warn!(%reason, "the ssh config could not be marked as Puddle stopped");
         }
     }
 

@@ -234,7 +234,12 @@ function decisionOutcome(decision: string): { label: string; tone: Tone } {
   return DECISIONS[decision] ?? { label: decision, tone: "neutral" };
 }
 
-/** `1.5 MB`, in powers of 1024 as file sizes read. */
+/**
+ * `1.5 MB`, in powers of 1024. Deliberately KB/MB/GB, not KiB/MiB/GiB: it labels file, download and
+ * traffic sizes, where Windows Explorer, `ls -h` and most tools print 1024-based sizes with these
+ * names. A setting a person types and compares with a drive (the free-space lines) names its unit
+ * GiB instead.
+ */
 export function bytesLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB", "TB"];
@@ -282,10 +287,16 @@ function ruleLabel(rule: Schemas["AuditRule"]): string {
   return `${rule.effect} for ${where}`;
 }
 
+/** The reasons' words. The editor reasons are from versions before Puddle stopped allowing any
+ * editor or SSH-client host by itself: kept so their records, and the one that removed them, read. */
 const SYSTEM_REASONS: Record<string, string> = {
+  mise: "mise",
   microsoft_server: "Microsoft's VS Code server",
   code_server: "code-server",
   direct_ssh: "direct SSH",
+  direct_ssh_cursor: "direct SSH for Cursor",
+  direct_ssh_jetbrains: "direct SSH for JetBrains Gateway",
+  direct_ssh_zed: "direct SSH for Zed",
 };
 
 /** How each operation reads when it went through and when it failed. */
@@ -361,6 +372,10 @@ const WORKSPACE_OPS: Record<
   audit_pruned: {
     done: "Activity log pruned by hand",
     failed: "Pruning the activity log failed",
+  },
+  settings_changed: {
+    done: "Settings changed",
+    failed: "Changing the settings failed",
   },
   git_repaired: {
     done: "Git repaired after a crash",
@@ -686,6 +701,15 @@ export function describe(record: AuditRecord): RowView {
         detail,
       };
     }
+    case "rules_absorbed":
+      return {
+        ts: record.ts,
+        workspace: record.rule.workspace_id,
+        type,
+        destination: record.rule.pattern,
+        outcome: null,
+        detail: `${ruleLabel(record.rule)}, by ${record.actor}, removed ${record.removed.map((r) => r.pattern).join(", ")}`,
+      };
     case "request_rule_created":
     case "request_rule_deleted": {
       const detail =

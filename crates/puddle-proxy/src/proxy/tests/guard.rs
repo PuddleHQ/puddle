@@ -416,6 +416,113 @@ async fn puddle_endpoints_are_blocked_whatever_the_toggles_and_rules_say() {
     assert_eq!(policy.decisions(), 1);
 }
 
+#[test]
+fn blocked_before_rules_names_what_admit_would_refuse_and_records_nothing() {
+    let endpoints = PuddleEndpoints::new();
+    let _api = endpoints.register(SocketAddr::new(ip("127.0.0.1"), 4433), EndpointKind::Api);
+    let policy = Arc::new(StaticPolicy::new());
+    let access = LocalAccess::NONE.with_toggle(LocalCategory::Private, true);
+    let p = proxy(policy.clone(), StaticResolver::new()).with_address_check(Arc::new(
+        NetPolicy::new(Arc::new(access)).with_endpoints(endpoints),
+    ));
+    let blocked = |h: &str, port: u16| p.blocked_before_rules(&workspace(), &host(h), port);
+    // A literal in a category whose toggle is off, and a name that is local by itself.
+    assert_eq!(
+        blocked("127.0.0.1", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(
+        blocked("localhost", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(
+        blocked("metadata.google.internal", 80),
+        Some(BlockReason::LocalToggle(LocalCategory::Metadata))
+    );
+    // Puddle's own endpoint, by its literal address and by `localhost`, only on its port.
+    assert_eq!(
+        blocked("127.0.0.1", 4433),
+        Some(BlockReason::PuddleEndpoint)
+    );
+    assert_eq!(
+        blocked("localhost", 4433),
+        Some(BlockReason::PuddleEndpoint)
+    );
+    // A toggle that is on lets the literal through to the rules; a public name is not blocked.
+    assert_eq!(blocked("10.0.0.1", 80), None);
+    assert_eq!(blocked("example.com", 80), None);
+    // Nothing asked the rules: no decision, no pending row.
+    assert_eq!(policy.decisions(), 0);
+    assert_eq!(policy.pending().len(), 0);
+}
+
+/// A resolver that never answers in time.
+struct SlowResolver;
+
+impl Resolver for SlowResolver {
+    fn resolve<'a>(
+        &'a self,
+        _: &'a puddle_types::DomainName,
+        _: u16,
+    ) -> crate::destination::BoxFuture<'a, io::Result<Vec<SocketAddr>>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn a_name_that_resolves_to_a_blocked_address_is_named_by_the_check_and_records_nothing() {
+    let policy = Arc::new(StaticPolicy::new());
+    let resolver = StaticResolver::new()
+        .with("lo.example", &[ip("127.0.0.1")])
+        .with("ten.example", &[ip("10.1.2.3")])
+        .with("pub.example", &[ip("93.184.215.14")])
+        .with("mixed.example", &[ip("10.1.2.3"), ip("93.184.215.14")]);
+    let p = guarded(policy.clone(), resolver, LocalAccess::NONE);
+    let ask = |h: &'static str| {
+        let p = &p;
+        async move { p.blocked_after_resolving(&workspace(), &host(h), 443).await }
+    };
+    assert_eq!(
+        ask("lo.example").await,
+        Some(BlockReason::LocalToggle(LocalCategory::Loopback))
+    );
+    assert_eq!(
+        ask("ten.example").await,
+        Some(BlockReason::LocalToggle(LocalCategory::Private))
+    );
+    assert_eq!(ask("pub.example").await, None);
+    assert_eq!(ask("mixed.example").await, None, "a usable address remains");
+    assert_eq!(ask("unknown.example").await, None, "a failed lookup");
+    assert_eq!(ask("127.0.0.1").await, None, "a literal is not resolved");
+    assert_eq!(policy.decisions(), 0);
+    assert_eq!(policy.pending().len(), 0);
+}
+
+#[tokio::test]
+async fn a_toggle_that_is_on_lets_the_resolved_name_through_the_check() {
+    let resolver = StaticResolver::new().with("ten.example", &[ip("10.1.2.3")]);
+    let access = LocalAccess::NONE.with_toggle(LocalCategory::Private, true);
+    let p = guarded(Arc::new(StaticPolicy::new()), resolver, access);
+    assert_eq!(
+        p.blocked_after_resolving(&workspace(), &host("ten.example"), 443)
+            .await,
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_lookup_gives_up_within_the_check_bound_and_blocks_nothing() {
+    let p = proxy(Arc::new(StaticPolicy::new()), StaticResolver::new())
+        .with_resolver(Arc::new(SlowResolver));
+    let started = tokio::time::Instant::now();
+    let answer = p
+        .blocked_after_resolving(&workspace(), &host("slow.example"), 443)
+        .await;
+    assert_eq!(answer, None);
+    // Paused time moves exactly to the bound the check waits for.
+    assert_eq!(started.elapsed(), CHECK_RESOLVE_BOUND);
+}
+
 /// R-27: an exact deny of an address wins over every rule for the name.
 mod r27 {
     use std::collections::HashMap;

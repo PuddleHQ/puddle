@@ -70,6 +70,8 @@ import { brokenReport, healthyReport } from "#lib/testing/fake-first-run.ts";
 import { report } from "#lib/testing/fake-network.ts";
 import { doctor } from "#lib/stores/doctor.svelte.ts";
 import { firstRun } from "#lib/stores/first-run.svelte.ts";
+import { workspaceActions } from "#lib/stores/workspace-actions.svelte.ts";
+import { imageDownload } from "#lib/stores/image-download.svelte.ts";
 import { globalSettings } from "#lib/stores/global-settings.svelte.ts";
 import { toasts } from "#lib/stores/toasts.svelte.ts";
 import { workspaces as workspaceStore } from "#lib/stores/workspaces.svelte.ts";
@@ -135,7 +137,10 @@ beforeEach(() => {
   palette.choice = "pond";
   palette.custom = { ...NO_CUSTOM };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("the flow's frame", () => {
   it("lists the steps in order and marks the current one and the ones done", () => {
@@ -201,7 +206,7 @@ describe("welcome step", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Welcome to Puddle" }),
     ).toHaveFocus();
-    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute(
       "href",
       "/welcome/check",
     );
@@ -218,7 +223,10 @@ describe("welcome step", () => {
     render(Welcome);
     await fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Skip the rest of the setup?");
+    expect(dialog).toHaveTextContent(
+      "Puddle takes its recommended setting for reading HTTPS traffic.",
+    );
+    expect(dialog).not.toHaveTextContent(/change any of it later/);
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(h.firstRun.bodies).toEqual([]);
@@ -282,8 +290,8 @@ describe("certificates step", () => {
     expect(items[1]).toHaveTextContent(
       "1 root certificate copied from this computer",
     );
-    // Where the details are is named, not linked: a link would leave the flow.
-    expect(screen.getByText(/Settings › Network health/)).toBeVisible();
+    expect(screen.queryByText(/Later: Settings/)).toBeNull();
+    // A link would leave the flow.
     expect(screen.queryByRole("link", { name: /Network health/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
       "href",
@@ -298,23 +306,30 @@ describe("certificates step", () => {
   it("says what the step is for and keeps the long text behind More details", async () => {
     h.firstRun.state = { ...h.firstRun.state, dev_certificate: "needs_trust" };
     render(Certificates);
-    expect(await screen.findByText(/Nothing else needs it/)).toBeVisible();
+    expect(
+      await screen.findByText(
+        "Puddle makes one certificate for https://localhost, so forwarded workspace pages open without a browser warning. Nothing else uses it.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByText(/Nothing to decide here/)).toBeNull();
     const more = screen.getByText("More details");
     expect(more.closest("details")).not.toHaveAttribute("open");
     await fireEvent.click(more);
     expect(more.closest("details")).toHaveAttribute("open");
     expect(screen.getByText(/Manage user certificates/)).toBeVisible();
-    expect(screen.getByText(/If you skip, everything in Puddle/)).toBeVisible();
+    expect(screen.queryByText(/If you skip, everything in Puddle/)).toBeNull();
   });
 
   it("offers Trust it now while the certificate needs trust, and a yes ends the offer", async () => {
     h.firstRun.state = { ...h.firstRun.state, dev_certificate: "needs_trust" };
     render(Certificates);
-    // The short text is on screen; Impact and Remediation open on a press.
+    // The title says it all; Impact and Remediation open on a press.
     expect(
-      await screen.findByText(/doesn't trust Puddle's localhost certificate/),
+      await screen.findByText("Development certificate: not trusted yet"),
     ).toBeVisible();
+    expect(
+      screen.queryByText(/doesn't trust Puddle's localhost certificate/),
+    ).toBeNull();
     const remediation = screen.getByText("Remediation");
     expect(remediation.closest("details")).not.toHaveAttribute("open");
     await fireEvent.click(remediation);
@@ -380,7 +395,7 @@ describe("certificates step", () => {
     );
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
-        /still waiting for your answer.*Pressing again does not open another/,
+        "Development certificate: not trusted yet. Windows is still waiting for your answer to the Security Warning, which can be behind this window.",
       ),
     );
     expect(screen.getByRole("button", { name: "Trust it now" })).toBeEnabled();
@@ -462,16 +477,21 @@ describe("interception step", () => {
     render(Interception);
     await screen.findByRole("group", { name: "Interception" });
     expect(
-      screen.getByText(/decrypts HTTPS traffic from your workspaces/),
+      screen.getByText(
+        "Decrypting lets Puddle log requests, add credentials and filter by method and path.",
+      ),
     ).toBeVisible();
-    expect(screen.getByText(/change this later in Settings/)).toBeVisible();
+    expect(screen.queryByText(/passes through for 12 hours/)).toBeNull();
     const more = screen.getByText("More details");
     expect(more.closest("details")).not.toHaveAttribute("open");
     await fireEvent.click(more);
     expect(more.closest("details")).toHaveAttribute("open");
-    expect(screen.getByText(/own certificate, which/)).toBeVisible();
-    expect(screen.getByText(/credential injection/)).toBeVisible();
-    expect(screen.getByText(/no credential is injected/)).toBeVisible();
+    expect(
+      screen.getByText(
+        "Puddle decrypts with its own certificate, which is trusted inside the workspace only. Nothing is decrypted outside a workspace.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/credential injection/)).toBeNull();
   });
 
   it("saves the chosen mode and goes to the next step", async () => {
@@ -612,13 +632,18 @@ describe("look step", () => {
 });
 
 describe("done step", () => {
-  it("says where settings live and that feedback is welcome, and goes back to the look step", () => {
+  it("points to Settings with no tour or feedback line, and goes back to the look step", () => {
     render(Done);
     expect(
-      screen.getByRole("heading", { level: 1, name: "You're all set" }),
+      screen.getByRole("heading", { level: 1, name: "Setup done" }),
     ).toHaveFocus();
-    expect(screen.getByText(/holds every choice you made here/)).toBeVisible();
-    expect(screen.getByText(/Feedback is very welcome/)).toBeVisible();
+    expect(screen.getByText("Change any of this in Settings.")).toBeVisible();
+    expect(screen.queryByText(/holds every choice you made here/)).toBeNull();
+    expect(screen.queryByText(/^Feedback/)).toBeNull();
+    // The same words as the Scratch button of the workspace list.
+    expect(
+      screen.getByRole("button", { name: "Scratch workspace" }),
+    ).toHaveAttribute("title", "Empty disk, no repository");
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
       "href",
       "/welcome/look",
@@ -626,18 +651,68 @@ describe("done step", () => {
     expect(screen.getByRole("button", { name: "Open Puddle" })).toBeEnabled();
   });
 
-  it("offers no workspace form and no tutorial", () => {
+  it("offers a scratch workspace as the main next step, then a create from a repository, and no tutorial", () => {
     render(Done);
-    expect(screen.queryByRole("button", { name: /Create/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Scratch workspace" }),
+    ).toHaveClass("primary");
+    expect(
+      screen.getByRole("button", { name: "From a repository" }),
+    ).not.toHaveClass("primary");
     expect(screen.queryByText(/tutorial/i)).toBeNull();
   });
 
-  it("opening Puddle ends the flow without creating a workspace", async () => {
+  it("Scratch workspace ends the flow without the list, then makes the scratch workspace", async () => {
+    const scratch = vi
+      .spyOn(workspaceActions, "createScratch")
+      .mockResolvedValue(undefined);
     render(Done);
-    await fireEvent.click(screen.getByRole("button", { name: "Open Puddle" }));
-    await waitFor(() => expect(nav.goto).toHaveBeenCalledWith("/workspaces"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Scratch workspace" }),
+    );
+    await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
+    expect(h.firstRun.state.completed).toBe(true);
+    expect(nav.goto).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Scratch workspace" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("From a repository ends the flow and opens the create form", async () => {
+    render(Done);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "From a repository" }),
+    );
+    await waitFor(() =>
+      expect(nav.goto).toHaveBeenCalledWith("/workspaces/new"),
+    );
     expect(h.firstRun.state.completed).toBe(true);
     expect(h.workspaces.calls).toEqual([]);
+  });
+
+  it("while the image downloads the scratch create still goes ahead and the progress line stays", async () => {
+    const scratch = vi
+      .spyOn(workspaceActions, "createScratch")
+      .mockResolvedValue(undefined);
+    imageDownload.download = {
+      state: "downloading",
+      bytes_done: 100,
+      bytes_total: 400,
+      reason: null,
+    };
+    render(Done);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Downloading the image",
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Scratch workspace" }),
+    );
+    await waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Downloading the image",
+    );
   });
 
   it("opens the list even when it could not keep that the flow is done, and says so", async () => {

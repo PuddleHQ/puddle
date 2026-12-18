@@ -1,4 +1,4 @@
-# VM test seconds for ci/vm-partition.sh: <binary id> <test> <median seconds>, from vm-windows merge-queue runs 42233923655 42235623228 42235627666 (2026-11-06).
+# VM test seconds for ci/vm-partition.sh: <binary id> <test> <median seconds>, from vm-windows merge-queue runs 42233923655 42235623228 42235627666 (2026-11-06).; the browser editor tests (puddle-host::vm_browser_editor, vm_editor_*, puddle-vm-tests::vm_browser_smoke) from vm-windows dispatch 50139152786.
 # Written by ci/vm-timings-refresh.sh; a missing or stale file makes the partition jobs fall back to the hash split.
 puddle-boot::vm_boot	an_environ_that_reads_empty_mid_exec_is_not_the_answer	0.042
 puddle-boot::vm_boot	vm_boot_hook_alpine	11.374
@@ -133,3 +133,17 @@ puddle-workspace::vm_workspace	vm_trim_returns_deleted_space_to_the_host_image	3
 puddle-workspace::vm_workspace	vm_vmm_kill_during_commits_leaves_git_consistent	15.461
 puddle-workspace::vm_workspace	vm_zero_filled_head_and_index_are_repaired_at_boot	3.956
 puddle::vm_ssh	vm_ssh_through_the_bridge	67.814
+puddle-host::vm_browser_editor	vm_browser_code_server_a_killed_browser_is_picked_up_within_the_grace_and_frees_its_extension_host_after_it	67.012
+puddle-host::vm_browser_editor	vm_browser_code_server_a_window_rides_out_a_link_drop_of_20_and_90_seconds_within_the_grace	147.805
+puddle-host::vm_browser_editor	vm_browser_code_server_edits_saves_searches_runs_a_terminal_lists_ports_and_hits_a_breakpoint	59.745
+puddle-host::vm_browser_editor	vm_browser_code_server_first_open_follows_the_systems_colour_scheme_and_keeps_the_users_settings	24.853
+puddle-host::vm_browser_editor	vm_browser_code_server_hovering_a_typescript_symbol_shows_the_type_the_language_server_infers	27.764
+puddle-host::vm_browser_editor	vm_browser_code_server_installs_extensions_from_the_view_after_trusting_the_publisher	89.962
+puddle-host::vm_browser_editor	vm_browser_code_server_opens_signed_in_shows_the_checkouts_and_its_close_ends_the_extension_hosts	64.010
+puddle-host::vm_browser_editor	vm_browser_microsoft_s_server_opens_with_its_token_and_switches_builds_only_with_no_window_open	20.012
+puddle-host::vm_editor_defaults	vm_editor_defaults_are_merged_before_the_server_starts_and_a_users_own_key_is_never_overwritten	14.766
+puddle-host::vm_editor_extensions	vm_editor_installs_an_extension_from_open_vsx_after_one_approval_per_host	19.689
+puddle-vm-tests::vm_browser_smoke	vm_browser_a_page_that_never_becomes_ready_fails_with_what_it_logged	7.126
+puddle-vm-tests::vm_browser_smoke	vm_browser_a_session_keeps_its_cookie_and_a_closed_page_ends_its_connection	0.589
+puddle-vm-tests::vm_browser_smoke	vm_browser_chromium_loads_a_page_and_reads_its_result	1.057
+puddle-vm-tests::vm_browser_smoke	vm_browser_node_fetches_from_the_server_and_prints_the_answer	0.141

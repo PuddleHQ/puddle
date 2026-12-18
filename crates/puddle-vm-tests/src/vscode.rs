@@ -216,7 +216,8 @@ impl VsCodeLaunch {
     }
 
     /// Gives the named profile what the default profile has: Remote-SSH, which a profile does not
-    /// inherit, and the settings. The profile must exist, which a first start with it makes.
+    /// inherit, and the settings. The profile must exist, which a first start with it makes, and be
+    /// saved before that window stops ([`Self::profile_saved`]).
     ///
     /// # Errors
     ///
@@ -237,6 +238,40 @@ impl VsCodeLaunch {
                 .map_err(|e| HarnessError::io("write", &file, e))?;
         }
         Ok(())
+    }
+
+    /// Waits until VS Code has saved the named profile where its command line tool reads it, the
+    /// `userDataProfiles` list of `User/globalStorage/storage.json`. Call it while the window that made
+    /// the profile is open: the window makes the profile's folder at once but writes the list a moment
+    /// later, and a window stopped in between leaves a folder the tool does not know
+    /// (`Profile '<name>' not found.`).
+    ///
+    /// # Errors
+    ///
+    /// [`HarnessError::Timeout`] when the list does not name the profile within `within`.
+    pub async fn profile_saved(&self, within: Duration) -> Result<(), HarnessError> {
+        let Some(profile) = &self.profile else {
+            return Ok(());
+        };
+        let state = self
+            .user_data
+            .join("User")
+            .join("globalStorage")
+            .join("storage.json");
+        let until = tokio::time::Instant::now() + within;
+        // flake-ok: returns a named error instead of panicking, and this crate may not depend on the dev-only test kit
+        loop {
+            if saved_profiles(&state).iter().any(|name| name == profile) {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= until {
+                return Err(HarnessError::Timeout {
+                    what: "VS Code saving the new profile",
+                    limit: within,
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     async fn install_remote_ssh(
@@ -299,6 +334,23 @@ impl VsCodeLaunch {
         )
         .await
     }
+}
+
+/// The profile names in VS Code's `storage.json`; none while the file is missing or half written.
+fn saved_profiles(state: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(state) else {
+        return Vec::new();
+    };
+    let Ok(stored) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    stored
+        .get("userDataProfiles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
 fn arg(prefix: &str, path: &Path) -> OsString {

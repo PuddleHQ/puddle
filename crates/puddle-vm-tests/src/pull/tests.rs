@@ -37,3 +37,17 @@ async fn a_pull_that_fails_three_times_is_an_error() {
     let err = pull_with_retry(&rt, &image).await.unwrap_err();
     assert!(matches!(err, ComputeError::ImagePull { .. }), "{err}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_pull_that_fails_once_is_returned_from_the_second_try() {
+    let rt = FakeRuntime::new();
+    let image = debian();
+    rt.inject(Op::PullImage, Fault::once(reset(&image)));
+    pull_with_retry(&rt, &image).await.unwrap();
+    let pulls = rt
+        .calls()
+        .iter()
+        .filter(|call| call.op == Op::PullImage)
+        .count();
+    assert_eq!(pulls, 2);
+}

@@ -434,8 +434,31 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
             ),
         )
         .await;
-        std::fs::remove_file(probe).unwrap();
+        remove_probe(probe).await;
         who
+    }
+
+    /// The local terminal's shell can still hold the probe for a moment after it printed the answer
+    /// (os error 32, the nightly of 2026-12-17), after every assertion of the phase passed. Retry the
+    /// delete, and when the file stays held say so and go on: it is a scratch file in a temp dir the
+    /// test removes at its end.
+    async fn remove_probe(probe: &Path) {
+        let held = std::panic::AssertUnwindSafe(eventually_async(
+            "the probe file is deleted",
+            Duration::from_secs(5),
+            || async {
+                match std::fs::remove_file(probe) {
+                    Ok(()) => Some(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(()),
+                    Err(_) => None,
+                }
+            },
+        ))
+        .catch_unwind()
+        .await;
+        if held.is_err() {
+            println!("the probe file {} stayed held for 5 s", probe.display());
+        }
     }
 
     /// The one booted VM and everything the phases share.

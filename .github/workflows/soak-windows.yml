@@ -8,8 +8,8 @@
 # judge` reads the series (handles per process flat over the idle hour, RSS, commit charge under 95 % of its
 # limit). The Linux soak (soak.yml) covers the rest of docs/qa/soak-8h.md.
 #
-# Weekly (Sundays, the copy on main) and by hand (`gh workflow run soak-windows.yml`): the day is 5 hours
-# (a playbook hour is 25 minutes). Nightly, develop-nightly.yml dispatches it on develop with hour_secs=60:
+# Weekly (Sundays, the copy on main) and by hand (`gh workflow run soak-windows.yml`): the day is 4 hours
+# (a playbook hour is 20 minutes: at 25 minutes the 5 hour day took 308 of the 355 minutes). Nightly, develop-nightly.yml dispatches it on develop with hour_secs=60:
 # the 12 minute day, no plant, on the MSI the 02:17 release dry run kept (max_msi_age_hours=12), so a Windows regression shows within a
 # day, not within a week (the third-editor-window death sat unseen six days). The `plant` input runs one
 # breakage by hand (`-f plant=keep-the-editor-open`): that job passes only when its guard check fails.
@@ -35,7 +35,7 @@ on:
         required: false
         default: ""
       hour_secs:
-        description: "Real seconds of one playbook hour (1500 is the 5 hour day, 60 the 12 minute one)"
+        description: "Real seconds of one playbook hour (1200 is the 4 hour day, 60 the 12 minute one)"
         required: false
         default: ""
       plant:
@@ -76,7 +76,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 355
     env:
-      HOUR_SECS: ${{ inputs.hour_secs || (github.event_name == 'pull_request' && '60') || '1500' }}
+      HOUR_SECS: ${{ inputs.hour_secs || (github.event_name == 'pull_request' && '60') || '1200' }}
       WINSOAK_PLANT: ${{ matrix.plant || inputs.plant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

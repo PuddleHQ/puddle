@@ -11,7 +11,7 @@
 #           for good on every connect to the event stream) must fail a short run, and the same run
 #           of a normal build must pass. Every trigger runs it.
 #   day     the soak itself. The playbook's day lasts 12 hours, longer than a hosted runner's
-#           6 hour job limit, so a hosted run squeezes it into 4.5 hours (`--profile hosted`, 22.5
+#           6 hour job limit, so a hosted run squeezes it into 4 hours (`--profile hosted`, 20
 #           minutes a playbook hour; the judge reads its windows in those hours). With the
 #           repository variable PUDDLE_SOAK_RUNNER=self-hosted it runs on a self-hosted runner with
 #           the labels `self-hosted`, `linux`, `kvm` and `puddle-soak` at full length. A pull
@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "full (12 h, self-hosted only), hosted (4.5 h) or smoke (10 min)"
+        description: "full (12 h, self-hosted only), hosted (4 h) or smoke (10 min)"
         required: false
         default: ""
   pull_request:

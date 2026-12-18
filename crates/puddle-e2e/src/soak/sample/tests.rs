@@ -37,6 +37,16 @@ fn counts_come_from_a_list_or_a_number() {
 }
 
 #[test]
+fn the_slowest_request_is_the_longest_one_noted() {
+    let mut w = W4Window::default();
+    assert_eq!(w.slowest(), Duration::ZERO);
+    w.took(Duration::from_millis(40));
+    w.took(Duration::from_secs(2));
+    w.took(Duration::from_millis(300));
+    assert_eq!(w.slowest(), Duration::from_secs(2));
+}
+
+#[test]
 fn the_w4_share_covers_only_the_window_and_is_none_when_empty() {
     let mut w = W4Window::default();
     assert_eq!(w.fail_share(1000, 300), None);

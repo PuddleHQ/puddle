@@ -11,6 +11,7 @@
 )]
 
 pub mod cli;
+pub mod headroom;
 pub mod judge;
 pub mod plan;
 pub mod run;

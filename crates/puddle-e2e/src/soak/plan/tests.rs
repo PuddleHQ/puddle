@@ -5,14 +5,14 @@ use super::*;
 fn the_full_day_is_twelve_real_hours_and_the_hosted_one_fits_a_six_hour_job() {
     assert_eq!(FULL.active() + FULL.idle(), Duration::from_hours(12));
     let hosted = HOSTED.active() + HOSTED.idle();
-    assert_eq!(hosted, Duration::from_mins(4 * 60 + 30));
+    assert_eq!(hosted, Duration::from_hours(4));
     assert_eq!(SMOKE.active() + SMOKE.idle(), Duration::from_mins(10));
 }
 
 #[test]
 fn a_playbook_minute_scales_with_the_hour() {
     assert_eq!(FULL.at(150), Duration::from_mins(150));
-    assert_eq!(HOSTED.at(60), Duration::from_secs(1350));
+    assert_eq!(HOSTED.at(60), Duration::from_mins(20));
     assert_eq!(SMOKE.at(30), Duration::from_secs(30));
     assert_eq!(FULL.sample_every(), Duration::from_mins(5));
     assert_eq!(SMOKE.sample_every(), Duration::from_secs(5));
@@ -81,7 +81,7 @@ fn a_smoke_js_round_gets_its_real_cost_and_the_others_twice_their_period() {
     assert_eq!(Workload::Js.limit(SMOKE), Duration::from_secs(120));
     assert_eq!(Workload::Build.limit(SMOKE), Duration::from_secs(40));
     assert_eq!(Workload::Agent.limit(SMOKE), Duration::from_secs(30));
-    assert_eq!(Workload::Js.limit(HOSTED), Duration::from_secs(1350));
+    assert_eq!(Workload::Js.limit(HOSTED), Duration::from_mins(20));
     assert_eq!(Workload::Js.limit(FULL), Duration::from_secs(3600));
 }
 
@@ -135,8 +135,8 @@ fn a_round_is_cut_only_by_an_event_that_began_after_it_started() {
 fn the_web_app_window_is_five_playbook_minutes_in_every_profile() {
     assert_eq!(FULL.w4_every(), Duration::from_secs(10));
     assert_eq!(FULL.w4_window_secs(), 300);
-    assert_eq!(HOSTED.w4_every(), Duration::from_millis(3750));
-    assert_eq!(HOSTED.w4_window_secs(), 112);
+    assert_eq!(HOSTED.w4_every(), Duration::from_secs(20) / 6);
+    assert_eq!(HOSTED.w4_window_secs(), 100);
     // A smoke hour is 60 s: the window is 5 s, not five hours.
     assert_eq!(SMOKE.w4_every(), Duration::from_secs(1));
     assert_eq!(SMOKE.w4_window_secs(), 5);

@@ -321,6 +321,12 @@ async fn a_whole_day_plays_every_event_and_round_and_writes_its_artefacts() {
         "the morning round",
         "web app answered 0 s after RestartPuddle",
         "web app answered 0 s after HardKill",
+        "setup of qa-soak-js: exit 0 in ",
+        "limit puddle serve start: longest ",
+        "limit guest setup, probe or baseline script: longest ",
+        "limit ui command: longest ",
+        "limit web app answers after a restart: longest ",
+        "limit request to the API or the web app: longest ",
     ] {
         assert!(log.contains(want), "{want:?} missing from\n{log}");
     }
@@ -430,7 +436,11 @@ fn bare_run(rig: &Rig) -> Run {
         },
         data: rig.dir.path().join("data"),
         exe: rig.opts.puddle.clone(),
-        serve: Serve { child, api },
+        serve: Serve {
+            child,
+            api,
+            took: Duration::ZERO,
+        },
         sampler: Arc::new(tokio::sync::Mutex::new(sampler)),
         notes: Vec::new(),
         spaces: Vec::new(),
@@ -439,6 +449,7 @@ fn bare_run(rig: &Rig) -> Run {
         skips: Vec::new(),
         cuts: Cuts::default(),
         crashes: 0,
+        headroom: Headroom::default(),
     }
 }
 

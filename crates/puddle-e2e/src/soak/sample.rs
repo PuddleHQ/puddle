@@ -19,7 +19,7 @@ use super::series::Series;
 use super::winhost;
 
 /// Longest a single request may take before it counts as failed.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// An API on a loopback address, with the bearer token the run uses.
 #[derive(Debug, Clone)]
@@ -203,6 +203,7 @@ pub async fn read_events_at(slot: ApiSlot, state: Arc<SseState>) {
 pub struct W4Window {
     seen: VecDeque<(u64, bool)>,
     paused: bool,
+    slowest: Duration,
 }
 
 impl W4Window {
@@ -211,6 +212,17 @@ impl W4Window {
         if !self.paused {
             self.seen.push_back((time, ok));
         }
+    }
+
+    /// Notes that a request to the app or the API took `took`, whatever its outcome.
+    pub fn took(&mut self, took: Duration) {
+        self.slowest = self.slowest.max(took);
+    }
+
+    /// The longest request so far; zero before the first.
+    #[must_use]
+    pub fn slowest(&self) -> Duration {
+        self.slowest
     }
 
     /// Stops (or resumes) counting requests: a planned restart of the server leaves the forwarded
@@ -243,10 +255,15 @@ pub async fn probe_web_app(
 ) {
     // flake-ok: a prober paced at a fixed interval until stopped, not a wait for a condition
     loop {
+        let started = Instant::now();
         let ok = get(&target, &path)
             .await
             .is_ok_and(|r| (200..400).contains(&r.status));
-        window.lock().unwrap().record(now(), ok);
+        {
+            let mut w = window.lock().unwrap();
+            w.took(started.elapsed());
+            w.record(now(), ok);
+        }
         tokio::time::sleep(every).await;
     }
 }
@@ -494,6 +511,12 @@ impl Sampler {
         ));
     }
 
+    /// The longest request so far, to the web app or to the API (`REQUEST_TIMEOUT` bounds each).
+    #[must_use]
+    pub fn slowest_request(&self) -> Duration {
+        self.w4.lock().unwrap().slowest()
+    }
+
     /// Stops counting the web-app requests (or counts them again) around a planned restart.
     pub fn w4_paused(&self, paused: bool) {
         self.w4.lock().unwrap().pause(paused);
@@ -652,7 +675,10 @@ impl Sampler {
     async fn api(&self, now: u64, into: &mut Series) {
         let api = self.api.lock().unwrap().clone();
         for (name, path) in API_CALLS {
-            let Some(reply) = get(&api, path).await.ok().filter(|r| r.status == 200) else {
+            let started = Instant::now();
+            let reply = get(&api, path).await;
+            self.w4.lock().unwrap().took(started.elapsed());
+            let Some(reply) = reply.ok().filter(|r| r.status == 200) else {
                 continue;
             };
             into.push(

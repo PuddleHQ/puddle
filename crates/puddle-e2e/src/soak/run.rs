@@ -615,8 +615,7 @@ impl Run {
             self.loop_failures.clone(),
         );
         let cuts = self.cuts.clone();
-        // Twice the loop's period: a round that takes longer is stuck, not slow.
-        let limit = Duration::from_secs(2 * w.period() * opts.profile.hour_secs / 60);
+        let limit = w.limit(opts.profile);
         let handle = tokio::spawn(async move {
             let started = Instant::now();
             let (code, out) = guest(

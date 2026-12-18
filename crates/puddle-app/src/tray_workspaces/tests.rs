@@ -459,3 +459,67 @@ async fn an_entry_that_worked_gives_no_notice() {
     };
     assert_eq!(perform(&control, Act::Start, id("demo")).await, None);
 }
+
+/// A control that records each entry asked of it, over an empty list.
+#[derive(Default)]
+struct Recording(Mutex<Vec<(Act, WorkspaceId)>>);
+
+impl Control for Recording {
+    fn list(&self) -> BoxFuture<'_, Vec<Listed>> {
+        Box::pin(async { Vec::new() })
+    }
+
+    fn act(&self, act: Act, workspace: WorkspaceId) -> BoxFuture<'_, Result<(), ActError>> {
+        self.0.lock().unwrap().push((act, workspace));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[test]
+fn a_chosen_page_entry_is_the_window_s_and_any_other_goes_to_the_service() {
+    let app = crate::shell::with_plugins(tauri::test::mock_builder())
+        .build(crate::shell::context())
+        .unwrap();
+    let control = Arc::new(Recording::default());
+    let choices = Choices::new(
+        control.clone(),
+        Url::parse("http://127.0.0.1:4000/").unwrap(),
+    );
+    chosen(app.handle(), &choices, Act::OpenPage, id("a"));
+    chosen(app.handle(), &choices, Act::Start, id("b"));
+    puddle_test_kit::eventually_blocking(
+        "the start reaches the service",
+        Duration::from_secs(20),
+        || !control.0.lock().unwrap().is_empty(),
+    );
+    assert_eq!(*control.0.lock().unwrap(), [(Act::Start, id("b"))]);
+}
+
+#[test]
+fn a_follower_that_fell_behind_the_events_reads_the_list_again() {
+    let control = Arc::new(Scripted {
+        list: Mutex::new(vec![listed("a", State::Running)]),
+        reads: Mutex::new(0),
+    });
+    // Room for one event, and three sent before the follower reads any: its first receive is the
+    // lag, so it cannot know which of them changed the list.
+    let (events, stream) = tokio::sync::broadcast::channel(1);
+    for pid in 0..3 {
+        events
+            .send(Event::OomKill {
+                workspace: id("a"),
+                pid,
+                process: "node".to_owned(),
+            })
+            .unwrap();
+    }
+    follow_with(|_| {}, control.clone(), stream);
+    // The first read, the one the first tick of the re-read timer asks for, and the one the lag
+    // asks for; the timer's next tick is 10 s away.
+    puddle_test_kit::eventually_blocking(
+        "the list is read again after the lag",
+        Duration::from_secs(8),
+        || *control.reads.lock().unwrap() >= 3,
+    );
+    drop(events);
+}

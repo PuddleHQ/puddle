@@ -757,6 +757,31 @@ fn only_a_click_on_the_notification_itself_opens_anything() {
     on_tap(app, &base, &performed("dismiss", None));
 }
 
+#[test]
+fn a_click_on_a_download_notice_whose_file_is_gone_is_logged_and_opens_no_page() {
+    let rig = rig(TrayState::Shown);
+    let gone = tempfile::tempdir().unwrap().path().join("report.pdf");
+    let performed: ActionPerformed = serde_json::from_value(json!({
+        "actionId": "tap",
+        "notification": { "id": 1, "extra": { notify::REVEAL_EXTRA: gone } },
+    }))
+    .unwrap();
+    let before = rig.window.url().ok();
+    let (logs, _guard) = puddle_test_kit::capture_logs();
+    on_tap(
+        rig.app.handle(),
+        &Url::parse("http://127.0.0.1:4000/").unwrap(),
+        &performed,
+    );
+    assert!(
+        logs.text()
+            .contains("could not show a downloaded file in its folder"),
+        "{}",
+        logs.text()
+    );
+    assert_eq!(rig.window.url().ok(), before, "no page was opened");
+}
+
 /// Sends one presence report to the fixture's API, as the app's own page does.
 fn report_presence(rig: &Rig, body: &Value) {
     use std::io::{Read, Write};

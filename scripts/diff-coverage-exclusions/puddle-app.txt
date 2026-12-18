@@ -3,10 +3,11 @@
 # path glob here starts with crates/puddle-app/; the gate refuses another crate's entry, so two pull requests that
 # touch different crates edit different files. Entries stay sorted by path glob, then by the whole line.
 crates/puddle-app/src/backend.rs | None => HostConfig::installed_for_user(&exe)?, | the per-user data folder, which a test must never lock or write; tests pass their own folder, and `HostConfig::installed_for_user` runs in `puddle serve`'s tests
-crates/puddle-app/src/backend.rs | OwnedWorkspace::resolve(&*store, owner, &workspace).ok() | the label of a workspace the host has needs a created workspace, whose creation clones a repository (the host's tests do that); the closure is not run for one here
+crates/puddle-app/src/backend.rs | OwnedWorkspace::resolve(&*store, owner, &workspace).ok() | x2 | the label of a workspace the host has, and the tray's act on one, need a created workspace, whose creation clones a repository (the host's tests do that); neither closure is run for one here
 crates/puddle-app/src/backend.rs | Some(record.label().to_owned()) | the label of a workspace the host has needs a created workspace, whose creation clones a repository (the host's tests, `fake_host`, do that); here the closure is run for a workspace the host lacks and after it stopped, and the display name itself is tested on the record
 crates/puddle-app/src/backend.rs | let record = host.workspaces().get(&handle).await.ok()?; | the label of a workspace the host has needs a created workspace, whose creation clones a repository (the host's tests do that); the closure is not run for one here
 crates/puddle-app/src/backend.rs | let store = host.store().clone();\nlet handle = { | the label of a workspace the host has needs a created workspace, whose creation clones a repository (the host's tests do that); the closure is not run for one here
+crates/puddle-app/src/backend.rs | run(host.workspaces(), &handle, act).await | the tray's act on a workspace the host has needs a created workspace, whose creation clones a repository (the host's tests do that); `run`, the call it makes, is tested in tray_workspaces
 crates/puddle-app/src/crash.rs | Err(err) => tracing::error!(%err, "Puddle crashed and could not write a crash file"), | the crash file failing to be written even in the fallback folder; a test cannot make both folders unwritable
 crates/puddle-app/src/desktop.rs | .map(\|bundled\| bundled.clone().to_owned()) | bundled| bundled.clone().to_owned()) | see above
 crates/puddle-app/src/desktop.rs | .map(\|bundled\| bundled.clone().to_owned())\n}); | closing lines of the excluded real-window routing and application menu above
@@ -19,6 +20,7 @@ crates/puddle-app/src/desktop.rs | WindowEvent::Resized(_) if window.is_minimize
 crates/puddle-app/src/desktop.rs | api.prevent_close(); | the same real-window event routing: only a real close request has an API to call
 crates/puddle-app/src/desktop.rs | api.prevent_close();\n} | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | app.default_window_icon() | the fallback when the chosen icon cannot be drawn at all, which no input produces
+crates/puddle-app/src/desktop.rs | app.manage(Choices::new(control.clone(), backend.url().clone())); | the tray exists only in a real desktop session (see `Tray::build`); `Choices` and `follow_with` are tested
 crates/puddle-app/src/desktop.rs | app.on_menu_event(\|app, event\| { | app, event| { | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | app.set_menu(menu)?; | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | buttons.on_minimize(window); | the same real-window event routing
@@ -27,11 +29,13 @@ crates/puddle-app/src/desktop.rs | buttons.on_minimize(window);\n}\n_ => {} | th
 crates/puddle-app/src/desktop.rs | buttons.on_minimize(window);\n}\n_ => {}\n}\n} | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | fn on_window_event<R: Runtime>(window: &WebviewWindow<R>, event: &WindowEvent, buttons: &Buttons) { | the window system hands events to this only in a real window; the mock runtime never raises them. The decisions are `Buttons::on_close` and `on_minimize`, tested directly, and the Windows smoke test closes a real window
 crates/puddle-app/src/desktop.rs | fn on_window_event<R: Runtime>(window: &WebviewWindow<R>, event: &WindowEvent, buttons: &Buttons) {\nmatch event { | the real-window event routing of `on_window_event` (see above)
+crates/puddle-app/src/desktop.rs | follow(tray.clone(), control, backend.events().subscribe()); | the tray exists only in a real desktop session (see `Tray::build`); `Choices` and `follow_with` are tested
 crates/puddle-app/src/desktop.rs | if buttons.on_close(window) { | the same real-window event routing
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT { | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app); | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app);\n} | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app);\n}\n}); | closing lines of the excluded real-window routing and application menu above
+crates/puddle-app/src/desktop.rs | if let Err(err) = tauri_plugin_opener::reveal_item_in_dir(&file) {\ntracing::warn!(%err, "could not show a downloaded file in its folder");\n} | the closing line counts a reveal that worked, which opens the desktop's file manager on the file; the refused reveal (a file that is gone) is tested
 crates/puddle-app/src/desktop.rs | if let Some(window) = app.get_webview_window(MAIN_LABEL) { | x2 | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | let menu = Menu::with_items(app, &[&Submenu::with_items(app, "Puddle", true, &[&quit])?])?; | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | let quit = MenuItem::with_id(app, MENU_QUIT, "Quit Puddle", true, Some("CmdOrCtrl+Q"))?; | the application menu (see `install_quit_shortcut`)
@@ -48,6 +52,7 @@ crates/puddle-app/src/desktop.rs | window.hide_menu()?; | the application menu (
 crates/puddle-app/src/desktop.rs | window.hide_menu()?;\n} | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | window.hide_menu()?;\n}\nOk(()) | the end of `install_quit_shortcut`, which needs the real window system
 crates/puddle-app/src/desktop.rs | window.hide_menu()?;\n}\nOk(())\n} | closing lines of the excluded real-window routing and application menu above
+crates/puddle-app/src/fixture.rs | Ok(_) => backend.with_tray_workspaces(Arc::new(TrayDemo)), | the fixture's tray list is switched on by an environment variable that only the tray end-to-end driver sets (`e2e/tray.mjs`); a unit test would have to set a process-wide variable (`unsafe` in this edition) under the other tests of its binary. `TrayDemo` itself is tested
 crates/puddle-app/src/fixture.rs | \|what: &str, err: &dyn std::fmt::Display\| BackendError::Fixture(format!("{what}: {err}")); | the fixture's error wrapper: every step it wraps is in-memory and cannot fail
 crates/puddle-app/src/main.rs | Err(panicked) => panicked.to_string(), | the program's entry point: it runs the whole app, which a unit test cannot start; the panic message it shows is tested through `crash::catch_panic` in tests/crash_hook.rs, and the Windows message box is shown only by a release build
 crates/puddle-app/src/main.rs | Ok(Err(err)) => puddle_app::report_startup_failure(&options, &err), | the program's entry point: it runs the whole app, which a unit test cannot start; the failure report it calls is tested in `shell::tests`, and the Windows message box is shown only by a release build
@@ -61,27 +66,60 @@ crates/puddle-app/src/main.rs | show_failure(&message); | the program's entry po
 crates/puddle-app/src/main.rs | show_failure(&message);\nExitCode::FAILURE | the program's main: the process starts the real app and ends with its exit code; the library functions it calls are tested
 crates/puddle-app/src/main.rs | show_failure(&message);\nExitCode::FAILURE\n} | the program's main: the process starts the real app and ends with its exit code; the library functions it calls are tested
 crates/puddle-app/src/notify.rs | .body(&notice.body); | the same notification service call
-crates/puddle-app/src/notify.rs | .notification()\n.builder() | the same notification service call
+crates/puddle-app/src/notify.rs | .builder()\n.title(&note.title) | the same notification service call (see `show_download`)
+crates/puddle-app/src/notify.rs | .notification()\n.builder() | x2 | the same notification service call; `show` and `show_download` each make one
+crates/puddle-app/src/notify.rs | .title(&note.title)\n.body(&note.body); | the same notification service call (see `show_download`)
 crates/puddle-app/src/notify.rs | .title(&notice.title) | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id); | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id);\n} | closing lines of `show`'s refused-notice branch above
 crates/puddle-app/src/notify.rs | builder = builder.extra(REQUEST_EXTRA, id);\n}\nif let Some(workspace) = &notice.workspace { | the same notification service call
+crates/puddle-app/src/notify.rs | builder = builder.extra(REVEAL_EXTRA, path.to_string_lossy().into_owned()); | the same notification service call (see `show_download`)
+crates/puddle-app/src/notify.rs | builder = builder.extra(REVEAL_EXTRA, path.to_string_lossy().into_owned());\n} | closing line of `show_download`'s reveal branch above
 crates/puddle-app/src/notify.rs | builder = builder.extra(WORKSPACE_EXTRA, workspace.as_str()); | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.extra(WORKSPACE_EXTRA, workspace.as_str());\n}\nif sound { | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.sound(SOUND); | the same notification service call
 crates/puddle-app/src/notify.rs | builder = builder.sound(SOUND);\n} | closing lines of `show`'s refused-notice branch above
-crates/puddle-app/src/notify.rs | if let Err(err) = builder.show() { | the same notification service call
+crates/puddle-app/src/notify.rs | if let Err(err) = builder.show() { | x2 | the same notification service call; `show` and `show_download` each make one
 crates/puddle-app/src/notify.rs | if let Some(id) = notice.request { | the same notification service call
-crates/puddle-app/src/notify.rs | let mut builder = app | the same notification service call (see `show`)
-crates/puddle-app/src/notify.rs | let mut builder = app\n.notification() | the same notification service call
+crates/puddle-app/src/notify.rs | if let Some(path) = &note.reveal { | the same notification service call (see `show_download`)
+crates/puddle-app/src/notify.rs | let mut builder = app | x2 | the same notification service call (see `show`); `show` and `show_download` each make one
+crates/puddle-app/src/notify.rs | let mut builder = app\n.notification() | x2 | the same notification service call; `show` and `show_download` each make one
 crates/puddle-app/src/notify.rs | pub fn show<R: Runtime>(app: &AppHandle<R>, notice: &Notice, sound: bool) { | hands a notice to the operating system's notification service (D-Bus on Linux, toasts on Windows): a test would pop a real notification on a developer's desktop
+crates/puddle-app/src/notify.rs | pub fn show_download<R: Runtime>(app: &AppHandle<R>, note: &crate::download::DownloadNote) { | hands a download notice to the operating system's notification service; a test would pop a real notification; what the notice says (`download::started`, `saved`, `failed`) is tested
+crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a download notice"); | the operating system's notification service; a test would pop a real notification refusing a download notice; a test cannot make it refuse
+crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a download notice");\n} | closing lines of `show_download`'s refused-notice branch above
+crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a download notice");\n}\n} | closing lines of `show_download`'s refused-notice branch above
 crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a notification"); | the operating system's notification service refusing a notice: a test would pop a real notification on a developer's desktop, and cannot make it refuse
 crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a notification");\n} | closing lines of `show`'s refused-notice branch above
 crates/puddle-app/src/notify.rs | tracing::warn!(%err, "could not show a notification");\n}\n} | closing lines of `show`'s refused-notice branch above
 crates/puddle-app/src/quit_shortcut.rs | * | the quit question in the operating system's own dialog needs the real window system, which the test runtime lacks; the question text and the answers are tested in `desktop::tests`, and the Windows job (`e2e/terminal-keys.mjs`, sessions 2 and 3) shows the dialog on a real WebView2
+crates/puddle-app/src/sandbox_window.rs | // A window that is going away can't be resized; nothing to do about that. | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | DownloadEvent::Finished { url, path, success } => { | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | DownloadEvent::Requested { url, destination } => { | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
 crates/puddle-app/src/sandbox_window.rs | Some(features) => builder.window_features(features), | needs the opener's webview, which only a real webview gives (NewWindowFeatures cannot be built without one); the WebView2 attack test opens such a window
+crates/puddle-app/src/sandbox_window.rs | downloads.finished(&url, path, success, Path::is_dir); | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | downloads.finished(&url, path, success, Path::is_dir);\n} | closing line of the download handler's arm above
+crates/puddle-app/src/sandbox_window.rs | downloads.finished(&url, path, success, Path::is_dir);\n}\n_ => {} | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | downloads.finished(&url, path, success, Path::is_dir);\n}\n_ => {}\n}\ntrue | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | downloads.finished(&url, path, success, Path::is_dir);\n}\n_ => {}\n}\ntrue\n} | closing line of the download handler above
+crates/puddle-app/src/sandbox_window.rs | downloads.requested(url, destination, Path::exists); | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | downloads.requested(url, destination, Path::exists);\n} | closing line of the download handler's arm above
+crates/puddle-app/src/sandbox_window.rs | f64::from(area.height) / scale, | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | f64::from(area.height) / scale,\n))); | closing line of the monitor fit above
+crates/puddle-app/src/sandbox_window.rs | f64::from(area.width) / scale, | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | if fitted != wanted { | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
 crates/puddle-app/src/sandbox_window.rs | let _ = window.destroy(); | the editor window failing to navigate after it opened: the mock window navigates without failing
 crates/puddle-app/src/sandbox_window.rs | let _ = window.destroy();\nreturn Err(err); | the editor window failing to navigate after it opened: the mock window navigates without failing
+crates/puddle-app/src/sandbox_window.rs | let _ = window.set_size(tauri::LogicalSize::new(fitted.width, fitted.height)); | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | let _ = window.set_size(tauri::LogicalSize::new(fitted.width, fitted.height));\n} | closing line of the monitor fit above
+crates/puddle-app/src/sandbox_window.rs | let area = monitor.work_area().size; | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | let area = monitor.work_area().size;\nif scale <= 0.0 { | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | let area = monitor.work_area().size;\nif scale <= 0.0 {\nreturn; | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | let area = monitor.work_area().size;\nif scale <= 0.0 {\nreturn;\n} | closing line of the monitor fit above
+crates/puddle-app/src/sandbox_window.rs | let fitted = wanted.fitted(Some(( | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | let scale = monitor.scale_factor(); | runs only when the window system names the monitor a window is on, and the mock runtime of the unit tests names none (see `fit_to_monitor`); the fitting itself is `EditorSize::fitted`, tested
+crates/puddle-app/src/sandbox_window.rs | move \|_webview, event\| { | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
+crates/puddle-app/src/sandbox_window.rs | move \|_webview, event\| {\nmatch event { | a real webview calls this handler for each download; the mock runtime of the unit tests never does. `Downloads` (the names a file gets, the notices) is tested directly
 crates/puddle-app/src/sandbox_window.rs | this.new_window(&app_for_popups, &popup_target, &url, Some(features)) | the callback a real webview calls for window.open, which the mock window system never does; the function it calls is tested directly and the WebView2 attack test runs the callback
 crates/puddle-app/src/sandbox_window.rs | this.new_window(&app_for_popups, &popup_target, &url, Some(features))\n}); | the closing line of the callback listed just above it; the reason there applies
 crates/puddle-app/src/sandbox_window.rs | tracing::warn!(%err, "the editor's session could not be set; its login page shows"); | the webview refusing a cookie: the mock window system always accepts it and a real webview is not driven by a unit test; the line only logs

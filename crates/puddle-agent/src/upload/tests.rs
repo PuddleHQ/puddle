@@ -119,3 +119,59 @@ async fn a_stream_that_closes_before_sending_a_request_gets_no_reply_and_stores_
     serving.await.unwrap();
     assert_eq!(answer, b"");
 }
+
+#[tokio::test]
+async fn a_folder_that_is_a_dangling_link_is_refused_as_unwritable() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("gone");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &folder).unwrap();
+    let reply = upload(&folder, "a", 1, b"x").await;
+    assert!(
+        matches!(&reply, UploadReply::Refused { reason } if reason.contains("cannot be written")),
+        "{reply:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_folder_under_a_dangling_link_is_refused_as_not_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("gone");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &link).unwrap();
+    let reply = upload(&link.join("sub"), "a", 1, b"x").await;
+    assert!(
+        matches!(&reply, UploadReply::Refused { reason } if reason.contains("could not be made")),
+        "{reply:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_taken_longest_name_is_refused_because_a_numbered_one_is_too_long() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "a".repeat(255);
+    std::fs::write(dir.path().join(&name), b"mine").unwrap();
+    let reply = upload(dir.path(), &name, 1, b"x").await;
+    assert!(
+        matches!(&reply, UploadReply::Refused { reason } if reason.contains("could not be put in place")),
+        "{reply:?}"
+    );
+    assert_eq!(std::fs::read(dir.path().join(&name)).unwrap(), b"mine");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn a_name_taken_with_every_number_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..=MAX_CLASHES {
+        std::fs::write(dir.path().join(unique_name("a", n)), b"").unwrap();
+    }
+    let reply = upload(dir.path(), "a", 1, b"x").await;
+    assert_eq!(
+        reply,
+        UploadReply::refused("the folder holds too many files with this name")
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        usize::try_from(MAX_CLASHES).unwrap() + 1,
+        "nothing was added"
+    );
+}

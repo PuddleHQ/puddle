@@ -56,6 +56,7 @@ crates/puddle-agent/src/serve.rs | conns.spawn(connection(client, Arc::clone(&up
 crates/puddle-agent/src/serve.rs | if send_marked(&mut client, &mut stream, container, program)\n.await\n.is_err()\n{\nreturn; | a container's client has a source address that is not the guest's own, which a test on loopback cannot have; `send_marked` and its failed write are tested apart
 crates/puddle-agent/src/serve.rs | tracing::debug!(error = %err, "nodelay"); | the end of the guest listener's task, which runs as long as the process, and a TCP_NODELAY call failing on an accepted socket
 crates/puddle-agent/src/ssh_agent.rs | accept_with(\|\| listener.accept(), ACCEPT_PAUSE, upstream).await;\n} | the end of the accept loop, which runs as long as the process
+crates/puddle-agent/src/upload.rs | Owner { uid: 0, gid: 0 } | a checked folder is absolute, so its ancestors end at `/`, whose metadata always reads; the fallback is never reached
 crates/puddle-agent/src/upstream.rs | Ok(Box::pin(tokio::net::TcpStream::from_std(std_stream)?)) | a connected vsock stream needs a host that listens on vsock, which only the VM tests have
 crates/puddle-agent/src/upstream.rs | return Err(io::Error::other("no session slots")); | the pool always holds at least one session slot, so the empty case cannot happen
 crates/puddle-agent/src/upstream.rs | std_stream.set_nonblocking(true)?; | a connected vsock stream needs a host that listens on vsock, which only the VM tests have

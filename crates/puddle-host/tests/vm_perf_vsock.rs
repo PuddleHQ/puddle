@@ -56,6 +56,11 @@ const GUEST_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Requests on one kept-alive connection.
 const KEEPALIVE_REQUESTS: usize = 1000;
+/// Rounds of [`KEEPALIVE_REQUESTS`] (each on its own connection); the bar judges the cheapest.
+/// What a round costs is the proxy path plus whatever else the runner does meanwhile, and the
+/// second only adds: one hosted Windows runner measured 1.64 ms where twelve other runs of the same
+/// code measured 0.70 to 1.21 ms, with the bar at 1.56. A round is about 1 s, so three cost 3 s.
+const KEEPALIVE_ROUNDS: usize = 3;
 /// What a kept-alive request cost on Linux KVM, milliseconds (measured: 0.52).
 const KEEPALIVE_LINUX_MS: f64 = 0.52;
 /// The bar: a request on a kept-alive connection costs at most this many times Linux's figure.
@@ -173,28 +178,32 @@ async fn vm_perf_vsock_detector_fails_on_a_stalled_stream() {
 async fn vm_perf_keepalive_request_costs_within_three_times_linux() {
     let rig = rig("perfkeep", 1).await;
     let url = format!("http://{BULK_HOST}/keepalive/16");
-    let output = guest_within(
-        &rig.runtime,
-        &rig.sandbox,
-        &keepalive::script(
-            &url,
+    let mut costs = Vec::new();
+    for round in 1..=KEEPALIVE_ROUNDS {
+        let output = guest_within(
+            &rig.runtime,
+            &rig.sandbox,
+            &keepalive::script(
+                &url,
+                KEEPALIVE_REQUESTS,
+                Route::EnvProxyTunnel,
+                MAX_TRANSFER_SECS,
+            ),
+            GUEST_DEADLINE,
+        )
+        .await;
+        let report = keepalive::Report::new(
             KEEPALIVE_REQUESTS,
-            Route::EnvProxyTunnel,
-            MAX_TRANSFER_SECS,
-        ),
-        GUEST_DEADLINE,
-    )
-    .await;
-    let report = keepalive::Report::new(
-        KEEPALIVE_REQUESTS,
-        keepalive::parse_requests(&output).expect("curl's lines parse"),
-    );
-    eprintln!("keepalive cost: {}", report.summary());
-    assert_eq!(report.problems(), Vec::<String>::new());
+            keepalive::parse_requests(&output).expect("curl's lines parse"),
+        );
+        eprintln!("keepalive cost, round {round}: {}", report.summary());
+        assert_eq!(report.problems(), Vec::<String>::new());
+        costs.push(report.per_request_ms().expect("1000 requests"));
+    }
     let bar = KEEPALIVE_LINUX_MS * KEEPALIVE_FACTOR;
-    let cost = report.per_request_ms().expect("1000 requests");
+    let cost = costs.iter().copied().fold(f64::INFINITY, f64::min);
     assert!(
         cost <= bar,
-        "a kept-alive request costs {cost:.3} ms, the bar is {bar:.2} ms"
+        "a kept-alive request costs {cost:.3} ms in the cheapest of {KEEPALIVE_ROUNDS} rounds ({costs:.3?}), the bar is {bar:.2} ms"
     );
 }

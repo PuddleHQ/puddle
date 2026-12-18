@@ -175,6 +175,7 @@ async fn a_jwt_next_to_a_refresh_token_field_is_found_and_a_jwt_alone_is_not() {
         .sink(&sink)
         .build();
     assert_eq!(get(&rig).await.status, 200);
+    rig.events(1).await;
     assert_eq!(get(&rig).await.status, 200);
     let events = rig.events(2).await;
     assert_eq!(events[0].answer_credentials, ["jwt_with_refresh_token"]);
@@ -203,6 +204,7 @@ async fn with_the_warning_off_the_answer_still_arrives_and_nothing_is_flagged() 
         .build();
     assert_eq!(get(&rig).await.text(), made);
     assert_eq!(notices(&sink), []);
+    rig.events(1).await;
     // The setting is read when a token is found, so turning it on applies to the next answer.
     on.store(true, Ordering::Relaxed);
     assert_eq!(get(&rig).await.text(), made);
@@ -258,6 +260,7 @@ async fn a_token_puddle_holds_is_never_found_even_where_the_answer_echoes_its_re
         "scrubbed as ever"
     );
     assert_eq!(notices(&sink), []);
+    rig.events(1).await;
 
     // A token of the same kind that is not held, in the same answer, is found.
     let response = get(&rig).await;

@@ -236,6 +236,7 @@ async fn with_the_warning_off_the_request_still_goes_out_and_nothing_is_flagged(
         [format!("Bearer {token}")]
     );
     assert_eq!(notices(&sink), []);
+    rig.events(1).await;
 
     // The setting is read when a credential is found, so turning it on applies to the next request.
     on.store(true, std::sync::atomic::Ordering::Relaxed);

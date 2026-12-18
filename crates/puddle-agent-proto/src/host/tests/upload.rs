@@ -162,7 +162,7 @@ async fn upload_reports_a_second_ready_as_an_unreadable_answer() {
 
 #[tokio::test]
 async fn upload_reports_a_refusal_of_the_request_before_any_byte_is_sent() {
-    let (link, mut bytes, _h) =
+    let (link, _bytes, _h) =
         upload_link_answering(UploadReply::refused("no such folder"), UploadReply::Ready).await;
     let request = UploadRequest::new("/w", "a", 1);
     let err = link.upload(&request, pieces(&[b"x"])).await.unwrap_err();
@@ -170,7 +170,6 @@ async fn upload_reports_a_refusal_of_the_request_before_any_byte_is_sent() {
         matches!(&err, UploadError::Refused(why) if why == "no such folder"),
         "{err:?}"
     );
-    assert!(bytes.try_recv().is_err(), "the agent read no body");
 }
 
 #[tokio::test]

@@ -12,6 +12,9 @@
 #    2850 (2026-11-28): at the measured 3.1 s a run chromium needs 149 minutes after 5 of setup, so the
 #    150-minute job timeout cancelled it every night (run 46457759485 was cut at run 2787 of 2850). A half is
 #    about 75 minutes on chromium and 65 on webkit, which leaves room for the suite to grow by four fifths.
+#    Chromium 1/2 later ran 84 to 150 minutes, because one 35 to 40 minute inbox test can start late on its
+#    two workers (one run was cut at 150 with that test in flight, one passed with 9 s to spare), so the
+#    playwright job limit is 210.
 #    The ask was 10 repeats; raise STRESS_COUNT in ci/stress.sh once the yield says it pays, and add shards
 #    with it.
 #  - vitest: shuffled order (the seed is in the row) and every test repeated 5 times.
@@ -90,14 +93,14 @@ jobs:
   playwright:
     name: stress (playwright ${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 210
     strategy:
       fail-fast: false
       matrix:
         project: [chromium, webkit]
         shard: ["1/2", "2/2"]
     env:
-      STRESS_TIME_LIMIT_MIN: 150
+      STRESS_TIME_LIMIT_MIN: 210
       STRESS_PROJECTS: ${{ matrix.project }}
       STRESS_SHARD: ${{ matrix.shard }}
     steps:

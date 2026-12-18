@@ -15,7 +15,7 @@
 #   npm caches, Linux and Windows                a push; pull refs 2-day cleanup    0.34
 #   rust-cache `fuzz`                            a fuzz run (fuzz)                  0.17
 #   licence notices stamp (one per input hash)   a push that ran the gate (ci)        0.00
-#   rust-cache `gates`, `mutants`                develop runs (ci, mutants)          2.1, 0.6
+#   rust-cache `mutants` (`gates`: no save, 3.5)  develop runs (mutants)              0.6
 #   guest tools cache (vm-guest-env-tools-*)     the develop nightly or a dispatch   0.34
 #   total wanted (2026-11-06)                                                       about 10.0 of 10
 #
@@ -81,6 +81,12 @@ on:
     workflows: [ci, windows, windows-cache, vm-linux, vm-windows]
     types: [completed]
     branches: [develop, "gh-readonly-queue/**"]
+  # A schedule or workflow_run event runs the workflow file and ci/cache-gc.sh of the DEFAULT branch (main), which lags
+  # develop by a release: on 2026-12-17 main's copy lacked every rule added since 2026-12-10 and 81 pull request npm
+  # entries (4 GB) stayed. A push to develop runs develop's own copy.
+  push:
+    branches: [develop]
+    paths: [ci/cache-gc.sh, .github/workflows/cache-gc.yml]
   workflow_dispatch:
 
 permissions:

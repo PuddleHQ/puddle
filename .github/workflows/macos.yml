@@ -50,7 +50,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos-doctor
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          # Never saved: ci/cache-gc.sh deletes this entry on every run, so a save only filled the 10 GB cap.
+          save-if: false
       - name: Show the runner's ACL listing format
         run: |
           sw_vers

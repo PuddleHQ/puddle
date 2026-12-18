@@ -803,7 +803,9 @@ rule's own precedence does.
   pattern, the actor); an id that is not `redundant` now refuses the whole call (409). A rule of
   the other effect is never removed this way. Removing an exact allow under a suffix allow can
   still send a name that resolves to a local address to the Inbox (R-14): the result is stricter,
-  never wider.
+  never wider. The Inbox's **Allow all** asks once after the whole batch, not once per rule: it
+  lists the union of what the suffix rules the batch made cover, each rule once and never a rule
+  the batch made itself, and removes the chosen ones in one `absorb` call.
 - **R-73 The Rules screen has a simple and an advanced view.** *Added 2026-12-17.* The
   view is a per-user setting of the screen, simple by default, switched by an **Advanced** toggle on
   the Rules page. It decides what the screen shows and what a request from the screen carries,

@@ -35,6 +35,7 @@ crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT { | the a
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app); | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app);\n} | closing lines of the excluded real-window routing and application menu above
 crates/puddle-app/src/desktop.rs | if event.id().as_ref() == MENU_QUIT {\nquit_shortcut::pressed(app);\n}\n}); | closing lines of the excluded real-window routing and application menu above
+crates/puddle-app/src/desktop.rs | if let Err(err) = tauri_plugin_opener::reveal_item_in_dir(&file) {\ntracing::warn!(%err, "could not show a downloaded file in its folder");\n} | the closing line counts a reveal that worked, which opens the desktop's file manager on the file; the refused reveal (a file that is gone) is tested
 crates/puddle-app/src/desktop.rs | if let Some(window) = app.get_webview_window(MAIN_LABEL) { | x2 | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | let menu = Menu::with_items(app, &[&Submenu::with_items(app, "Puddle", true, &[&quit])?])?; | the application menu (see `install_quit_shortcut`)
 crates/puddle-app/src/desktop.rs | let quit = MenuItem::with_id(app, MENU_QUIT, "Quit Puddle", true, Some("CmdOrCtrl+Q"))?; | the application menu (see `install_quit_shortcut`)

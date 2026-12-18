@@ -13,10 +13,10 @@ async fn upload_link(last: UploadReply) -> (GuestLink, mpsc::UnboundedReceiver<V
     upload_link_answering(UploadReply::Ready, last).await
 }
 
-/// [`upload_link`] whose agent answers the request with `first`; any answer but `ready` ends the
+/// [`upload_link`] whose agent answers the request with `answer`; any answer but `ready` ends the
 /// stream there, before a byte is read.
 async fn upload_link_answering(
-    first: UploadReply,
+    answer: UploadReply,
     last: UploadReply,
 ) -> (GuestLink, mpsc::UnboundedReceiver<Vec<u8>>, Harness) {
     let reach = Arc::new(Reach::default());
@@ -35,7 +35,7 @@ async fn upload_link_answering(
     tokio::spawn(async move {
         let _control = c;
         while let Some(mut stream) = inbound.recv().await {
-            let (first, last) = (first.clone(), last.clone());
+            let (answer, last) = (answer.clone(), last.clone());
             let seen = seen.clone();
             tokio::spawn(async move {
                 let preamble = read_line_exact(&mut stream, MAX_PREAMBLE).await.unwrap();
@@ -44,8 +44,8 @@ async fn upload_link_answering(
                     .await
                     .unwrap();
                 let request = UploadRequest::from_line(&first).unwrap();
-                stream.write_all(&first.to_line()).await.unwrap();
-                if !matches!(first, UploadReply::Ready) {
+                stream.write_all(&answer.to_line()).await.unwrap();
+                if !matches!(answer, UploadReply::Ready) {
                     return;
                 }
                 let mut body = vec![0u8; usize::try_from(request.size).unwrap()];

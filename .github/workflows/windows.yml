@@ -107,6 +107,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/runner-cpu
       - name: anything new since the last green run?
         id: changed
         shell: bash
@@ -161,6 +162,7 @@ jobs:
       run: ${{ steps.changed.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/runner-cpu
       - name: anything new since the last green run?
         id: changed
         shell: bash
@@ -238,6 +240,8 @@ jobs:
         partition: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.test-build.outputs.run == 'true'
+      - uses: ./.github/actions/runner-cpu
         if: needs.test-build.outputs.run == 'true'
       - uses: ./.github/actions/install-tool
         if: needs.test-build.outputs.run == 'true'

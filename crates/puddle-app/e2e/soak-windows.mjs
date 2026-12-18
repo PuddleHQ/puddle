@@ -4,8 +4,8 @@
 // day and measured by `puddle-soak sample` (handle counts, working sets and commit charge of the Puddle
 // processes and the machine), then judged by `puddle-soak judge`.
 //
-// The day, in playbook minutes (WINSOAK_HOUR_SECS real seconds make one playbook hour; 1500 fits the 12
-// playbook hours into 5 hours, 60 is the pull-request run):
+// The day, in playbook minutes (WINSOAK_HOUR_SECS real seconds make one playbook hour; 1200 fits the 12
+// playbook hours into 4 hours, 60 is the pull-request run):
 //     0  start the app; two workspaces made and started; the sampler starts
 //   a loop of guest commands in both workspaces every 30 minutes until hour 8
 //    90  the editor window of the first workspace opened and closed 10 times in a row: the window is
@@ -18,7 +18,7 @@
 //        (collect-windows-events.ps1): an Application Error or hang of `puddle-app`, `puddle` or `msb` fails
 //        the run; the judge reads metrics.tsv (handles per process flat over the idle hour, RSS, commit charge)
 //
-// Environment: WINSOAK_OUT (the run folder), WINSOAK_SOAK (puddle-soak.exe), WINSOAK_HOUR_SECS (default 1500),
+// Environment: WINSOAK_OUT (the run folder), WINSOAK_SOAK (puddle-soak.exe), WINSOAK_HOUR_SECS (default 1200),
 // WINSOAK_PLANT (a breakage the run must catch, see PLANTS below: the run then passes only when exactly
 // that check fails, which shows the check can fail). Plain Node 24, no packages.
 import { spawn, spawnSync } from "node:child_process";
@@ -40,7 +40,7 @@ const out = process.env.WINSOAK_OUT ?? join(tmpdir(), "puddle-soak-windows");
 mkdirSync(out, { recursive: true });
 const soakExe = process.env.WINSOAK_SOAK;
 if (!soakExe) throw new Error("set WINSOAK_SOAK to puddle-soak.exe");
-const HOUR = Number(process.env.WINSOAK_HOUR_SECS ?? 1500);
+const HOUR = Number(process.env.WINSOAK_HOUR_SECS ?? 1200);
 if (!(HOUR >= 30)) throw new Error("WINSOAK_HOUR_SECS must be at least 30");
 const ACTIVE_HOURS = 8;
 const IDLE_HOURS = 4;

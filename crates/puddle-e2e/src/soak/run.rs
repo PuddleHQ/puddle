@@ -24,13 +24,16 @@ use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 
+use super::headroom::Headroom;
 use super::judge::{Schedule, Severity, judge, judge_log};
 use super::plan::{Cuts, Event, Profile, Workload, events, late, rounds};
-use super::sample::{Config, Sampler, Target, W4_RECOVERY_BOUND, descendants};
+use super::sample::{Config, REQUEST_TIMEOUT, Sampler, Target, W4_RECOVERY_BOUND, descendants};
 use super::series::Series;
 
 /// The exit code a guest round gets when it hit its limit (the one of `timeout(1)`).
 const GUEST_TIMEOUT_CODE: i32 = 124;
+/// How long `start_serve` waits for the connection file.
+const SERVE_START_LIMIT: Duration = Duration::from_secs(120);
 /// The limit of a setup, a probe or a baseline round.
 const SETUP_LIMIT: Duration = Duration::from_mins(30);
 /// The limit of one `--ui` command.
@@ -180,6 +183,8 @@ async fn call_json(api: &Target, method: &str, path: &str, body: Option<&Value>)
 struct Serve {
     child: Child,
     api: Target,
+    /// From the start to the connection file.
+    took: Duration,
 }
 
 impl Serve {
@@ -263,6 +268,7 @@ fn program_folder(out: &Path, opts: &Options) -> io::Result<PathBuf> {
 const SAMPLER_FIRST_ROW_GRACE: Duration = Duration::from_secs(10);
 
 async fn start_serve(exe: &Path, data: &Path, log: &Path, port: u16) -> Result<Serve, String> {
+    let started = Instant::now();
     let connection = data.join("api.json");
     let _ = std::fs::remove_file(&connection);
     let file = std::fs::OpenOptions::new()
@@ -284,7 +290,7 @@ async fn start_serve(exe: &Path, data: &Path, log: &Path, port: u16) -> Result<S
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("start puddle serve: {e}"))?;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + SERVE_START_LIMIT;
     // flake-ok: waits for the connection file a starting server writes, bounded by the deadline
     loop {
         if let Ok(Some(status)) = child.try_wait() {
@@ -304,6 +310,7 @@ async fn start_serve(exe: &Path, data: &Path, log: &Path, port: u16) -> Result<S
             return Ok(Serve {
                 child,
                 api: Target { addr, token },
+                took: started.elapsed(),
             });
         }
         if Instant::now() > deadline {
@@ -352,6 +359,8 @@ struct Run {
     skips: Vec<(Workload, u32)>,
     cuts: Cuts,
     crashes: u32,
+    /// The longest time of each limited step, logged at the end of the run.
+    headroom: Headroom,
 }
 
 impl Run {
@@ -388,6 +397,8 @@ impl Run {
             sampler.retarget(serve.api.clone());
             sampler.only_below(serve.child.id());
         }
+        self.headroom
+            .note("puddle serve start", SERVE_START_LIMIT, serve.took);
         self.serve = serve;
         Ok(())
     }
@@ -520,10 +531,14 @@ impl Run {
             .web_recovery(W4_RECOVERY_BOUND)
             .await;
         match took {
-            Some(d) => self.log.line(&format!(
-                "web app answered {} s after {event:?}",
-                d.as_secs()
-            )),
+            Some(d) => {
+                self.headroom
+                    .note("web app answers after a restart", W4_RECOVERY_BOUND, d);
+                self.log.line(&format!(
+                    "web app answered {} s after {event:?}",
+                    d.as_secs()
+                ));
+            }
             None => self.major(format!(
                 "the web app did not answer within {} s of the workspaces being back after {event:?}",
                 W4_RECOVERY_BOUND.as_secs()
@@ -538,7 +553,14 @@ impl Run {
     /// Runs `script` (a file of the scripts folder) with `args` in the workspace as the session
     /// user, as a terminal of the workspace does, and returns its exit code and output.
     async fn guest(&self, space: &Space, script: &str, args: &[String]) -> (i32, String) {
-        guest(&self.opts, &self.data, space, script, args, SETUP_LIMIT).await
+        let started = Instant::now();
+        let out = guest(&self.opts, &self.data, space, script, args, SETUP_LIMIT).await;
+        self.headroom.note(
+            "guest setup, probe or baseline script",
+            SETUP_LIMIT,
+            started.elapsed(),
+        );
+        out
     }
 
     async fn setup_web(&mut self) {
@@ -570,8 +592,13 @@ impl Run {
     async fn setup(&mut self) -> Result<(), String> {
         for s in self.spaces.clone() {
             let script = format!("{}-setup.sh", workload_tag(s.name));
+            let started = Instant::now();
             let (code, out) = self.guest(&s, &script, &[]).await;
-            self.log.line(&format!("setup of {}: exit {code}", s.name));
+            self.log.line(&format!(
+                "setup of {}: exit {code} in {} s",
+                s.name,
+                started.elapsed().as_secs()
+            ));
             if code != 0 {
                 return Err(format!("setup of {}: exit {code}\n{out}", s.name));
             }
@@ -780,6 +807,7 @@ impl Run {
             return;
         };
         let api = self.api();
+        let started = Instant::now();
         let out = limited_output(
             Command::new("sh")
                 .args(["-c", &cmd])
@@ -791,13 +819,19 @@ impl Run {
             UI_LIMIT,
         )
         .await;
+        self.headroom
+            .note("ui command", UI_LIMIT, started.elapsed());
         match out {
             Ok(None) => self.major(format!(
                 "the {} event timed out after {} s and its command was killed",
                 e.name(),
                 UI_LIMIT.as_secs()
             )),
-            Ok(Some(o)) if o.status.success() => self.log.line(&format!("{}: passed", e.name())),
+            Ok(Some(o)) if o.status.success() => self.log.line(&format!(
+                "{}: passed in {} s",
+                e.name(),
+                started.elapsed().as_secs()
+            )),
             Ok(Some(o)) => {
                 let text = format!(
                     "{}{}",
@@ -931,6 +965,18 @@ impl Run {
             }
         }
         Some(baseline)
+    }
+
+    /// The longest time of every limited step, against its limit, as run-log lines.
+    async fn log_headroom(&self) {
+        self.headroom.note(
+            "request to the API or the web app",
+            REQUEST_TIMEOUT,
+            self.sampler.lock().await.slowest_request(),
+        );
+        for line in self.headroom.lines() {
+            self.log.line(&line);
+        }
     }
 
     /// The artefacts, every workspace deleted, `puddle serve` stopped.
@@ -1162,6 +1208,8 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
     let exe = program_folder(&opts.out, &opts).map_err(|e| e.to_string())?;
     let serve = start_serve(&exe, &data, &opts.out.join("serve.log"), opts.port).await?;
     log.line(&format!("puddle serve is up on {}", serve.api.addr));
+    let headroom = Headroom::default();
+    headroom.note("puddle serve start", SERVE_START_LIMIT, serve.took);
     let cfg = Config {
         api: serve.api.clone(),
         // The web app is requested from `watch_web_app`, once it is up.
@@ -1193,24 +1241,12 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
         skips: Vec::new(),
         cuts: Cuts::default(),
         crashes: 0,
+        headroom,
     };
 
     // The sampler alone first; it must have written rows.
     tokio::time::sleep(opts.profile.sampler_alone()).await;
-    // The first sample is due at once, but a loaded machine can be slow to take it: wait for the
-    // row itself, for a bounded time, instead of judging the sampler by the clock alone.
-    let rows_in = || {
-        std::fs::read_to_string(&metrics)
-            .unwrap_or_default()
-            .lines()
-            .count()
-    };
-    let first_row_by = Instant::now() + SAMPLER_FIRST_ROW_GRACE;
-    // flake-ok: waits for the sampler's first row, bounded by the deadline
-    while rows_in() == 0 && Instant::now() < first_row_by {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let rows = rows_in();
+    let rows = rows_after_alone(&metrics).await;
     if rows == 0 {
         sampling.abort();
         return Err("the sampler wrote nothing while it ran alone".to_owned());
@@ -1253,6 +1289,7 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
     run.notes.extend(ended_early(&loads, "page-load task"));
     loads.abort();
     sampling.abort();
+    run.log_headroom().await;
     run.teardown().await;
     let schedule = Schedule {
         start,
@@ -1261,6 +1298,24 @@ pub async fn run(opts: Options) -> Result<Outcome, String> {
         hour: opts.profile.hour_secs,
     };
     verdict(&opts.out, &metrics, schedule, &run.notes)
+}
+
+/// The rows `metrics.tsv` holds after the sampler ran alone. The first sample is due at once, but a
+/// loaded machine can be slow to take it: waits for the row itself, for a bounded time, instead of
+/// judging the sampler by the clock alone.
+async fn rows_after_alone(metrics: &Path) -> usize {
+    let rows_in = || {
+        std::fs::read_to_string(metrics)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let first_row_by = Instant::now() + SAMPLER_FIRST_ROW_GRACE;
+    // flake-ok: waits for the sampler's first row, bounded by the deadline
+    while rows_in() == 0 && Instant::now() < first_row_by {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rows_in()
 }
 
 /// A MAJOR note when a task that must run to the end of the run has already finished (it

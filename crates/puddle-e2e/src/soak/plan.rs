@@ -31,11 +31,15 @@ pub const FULL: Profile = Profile {
     idle_hours: 4,
 };
 
-/// The same day in 22.5 minutes an hour (4.5 h), so it fits a hosted runner's 6 hour job limit
-/// with the build and the morning round.
+/// The same day in 20 minutes an hour (4 h, 4 h 7 min with the start), so a hosted runner's job
+/// keeps about 90 minutes under its 355 minute limit after the 15 minute build. At 22.5 minutes
+/// an hour (4.5 h) the job took 292 minutes, and the limit cannot rise past the 360 minute cap.
+/// Nothing is dropped: the events, the rounds, the night and the samples per playbook hour are
+/// the playbook's, and every round and event takes seconds against the 10 minutes or more of real
+/// time between two of them.
 pub const HOSTED: Profile = Profile {
     name: "hosted",
-    hour_secs: 1350,
+    hour_secs: 1200,
     active_hours: 8,
     idle_hours: 4,
 };

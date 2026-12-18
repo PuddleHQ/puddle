@@ -223,6 +223,7 @@ async fn stopping_a_server_that_was_already_reaped_signals_nobody() {
             addr: "127.0.0.1:0".to_owned(),
             token: None,
         },
+        took: Duration::ZERO,
     };
     // `kill -TERM 0` here would end this test process with its whole group.
     serve.term();

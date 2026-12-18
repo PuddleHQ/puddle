@@ -466,10 +466,7 @@ describe("refusals and changes", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      { target: { value: "https://github.com/acme/web.git" } },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
@@ -480,6 +477,13 @@ describe("refusals and changes", () => {
   });
 });
 
+/** Types an address into the dialog's search field and presses Enter, which takes the "Add <address>" line. */
+async function addAddress(dialog: HTMLElement, value: string) {
+  const search = within(dialog).getByLabelText("Search or paste a URL");
+  await fireEvent.input(search, { target: { value } });
+  await fireEvent.keyDown(search, { key: "Enter" });
+}
+
 describe("Add repository", () => {
   it("clones a new repository and says so", async () => {
     await mount();
@@ -487,12 +491,7 @@ describe("Add repository", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/web.git" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
@@ -516,24 +515,14 @@ describe("Add repository", () => {
       section().getByRole("button", { name: "Add repository" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/api" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/api");
     await fireEvent.click(
       within(dialog).getByRole("button", { name: "Clone" }),
     );
     expect(
       await within(dialog).findByText(/already on the list, as api/),
     ).toBeInTheDocument();
-    await fireEvent.input(
-      within(dialog).getByLabelText("Git repository (HTTPS)"),
-      {
-        target: { value: "https://github.com/acme/web.git" },
-      },
-    );
+    await addAddress(dialog, "https://github.com/acme/web.git");
     expect(
       await within(dialog).findByText(/web already exists in the workspace/),
     ).toBeInTheDocument();

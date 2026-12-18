@@ -278,6 +278,24 @@ impl Workload {
         }
     }
 
+    /// How long one round may run before it counts as stuck and is killed: twice its period, but
+    /// never less than its fixed work takes on a slow hosted runner. A profile scales the period,
+    /// not the work: a Js round is a whole vite install and build, and in the smoke profile its
+    /// two periods are 60 s. On ubuntu-24.04 runners its smoke rounds took 32 to 45 s on the
+    /// faster machines GitHub hands out and 49 to 60 s on the slower ones, whose release build of
+    /// the program takes 12.5 instead of 9.5 minutes as well (soak runs 47408679807 and
+    /// 47428150268 on develop two hours apart; 50270040050 killed one at 60 s). 120 s is twice
+    /// the slowest. In the smoke profile a round past three periods (90 s) is still MAJOR, as the
+    /// third skipped round.
+    #[must_use]
+    pub fn limit(self, profile: Profile) -> Duration {
+        let least = match self {
+            Self::Js => Duration::from_secs(120),
+            Self::Build | Self::Agent => Duration::ZERO,
+        };
+        profile.at(2 * self.period()).max(least)
+    }
+
     /// The script under the scripts folder that runs one round (`$1` is the round number).
     #[must_use]
     pub const fn script(self) -> &'static str {

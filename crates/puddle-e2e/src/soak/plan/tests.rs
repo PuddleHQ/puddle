@@ -76,6 +76,16 @@ fn each_loop_starts_a_round_every_period_while_the_loops_run() {
 }
 
 #[test]
+fn a_smoke_js_round_gets_its_real_cost_and_the_others_twice_their_period() {
+    // Soak run 50270040050 killed a 60 s smoke Js round; the slow runners' rounds reach 60 s.
+    assert_eq!(Workload::Js.limit(SMOKE), Duration::from_secs(120));
+    assert_eq!(Workload::Build.limit(SMOKE), Duration::from_secs(40));
+    assert_eq!(Workload::Agent.limit(SMOKE), Duration::from_secs(30));
+    assert_eq!(Workload::Js.limit(HOSTED), Duration::from_secs(1350));
+    assert_eq!(Workload::Js.limit(FULL), Duration::from_secs(3600));
+}
+
+#[test]
 fn rounds_held_back_by_a_long_baseline_are_late_and_the_one_still_due_is_not() {
     // Soak run 47377695237: the smoke baseline held the day for 99 s, past six agent rounds.
     let held = Duration::from_secs(99);

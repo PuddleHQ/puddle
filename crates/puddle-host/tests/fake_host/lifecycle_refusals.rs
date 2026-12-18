@@ -215,3 +215,32 @@ async fn a_workspace_that_is_still_being_created_refuses_stop_delete_start_and_a
     assert_eq!(ws["start_folder"], serde_json::Value::Null, "{ws}");
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_to_a_stopped_workspace_is_refused_as_not_running_and_to_none_as_not_found() {
+    let rig = Rig::named_ids();
+    let host = rig.start().await;
+    let api = api(&host);
+    let mut events = api.events().await;
+    create(&api, &mut events, "acme").await;
+    api.post("/api/workspaces/acme/stop", "").await;
+    events.until(ended("acme"), Duration::from_secs(20)).await;
+    let stopped = api
+        .post_file(
+            "/api/workspaces/acme/uploads/a.txt",
+            b"hello",
+            Duration::from_secs(20),
+        )
+        .await;
+    assert_eq!(stopped.status, 409, "{}", stopped.body);
+    assert!(stopped.body.contains("not running"), "{}", stopped.body);
+    let none = api
+        .post_file(
+            "/api/workspaces/nobody/uploads/a.txt",
+            b"hello",
+            Duration::from_secs(20),
+        )
+        .await;
+    assert_eq!(none.status, 404, "{}", none.body);
+    host.shutdown().await;
+}

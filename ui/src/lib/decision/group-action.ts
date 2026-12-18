@@ -130,7 +130,7 @@ export function planDetail(plan: GroupPlan): string {
     plan.skipped > 0
       ? ` ${plan.skipped} ${plan.skipped === 1 ? "request stays" : "requests stay"} waiting: its destination is switched off in Settings.`
       : "";
-  return `Rules: ${rules}.${skipped} Each rule covers every port. You can undo all of them right after, or delete a rule on the Rules page.`;
+  return `Rules: ${rules}.${skipped} Each rule covers every port. You can undo all of them right after.`;
 }
 
 /**

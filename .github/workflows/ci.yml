@@ -829,7 +829,7 @@ jobs:
       contents: read
       actions: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45 # 1402 WebKit tests take 20-30 min; runs 50217870677 and 50234912395 were cut at 30 min mid-suite (1266 of 1402 passed)
     env:
       PUDDLE_E2E_PROJECTS: webkit
     steps:

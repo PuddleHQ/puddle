@@ -105,6 +105,11 @@ fn a_long_or_odd_name_is_cut_and_cleaned_in_a_notice() {
         started(Path::new("/d/a\u{7}b.txt")).title,
         "Downloading ab.txt"
     );
+    assert_eq!(
+        started(Path::new("/")).title,
+        "Downloading /",
+        "a path with no file name is quoted whole"
+    );
 }
 
 fn tracker() -> (Downloads, std::sync::Arc<Mutex<Vec<DownloadNote>>>) {

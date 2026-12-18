@@ -62,6 +62,7 @@ mod host_memory;
 pub mod keepalive;
 pub mod load;
 mod prefix;
+mod pull;
 mod runtime;
 pub mod soak;
 pub mod sockets;
@@ -80,6 +81,7 @@ pub use freeze::{FrozenProcess, Gaps, parse_ticks};
 pub use host_memory::peak_resident_bytes;
 pub use host_memory::resident_bytes;
 pub use prefix::RunPrefix;
+pub use pull::pull_with_retry;
 pub use runtime::{AMBIENT_MSB_VARS, RuntimePair, refuse_ambient_msb_vars};
 pub use vscode::{
     Attached, VSCODE_DIR_VAR, VsCodeLaunch, VsCodeRelease, VsCodeWindow, local_terminal_probe,

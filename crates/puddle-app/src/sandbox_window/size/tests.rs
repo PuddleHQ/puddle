@@ -165,4 +165,8 @@ fn a_size_that_cannot_be_written_is_an_error() {
     let blocker = folder.path().join("blocker");
     std::fs::write(&blocker, "").unwrap();
     assert!(save(&blocker.join(FILE_NAME), &EditorSize::default()).is_err());
+    assert!(
+        save(Path::new(""), &EditorSize::default()).is_err(),
+        "an empty path has no folder to make and no file to write"
+    );
 }

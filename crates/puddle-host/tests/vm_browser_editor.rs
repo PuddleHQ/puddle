@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The browser editor end to end on a real microVM (K on Linux KVM): an attach in the browser
+//! The browser editor end to end on a real microVM (K on Linux KVM, W on Windows WHP): an attach in the browser
 //! opens the workspace's editor in a real browser (headless Chromium beside the VM, as the desktop
 //! shell's webview is beside it), signed in the way the shell signs a window in, through the
 //! host's own front, to the editor server running in the guest.
@@ -11,8 +11,7 @@
 //! workspace's windows closes its pages. When a workspace's last page closes, the test asks the
 //! guest to end the extension hosts, which is what the shell's last-window hook asks.
 //!
-//! Linux only: only `vm-linux` installs the browser.
-#![cfg(target_os = "linux")]
+//! Runs on Linux KVM (`vm-linux`) and on Windows WHP (`vm-windows`): both install the browser client.
 #![expect(
     clippy::expect_used,
     clippy::unwrap_used,

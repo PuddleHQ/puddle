@@ -46,8 +46,10 @@ async fn on_a_git_path_the_three_cases_of_the_authorization_header() {
     let mut guest = t.rig.guest();
     // No header: the covering identity's credential, and the record says so.
     assert_eq!(get(&mut guest, FETCH, None).await.status, 200);
+    t.rig.events(1).await;
     // The workspace's own header, and a value no stand-in entry covers: exactly as sent.
     assert_eq!(get(&mut guest, FETCH, Some(OWN)).await.status, 200);
+    t.rig.events(2).await;
     assert_eq!(
         get(&mut guest, FETCH, Some(UNKNOWN_STAND_IN)).await.status,
         200

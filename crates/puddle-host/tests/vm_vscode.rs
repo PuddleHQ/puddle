@@ -965,8 +965,9 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
     /// out. Its code still runs here.
     async fn phase_profile_without_sign_in(s: &Story, who: &str) {
         let second = s.launch(Some("puddle-test"), false);
-        // A profile starts empty and exists only once a window has opened it: open it, close it, then
-        // give it Remote-SSH, which it does not inherit.
+        // A profile starts empty and exists only once a window has opened it: open it, wait until VS
+        // Code saved it (a window stopped before that leaves a profile the command line tool does not
+        // know), close it, then give it Remote-SSH, which it does not inherit.
         let first_open = VsCodeLaunch {
             open: Vec::new(),
             ..second.clone()
@@ -979,6 +980,10 @@ printf 'protocol=https\nhost=github.com\n\n' | timeout 30 env VSCODE_GIT_IPC_HAN
         )
         .await
         .expect("VS Code makes the profile");
+        second
+            .profile_saved(SHOWS)
+            .await
+            .expect("VS Code saves the profile");
         first_open
             .close()
             .await

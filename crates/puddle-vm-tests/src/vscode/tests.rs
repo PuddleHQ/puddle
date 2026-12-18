@@ -570,6 +570,56 @@ async fn a_profile_gets_remote_ssh_and_the_settings_of_the_default_profile() {
     none.prepare_profile(&release).await.expect("nothing");
 }
 
+#[tokio::test]
+async fn a_new_profile_counts_as_saved_only_once_storage_json_lists_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let launch = VsCodeLaunch {
+        user_data: dir.path().join("user"),
+        profile: Some("puddle-test".to_owned()),
+        ..launch()
+    };
+    let short = Duration::from_millis(300);
+    let not_yet = |err: HarnessError| {
+        assert!(
+            matches!(&err, HarnessError::Timeout { what, limit }
+                if *what == "VS Code saving the new profile" && *limit == short),
+            "{err}"
+        );
+    };
+    // VS Code makes the profile's folder first: the command line tool does not know it from that.
+    std::fs::create_dir_all(dir.path().join("user/User/profiles/1bc81f32")).expect("folder");
+    not_yet(launch.profile_saved(short).await.unwrap_err());
+    let state = dir.path().join("user/User/globalStorage/storage.json");
+    std::fs::create_dir_all(state.parent().expect("parent")).expect("globalStorage");
+    // A half-written file and a list without this profile are not it either.
+    std::fs::write(&state, r#"{"userDataProfiles":[{"name":"puddle"#).expect("half");
+    not_yet(launch.profile_saved(short).await.unwrap_err());
+    std::fs::write(&state, r#"{"userDataProfiles":[{"name":"other"}]}"#).expect("other");
+    not_yet(launch.profile_saved(short).await.unwrap_err());
+    // The list VS Code writes a moment later ends the wait.
+    let later = state.clone();
+    let writer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::write(
+            &later,
+            r#"{"userDataProfiles":[{"location":"1bc81f32","name":"puddle-test"}]}"#,
+        )
+        .expect("saved");
+    });
+    launch
+        .profile_saved(Duration::from_secs(10))
+        .await
+        .expect("saved within the budget");
+    writer.await.expect("writer");
+    // Without a profile there is nothing to wait for.
+    let none = VsCodeLaunch {
+        profile: None,
+        user_data: dir.path().join("nowhere"),
+        ..launch
+    };
+    none.profile_saved(Duration::ZERO).await.expect("nothing");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_package_the_tool_refuses_is_an_error_with_what_it_said() {

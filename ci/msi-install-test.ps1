@@ -561,16 +561,6 @@ function Invoke-InstalledMsb([string[]]$Arguments) {
     }
 }
 
-# The activity log's records of workspace $Id (a failed create's says why it failed and its entry went), as
-# compact JSON, or why they could not be read.
-function Get-ActivityOf($Conn, [string]$Id) {
-    try {
-        (Invoke-PuddleApi $Conn 'Get' "/api/audit?workspace=$Id&limit=20").entries | ConvertTo-Json -Depth 8 -Compress
-    } catch {
-        "(not readable: $_)"
-    }
-}
-
 function Get-WorkspaceNow($Conn, [string]$Id) {
     (Invoke-PuddleApi $Conn 'Get' '/api/workspaces').workspaces | Where-Object { $_.id -eq $Id }
 }
@@ -710,16 +700,11 @@ if ($SelfTest) {
     $script:seen = @([pscustomobject]@{ status = 'volume_missing'; busy = $false })
     $script:polls = 0
     Check 'a workspace without its volume fails at once' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) is volume_missing')
-    # A workspace gone from the list: the failure carries its activity log (a failed create says why).
+    # A workspace gone from the list: the failure carries its activity log (a failed create says why), or why it is unreadable.
     $script:seen = @($null)
-    $script:polls = 0
-    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) {
-        if ($Path -ne '/api/audit?workspace=w1&limit=20') { throw "unexpected $Method $Path" }
-        [pscustomobject]@{ entries = @([pscustomobject]@{ id = 7; record = [pscustomobject]@{ type = 'workspace_op'; op = 'create'; outcome = 'failed'; detail = 'the boot hook failed' } }) }
-    }
+    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { if ($Path -ne '/api/audit?workspace=w1&limit=20') { throw "unexpected $Path" }; [pscustomobject]@{ entries = @([pscustomobject]@{ id = 7; record = [pscustomobject]@{ type = 'workspace_op'; outcome = 'failed'; detail = 'the boot hook failed' } }) } }
     Check 'a vanished workspace fails with its activity log' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) vanished .*its activity log: .*the boot hook failed')
     function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { throw 'connection refused' }
-    $script:polls = 0
     Check 'a vanished workspace whose activity log cannot be read still fails, saying so' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'vanished .*not readable: connection refused')
     Check 'a newer package version passes' (-not (Throws { Assert-NewerVersion '0.0.0' '0.0.1' } '.'))
     Check 'the same version is not an upgrade' (Throws { Assert-NewerVersion '0.2.0' '0.2.0' } 'not newer')

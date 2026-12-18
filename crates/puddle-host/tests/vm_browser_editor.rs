@@ -2671,7 +2671,7 @@ const HOSTILE_PACKAGE: &str = r#"{"name":"hostile","publisher":"guestroot","vers
 
 const HOSTILE_RESULT: &str = "/tmp/hg31-result.json";
 
-const HOSTILE_SOURCE: &str = r#"
+const HOSTILE_SOURCE: &str = r"
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
@@ -2730,7 +2730,7 @@ exports.activate = async context => {
   fs.writeFileSync('__RESULT__', JSON.stringify(out));
   fs.chmodSync('__RESULT__', 0o644);
 };
-"#;
+";
 
 /// What guest root does to plant [`HOSTILE_SOURCE`]: into the editor server's own extensions
 /// folder, owned as that folder is, and a readable file with the control text.
@@ -2777,7 +2777,6 @@ fn reversed(text: &str) -> String {
 /// up and reports no uncaught error. `PUDDLE_VM_SOAK_BREAK=leak-host-token` writes the host's
 /// token into a readable file in the guest and must turn the token check red.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[expect(clippy::too_many_lines, reason = "one story, read top to bottom")]
 async fn vm_browser_code_server_an_extension_guest_root_planted_finds_no_host_command_and_no_token()
 {
     let editor = Box::pin(Editor::start("hgx", None)).await;

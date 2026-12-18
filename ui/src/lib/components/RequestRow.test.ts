@@ -200,7 +200,7 @@ describe("RequestRow", () => {
     mount({ blockedBy: "private" }, request(2, { host: "192.168.1.10" }));
     expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Deny/ })).toBeInTheDocument();
-    const note = screen.getByText(/can't be approved yet/, { exact: false });
+    const note = screen.getByText(/can't be approved/, { exact: false });
     expect(note).toHaveTextContent("Private networks");
     expect(
       screen.getByRole("link", { name: "Private networks" }),
@@ -223,7 +223,7 @@ describe("RequestRow", () => {
     expect(note).toHaveTextContent(
       "its name ends in one of your company's DNS suffixes",
     );
-    expect(note).toHaveTextContent("can't be approved yet");
+    expect(note).toHaveTextContent("can't be approved");
     expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Open the company network switch" }),

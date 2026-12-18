@@ -51,6 +51,7 @@ async fn runtime() -> (MsbRuntime, Settings) {
 )]
 async fn pull(rt: &MsbRuntime, image: &ImageRef) -> puddle_compute::ImageConfig {
     const TRIES: u32 = 3;
+    // flake-ok: a bounded retry of a network pull, not a wait for a condition; the last try is the unwrap below
     for attempt in 1..TRIES {
         match rt.pull_image(image).await {
             Ok(config) => return config,

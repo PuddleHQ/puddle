@@ -65,6 +65,10 @@ WiX template `crates/puddle-app/wix/main.wxs`. The MSI:
   of 7.4;
 - refuses to install or upgrade while `puddle-app.exe` or `msb.exe` runs, and asks the user to quit
   Puddle from its tray icon;
+- stops before any change, with one sentence, while a per-machine Puddle (`ALLUSERS=1`, an IT
+  deployment) is registered: only an administrator can remove it (`PuddleMachineScan` reads the
+  UpgradeCode under `HKLM\SOFTWARE\Classes\Installer\UpgradeCodes`), so a standard user would
+  otherwise meet error 1310 or a password prompt;
 - upgrades in place through `MajorUpgrade` and refuses a downgrade;
 - needs the WebView2 runtime and fails with a message when it is missing, because it ships no
   bootstrapper (`webviewInstallMode: skip` in `crates/puddle-app/tauri.conf.json`);

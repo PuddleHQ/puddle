@@ -73,6 +73,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { Uia } from "./uia.mjs";
 import { onChildEnd } from "./child-end.mjs";
@@ -806,6 +807,32 @@ async function reopen() {
   return windowBecomes("the window to come back", (s) => s.visible && !s.minimized);
 }
 
+/**
+ * A thread of its own that ticks every 100 ms and keeps the time of each tick, so a stall of the whole
+ * runner (the main thread blocks in spawnSync and UI Automation calls, a thread of its own does not) can be
+ * told from a stall of the guest alone. `stalls()` lists the pauses of 0.8 s or more as [start, end] seconds.
+ */
+function hostTicker() {
+  const worker = new Worker(
+    `const { parentPort } = require("node:worker_threads");
+     const ticks = [];
+     setInterval(() => ticks.push(Date.now() / 1000), 100);
+     parentPort.on("message", () => parentPort.postMessage(ticks));`,
+    { eval: true },
+  );
+  worker.unref();
+  return {
+    async stalls() {
+      const ticks = await new Promise((resolve) => {
+        worker.once("message", resolve);
+        worker.postMessage("ticks");
+      });
+      await worker.terminate();
+      return ticks.slice(1).map((t, i) => [ticks[i], t]).filter(([a, b]) => b - a >= 0.8);
+    },
+  };
+}
+
 /** The close button hides the window in the tray, tells so once, and the workspace runs on meanwhile. */
 async function closeToTray(id) {
   const NOTICE = "Puddle is still running";
@@ -814,15 +841,21 @@ async function closeToTray(id) {
   const beat = await guest(id, "rm -f /tmp/heartbeat; setsid sh -c 'while :; do date +%s.%N >> /tmp/heartbeat; sleep 0.5; done' </dev/null >/dev/null 2>&1 & echo $! > /tmp/heartbeat.pid; sleep 2; wc -l < /tmp/heartbeat", { root: true, within: 60_000 });
   note(`the guest's heartbeat started: ${beat.text.trim()} beats so far`);
   const from = await guestNow(id);
+  const ticker = hostTicker();
+  const events = [];
+  const mark = (what) => events.push([Date.now() / 1000, what]);
   mainWindow("front");
   const hidden = [];
   for (const round of [1, 2]) {
+    mark(`close ${round}`);
     mainWindow("close");
     const s = await windowBecomes(`the window to hide (close ${round})`, (w) => !w.visible).catch(() => mainWindow());
     hidden.push(!s.visible && !appExited);
     // Hidden long enough for a build to notice: half a minute the first time.
     await sleep(round === 1 ? 30_000 : 10_000);
+    mark(`reopen ${round}`);
     await reopen().catch(() => {});
+    mark(`reopened ${round}`);
   }
   const to = await guestNow(id);
   check("the close button hides the window in the tray and Puddle keeps running", hidden.every(Boolean), `hidden after each close: ${hidden.join(", ")}; exited: ${appExited}`);
@@ -834,6 +867,14 @@ async function closeToTray(id) {
     .filter((t) => Number.isFinite(t) && t >= from - 1 && t <= to + 1);
   const marks = [from, ...beats, to].sort((a, b) => a - b);
   const gap = Math.max(...marks.slice(1).map((t, i) => t - marks[i]));
+  const stalls = await ticker.stalls();
+  const slow = marks.slice(1).map((t, i) => [marks[i], t]).filter(([a, b]) => b - a > 1);
+  const at = (t) => `${(t - from).toFixed(1)}s`;
+  note(
+    `heartbeat gaps over 1 s (seconds after the start): ${slow.map(([a, b]) => `${at(a)}..${at(b)}`).join(", ") || "none"}; ` +
+      `the runner's own stalls over 0.8 s (a thread of the test): ${stalls.map(([a, b]) => `${at(a)}..${at(b)}`).join(", ") || "none"}; ` +
+      `window events: ${events.map(([t, what]) => `${what} ${at(t)}`).join(", ")}`,
+  );
   check(
     "the guest's heartbeat has no gap over 2 s while the window is hidden",
     Number.isFinite(from) && Number.isFinite(to) && beats.length > 0 && gap <= 2,

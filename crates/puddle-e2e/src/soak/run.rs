@@ -24,7 +24,7 @@ use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 
-use super::judge::{Schedule, Severity, judge};
+use super::judge::{Schedule, Severity, judge, judge_log};
 use super::plan::{Cuts, Event, Profile, Workload, events, late, rounds};
 use super::sample::{Config, Sampler, Target, W4_RECOVERY_BOUND, descendants};
 use super::series::Series;
@@ -1285,7 +1285,11 @@ fn verdict(
         .map_err(|e| format!("reading {}: {e}", metrics.display()))?;
     let series = Series::parse(&text).map_err(|e| e.to_string())?;
     let mut outcome = Outcome::default();
-    for f in judge(&series, schedule) {
+    let host_log = std::fs::read(out.join("serve.log")).unwrap_or_default();
+    let findings = judge(&series, schedule)
+        .into_iter()
+        .chain(judge_log(&String::from_utf8_lossy(&host_log)));
+    for f in findings {
         outcome.major |= f.severity == Severity::Major;
         outcome.lines.push(f.to_string());
     }

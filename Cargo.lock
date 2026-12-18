@@ -7403,6 +7403,7 @@ dependencies = [
  "microsandbox",
  "puddle-ca",
  "puddle-certs",
+ "puddle-compute",
  "puddle-doctor",
  "puddle-fs",
  "puddle-guest-env",

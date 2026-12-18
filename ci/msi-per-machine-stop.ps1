@@ -45,6 +45,11 @@ $password = ConvertTo-SecureString $passwordText -AsPlainText -Force
 $user = 'puddle-pm-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 
 try {
+    # An earlier step that failed half-way can leave Puddle registered per machine (the guard's self-test removes its
+    # copy with msiexec /x, which can remove a leftover per-user copy instead). From v0.3.0 on, the older MSI's own scan then
+    # stops the install below with 1603, which would hide that step's failure behind this one.
+    $left = Get-MachinePuddle
+    if ($left) { Fail "Puddle $($left[0].DisplayVersion) is already registered per machine before this step: an earlier step left it (see that step's failure)" }
     $log = Join-Path $work 'per-machine-baseline-install.log'
     $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$baseline`"", 'ALLUSERS=1', '/qn', '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
     Copy-Item -LiteralPath $log -Destination $LogDir -ErrorAction SilentlyContinue

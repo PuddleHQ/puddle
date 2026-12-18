@@ -135,6 +135,16 @@ function Test-HardKill {
 }
 
 # Makes a workspace from the stock image over the API and returns the id Puddle gave it.
+# The activity log's records of workspace $Id (a failed create's says why it failed and its entry went), as
+# compact JSON, or why they could not be read.
+function Get-ActivityOf($Conn, [string]$Id) {
+    try {
+        (Invoke-PuddleApi $Conn 'Get' "/api/audit?workspace=$Id&limit=20").entries | ConvertTo-Json -Depth 8 -Compress
+    } catch {
+        "(not readable: $_)"
+    }
+}
+
 function New-Workspace($Conn, [string]$Name) {
     $made = Invoke-PuddleApi $Conn 'Post' '/api/workspaces' @{ name = $Name }
     Expect ($made.id -cmatch '^[a-z][0-9a-z]{7}$') "the create answered no generated id: $($made | ConvertTo-Json -Compress)"

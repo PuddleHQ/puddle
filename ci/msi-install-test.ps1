@@ -574,7 +574,7 @@ function Wait-WorkspaceRunning($Conn, [string]$Id, [string]$Name, [int]$TimeoutS
     $state = @{ Started = $false }
     Wait-Until "workspace $Name ($Id) is not running" $TimeoutSec {
         $w = Get-WorkspaceNow $Conn $Id
-        if ($null -eq $w) { Fail "workspace $Name ($Id) vanished while it was being made or started" }
+        if ($null -eq $w) { Fail "workspace $Name ($Id) vanished while it was being made or started; its activity log: $(Get-ActivityOf $Conn $Id)" }
         if ($w.status -in @('crashed', 'volume_missing')) { Fail "workspace $Name ($Id) is $($w.status)" }
         if ($w.status -eq 'running' -and -not $w.busy) { return $w }
         if (-not $state.Started -and -not $w.busy -and $w.status -in @('created', 'stopped')) {
@@ -700,6 +700,12 @@ if ($SelfTest) {
     $script:seen = @([pscustomobject]@{ status = 'volume_missing'; busy = $false })
     $script:polls = 0
     Check 'a workspace without its volume fails at once' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) is volume_missing')
+    # A workspace gone from the list: the failure carries its activity log (a failed create says why), or why it is unreadable.
+    $script:seen = @($null)
+    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { if ($Path -ne '/api/audit?workspace=w1&limit=20') { throw "unexpected $Path" }; [pscustomobject]@{ entries = @([pscustomobject]@{ id = 7; record = [pscustomobject]@{ type = 'workspace_op'; outcome = 'failed'; detail = 'the boot hook failed' } }) } }
+    Check 'a vanished workspace fails with its activity log' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'test \(w1\) vanished .*its activity log: .*the boot hook failed')
+    function Invoke-PuddleApi($Conn, [string]$Method, [string]$Path) { throw 'connection refused' }
+    Check 'a vanished workspace whose activity log cannot be read still fails, saying so' (Throws { Wait-WorkspaceRunning $null 'w1' 'test' 10 } 'vanished .*not readable: connection refused')
     Check 'a newer package version passes' (-not (Throws { Assert-NewerVersion '0.0.0' '0.0.1' } '.'))
     Check 'the same version is not an upgrade' (Throws { Assert-NewerVersion '0.2.0' '0.2.0' } 'not newer')
     Check 'versions compare as numbers' (Throws { Assert-NewerVersion '0.10.0' '0.9.1' } 'not newer')

@@ -79,7 +79,7 @@ microsandbox = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.5
 # The SDK's image crate: the SDK has no public "pull without creating" call.
 microsandbox-image = { git = "https://github.com/PuddleHQ/microsandbox", tag = "v0.8.5-puddle.1", default-features = false }
 # The registry client msb pulls with: the pull error is matched on its typed variants (a refused connect); the same release msb pins.
-oci-client = { version = "0.18", default-features = false }
+oci-client = { version = "0.20", default-features = false }
 # Builds a real connect failure for the pull error tests; the same release oci-client pulls in.
 reqwest = { version = "0.13", default-features = false }
 # Only for building the SDK's boot error in tests.

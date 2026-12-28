@@ -48,7 +48,7 @@ jobs:
       # as Pull requests write: a token with Pull requests write alone got "Resource not accessible by integration" on both for PR 915, 2026-11-13.
       - name: Token for the coverage baseline app
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.COVERAGE_BASELINE_CLIENT_ID }}
           private-key: ${{ secrets.COVERAGE_BASELINE_APP_PRIVATE_KEY }}
